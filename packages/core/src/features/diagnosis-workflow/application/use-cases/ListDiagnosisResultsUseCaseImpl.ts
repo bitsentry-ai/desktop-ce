@@ -14,6 +14,11 @@ import type { TelemetryEntryData } from "../ports/outbound/TelemetryQueryService
  * Application Service: ListDiagnosisResultsUseCaseImpl
  * Lists diagnosis results with filtering
  */
+type DiagnosisStatusFilter = {
+  status?: DiagnosisStateValue;
+  statuses?: DiagnosisStateValue[];
+};
+
 export class ListDiagnosisResultsUseCaseImpl implements ListDiagnosisResultsUseCase {
   constructor(
     private readonly diagnosisRepository: DiagnosisRepository,
@@ -58,10 +63,7 @@ export class ListDiagnosisResultsUseCaseImpl implements ListDiagnosisResultsUseC
     return Math.min(Math.floor(limit), 1000);
   }
 
-  private normalizeStatus(statusRaw?: string): {
-    status?: DiagnosisStateValue;
-    statuses?: DiagnosisStateValue[];
-  } {
+  private normalizeStatus(statusRaw?: string): DiagnosisStatusFilter {
     if (statusRaw === undefined || statusRaw.length === 0) return {};
     const s = statusRaw.trim().toLowerCase();
     if (s.length === 0) return {};

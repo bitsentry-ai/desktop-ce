@@ -1344,11 +1344,6 @@
       "count": 1
     }
   },
-  "packages/components/src/runbook/jsonTokens.ts": {
-    "quality/no-known-value-widening": {
-      "count": 5
-    }
-  },
   "packages/components/src/runbook/recordTable.ts": {
     "quality/no-unsafe-dictionary-type": {
       "count": 2
@@ -1480,11 +1475,6 @@
   "packages/components/src/settings/model-selection.ts": {
     "local/filename-matches-export": {
       "count": 1
-    }
-  },
-  "packages/components/src/shortcuts/Kbd.tsx": {
-    "quality/no-known-value-widening": {
-      "count": 5
     }
   },
   "packages/components/src/shortcuts/keys.ts": {
@@ -1685,11 +1675,6 @@
       "count": 1
     }
   },
-  "packages/core/src/features/diagnosis-workflow/application/use-cases/ListDiagnosisResultsUseCaseImpl.ts": {
-    "quality/no-known-value-widening": {
-      "count": 5
-    }
-  },
   "packages/core/src/features/diagnosis-workflow/application/use-cases/VerifyDiagnosisUseCaseImpl.ts": {
     "local/no-multiline-ternary": {
       "count": 1
@@ -1872,11 +1857,6 @@
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 14
-    }
-  },
-  "packages/core/src/features/llm/modelCatalog.ts": {
-    "quality/no-known-value-widening": {
-      "count": 3
     }
   },
   "packages/core/src/features/plugins/desktop-local-plugin-loader.ts": {

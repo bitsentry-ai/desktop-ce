@@ -102,10 +102,12 @@ function isFollowedByColon(text: string, index: number): boolean {
   return text[next] === ":";
 }
 
+type ScannedJsonToken = Pick<JsonToken, "kind"> & { end: number };
+
 function scanToken(
   text: string,
   start: number,
-): { kind: JsonTokenKind; end: number } {
+): ScannedJsonToken {
   const character = text[start];
   if (character === '"') {
     const end = scanString(text, start);

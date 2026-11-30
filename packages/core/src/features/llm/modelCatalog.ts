@@ -320,16 +320,16 @@ function resolveLegacyCatalogModelId(
 }
 
 const CONTEXT_WINDOW_OPTION_ID = 'contextWindow'
-const MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS: Readonly<Record<string, number>> = {
+const MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS = new Map<string, number>([
   // Official OpenAI model docs show 1M for gpt-5.4 and 400K for gpt-5.4-mini.
   // GPT-5.2 docs also show 400K, so use that fallback when the app-server
   // omits the live `modelContextWindow` field.
-  'gpt-5.4': 1_000_000,
-  'gpt-5.4-mini': 400_000,
-  'gpt-5.3-codex': 400_000,
-  'gpt-5.3-codex-spark': 400_000,
-  'gpt-5.2': 400_000,
-}
+  ['gpt-5.4', 1_000_000],
+  ['gpt-5.4-mini', 400_000],
+  ['gpt-5.3-codex', 400_000],
+  ['gpt-5.3-codex-spark', 400_000],
+  ['gpt-5.2', 400_000],
+])
 const CLI_FALLBACK_EFFORT_OPTIONS: Partial<
   Record<ModelCatalogProviderKey, ComposerSelectOption>
 > = {
@@ -625,14 +625,14 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
 
   // Derive effort selector from reasoningOptions
   if (model.reasoningOptions.length > 0) {
-    const REASONING_LABELS: Record<string, string> = {
-      none: 'common.traitsDropdown.reasoningNone',
-      minimal: 'common.traitsDropdown.reasoningMinimal',
-      low: 'common.traitsDropdown.reasoningLow',
-      medium: 'common.traitsDropdown.reasoningMedium',
-      high: 'common.traitsDropdown.reasoningHigh',
-      xhigh: 'common.traitsDropdown.reasoningExtraHigh',
-    }
+    const REASONING_LABELS = new Map<string, string>([
+      ['none', 'common.traitsDropdown.reasoningNone'],
+      ['minimal', 'common.traitsDropdown.reasoningMinimal'],
+      ['low', 'common.traitsDropdown.reasoningLow'],
+      ['medium', 'common.traitsDropdown.reasoningMedium'],
+      ['high', 'common.traitsDropdown.reasoningHigh'],
+      ['xhigh', 'common.traitsDropdown.reasoningExtraHigh'],
+    ])
 
     options.push({
       id: 'effort',
@@ -640,7 +640,7 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
       type: 'select',
       options: model.reasoningOptions.map((opt) => ({
         value: opt,
-        label: REASONING_LABELS[opt] ?? opt,
+        label: REASONING_LABELS.get(opt) ?? opt,
         isDefault: opt === model.defaultReasoningOption,
       })),
     })
@@ -660,7 +660,7 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
 
 export function getComposerDefaultTraitValues(
   model: ModelCatalogEntry | undefined,
-): Record<string, string | boolean> {
+) {
   if (model === undefined) return {}
 
   const defaults: Record<string, string | boolean> = {}
@@ -696,7 +696,7 @@ function getFallbackModelContextWindowLimit(
 ): number | undefined {
   if (model === undefined) return undefined
   return model.contextWindowTokens
-    ?? MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS[normalizeValue(model.id)]
+    ?? MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS.get(normalizeValue(model.id))
 }
 
 export function getModelContextWindowLimit(
