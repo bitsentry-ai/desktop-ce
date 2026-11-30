@@ -2,6 +2,7 @@ import path from 'path'
 import { mkdir, writeFile } from 'fs/promises'
 
 export interface DesktopShellWindowPort {
+  readonly id: number
   webContents: {
     send: (...args: unknown[]) => unknown
     on: (...args: unknown[]) => unknown

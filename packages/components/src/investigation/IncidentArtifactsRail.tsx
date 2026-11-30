@@ -1190,30 +1190,6 @@ function ArtifactDetails({
   const flow = layout === "flow";
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (artifact?.execution === undefined || artifact.execution === null) {
-      setSelectedStepKey(null);
-      return;
-    }
-
-    const selectedStillExists = artifact.execution.steps.some(
-      (step) => stepSelectionKey(step) === selectedStepKey,
-    );
-    if (selectedStillExists) return;
-
-    const preferred =
-      artifact.execution.steps.find((step) => step.status === "running") ??
-      artifact.latestStep ??
-      artifact.execution.steps[0] ??
-      null;
-
-    if (preferred === null) {
-      setSelectedStepKey(null);
-    } else {
-      setSelectedStepKey(stepSelectionKey(preferred));
-    }
-  }, [artifact, selectedStepKey]);
-
   const selectedStep =
     artifact?.execution?.steps.find(
       (step) => stepSelectionKey(step) === selectedStepKey,
@@ -1434,10 +1410,14 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
   const previousProposalCountRef = useRef(0);
   const viewingProposalHistoryRef = useRef(false);
 
-  useEffect(() => {
+  const [previousIncidentId, setPreviousIncidentId] = useState(incidentId);
+  if (previousIncidentId !== incidentId) {
+    setPreviousIncidentId(incidentId);
     setLiveProposals([]);
     setSelectedProposalId(null);
     setShowProposalDetails(false);
+  }
+  useEffect(() => {
     previousProposalCountRef.current = 0;
     viewingProposalHistoryRef.current = false;
   }, [incidentId]);

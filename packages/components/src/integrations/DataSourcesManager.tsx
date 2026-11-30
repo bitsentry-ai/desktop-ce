@@ -194,6 +194,43 @@ function readPluginDataSourceType(
   return plugin.metadata?.dataSource?.sourceType ?? null;
 }
 
+function syncProviderSelection(
+  providerCards: ProviderCard[],
+  selectedProviderCard: ProviderCard | null,
+  selectedProviderId: string,
+  sourceType: string,
+  setSelectedProviderId: (pluginId: string) => void,
+  setSourceType: (sourceType: string) => void,
+): void {
+  if (providerCards.length === 0) {
+    if (selectedProviderId.length > 0) {
+      setSelectedProviderId("");
+    }
+    if (sourceType.length > 0) {
+      setSourceType("");
+    }
+    return;
+  }
+
+  if (selectedProviderCard !== null) {
+    if (selectedProviderCard.sourceType !== sourceType) {
+      setSourceType(selectedProviderCard.sourceType);
+    }
+    return;
+  }
+
+  const fallbackCard =
+    providerCards.find((card) => card.sourceType === sourceType) ??
+    providerCards[0];
+  if (fallbackCard === undefined) return;
+  if (fallbackCard.pluginId !== selectedProviderId) {
+    setSelectedProviderId(fallbackCard.pluginId);
+  }
+  if (fallbackCard.sourceType !== sourceType) {
+    setSourceType(fallbackCard.sourceType);
+  }
+}
+
 function readProviderIconKind(pluginId: string): ProviderIconKind {
   if (
     pluginId === "sentry" ||
@@ -615,34 +652,14 @@ export default function DataSourcesManager({
     };
   }, [pendingSyncIds, refetchSources]);
 
-  useEffect(() => {
-    if (providerCards.length === 0) {
-      if (selectedProviderId.length > 0) {
-        setSelectedProviderId("");
-      }
-      if (sourceType.length > 0) {
-        setSourceType("");
-      }
-      return;
-    }
-
-    if (selectedProviderCard !== null) {
-      if (selectedProviderCard.sourceType !== sourceType) {
-        setSourceType(selectedProviderCard.sourceType);
-      }
-      return;
-    }
-
-    const fallbackCard =
-      providerCards.find((card) => card.sourceType === sourceType) ??
-      providerCards[0];
-    if (fallbackCard !== undefined) {
-      setSelectedProviderId(fallbackCard.pluginId);
-      if (fallbackCard.sourceType !== sourceType) {
-        setSourceType(fallbackCard.sourceType);
-      }
-    }
-  }, [providerCards, selectedProviderCard, selectedProviderId, sourceType]);
+  syncProviderSelection(
+    providerCards,
+    selectedProviderCard,
+    selectedProviderId,
+    sourceType,
+    setSelectedProviderId,
+    setSourceType,
+  );
 
   function resetCreateDialog() {
     setCustomSetupFieldValues({});

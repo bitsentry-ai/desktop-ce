@@ -146,7 +146,7 @@ function looksLikeMarkdown(value: string): boolean {
   );
 }
 
-function jsonFormat(lead: string, value: object): RunOutputFormat {
+function jsonFormat(lead: string, value: unknown): RunOutputFormat {
   const pretty = JSON.stringify(value, null, 2);
   return {
     kind: "json",

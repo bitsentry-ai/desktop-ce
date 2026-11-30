@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import React, { useLayoutEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -125,7 +125,7 @@ interface Frame { question: string | null; rows: number; reply: string | null; b
  * The Dashboard's Incident page: the sent message and the busy composer show in one render, the agent's turn starts
  * later, its reply streams, and the turn ends with the final reply and the idle composer in one render.
  */
-function Page({ service, steps, agent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; agent: { current: PageAgent | null }; frames: Frame[] }) {
+function Page({ service, steps, registerAgent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; registerAgent: (agent: PageAgent | null) => void; frames: Frame[] }) {
   const client = useMemo(() => ({
     latest: async (threadId: string) => { const latest = await service.latest(threadId); await steps.latest?.(); return latest; },
     answer: async (input: Parameters<CustomerReportIntakeService["answer"]>[0]) => { const result = await service.answer(input, "wira"); await steps.answer; return result; },
@@ -135,12 +135,15 @@ function Page({ service, steps, agent, frames }: { service: CustomerReportIntake
   const [reply, setReply] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toolCalls, setToolCalls] = useState(0);
-  agent.current = {
-    start: () => { setBusy(true); },
-    reply: setReply,
-    toolDone: () => { setToolCalls((count) => count + 1); },
-    finish: (text) => { setReply(text); setBusy(false); },
-  };
+  useEffect(() => {
+    registerAgent({
+      start: () => { setBusy(true); },
+      reply: setReply,
+      toolDone: () => { setToolCalls((count) => count + 1); },
+      finish: (text) => { setReply(text); setBusy(false); },
+    });
+    return () => { registerAgent(null); };
+  }, [registerAgent]);
   const intake = useCustomerReportIntake({
     client,
     threadId: THREAD,
@@ -232,8 +235,9 @@ describe("customer report question in the composer", () => {
     let slowRefresh = false;
     const steps: PageSteps = { answer: answer.done, messageSaved: messageSaved.done, runStarted: runStarted.done, latest: () => (slowRefresh ? refreshed.done : Promise.resolve()) };
     const agent: { current: PageAgent | null } = { current: null };
+    const registerAgent = (next: PageAgent | null) => { agent.current = next; };
     const frames: Frame[] = [];
-    render(<Page service={service} steps={steps} agent={agent} frames={frames} />);
+    render(<Page service={service} steps={steps} registerAgent={registerAgent} frames={frames} />);
     expect(await asked(`${K}.questions.sender`)).toBeTruthy();
     fireEvent.click(option(`${K}.options.notSure`));
 
@@ -267,8 +271,9 @@ describe("customer report question in the composer", () => {
   it("opens the first question with the agent's reply that asks it", async () => {
     const { service, agentAsks } = intakeService();
     const agent: { current: PageAgent | null } = { current: null };
+    const registerAgent = (next: PageAgent | null) => { agent.current = next; };
     const frames: Frame[] = [];
-    render(<Page service={service} steps={{}} agent={agent} frames={frames} />);
+    render(<Page service={service} steps={{}} registerAgent={registerAgent} frames={frames} />);
     // The engineer's first message is sent by the page itself; the agent works.
     act(() => { agent.current?.start(); });
     expect(panel()).toBeNull();

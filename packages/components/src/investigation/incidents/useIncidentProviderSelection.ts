@@ -5,6 +5,7 @@ import {
   getModelCapability,
 } from "../../llm/modelCatalog";
 import {
+  type DiscoveredModelCache,
   getProviderModelOptionsWithDiscovery,
   useDiscoveredModels,
 } from "../../llm/modelDiscovery";
@@ -17,6 +18,69 @@ import {
 } from "./incidentAgentRequest";
 import { captureIncidentException, hasDesktopLlmApi } from "./incidentDesktopApi";
 import { LLM_PROVIDERS_UPDATED_EVENT, loadProviderLocks } from "./incidentStorage";
+
+function syncProviderSelectionState(
+  configuredProviderKeys: ModelCatalogProviderKey[],
+  providerConfigs: Record<string, SavedProviderConfig>,
+  discoveredModels: DiscoveredModelCache,
+  selectedProviderKey: ModelCatalogProviderKey | null,
+  selectedModelId: string,
+  thinkingEnabled: boolean,
+  setSelectedProviderKey: (key: ModelCatalogProviderKey | null) => void,
+  setSelectedModelId: (modelId: string) => void,
+  setThinkingEnabled: (enabled: boolean) => void,
+): void {
+  if (configuredProviderKeys.length === 0) {
+    if (selectedProviderKey !== null) {
+      setSelectedProviderKey(null);
+    }
+    if (selectedModelId !== "") {
+      setSelectedModelId("");
+    }
+    if (thinkingEnabled) {
+      setThinkingEnabled(false);
+    }
+    return;
+  }
+
+  const currentProviderStillValid =
+    selectedProviderKey !== null &&
+    configuredProviderKeys.includes(selectedProviderKey);
+
+  let nextProviderKey = configuredProviderKeys[0];
+  if (currentProviderStillValid) {
+    nextProviderKey = selectedProviderKey;
+  } else {
+    const primaryProviderKey = configuredProviderKeys.find(
+      (providerKey) => providerConfigs[providerKey]?.isPrimary,
+    );
+    if (primaryProviderKey !== undefined) {
+      nextProviderKey = primaryProviderKey;
+    }
+  }
+
+  if (nextProviderKey !== selectedProviderKey) {
+    setSelectedProviderKey(nextProviderKey);
+  }
+
+  const modelOptions = getProviderModelOptionsWithDiscovery(
+    nextProviderKey,
+    providerConfigs,
+    discoveredModels,
+  );
+  const preferredModel = providerConfigs[nextProviderKey]?.model?.trim();
+  const nextModelId = resolveSyncedModelId(
+    selectedProviderKey,
+    nextProviderKey,
+    selectedModelId,
+    preferredModel,
+    modelOptions,
+  );
+
+  if (nextModelId !== selectedModelId) {
+    setSelectedModelId(nextModelId);
+  }
+}
 
 /** Provider, model, thinking and access-level selection, restored per incident from its provider lock. */
 export function useIncidentProviderSelection(activeId: string | null) {
@@ -95,77 +159,27 @@ export function useIncidentProviderSelection(activeId: string | null) {
     };
   }, []);
 
-  useEffect(() => {
-    if (configuredProviderKeys.length === 0) {
-      setSelectedProviderKey(null);
-      setSelectedModelId("");
-      setThinkingEnabled(false);
-      return;
-    }
-
-    const currentProviderStillValid =
-      selectedProviderKey !== null &&
-      configuredProviderKeys.includes(selectedProviderKey);
-
-    let nextProviderKey = configuredProviderKeys[0];
-    if (currentProviderStillValid) {
-      nextProviderKey = selectedProviderKey;
-    } else {
-      const primaryProviderKey = configuredProviderKeys.find(
-        (providerKey) => providerConfigs[providerKey]?.isPrimary,
-      );
-      if (primaryProviderKey !== undefined) {
-        nextProviderKey = primaryProviderKey;
-      }
-    }
-
-    if (nextProviderKey !== selectedProviderKey) {
-      setSelectedProviderKey(nextProviderKey);
-    }
-
-    const modelOptions = getProviderModelOptionsWithDiscovery(
-      nextProviderKey,
-      providerConfigs,
-      discoveredModels,
-    );
-    const preferredModel = providerConfigs[nextProviderKey]?.model?.trim();
-    const nextModelId = resolveSyncedModelId(
-      selectedProviderKey,
-      nextProviderKey,
-      selectedModelId,
-      preferredModel,
-      modelOptions,
-    );
-
-    if (nextModelId !== selectedModelId) {
-      setSelectedModelId(nextModelId);
-    }
-  }, [
+  syncProviderSelectionState(
     configuredProviderKeys,
     providerConfigs,
     discoveredModels,
-    selectedModelId,
     selectedProviderKey,
-  ]);
+    selectedModelId,
+    thinkingEnabled,
+    setSelectedProviderKey,
+    setSelectedModelId,
+    setThinkingEnabled,
+  );
 
-  useEffect(() => {
-    if (selectedModelCapability === undefined) {
-      setThinkingEnabled(false);
-      return;
-    }
-
-    if (!selectedModelCapability.supportsThinking) {
-      setThinkingEnabled(false);
-      return;
-    }
-
-    if (selectedModelCapability.thinkingMode === "always_on") {
-      setThinkingEnabled(true);
-      return;
-    }
-
-    setThinkingEnabled(true);
-  }, [selectedModelCapability]);
+  const [previousCapability, setPreviousCapability] = useState(
+    selectedModelCapability,
+  );
+  if (previousCapability !== selectedModelCapability) {
+    setPreviousCapability(selectedModelCapability);
+    setThinkingEnabled(
+      selectedModelCapability?.supportsThinking === true,
+    );
+  }
 
   // Restore provider/model/accessLevel for this incident thread on tab switch.
   // Also resets per-session transient UI state (access level).

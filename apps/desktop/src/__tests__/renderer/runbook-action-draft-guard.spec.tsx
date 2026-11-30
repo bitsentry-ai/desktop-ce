@@ -36,6 +36,7 @@ function Harness() {
     validErrorSourceIds: new Set(),
     validPluginActionIdsByPluginId: new Map(),
   });
+  const { expandedCardRef, collapse } = flow;
   const expanded: RunbookActionRecord | undefined = editing?.actions.find(
     (action) => action.id === flow.expandedId,
   );
@@ -52,7 +53,7 @@ function Harness() {
         {`${String(editing?.actions.length)} steps, open: ${flow.expandedId === null ? "none" : "one"}, dirty: ${String(flow.expandedDraftDirty)}, nudge: ${String(flow.unsavedNudge)}`}
       </p>
       {expanded !== undefined && (
-        <div ref={flow.expandedCardRef}>
+        <div ref={expandedCardRef}>
           <input
             aria-label="Title"
             value={expanded.title}
@@ -63,7 +64,7 @@ function Harness() {
               })
             }
           />
-          <button type="button" onClick={flow.collapse}>
+          <button type="button" onClick={collapse}>
             Discard
           </button>
         </div>

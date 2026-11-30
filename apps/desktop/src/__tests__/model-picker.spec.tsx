@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelPicker } from '@bitsentry-ce/components/chat/ModelPicker'
 import type { SavedProviderConfig } from '@bitsentry-ce/components/chat/types'
@@ -70,21 +70,14 @@ function SelectionHarness() {
   const discoveredModels = useDiscoveredModels()
   const providerConfigs = useMemo(() => ({ anthropic: createProviderConfig() }), [])
 
-  useEffect(() => {
-    const options = getProviderModelOptionsWithDiscovery(
-      'anthropic',
-      providerConfigs,
-      discoveredModels,
-    )
-    const nextModelId = resolveSyncedModelId(
-      'anthropic',
-      'anthropic',
-      selectedModelId,
-      providerConfigs.anthropic.model,
-      options,
-    )
-    if (nextModelId !== selectedModelId) setSelectedModelId(nextModelId)
-  }, [discoveredModels, providerConfigs, selectedModelId])
+  const nextModelId = resolveSyncedModelId(
+    'anthropic',
+    'anthropic',
+    selectedModelId,
+    providerConfigs.anthropic.model,
+    getProviderModelOptionsWithDiscovery('anthropic', providerConfigs, discoveredModels),
+  )
+  if (nextModelId !== selectedModelId) setSelectedModelId(nextModelId)
 
   return (
     <ModelPicker

@@ -163,9 +163,6 @@
     },
     "quality/no-known-value-widening": {
       "count": 2
-    },
-    "react-hooks/immutability": {
-      "count": 1
     }
   },
   "apps/desktop/src/__tests__/database-migrations.spec.ts": {
@@ -288,9 +285,6 @@
   "apps/desktop/src/__tests__/model-picker.spec.tsx": {
     "local/no-module-mocking": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "apps/desktop/src/__tests__/oauth-token-refresher.spec.ts": {
@@ -509,11 +503,6 @@
   "apps/desktop/src/__tests__/renderer/run-output-format.spec.tsx": {
     "local/no-module-mocking": {
       "count": 1
-    }
-  },
-  "apps/desktop/src/__tests__/renderer/runbook-action-draft-guard.spec.tsx": {
-    "react-hooks/refs": {
-      "count": 2
     }
   },
   "apps/desktop/src/__tests__/renderer/runbook-authoring-proposal-cards.spec.tsx": {
@@ -1052,7 +1041,7 @@
       "count": 3
     },
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/components/src/desktop/runbook/useRunbookCatalogFlow.ts": {
@@ -1099,9 +1088,6 @@
   "packages/components/src/integrations/DataSourcesManager.tsx": {
     "quality/no-unsafe-dictionary-type": {
       "count": 4
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/integrations/IntegrationConnectionsPanel.tsx": {
@@ -1129,7 +1115,7 @@
       "count": 7
     },
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/components/src/investigation/IncidentIntegrationsRail.tsx": {
@@ -1188,9 +1174,6 @@
     },
     "quality/no-known-value-widening": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 2
     }
   },
   "packages/components/src/investigation/incidents/RunbookAuthoringProposalCards.tsx": {
@@ -1244,7 +1227,7 @@
   },
   "packages/components/src/investigation/incidents/useIncidentProviderSelection.ts": {
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/components/src/investigation/integration-error.ts": {
@@ -1289,11 +1272,6 @@
   },
   "packages/components/src/layout/runbook-nav.ts": {
     "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/components/src/lib/jsonDisplay.ts": {
-    "quality/no-object-parameters": {
       "count": 1
     }
   },
@@ -1347,11 +1325,6 @@
   },
   "packages/components/src/runbook/runOutcome.ts": {
     "quality/no-unsafe-dictionary-type": {
-      "count": 1
-    }
-  },
-  "packages/components/src/runbook/runOutputFormat.ts": {
-    "quality/no-object-parameters": {
       "count": 1
     }
   },
@@ -1959,9 +1932,6 @@
     "quality/no-known-value-widening": {
       "count": 1
     },
-    "quality/no-object-parameters": {
-      "count": 4
-    },
     "quality/no-unknown-returns": {
       "count": 1
     }
@@ -2336,12 +2306,6 @@
     },
     "local/no-exported-string-unions": {
       "count": 1
-    },
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
-    "quality/no-known-value-widening": {
-      "count": 1
     }
   },
   "packages/desktop-cli/src/runtime/credential-file-lock.ts": {
@@ -2502,11 +2466,6 @@
   },
   "packages/i18n/src/backend.ts": {
     "quality/no-known-value-widening": {
-      "count": 1
-    }
-  },
-  "packages/i18n/src/hooks.ts": {
-    "react-hooks/preserve-manual-memoization": {
       "count": 1
     }
   },

@@ -102,9 +102,16 @@ export function useRunbookActionEditorFlow({
     tempActionIdsRef.current.clear();
   }, []);
 
+  const [previousRunbookId, setPreviousRunbookId] = useState(activeRunbook?.id);
+  if (previousRunbookId !== activeRunbook?.id) {
+    setPreviousRunbookId(activeRunbook?.id);
+    setExpandedId(null);
+    setDraftBaseline(null);
+    setUnsavedNudge(0);
+  }
   useEffect(() => {
-    resetActionEditorState();
-  }, [activeRunbook?.id, resetActionEditorState]);
+    tempActionIdsRef.current.clear();
+  }, [activeRunbook?.id]);
 
   const restoreCheckedForRef = useRef<string | null>(null);
   useEffect(() => {
@@ -128,9 +135,11 @@ export function useRunbookActionEditorFlow({
     setExpandedId(stored.action.id);
   }, [activeEditingRunbook, setEditingRunbook]);
 
-  useEffect(() => {
+  const [previousExpandedId, setPreviousExpandedId] = useState(expandedId);
+  if (previousExpandedId !== expandedId) {
+    setPreviousExpandedId(expandedId);
     setModelDropdownOpen(false);
-  }, [expandedId]);
+  }
 
   useEffect(() => {
     if (!modelDropdownOpen) {

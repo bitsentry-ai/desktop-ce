@@ -110,6 +110,17 @@ function keyringTargetSuffix(platform: string, architecture: string): string {
   return platform === 'win32' ? '-msvc' : ''
 }
 
+function keyringArchName(arch: number): string | undefined {
+  switch (arch) {
+    case 0: return 'ia32'
+    case 1: return 'x64'
+    case 2: return 'arm'
+    case 3: return 'arm64'
+    case 4: return 'universal'
+    default: return undefined
+  }
+}
+
 async function ensureCliRuntimeDependencies(
   nativeNodeModulesDir: string,
   projectRoot: string,
@@ -124,9 +135,9 @@ async function ensureCliRuntimeDependencies(
   // electron-builder can omit transitive optional N-API packages. Copy the
   // exact target binding explicitly; unpacking the loader alone is insufficient.
   await copyResolvedPackage('@napi-rs/keyring', nativeNodeModulesDir, projectRoot)
-  const targetArch = context.arch === undefined ? process.arch :
-    ({ 0: 'ia32', 1: 'x64', 2: 'arm', 3: 'arm64', 4: 'universal' } as Record<number, string>)[context.arch]
-  if (targetArch === undefined) throw new Error('Unsupported keyring target architecture')
+  const requestedArch = context.arch === undefined ? process.arch : keyringArchName(context.arch)
+  if (requestedArch === undefined) throw new Error('Unsupported keyring target architecture')
+  const targetArch = requestedArch
   const architectures = targetArch === 'universal' ? ['x64', 'arm64'] : [targetArch]
   for (const architecture of architectures) {
     const suffix = keyringTargetSuffix(context.electronPlatformName, architecture)

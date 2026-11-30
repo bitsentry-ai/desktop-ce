@@ -35,7 +35,7 @@ type DialogOpenResult = {
   filePaths: string[]
 }
 
-export type DesktopDialogWindow = object | null
+export type DesktopDialogWindow = { readonly id: number } | null
 
 export interface DesktopDialogPort {
   showSaveDialog(

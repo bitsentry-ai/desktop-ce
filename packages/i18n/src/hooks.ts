@@ -1,4 +1,3 @@
-import { useCallback } from "react";
 import { useTranslation as useTranslationBase } from "react-i18next";
 
 import {
@@ -27,23 +26,20 @@ export function useLocale(): UseLocaleResult {
     resolveSupportedLocale(i18n.resolvedLanguage) ??
     DEFAULT_LOCALE;
 
-  const setLocale = useCallback(
-    async (next: SupportedLocale) => {
-      await ensureLocaleResources(next, i18n);
-      await i18n.changeLanguage(next);
-      if (typeof window !== "undefined") {
-        try {
-          window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-        } catch {
-          /* ignore storage errors */
-        }
+  const setLocale = async (next: SupportedLocale) => {
+    await ensureLocaleResources(next, i18n);
+    await i18n.changeLanguage(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      } catch {
+        /* ignore storage errors */
       }
-      if (typeof document !== "undefined") {
-        document.documentElement.lang = next;
-      }
-    },
-    [i18n],
-  );
+    }
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = next;
+    }
+  };
 
   return {
     locale: current,

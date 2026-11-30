@@ -143,6 +143,64 @@ function newIncidentHeaderClass(activeId: string | null, incidentCount: number):
   return onList && incidentCount > 0 ? NEW_INCIDENT_HEADER_CLASS : NEW_INCIDENT_HEADER_QUIET_CLASS;
 }
 
+function syncSessionTokenUsage(
+  previous: {
+    activeId: string | null;
+    tokenUsageByIncident: Record<string, AgentThreadTokenUsage>;
+  } | null,
+  activeId: string | null,
+  tokenUsageByIncident: Record<string, AgentThreadTokenUsage>,
+  setSessionTokenUsage: (value: AgentThreadTokenUsage | undefined) => void,
+  setPrevious: (value: {
+    activeId: string | null;
+    tokenUsageByIncident: Record<string, AgentThreadTokenUsage>;
+  }) => void,
+): void {
+  if (
+    previous !== null &&
+    previous.activeId === activeId &&
+    previous.tokenUsageByIncident === tokenUsageByIncident
+  ) {
+    return;
+  }
+  setPrevious({ activeId, tokenUsageByIncident });
+  if (activeId === null) {
+    setSessionTokenUsage(undefined);
+    return;
+  }
+  setSessionTokenUsage(selectIncidentTokenUsage(tokenUsageByIncident, activeId));
+}
+
+function syncAutoOpenedArtifacts(
+  activeId: string | null,
+  artifactCount: number,
+  artifactsOpen: boolean,
+  autoOpenedThreadId: string | null,
+  setArtifactsOpen: (open: boolean) => void,
+  setAutoOpenedThreadId: (id: string | null) => void,
+): void {
+  if (activeId === null) {
+    if (artifactsOpen) {
+      setArtifactsOpen(false);
+    }
+    if (autoOpenedThreadId !== null) {
+      setAutoOpenedThreadId(null);
+    }
+    return;
+  }
+  if (autoOpenedThreadId === activeId) return;
+  if (artifactCount === 0) {
+    if (artifactsOpen) {
+      setArtifactsOpen(false);
+    }
+    return;
+  }
+  setAutoOpenedThreadId(activeId);
+  if (!artifactsOpen) {
+    setArtifactsOpen(true);
+  }
+}
+
 export default function IncidentsPage() {
   const { t } = useTranslation();
   const now = useNow();
@@ -185,6 +243,10 @@ export default function IncidentsPage() {
     | AgentThreadTokenUsage
     | undefined
   >();
+  const [previousTokenUsageSource, setPreviousTokenUsageSource] = useState<{
+    activeId: string | null;
+    tokenUsageByIncident: Record<string, AgentThreadTokenUsage>;
+  } | null>(null);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const integrationPorts = useDesktopIntegrationPorts();
   const closeRunbookRail = () => { setArtifactsOpen(false); };
@@ -193,7 +255,9 @@ export default function IncidentsPage() {
     runbookRailOpen: artifactsOpen,
     closeRunbookRail,
   });
-  const autoOpenedArtifactsThreadRef = useRef<string | null>(null);
+  const [autoOpenedThreadId, setAutoOpenedThreadId] = useState<string | null>(
+    null,
+  );
   const reconciledSessionIdsRef = useRef<Set<string>>(new Set());
   const checkingSessionIdsRef = useRef<Set<string>>(new Set());
 
@@ -313,13 +377,13 @@ export default function IncidentsPage() {
 
   // Access level is saved to the provider lock on handleSend and handleNewIncident.
   // No intermediate saves — changes before a send are in-memory only.
-  useEffect(() => {
-    if (activeId === null) {
-      setSessionTokenUsage(undefined);
-      return;
-    }
-    setSessionTokenUsage(selectIncidentTokenUsage(tokenUsageByIncident, activeId));
-  }, [activeId, tokenUsageByIncident]);
+  syncSessionTokenUsage(
+    previousTokenUsageSource,
+    activeId,
+    tokenUsageByIncident,
+    setSessionTokenUsage,
+    setPreviousTokenUsageSource,
+  );
 
   // Pre-populate prompt from ?prompt= URL param (e.g. launched from Runbook page)
   const applyUrlPrompt = useEffectEvent((prompt: string, incidentId: string) => {
@@ -777,23 +841,14 @@ export default function IncidentsPage() {
     ? incidents
     : incidents.filter((incident) => incident.archived !== true);
 
-  useEffect(() => {
-    if (activeId === null) {
-      setArtifactsOpen(false);
-      autoOpenedArtifactsThreadRef.current = null;
-      return;
-    }
-
-    if (autoOpenedArtifactsThreadRef.current !== activeId) {
-      setArtifactsOpen(false);
-    }
-
-    if (artifactCount === 0) return;
-    if (autoOpenedArtifactsThreadRef.current === activeId) return;
-
-    setArtifactsOpen(true);
-    autoOpenedArtifactsThreadRef.current = activeId;
-  }, [activeId, artifactCount]);
+  syncAutoOpenedArtifacts(
+    activeId,
+    artifactCount,
+    artifactsOpen,
+    autoOpenedThreadId,
+    setArtifactsOpen,
+    setAutoOpenedThreadId,
+  );
 
   // ── Thread status for UI state machine ────────────────────────────────────────
   const threadStatus: ThreadStatus = useMemo(() => {
