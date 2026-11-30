@@ -34,9 +34,10 @@ function readRequest(input: TicketOperationInput, mapping: ItopTicketMapping) {
     return { actionId: "get_object", input: { ...common, id: Number(input.ticketId) } };
   }
   const titleQuery = oqlString("%" + (input.query ?? "") + "%");
-  const predicate = input.operation === "read"
-    ? `${mapping.referenceField} = ${oqlString(input.ticketId ?? "")}`
-    : `(${mapping.titleField} LIKE ${titleQuery} OR ${mapping.referenceField} = ${oqlString(input.query ?? "")})`;
+  let predicate = `(${mapping.titleField} LIKE ${titleQuery} OR ${mapping.referenceField} = ${oqlString(input.query ?? "")})`;
+  if (input.operation === "read") {
+    predicate = `${mapping.referenceField} = ${oqlString(input.ticketId ?? "")}`;
+  }
   return { actionId: "list_objects", input: { ...common, query: `SELECT ${mapping.className} WHERE ${predicate}`, limit: input.operation === "read" ? 2 : input.limit, page: 1 } };
 }
 

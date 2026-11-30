@@ -21,9 +21,11 @@ export async function readBoundedResponseText(
     while (!done && text.length <= maxLength) {
       const chunk = await reader.read();
       done = chunk.done;
-      text += chunk.done
-        ? decoder.decode()
-        : decoder.decode(chunk.value, { stream: true });
+      if (chunk.done) {
+        text += decoder.decode();
+      } else {
+        text += decoder.decode(chunk.value, { stream: true });
+      }
     }
   } finally {
     if (!done) await reader.cancel().catch(() => undefined);

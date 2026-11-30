@@ -163,16 +163,16 @@ export async function runOrchestratedOperation<T>(
     catch: (cause) => toOrchestrationError(cause, options),
   });
 
-  const boundedOperation =
-    options.timeoutMs === undefined || options.timeoutMs === null
-      ? operation
-      : operation.pipe(
-          Effect.timeoutFail({
-            duration: options.timeoutMs,
-            onTimeout: () =>
-              new OrchestrationError("timeout", options.operation),
-          }),
-        );
+  let boundedOperation = operation;
+  if (options.timeoutMs !== undefined && options.timeoutMs !== null) {
+    boundedOperation = operation.pipe(
+      Effect.timeoutFail({
+        duration: options.timeoutMs,
+        onTimeout: () =>
+          new OrchestrationError("timeout", options.operation),
+      }),
+    );
+  }
 
   const outcome = await Effect.runPromise(Effect.either(boundedOperation));
   if (outcome._tag === "Left") {

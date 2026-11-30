@@ -1632,11 +1632,6 @@
       "count": 2
     }
   },
-  "packages/core/src/features/agent-runtime/customer-report-intake-tool.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
   "packages/core/src/features/agent-runtime/host-tools.ts": {
     "local/no-multiline-ternary": {
       "count": 16
@@ -1655,11 +1650,8 @@
     }
   },
   "packages/core/src/features/agent-runtime/integration-tools.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-unsafe-dictionary-type": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/core/src/features/agent-runtime/shared/capability-registry.ts": {
@@ -1670,20 +1662,7 @@
       "count": 1
     }
   },
-  "packages/core/src/features/agent-runtime/shared/effect-orchestration.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/core/src/features/agent-runtime/shared/local-process.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
   "packages/core/src/features/agent-runtime/ticket-tools.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 3
     }
@@ -2002,9 +1981,6 @@
     }
   },
   "packages/core/src/features/llm/modelCatalog.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-known-value-widening": {
       "count": 3
     }
@@ -2314,9 +2290,6 @@
   },
   "packages/core/src/shared/bounded-response.ts": {
     "local/filename-matches-export": {
-      "count": 1
-    },
-    "local/no-multiline-ternary": {
       "count": 1
     }
   },

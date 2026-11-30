@@ -172,9 +172,10 @@ async function terminatePosixTree(
   child.once('close', onExit)
   try {
     // Without a live group (not detached, or EPERM) fall back to the direct child.
-    const target = isProcessGroupAlive(pid)
-      ? { isGone: () => !isProcessGroupAlive(pid), signal: (name: NodeJS.Signals) => { signalProcessGroup(pid, name) } }
-      : { isGone: () => exitSeen || hasExited(child), signal: (name: NodeJS.Signals) => { signalChild(child, name) } }
+    let target = { isGone: () => exitSeen || hasExited(child), signal: (name: NodeJS.Signals) => { signalChild(child, name) } }
+    if (isProcessGroupAlive(pid)) {
+      target = { isGone: () => !isProcessGroupAlive(pid), signal: (name: NodeJS.Signals) => { signalProcessGroup(pid, name) } }
+    }
     if (target.isGone()) return 'already-exited'
 
     target.signal('SIGTERM')

@@ -76,9 +76,8 @@ export function isApiProviderEnabled(
       API_PROVIDER_KEYS.has(value as ModelCatalogProviderKey),
     )
 
-  const enabled: readonly ModelCatalogProviderKey[] = configured.length === 0
-    ? DEFAULT_DESKTOP_ENABLED_API_PROVIDERS
-    : [...new Set(configured)]
+  let enabled: readonly ModelCatalogProviderKey[] = DEFAULT_DESKTOP_ENABLED_API_PROVIDERS
+  if (configured.length > 0) enabled = [...new Set(configured)]
   return enabled.includes(providerKey)
 }
 
@@ -562,6 +561,14 @@ const LEGACY_RUNTIME_SELECTIONS: Partial<Record<
   },
 }
 
+function legacyRuntimeSelection(
+  providerKey: ModelCatalogProviderKey,
+  modelId: string | undefined,
+) {
+  if (modelId === undefined) return undefined
+  return LEGACY_RUNTIME_SELECTIONS[providerKey]?.[modelId]
+}
+
 /**
  * Resolve a UI catalog selection into the provider-facing model and traits.
  * Explicit runtime traits override catalog defaults so user controls remain
@@ -573,9 +580,7 @@ export function resolveCatalogModelRuntimeSelection(
   traitValues: Record<string, string | boolean> = {},
 ): CatalogModelRuntimeSelection {
   const model = getCatalogModel(providerKey, modelId)
-  const legacySelection = modelId === undefined
-    ? undefined
-    : LEGACY_RUNTIME_SELECTIONS[providerKey]?.[modelId]
+  const legacySelection = legacyRuntimeSelection(providerKey, modelId)
   return {
     modelId: model?.runtimeModelId ?? legacySelection?.modelId ?? modelId,
     traitValues: {
