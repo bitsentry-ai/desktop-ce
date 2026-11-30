@@ -26,6 +26,8 @@ Use Node from `.nvmrc`, init submodules, then `pnpm run setup`. Follow `.github/
 - Run Node tests before `pnpm --dir apps/desktop run prepare:native-deps`, which rebuilds `better-sqlite3` for Electron so Vitest can no longer load it.
 - Typecheck needs `electron-trpc` built first; browser tests need Playwright Chromium.
 
+- **Lint ratchet:** `eslint-suppressions.json` only shrinks. New code complies with every rule; growing a count or adding an inline disable for a ratcheted rule requires the `lint-ratchet-approved` PR label.
+
 ## Commits and PRs
 
 - `.github/workflows/change-guardrails.yml` checks the PR title and every commit subject: conventional type, optional lowercase scope, then a description starting with `a-z` and using only lowercase letters, digits, spaces and `.()/_-`. Subjects feed the changelog, so write them for users. Example: `fix(runbooks): let wazuh lookups name cve findings`.

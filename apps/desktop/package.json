@@ -31,7 +31,7 @@
     "typecheck": "tsc -b --noEmit",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "node ../../scripts/eslint/ts7-unavailable.mjs",
-    "lint:fix": "eslint . --fix",
+    "lint:fix": "eslint . --fix --max-warnings 0",
     "test": "pnpm --dir ../.. run plugins:build && vitest run --config vitest.config.ts",
     "test:watch": "vitest --config vitest.config.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",

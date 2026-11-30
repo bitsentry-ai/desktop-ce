@@ -1,0 +1,3221 @@
+{
+  "apps/desktop/scripts/notarize.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "apps/desktop/scripts/rewrite-update-manifest.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "apps/desktop/scripts/upload-r2-artifacts.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "apps/desktop/scripts/verify-r2-artifacts.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/agent-llm-adapter.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 34
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-citations.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-integration-read.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 6
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-model-switch.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-queue-persistence.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-queue-steer.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-runbook-summary.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/agent-runtime-ticket-reference.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/agent-streaming-flow.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/chat-bubble-overflow.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/chat-bubble-waiting.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/chat-copy-and-markdown.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/claude-code-provider.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/cli-probe.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/codex-provider.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/coding-agents-provider.service.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/cursor-acp-client.spec.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/cursor-provider.spec.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/host-mcp-server.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 5
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 11
+    }
+  },
+  "apps/desktop/src/__tests__/coding-agents/opencode-provider.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/compile-cache-bootstrap.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/customer-report-ui.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/database-migrations.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/desktop-state-handlers.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    },
+    "quality/no-widen-then-assert": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/dialog.handlers.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/error-source-credentials-store.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/error-source-handlers.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 9
+    },
+    "quality/no-widen-then-assert": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/error-source-sync.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/external-source-runbook-query-service.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "apps/desktop/src/__tests__/guided-tours.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/integration-actions-view.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/integration-deliveries-view.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/integration-sources-view.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/integrations/desktop-integrations-page.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/integrations/integration-connections-panel.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/knowledge-execution-panel.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/llm-model-catalog.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/llm-models.spec.ts": {
+    "quality/no-unknown-returns": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/markdown-table-scroll.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/model-capability.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/model-picker.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/oauth-token-refresher.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/posthog-error-sources.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/react-compiler-coverage.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/remediation-flow-ui.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/chat-citations.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/chat-data-compaction.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/chat-render-counts.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 5
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/command-palette.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/composer-queue.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/context-indicator.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/desktop-state-bootstrap.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/i18n-provider-locale-fallback.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-artifacts-panel.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-artifacts-rail-selection.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-artifacts-rail.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 8
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-chat-availability.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-integrations-rail.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-interrupted-turn.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 4
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-message-list.browser.test.tsx": {
+    "local/no-module-mocking": {
+      "count": 2
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/incident-turn-state.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/interaction-states.browser.test.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/json-evidence-block.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/navbar-incident-archive.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/navbar-incident-status.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/readable-json.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/record-table.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/remediation-resume-chip.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/results-column-split.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/results-json-tokens.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/results-outcome.spec.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/run-output-format.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/runbook-action-draft-guard.spec.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/runbook-authoring-proposal-cards.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/runbook-editor-header.spec.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/runbook-editor-title-save.spec.tsx": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/structured-output-display.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/turn-timeline.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/renderer/use-desktop-coding-agent-primary.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/runbook-import.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 12
+    }
+  },
+  "apps/desktop/src/__tests__/runbook-llm-action-fields.spec.tsx": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/runbook-picker.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/runbooks/runbook-result-recovery.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 4
+    },
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 13
+    }
+  },
+  "apps/desktop/src/__tests__/sentry-consent.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/settings/coding-agent-providers-section.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/__tests__/settings/desktop-app-settings-sections.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 11
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "apps/desktop/src/__tests__/settings/integration-permissions.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/__tests__/tool-card-progress.spec.tsx": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/main/features/agent-runtime/services/agent-runtime-retention.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/main/platform/app/dialog/dialog.handlers.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/main/platform/app/electron/index.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "apps/desktop/src/main/platform/app/electron/llm-models.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "apps/desktop/src/main/platform/app/electron/main.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "local/static-log-message": {
+      "count": 6
+    }
+  },
+  "apps/desktop/src/main/platform/app/electron/startup-fingerprint.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/agent-llm-adapter.service.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 5
+    },
+    "quality/no-known-value-widening": {
+      "count": 11
+    },
+    "quality/no-unknown-returns": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 24
+    }
+  },
+  "packages/coding-agents/src/agent-runtime.service.ts": {
+    "local/no-multiline-ternary": {
+      "count": 18
+    },
+    "quality/no-known-value-widening": {
+      "count": 14
+    },
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 58
+    }
+  },
+  "packages/coding-agents/src/agent.handlers.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/claude-code-env.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/claude-code-provider.service.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 15
+    }
+  },
+  "packages/coding-agents/src/cli-binary-resolution.ts": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    }
+  },
+  "packages/coding-agents/src/cli-probe.service.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 14
+    }
+  },
+  "packages/coding-agents/src/codex-app-server-client.ts": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/coding-agents/src/codex-incident-home.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/codex-provider.service.ts": {
+    "local/no-multiline-ternary": {
+      "count": 8
+    },
+    "quality/no-known-value-widening": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 19
+    }
+  },
+  "packages/coding-agents/src/coding-agents-debug-recorder.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/coding-agents/src/coding-agents-process-env.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/coding-agents-provider.service.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 8
+    }
+  },
+  "packages/coding-agents/src/coding-agents.handlers.ts": {
+    "quality/no-unknown-returns": {
+      "count": 3
+    }
+  },
+  "packages/coding-agents/src/composer.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    }
+  },
+  "packages/coding-agents/src/cursor-acp-client.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    }
+  },
+  "packages/coding-agents/src/cursor-provider.service.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 28
+    }
+  },
+  "packages/coding-agents/src/desktop-agent-runtime-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/desktop-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/coding-agents/src/host-mcp-server.service.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/coding-agents/src/host-tool-core.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/coding-agents/src/logger.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/coding-agents/src/opencode-provider.service.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 15
+    }
+  },
+  "packages/coding-agents/src/types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/ChatBubble.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    },
+    "react-hooks/static-components": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/CitationControls.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/Composer.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/ComposerBlockedNotice.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/ComposerQuestionCard.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/ContextIndicator.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    }
+  },
+  "packages/components/src/chat/JsonEvidenceBlock.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/ModelPicker.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/ProviderLogos.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/QueuedMessagesPanel.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/RemediationQuestionPanel.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 5
+    }
+  },
+  "packages/components/src/chat/ResponseStalledBadge.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/SendButton.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/ToolCallCard.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/TraitsDropdown.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/TurnTimeline.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/citationDom.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/citations.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/composerDispatch.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/customerReport.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/runtimeProjection.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/toolPresentation.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/chat/useComposerQueue.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/useCustomerReportIntake.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "packages/components/src/chat/utils.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/DesktopAppSettingsScaffold.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/DesktopBetaFeedbackPrompts.tsx": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/DesktopCommandPalette.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/DesktopIntegrationsPage.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/DesktopPosthog.ts": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 18
+    }
+  },
+  "packages/components/src/desktop/DesktopPosthogRenderer.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/DesktopRendererEntry.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/DesktopRendererMain.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/DesktopRunbookPage.tsx": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/DesktopSentry.tsx": {
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 8
+    }
+  },
+  "packages/components/src/desktop/DesktopStateBootstrap.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/components/src/desktop/DesktopStateBootstrapRuntime.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/RunbookActionList.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/RunbookEditorHeader.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/RunbookExpandedActionCard.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/RunbookLlmActionFields.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/RunbookPluginActionFields.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 14
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 20
+    }
+  },
+  "packages/components/src/desktop/runbook/actionHelpers.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/runbook/editorStateHelpers.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/types.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookActionEditorFlow.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookCatalogFlow.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    },
+    "react-hooks/refs": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookDeleteFlow.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookExecutionFlow.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookImportFlow.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookMetadataFlow.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/desktop/runbook/useRunbookResourceData.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    }
+  },
+  "packages/components/src/desktop/useDesktopCodingAgentPrimary.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/hooks/use-toast.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/hooks/useDebouncedAutoSave.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/integrations/DataSourcesManager.tsx": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/integrations/IntegrationConnectionsPanel.tsx": {
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/components/src/integrations/icons/index.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/IncidentArtifactsPanel.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "react-hooks/purity": {
+      "count": 2
+    }
+  },
+  "packages/components/src/investigation/IncidentArtifactsRail.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 6
+    },
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-object-parameters": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 7
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "packages/components/src/investigation/IncidentIntegrationsRail.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "packages/components/src/investigation/IntegrationActionsView.tsx": {
+    "local/no-exported-function-expressions": {
+      "count": 2
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 5
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/IntegrationDeliveriesView.tsx": {
+    "local/no-exported-function-expressions": {
+      "count": 3
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 6
+    }
+  },
+  "packages/components/src/investigation/IntegrationSourcesView.tsx": {
+    "local/no-exported-function-expressions": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 5
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/KnowledgeExecutionPanel.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-reflect-get": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "packages/components/src/investigation/RunbookPicker.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/RunbookProposalArtifact.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 6
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/artifacts-panel-state.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/incidents/IncidentsPage.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "packages/components/src/investigation/incidents/RunbookAuthoringProposalCards.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/incidents/incidentAgentRequest.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/incidents/incidentDesktopApi.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/investigation/incidents/incidentDraftStore.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/incidents/incidentListPersistence.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/investigation/incidents/incidentNormalize.ts": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/components/src/investigation/incidents/incidentStorage.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/incidents/types.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/incidents/useIncidentProviderSelection.ts": {
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "packages/components/src/investigation/integration-error.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/investigation/provider-selection.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/layout/Navbar.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "packages/components/src/layout/SidebarRows.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/layout/incident-nav-status.ts": {
+    "local/no-exported-string-unions": {
+      "count": 2
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/layout/navigation-context.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/layout/runbook-nav.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/lib/jsonDisplay.ts": {
+    "quality/no-object-parameters": {
+      "count": 1
+    }
+  },
+  "packages/components/src/lib/plainText.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/lib/utils.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/llm/modelDiscovery.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/markdown.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 8
+    }
+  },
+  "packages/components/src/markdownTableCompaction.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/runbook/FinalOutputPreview.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    }
+  },
+  "packages/components/src/runbook/RecordTableView.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/components/src/runbook/Results.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/runbook/ResultsDetailPanels.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/components/src/runbook/RunOutputBlock.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    }
+  },
+  "packages/components/src/runbook/StructuredOutputDisplay.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/components/src/runbook/StructuredValue.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/runbook/jsonTokens.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 5
+    }
+  },
+  "packages/components/src/runbook/recordTable.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/runbook/resultsStepStyles.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/runbook/runOutcome.ts": {
+    "local/no-exported-string-unions": {
+      "count": 2
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/runbook/runOutputFormat.ts": {
+    "quality/no-object-parameters": {
+      "count": 1
+    }
+  },
+  "packages/components/src/services/context.tsx": {
+    "local/no-exported-function-expressions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/services/contracts.ts": {
+    "local/no-exported-string-unions": {
+      "count": 21
+    },
+    "quality/no-unknown-returns": {
+      "count": 9
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 14
+    }
+  },
+  "packages/components/src/services/desktop-api.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/services/desktop-bridge-contract.ts": {
+    "local/no-exported-string-unions": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/components/src/services/desktop-ipc-client.ts": {
+    "quality/no-known-value-widening": {
+      "count": 15
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 43
+    }
+  },
+  "packages/components/src/services/desktop-ipc-contract.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/services/desktop-ipc-dispatcher.ts": {
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/components/src/services/desktop-ipc-payload-schemas.ts": {
+    "quality/no-unknown-returns": {
+      "count": 2
+    }
+  },
+  "packages/components/src/services/desktop-ipc-payload-validator.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/services/desktop-local-services.ts": {
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 7
+    }
+  },
+  "packages/components/src/services/desktop-trpc-router.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-function-expressions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/components/src/services/runbookExecutionEvents.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/AppearanceSettingsSection.tsx": {
+    "local/no-exported-function-expressions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/CodingAgentProvidersSection.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/components/src/settings/GlobalVariablesSettingsSection.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/IntegrationPermissions.tsx": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/SettingsRow.tsx": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/TelemetrySection.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/UpdateSettingsSection.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/settings/model-selection.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/components/src/shortcuts/Kbd.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 5
+    }
+  },
+  "packages/components/src/shortcuts/keys.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/components/src/shortcuts/registry.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/theme/ThemeProvider.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "packages/components/src/theme/theme.types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/theme/useTheme.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 2
+    }
+  },
+  "packages/components/src/tutorial/previews/TourIncidentsPreview.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/components/src/tutorial/previews/TourResultsPreview.tsx": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/components/src/tutorial/tour-definitions.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/components/src/types/api.types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 31
+    }
+  },
+  "packages/core/src/features/agent-runtime/agent-queue.store.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/agent-runtime/customer-report-intake-tool.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/agent-runtime/host-tools.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 16
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 5
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 10
+    }
+  },
+  "packages/core/src/features/agent-runtime/integration-tools.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/agent-runtime/shared/capability-registry.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/agent-runtime/shared/effect-orchestration.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/agent-runtime/shared/local-process.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/agent-runtime/ticket-tools.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/agent-runtime/tool-protocol.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/agent-runtime/types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 5
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/analytics/desktop-sentry-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/analytics/desktop-sentry.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 10
+    }
+  },
+  "packages/core/src/features/analytics/desktop-telemetry-consent.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/app-shell/desktop-menu.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/desktop-state/desktop-state.handlers.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unknown-returns": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 18
+    }
+  },
+  "packages/core/src/features/desktop/desktop-database-client.ts": {
+    "quality/no-known-value-widening": {
+      "count": 10
+    },
+    "quality/no-unknown-returns": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 55
+    }
+  },
+  "packages/core/src/features/desktop/desktop-database-seeding.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/desktop/desktop-edition-identity.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/desktop/desktop-electron-shell.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 10
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/desktop/desktop-oauth-callback-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/desktop/desktop-preload-bridge.ts": {
+    "quality/no-unknown-returns": {
+      "count": 7
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 10
+    }
+  },
+  "packages/core/src/features/desktop/desktop-preload-runtime.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/desktop/desktop-retirement.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/ports/inbound/ListDiagnosisResultsUseCase.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/ports/inbound/UpdateDiagnosisStateUseCase.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/ports/inbound/VerifyDiagnosisUseCase.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/ports/outbound/EvidenceVerificationService.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/ports/outbound/LLMService.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/use-cases/ListDiagnosisResultsUseCaseImpl.ts": {
+    "quality/no-known-value-widening": {
+      "count": 5
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/application/use-cases/VerifyDiagnosisUseCaseImpl.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/domain/entities/DiagnosisRecord.ts": {
+    "local/no-exported-string-unions": {
+      "count": 4
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 23
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/domain/value-objects/DiagnosisState.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/utils/mapDiagnosisSourceContext.ts": {
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 8
+    }
+  },
+  "packages/core/src/features/diagnosis-workflow/utils/mapRawToStateTexts.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/diagnosis/contracts/types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-error-source-credentials.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-error-source-sync.service.ts": {
+    "local/static-log-message": {
+      "count": 5
+    },
+    "quality/no-known-value-widening": {
+      "count": 8
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 25
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-error-sources.handlers.ts": {
+    "local/no-multiline-ternary": {
+      "count": 4
+    },
+    "local/static-log-message": {
+      "count": 9
+    },
+    "quality/no-known-value-widening": {
+      "count": 13
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 21
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-error-sources.types.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 15
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-external-source-runbook-query-service.ts": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 7
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-external-source-telemetry-storage.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 22
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-oauth-manager.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-oauth-token-refresher.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-plugin-error-source-actions.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-plugin-oauth-actions.ts": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-sqlite-error-events.adapter.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 10
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-sqlite-error-issues.adapter.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 6
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-sqlite-error-sources.adapter.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 9
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-sqlite-row.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/error-sources/desktop-sync-scheduler.service.ts": {
+    "local/static-log-message": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/error-sources/posthog-hogql.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 12
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 20
+    }
+  },
+  "packages/core/src/features/error-sources/posthog-query-format.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/core/src/features/error-sources/sentry-query-format.ts": {
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 7
+    }
+  },
+  "packages/core/src/features/jobs/desktop-job-runtime-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/jobs/desktop-job-runtime.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 14
+    }
+  },
+  "packages/core/src/features/llm/modelCatalog.ts": {
+    "local/no-exported-string-unions": {
+      "count": 4
+    },
+    "local/no-multiline-ternary": {
+      "count": 3
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/plugins/customer-reports.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/plugins/desktop-local-plugin-loader.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/plugins/desktop-plugin-index.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    }
+  },
+  "packages/core/src/features/plugins/desktop-plugin-registry.ts": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 17
+    }
+  },
+  "packages/core/src/features/plugins/desktop-plugin-runtime.node.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 6
+    }
+  },
+  "packages/core/src/features/plugins/desktop-plugin.handlers.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    }
+  },
+  "packages/core/src/features/plugins/integration-connections.ts": {
+    "local/no-multiline-ternary": {
+      "count": 4
+    }
+  },
+  "packages/core/src/features/plugins/integration-operations.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/plugins/integration-resources.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/plugins/itop-ticket-state.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/plugins/ticket-deadlines.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/plugins/time-tracking-adapter.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/authoring.ts": {
+    "local/no-exported-string-unions": {
+      "count": 4
+    },
+    "local/no-multiline-ternary": {
+      "count": 6
+    },
+    "quality/no-known-value-widening": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-dialog.handlers.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-object-parameters": {
+      "count": 4
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-global-variables-service.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-artifact-file.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-authoring-proposal.store.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-execution.service.ts": {
+    "local/no-exported-string-unions": {
+      "count": 2
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 19
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-handler-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-handler-yaml-bindings.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-result.store.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 12
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook-runtime.ts": {
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook.gateway.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook.handlers.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 4
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 6
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook.store.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 16
+    },
+    "quality/no-unknown-returns": {
+      "count": 7
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 47
+    }
+  },
+  "packages/core/src/features/runbooks/desktop-runbook.types.ts": {
+    "local/no-exported-string-unions": {
+      "count": 8
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 6
+    }
+  },
+  "packages/core/src/features/runbooks/execution/parse.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/runbooks/execution/snapshot.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/import-export.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/log-filter.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 6
+    }
+  },
+  "packages/core/src/features/runbooks/redactor.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 2
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/runbooks/resolver.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 2
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/settings/application/use-cases/settings.use-cases.ts": {
+    "quality/no-known-value-widening": {
+      "count": 3
+    },
+    "quality/no-object-parameters": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/settings/desktop-settings.handlers.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/src/features/settings/desktop-sqlite-settings-repository.adapter.ts": {
+    "quality/no-unknown-returns": {
+      "count": 5
+    }
+  },
+  "packages/core/src/features/updater/desktop-auto-updater.ts": {
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 3
+    }
+  },
+  "packages/core/src/features/updater/desktop-updater-policy.ts": {
+    "local/no-exported-string-unions": {
+      "count": 3
+    }
+  },
+  "packages/core/src/kernel/di-tokens.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/src/kernel/http-contract.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-string-unions": {
+      "count": 2
+    }
+  },
+  "packages/core/src/shared/bounded-response.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/src/shared/host-tool-error.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/src/shared/runbook-match.ts": {
+    "local/no-multiline-ternary": {
+      "count": 3
+    }
+  },
+  "packages/core/tests/agent-queue.store.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/customer-report-intake.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/customer-reports.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/desktop-job-runtime-races.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/core/tests/desktop-runbook-authoring-proposal.store.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/desktop-runbook-execution-snapshot.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/desktop-runbook-execution.service.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/desktop-runbook-result.store.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/desktop-runbook.gateway.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/desktop-state-incident-messages.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/desktop-state-result-ownership.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 5
+    }
+  },
+  "packages/core/tests/desktop-state-runbook-sync.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 7
+    }
+  },
+  "packages/core/tests/effect-orchestration.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/execute-shell-command.capability.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/generic-connection-contract.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 8
+    }
+  },
+  "packages/core/tests/host-tools.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 9
+    }
+  },
+  "packages/core/tests/integration-operations.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    }
+  },
+  "packages/core/tests/integration-read-failures.spec.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/integration-resources.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/integration-write-guard.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/core/tests/knowledge-tools.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 6
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/linked-resource-refresh.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/plugin-input-schema.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/process-kill-guard.spec.ts": {
+    "quality/no-chained-type-assertions": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/runbook-authoring.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/core/tests/runbook-execution-ownership.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/runbook-gateway.contract.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/runbook-llm-provider-fallback.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/runbook-worker-v2.spec.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/ssh-journal-query.capability.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/ticket-deadlines.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/ticket-tools.spec.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 6
+    }
+  },
+  "packages/desktop-cli/src/cli/runbooks-cli.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 2
+    },
+    "quality/no-unknown-returns": {
+      "count": 3
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 7
+    }
+  },
+  "packages/desktop-cli/src/packaging/after-pack.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-exported-string-unions": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/credential-file-lock.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/database-index.ts": {
+    "local/static-log-message": {
+      "count": 2
+    }
+  },
+  "packages/desktop-cli/src/runtime/desktop-coding-agents.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 7
+    },
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/desktop-job-runtime.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/desktop-runbook-runtime.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/desktop-runtime-paths.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/desktop-sentry.ts": {
+    "local/no-exported-function-expressions": {
+      "count": 9
+    },
+    "quality/no-chained-type-assertions": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/electron-app.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/integration-operation-store.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/integration-storage-backfill.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/desktop-cli/src/runtime/integration-storage-schema.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/keychain-plugin-cipher.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    }
+  },
+  "packages/desktop-cli/src/runtime/local-runbook-execution-host.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unknown-returns": {
+      "count": 2
+    }
+  },
+  "packages/desktop-cli/src/runtime/plugin-credentials-store.ts": {
+    "local/no-multiline-ternary": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/retirement-archive.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/runtime/sqlite-integration-storage.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/src/testing/cli-smoke-test.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/desktop-cli/src/testing/cli-stress-test.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    },
+    "local/no-multiline-ternary": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/desktop-cli/src/testing/cli-test-helpers.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 4
+    }
+  },
+  "packages/desktop-cli/src/testing/packaged-cli-smoke.ts": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/tests/local-runbook-execution-host.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 3
+    },
+    "local/no-multiline-ternary": {
+      "count": 2
+    },
+    "quality/no-reflect-apply": {
+      "count": 2
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
+    }
+  },
+  "packages/desktop-cli/tests/plugin-cli.spec.ts": {
+    "quality/no-unknown-returns": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/tests/plugin-credentials-store.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/tests/runbooks-cli.spec.ts": {
+    "local/no-module-mocking": {
+      "count": 1
+    }
+  },
+  "packages/desktop-cli/tests/sqlite-integration-cutover.spec.ts": {
+    "quality/no-unsafe-dictionary-type": {
+      "count": 1
+    }
+  },
+  "packages/i18n/src/backend.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    }
+  },
+  "packages/i18n/src/hooks.ts": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    }
+  },
+  "packages/i18n/src/instance.ts": {
+    "quality/no-known-value-widening": {
+      "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 2
+    }
+  },
+  "packages/i18n/src/provider.tsx": {
+    "local/filename-matches-export": {
+      "count": 1
+    }
+  }
+}
