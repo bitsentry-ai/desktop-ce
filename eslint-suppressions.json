@@ -2080,9 +2080,6 @@
     }
   },
   "packages/core/src/features/runbooks/authoring.ts": {
-    "local/no-multiline-ternary": {
-      "count": 6
-    },
     "quality/no-known-value-widening": {
       "count": 1
     },
@@ -2129,9 +2126,6 @@
     }
   },
   "packages/core/src/features/runbooks/desktop-runbook-execution.service.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-known-value-widening": {
       "count": 3
     },
@@ -2150,9 +2144,6 @@
     }
   },
   "packages/core/src/features/runbooks/desktop-runbook-result.store.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-unknown-returns": {
       "count": 2
     },
@@ -2180,9 +2171,6 @@
     "local/filename-matches-export": {
       "count": 1
     },
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unknown-returns": {
       "count": 4
     },
@@ -2191,9 +2179,6 @@
     }
   },
   "packages/core/src/features/runbooks/desktop-runbook.store.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-known-value-widening": {
       "count": 6
     },

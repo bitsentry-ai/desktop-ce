@@ -2142,11 +2142,10 @@ export class DesktopRunbookStore {
           let sourceId: string | null = null;
           if (action.type === "plugin") {
             body = action.pluginInput ?? null;
-            url =
-              typeof action.pluginAuth === "string" &&
-              action.pluginAuth.trim().length > 0
-                ? action.pluginAuth
-                : null;
+            url = null;
+            if (typeof action.pluginAuth === "string" && action.pluginAuth.trim().length > 0) {
+              url = action.pluginAuth;
+            }
             query = action.pluginActionId ?? null;
             sourceId = action.pluginId ?? null;
           } else if (action.sourceRef !== undefined && action.sourceRef.length > 0) {
@@ -2297,10 +2296,13 @@ export class DesktopRunbookStore {
       .map(async (source) => {
         const accessTokenRef = source.accessTokenRef?.trim();
         const refreshTokenRef = source.refreshTokenRef?.trim();
-        const encryptedCredentials =
-          this.errorSourceCredentialsStore === undefined
-            ? { accessToken: null, refreshToken: null }
-            : await this.errorSourceCredentialsStore.get(source.id);
+        let encryptedCredentials: Awaited<ReturnType<ErrorSourceCredentialsStore["get"]>> = {
+          accessToken: null,
+          refreshToken: null,
+        };
+        if (this.errorSourceCredentialsStore !== undefined) {
+          encryptedCredentials = await this.errorSourceCredentialsStore.get(source.id);
+        }
         const hasAccessTokenRef =
           (accessTokenRef !== undefined && accessTokenRef.length > 0) ||
           (encryptedCredentials.accessToken?.trim().length ?? 0) > 0;

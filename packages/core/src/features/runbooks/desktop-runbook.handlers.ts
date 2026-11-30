@@ -304,6 +304,8 @@ function findRunbookActionContextForIssue(
   };
 }
 
+type StartedRunbookExecution = { executionId: string; resultId: string };
+
 export function createDesktopRunbookHandlers(
   db: DesktopRunbookHandlersDatabase,
   dependencies: DesktopRunbookHandlerDependencies,
@@ -492,26 +494,29 @@ export function createDesktopRunbookHandlers(
         const current = await store.getRunbookOrThrow(runbookId);
         if (current.revisionNumber !== input.expectedRevisionNumber) throw new Error("The runbook changed after it was reviewed. Review the current revision before running it.");
       }
-      const result = runbookGateway === undefined
-        ? await executionService.start(runbookId, {
-            incidentThreadId,
-            parameterValues: asStringRecord(input.parameterValues),
-            triggerContext,
-            accessLevel: asAccessLevel(input.accessLevel),
-          })
-        : await runbookGateway.start({
-            runbookId,
-            expectedRevisionNumber: typeof input.expectedRevisionNumber === "number" ? input.expectedRevisionNumber : undefined,
-            requestKey: asString(
-              input.requestKey,
-              `gui:${crypto.randomUUID()}`,
-            ),
-            incidentId: incidentThreadId,
-            parameterValues: asStringRecord(input.parameterValues),
-            source: "manual",
-            triggerContext,
-            accessLevel: asAccessLevel(input.accessLevel),
-          });
+      let result: StartedRunbookExecution;
+      if (runbookGateway === undefined) {
+        result = await executionService.start(runbookId, {
+          incidentThreadId,
+          parameterValues: asStringRecord(input.parameterValues),
+          triggerContext,
+          accessLevel: asAccessLevel(input.accessLevel),
+        });
+      } else {
+        result = await runbookGateway.start({
+          runbookId,
+          expectedRevisionNumber: typeof input.expectedRevisionNumber === "number" ? input.expectedRevisionNumber : undefined,
+          requestKey: asString(
+            input.requestKey,
+            `gui:${crypto.randomUUID()}`,
+          ),
+          incidentId: incidentThreadId,
+          parameterValues: asStringRecord(input.parameterValues),
+          source: "manual",
+          triggerContext,
+          accessLevel: asAccessLevel(input.accessLevel),
+        });
+      }
       await logRunbookAccess("runbook.access.execute", {
         runbookId,
         executionId: result.executionId,

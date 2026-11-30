@@ -703,10 +703,10 @@ export class RunbookExecutionService {
     options: WaitForCompletionOptions | undefined,
   ): Promise<RunbookExecutionRecord | null> {
     const callerSignal = options?.signal ?? new AbortController().signal;
-    const timeoutMs =
-      typeof options?.timeoutMs === "number" && options.timeoutMs > 0
-        ? options.timeoutMs
-        : undefined;
+    let timeoutMs: number | undefined;
+    if (typeof options?.timeoutMs === "number" && options.timeoutMs > 0) {
+      timeoutMs = options.timeoutMs;
+    }
 
     try {
       return await runOrchestratedOperation({
@@ -1862,10 +1862,12 @@ export class RunbookExecutionService {
     }
     let providerKey: LlmSelection["providerKey"] = action.llmProviderKey;
     if (model !== undefined && model.trim().length > 0) {
-      const resolved =
-        providerKey === undefined
-          ? resolveCatalogModel(model)
-          : resolveCatalogModelForProvider(providerKey, model);
+      let resolved: ReturnType<typeof resolveCatalogModel>;
+      if (providerKey === undefined) {
+        resolved = resolveCatalogModel(model);
+      } else {
+        resolved = resolveCatalogModelForProvider(providerKey, model);
+      }
       if (resolved === undefined && providerKey === undefined) {
         throw new Error(
           `Unknown LLM model "${model}". Use a model ID or display name from the catalog.`,

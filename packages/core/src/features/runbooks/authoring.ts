@@ -482,19 +482,18 @@ function cloneRunbook(runbook: RunbookRecord): MutableRunbook {
   };
 }
 
+function cloneOptionalJson<T>(value: T | undefined): T | undefined {
+  if (value === undefined) return undefined;
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 function cloneAction(action: RunbookActionRecord): RunbookActionRecord {
   return {
     ...action,
     headers: action.headers?.map((header) => ({ ...header })),
     parameters: action.parameters?.map((parameter) => ({ ...parameter })),
-    logFilter:
-      action.logFilter === undefined
-        ? undefined
-        : JSON.parse(JSON.stringify(action.logFilter)),
-    telemetryConfig:
-      action.telemetryConfig === undefined
-        ? undefined
-        : JSON.parse(JSON.stringify(action.telemetryConfig)),
+    logFilter: cloneOptionalJson(action.logFilter),
+    telemetryConfig: cloneOptionalJson(action.telemetryConfig),
   };
 }
 
@@ -555,9 +554,8 @@ function reconcileStepOutputPlaceholders(
   const outputReferencePattern = /\$\{steps\.(\d+)\.output\}/g;
 
   return actions.map((action, actionIndex) => {
-    const actionIds = updatedActionIds.has(normalizeString(action.id))
-      ? referenceActionIds
-      : originalActionIds;
+    let actionIds = originalActionIds;
+    if (updatedActionIds.has(normalizeString(action.id))) actionIds = referenceActionIds;
     const normalizeValue = (value: string | undefined): string | undefined =>
       value?.replace(outputReferencePattern, (match, referenceIndexText: string) => {
         const referenceId = actionIds[Number(referenceIndexText)];
@@ -868,9 +866,12 @@ function validateLlmActionFields(action: RunbookActionRecord, errors: string[]):
   if (model.length === 0 || /^\{\{[^{}]+\}\}$/.test(model)) return;
   if (action.llmProviderKey === "openai_compatible") return;
 
-  const resolved = action.llmProviderKey === undefined
-    ? resolveCatalogModel(model)
-    : resolveCatalogModelForProvider(action.llmProviderKey, model);
+  let resolved: ReturnType<typeof resolveCatalogModel>;
+  if (action.llmProviderKey === undefined) {
+    resolved = resolveCatalogModel(model);
+  } else {
+    resolved = resolveCatalogModelForProvider(action.llmProviderKey, model);
+  }
   if (resolved === undefined) {
     errors.push(`LLM action "${action.title}" references unknown model "${model}". Use a model ID or display name from the catalog.`);
     return;
@@ -1269,10 +1270,10 @@ export function createRunbookCreationProposal(
     input.normalizedFindings,
   );
 
-  const draftDiffs =
-    input.parentRunbook === undefined
-      ? undefined
-      : buildDraftActionDiffs(input.parentRunbook, proposedRunbook);
+  let draftDiffs: ReturnType<typeof buildDraftActionDiffs> | undefined;
+  if (input.parentRunbook !== undefined) {
+    draftDiffs = buildDraftActionDiffs(input.parentRunbook, proposedRunbook);
+  }
   const validation = validateRunbook(proposedRunbook);
   if (draftDiffs !== undefined) {
     validation.warnings.push(...draftDiffs.warnings);
@@ -1476,6 +1477,11 @@ export function requestRunbookAuthoringRevision(
   };
 }
 
+function cloneOptionalRunbook(runbook: RunbookRecord | undefined): MutableRunbook | undefined {
+  if (runbook === undefined) return undefined;
+  return cloneRunbook(runbook);
+}
+
 function cloneProposalForRestore(
   proposal: RunbookAuthoringProposal,
 ): RunbookAuthoringProposal {
@@ -1484,10 +1490,7 @@ function cloneProposalForRestore(
       ...proposal,
       proposedRunbook: cloneRunbook(proposal.proposedRunbook),
       operations: proposal.operations?.map(cloneOperation),
-      originalRunbook:
-        proposal.originalRunbook === undefined
-          ? undefined
-          : cloneRunbook(proposal.originalRunbook),
+      originalRunbook: cloneOptionalRunbook(proposal.originalRunbook),
       operationDiffs: proposal.operationDiffs.map((diff) => ({ ...diff })),
       validation: {
         ...proposal.validation,

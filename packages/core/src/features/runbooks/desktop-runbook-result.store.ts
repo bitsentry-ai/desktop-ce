@@ -14,6 +14,18 @@ type RunbookExecutionRecord = NonNullable<
   ReturnType<typeof parseSharedExecutionSnapshot>
 >
 
+function snapshotSessionWhere(resultId: string, snapshot: RunbookExecutionRecord) {
+  if (isTerminalExecutionStatus(snapshot.status)) {
+    return {
+      id: resultId,
+      OR: [{ status: "running" }, { status: snapshot.status }],
+    };
+  }
+  return { id: resultId, status: snapshot.status };
+}
+
+type OptionalStartedAt = { startedAt?: string };
+
 interface RunbookResultContext {
   runbook: {
     revisionNumber: number
@@ -267,12 +279,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
     const updatedAt = new Date().toISOString()
     const updateResult = await this.db.investigationSession.updateMany({
-      where: isTerminalExecutionStatus(snapshot.status)
-        ? {
-            id: resultId,
-            OR: [{ status: 'running' }, { status: snapshot.status }],
-          }
-        : { id: resultId, status: snapshot.status },
+      where: snapshotSessionWhere(resultId, snapshot),
       data: {
         status: snapshot.status,
         completedAt: snapshot.completedAt ?? null,
@@ -629,13 +636,14 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     session: Record<string, unknown>,
     completedAt: string,
   ): Promise<void> {
+    const startedAt = asString(session.startedAt)
+    const startedAtField: OptionalStartedAt = {}
+    if (startedAt.length > 0) startedAtField.startedAt = startedAt
     await this.db.investigationSession.update({
       where: { id: resultId },
       data: {
         status: 'failed',
-        ...(asString(session.startedAt).length > 0
-          ? { startedAt: asString(session.startedAt) }
-          : {}),
+        ...startedAtField,
         completedAt,
         executionSnapshotJson: this.interruptedSnapshotJson(session, completedAt),
         updatedAt: completedAt,
