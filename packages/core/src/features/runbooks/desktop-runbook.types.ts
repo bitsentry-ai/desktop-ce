@@ -1,33 +1,24 @@
+import type { z } from "zod";
 import type {
+  executionStatusSchema,
+  executionStepStatusSchema,
   LogFilterConfig,
+  runbookActionTypeSchema,
+  runbookExecutionCompletionReasonSchema,
+  runbookExecutionSourceSchema,
+  runbookHttpMethodSchema,
+  runbookLlmProviderKeyWithCliSchema,
+  runbookTriggerSurfaceSchema,
 } from "./runbooks.schemas";
 import type { RunbookExportArtifactV1 } from "./export.schemas";
 
 import type { ErrorSourceType } from "../error-sources/desktop-error-sources.types";
 
-export type RunbookActionType =
-  | "shell"
-  | "llm"
-  | "http"
-  | "plugin"
-  | "external_source"
-  | "telemetry_existing_entry"
-  | "data_source_query"
-  | "telemetry_ingest"
-  | "diagnosis";
-export type RunbookHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-export type RunbookLlmProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter"
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
+export type RunbookActionType = z.infer<typeof runbookActionTypeSchema>;
+export type RunbookHttpMethod = z.infer<typeof runbookHttpMethodSchema>;
+export type RunbookLlmProviderKey = z.infer<
+  typeof runbookLlmProviderKeyWithCliSchema
+>;
 
 export interface RunbookHttpHeader {
   key: string;
@@ -140,36 +131,17 @@ export interface RunbookContextV1<TTelemetryActionConfig = unknown> {
   }>;
 }
 
-export type RunbookExecutionStatus =
-  | "awaiting_approval"
-  | "queued"
-  | "pending"
-  | "running"
-  | "claim_expired"
-  | "completed"
-  | "failed"
-  | "cancelled";
-export type RunbookExecutionCompletionReason =
-  | "success"
-  | "step_failed"
-  | "user_cancelled"
-  | "idle_timeout"
-  | "app_shutdown"
-  | "lease_expired";
-export type RunbookExecutionStepStatus =
-  | "awaiting_approval"
-  | "skipped"
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
-export type RunbookExecutionSource = "manual" | "agent";
-export type RunbookTriggerSurface =
-  | "runbooks"
-  | "incident_detail"
-  | "incident_workspace"
-  | "diagnosis";
+export type RunbookExecutionStatus = z.infer<typeof executionStatusSchema>;
+export type RunbookExecutionCompletionReason = z.infer<
+  typeof runbookExecutionCompletionReasonSchema
+>;
+export type RunbookExecutionStepStatus = z.infer<
+  typeof executionStepStatusSchema
+>;
+export type RunbookExecutionSource = z.infer<
+  typeof runbookExecutionSourceSchema
+>;
+export type RunbookTriggerSurface = z.infer<typeof runbookTriggerSurfaceSchema>;
 
 export interface RunbookTriggerContext {
   entrypoint: RunbookTriggerSurface;

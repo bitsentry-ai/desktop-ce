@@ -6,8 +6,19 @@
  */
 
 import type { ToolCallCard } from "./types";
+import { z } from "zod";
 
-export type ToolKind = "runbook" | "command" | "logs" | "request" | "lookup" | "draft" | "other";
+export const toolKindSchema = z.enum([
+  "runbook",
+  "command",
+  "logs",
+  "request",
+  "lookup",
+  "draft",
+  "other",
+]);
+
+export type ToolKind = z.infer<typeof toolKindSchema>;
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 

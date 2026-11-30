@@ -2,18 +2,22 @@ import {
   getUpdateDownloadPolicy,
   type AutoUpdaterDisabledReasonCode,
 } from './desktop-updater-policy'
+import { z } from "zod";
 
 export const UPDATER_STATE_CHANNEL = 'bitsentry:updater:state'
+export const updaterStatusSchema = z.enum([
+  "disabled",
+  "idle",
+  "checking",
+  "available",
+  "downloading",
+  "downloaded",
+  "installing",
+  "error",
+]);
 
 export type UpdaterStatus =
-  | 'disabled'
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'downloading'
-  | 'downloaded'
-  | 'installing'
-  | 'error'
+  z.infer<typeof updaterStatusSchema>
 
 export interface UpdaterState {
   status: UpdaterStatus

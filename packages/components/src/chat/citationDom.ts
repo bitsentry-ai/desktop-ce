@@ -11,6 +11,7 @@ import { openDisclosure } from "./disclosureStore";
 import { deriveTurnTimeline, finalTextSourceId, iterationTextSourceId } from "./turnTimelineRows";
 import { isSelectionRectVisible, type SelectionRect } from "./selectionActions";
 import type { ChatMessage } from "./types";
+import { z } from "zod";
 
 export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
@@ -354,6 +355,12 @@ const HIGHLIGHT_FADE_MS = 450;
 const HIGHLIGHT_TOTAL_MS = 1.5 * PULSE_DURATION_MS + HIGHLIGHT_HOLD_MS + HIGHLIGHT_FADE_MS;
 const HIGHLIGHT_PEAK = 0.45;
 const HIGHLIGHT_OPACITY = "--bitsentry-citation-highlight-opacity";
+export const citationRevealOutcomeSchema = z.enum([
+  "highlighted",
+  "changed",
+  "missing",
+  "cancelled",
+]);
 const HIGHLIGHT_NAME = "bitsentry-citation";
 
 function prefersReducedMotion(): boolean {
@@ -428,7 +435,7 @@ function pulseCitation(source: HTMLElement, citation: AssistantCitation, initial
 }
 
 /** How a reveal ended; "cancelled" when the engineer scrolled, clicked, pressed Escape or started another reveal first. */
-export type CitationRevealOutcome = "highlighted" | "changed" | "missing" | "cancelled";
+export type CitationRevealOutcome = z.infer<typeof citationRevealOutcomeSchema>;
 
 export interface CitationRevealList {
   /** The element that scrolls the messages. */

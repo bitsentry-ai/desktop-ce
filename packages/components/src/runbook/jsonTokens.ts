@@ -1,3 +1,13 @@
+import { z } from "zod";
+
+export const jsonTokenKindSchema = z.enum([
+  "key",
+  "string",
+  "number",
+  "literal",
+  "punctuation",
+  "text",
+]);
 /**
  * Splits pretty-printed JSON into coloured runs for the Results output block.
  *
@@ -9,12 +19,7 @@
  */
 
 export type JsonTokenKind =
-  | "key"
-  | "string"
-  | "number"
-  | "literal"
-  | "punctuation"
-  | "text";
+  z.infer<typeof jsonTokenKindSchema>;
 
 export interface JsonToken {
   kind: JsonTokenKind;

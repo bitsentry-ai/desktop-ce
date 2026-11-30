@@ -1,5 +1,6 @@
 import type { MouseEventHandler, ReactNode } from "react";
 import { cn } from "../lib/utils";
+import { z } from "zod";
 
 /** The title of the settings section on show, in Dashboard and Desktop alike: 20px/28px semibold. */
 export const settingsPageTitleClass = "text-xl font-semibold leading-7 tracking-[-0.01em] text-foreground";
@@ -9,6 +10,11 @@ export const settingsSectionTitleClass = "text-[15px] font-semibold leading-[22p
 export const settingsDescriptionClass = "text-[13px] leading-5 text-muted-foreground";
 /** Row label: 14px/20px medium. */
 export const settingsLabelClass = "block text-sm font-medium leading-5 text-foreground";
+export const settingsRowControlLayoutSchema = z.enum([
+  "field",
+  "compact",
+  "switch",
+]);
 
 /**
  * How the control sits beside its label.
@@ -16,7 +22,7 @@ export const settingsLabelClass = "block text-sm font-medium leading-5 text-fore
  * - `compact`: buttons. Under the label at their own width on narrow screens, right-aligned on wide ones.
  * - `switch`: switches and checkboxes. Always on the right, since they never squeeze the label.
  */
-export type SettingsRowControlLayout = "field" | "compact" | "switch";
+export type SettingsRowControlLayout = z.infer<typeof settingsRowControlLayoutSchema>;
 
 export interface SettingsRowProps {
   label: ReactNode;

@@ -1,12 +1,17 @@
+import { z } from "zod";
+
+export const desktopUpdaterStatusSchema = z.enum([
+  "disabled",
+  "idle",
+  "checking",
+  "available",
+  "downloading",
+  "downloaded",
+  "installing",
+  "error",
+]);
 export type DesktopUpdaterStatus =
-  | "disabled"
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "installing"
-  | "error";
+  z.infer<typeof desktopUpdaterStatusSchema>;
 
 export type DesktopUpdaterState = {
   status: DesktopUpdaterStatus;

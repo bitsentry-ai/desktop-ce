@@ -16,6 +16,13 @@ import {
   replaceRunbookInList,
   RUNBOOKS_KEY,
 } from "./storageHelpers";
+import { z } from "zod";
+
+export const draftReconcileModeSchema = z.enum([
+  "adopt",
+  "preserve-actions",
+  "keep-actions",
+]);
 
 /**
  * How `replaceRunbook` reconciles the open draft with the persisted runbook.
@@ -26,7 +33,7 @@ import {
  * draft's whole action list, including unsaved new actions, for a save that
  * changes only the runbook's metadata.
  */
-export type DraftReconcileMode = "adopt" | "preserve-actions" | "keep-actions";
+export type DraftReconcileMode = z.infer<typeof draftReconcileModeSchema>;
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,

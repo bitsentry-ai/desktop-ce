@@ -4,32 +4,43 @@
  */
 
 import type { SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
+import { z } from "zod";
+
+export const agentSessionStateSchema = z.enum([
+  "IDLE",
+  "RUNNING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
 
 export type AgentSessionState =
-  | "IDLE"
-  | "RUNNING"
-  | "COMPLETED"
-  | "FAILED"
-  | "CANCELLED";
+  z.infer<typeof agentSessionStateSchema>;
+export const agentActivityPhaseSchema = z.enum([
+  "asking_model",
+  "running_runbook",
+  "waiting_for_summary",
+]);
 
 export type AgentActivityPhase =
-  | "asking_model"
-  | "running_runbook"
-  | "waiting_for_summary";
+  z.infer<typeof agentActivityPhaseSchema>;
 
 export type DesktopIpcError = {
   code?: string;
   message?: string;
 };
+export const threadStatusSchema = z.enum([
+  "idle",
+  "blocked_no_runbook",
+  "ready",
+  "streaming",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 export type ThreadStatus =
-  | "idle"
-  | "blocked_no_runbook"
-  | "ready"
-  | "streaming"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  z.infer<typeof threadStatusSchema>;
 
 export interface ToolCallCard {
   toolCallId: string;
@@ -182,16 +193,19 @@ export interface ComposerCsvAttachment {
   rowCount: number;
   totalRowCount: number;
 }
+export const composerTextAttachmentMimeTypeSchema = z.enum([
+  "text/plain",
+  "text/yaml",
+  "text/x-yaml",
+  "application/yaml",
+  "application/x-yaml",
+  "text/markdown",
+  "text/x-markdown",
+  "application/json",
+]);
 
 export type ComposerTextAttachmentMimeType =
-  | "text/plain"
-  | "text/yaml"
-  | "text/x-yaml"
-  | "application/yaml"
-  | "application/x-yaml"
-  | "text/markdown"
-  | "text/x-markdown"
-  | "application/json";
+  z.infer<typeof composerTextAttachmentMimeTypeSchema>;
 
 export interface ComposerTextAttachment {
   id: string;
@@ -206,6 +220,10 @@ export type ComposerAttachment =
   | ComposerImageAttachment
   | ComposerCsvAttachment
   | ComposerTextAttachment;
+export const accessLevelSchema = z.enum([
+  "auto-accept-edits",
+  "full-access",
+]);
 
 // ---------------------------------------------------------------------------
 // Access Level
@@ -217,7 +235,11 @@ export type ComposerAttachment =
  * - auto-accept-edits:  Allow bounded analysis/file tools, block shell execution.
  * - full-access:        Allow unrestricted tool execution including shell and HTTP.
  */
-export type AccessLevel = 'auto-accept-edits' | 'full-access'
+export type AccessLevel = z.infer<typeof accessLevelSchema>
+export const interactionModeSchema = z.enum([
+  "default",
+  "plan",
+]);
 export const DEFAULT_ACCESS_LEVEL: AccessLevel = 'auto-accept-edits'
 
 export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = {
@@ -240,7 +262,7 @@ export const ACCESS_LEVEL_DESCRIPTIONS: Record<AccessLevel, string> = {
  * - default: Normal assistant behavior (Build/Chat mode in T3Code)
  * - plan:    Structured planning before execution (Plan mode in T3Code)
  */
-export type InteractionMode = 'default' | 'plan'
+export type InteractionMode = z.infer<typeof interactionModeSchema>
 export const DEFAULT_INTERACTION_MODE: InteractionMode = 'default'
 
 export const INTERACTION_MODE_LABELS: Record<InteractionMode, string> = {

@@ -1,4 +1,11 @@
-export type SecureValueNamespace = "params" | "globals" | "custom";
+import { z } from "zod";
+
+export const secureValueNamespaceSchema = z.enum([
+  "params",
+  "globals",
+  "custom",
+]);
+export type SecureValueNamespace = z.infer<typeof secureValueNamespaceSchema>;
 
 export interface SecureValueDescriptor {
   key: string;

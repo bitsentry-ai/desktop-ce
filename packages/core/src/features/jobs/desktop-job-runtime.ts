@@ -1,6 +1,15 @@
 import { randomUUID } from 'crypto'
+import { z } from "zod";
 
-export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+export const jobStatusSchema = z.enum([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export type JobStatus = z.infer<typeof jobStatusSchema>
 
 export interface JobRunRecord {
   id: string

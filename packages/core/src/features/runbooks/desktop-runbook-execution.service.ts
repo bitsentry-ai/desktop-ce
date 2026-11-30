@@ -66,6 +66,7 @@ import {
   type RunbookParameterValues,
   type RunbookRecord,
 } from "./desktop-runbook.types";
+import { z } from "zod";
 
 const RUNBOOK_EXECUTION_EVENT_CHANNEL = "bitsentry:runbooks:execution";
 const MAX_AI_TOOL_ITERATIONS = 8;
@@ -77,13 +78,20 @@ const RUNBOOK_SHELL_STEP_TIMEOUT_MS = 300_000;
 const RUNBOOK_LLM_STEP_TIMEOUT_MS = 300_000;
 const SHELL_STEP_EMIT_THROTTLE_MS = 250;
 const EXECUTION_CONTROL_HEARTBEAT_INTERVAL_MS = 2_000;
+export const runbookExecutionEditionSchema = z.enum([
+  "pro",
+  "ce",
+]);
 
-export type RunbookExecutionEdition = "pro" | "ce";
+export type RunbookExecutionEdition = z.infer<typeof runbookExecutionEditionSchema>;
+export const localAiProviderKeySchema = z.enum([
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
 export type LocalAiProviderKey =
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
+  z.infer<typeof localAiProviderKeySchema>;
 
 export interface LocalAiTokenUsage {
   inputTokens: number;

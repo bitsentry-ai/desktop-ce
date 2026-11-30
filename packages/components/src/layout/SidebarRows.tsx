@@ -2,6 +2,18 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, X } from "lucide-react";
 import { cn } from "../lib/utils";
+import { z } from "zod";
+
+export const sidebarRunStateSchema = z.enum([
+  "running",
+  "queued",
+  "needs-input",
+  "failed",
+  "done",
+  "completed",
+  "cancelled",
+  "idle",
+]);
 
 /**
  * Sidebar rows shared by the Dashboard and Desktop navigation. Modelled on
@@ -9,7 +21,7 @@ import { cn } from "../lib/utils";
  * itself ("Running" with a spinner), and a single muted "View all" link.
  */
 
-export type SidebarRunState = "running" | "queued" | "needs-input" | "failed" | "done" | "completed" | "cancelled" | "idle";
+export type SidebarRunState = z.infer<typeof sidebarRunStateSchema>;
 
 export function SidebarStatusGlyph({ state, label }: { state: SidebarRunState; label: string }) {
   const base = "inline-flex size-3.5 shrink-0 items-center justify-center";

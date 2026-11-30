@@ -2,15 +2,20 @@ import {
   DiagnosisState,
   type DiagnosisStateValue,
 } from "../value-objects/DiagnosisState";
+import { z } from "zod";
+
+export const logCategorySchema = z.enum([
+  "security",
+  "infrastructure",
+  "application",
+  "unknown",
+]);
 
 /**
  * Log category type for RBAC filtering
  */
 export type LogCategory =
-  | "security"
-  | "infrastructure"
-  | "application"
-  | "unknown";
+  z.infer<typeof logCategorySchema>;
 
 export type DiagnosisSourceCategory =
   | "telemetry"
@@ -23,16 +28,24 @@ export type DiagnosisSourceKind =
   | "error_issue"
   | "unknown"
   | (string & {});
+export const diagnosisLogLevelSchema = z.enum([
+  "infrastructure",
+  "application",
+  "unknown",
+]);
 
-export type DiagnosisLogLevel = "infrastructure" | "application" | "unknown";
+export type DiagnosisLogLevel = z.infer<typeof diagnosisLogLevelSchema>;
+export const diagnosisSeveritySchema = z.enum([
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "info",
+  "unknown",
+]);
 
 export type DiagnosisSeverity =
-  | "critical"
-  | "high"
-  | "medium"
-  | "low"
-  | "info"
-  | "unknown";
+  z.infer<typeof diagnosisSeveritySchema>;
 
 export interface DiagnosisSourceRef {
   sourceTableName: string;
@@ -49,11 +62,16 @@ export interface StateHistoryEntry {
   transitionedAt: Date;
   metadata?: Record<string, unknown>;
 }
+export const diagnosisOperationSchema = z.enum([
+  "diagnose",
+  "verify",
+  "recommend",
+]);
 
 /**
  * Operations that can produce diagnosis text
  */
-export type DiagnosisOperation = "diagnose" | "verify" | "recommend";
+export type DiagnosisOperation = z.infer<typeof diagnosisOperationSchema>;
 
 /**
  * State texts associated with each operation

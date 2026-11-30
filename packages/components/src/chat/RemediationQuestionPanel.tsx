@@ -4,9 +4,16 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { ComposerQuestionCard, QuestionOption, QuestionPrimaryButton } from "./ComposerQuestionCard";
+import { z } from "zod";
+
+export const remediationFlowToneSchema = z.enum([
+  "neutral",
+  "success",
+  "destructive",
+]);
 
 /** Success marks a finished fix and destructive a failed or rejected one; every other status is neutral. */
-export type RemediationFlowTone = "neutral" | "success" | "destructive";
+export type RemediationFlowTone = z.infer<typeof remediationFlowToneSchema>;
 
 /** A short state shown on an option. A check badge, as a Wazuh check, has a dashed border to tell it apart. */
 export interface RemediationFlowBadge {

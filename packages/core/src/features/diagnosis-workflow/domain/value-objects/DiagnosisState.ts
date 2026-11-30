@@ -1,14 +1,19 @@
+import { z } from "zod";
+
+export const diagnosisStateValueSchema = z.enum([
+  "pending",
+  "llm_assessed",
+  "verification_pending",
+  "verified",
+  "completed",
+  "failed",
+]);
 /**
  * Value Object: DiagnosisState
  * Represents the processing state of a diagnosis record
  */
 export type DiagnosisStateValue =
-  | "pending"
-  | "llm_assessed"
-  | "verification_pending"
-  | "verified"
-  | "completed"
-  | "failed";
+  z.infer<typeof diagnosisStateValueSchema>;
 
 const VALID_STATES: DiagnosisStateValue[] = [
   "pending",

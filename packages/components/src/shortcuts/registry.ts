@@ -11,6 +11,7 @@ import {
   SunMoon,
 } from "lucide-react";
 import type { ShortcutKeys } from "./keys";
+import { z } from "zod";
 
 export type ShortcutIcon = ComponentType<{ className?: string; size?: number | string }>;
 
@@ -38,8 +39,15 @@ export const SHORTCUT_GROUP_LABEL_KEYS: Record<string, string> = {
   navigation: "common.shortcuts.groups.navigation",
   actions: "common.shortcuts.groups.actions",
 };
+export const navigationRouteNameSchema = z.enum([
+  "incidents",
+  "runbooks",
+  "results",
+  "integrations",
+  "settings",
+]);
 
-export type NavigationRouteName = "incidents" | "runbooks" | "results" | "integrations" | "settings";
+export type NavigationRouteName = z.infer<typeof navigationRouteNameSchema>;
 
 export const DEFAULT_NAVIGATION_ROUTES: Record<NavigationRouteName, string> = {
   incidents: "/incidents",

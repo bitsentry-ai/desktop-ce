@@ -22,6 +22,7 @@ import {
   type DesktopCliProbeResult,
   type DesktopLocalLlmSettings,
 } from '../services/desktop-api'
+import { z } from "zod";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
@@ -75,8 +76,14 @@ interface CodingAgentProviderState {
   probe?: DesktopCliProbeResult
   probing: boolean
 }
+export const providerIdSchema = z.enum([
+  "codex",
+  "cursor",
+  "claude_code",
+  "opencode",
+]);
 
-export type ProviderId = 'codex' | 'cursor' | 'claude_code' | 'opencode'
+export type ProviderId = z.infer<typeof providerIdSchema>
 type ProviderStateSetter = React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
 
 interface ProviderMeta {

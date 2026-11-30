@@ -18,8 +18,15 @@ import {
   useResultsColumnSplit,
   type ResultsColumnDividerHandlers,
 } from "./useResultsColumnSplit";
+import { z } from "zod";
 
-export type ResultsPanelId = "summary" | "steps" | "output";
+export const resultsPanelIdSchema = z.enum([
+  "summary",
+  "steps",
+  "output",
+]);
+
+export type ResultsPanelId = z.infer<typeof resultsPanelIdSchema>;
 
 const PANEL_IDS: readonly ResultsPanelId[] = ["summary", "steps", "output"];
 

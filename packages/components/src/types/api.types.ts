@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // Common types
 export interface PaginationResponse<T> {
   data: T[];
@@ -671,6 +673,20 @@ export interface ReportQuery {
   sortBy?: string;
   sortOrder?: "asc" | "desc";
 }
+export const providerKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "openai_compatible",
+  "anthropic",
+  "gemini",
+  "openrouter",
+]);
+export const providerTypeSchema = z.enum([
+  "research_lab",
+  "third_party",
+  "self_hosted",
+]);
 
 export interface CreateReport {
   templateId: string;
@@ -820,14 +836,8 @@ export interface AllSettingsDto {
 
 // LLM Provider Types
 export type ProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter";
-export type ProviderType = "research_lab" | "third_party" | "self_hosted";
+  z.infer<typeof providerKeySchema>;
+export type ProviderType = z.infer<typeof providerTypeSchema>;
 
 export interface LLMProviderDto {
   id: string;

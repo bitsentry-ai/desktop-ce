@@ -9,33 +9,47 @@ import { MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from "./desktop-runbook.types";
 import { isGoTemplateKeyword } from "./resolver";
 import type { DesktopPluginDescriptor } from "../plugins/plugins.types";
 import { resolveCatalogModel, resolveCatalogModelForProvider } from "../llm/modelCatalog";
+import { z } from "zod";
+
+export const runbookAuthoringProposalKindSchema = z.enum([
+  "edit_existing_runbook",
+  "create_new_runbook",
+]);
 
 export type RunbookAuthoringProposalKind =
-  | "edit_existing_runbook"
-  | "create_new_runbook";
+  z.infer<typeof runbookAuthoringProposalKindSchema>;
+export const runbookAuthoringProposalStatusSchema = z.enum([
+  "pending_approval",
+  "approved",
+  "rejected",
+  "revision_requested",
+]);
 
 export type RunbookAuthoringProposalStatus =
-  | "pending_approval"
-  | "approved"
-  | "rejected"
-  | "revision_requested";
+  z.infer<typeof runbookAuthoringProposalStatusSchema>;
+export const runbookAuthoringRiskLabelSchema = z.enum([
+  "shell",
+  "http_write",
+  "webhook",
+  "external_source",
+  "secret_consuming",
+  "local_ai",
+  "unsupported",
+]);
 
 export type RunbookAuthoringRiskLabel =
-  | "shell"
-  | "http_write"
-  | "webhook"
-  | "external_source"
-  | "secret_consuming"
-  | "local_ai"
-  | "unsupported";
+  z.infer<typeof runbookAuthoringRiskLabelSchema>;
+export const runbookAuthoringOperationTypeSchema = z.enum([
+  "create_runbook",
+  "update_metadata",
+  "add_action",
+  "update_action",
+  "delete_action",
+  "reorder_actions",
+]);
 
 export type RunbookAuthoringOperationType =
-  | "create_runbook"
-  | "update_metadata"
-  | "add_action"
-  | "update_action"
-  | "delete_action"
-  | "reorder_actions";
+  z.infer<typeof runbookAuthoringOperationTypeSchema>;
 
 export interface RunbookAuthoringOperation {
   id: string;

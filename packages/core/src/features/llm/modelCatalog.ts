@@ -1,12 +1,43 @@
 import catalogJson from './model-catalog.json'
 import { isChatCompletionModelId } from '../../shared/model-capabilities'
+import { z } from "zod";
 
-export type ModelCatalogProviderKey = 'groq' | 'kilocode' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'claude_code' | 'codex' | 'opencode' | 'cursor'
-export type ModelThinkingMode = 'unsupported' | 'toggle' | 'always_on'
-export type ModelReasoningOption = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+export const modelCatalogProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
+
+export type ModelCatalogProviderKey = z.infer<typeof modelCatalogProviderKeySchema>
+export const modelThinkingModeSchema = z.enum([
+  "unsupported",
+  "toggle",
+  "always_on",
+]);
+export type ModelThinkingMode = z.infer<typeof modelThinkingModeSchema>
+export const modelReasoningOptionSchema = z.enum([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]);
+export type ModelReasoningOption = z.infer<typeof modelReasoningOptionSchema>
+export const providerTypeSchema = z.enum([
+  "api",
+  "cli",
+]);
 
 /** Provider type: 'api' for cloud LLMs, 'cli' for local CLI agents */
-export type ProviderType = 'api' | 'cli'
+export type ProviderType = z.infer<typeof providerTypeSchema>
 
 export const DESKTOP_ENABLED_API_PROVIDERS_ENV = 'BITSENTRY_ENABLED_API_PROVIDERS'
 export const DEFAULT_DESKTOP_ENABLED_API_PROVIDERS = ['openai'] as const

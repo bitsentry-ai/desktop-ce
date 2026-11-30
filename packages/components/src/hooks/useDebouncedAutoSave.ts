@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 
-export type AutoSaveStatus = "idle" | "saving" | "saved" | "error";
+export const autoSaveStatusSchema = z.enum([
+  "idle",
+  "saving",
+  "saved",
+  "error",
+]);
+
+export type AutoSaveStatus = z.infer<typeof autoSaveStatusSchema>;
 
 interface Options<T> {
   /** Debounce delay in ms. Defaults to 600. */

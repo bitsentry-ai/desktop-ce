@@ -159,8 +159,13 @@ export interface ApplyExecutionSnapshotEventInput {
   expectedSnapshotVersion: number
   snapshot: RunbookExecutionRecord
 }
+export const executionSnapshotEventOutcomeSchema = z.enum([
+  "accepted",
+  "duplicate",
+  "stale",
+]);
 
-export type ExecutionSnapshotEventOutcome = 'accepted' | 'duplicate' | 'stale'
+export type ExecutionSnapshotEventOutcome = z.infer<typeof executionSnapshotEventOutcomeSchema>
 
 type ExecutionControlRow = DesktopRunbookResultRow & {
   heartbeatAt?: string | null

@@ -1,4 +1,5 @@
 import type { SVGProps } from "react";
+import { z } from "zod";
 
 export type ProviderIconProps = Omit<SVGProps<SVGSVGElement>, "ref"> & {
   size?: number;
@@ -88,8 +89,15 @@ function GithubIcon(props: ProviderIconProps) {
     </svg>
   );
 }
+export const providerIconKindSchema = z.enum([
+  "sentry",
+  "posthog",
+  "wazuh",
+  "github",
+  "plugin",
+]);
 
-export type ProviderIconKind = "sentry" | "posthog" | "wazuh" | "github" | "plugin";
+export type ProviderIconKind = z.infer<typeof providerIconKindSchema>;
 
 export function ProviderIcon({ kind, ...props }: ProviderIconProps & { kind: ProviderIconKind }) {
   if (kind === "sentry") return <SentryIcon {...props} />;

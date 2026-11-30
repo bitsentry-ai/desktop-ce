@@ -1,15 +1,20 @@
 import { Effect } from "effect";
+import { z } from "zod";
+
+export const orchestrationFailureKindSchema = z.enum([
+  "cancelled",
+  "timeout",
+  "rate_limited",
+  "retry_exhausted",
+  "remote_unavailable",
+  "process_exit",
+  "protocol_violation",
+  "validation_failure",
+  "operation",
+]);
 
 export type OrchestrationFailureKind =
-  | "cancelled"
-  | "timeout"
-  | "rate_limited"
-  | "retry_exhausted"
-  | "remote_unavailable"
-  | "process_exit"
-  | "protocol_violation"
-  | "validation_failure"
-  | "operation";
+  z.infer<typeof orchestrationFailureKindSchema>;
 
 export class OrchestrationError extends Error {
   readonly name = "OrchestrationError";

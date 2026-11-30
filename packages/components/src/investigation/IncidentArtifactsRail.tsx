@@ -38,6 +38,7 @@ import RunbookProposalArtifact, {
 } from "./RunbookProposalArtifact";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { actionTypeLabel, stepStatusLabel } from "../runbook/stepLabels";
+import { z } from "zod";
 
 type IncidentArtifactsToolCallState = "running" | "done" | "failed";
 
@@ -1880,6 +1881,10 @@ export function useRunbookResults({
     refreshProposals,
   };
 }
+export const runbookResultsLayoutSchema = z.enum([
+  "fill",
+  "flow",
+]);
 
 export type RunbookResults = ReturnType<typeof useRunbookResults>;
 
@@ -1888,7 +1893,7 @@ export type RunbookResults = ReturnType<typeof useRunbookResults>;
  * box of fixed height and scroll inside it. "flow" takes the natural height, the list first and then the selected run
  * or draft, with nothing scrolling on its own, for a host that scrolls the whole page, such as the Artifacts panel.
  */
-export type RunbookResultsLayout = "fill" | "flow";
+export type RunbookResultsLayout = z.infer<typeof runbookResultsLayoutSchema>;
 
 /**
  * The run list, the details of the selected run and the review of the selected draft. It has no frame of its own:

@@ -256,25 +256,28 @@ export const proposeRunbookCreateHostToolSchema = runbookCreateHostToolBaseSchem
 
 export const RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS = 30_000
 export const RUNBOOK_COMPLETION_WAIT_SECONDS = RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS / 1_000
+export const hostToolNameSchema = z.enum([
+  "list_runbooks",
+  "list_plugins",
+  "list_integration_connections",
+  "list_thread_resources",
+  "list_time_tracking_capabilities",
+  "search_knowledge",
+  "get_selected_knowledge",
+  "draft_outline_postmortem",
+  "read_integration",
+  "ticket_operation",
+  "propose_integration_write",
+  "list_models",
+  "execute_runbook",
+  "get_runbook_execution",
+  "propose_runbook_edit",
+  "propose_runbook_create",
+  "request_customer_report_input",
+]);
 
 export type HostToolName =
-  | 'list_runbooks'
-  | 'list_plugins'
-  | 'list_integration_connections'
-  | 'list_thread_resources'
-  | 'list_time_tracking_capabilities'
-  | 'search_knowledge'
-  | 'get_selected_knowledge'
-  | 'draft_outline_postmortem'
-  | 'read_integration'
-  | 'ticket_operation'
-  | 'propose_integration_write'
-  | 'list_models'
-  | 'execute_runbook'
-  | 'get_runbook_execution'
-  | 'propose_runbook_edit'
-  | 'propose_runbook_create'
-  | 'request_customer_report_input'
+  z.infer<typeof hostToolNameSchema>
 
 export interface AgentSessionRef {
   id: string

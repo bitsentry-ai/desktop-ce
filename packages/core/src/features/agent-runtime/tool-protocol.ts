@@ -29,7 +29,12 @@ const agentToolResultEnvelopeSchema = z.object({
 export type AgentToolCall = z.infer<typeof agentToolCallSchema>
 export type AgentToolResult = z.infer<typeof agentToolResultSchema>
 export type AgentToolResultEnvelope = z.infer<typeof agentToolResultEnvelopeSchema>
-export type AgentToolProtocol = 'native_function_calling' | 'mcp' | 'none'
+export const agentToolProtocolSchema = z.enum([
+  "native_function_calling",
+  "mcp",
+  "none",
+]);
+export type AgentToolProtocol = z.infer<typeof agentToolProtocolSchema>
 
 export function createAgentToolResultEnvelope(
   toolCall: AgentToolCall,

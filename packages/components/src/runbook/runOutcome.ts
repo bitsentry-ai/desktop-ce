@@ -1,3 +1,15 @@
+import { z } from "zod";
+
+export const runOutcomeStatusSchema = z.enum([
+  "awaiting_approval",
+  "queued",
+  "pending",
+  "running",
+  "claim_expired",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 /**
  * The one-line, human-readable outcome that leads a run's Summary, e.g.
  * "Completed 3 of 3 steps in 0.6 s" or "Failed at step 2 of 3: Check disk".
@@ -7,16 +19,15 @@
  */
 
 export type RunOutcomeStatus =
-  | "awaiting_approval"
-  | "queued"
-  | "pending"
-  | "running"
-  | "claim_expired"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  z.infer<typeof runOutcomeStatusSchema>;
+export const runOutcomeToneSchema = z.enum([
+  "success",
+  "danger",
+  "warning",
+  "neutral",
+]);
 
-export type RunOutcomeTone = "success" | "danger" | "warning" | "neutral";
+export type RunOutcomeTone = z.infer<typeof runOutcomeToneSchema>;
 
 export interface RunOutcomeStep {
   status: string;

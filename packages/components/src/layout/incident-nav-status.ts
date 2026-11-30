@@ -1,10 +1,22 @@
 import type { AgentServicePort, PluginsServicePort } from "../services";
+import { z } from "zod";
+
+export const incidentNavStatusSchema = z.enum([
+  "working",
+  "needs-input",
+  "failed",
+  "completed",
+]);
 
 /** What an incident row in the sidebar tells the engineer, most urgent first. */
-export type IncidentNavStatus = "working" | "needs-input" | "failed" | "completed";
+export type IncidentNavStatus = z.infer<typeof incidentNavStatusSchema>;
+export const incidentRunOutcomeSchema = z.enum([
+  "completed",
+  "failed",
+]);
 
 /** How a run ended, kept until the engineer opens the incident. */
-export type IncidentRunOutcome = "completed" | "failed";
+export type IncidentRunOutcome = z.infer<typeof incidentRunOutcomeSchema>;
 
 /** Fired after the engineer decides something an incident was waiting on, so the sidebar checks it again. */
 export const INCIDENT_ATTENTION_CHANGED_EVENT = "bitsentry:incident-attention-changed";

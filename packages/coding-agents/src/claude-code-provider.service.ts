@@ -20,8 +20,14 @@ import {
 } from './windows-cmd.js'
 import { terminateProcessTree, waitForProcessExit } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
+import { z } from "zod";
 
-export type ClaudeCodeAccessLevel = 'auto-accept-edits' | 'full-access'
+export const claudeCodeAccessLevelSchema = z.enum([
+  "auto-accept-edits",
+  "full-access",
+]);
+
+export type ClaudeCodeAccessLevel = z.infer<typeof claudeCodeAccessLevelSchema>
 
 export const DEFAULT_CLAUDE_CODE_ACCESS_LEVEL: ClaudeCodeAccessLevel = 'auto-accept-edits'
 

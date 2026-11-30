@@ -9,8 +9,15 @@ import { integrationErrorKey } from "./integration-error";
 import { IntegrationActionsView, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { IntegrationDeliveriesView, needsReview, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
 import { IntegrationSourcesView, type IntegrationResourcesPort } from "./IntegrationSourcesView";
+import { z } from "zod";
 
-export type IntegrationsRailView = "sources" | "actions" | "deliveries";
+export const integrationsRailViewSchema = z.enum([
+  "sources",
+  "actions",
+  "deliveries",
+]);
+
+export type IntegrationsRailView = z.infer<typeof integrationsRailViewSchema>;
 
 /** What the Incident host needs from the rail without owning its data: header counts and the requests awaiting approval. */
 export interface IntegrationsRailSummary {

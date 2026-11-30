@@ -1,13 +1,18 @@
 import type { DriveStep } from "driver.js";
+import { z } from "zod";
+
+export const tourIdSchema = z.enum([
+  "main",
+  "incidents",
+  "runbooks",
+  "results",
+  "settings",
+  "runbookCreation",
+  "dataSources",
+]);
 
 export type TourId =
-  | "main"
-  | "incidents"
-  | "runbooks"
-  | "results"
-  | "settings"
-  | "runbookCreation"
-  | "dataSources";
+  z.infer<typeof tourIdSchema>;
 
 /**
  * A guided tour. Desktop tours use the ids in {@link TourId}; a product can define its own tours (the Dashboard does)

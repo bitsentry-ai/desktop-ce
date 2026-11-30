@@ -35,8 +35,22 @@ import {
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/components/llm/modelCatalog'
+import { z } from "zod";
 
-export type LlmProviderKey = 'groq' | 'kilocode' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'claude_code' | 'codex' | 'opencode' | 'cursor'
+export const llmProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
+
+export type LlmProviderKey = z.infer<typeof llmProviderKeySchema>
 
 // Insertion order decides the winner for the rare model id that appears in
 // more than one CLI catalog and is not served by the default provider.

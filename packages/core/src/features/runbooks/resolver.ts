@@ -1,5 +1,6 @@
 import { getSecureRedactionMarker } from "./redactor";
 import { isRecord } from "../../shared/values";
+import { z } from "zod";
 
 export interface TemplateParameterDefinition {
   key: string;
@@ -36,8 +37,12 @@ export interface TemplateResolverContext {
   secureParams?: Iterable<string>;
   secureGlobals?: Iterable<string>;
 }
+export const templateSecureValueModeSchema = z.enum([
+  "raw",
+  "placeholder",
+]);
 
-export type TemplateSecureValueMode = "raw" | "placeholder";
+export type TemplateSecureValueMode = z.infer<typeof templateSecureValueModeSchema>;
 
 export interface TemplateResolutionOptions {
   preserveMissing?: boolean;

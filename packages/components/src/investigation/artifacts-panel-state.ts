@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod";
 
-export type ArtifactsFilter = "all" | "sources" | "runbooks" | "actions" | "deliveries";
+export const artifactsFilterSchema = z.enum([
+  "all",
+  "sources",
+  "runbooks",
+  "actions",
+  "deliveries",
+]);
+
+export type ArtifactsFilter = z.infer<typeof artifactsFilterSchema>;
 
 /** What the Incident host needs from the Artifacts panel without owning its data. */
 export interface ArtifactsPanelSummary {

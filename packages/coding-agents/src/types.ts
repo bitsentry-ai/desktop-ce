@@ -1,14 +1,25 @@
-export type LocalAiProviderKey = 'claude_code' | 'codex' | 'opencode' | 'cursor'
+import { z } from "zod";
+
+export const localAiProviderKeySchema = z.enum([
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
+export type LocalAiProviderKey = z.infer<typeof localAiProviderKeySchema>
+export const cliProbeErrorKindSchema = z.enum([
+  "not_installed",
+  "not_executable",
+  "timed_out",
+  "unauthenticated",
+  "incompatible_version",
+  "app_server_init_failed",
+  "invalid_response",
+  "subprocess_exited",
+]);
 
 export type CLIProbeErrorKind =
-  | 'not_installed'
-  | 'not_executable'
-  | 'timed_out'
-  | 'unauthenticated'
-  | 'incompatible_version'
-  | 'app_server_init_failed'
-  | 'invalid_response'
-  | 'subprocess_exited'
+  z.infer<typeof cliProbeErrorKindSchema>
 
 export interface CLIProbeResult {
   installed: boolean
