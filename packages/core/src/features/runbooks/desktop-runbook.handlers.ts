@@ -271,13 +271,12 @@ function formatRunbookImportValidationError(
 function findRunbookActionContextForIssue(
   issue: RunbookImportIssue,
   artifact: unknown,
-):
-  | {
-      runbookTitle: string;
-      actionTitle: string;
-      action: Record<string, unknown>;
-    }
-  | undefined {
+): | {
+          runbookTitle: string;
+          actionTitle: string;
+          action: Record<string, unknown>;
+        }
+      | undefined {
   const runbookPathIndex = issue.path.indexOf("runbooks");
   const actionPathIndex = issue.path.indexOf("actions");
   if (runbookPathIndex === -1 || actionPathIndex === -1) return undefined;

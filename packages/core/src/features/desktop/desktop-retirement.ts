@@ -10,7 +10,7 @@ function encode(value: unknown): Cell {
   if (value === null || typeof value === 'number' || typeof value === 'string') return { type: 'value', value }
   throw new Error('Unsupported SQLite archive value')
 }
-function decode(cell: Cell): unknown {
+function decode(cell: Cell) {
   if (cell.type === 'integer') return BigInt(String(cell.value))
   if (cell.type === 'blob') return Buffer.from(String(cell.value), 'base64')
   return cell.value

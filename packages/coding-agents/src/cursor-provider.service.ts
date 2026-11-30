@@ -432,7 +432,7 @@ function summarizeToolIdentities(toolCall: Record<string, unknown> | undefined):
   ))
 }
 
-function summarizeFirstContentEntry(content: unknown): Record<string, unknown> | null {
+function summarizeFirstContentEntry(content: unknown) {
   const firstEntry = asArray(content)[0]
   if (firstEntry === undefined) return null
   const record = asRecord(firstEntry)
@@ -967,7 +967,7 @@ function registerCursorServerRequestHandler(
   })
 }
 
-function toCursorMcpServers(endpoint: HostMcpEndpoint | undefined): unknown[] {
+function toCursorMcpServers(endpoint: HostMcpEndpoint | undefined) {
   if (endpoint === undefined) return []
   return [{
     name: HOST_MCP_SERVER_NAME,

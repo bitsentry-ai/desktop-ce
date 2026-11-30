@@ -169,9 +169,9 @@ function buildGenericPluginQueryInput(
 }
 
 function readPluginIssueBatch(data: unknown): {
-  issues: unknown[];
-  hasMore: boolean;
-} | null {
+      issues: unknown[];
+      hasMore: boolean;
+    } | null {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return null;
   }
@@ -309,10 +309,10 @@ async function executeCustomPluginQuery(args: {
   credentialsStore?: ErrorSourceCredentialsStore;
   signal?: AbortSignal;
 }): Promise<{
-  output?: string;
-  issues?: unknown[];
-  hasMore?: boolean;
-}> {
+      output?: string;
+      issues?: unknown[];
+      hasMore?: boolean;
+    }> {
   const { source, query, limit, sourcesRepository, pluginRuntime, credentialsStore, signal } =
     args;
   const pluginId = readSourcePluginId(source);

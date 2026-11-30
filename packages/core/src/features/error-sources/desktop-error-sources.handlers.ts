@@ -300,7 +300,7 @@ function readDelimitedStringArray(value: unknown): string[] {
 function readPluginSetupFieldValue(
   field: DesktopPluginDataSourceSetupField,
   setupValues: Record<string, unknown>,
-): unknown {
+) {
   const rawValue = setupValues[field.key];
 
   if (field.control === "multiline_list") {
@@ -674,9 +674,9 @@ function readPluginIssueCount(data: unknown): number {
 }
 
 function readPluginIssueBatch(data: unknown): {
-  issues: unknown[];
-  hasMore: boolean;
-} | null {
+      issues: unknown[];
+      hasMore: boolean;
+    } | null {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return null;
   }

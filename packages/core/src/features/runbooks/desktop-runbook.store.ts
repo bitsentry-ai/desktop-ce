@@ -247,7 +247,7 @@ function readExternalSourcePluginId(
 
 function buildExternalSourceAdditionalMetadata(
   pluginId: string | undefined,
-): Record<string, unknown> | null {
+) {
   if (pluginId === undefined || pluginId.length === 0) {
     return null;
   }

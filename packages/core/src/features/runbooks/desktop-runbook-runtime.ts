@@ -195,7 +195,7 @@ export interface DesktopEditionRunbookRuntimeBindings<
 
 function toCliExecutionRecord(
   execution: RunbookExecutionRecord | null,
-): Record<string, unknown> | null {
+) {
   if (execution === null) {
     return null;
   }

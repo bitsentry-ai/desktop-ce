@@ -424,7 +424,7 @@ function normalizeSshJournalArrayValue(rawValue: unknown): string[] | undefined 
   return values
 }
 
-function normalizeSshJournalValue(key: string, rawValue: unknown): unknown {
+function normalizeSshJournalValue(key: string, rawValue: unknown) {
   if (sshJournalStringFields.has(key)) {
     return String(rawValue)
   }
@@ -1167,7 +1167,7 @@ function parseRunbookStepStructuredOutput(step: RunbookExecutionStepRecord): Rec
 
 function summarizeRunbookStepStructuredOutput(
   step: RunbookExecutionStepRecord,
-): Record<string, unknown> | undefined {
+) {
   const structuredOutput = parseRunbookStepStructuredOutput(step)
   const issues = structuredOutput?.issues
   if (!Array.isArray(issues)) {

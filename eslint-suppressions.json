@@ -685,10 +685,10 @@
       "count": 5
     },
     "quality/no-unknown-returns": {
-      "count": 3
+      "count": 2
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 53
+      "count": 52
     }
   },
   "packages/coding-agents/src/agent.handlers.ts": {
@@ -814,7 +814,7 @@
       "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 27
+      "count": 26
     }
   },
   "packages/coding-agents/src/desktop-agent-runtime-bindings.ts": {
@@ -1875,11 +1875,6 @@
       "count": 1
     }
   },
-  "packages/core/src/features/desktop/desktop-retirement.ts": {
-    "quality/no-unknown-returns": {
-      "count": 1
-    }
-  },
   "packages/core/src/features/diagnosis-workflow/application/ports/inbound/ListDiagnosisResultsUseCase.ts": {
     "quality/no-unsafe-dictionary-type": {
       "count": 2
@@ -1962,7 +1957,7 @@
       "count": 9
     },
     "quality/no-unknown-returns": {
-      "count": 2
+      "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 19
@@ -2276,7 +2271,7 @@
       "count": 3
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/core/src/features/runbooks/desktop-runbook.gateway.ts": {
@@ -2312,7 +2307,7 @@
       "count": 7
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 40
+      "count": 39
     }
   },
   "packages/core/src/features/runbooks/desktop-runbook.types.ts": {
