@@ -322,18 +322,21 @@ export class TemplateResolver {
   }
 }
 
-export const resolveRunbookTemplate = (
+export function resolveRunbookTemplate(
   template: string,
   context: TemplateResolverContext,
   options?: TemplateResolutionOptions,
-): TemplateResolutionResult =>
-  new TemplateResolver(context).resolve(template, options);
+): TemplateResolutionResult {
+  return new TemplateResolver(context).resolve(template, options);
+}
 
-export const resolveRequiredRunbookTemplate = (
+export function resolveRequiredRunbookTemplate(
   template: string,
   context: TemplateResolverContext,
   options?: TemplateResolutionOptions,
-): string => new TemplateResolver(context).resolveRequired(template, options);
+): string {
+  return new TemplateResolver(context).resolveRequired(template, options);
+}
 
 const addUnique = (values: string[], value: string): void => {
   if (!values.includes(value)) {

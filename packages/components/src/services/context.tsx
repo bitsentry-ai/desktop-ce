@@ -26,7 +26,7 @@ interface ActionPermissions {
 const localPermissions: ActionPermissions = { canOperate: true };
 const ActionPermissionsContext = createContext<ActionPermissions>(localPermissions);
 
-export const useActionPermissions = () => useContext(ActionPermissionsContext);
+export function useActionPermissions() { return useContext(ActionPermissionsContext); }
 
 /** Runbook authoring permissions with Desktop's defaults filled in: Desktop has no organization roles. */
 export function useRunbookPermissions() {

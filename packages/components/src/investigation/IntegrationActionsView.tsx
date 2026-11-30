@@ -53,12 +53,12 @@ export function summarizeOperation(row: IntegrationOperation) {
   return { changes, facts };
 }
 /** Newest first, so the request that just arrived is at the top of the list. */
-export const orderOperations = (rows: IntegrationOperation[]) => [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+export function orderOperations(rows: IntegrationOperation[]) { return [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt)); }
 /** What deserves attention first: a request awaiting approval, then an uncertain outcome, then the newest. */
 export function preferredOperation(rows: IntegrationOperation[]): IntegrationOperation | null {
   return rows.find((row) => row.status === "proposed") ?? rows.find((row) => row.status === "uncertain") ?? rows[0] ?? null;
 }
-export const operationLabel = (row: IntegrationOperation, t: Translate) => row.ticketOperation === undefined ? row.actionId : t(`incidents.integrationWrites.operation.${row.ticketOperation}`);
+export function operationLabel(row: IntegrationOperation, t: Translate) { return row.ticketOperation === undefined ? row.actionId : t(`incidents.integrationWrites.operation.${row.ticketOperation}`); }
 
 function CustomerReportSource({ report }: { report: NonNullable<IntegrationOperation["customerReport"]> }) {
   const { t, i18n } = useTranslation();

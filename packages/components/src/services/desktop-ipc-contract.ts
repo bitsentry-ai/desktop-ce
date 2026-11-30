@@ -96,5 +96,4 @@ export type DesktopRpcChannel = (typeof DESKTOP_RPC_CHANNELS)[number];
 
 export const DESKTOP_RPC_CHANNEL_SET = new Set<string>(DESKTOP_RPC_CHANNELS);
 
-export const desktopChannelToTrpcPath = (channel: DesktopRpcChannel): string =>
-  channel;
+export function desktopChannelToTrpcPath(channel: DesktopRpcChannel): string { return channel; }

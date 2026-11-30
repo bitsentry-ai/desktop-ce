@@ -40,7 +40,7 @@ function ticketBadge(status: string): { variant: BadgeVariant; label: string } |
 }
 const shortId = (id: string) => (id.length > 8 ? id.slice(0, 8) : id);
 const STALE_AFTER_MS = 300_000;
-export const resourceKey = (row: IntegrationResource) => `${row.connectionId}:${row.resourceType}:${row.externalId}`;
+export function resourceKey(row: IntegrationResource) { return `${row.connectionId}:${row.resourceType}:${row.externalId}`; }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="truncate text-sm">{children}</dd></div>;
@@ -86,7 +86,7 @@ export function deadlineTime(iso: string, now: number): string {
 }
 
 const DEADLINE_KEY = "incidents.integrationResources.deadlines";
-export const deadlineLevelLabel = (level: DeadlineLevel, t: Translate) => t(`${DEADLINE_KEY}.${level}`);
+export function deadlineLevelLabel(level: DeadlineLevel, t: Translate) { return t(`${DEADLINE_KEY}.${level}`); }
 
 function metDeadlineVariant(late: boolean | null): BadgeVariant {
   if (late === null) return "secondary";

@@ -1326,11 +1326,6 @@
       "count": 1
     }
   },
-  "packages/components/src/hooks/use-toast.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 1
-    }
-  },
   "packages/components/src/hooks/useDebouncedAutoSave.ts": {
     "local/no-exported-string-unions": {
       "count": 1
@@ -1403,9 +1398,6 @@
     }
   },
   "packages/components/src/investigation/IntegrationActionsView.tsx": {
-    "local/no-exported-function-expressions": {
-      "count": 2
-    },
     "local/no-multiline-ternary": {
       "count": 1
     },
@@ -1420,9 +1412,6 @@
     }
   },
   "packages/components/src/investigation/IntegrationDeliveriesView.tsx": {
-    "local/no-exported-function-expressions": {
-      "count": 3
-    },
     "local/no-multiline-ternary": {
       "count": 1
     },
@@ -1434,9 +1423,6 @@
     }
   },
   "packages/components/src/investigation/IntegrationSourcesView.tsx": {
-    "local/no-exported-function-expressions": {
-      "count": 2
-    },
     "quality/no-known-value-widening": {
       "count": 5
     },
@@ -1723,11 +1709,6 @@
       "count": 1
     }
   },
-  "packages/components/src/services/context.tsx": {
-    "local/no-exported-function-expressions": {
-      "count": 1
-    }
-  },
   "packages/components/src/services/contracts.ts": {
     "local/no-exported-string-unions": {
       "count": 21
@@ -1775,11 +1756,6 @@
       "count": 43
     }
   },
-  "packages/components/src/services/desktop-ipc-contract.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 1
-    }
-  },
   "packages/components/src/services/desktop-ipc-dispatcher.ts": {
     "quality/no-known-value-widening": {
       "count": 4
@@ -1813,9 +1789,6 @@
     "local/filename-matches-export": {
       "count": 1
     },
-    "local/no-exported-function-expressions": {
-      "count": 1
-    },
     "quality/no-unknown-returns": {
       "count": 1
     }
@@ -1826,9 +1799,6 @@
     }
   },
   "packages/components/src/settings/AppearanceSettingsSection.tsx": {
-    "local/no-exported-function-expressions": {
-      "count": 1
-    },
     "local/no-multiline-ternary": {
       "count": 1
     }
@@ -1915,11 +1885,6 @@
   "packages/components/src/theme/theme.types.ts": {
     "local/no-exported-string-unions": {
       "count": 1
-    }
-  },
-  "packages/components/src/theme/useTheme.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 2
     }
   },
   "packages/components/src/tutorial/previews/TourIncidentsPreview.tsx": {
@@ -2408,11 +2373,6 @@
       "count": 3
     }
   },
-  "packages/core/src/features/plugins/customer-reports.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 1
-    }
-  },
   "packages/core/src/features/plugins/desktop-local-plugin-loader.ts": {
     "local/filename-matches-export": {
       "count": 1
@@ -2504,9 +2464,6 @@
     }
   },
   "packages/core/src/features/plugins/ticket-deadlines.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 1
-    },
     "local/no-multiline-ternary": {
       "count": 1
     },
@@ -2685,9 +2642,6 @@
     }
   },
   "packages/core/src/features/runbooks/redactor.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 2
-    },
     "local/no-exported-string-unions": {
       "count": 1
     },
@@ -2702,9 +2656,6 @@
     }
   },
   "packages/core/src/features/runbooks/resolver.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 2
-    },
     "local/no-exported-string-unions": {
       "count": 1
     },
@@ -3036,9 +2987,6 @@
     }
   },
   "packages/desktop-cli/src/runtime/desktop-coding-agents.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 7
-    },
     "quality/no-known-value-widening": {
       "count": 1
     },
@@ -3062,9 +3010,6 @@
     }
   },
   "packages/desktop-cli/src/runtime/desktop-sentry.ts": {
-    "local/no-exported-function-expressions": {
-      "count": 9
-    },
     "quality/no-chained-type-assertions": {
       "count": 1
     },

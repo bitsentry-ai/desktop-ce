@@ -23,7 +23,7 @@ function createDesktopProcedure(
 
 type DesktopProcedure = ReturnType<typeof createDesktopProcedure>;
 
-export const createDesktopTrpcRouter = (dispatcher: DesktopIpcDispatchLike) => {
+export function createDesktopTrpcRouter(dispatcher: DesktopIpcDispatchLike) {
   const procedures: Record<string, DesktopProcedure> = {};
 
   for (const channel of DESKTOP_RPC_CHANNELS) {
@@ -32,6 +32,6 @@ export const createDesktopTrpcRouter = (dispatcher: DesktopIpcDispatchLike) => {
   }
 
   return t.router(procedures);
-};
+}
 
 export type DesktopTrpcRouter = ReturnType<typeof createDesktopTrpcRouter>;

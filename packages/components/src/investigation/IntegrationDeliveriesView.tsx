@@ -44,12 +44,12 @@ export const MIN_OVERRIDE_REASON = 10;
 const MAX_OVERRIDE_REASON = 500;
 
 /** Whether the engineer has something to do: a failed state synchronization, or a creation that is held or whose outcome is unknown. */
-export const needsReview = (row: IntegrationDelivery) => (row.channel === CHANGES_CHANNEL && row.state === "failed") || (row.channel === CREATE_CHANNEL && (row.state === "uncertain" || row.state === "held"));
+export function needsReview(row: IntegrationDelivery) { return (row.channel === CHANGES_CHANNEL && row.state === "failed") || (row.channel === CREATE_CHANNEL && (row.state === "uncertain" || row.state === "held")); }
 /** Deliveries that need review come first; the newest come first within each group. */
 export function orderDeliveries(rows: IntegrationDelivery[]): IntegrationDelivery[] {
   return [...rows].sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)) || b.updatedAt.localeCompare(a.updatedAt));
 }
-export const shortEvent = (id: string) => (id.length > 14 ? `${id.slice(0, 12)}…` : id);
+export function shortEvent(id: string) { return (id.length > 14 ? `${id.slice(0, 12)}…` : id); }
 
 export function DeliveryRecoveryControls({ row, threadId, disabled, service, onRefresh }: {
   row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; onRefresh(): Promise<void>;
@@ -145,8 +145,7 @@ export function DeliveryDecisionDetails({ row }: { row: IntegrationDelivery }) {
   </div>;
 }
 
-export const deliveryChannelLabel = (row: IntegrationDelivery, t: ReturnType<typeof useTranslation>["t"]) =>
-  (row.channel === CREATE_CHANNEL ? t("incidents.deliveries.channel.create") : t("incidents.deliveries.channel.changes"));
+export function deliveryChannelLabel(row: IntegrationDelivery, t: ReturnType<typeof useTranslation>["t"]) { return (row.channel === CREATE_CHANNEL ? t("incidents.deliveries.channel.create") : t("incidents.deliveries.channel.changes")); }
 export function DeliveryStateBadge({ row }: { row: IntegrationDelivery }) {
   const { t } = useTranslation();
   return <Badge variant={STATE_VARIANTS[row.state] ?? "secondary"} className="shrink-0">{t(`incidents.deliveries.${row.state}`)}</Badge>;

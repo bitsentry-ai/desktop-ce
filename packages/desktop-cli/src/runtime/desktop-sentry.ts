@@ -24,23 +24,19 @@ const desktopSentry = createDesktopSentryBindings({
   loadSentryMain: () => loadSentryMainRuntime(),
 })
 
-export const hasSentryDsn = () => desktopSentry.hasSentryDsn()
-export const isSentryEnabled = (...args: Parameters<typeof desktopSentry.isSentryEnabled>) =>
-  desktopSentry.isSentryEnabled(...args)
-export const setSentryEnabled = (...args: Parameters<typeof desktopSentry.setSentryEnabled>) =>
-  desktopSentry.setSentryEnabled(...args)
-export const initSentryMain = () => desktopSentry.initSentryMain()
-export const initSentryIfEnabled = (
-  ...args: Parameters<typeof desktopSentry.initSentryIfEnabled>
-) => desktopSentry.initSentryIfEnabled(...args)
-export const closeSentry = () => desktopSentry.closeSentry()
-export const captureException = (...args: Parameters<typeof desktopSentry.captureException>) => {
+export function hasSentryDsn() { return desktopSentry.hasSentryDsn(); }
+export function isSentryEnabled(...args: Parameters<typeof desktopSentry.isSentryEnabled>) { return desktopSentry.isSentryEnabled(...args); }
+export function setSentryEnabled(...args: Parameters<typeof desktopSentry.setSentryEnabled>) { return desktopSentry.setSentryEnabled(...args); }
+export function initSentryMain() { return desktopSentry.initSentryMain(); }
+export function initSentryIfEnabled(...args: Parameters<typeof desktopSentry.initSentryIfEnabled>) { return desktopSentry.initSentryIfEnabled(...args); }
+export function closeSentry() { return desktopSentry.closeSentry(); }
+export function captureException(...args: Parameters<typeof desktopSentry.captureException>) {
   desktopSentry.captureException(...args)
 }
-export const captureMessage = (...args: Parameters<typeof desktopSentry.captureMessage>) => {
+export function captureMessage(...args: Parameters<typeof desktopSentry.captureMessage>) {
   desktopSentry.captureMessage(...args)
 }
-export const addBreadcrumb = (...args: Parameters<typeof desktopSentry.addBreadcrumb>) => {
+export function addBreadcrumb(...args: Parameters<typeof desktopSentry.addBreadcrumb>) {
   desktopSentry.addBreadcrumb(...args)
 }
 

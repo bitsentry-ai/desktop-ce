@@ -14,9 +14,9 @@ interface AppearanceSettingsSectionProps {
   extraRows?: ReactNode;
 }
 
-export const AppearanceSettingsSection = ({
+export function AppearanceSettingsSection({
   extraRows,
-}: AppearanceSettingsSectionProps) => {
+}: AppearanceSettingsSectionProps) {
   const { t } = useTranslation();
   const { theme, toggleTheme } = useTheme();
 
@@ -50,7 +50,7 @@ export const AppearanceSettingsSection = ({
       {networkRow}
     </div>
   );
-};
+}
 
 const THEME_OPTIONS = [
   { value: "light", icon: Sun, labelKey: "settings.appearanceSettingsSection.themeLight" },

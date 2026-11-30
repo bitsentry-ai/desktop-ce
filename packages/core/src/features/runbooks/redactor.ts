@@ -13,9 +13,7 @@ interface SecureReplacement {
   redaction: string;
 }
 
-export const getSecureRedactionMarker = (
-  descriptor: Pick<SecureValueDescriptor, "key" | "namespace" | "redaction">,
-): string => {
+export function getSecureRedactionMarker(descriptor: Pick<SecureValueDescriptor, "key" | "namespace" | "redaction">): string {
   if (descriptor.redaction !== undefined && descriptor.redaction.length > 0) {
     return descriptor.redaction;
   }
@@ -25,7 +23,7 @@ export const getSecureRedactionMarker = (
   }
 
   return `[secure:${descriptor.key}]`;
-};
+}
 
 export class SecureRedactor {
   private readonly replacements: SecureReplacement[];
@@ -93,9 +91,7 @@ export class SecureRedactor {
   }
 }
 
-export const createSecureRedactor = (
-  descriptors: SecureValueDescriptor[],
-): SecureRedactor => new SecureRedactor(descriptors);
+export function createSecureRedactor(descriptors: SecureValueDescriptor[]): SecureRedactor { return new SecureRedactor(descriptors); }
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== "object") {

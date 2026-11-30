@@ -101,4 +101,4 @@ export function ticketDeadlineStatus(state: Record<string, unknown>, now: number
 }
 
 /** A deadline the engineer has to act on: its clock runs and it is not met yet. */
-export const needsAction = (status: DeadlineStatus) => status.kind === "pending" || status.kind === "overdue";
+export function needsAction(status: DeadlineStatus) { return status.kind === "pending" || status.kind === "overdue"; }
