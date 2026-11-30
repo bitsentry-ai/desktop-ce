@@ -8,12 +8,6 @@
     "node": ">=22.12.0",
     "pnpm": ">=8.0.0"
   },
-  "pnpm": {
-    "overrides": {
-      "typescript": "npm:@typescript/typescript6@^6.0.2",
-      "tar": "7.5.22"
-    }
-  },
   "scripts": {
     "setup": "pnpm install && pnpm --dir packages/electron-trpc install",
     "changelog": "git-cliff -c cliff.toml",
