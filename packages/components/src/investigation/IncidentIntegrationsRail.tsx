@@ -105,19 +105,33 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
   return { open: current.open, view: current.view, openedByUser: current.openedByUser, summary, toggle, close, setView, reportSummary };
 }
 
+type DesktopIntegrationPluginServices = ReturnType<typeof useBitsentryServices>["plugins"];
+
+function buildDesktopIntegrationPorts(plugins: DesktopIntegrationPluginServices) {
+  let resources: IntegrationResourcesPort | undefined;
+  if (plugins?.listResources) {
+    resources = { list: plugins.listResources.bind(plugins), select: plugins.selectResource?.bind(plugins), refresh: plugins.refreshResource?.bind(plugins) };
+  }
+  let operations: IntegrationOperationsPort | undefined;
+  if (plugins?.listOperations && plugins.approveOperation && plugins.cancelOperation) {
+    operations = {
+      currentUserId: plugins.currentUserId, renew: plugins.renewOperation?.bind(plugins), reconcile: plugins.reconcileOperation?.bind(plugins),
+      list: plugins.listOperations.bind(plugins), approve: plugins.approveOperation.bind(plugins), cancel: plugins.cancelOperation.bind(plugins),
+    };
+  }
+  let customerReportIntake: CustomerReportIntakeClient | undefined;
+  if (plugins?.getCustomerReportIntake && plugins.answerCustomerReportIntake && plugins.dismissCustomerReportIntake) {
+    customerReportIntake = {
+      latest: plugins.getCustomerReportIntake.bind(plugins), answer: plugins.answerCustomerReportIntake.bind(plugins), dismiss: plugins.dismissCustomerReportIntake.bind(plugins),
+    };
+  }
+  return { resources, operations, customerReportIntake };
+}
+
 /** The desktop ports for the rail and the customer report intake, from whichever plugin capabilities this client exposes. */
 export function useDesktopIntegrationPorts(): { resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; customerReportIntake?: CustomerReportIntakeClient } {
   const { plugins } = useBitsentryServices();
-  return useMemo(() => ({
-    resources: plugins?.listResources ? { list: plugins.listResources.bind(plugins), select: plugins.selectResource?.bind(plugins), refresh: plugins.refreshResource?.bind(plugins) } : undefined,
-    operations: plugins?.listOperations && plugins.approveOperation && plugins.cancelOperation ? {
-      currentUserId: plugins.currentUserId, renew: plugins.renewOperation?.bind(plugins), reconcile: plugins.reconcileOperation?.bind(plugins),
-      list: plugins.listOperations.bind(plugins), approve: plugins.approveOperation.bind(plugins), cancel: plugins.cancelOperation.bind(plugins),
-    } : undefined,
-    customerReportIntake: plugins?.getCustomerReportIntake && plugins.answerCustomerReportIntake && plugins.dismissCustomerReportIntake ? {
-      latest: plugins.getCustomerReportIntake.bind(plugins), answer: plugins.answerCustomerReportIntake.bind(plugins), dismiss: plugins.dismissCustomerReportIntake.bind(plugins),
-    } : undefined,
-  }), [plugins]);
+  return useMemo(() => buildDesktopIntegrationPorts(plugins), [plugins]);
 }
 
 function CountPill({ count, pending, attention = 0 }: { count: number; pending: number; attention?: number }) {
@@ -321,9 +335,8 @@ export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = f
       <IntegrationSourcesView threadId={threadId} rows={sources.rows} failed={sources.failed} disabled={disabled || sourceActions.busy} onSelect={sourceActions.select} onRefresh={sourceActions.refresh} actionError={sourceActions.error} />
     </div>
     <div role="tabpanel" id={panelId("actions")} aria-labelledby={tabId("actions")} className={cn("min-h-0 flex-1 flex-col", view === "actions" ? "flex" : "hidden")}>
-      {operations === undefined
-        ? <p className="px-4 py-4 text-sm text-muted-foreground">{t("incidents.integrationRail.noActions")}</p>
-        : <IntegrationActionsView threadId={threadId} rows={actions.rows} failed={actions.failed} disabled={disabled} service={operations} onRefresh={actions.refresh} />}
+      {operations === undefined && <p className="px-4 py-4 text-sm text-muted-foreground">{t("incidents.integrationRail.noActions")}</p>}
+      {operations !== undefined && <IntegrationActionsView threadId={threadId} rows={actions.rows} failed={actions.failed} disabled={disabled} service={operations} onRefresh={actions.refresh} />}
     </div>
     {deliveries !== undefined && <div role="tabpanel" id={panelId("deliveries")} aria-labelledby={tabId("deliveries")} className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-4", view === "deliveries" ? "block" : "hidden")}>
       <IntegrationDeliveriesView threadId={threadId} rows={deliveryRows.rows} failed={deliveryRows.failed} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />

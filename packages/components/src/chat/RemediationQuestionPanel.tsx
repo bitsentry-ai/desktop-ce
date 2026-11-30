@@ -155,9 +155,8 @@ export function RemediationResumeChip({ flow, disabled }: { flow: ComposerRemedi
         disabled={disabled}
         className={cn(
           "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed max-sm:h-11 max-sm:px-4",
-          disabled
-            ? "border border-border bg-background text-muted-foreground"
-            : "bg-primary text-primary-foreground hover:bg-[hsl(var(--primary-hover))]",
+          disabled && "border border-border bg-background text-muted-foreground",
+          !disabled && "bg-primary text-primary-foreground hover:bg-[hsl(var(--primary-hover))]",
         )}
       >
         {t("common.incidents.remediation.resume")}
@@ -357,24 +356,29 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";
   const keyed = keyedOptions(flow);
-  const step = flow.step === undefined
-    ? <StatusBadge status={flow.status} />
-    : <span className="text-xs tabular-nums text-muted-foreground">{`${String(flow.step.index)}/${String(flow.step.total)}`}</span>;
-  const aside = compact && flow.count !== undefined ? (
-    <>
-      {step}
-      <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 py-0 text-xs font-semibold">
-        {t("common.incidents.remediation.savedCount", { count: flow.count })}
-      </Badge>
-    </>
-  ) : step;
+  let step = <StatusBadge status={flow.status} />;
+  if (flow.step !== undefined) {
+    step = <span className="text-xs tabular-nums text-muted-foreground">{`${String(flow.step.index)}/${String(flow.step.total)}`}</span>;
+  }
+  let aside = step;
+  if (compact && flow.count !== undefined) {
+    aside = (
+      <>
+        {step}
+        <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 py-0 text-xs font-semibold">
+          {t("common.incidents.remediation.savedCount", { count: flow.count })}
+        </Badge>
+      </>
+    );
+  }
   return (
     <ComposerQuestionCard label={title} aside={aside} close={{ label: t("common.incidents.remediation.close"), run: flow.close }} divided={flow.input !== undefined}>
       {/* One bounded scroll for the whole step, so the card never pushes the composer and its buttons off screen. */}
       <div role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
         {flow.question !== undefined && <p className="text-sm text-foreground/90">{flow.question}</p>}
         {flow.context.length > 0 && <ContextLine context={flow.context} />}
-        {compact ? <CompactOptions flow={flow} label={flow.question ?? title} /> : flow.options.length > 0 && (
+        {compact && <CompactOptions flow={flow} label={flow.question ?? title} />}
+        {!compact && flow.options.length > 0 && (
           <div role="group" aria-label={flow.question ?? title} className="mt-2.5 grid gap-1.5">
             {flow.options.map((option, index) => (
               <QuestionOption
@@ -400,7 +404,7 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
                   {row.value}
                   {row.detail !== undefined && <span className="ml-1.5 text-xs text-muted-foreground">{row.detail}</span>}
                 </dd>
-                {row.edit !== undefined ? (
+                {row.edit !== undefined && (
                   <button
                     type="button"
                     onClick={row.edit}
@@ -410,7 +414,8 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
                   >
                     {t("common.incidents.remediation.edit")}
                   </button>
-                ) : <span />}
+                )}
+                {row.edit === undefined && <span />}
               </div>
             ))}
           </dl>

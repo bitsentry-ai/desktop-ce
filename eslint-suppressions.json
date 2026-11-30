@@ -877,11 +877,6 @@
       "count": 1
     }
   },
-  "packages/components/src/chat/RemediationQuestionPanel.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 5
-    }
-  },
   "packages/components/src/chat/citationDom.ts": {
     "quality/no-unknown-returns": {
       "count": 1
@@ -1138,9 +1133,6 @@
     }
   },
   "packages/components/src/investigation/IncidentIntegrationsRail.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 3
-    },
     "quality/no-unknown-returns": {
       "count": 1
     },
@@ -1195,9 +1187,6 @@
     }
   },
   "packages/components/src/investigation/RunbookProposalArtifact.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 5
-    },
     "quality/no-known-value-widening": {
       "count": 1
     }
