@@ -7,9 +7,8 @@ import { getDesktopEditionIdentity } from '@bitsentry-ce/core/features/desktop/d
 // later, so the default userData folder is not the app's own folder yet.
 try {
   const chosenUserData = app.commandLine.getSwitchValue('user-data-dir')
-  const profileDir = chosenUserData === ''
-    ? join(app.getPath('appData'), getDesktopEditionIdentity('ce').appDataName)
-    : resolve(chosenUserData)
+  let profileDir = join(app.getPath('appData'), getDesktopEditionIdentity('ce').appDataName)
+  if (chosenUserData !== '') profileDir = resolve(chosenUserData)
   enableCompileCache(join(profileDir, 'compile-cache'))
 } catch {
   // Cache availability must not prevent startup.

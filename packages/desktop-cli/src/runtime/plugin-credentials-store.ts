@@ -295,12 +295,8 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
     // Verify all existing ciphertext before creating a replacement key or writing.
     const values = new Map<string, DesktopPluginStoredAuthRecord>()
     for (const [id, record] of Object.entries(store.plugins)) {
-      values.set(
-        id,
-        record.values === undefined
-          ? this.decode(record, cipher, id)
-          : normalizeStoredAuthRecord(record.values),
-      )
+      const value = record.values === undefined ? this.decode(record, cipher, id) : normalizeStoredAuthRecord(record.values)
+      values.set(id, value)
     }
     let changed = false
     for (const [id, value] of values) {

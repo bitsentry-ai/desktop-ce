@@ -299,13 +299,12 @@ function createClaudeCodeSpawner(
       windowsHide: true,
       detached: process.platform !== 'win32',
     }
-    const child = wrapWindowsCmdShim
-      ? spawn(
-        getWindowsCmdExecutable(env),
-        ['/d', '/s', '/c', buildWindowsCmdCommandLine(options.command, options.args)],
-        spawnOptions,
-      )
-      : spawn(options.command, options.args, spawnOptions)
+    let child: ChildProcess
+    if (wrapWindowsCmdShim) {
+      child = spawn(getWindowsCmdExecutable(env), ['/d', '/s', '/c', buildWindowsCmdCommandLine(options.command, options.args)], spawnOptions)
+    } else {
+      child = spawn(options.command, options.args, spawnOptions)
+    }
     children.add(child)
     child.stderr?.on('data', (chunk: Buffer) => { log.info(`[claude-code-provider] stderr: ${chunk.toString()}`) })
     attachSubprocessTermination(child, options.signal)
@@ -801,9 +800,7 @@ function applyContextUsage(
     outputTokens: lastIterationTokenUsage?.outputTokens ?? 0,
     contextTokens:
       lastIterationTokenUsage?.contextTokens ?? contextUsage.totalTokens,
-    contextLimit: contextUsage.maxTokens > 0
-      ? contextUsage.maxTokens
-      : lastIterationTokenUsage?.contextLimit,
+    contextLimit: contextUsage.maxTokens > 0 ? contextUsage.maxTokens : lastIterationTokenUsage?.contextLimit,
   }
   restoreLastAssistantTokenUsage(state)
 }
@@ -862,9 +859,10 @@ export async function executeClaudeCode(
     options.accessLevel ?? DEFAULT_CLAUDE_CODE_ACCESS_LEVEL
   const query = await loadClaudeSdkQuery()
   const scratchDirectory = await createNeutralClaudeScratchDirectory()
-  const mcpServer = options.hostToolContext === undefined
-    ? undefined
-    : await createClaudeHostMcpServer(options.hostToolContext)
+  let mcpServer: Awaited<ReturnType<typeof createClaudeHostMcpServer>> | undefined
+  if (options.hostToolContext !== undefined) {
+    mcpServer = await createClaudeHostMcpServer(options.hostToolContext)
+  }
   const children = new Set<ChildProcess>()
   const queryOptions = buildClaudeCodeQueryOptions(
     options,

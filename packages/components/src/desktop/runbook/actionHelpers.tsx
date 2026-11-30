@@ -251,9 +251,7 @@ function hasValidLlmModel(
     return true;
   }
 
-  const resolved = action.llmProviderKey === undefined
-    ? resolveCatalogModel(model)
-    : resolveCatalogModelForProvider(action.llmProviderKey, model);
+  const resolved = action.llmProviderKey === undefined ? resolveCatalogModel(model) : resolveCatalogModelForProvider(action.llmProviderKey, model);
   if (resolved === undefined) {
     return action.llmProviderKey !== undefined && llmModelOptions.some(
       (option) => option.providerKey === action.llmProviderKey && option.modelId === model,

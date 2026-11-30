@@ -585,9 +585,8 @@ app
             await runbookHandlers['runbooks:cancelExecution']({ executionId })
           },
           async waitForExecution(executionId, options) {
-            const deadline = options?.timeoutMs === undefined || options.timeoutMs <= 0
-              ? null
-              : Date.now() + options.timeoutMs
+            const hasTimeout = options?.timeoutMs !== undefined && options.timeoutMs > 0
+            const deadline = hasTimeout ? Date.now() + (options?.timeoutMs ?? 0) : null
             const pollIntervalMs = Math.max(250, options?.pollIntervalMs ?? 1_000)
             for (;;) {
               const execution = await runbookHandlers['runbooks:getExecution']({ executionId })

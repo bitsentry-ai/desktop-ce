@@ -40,7 +40,8 @@ function PermissionsTable({ connectionId, service }: { connectionId: string; ser
   return <div className="space-y-3 pb-2">
     <p className="text-muted-foreground">{t(key("help"))}</p>
     {error !== null && <p role="alert" className="text-destructive">{error}</p>}
-    {loading ? <p role="status">{t(key("loading"))}</p> : <table className="w-full text-left text-sm">
+    {loading && <p role="status">{t(key("loading"))}</p>}
+    {!loading && <table className="w-full text-left text-sm">
       <thead><tr className="border-b border-border">
         <th className="px-2 py-2 font-medium text-muted-foreground">{t(key("action"))}</th><th className="px-2 py-2 font-medium text-muted-foreground">{t(key("risk"))}</th><th className="px-2 py-2 font-medium text-muted-foreground">{t(key("mode"))}</th>
       </tr></thead>
@@ -76,7 +77,8 @@ function PolicyRow({ connectionId, row, users, service }: { connectionId: string
     <td className="px-2 py-2 align-top"><span className="block">{row.label ?? row.actionId}</span><code className="text-xs text-muted-foreground">{row.actionId}</code></td>
     <td className="px-2 py-2 align-top"><Badge variant="secondary">{t(key(row.riskLevel))}</Badge></td>
     <td className="min-w-56 space-y-2 px-2 py-2 align-top">
-      {row.hardDenied ? <span>{t(key("alwaysDenied"))}</span> : <Select value={mode} disabled={locked || busy} onValueChange={(value) => { if (modes.includes(value as IntegrationActionMode)) setMode(value as IntegrationActionMode); }}>
+      {row.hardDenied && <span>{t(key("alwaysDenied"))}</span>}
+      {!row.hardDenied && <Select value={mode} disabled={locked || busy} onValueChange={(value) => { if (modes.includes(value as IntegrationActionMode)) setMode(value as IntegrationActionMode); }}>
         <SelectTrigger aria-label={t(key("modeFor"), { action: row.label ?? row.actionId })}><SelectValue /></SelectTrigger>
         <SelectContent>{modes.map((value) => <SelectItem key={value} value={value}>{t(key(value))}</SelectItem>)}</SelectContent>
       </Select>}

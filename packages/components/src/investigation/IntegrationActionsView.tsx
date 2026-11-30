@@ -138,9 +138,8 @@ export function OperationBody({ row, disabled, busy, refusal, closeRequested, on
     {row.customerReport !== undefined && <CustomerReportSource report={row.customerReport} />}
     <div>
       <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("incidents.integrationWrites.changes")}</h4>
-      {changes.length === 0
-        ? <p className="text-sm text-muted-foreground">{t("incidents.integrationWrites.noChanges")}</p>
-        : <ul className="divide-y divide-border rounded-md border border-border">
+      {changes.length === 0 && <p className="text-sm text-muted-foreground">{t("incidents.integrationWrites.noChanges")}</p>}
+      {changes.length > 0 && <ul className="divide-y divide-border rounded-md border border-border">
           {changes.map((change) => <li key={change.key} className="px-3 py-2 text-sm">
             <code className="block break-all text-xs text-muted-foreground">{change.key}</code>
             <span className="mt-0.5 block whitespace-pre-wrap break-words">{change.value}</span>

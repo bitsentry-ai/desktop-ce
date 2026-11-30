@@ -537,24 +537,24 @@ describe('AgentLlmAdapterService', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
       requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
       responseNumber += 1
-      const response = responseNumber === 1
-        ? {
-            candidates: [{
-              content: {
-                role: 'model',
-                parts: [
-                  {
-                    functionCall: { name: 'list_runbooks', args: {} },
-                    thoughtSignature: 'AgQKA...',
-                  },
-                  { functionCall: { name: 'get_runbook', args: { id: 'runbook-1' } } },
-                ],
+      const toolCallResponse = {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              {
+                functionCall: { name: 'list_runbooks', args: {} },
+                thoughtSignature: 'AgQKA...',
               },
-            }],
-          }
-        : {
-            candidates: [{ content: { parts: [{ text: 'Done' }] } }],
-          }
+              { functionCall: { name: 'get_runbook', args: { id: 'runbook-1' } } },
+            ],
+          },
+        }],
+      }
+      const doneResponse = {
+        candidates: [{ content: { parts: [{ text: 'Done' }] } }],
+      }
+      const response = responseNumber === 1 ? toolCallResponse : doneResponse
       return Promise.resolve(new Response(JSON.stringify(response)))
     }))
 
@@ -666,17 +666,17 @@ describe('AgentLlmAdapterService', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>
       requests.push({ url, body })
-      const responseBody = requests.length === 1
-        ? {
-            output: [{
-              type: 'function_call',
-              call_id: 'call-shell',
-              name: 'execute_shell_command',
-              arguments: '{"command":"pwd"}',
-            }],
-            usage: { input_tokens: 4, output_tokens: 3 },
-          }
-        : { choices: [{ message: { content: 'Done' } }] }
+      const functionCallResponse = {
+        output: [{
+          type: 'function_call',
+          call_id: 'call-shell',
+          name: 'execute_shell_command',
+          arguments: '{"command":"pwd"}',
+        }],
+        usage: { input_tokens: 4, output_tokens: 3 },
+      }
+      const doneResponse = { choices: [{ message: { content: 'Done' } }] }
+      const responseBody = requests.length === 1 ? functionCallResponse : doneResponse
       return Promise.resolve(new Response(JSON.stringify(responseBody)))
     }))
 

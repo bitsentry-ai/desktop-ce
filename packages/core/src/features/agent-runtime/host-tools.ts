@@ -36,6 +36,7 @@ import {
   type DesktopPluginRuntimeService,
 } from '../plugins'
 import {
+  type ModelCatalogEntry,
   filterSelectableModelIds,
   getModelCatalogProviders,
   resolveCatalogModel,
@@ -105,9 +106,8 @@ function validateLlmActionProposal(action: RunbookActionProposal, context: z.Ref
   const modelText = action.llmModel?.trim() ?? ''
   if (modelText.length === 0 || /^\{\{[^{}]+\}\}$/.test(modelText)) return
 
-  const resolved = action.llmProviderKey === undefined
-    ? resolveCatalogModel(modelText)
-    : resolveCatalogModelForProvider(action.llmProviderKey, modelText)
+  const resolved =
+    action.llmProviderKey === undefined ? resolveCatalogModel(modelText) : resolveCatalogModelForProvider(action.llmProviderKey, modelText)
   if (resolved === undefined) {
     context.addIssue({
       code: 'custom',
@@ -237,9 +237,8 @@ function normalizeCreateRunbookActionOutputPlaceholders(input: unknown): unknown
       )) return parameter
 
       const parameterKey = typeof parameter.key === 'string' ? parameter.key.trim() : ''
-      return parameterKey.length > 0
-        ? { ...parameter, id: parameterKey }
-        : parameter
+      if (parameterKey.length === 0) return parameter
+      return { ...parameter, id: parameterKey }
     }),
   }))
 
@@ -444,12 +443,12 @@ function resolveRunbookByWords(runbooks: RunbookRecord[], words: string): Runboo
 
 function staleRunbookIdError(runbooks: RunbookRecord[], runbookId: string, runbookTitle?: string): Error {
   const normalizedTitle = runbookTitle?.trim().toLowerCase()
-  const matchingTitles = normalizedTitle === undefined || normalizedTitle.length === 0
-    ? []
-    : runbooks.filter((runbook) => runbook.title.toLowerCase().includes(normalizedTitle))
-  const hint = matchingTitles.length === 0
-    ? ''
-    : ` Live title hint: ${describeRunbookCandidates(matchingTitles)}.`
+  const matchingTitles: RunbookRecord[] =
+    normalizedTitle === undefined || normalizedTitle.length === 0 ? [] : runbooks.filter((runbook) => runbook.title.toLowerCase().includes(normalizedTitle))
+  let hint = ''
+  if (matchingTitles.length > 0) {
+    hint = ` Live title hint: ${describeRunbookCandidates(matchingTitles)}.`
+  }
   return new Error(`Runbook id ${runbookId} was not found and may be stale. Call list_runbooks, then retry execute_runbook with a current id.${hint}`)
 }
 
@@ -562,13 +561,14 @@ async function waitForExecutionCompletion(
   return await context.gateway.get(execution.executionId) ?? execution
 }
 
-function completionWaitMetadata(execution: RunbookExecutionRecord): Record<string, unknown> {
-  return isTerminalExecution(execution)
-    ? {}
-    : {
-        stillRunning: true,
-        waitedSeconds: RUNBOOK_COMPLETION_WAIT_SECONDS,
-      }
+type CompletionWaitMetadata = { stillRunning: boolean; waitedSeconds: number }
+
+function completionWaitMetadata(execution: RunbookExecutionRecord): Partial<CompletionWaitMetadata> {
+  if (isTerminalExecution(execution)) return {}
+  return {
+    stillRunning: true,
+    waitedSeconds: RUNBOOK_COMPLETION_WAIT_SECONDS,
+  }
 }
 
 function buildTriggerContext(session: AgentSessionRef): RunbookTriggerContext | undefined {
@@ -585,17 +585,31 @@ type CatalogParameter = {
   defaultValue?: string
 }
 
+type CatalogModelTokenLimits = Partial<
+  Pick<ModelCatalogEntry, "contextWindowTokens" | "maxOutputTokens">
+>
+
+function modelContextWindow(model: ModelCatalogEntry): CatalogModelTokenLimits {
+  if (model.contextWindowTokens === undefined) return {}
+  return { contextWindowTokens: model.contextWindowTokens }
+}
+
+function modelMaxOutputTokens(model: ModelCatalogEntry): CatalogModelTokenLimits {
+  if (model.maxOutputTokens === undefined) return {}
+  return { maxOutputTokens: model.maxOutputTokens }
+}
+
 function publicCatalogParameterMetadata(parameter: RunbookActionParameter): Partial<CatalogParameter> {
   if (parameter.secure === true) return {}
 
-  return {
-    ...(parameter.description === undefined || parameter.description.length === 0
-      ? {}
-      : { description: parameter.description }),
-    ...(parameter.defaultValue === undefined || parameter.defaultValue.length === 0
-      ? {}
-      : { defaultValue: parameter.defaultValue }),
+  const metadata: Partial<CatalogParameter> = {}
+  if (parameter.description !== undefined && parameter.description.length > 0) {
+    metadata.description = parameter.description
   }
+  if (parameter.defaultValue !== undefined && parameter.defaultValue.length > 0) {
+    metadata.defaultValue = parameter.defaultValue
+  }
+  return metadata
 }
 
 function mergeCatalogParameter(
@@ -692,12 +706,8 @@ async function listModels(context: HostToolContext): Promise<ToolResult> {
           models: provider.models.filter((model) => selectableModelIds.has(model.id)).map((model) => ({
           modelId: model.id,
           displayName: model.displayName,
-          ...(model.contextWindowTokens === undefined
-            ? {}
-            : { contextWindowTokens: model.contextWindowTokens }),
-          ...(model.maxOutputTokens === undefined
-            ? {}
-            : { maxOutputTokens: model.maxOutputTokens }),
+          ...modelContextWindow(model),
+          ...modelMaxOutputTokens(model),
           })),
         }
       }),
@@ -929,26 +939,28 @@ function resolveProposalLineage(
     (kind !== 'edit_existing_runbook' ||
       (proposal.kind === 'edit_existing_runbook' && proposal.targetRunbookId === targetRunbookId)),
   )
-  const normalizedParentProposalId = kind === 'edit_existing_runbook'
-    ? normalizeEditParentProposalId(parentProposalId)
-    : parentProposalId
-  const referencedParent = normalizedParentProposalId === undefined
-    ? undefined
-    : proposals.find((proposal) => proposal.id === normalizedParentProposalId)
+  const normalizedParentProposalId = kind === 'edit_existing_runbook' ? normalizeEditParentProposalId(parentProposalId) : parentProposalId
+  let referencedParent: RunbookAuthoringProposal | undefined
+  if (normalizedParentProposalId === undefined) {
+    referencedParent = undefined
+  } else {
+    referencedParent = proposals.find((proposal) => proposal.id === normalizedParentProposalId)
+  }
   // The target has already been resolved from saved, authorable runbooks.
   // Approval may assign a different ID from the draft, and callers such as
   // the Dashboard worker do not supply an active runbook in the host session.
-  const parentProposalIdForLineage =
+  const dropParentFromLineage =
     kind === 'edit_existing_runbook' &&
     (normalizedParentProposalId === targetRunbookId ||
-      (referencedParent?.kind === 'create_new_runbook' &&
-        referencedParent.status === 'approved'))
-      ? undefined
-      : normalizedParentProposalId
+      (referencedParent?.kind === 'create_new_runbook' && referencedParent.status === 'approved'))
+  const parentProposalIdForLineage = dropParentFromLineage ? undefined : normalizedParentProposalId
   const pendingCompatible = compatible.filter((proposal) => proposal.status !== 'approved' && proposal.status !== 'rejected')
-  const parent = parentProposalIdForLineage === undefined
-    ? pendingCompatible[pendingCompatible.length - 1]
-    : referencedParent
+  let parent: RunbookAuthoringProposal | undefined
+  if (parentProposalIdForLineage === undefined) {
+    parent = pendingCompatible[pendingCompatible.length - 1]
+  } else {
+    parent = referencedParent
+  }
 
   if (parent === undefined) {
     if (parentProposalIdForLineage !== undefined && (kind !== 'create_new_runbook' || compatible.length > 0)) {
@@ -1196,10 +1208,10 @@ export async function executeHostTool(
     timestamp: startedAt,
   })
 
-  const argsForValidation =
-    tool.name === 'propose_runbook_create'
-      ? normalizeCreateRunbookActionOutputPlaceholders(normalizedArgs)
-      : normalizedArgs
+  let argsForValidation = normalizedArgs
+  if (tool.name === 'propose_runbook_create') {
+    argsForValidation = normalizeCreateRunbookActionOutputPlaceholders(normalizedArgs)
+  }
   const parsed = tool.argsSchema.safeParse(argsForValidation)
   if (!parsed.success) {
     const result = createValidationError(tool.name, parsed.error)
@@ -1227,9 +1239,7 @@ export async function executeHostTool(
     return result
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const result = error instanceof RunbookProposalValidationError
-      ? structuredToolError(error.code, message, { toolName: tool.name })
-      : structuredToolError('HOST_TOOL_EXECUTION_FAILED', message, { toolName: tool.name })
+    const result = error instanceof RunbookProposalValidationError ? structuredToolError(error.code, message, { toolName: tool.name }) : structuredToolError('HOST_TOOL_EXECUTION_FAILED', message, { toolName: tool.name })
     emitHostToolEvent(context, {
       type: 'failed',
       toolCallId,

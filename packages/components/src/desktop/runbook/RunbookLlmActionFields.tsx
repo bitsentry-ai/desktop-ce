@@ -37,9 +37,8 @@ export function RunbookLlmActionFields({
   t,
 }: RunbookLlmActionFieldsProps) {
   const resolvedActionModel = resolveCatalogModel(action.llmModel);
-  const currentDisplayName = resolvedActionModel === undefined
-    ? action.llmModel ?? ""
-    : getModelDisplayName(resolvedActionModel.providerKey, resolvedActionModel.modelId);
+  const currentDisplayName =
+    resolvedActionModel === undefined ? action.llmModel ?? "" : getModelDisplayName(resolvedActionModel.providerKey, resolvedActionModel.modelId);
   const [modelQuery, setModelQuery] = useState(currentDisplayName);
   const [modelError, setModelError] = useState<string | null>(null);
   const modelContextKey = JSON.stringify([
@@ -57,11 +56,7 @@ export function RunbookLlmActionFields({
 
   const findSelectableModel = (value: string) => {
     const resolved = resolveCatalogModel(value);
-    const resolvedOption = resolved === undefined
-      ? undefined
-      : llmModelOptions.find(
-        (option) => option.providerKey === resolved.providerKey && option.modelId === resolved.modelId,
-      );
+    const resolvedOption = resolved === undefined ? undefined : llmModelOptions.find((option) => option.providerKey === resolved.providerKey && option.modelId === resolved.modelId);
     if (resolvedOption !== undefined) return resolvedOption;
 
     const slug = value.trim().toLowerCase().replace(/\s+/g, "-");

@@ -330,13 +330,15 @@ export class CursorAcpClient extends EventEmitter {
     const child = this.child
     this.child = null
 
-    this.termination = child === null
-      ? Promise.resolve()
-      : terminateProcessTree(child).then((result) => {
+    if (child === null) {
+      this.termination = Promise.resolve()
+    } else {
+      this.termination = terminateProcessTree(child).then((result) => {
         if (result.outcome === 'termination-unconfirmed') {
           log.warn(`[cursor-acp] Unable to confirm process termination (pid=${String(result.pid)})`)
         }
       })
+    }
 
     this.emit('closed', reason)
     return this.termination

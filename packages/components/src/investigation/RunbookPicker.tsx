@@ -129,15 +129,14 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
         open ? "border-primary" : "border-border hover:border-primary/40")}>
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background"><BookOpen size={15} className="text-muted-foreground" aria-hidden="true" /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {selected === null
-          ? <>
-            <span className="text-sm font-medium">{t("incidents.knowledge.picker.placeholder")}</span>
-            <span className="text-xs text-muted-foreground">{t("incidents.knowledge.picker.hint")}</span>
-          </>
-          : <>
-            <span className="line-clamp-2 break-words text-sm font-medium" title={selected.title}>{selected.title}</span>
-            <RunbookContext runbook={selected} />
-          </>}
+        {selected === null && <>
+          <span className="text-sm font-medium">{t("incidents.knowledge.picker.placeholder")}</span>
+          <span className="text-xs text-muted-foreground">{t("incidents.knowledge.picker.hint")}</span>
+        </>}
+        {selected !== null && <>
+          <span className="line-clamp-2 break-words text-sm font-medium" title={selected.title}>{selected.title}</span>
+          <RunbookContext runbook={selected} />
+        </>}
       </span>
       <ChevronDown size={16} className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden="true" />
     </button>

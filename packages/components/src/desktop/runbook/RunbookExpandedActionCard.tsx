@@ -45,9 +45,7 @@ export function RunbookActionTypeSelector<T extends RunbookActionType>({
       {actionTypes.map((type) => {
         const { labelKey, icon: Icon } = actionMeta[type];
         const actionTypeButtonClass =
-          action.type === type
-            ? "border-primary bg-primary/5 text-foreground"
-            : "border-border text-muted-foreground hover:bg-muted/50";
+          action.type === type ? "border-primary bg-primary/5 text-foreground" : "border-border text-muted-foreground hover:bg-muted/50";
 
         return (
           <button
@@ -179,14 +177,10 @@ function DraftFooterNotice({
       data-testid="runbook-unsaved-draft"
       className={cn(
         "flex items-center gap-2 text-xs",
-        unsavedNudge > 0
-          ? "animate-in fade-in-0 font-medium text-foreground duration-300"
-          : "text-muted-foreground",
+        unsavedNudge > 0 ? "animate-in fade-in-0 font-medium text-foreground duration-300" : "text-muted-foreground",
       )}
     >
-      {unsavedNudge > 0
-        ? t("runbooks.runbook.unsavedChangesNudge")
-        : t("runbooks.runbook.unsavedChanges")}
+      {unsavedNudge > 0 ? t("runbooks.runbook.unsavedChangesNudge") : t("runbooks.runbook.unsavedChanges")}
       <span aria-hidden="true">·</span>
       <button
         type="button"
@@ -334,7 +328,7 @@ export function RunbookExpandedActionCardShell({
       </fieldset>
 
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3">
-        {canWrite ? (
+        {canWrite && (
           <button
             onClick={() => {
               onDeleteAction(action.id);
@@ -344,9 +338,8 @@ export function RunbookExpandedActionCardShell({
             <Trash2 size={11} />
             {t("runbooks.runbooks.deleteAction")}
           </button>
-        ) : (
-          <span className="text-xs text-muted-foreground">{writeTitle}</span>
         )}
+        {!canWrite && <span className="text-xs text-muted-foreground">{writeTitle}</span>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {canWrite && (
             <DraftFooterNotice

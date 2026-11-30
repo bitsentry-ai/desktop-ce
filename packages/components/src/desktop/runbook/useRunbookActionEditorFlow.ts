@@ -232,15 +232,11 @@ export function useRunbookActionEditorFlow({
     summarizeRunbookForTelemetry,
   ]);
 
-  const expandedDraftDirty = isActionDraftDirty(
-    draftBaseline,
-    expandedId === null
-      ? undefined
-      : activeEditingRunbook?.actions.find((action) => action.id === expandedId),
-    expandedId === null
-      ? undefined
-      : activeRunbook?.actions.find((action) => action.id === expandedId),
-  );
+  const expandedEditingAction =
+    expandedId === null ? undefined : activeEditingRunbook?.actions.find((action) => action.id === expandedId);
+  const expandedSavedAction =
+    expandedId === null ? undefined : activeRunbook?.actions.find((action) => action.id === expandedId);
+  const expandedDraftDirty = isActionDraftDirty(draftBaseline, expandedEditingAction, expandedSavedAction);
 
   const nudgeUnsavedDraft = useCallback(() => {
     setUnsavedNudge((count) => count + 1);

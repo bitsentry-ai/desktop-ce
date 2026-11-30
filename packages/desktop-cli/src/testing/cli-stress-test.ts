@@ -220,11 +220,7 @@ async function cancelExecution(
   }
   if (cancellationError === undefined) {
     const cancellationPayload =
-      cancellationResult !== null &&
-      typeof cancellationResult === 'object' &&
-      !Array.isArray(cancellationResult)
-        ? (cancellationResult as Record<string, unknown>)
-        : null
+      cancellationResult !== null && typeof cancellationResult === 'object' && !Array.isArray(cancellationResult) ? (cancellationResult as Record<string, unknown>) : null
     if (
       cancellationPayload === null ||
       cancellationPayload.executionId !== execution.executionId

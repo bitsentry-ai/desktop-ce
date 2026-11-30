@@ -170,9 +170,7 @@ function buildOpenCodePrompt(
   mcpEndpoint: HostMcpEndpoint | undefined,
 ): string {
   const hasRunbookTools = mcpEndpoint !== undefined
-  const scopedPrompt = mcpEndpoint === undefined
-    ? prompt
-    : prependRunbookOnlyScope(prompt, mcpEndpoint.scopeOptions)
+  const scopedPrompt = mcpEndpoint === undefined ? prompt : prependRunbookOnlyScope(prompt, mcpEndpoint.scopeOptions)
   if (accessLevel === 'full-access') {
     return scopedPrompt
   }
@@ -740,11 +738,9 @@ function buildAbortedOpenCodeResult(
 }
 
 function getOpenCodeFailureDetail(state: OpenCodeExecutionState): string {
-  const dataHome = process.env.XDG_DATA_HOME ?? (
-    process.platform === 'win32'
-      ? process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming')
-      : path.join(os.homedir(), '.local', 'share')
-  )
+  const windowsDataHome = process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming')
+  const unixDataHome = path.join(os.homedir(), '.local', 'share')
+  const dataHome = process.env.XDG_DATA_HOME ?? (process.platform === 'win32' ? windowsDataHome : unixDataHome)
   const logDirectory = path.join(dataHome, 'opencode', 'log')
   const logHint = `OpenCode logs: ${logDirectory}`
 

@@ -110,9 +110,7 @@ export function useRunbookResourceData({
         options.push({
           providerKey: provider.providerKey,
           modelId: normalized,
-          label: providerKey === "openai_compatible"
-            ? normalized
-            : getModelDisplayName(providerKey, normalized),
+          label: providerKey === "openai_compatible" ? normalized : getModelDisplayName(providerKey, normalized),
         });
       });
     });

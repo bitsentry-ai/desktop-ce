@@ -19,10 +19,7 @@ export function useRunbookMetadataFlow({
   commitMeta,
 }: UseRunbookMetadataFlowOptions) {
   const availableKeys = new Set(globalVariables.map((globalVariable) => globalVariable.key));
-  const unresolvedGlobalKeys =
-    activeEditingRunbook === null
-      ? []
-      : collectRunbookGlobalReferences(activeEditingRunbook).filter((key) => !availableKeys.has(key));
+  const unresolvedGlobalKeys = activeEditingRunbook === null ? [] : collectRunbookGlobalReferences(activeEditingRunbook).filter((key) => !availableKeys.has(key));
 
   const handleTitleChange = (value: string) => {
     setEditingRunbook((prev) => {

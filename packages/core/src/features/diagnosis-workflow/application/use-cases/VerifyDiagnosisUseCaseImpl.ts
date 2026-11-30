@@ -72,9 +72,7 @@ export class VerifyDiagnosisUseCaseImpl implements VerifyDiagnosisUseCase {
 
     // A failed verdict must remain visibly failed; do not record a false
     // verification before the failure path handles the result.
-    const newState: DiagnosisStateValue = verificationResult.passed
-      ? "verified"
-      : "failed";
+    const newState: DiagnosisStateValue = verificationResult.passed ? "verified" : "failed";
 
     // 7. Transition state
     diagnosisRecord.transitionTo(DiagnosisState.create(newState), {

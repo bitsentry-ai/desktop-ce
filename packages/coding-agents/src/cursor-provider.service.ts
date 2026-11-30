@@ -1147,9 +1147,7 @@ async function runCursorSession(
   await setCursorModel(client, sessionResult, state.sessionId, options.model)
   await setCursorEffort(client, sessionResult, state.sessionId, options.traitValues?.effort)
 
-  const prompt = options.mcpEndpoint === undefined
-    ? options.prompt
-    : prependRunbookOnlyScope(options.prompt, options.mcpEndpoint.scopeOptions)
+  const prompt = options.mcpEndpoint === undefined ? options.prompt : prependRunbookOnlyScope(options.prompt, options.mcpEndpoint.scopeOptions)
   const promptResult = await sendCursorPrompt(client, state.sessionId, prompt)
   return cursorPromptResult(promptResult, options, accessLevel, state)
 }

@@ -1,5 +1,5 @@
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
 import {
@@ -264,9 +264,7 @@ function IncidentSubNavigation({
       title={incident.title}
       active={currentId === incident.id}
       live={state !== null}
-      trailing={state !== null && status !== null
-        ? <SidebarRunStatus state={state} label={t(INCIDENT_STATUS_LABEL_KEYS[status])} />
-        : shortAge(incident.createdAt, formatters.locale, now, t("navigation.navbar.justNow"))}
+      trailing={incidentRowTrailing(state, status, incident, formatters, now, t)}
       meta={preview === null ? undefined : translateIncidentPreview(preview, t)}
       hoverAction={<SidebarHoverButton label={t("common.navbar.archiveIncident")} onClick={() => { onArchive(incident.id, currentId === incident.id).catch(console.error); }}><Archive size={12} /></SidebarHoverButton>}
     />;
@@ -305,6 +303,42 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
     {overflow > 0 && <SidebarMoreLink to="/runbooks" label={t("navigation.navbar.viewAll", { count: runbooks.length })} />}
     {runbooks.length === 0 && <SidebarEmpty>{t("navigation.navbar.noRunbooksYet")}</SidebarEmpty>}
   </SidebarSection>;
+}
+
+function incidentRowTrailing(
+  state: SidebarRunState | null,
+  status: IncidentNavStatus | null,
+  incident: IncidentNavItem,
+  formatters: ReturnType<typeof useFormatters>,
+  now: number,
+  t: ReturnType<typeof useTranslation>["t"],
+): ReactNode {
+  if (state !== null && status !== null) {
+    return <SidebarRunStatus state={state} label={t(INCIDENT_STATUS_LABEL_KEYS[status])} />;
+  }
+  return shortAge(incident.createdAt, formatters.locale, now, t("navigation.navbar.justNow"));
+}
+
+function runbookRowTrailing(
+  state: SidebarRunState,
+  result: ResultNavItem,
+  formatters: ReturnType<typeof useFormatters>,
+  now: number,
+  t: ReturnType<typeof useTranslation>["t"],
+): ReactNode {
+  if (isNotableRunState(state)) {
+    return <SidebarRunStatus state={state} label={resultRunStateLabel(state, t)} />;
+  }
+  return shortAge(result.startedAt, formatters.locale, now, t("navigation.navbar.justNow"));
+}
+
+function resultRunStateLabel(state: SidebarRunState, t: ReturnType<typeof useTranslation>["t"]): string {
+  if (state === "running") return t("navigation.navbar.statusRunning");
+  if (state === "queued") return t("navigation.navbar.statusQueued");
+  if (state === "completed") return t("navigation.navbar.statusCompleted");
+  if (state === "cancelled") return t("navigation.navbar.statusCancelled");
+  if (state === "idle") return t("navigation.navbar.statusIdle");
+  return t("navigation.navbar.statusFailed");
 }
 
 function resultRunState(status: string): SidebarRunState {
@@ -828,9 +862,7 @@ const Navbar = ({
     });
   }, [services.agent]);
 
-  const currentIncidentId = currentPath.startsWith("/incidents")
-    ? new URLSearchParams(location.search).get("id")
-    : null;
+  const currentIncidentId = currentPath.startsWith("/incidents") ? new URLSearchParams(location.search).get("id") : null;
   const [unseenOutcomes, setUnseenOutcomes] = React.useState(readUnseenIncidentOutcomes);
 
   React.useEffect(() => {
@@ -1193,14 +1225,6 @@ const Navbar = ({
                   );
                   const shown = resultItems.slice(0, SHOWN_INCIDENT_LIMIT);
                   const overflow = resultItems.length - shown.length;
-                  const resultStateLabel = (state: SidebarRunState) => {
-                    if (state === "running") return t("navigation.navbar.statusRunning");
-                    if (state === "queued") return t("navigation.navbar.statusQueued");
-                    if (state === "completed") return t("navigation.navbar.statusCompleted");
-                    if (state === "cancelled") return t("navigation.navbar.statusCancelled");
-                    if (state === "idle") return t("navigation.navbar.statusIdle");
-                    return t("navigation.navbar.statusFailed");
-                  };
 
                   return (
                     <SidebarSection>
@@ -1212,11 +1236,9 @@ const Navbar = ({
                             to={`/results?id=${result.id}`}
                             title={result.runbookTitle}
                             active={currentId === result.id}
-                            leading={<SidebarStatusDot state={state} label={resultStateLabel(state)} />}
+                            leading={<SidebarStatusDot state={state} label={resultRunStateLabel(state, t)} />}
                             live={isNotableRunState(state)}
-                            trailing={isNotableRunState(state)
-                              ? <SidebarRunStatus state={state} label={resultStateLabel(state)} />
-                              : shortAge(result.startedAt, formatters.locale, now, t("navigation.navbar.justNow"))}
+                            trailing={runbookRowTrailing(state, result, formatters, now, t)}
                           />
                         );
                       })}

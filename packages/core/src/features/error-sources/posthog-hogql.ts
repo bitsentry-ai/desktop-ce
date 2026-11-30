@@ -855,11 +855,11 @@ export function mergePostHogIssuesByRecency(
       .filter((item) => item.projectId === result.projectId)
       .slice(0, consumed);
     const consumedCursor = consumedItems[consumed - 1]?.cursor;
-    const nextCursor =
-      consumedCursor ??
-      (consumed === 0 && result.lastRawCursor !== undefined
-        ? result.lastRawCursor
-        : startCursor);
+    let fallbackCursor = startCursor;
+    if (consumed === 0 && result.lastRawCursor !== undefined) {
+      fallbackCursor = result.lastRawCursor;
+    }
+    const nextCursor = consumedCursor ?? fallbackCursor;
     if (nextCursor !== undefined) {
       candidateNextCursors[result.projectId] = nextCursor;
     }
@@ -919,10 +919,7 @@ function createPostHogMergeState(
 }
 
 function issueLastSeenTimestamp(issue: Record<string, unknown>): number {
-  const value =
-    typeof issue.windowLastSeen === "string"
-      ? issue.windowLastSeen
-      : issue.lastSeen;
+  const value = typeof issue.windowLastSeen === "string" ? issue.windowLastSeen : issue.lastSeen;
   if (typeof value !== "string") return 0;
   const timestamp = Date.parse(value);
   if (Number.isFinite(timestamp)) return timestamp;

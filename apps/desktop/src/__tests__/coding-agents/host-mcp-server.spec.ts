@@ -21,14 +21,13 @@ function asRecord(value: unknown): Record<string, unknown> {
 function modernMcpRequest(body: Record<string, unknown>, contextId: string): Record<string, unknown> {
   const params = asRecord(body.params)
   const toolArguments = body.method === 'tools/call' ? asRecord(params.arguments) : undefined
+  const argumentsPatch: Record<string, unknown> = {}
+  if (toolArguments !== undefined) {
+    argumentsPatch.arguments = { ...toolArguments, contextId: toolArguments.contextId ?? contextId }
+  }
   const modernParams = {
     ...params,
-    ...(toolArguments === undefined ? {} : {
-      arguments: {
-        ...toolArguments,
-        ...(toolArguments.contextId === undefined ? { contextId } : {}),
-      },
-    }),
+    ...argumentsPatch,
     _meta: {
       'io.modelcontextprotocol/protocolVersion': MCP_PROTOCOL_VERSION,
       'io.modelcontextprotocol/clientInfo': { name: 'bitsentry-test-client', version: '1.0.0' },
@@ -73,9 +72,8 @@ function makeExecution(overrides: Partial<RunbookExecutionRecord> = {}): Runbook
 async function request(endpoint: HostMcpEndpoint, body: Record<string, unknown>, token = endpoint.token) {
   const modernBody = modernMcpRequest(body, endpoint.contextId)
   const method = typeof modernBody.method === 'string' ? modernBody.method : ''
-  const toolName = method === 'tools/call' && typeof (modernBody.params as Record<string, unknown>).name === 'string'
-    ? (modernBody.params as Record<string, unknown>).name as string
-    : undefined
+  const callParams = method === 'tools/call' ? (modernBody.params as Record<string, unknown>) : null
+  const toolName = callParams !== null && typeof callParams.name === 'string' ? callParams.name as string : undefined
   return await fetch(endpoint.url, {
     method: 'POST',
     headers: {
@@ -92,9 +90,11 @@ async function request(endpoint: HostMcpEndpoint, body: Record<string, unknown>,
 
 async function readMcpResponse(response: Response): Promise<unknown> {
   const body = await response.text()
-  const payload = response.headers.get('content-type')?.includes('text/event-stream')
-    ? body.split('\n').find((entry) => entry.startsWith('data:'))?.slice('data:'.length).trim()
-    : body
+  const isEventStream = response.headers.get('content-type')?.includes('text/event-stream') === true
+  let payload: string | undefined = body
+  if (isEventStream) {
+    payload = body.split('\n').find((entry) => entry.startsWith('data:'))?.slice('data:'.length).trim()
+  }
   return JSON.parse(payload ?? '')
 }
 
@@ -563,9 +563,7 @@ describe('HostMcpServerService', () => {
     const server = new HostMcpServerService()
     servers.push(server)
     const endpoint = await server.createSession(createContext())
-    const params = argumentsValue === undefined
-      ? { name: 'list_runbooks' }
-      : { name: 'list_runbooks', arguments: argumentsValue }
+    const params = argumentsValue === undefined ? { name: 'list_runbooks' } : { name: 'list_runbooks', arguments: argumentsValue }
 
     await expect(requestThroughShim(endpoint, {
       jsonrpc: '2.0',

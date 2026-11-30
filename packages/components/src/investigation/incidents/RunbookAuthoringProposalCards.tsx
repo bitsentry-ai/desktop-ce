@@ -262,10 +262,7 @@ export function RunbookAuthoringProposalCards({
             });
             setDecisionProposal(result.proposal);
             onRevisionRequested(
-              t(
-                proposal.kind === "create_new_runbook"
-                  ? "common.incidents.reviseNewRunbookProposal"
-                  : "common.incidents.reviseExistingRunbookProposal",
+              t(proposal.kind === "create_new_runbook" ? "common.incidents.reviseNewRunbookProposal" : "common.incidents.reviseExistingRunbookProposal",
                 {
                   proposalId: proposal.proposalId,
                   requestedEdit,
@@ -289,9 +286,7 @@ export function RunbookAuthoringProposalCards({
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">
-                    {proposal.kind === "create_new_runbook"
-                      ? t("common.incidents.newRunbookProposal")
-                      : t("common.incidents.runbookEditProposal")}
+                    {proposal.kind === "create_new_runbook" ? t("common.incidents.newRunbookProposal") : t("common.incidents.runbookEditProposal")}
                   </span>
                   <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {t(statusKey)}

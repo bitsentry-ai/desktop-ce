@@ -179,9 +179,7 @@ describe('local runbook execution host', () => {
           await client.destroy()
           expect(executions).toEqual([sentinel])
         }
-        const message = kind === 'wait-response'
-          ? 'Local runbook host closed the connection before responding.'
-          : 'write EPIPE'
+        const message = kind === 'wait-response' ? 'Local runbook host closed the connection before responding.' : 'write EPIPE'
         if (kind === 'wait-response') expect(executions).toEqual([sentinel])
         expect(failure).toMatchObject({ message })
         entryRun.mockRejectedValueOnce(failure)
@@ -235,9 +233,7 @@ describe('local runbook execution host', () => {
     'settles a disconnected %s request and only retries reads',
     async (method) => {
       const userDataPath = await createUserDataDirectory()
-      const endpoint = process.platform === 'win32'
-        ? `\\\\.\\pipe\\bitsentry-disconnect-${path.basename(userDataPath)}`
-        : path.join(userDataPath, 'host.sock')
+      const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\bitsentry-disconnect-${path.basename(userDataPath)}` : path.join(userDataPath, 'host.sock')
       let requests = 0
       const server = net.createServer((socket) => {
         socket.once('data', (data) => {

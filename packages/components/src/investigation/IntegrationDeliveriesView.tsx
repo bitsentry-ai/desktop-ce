@@ -81,10 +81,9 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
     {row.channel === CREATE_CHANNEL && row.state === "held" && <HeldReview row={row} threadId={threadId} disabled={disabled || busy} service={service} perform={perform} />}
     {row.channel === CREATE_CHANNEL && row.state === "uncertain" && <>
       <p className="text-sm text-muted-foreground">{t("incidents.deliveries.inspect")}</p>
-      {row.externalId === null
-        ? <input className="w-full rounded border border-border bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("incidents.integrationWrites.externalId")}
-          placeholder={t("incidents.integrationWrites.externalId")} value={typedId} disabled={disabled || busy} onChange={(event) => { setTypedId(event.target.value); }} />
-        : <p className="text-sm">{t("incidents.deliveries.providerId", { id: row.externalId })}</p>}
+      {row.externalId === null && <input className="w-full rounded border border-border bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("incidents.integrationWrites.externalId")}
+          placeholder={t("incidents.integrationWrites.externalId")} value={typedId} disabled={disabled || busy} onChange={(event) => { setTypedId(event.target.value); }} />}
+      {row.externalId !== null && <p className="text-sm">{t("incidents.deliveries.providerId", { id: row.externalId })}</p>}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-primary" checked={confirmed} disabled={disabled || busy} onChange={(event) => { setConfirmed(event.target.checked); }} /> {t("incidents.integrationWrites.inspected")}</label>
       <Button size="sm" disabled={disabled || busy || !confirmed || externalId === ""} onClick={() => { void perform(() => service.reconcile(threadId, row.id, externalId, confirmed)); }}>{t("incidents.deliveries.reconcile")}</Button>
     </>}

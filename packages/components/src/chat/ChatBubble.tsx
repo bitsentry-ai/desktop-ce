@@ -56,9 +56,10 @@ function CustomerReportChip({ header }: { header: CustomerReportMessageHeader })
   const { t, i18n } = useTranslation();
   const chat = useCustomerReportIntakeChat();
   const intake = chat?.intake;
-  const current = intake !== null && intake !== undefined && header.intakeId === intake.id && intake.status === "saved" && intake.answers.channel !== undefined
-    ? { ...header, channel: intake.answers.channel, sender: intake.answers.sender ?? null, receivedAt: intake.answers.receivedAt ?? null, subject: intake.answers.subject ?? undefined }
-    : header;
+  let current = header;
+  if (intake != null && header.intakeId === intake.id && intake.status === "saved" && intake.answers.channel !== undefined) {
+    current = { ...header, channel: intake.answers.channel, sender: intake.answers.sender ?? null, receivedAt: intake.answers.receivedAt ?? null, subject: intake.answers.subject ?? undefined };
+  }
   const receivedAt = formatCustomerReportReceivedAt(current, i18n?.language);
   const source = [
     current.sender === null ? t("common.incidents.customerReport.senderNotProvided") : t("common.incidents.customerReport.fromSender", { sender: current.sender }),
@@ -166,65 +167,68 @@ function UserChatBubble({ msg }: { msg: UserMessage }) {
 
 function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?: Record<string, unknown>) => string }) {
   const report = parseCustomerReportMessage(msg.text);
-  const attachmentsContent: ReactNode = msg.attachments !== undefined && msg.attachments.length > 0
-    ? (
-        <div className="flex flex-wrap gap-2">
-          {msg.attachments.map((attachment) => {
-            if (attachment.type === "image") {
-              return (
-                <img
-                  key={attachment.id}
-                  src={attachment.dataUrl}
-                  alt={attachment.name}
-                  className="max-h-40 w-[calc(50%-0.25rem)] grow rounded-xl border border-border/60 object-cover"
-                />
-              );
-            }
+  const attachments = msg.attachments ?? [];
+  let attachmentsContent: ReactNode = null;
+  if (attachments.length > 0) {
+    attachmentsContent = (
+      <div className="flex flex-wrap gap-2">
+        {attachments.map((attachment) => {
+          if (attachment.type === "image") {
             return (
-              <div
+              <img
                 key={attachment.id}
-                className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-background/50 py-2 pl-2 pr-3"
-              >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                  <FileText size={14} />
-                </span>
-                <span className="min-w-0 truncate text-xs font-medium">
-                  {attachment.name}
-                </span>
-                {attachment.type === "csv" && (
-                  <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {t("common.incidents.attachmentRows", {
-                      rowCount: attachment.rowCount,
-                      totalRowCount: attachment.totalRowCount,
-                    })}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )
-    : null;
-  const bodyText = report === null ? msg.text : report.body;
-  const textContent = bodyText.length > 0
-    ? (
-        <div className="whitespace-pre-wrap break-words">
-          {messageBlocks(bodyText).map((segment, index, segments) => {
-            if (segment.kind === "text") {
-              return <span key={index}>{segment.text}</span>;
-            }
-            return (
-              <CitationCard
-                key={index}
-                citation={segment.citation}
-                leading={index === 0}
-                trailing={index === segments.length - 1}
+                src={attachment.dataUrl}
+                alt={attachment.name}
+                className="max-h-40 w-[calc(50%-0.25rem)] grow rounded-xl border border-border/60 object-cover"
               />
             );
-          })}
-        </div>
-      )
-    : null;
+          }
+          return (
+            <div
+              key={attachment.id}
+              className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-background/50 py-2 pl-2 pr-3"
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <FileText size={14} />
+              </span>
+              <span className="min-w-0 truncate text-xs font-medium">
+                {attachment.name}
+              </span>
+              {attachment.type === "csv" && (
+                <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                  {t("common.incidents.attachmentRows", {
+                    rowCount: attachment.rowCount,
+                    totalRowCount: attachment.totalRowCount,
+                  })}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  const bodyText = report === null ? msg.text : report.body;
+  let textContent: ReactNode = null;
+  if (bodyText.length > 0) {
+    textContent = (
+      <div className="whitespace-pre-wrap break-words">
+        {messageBlocks(bodyText).map((segment, index, segments) => {
+          if (segment.kind === "text") {
+            return <span key={index}>{segment.text}</span>;
+          }
+          return (
+            <CitationCard
+              key={index}
+              citation={segment.citation}
+              leading={index === 0}
+              trailing={index === segments.length - 1}
+            />
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="flex justify-end">
@@ -457,9 +461,7 @@ export const ChatBubble = memo(function ChatBubble({
       message: msg.errorMsg,
     });
     if (msg.status === "cancelled") {
-      statusText = isInterruptedAgentTurn(msg)
-        ? t("common.incidents.sessionInterrupted")
-        : t("common.incidents.sessionCancelled");
+      statusText = isInterruptedAgentTurn(msg) ? t("common.incidents.sessionInterrupted") : t("common.incidents.sessionCancelled");
     }
 
     errorStatusContent = (

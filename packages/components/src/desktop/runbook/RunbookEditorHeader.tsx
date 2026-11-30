@@ -510,9 +510,7 @@ export function RunbookEditorHeader({
   const { canOperate, operatorTitle } = useActionPermissions();
   const runbookPermissions = useRunbookPermissions();
   // Without write permission the runbook reads as is: nothing here can change it.
-  const writeDisabledTitle = runbookPermissions.canWrite
-    ? undefined
-    : (runbookPermissions.writeTitle ?? "");
+  const writeDisabledTitle = runbookPermissions.canWrite ? undefined : (runbookPermissions.writeTitle ?? "");
   const readOnly = !runbookPermissions.canWrite;
   const hasMetaIssue =
     metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;

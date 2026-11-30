@@ -347,9 +347,7 @@ async function executeCustomPluginQuery(args: {
       auth,
       input,
     };
-    const execution = signal === undefined
-      ? pluginRuntime.executeAction(request)
-      : pluginRuntime.executeAction(request, { signal });
+    const execution = signal === undefined ? pluginRuntime.executeAction(request) : pluginRuntime.executeAction(request, { signal });
 
     return execution.then((result) => {
       if (!result.ok) {
@@ -379,9 +377,7 @@ async function executeCustomPluginQuery(args: {
       auth,
       input,
     };
-    const execution = signal === undefined
-      ? pluginRuntime.executeAction(request)
-      : pluginRuntime.executeAction(request, { signal });
+    const execution = signal === undefined ? pluginRuntime.executeAction(request) : pluginRuntime.executeAction(request, { signal });
 
     return execution.then((result) => {
       if (!result.ok) {
@@ -415,10 +411,10 @@ export class ExternalSourceRunbookQueryService
     const { sourceId, query } = readQueryInput(input);
 
     const storedSource = await this.sourcesRepository.findById(sourceId);
-    const source =
-      storedSource === null
-        ? null
-        : await resolveErrorSourceCredentials(storedSource, this.credentialsStore);
+    let source: ErrorSource | null = null;
+    if (storedSource !== null) {
+      source = await resolveErrorSourceCredentials(storedSource, this.credentialsStore);
+    }
     if (source === null) {
       throw new Error(`Selected external source ${sourceId} was not found`);
     }

@@ -41,9 +41,8 @@ export function createHostToolCore(
     inputSchemaFor,
     async call(name: string, args: unknown): Promise<HostToolCallResult> {
       const tool = getHostTools().find((candidate) => candidate.name === name)
-      const suppliedContextId = args !== null && typeof args === 'object' && !Array.isArray(args)
-        ? (args as Record<string, unknown>).contextId
-        : undefined
+      const argsRecord = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null
+      const suppliedContextId = argsRecord === null ? undefined : argsRecord.contextId
       if (contextId !== undefined && tool !== undefined && suppliedContextId !== undefined && suppliedContextId !== contextId) {
         return {
           content: [{
@@ -56,9 +55,7 @@ export function createHostToolCore(
           isError: true,
         }
       }
-      const toolArgs = args !== null && typeof args === 'object' && !Array.isArray(args)
-        ? Object.fromEntries(Object.entries(args as Record<string, unknown>).filter(([key]) => key !== 'contextId'))
-        : args
+      const toolArgs = argsRecord === null ? args : Object.fromEntries(Object.entries(argsRecord).filter(([key]) => key !== 'contextId'))
       const result = await executeHostTool({
         ...context,
         onToolEvent: (event) => {

@@ -99,22 +99,9 @@ export async function findIncidentsNeedingInput(
   const { agent, plugins } = ports;
   const needsInput = await Promise.all(
     incidentIds.map(async (incidentId) => {
-      const [hasPendingDraft, hasOpenQuestion] = await Promise.all([
-        agent === undefined
-          ? false
-          : agent
-              .listRunbookAuthoringProposals({ incidentThreadId: incidentId })
-              .then((proposals) =>
-                proposals.some((proposal) => proposal.isLatest && proposal.status === "pending_approval"),
-              )
-              .catch(() => false),
-        plugins?.getCustomerReportIntake === undefined
-          ? false
-          : plugins
-              .getCustomerReportIntake(incidentId)
-              .then((intake) => intake?.status === "open" && intake.question !== null)
-              .catch(() => false),
-      ]);
+      const pendingDraft = agent === undefined ? Promise.resolve(false) : agent.listRunbookAuthoringProposals({ incidentThreadId: incidentId }).then((proposals) => proposals.some((proposal) => proposal.isLatest && proposal.status === "pending_approval")).catch(() => false);
+      const openQuestion = plugins?.getCustomerReportIntake === undefined ? Promise.resolve(false) : plugins.getCustomerReportIntake(incidentId).then((intake) => intake?.status === "open" && intake.question !== null).catch(() => false);
+      const [hasPendingDraft, hasOpenQuestion] = await Promise.all([pendingDraft, openQuestion]);
       return hasPendingDraft || hasOpenQuestion;
     }),
   );

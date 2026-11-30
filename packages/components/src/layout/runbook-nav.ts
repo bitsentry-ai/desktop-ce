@@ -48,10 +48,7 @@ export function normalizeRunbookNavItems(items: unknown[]): RunbookNavItem[] {
         return null;
       }
 
-      const title =
-        typeof record.title === "string" && record.title.trim().length > 0
-          ? record.title.trim()
-          : "Untitled Runbook";
+      const title = typeof record.title === "string" && record.title.trim().length > 0 ? record.title.trim() : "Untitled Runbook";
       const actions = Array.isArray(record.actions) ? record.actions : [];
 
       const description =

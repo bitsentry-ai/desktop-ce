@@ -1119,12 +1119,8 @@ export function CodingAgentProvidersSection({
       if (detectedModels.length > 0) {
         baseModels = detectedModels
       }
-      const models = filterSelectableModelIds(
-        provider,
-        detectedModels.length > 0
-          ? detectedModels
-          : [...baseModels, currentModel],
-      )
+      const candidateModels = detectedModels.length > 0 ? detectedModels : [...baseModels, currentModel];
+      const models = filterSelectableModelIds(provider, candidateModels)
       if (detectedModels.length > 0) {
         publishDiscoveredModels(provider, models)
       }

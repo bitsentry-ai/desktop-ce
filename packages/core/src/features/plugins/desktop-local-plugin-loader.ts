@@ -4,11 +4,8 @@ import path from "node:path";
 
 import * as pluginSdk from "@bitsentry/plugin-sdk";
 
-const localRequire = createRequire(
-  typeof __filename === "string"
-    ? __filename
-    : path.join(process.cwd(), "package.json"),
-);
+const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
+const localRequire = createRequire(localRequirePath);
 
 export type LoadedDesktopCodePlugin = {
   plugin: pluginSdk.DesktopCodePlugin;

@@ -137,17 +137,20 @@ class EventJournalDatabase {
     updateMany: ({ data, where }: { data: Record<string, unknown>; where?: Record<string, unknown> }) => {
       if (where?.id !== this.row.id) return Promise.resolve({ count: 0 })
       const directStatus = where.status
-      const allowedStatuses = Array.isArray(where.OR)
-        ? where.OR
+      let allowedStatuses: Array<unknown> = []
+      if (Array.isArray(where.OR)) {
+        allowedStatuses = where.OR
           .filter((condition) =>
             typeof condition === 'object' && condition !== null && 'status' in condition,
           )
           .map((condition) => condition.status)
-        : []
-      const statusMatches =
-        directStatus === undefined
-          ? allowedStatuses.length === 0 || allowedStatuses.includes(this.row.status)
-          : this.row.status === directStatus
+      }
+      let statusMatches: boolean
+      if (directStatus === undefined) {
+        statusMatches = allowedStatuses.length === 0 || allowedStatuses.includes(this.row.status)
+      } else {
+        statusMatches = this.row.status === directStatus
+      }
       if (!statusMatches) return Promise.resolve({ count: 0 })
 
       Object.assign(this.row, data)
@@ -162,10 +165,7 @@ class EventJournalDatabase {
       return Promise.resolve({
         ...this.row,
         startedAt: new Date(this.row.startedAt),
-        completedAt:
-          this.row.completedAt === null
-            ? null
-            : new Date(this.row.completedAt),
+        completedAt: this.row.completedAt === null ? null : new Date(this.row.completedAt),
         updatedAt: new Date(this.row.updatedAt),
       })
     },
@@ -228,10 +228,7 @@ class TerminalSnapshotRecoveryDatabase {
     findUnique: async () => ({
       ...this.row,
       startedAt: new Date(this.row.startedAt),
-      completedAt:
-        this.row.completedAt === null
-          ? null
-          : new Date(this.row.completedAt),
+      completedAt: this.row.completedAt === null ? null : new Date(this.row.completedAt),
       updatedAt: new Date(this.row.updatedAt),
     }),
     findFirst: async () => null,

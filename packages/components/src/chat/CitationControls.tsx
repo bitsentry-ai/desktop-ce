@@ -6,7 +6,7 @@
  * goes back to its source, where the quote pulses.
  */
 
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Pencil, Quote, X } from "lucide-react";
@@ -325,6 +325,24 @@ const trimmedComment = (comment: string): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
+interface CommentSaveAndSendProps {
+  onSaveAndSend?: (comment: string) => void;
+}
+
+function commentSaveAndSendProps(
+  commentEditor: CitationCommentEditorState,
+  trim: (comment: string) => string | undefined,
+): CommentSaveAndSendProps {
+  if (commentEditor.onSaveAndSend === undefined) return {};
+  const saveAndSend = commentEditor.onSaveAndSend;
+  const props: CommentSaveAndSendProps = {
+    onSaveAndSend: (comment: string) => {
+      if (saveAndSend(trim(comment)) === true) commentEditor.onOpenChange(false);
+    },
+  };
+  return props;
+}
+
 /** Where the comment editor points: under the end of the quoted text right after Cite, else the chip. */
 function commentEditorAnchor(
   chipId: string,
@@ -427,9 +445,7 @@ export function CitationChip({
     return observeCitationCommentSource({ anchor, citation: cited, onUnavailable: onSourceUnavailable });
   }, [open, sourceAnchor]);
 
-  const commentLabel = citation.comment === undefined
-    ? t("common.chat.citations.addComment")
-    : t("common.chat.citations.editComment");
+  const commentLabel = citation.comment === undefined ? t("common.chat.citations.addComment") : t("common.chat.citations.editComment");
 
   return (
     <PopoverPrimitive.Root
@@ -534,13 +550,7 @@ export function CitationChip({
                 commentEditor.onSave(trimmedComment(comment));
                 commentEditor.onOpenChange(false);
               }}
-              {...(commentEditor.onSaveAndSend === undefined
-                ? {}
-                : {
-                    onSaveAndSend: (comment: string) => {
-                      if (commentEditor.onSaveAndSend?.(trimmedComment(comment)) === true) commentEditor.onOpenChange(false);
-                    },
-                  })}
+              {...commentSaveAndSendProps(commentEditor, trimmedComment)}
             />
           </PopoverPrimitive.Content>
         </PopoverPrimitive.Portal>
@@ -555,6 +565,17 @@ const flat = (text: string) => text.replace(/\s+/g, " ");
  * A citation in a sent message, as in T3 Code: a card with the quote marked inside the text around it, clamped to two
  * lines. Clicking it goes to the source. The comment follows as text.
  */
+function citationQuote(citation: AssistantCitation, wholeAnswer: boolean): ReactNode {
+  if (wholeAnswer) return flat(citation.text);
+  return (
+    <>
+      {citation.prefix.length > 0 ? `…${flat(citation.prefix)}` : null}
+      <mark className="rounded-sm bg-foreground/[0.12] px-0.5 text-foreground">{flat(citation.text)}</mark>
+      {citation.suffix.length > 0 ? `${flat(citation.suffix)}…` : null}
+    </>
+  );
+}
+
 export function CitationCard({ citation, leading, trailing }: { citation: AssistantCitation; leading: boolean; trailing: boolean }) {
   const { t } = useTranslation();
   const reveal = useRevealCitation();
@@ -568,13 +589,7 @@ export function CitationCard({ citation, leading, trailing }: { citation: Assist
         className="block w-full min-w-0 break-words rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm text-muted-foreground transition-colors hover:bg-black/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 dark:bg-black/35 dark:hover:bg-black/50"
       >
         <span className="line-clamp-2" dir="auto">
-          {wholeAnswer ? flat(citation.text) : (
-            <>
-              {citation.prefix.length > 0 ? `…${flat(citation.prefix)}` : null}
-              <mark className="rounded-sm bg-foreground/[0.12] px-0.5 text-foreground">{flat(citation.text)}</mark>
-              {citation.suffix.length > 0 ? `${flat(citation.suffix)}…` : null}
-            </>
-          )}
+          {citationQuote(citation, wholeAnswer)}
         </span>
       </button>
       {citation.comment !== undefined && (

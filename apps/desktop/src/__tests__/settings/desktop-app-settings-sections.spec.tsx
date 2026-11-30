@@ -19,6 +19,9 @@ function stubSection(id: string) {
   return () => createElement('section', { id, 'data-testid': `section-${id}` }, id)
 }
 
+const extraSections = [{ labelKey: 'navigation.navbar.llmProviders', hash: 'llm-providers' }];
+const additionalSection = createElement('section', { id: 'llm-providers', 'data-testid': 'section-llm-providers' });
+
 vi.mock('@bitsentry-ce/components/settings/AppearanceSettingsSection', () => ({
   AppearanceSettingsSection: () => createElement('div', { 'data-testid': 'appearance-rows' }),
 }))
@@ -64,16 +67,8 @@ function renderSettings(initialEntry: string, props: { withExtras?: boolean } = 
         isPrimarySelectionPending={false}
         onSetPrimaryAgent={vi.fn()}
         helpSectionTourMarker="settings-help"
-        appSettingsExtraSections={
-          props.withExtras === true
-            ? [{ labelKey: 'navigation.navbar.llmProviders', hash: 'llm-providers' }]
-            : undefined
-        }
-        additionalSections={
-          props.withExtras === true
-            ? createElement('section', { id: 'llm-providers', 'data-testid': 'section-llm-providers' })
-            : undefined
-        }
+        appSettingsExtraSections={props.withExtras === true ? extraSections : undefined}
+        additionalSections={props.withExtras === true ? additionalSection : undefined}
       />
       <LocationProbe />
     </MemoryRouter>,

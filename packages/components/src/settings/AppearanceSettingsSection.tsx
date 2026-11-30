@@ -82,9 +82,7 @@ function ThemeSelector({ theme, onToggle }: { theme: string; onToggle: () => voi
             }}
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-[5px] px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:h-10",
-              selected
-                ? "bg-[hsl(var(--selection))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--brand-emphasis-border))]"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              selected ? "bg-[hsl(var(--selection))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--brand-emphasis-border))]" : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
             <Icon size={14} aria-hidden="true" />

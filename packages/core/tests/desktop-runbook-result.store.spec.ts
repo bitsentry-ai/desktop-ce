@@ -57,17 +57,20 @@ describe('SqliteRunbookResultStore', () => {
           if (row === undefined) return { count: 0 }
 
           const directStatus = where?.status
-          const allowedStatuses = Array.isArray(where?.OR)
-            ? where.OR
+          let allowedStatuses: Array<unknown> = []
+          if (Array.isArray(where?.OR)) {
+            allowedStatuses = where.OR
               .filter((condition): condition is Record<string, unknown> =>
                 typeof condition === 'object' && condition !== null,
               )
               .map((condition) => condition.status)
-            : []
-          const statusMatches =
-            directStatus === undefined
-              ? allowedStatuses.length === 0 || allowedStatuses.includes(row.status)
-              : row.status === directStatus
+          }
+          let statusMatches: boolean
+          if (directStatus === undefined) {
+            statusMatches = allowedStatuses.length === 0 || allowedStatuses.includes(row.status)
+          } else {
+            statusMatches = row.status === directStatus
+          }
           if (!statusMatches) return { count: 0 }
 
           Object.assign(row, data)

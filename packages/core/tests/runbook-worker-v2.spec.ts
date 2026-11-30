@@ -120,10 +120,7 @@ describe("Dashboard execution protocol v2", () => {
     "rejects secure parameters in %s",
     (location) => {
       const input = claim();
-      const values =
-        location === "snapshot"
-          ? input.snapshot.parameterValues
-          : input.parameterValues;
+      const values = location === "snapshot" ? input.snapshot.parameterValues : input.parameterValues;
       Object.assign(values, { SECRET: "synthetic-secret" });
       expect(
         runbookWorkerExecutionContextResponseV2Schema.safeParse(input).success,

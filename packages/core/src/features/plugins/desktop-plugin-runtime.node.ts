@@ -36,11 +36,8 @@ import {
   type DesktopPluginExecutionPolicy,
 } from "./desktop-plugin-registry";
 
-const localRequire = createRequire(
-  typeof __filename === "string"
-    ? __filename
-    : path.join(process.cwd(), "package.json"),
-);
+const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
+const localRequire = createRequire(localRequirePath);
 
 function readTrimmedString(value: unknown): string | undefined {
   if (typeof value !== "string") {

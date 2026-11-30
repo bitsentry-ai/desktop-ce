@@ -859,9 +859,7 @@ function logEffortEvidence(
     { name: 'generationConfig.thinkingConfig.thinkingLevel', path: ['generationConfig', 'thinkingConfig', 'thinkingLevel'] },
   ]
   const matchedParameter = effortParameters.find(({ path }) => getNestedValue(requestBody, path) !== undefined)
-  const effort = matchedParameter === undefined
-    ? null
-    : getNestedValue(requestBody, matchedParameter.path)
+  const effort = matchedParameter === undefined ? null : getNestedValue(requestBody, matchedParameter.path)
 
   // Deliberately log only provider-safe routing metadata. Never include the prompt, API key, headers, or response content.
   log.info('[effort-evidence]', {

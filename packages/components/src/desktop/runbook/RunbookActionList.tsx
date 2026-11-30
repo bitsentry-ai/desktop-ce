@@ -181,9 +181,8 @@ export function RunbookActionList({
           >
             {(sortableApi) => (
               <>
-                {expanded
-                  ? renderExpandedCard(action, index)
-                  : renderCollapsedCard(action, index, sortableApi)}
+                {expanded && renderExpandedCard(action, index)}
+                {!expanded && renderCollapsedCard(action, index, sortableApi)}
                 {expanded && canWrite && (
                   <div className="flex py-3">
                     <button

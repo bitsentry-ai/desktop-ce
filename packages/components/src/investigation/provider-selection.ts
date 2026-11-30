@@ -44,10 +44,7 @@ export function resolveIncidentModelSelection(
   }
 
   const preferredModel = providerConfigs[providerKey]?.model?.trim();
-  const modelId =
-    preferredModel !== undefined && options.includes(preferredModel)
-      ? preferredModel
-      : options[0] ?? "";
+  const modelId = preferredModel !== undefined && options.includes(preferredModel) ? preferredModel : options[0] ?? "";
 
   return {
     modelId,

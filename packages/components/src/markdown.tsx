@@ -107,10 +107,7 @@ function getIndentColumns(line: string): number {
 
 function isIndentedCodeLine(line: string): boolean {
   const blockquoteStart = skipUpToThreeSpaces(line);
-  const content =
-    line[blockquoteStart] === ">"
-      ? readBlockquoteContent(line).text
-      : line;
+  const content = line[blockquoteStart] === ">" ? readBlockquoteContent(line).text : line;
   return content.trim().length > 0 && getIndentColumns(content) >= 4;
 }
 
@@ -863,9 +860,7 @@ const MARKDOWN_COMPONENTS = {
                 aria-expanded={showAllRows}
                 onClick={() => { setShowAllRows((current) => !current); }}
               >
-                {showAllRows
-                  ? t("common.markdown.showFewerRows")
-                  : t("common.markdown.showAllRows", { count: rowCount })}
+                {showAllRows ? t("common.markdown.showFewerRows") : t("common.markdown.showAllRows", { count: rowCount })}
               </button>
             )}
           </div>
@@ -945,6 +940,13 @@ const MarkdownBlock = memo(function MarkdownBlock({ source }: { source: string }
   );
 });
 
+function MarkdownContentBlocks({ blocks, normalizedContent }: { blocks: readonly string[] | null; normalizedContent: string }) {
+  if (blocks === null) return <MarkdownBlock source={normalizedContent} />;
+  return blocks.map((block, index) => (
+    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} /></Fragment>
+  ));
+}
+
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
@@ -974,9 +976,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <MarkdownRendererContext.Provider value={rendererContext}>
-        {blocks === null ? <MarkdownBlock source={normalizedContent} /> : blocks.map((block, index) => (
-          <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} /></Fragment>
-        ))}
+        <MarkdownContentBlocks blocks={blocks} normalizedContent={normalizedContent} />
       </MarkdownRendererContext.Provider>
     </div>
   );

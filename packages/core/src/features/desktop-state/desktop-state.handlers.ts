@@ -1142,9 +1142,7 @@ class DesktopStateStore {
     let sourceId = action.sourceId
     if (action.type === 'plugin') {
       url =
-        typeof action.pluginAuth === 'string' && action.pluginAuth.trim().length > 0
-          ? action.pluginAuth
-          : undefined
+        typeof action.pluginAuth === 'string' && action.pluginAuth.trim().length > 0 ? action.pluginAuth : undefined
       body = action.pluginInput
       query = action.pluginActionId
       sourceId = action.pluginId
@@ -1415,9 +1413,12 @@ export async function saveIncidentThreadMessages(
     if (message === null) continue
     const messageId = asString(message.id)
     // A repeated id gets a positional row id, so a partial save must look at the earlier messages.
-    const duplicate = changedIndexes === undefined
-      ? rowIds.has(messageId)
-      : rawMessages.slice(0, index).some((raw) => asString(normalizeChatMessage(raw)?.id) === messageId)
+    let duplicate: boolean
+    if (changedIndexes === undefined) {
+      duplicate = rowIds.has(messageId)
+    } else {
+      duplicate = rawMessages.slice(0, index).some((raw) => asString(normalizeChatMessage(raw)?.id) === messageId)
+    }
     const rowId = messageId.length > 0 && !duplicate ? messageId : `${threadId}:${String(index)}`
     rowIds.add(rowId)
     statements.push({

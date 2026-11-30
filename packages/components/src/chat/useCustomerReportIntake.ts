@@ -316,8 +316,10 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
   }), [canEdit, intake]);
 
   const option = selected === undefined ? undefined : view?.options[selected];
-  const composer = view === null || busy || client === undefined ? undefined : {
-    question: view,
+  let composer: ComposerCustomerReportIntake | undefined;
+  if (view !== null && !busy && client !== undefined) {
+    composer = {
+      question: view,
     editing: mode.kind !== "asked",
     selected,
     select,
@@ -328,6 +330,7 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
     canSubmit: !submitting && (answerText.trim() !== "" || (option !== undefined && option.value !== TYPE_INSTEAD)),
     submit: () => { void submitAnswer(answerText.trim() === "" ? selected : undefined, answerText); },
     dismiss: () => { void dismiss(); },
-  };
+    };
+  }
   return { composer, chat };
 }

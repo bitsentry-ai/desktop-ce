@@ -225,17 +225,9 @@ export function useRunbookCatalogFlow({
         return;
       }
 
-      const updatedRunbook =
-        event instanceof CustomEvent &&
-        typeof event.detail === "object" &&
-        event.detail !== null &&
-        "runbook" in event.detail
-          ? (event.detail.runbook as RunbookRecord)
-          : undefined;
-      const nextRunbooks =
-        updatedRunbook === undefined
-          ? readStoredRunbooks()
-          : replaceRunbookInList(runbooksRef.current, updatedRunbook);
+      const detail = event instanceof CustomEvent && typeof event.detail === "object" && event.detail !== null && "runbook" in event.detail ? event.detail : null;
+      const updatedRunbook = detail === null ? undefined : (detail.runbook as RunbookRecord);
+      const nextRunbooks = updatedRunbook === undefined ? readStoredRunbooks() : replaceRunbookInList(runbooksRef.current, updatedRunbook);
       commitRunbooks(nextRunbooks);
 
       if (

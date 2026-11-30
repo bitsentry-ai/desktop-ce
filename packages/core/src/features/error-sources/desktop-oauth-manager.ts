@@ -220,9 +220,7 @@ function resolveOAuthCredentials(
 ) {
   const clientId = input.clientId?.trim() || getRequiredEnv(config.envClientIdName, sourceType);
   const suppliedSecret = input.clientSecret?.trim() ?? "";
-  const clientSecret = suppliedSecret.length > 0
-    ? suppliedSecret
-    : resolveEnvClientSecret(sourceType, config);
+  const clientSecret = suppliedSecret.length > 0 ? suppliedSecret : resolveEnvClientSecret(sourceType, config);
   const redirectUri = input.redirectUri?.trim() ||
     process.env[config.envRedirectUriName]?.trim() || config.defaultRedirectUri;
   return { clientId, clientSecret, redirectUri };

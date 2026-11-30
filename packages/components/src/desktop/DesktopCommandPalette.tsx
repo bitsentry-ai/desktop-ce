@@ -89,39 +89,36 @@ function DesktopCommandPaletteHost() {
     toggleTheme: theme?.toggleTheme,
   })
 
-  const groups: CommandPaletteGroup[] = palette.open
-    ? [
-        {
-          id: 'recent-incidents',
-          heading: t('common.shortcuts.groups.recentIncidents'),
-          items: incidents
-            .filter((incident) => incident.archived !== true)
-            .slice(0, RECENT_INCIDENT_LIMIT)
-            .map((incident) => ({
-              id: incident.id,
-              label: incident.title,
-              hint: formatters.relativeTime(incident.createdAt),
-              icon: ShieldAlert,
-              run: () => {
-                go(`/incidents?id=${incident.id}`)
-              },
-            })),
+  const recentIncidentsGroup: CommandPaletteGroup = {
+    id: 'recent-incidents',
+    heading: t('common.shortcuts.groups.recentIncidents'),
+    items: incidents
+      .filter((incident) => incident.archived !== true)
+      .slice(0, RECENT_INCIDENT_LIMIT)
+      .map((incident) => ({
+        id: incident.id,
+        label: incident.title,
+        hint: formatters.relativeTime(incident.createdAt),
+        icon: ShieldAlert,
+        run: () => {
+          go(`/incidents?id=${incident.id}`)
         },
-        {
-          id: 'runbooks',
-          heading: t('common.shortcuts.groups.runbooks'),
-          items: runbooks.map((runbook) => ({
-            id: runbook.id,
-            label: runbook.title,
-            keywords: [runbook.description ?? '', ...(runbook.stepTitles ?? [])],
-            icon: BookOpen,
-            run: () => {
-              go(`/runbooks?id=${runbook.id}`)
-            },
-          })),
-        },
-      ]
-    : []
+      })),
+  }
+  const runbooksGroup: CommandPaletteGroup = {
+    id: 'runbooks',
+    heading: t('common.shortcuts.groups.runbooks'),
+    items: runbooks.map((runbook) => ({
+      id: runbook.id,
+      label: runbook.title,
+      keywords: [runbook.description ?? '', ...(runbook.stepTitles ?? [])],
+      icon: BookOpen,
+      run: () => {
+        go(`/runbooks?id=${runbook.id}`)
+      },
+    })),
+  }
+  const groups: CommandPaletteGroup[] = palette.open ? [recentIncidentsGroup, runbooksGroup] : []
 
   return <CommandPaletteHost commands={commands} groups={groups} />
 }

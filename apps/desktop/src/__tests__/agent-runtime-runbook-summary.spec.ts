@@ -349,11 +349,10 @@ function createRuntime(options: {
       execution: RunbookExecutionRecord
     }>
   >()
-  const runbookGateway =
-    options.runbookStore === undefined || options.runbookExecutionService === undefined
-      ? undefined
-      : {
-          ...options.runbookExecutionService,
+  let runbookGateway: AgentRuntimeRunbookGateway | undefined
+  if (options.runbookStore !== undefined && options.runbookExecutionService !== undefined) {
+    runbookGateway = {
+      ...options.runbookExecutionService,
           listExecutable: async () => {
             const runbooks = await options.runbookStore!.list()
             return runbooks.filter((runbook) => runbook.actions.length > 0)
@@ -401,9 +400,10 @@ function createRuntime(options: {
               deduplicated: existing !== undefined,
             }
           },
-          subscribe: () => () => undefined,
-          cancel: async () => undefined,
-        }
+        subscribe: () => () => undefined,
+        cancel: async () => undefined,
+    }
+  }
 
   return new AgentRuntimeService(
     windowGetter,

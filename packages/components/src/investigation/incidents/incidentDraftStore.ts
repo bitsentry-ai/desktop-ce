@@ -69,9 +69,7 @@ export const useIncidentDraftStore = create<IncidentDraftStore>()((set) => ({
     const separated = separateCitations(text);
     set((state) => ({
       drafts: separated.prompt === "" ? withoutKey(state.drafts, incidentId) : { ...state.drafts, [incidentId]: separated.prompt },
-      citations: separated.citations.length === 0
-        ? withoutKey(state.citations, incidentId)
-        : { ...state.citations, [incidentId]: separated.citations },
+      citations: separated.citations.length === 0 ? withoutKey(state.citations, incidentId) : { ...state.citations, [incidentId]: separated.citations },
       openComments: withoutKey(state.openComments, incidentId),
     }));
   },

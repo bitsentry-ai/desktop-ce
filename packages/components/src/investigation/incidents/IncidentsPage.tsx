@@ -274,13 +274,12 @@ export default function IncidentsPage() {
     return messagesMap[activeId] ?? [];
   }, [activeId, messagesMap]);
   const composerSupportsFiles = selectedModelCapability !== undefined;
-  const composerFileAccept = composerSupportsFiles
-    ? [
-        ".csv", "text/csv", ".txt", "text/plain", ".md", ".markdown",
-        "text/markdown", ".json", "application/json", ".yaml", ".yml",
-        "text/yaml", "application/yaml",
-      ].join(",")
-    : "";
+  const composerAcceptedTypes = [
+    ".csv", "text/csv", ".txt", "text/plain", ".md", ".markdown",
+    "text/markdown", ".json", "application/json", ".yaml", ".yml",
+    "text/yaml", "application/yaml",
+  ];
+  const composerFileAccept = composerSupportsFiles ? composerAcceptedTypes.join(",") : "";
   const {
     composerImages,
     setComposerImages,
@@ -837,9 +836,7 @@ export default function IncidentsPage() {
   const isArchivedIncident = activeIncident?.archived === true;
   const artifactCount = countIncidentArtifacts(messages, activeId);
   const hasWaitingAgentBubble = messages.some(hasWaitingAgentIndicator);
-  const visibleIncidents = isHistoryContext
-    ? incidents
-    : incidents.filter((incident) => incident.archived !== true);
+  const visibleIncidents = isHistoryContext ? incidents : incidents.filter((incident) => incident.archived !== true);
 
   syncAutoOpenedArtifacts(
     activeId,

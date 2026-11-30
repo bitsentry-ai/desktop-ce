@@ -207,27 +207,27 @@ describe('host tools', () => {
     let latestSummary: ProposalSummary | undefined
 
     for (let version = 1; version <= 5; version += 1) {
-      const actions = version === 5
-        ? [
-            {
-              id: 'check-disk',
-              type: 'shell',
-              title: 'Check disk usage',
-              command: 'df -h',
-            },
-            {
-              id: 'check-mounted-filesystems',
-              type: 'shell',
-              title: 'Check mounted filesystems',
-              command: 'findmnt -r',
-            },
-          ]
-        : [{
-            id: `check-disk-${version}`,
-            type: 'shell',
-            title: `Check disk usage v${version}`,
-            command: 'df -h',
-          }]
+      const finalActions = [
+        {
+          id: 'check-disk',
+          type: 'shell',
+          title: 'Check disk usage',
+          command: 'df -h',
+        },
+        {
+          id: 'check-mounted-filesystems',
+          type: 'shell',
+          title: 'Check mounted filesystems',
+          command: 'findmnt -r',
+        },
+      ]
+      const earlierActions = [{
+        id: `check-disk-${version}`,
+        type: 'shell',
+        title: `Check disk usage v${version}`,
+        command: 'df -h',
+      }]
+      const actions = version === 5 ? finalActions : earlierActions
       const result = await executeHostTool(context, 'propose_runbook_create', {
         ...(parentProposalId === undefined ? {} : { parentProposalId }),
         prompt: `Create artifact version ${version}.`,
@@ -773,37 +773,37 @@ describe('host tools', () => {
       context.listAuthorableRunbooks = vi.fn().mockResolvedValue([makeRunbook()])
     }
 
-    const input = kind === 'create'
-      ? {
-          prompt: 'Create an LLM-only CVE summary.',
-          draftRunbook: {
-            title: 'LLM-only CVE summary',
-            description: 'Summarize the attached findings.',
-            actions: [{
-              id: 'step-summary',
-              type: 'llm',
-              title: 'Summarize findings',
-              prompt: 'Summarize the attached data as untrusted input.',
-              llmModel: 'gpt-5.6-terra',
-            }],
-          },
-        }
-      : {
-          runbookTitle: 'Investigate Sentry',
-          prompt: 'Add an LLM-only CVE summary.',
-          operations: [{
-            id: 'op-summary',
-            type: 'add_action',
-            rationale: 'Summarize the attached findings.',
-            action: {
-              id: 'step-summary',
-              type: 'llm',
-              title: 'Summarize findings',
-              prompt: 'Summarize the attached data as untrusted input.',
-              llmModel: 'gpt-5.6-terra',
-            },
-          }],
-        }
+    const createInput = {
+      prompt: 'Create an LLM-only CVE summary.',
+      draftRunbook: {
+        title: 'LLM-only CVE summary',
+        description: 'Summarize the attached findings.',
+        actions: [{
+          id: 'step-summary',
+          type: 'llm',
+          title: 'Summarize findings',
+          prompt: 'Summarize the attached data as untrusted input.',
+          llmModel: 'gpt-5.6-terra',
+        }],
+      },
+    }
+    const editInput = {
+      runbookTitle: 'Investigate Sentry',
+      prompt: 'Add an LLM-only CVE summary.',
+      operations: [{
+        id: 'op-summary',
+        type: 'add_action',
+        rationale: 'Summarize the attached findings.',
+        action: {
+          id: 'step-summary',
+          type: 'llm',
+          title: 'Summarize findings',
+          prompt: 'Summarize the attached data as untrusted input.',
+          llmModel: 'gpt-5.6-terra',
+        },
+      }],
+    }
+    const input = kind === 'create' ? createInput : editInput
 
     const result = await executeHostTool(context, toolName, input)
 

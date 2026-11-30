@@ -1063,15 +1063,17 @@ export function createDesktopErrorSourcesHandlers(
           persistedSetup.accessTokenRef === undefined
             ? await credentialsStore.get(existing.id)
             : { accessToken: null, refreshToken: null };
+        const accessToken =
+          persistedSetup.accessTokenRef === undefined
+            ? existingCredentials.accessToken
+            : nullableNonEmptyString(persistedSetup.accessTokenRef ?? "");
+        const refreshToken =
+          persistedSetup.refreshTokenRef === undefined
+            ? null
+            : nullableNonEmptyString(persistedSetup.refreshTokenRef ?? "");
         await credentialsStore.set(existing.id, {
-          accessToken:
-            persistedSetup.accessTokenRef === undefined
-              ? existingCredentials.accessToken
-              : nullableNonEmptyString(persistedSetup.accessTokenRef ?? ""),
-          refreshToken:
-            persistedSetup.refreshTokenRef === undefined
-              ? null
-              : nullableNonEmptyString(persistedSetup.refreshTokenRef ?? ""),
+          accessToken,
+          refreshToken,
         });
         tokenMetadataUpdate.refreshTokenRef = null;
       }
@@ -1249,10 +1251,10 @@ export function createDesktopErrorSourcesHandlers(
       const sourceId = payload.id;
       log.info("[error-sources] testConnection:start", { sourceId });
       const storedSource = await sourcesRepository.findById(payload.id);
-      const source =
-        storedSource === null
-          ? null
-          : await resolveErrorSourceCredentials(storedSource, credentialsStore);
+      let source: ErrorSource | null = null;
+      if (storedSource !== null) {
+        source = await resolveErrorSourceCredentials(storedSource, credentialsStore);
+      }
       if (source === null)
         throw new Error(`Error source ${payload.id} not found`);
       const pluginId = readSourcePluginId(source);

@@ -1209,11 +1209,7 @@ function ArtifactDetails({
   if (artifact === null) {
     return (
       <div
-        className={
-          flow
-            ? "rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 py-6 text-center text-sm text-muted-foreground"
-            : "flex h-full items-center justify-center rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 text-center text-sm text-muted-foreground"
-        }
+        className={flow ? "rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 py-6 text-center text-sm text-muted-foreground" : "flex h-full items-center justify-center rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 text-center text-sm text-muted-foreground"}
       >
         {t("common.incidentArtifactsRail.selectARunbookExecutionTo")}
       </div>
@@ -1222,11 +1218,7 @@ function ArtifactDetails({
 
   return (
     <div
-      className={
-        flow
-          ? "flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card"
-          : "flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card"
-      }
+      className={flow ? "flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card" : "flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card"}
     >
       <div className={cn("border-b border-border px-4", flow ? "py-2" : "py-3")}>
         {/* In the flow layout the selected run's card sits right above, with the same title and status. */}
@@ -1255,17 +1247,13 @@ function ArtifactDetails({
 
       <div
         className={
-          flow
-            ? undefined
-            : "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(180px,0.9fr)]"
+          flow ? undefined : "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(180px,0.9fr)]"
         }
       >
         <div className={flow ? "px-4 py-4" : "min-h-0 overflow-y-auto px-4 py-4"}>
           <div className="mb-3 flex items-center justify-between text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
             <span>
-              {isFinishedStatus(artifact.status)
-                ? t("common.incidentArtifactsRail.steps")
-                : t("common.incidentArtifactsRail.liveSteps")}
+              {isFinishedStatus(artifact.status) ? t("common.incidentArtifactsRail.steps") : t("common.incidentArtifactsRail.liveSteps")}
             </span>
             <span>
               {artifact.completedStepCount}/{artifact.stepCount || 0}
@@ -1347,11 +1335,7 @@ function ArtifactDetails({
         </div>
 
         <div
-          className={
-            flow
-              ? "min-w-0 overflow-x-hidden border-t border-border px-4 py-4"
-              : "min-h-0 min-w-0 overflow-y-auto overflow-x-hidden border-t border-border px-4 py-4"
-          }
+          className={flow ? "min-w-0 overflow-x-hidden border-t border-border px-4 py-4" : "min-h-0 min-w-0 overflow-y-auto overflow-x-hidden border-t border-border px-4 py-4"}
         >
           <div className="space-y-3">
             <div>
@@ -1542,12 +1526,7 @@ export function useRunbookResults({
     if (!showProposalDetails && !proposalCountIncreased) return;
     const selected = proposals.find((proposal) => proposal.proposalId === selectedProposalId);
     if (selected === undefined || !viewingProposalHistoryRef.current) {
-      const latest = selected === undefined
-        ? proposals.find((proposal) => proposal.isLatest) ?? proposals[0]
-        : proposals.find(
-            (proposal) =>
-              proposal.artifactId === selected.artifactId && proposal.isLatest,
-          ) ?? selected;
+      const latest = selected === undefined ? proposals.find((proposal) => proposal.isLatest) ?? proposals[0] : proposals.find((proposal) => proposal.artifactId === selected.artifactId && proposal.isLatest) ?? selected;
       setSelectedProposalId(latest.proposalId);
       viewingProposalHistoryRef.current = false;
     }

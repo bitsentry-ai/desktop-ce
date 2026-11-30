@@ -772,11 +772,8 @@ describe("Sentry external source sync", () => {
       lastSyncAt: "2026-06-01T08:30:00.000Z",
     });
     const descriptor = createPostHogPluginDescriptor();
-    const runtime = new TestPluginRuntimeService([
-      withEvents
-        ? { ...descriptor, actions: [...descriptor.actions, createProviderAction("list_issue_events")] }
-        : descriptor,
-    ]);
+    const testDescriptor = withEvents ? { ...descriptor, actions: [...descriptor.actions, createProviderAction("list_issue_events")] } : descriptor;
+    const runtime = new TestPluginRuntimeService([testDescriptor]);
     runtime.executeActionMock.mockImplementation((request) =>
       Promise.resolve(respond(request, runtime.executeActionMock.mock.calls.length)),
     );

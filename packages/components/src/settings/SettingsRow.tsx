@@ -69,9 +69,10 @@ export function SettingsRow({
   className,
   onClick,
 }: SettingsRowProps) {
-  const labelNode = htmlFor === undefined
-    ? <p className={settingsLabelClass}>{label}</p>
-    : <label htmlFor={htmlFor} className={cn(settingsLabelClass, onClick !== undefined && "cursor-pointer")}>{label}</label>;
+  let labelNode: ReactNode = <p className={settingsLabelClass}>{label}</p>;
+  if (htmlFor !== undefined) {
+    labelNode = <label htmlFor={htmlFor} className={cn(settingsLabelClass, onClick !== undefined && "cursor-pointer")}>{label}</label>;
+  }
   return (
     <div id={id} className={cn(rowLayoutClass[controlLayout], "p-4 sm:py-3", className)} onClick={onClick}>
       <div className="min-w-0 sm:flex-1">

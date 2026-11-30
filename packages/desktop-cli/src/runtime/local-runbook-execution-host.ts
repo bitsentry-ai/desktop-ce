@@ -568,12 +568,8 @@ export class LocalRunbookExecutionHost {
       case 'cancelExecution': return runtime.cancelExecution(String(args[0] ?? ''))
       case 'waitForExecution': {
         const options = args[1]
-        return runtime.waitForExecution(
-          String(args[0] ?? ''),
-          options === null
-            ? undefined
-            : options as Parameters<RunbookCliRuntime['waitForExecution']>[1],
-        )
+        const waitOptions = options === null ? undefined : options as Parameters<RunbookCliRuntime['waitForExecution']>[1]
+        return runtime.waitForExecution(String(args[0] ?? ''), waitOptions)
       }
     }
   }
