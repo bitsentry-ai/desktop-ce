@@ -729,14 +729,11 @@
     }
   },
   "packages/coding-agents/src/codex-provider.service.ts": {
-    "local/no-multiline-ternary": {
-      "count": 8
-    },
     "quality/no-known-value-widening": {
-      "count": 6
+      "count": 2
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 19
+      "count": 14
     }
   },
   "packages/coding-agents/src/coding-agents-debug-recorder.ts": {

@@ -73,6 +73,8 @@ function readStringField(
 
 type CodexApprovalChoice = 'allow-host-tool' | 'allow-file-change' | 'allow-full-access' | 'deny'
 
+type CodexApprovalResponse = { choice: CodexApprovalChoice; result: Record<string, unknown> }
+
 function codexMcpElicitationMetadata(params: unknown): Record<string, unknown> | undefined {
   return asRecord(asRecord(params)?._meta)
 }
@@ -122,7 +124,7 @@ export function chooseCodexApprovalResponse(
   params: unknown,
   accessLevel: AccessLevel,
   isBitsentryHostToolCall = false,
-): { choice: CodexApprovalChoice; result: Record<string, unknown> } | undefined {
+): CodexApprovalResponse | undefined {
   switch (method) {
     case CODEX_MCP_ELICITATION_METHOD:
       return chooseCodexMcpElicitationResponse(params)
@@ -139,13 +141,14 @@ export function chooseCodexApprovalResponse(
   }
 }
 
-function chooseCodexMcpElicitationResponse(params: unknown): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
-  return isBitsentryMcpToolApprovalElicitation(params)
-    ? { choice: 'allow-host-tool', result: { action: 'accept', content: {}, _meta: null } }
-    : { choice: 'deny', result: { action: 'decline', content: null, _meta: null } }
+function chooseCodexMcpElicitationResponse(params: unknown): CodexApprovalResponse {
+  if (isBitsentryMcpToolApprovalElicitation(params)) {
+    return { choice: 'allow-host-tool', result: { action: 'accept', content: {}, _meta: null } }
+  }
+  return { choice: 'deny', result: { action: 'decline', content: null, _meta: null } }
 }
 
-function chooseCodexUserInputResponse(params: unknown, isBitsentryHostToolCall: boolean): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexUserInputResponse(params: unknown, isBitsentryHostToolCall: boolean): CodexApprovalResponse {
   const questions = Array.isArray(asRecord(params)?.questions) ? asRecord(params)?.questions as unknown[] : []
   const answer = isBitsentryHostToolCall ? 'Allow' : '__codex_mcp_decline__'
   const answers = Object.fromEntries(questions.flatMap((question) => {
@@ -155,7 +158,7 @@ function chooseCodexUserInputResponse(params: unknown, isBitsentryHostToolCall: 
   return { choice: isBitsentryHostToolCall ? 'allow-host-tool' : 'deny', result: { answers } }
 }
 
-function chooseCodexFileChangeApprovalResponse(accessLevel: AccessLevel): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexFileChangeApprovalResponse(accessLevel: AccessLevel): CodexApprovalResponse {
   const fullAccess = accessLevel === 'full-access'
   return {
     choice: fullAccess || accessLevel === 'auto-accept-edits' ? 'allow-file-change' : 'deny',
@@ -163,7 +166,7 @@ function chooseCodexFileChangeApprovalResponse(accessLevel: AccessLevel): { choi
   }
 }
 
-function chooseCodexCommandApprovalResponse(accessLevel: AccessLevel): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexCommandApprovalResponse(accessLevel: AccessLevel): CodexApprovalResponse {
   const fullAccess = accessLevel === 'full-access'
   return {
     choice: fullAccess ? 'allow-full-access' : 'deny',
@@ -171,7 +174,7 @@ function chooseCodexCommandApprovalResponse(accessLevel: AccessLevel): { choice:
   }
 }
 
-function chooseCodexPermissionsApprovalResponse(params: unknown, accessLevel: AccessLevel): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexPermissionsApprovalResponse(params: unknown, accessLevel: AccessLevel): CodexApprovalResponse {
   const fullAccess = accessLevel === 'full-access'
   const permissions = asRecord(asRecord(params)?.permissions) ?? {}
   return {
@@ -391,6 +394,43 @@ function withCodexAccessArgs(codexArgs: string[], accessLevel: AccessLevel): str
   return args
 }
 
+function scopedElicitationField(
+  elicitation: ReturnType<typeof summarizeCodexMcpElicitation> | undefined,
+  params: unknown,
+) {
+  if (elicitation === undefined) return {}
+  return {
+    elicitation: {
+      ...elicitation,
+      serverScopedHostApproval: isBitsentryMcpToolApprovalElicitation(params),
+    },
+  }
+}
+
+function codexThreadConfig(mcpEndpoint: CodexExecutionOptions['mcpEndpoint']) {
+  if (mcpEndpoint === undefined) return undefined
+  return {
+    include_permissions_instructions: false,
+    include_apps_instructions: false,
+    include_collaboration_mode_instructions: false,
+    project_doc_max_bytes: 0,
+    features: { apps: false, plugins: false },
+    skills: { include_instructions: false },
+    mcp_servers: {
+      bitsentry: {
+        command: mcpEndpoint.command,
+        args: mcpEndpoint.args,
+        env: mcpEndpoint.env,
+      },
+    },
+  }
+}
+
+function codexInstructionFields(instructions: string | undefined) {
+  if (instructions === undefined) return {}
+  return { baseInstructions: instructions, developerInstructions: '' }
+}
+
 // eslint-disable-next-line sonarjs/cognitive-complexity -- Codex process setup, cancellation, turn lifecycle, and cleanup must remain in one ordered ownership boundary.
 export async function executeCodex(
   options: CodexExecutionOptions,
@@ -402,9 +442,10 @@ export async function executeCodex(
   // Codex treats its thread cwd as the workspace sandbox root. Safe Tools
   // must never inherit the broad system temp directory, where unrelated app
   // data (including the live SQLite database) can be readable.
-  const scratchDirectory = options.cwd === undefined && effectiveAccessLevel !== 'full-access'
-    ? await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
-    : undefined
+  let scratchDirectory: string | undefined
+  if (options.cwd === undefined && effectiveAccessLevel !== 'full-access') {
+    scratchDirectory = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
+  }
   const cwd = options.cwd ?? scratchDirectory ?? os.tmpdir()
   const codexArgs = withCodexAccessArgs(
     withCodexModelArgs(options.codexArgs ?? [], options.model),
@@ -623,9 +664,10 @@ export async function executeCodex(
       effectiveAccessLevel,
       itemId !== undefined && bitsentryMcpToolItemIds.has(itemId),
     )
-    const elicitation = request.method === CODEX_MCP_ELICITATION_METHOD
-      ? summarizeCodexMcpElicitation(request.params)
-      : undefined
+    let elicitation: ReturnType<typeof summarizeCodexMcpElicitation> | undefined
+    if (request.method === CODEX_MCP_ELICITATION_METHOD) {
+      elicitation = summarizeCodexMcpElicitation(request.params)
+    }
     if (decision === undefined) {
       log.info('[codex-provider] approval decision', {
         agentSessionId: options.mcpEndpoint?.agentSessionId ?? 'unknown',
@@ -642,12 +684,7 @@ export async function executeCodex(
       choice: decision.choice,
       itemId: itemId ?? null,
       responsePayloadKeys: Object.keys(decision.result).sort(),
-      ...(elicitation === undefined ? {} : {
-        elicitation: {
-          ...elicitation,
-          serverScopedHostApproval: isBitsentryMcpToolApprovalElicitation(request.params),
-        },
-      }),
+      ...scopedElicitationField(elicitation, request.params),
     })
     activeClient.respondToServerRequest(request.id, decision.result)
   }
@@ -666,31 +703,16 @@ export async function executeCodex(
     activeClient.on('serverRequest', handleServerRequest)
 
     const mcpEndpoint = options.mcpEndpoint
-    const incidentInstructions = mcpEndpoint === undefined
-      ? undefined
-      : [
-          options.systemPrompt,
-          buildRunbookOnlyScope(mcpEndpoint.scopeOptions),
-        ].filter((instruction): instruction is string =>
-          instruction !== undefined && instruction.trim().length > 0,
-        ).join('\n\n')
-    const threadConfig = mcpEndpoint === undefined
-      ? undefined
-      : {
-          include_permissions_instructions: false,
-          include_apps_instructions: false,
-          include_collaboration_mode_instructions: false,
-          project_doc_max_bytes: 0,
-          features: { apps: false, plugins: false },
-          skills: { include_instructions: false },
-          mcp_servers: {
-            bitsentry: {
-              command: mcpEndpoint.command,
-              args: mcpEndpoint.args,
-              env: mcpEndpoint.env,
-            },
-          },
-        }
+    let incidentInstructions: string | undefined
+    if (mcpEndpoint !== undefined) {
+      incidentInstructions = [
+        options.systemPrompt,
+        buildRunbookOnlyScope(mcpEndpoint.scopeOptions),
+      ].filter((instruction): instruction is string =>
+        instruction !== undefined && instruction.trim().length > 0,
+      ).join('\n\n')
+    }
+    const threadConfig = codexThreadConfig(mcpEndpoint)
     if (threadConfig !== undefined && mcpEndpoint !== undefined) {
       const configuredHostTools = getHostTools()
       log.info('[codex-provider] configured host tools', {
@@ -701,12 +723,7 @@ export async function executeCodex(
     const threadResult = asRecord(await activeClient.sendRequest('thread/start', {
       cwd,
       ...(threadConfig === undefined ? {} : { config: threadConfig }),
-      ...(incidentInstructions === undefined
-        ? {}
-        : {
-            baseInstructions: incidentInstructions,
-            developerInstructions: '',
-          }),
+      ...codexInstructionFields(incidentInstructions),
     }))
     const thread = asRecord(threadResult?.thread)
     threadId =
@@ -783,9 +800,10 @@ export async function executeCodex(
 
     const policies = getCodexPolicies(effectiveAccessLevel)
     const effortValue = options.traitValues?.effort
-    const prompt = options.mcpEndpoint === undefined && options.systemPrompt?.trim()
-      ? [options.systemPrompt, options.prompt].join('\n\n')
-      : options.prompt
+    let prompt = options.prompt
+    if (options.mcpEndpoint === undefined && options.systemPrompt?.trim()) {
+      prompt = [options.systemPrompt, options.prompt].join('\n\n')
+    }
     const turnStartPayload: Record<string, unknown> = {
       threadId,
       input: [{ type: 'text', text: prompt, text_elements: [] }],
