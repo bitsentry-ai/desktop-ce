@@ -659,9 +659,6 @@
     }
   },
   "packages/coding-agents/src/agent-runtime.service.ts": {
-    "local/no-multiline-ternary": {
-      "count": 16
-    },
     "quality/no-known-value-widening": {
       "count": 5
     },

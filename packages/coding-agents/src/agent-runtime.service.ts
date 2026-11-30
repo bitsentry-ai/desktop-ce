@@ -630,9 +630,10 @@ function reorderQueuedEntry(
     throw new Error('A steer cannot be reordered.')
   }
   const remaining = session.queuedFollowUps.filter((entry) => entry.id !== found.entry.id)
-  const beforeIndex = beforeMessageId === null
-    ? remaining.length
-    : remaining.findIndex((entry) => entry.id === beforeMessageId)
+  let beforeIndex = remaining.length
+  if (beforeMessageId !== null) {
+    beforeIndex = remaining.findIndex((entry) => entry.id === beforeMessageId)
+  }
   if (beforeIndex === -1) {
     throw new Error(`QUEUED_MESSAGE_NOT_FOUND: ${beforeMessageId ?? ''} already ran or was removed.`)
   }
@@ -1721,15 +1722,16 @@ function appendFinalRunbookOutputSummary(
   latestCompletedOutput: RunbookExecutionStepRecord | undefined,
 ): void {
   if (latestStep !== undefined) summary.latestStep = summarizeRunbookExecutionStep(latestStep)
-  const finalStructuredOutput = latestCompletedOutput === undefined
-    ? undefined
-    : summarizeRunbookStepStructuredOutput(latestCompletedOutput)
-  const finalOutput = finalStructuredOutput === undefined
-    ? summarizeRunbookStepTextDetails(latestCompletedOutput?.output, 320)
-    : undefined
-  const finalOutputMarkdown = finalStructuredOutput === undefined
-    ? summarizeRunbookStepMarkdownDetails(latestCompletedOutput?.output)
-    : undefined
+  if (latestCompletedOutput === undefined) return
+  const finalStructuredOutput = summarizeRunbookStepStructuredOutput(latestCompletedOutput)
+  if (finalStructuredOutput !== undefined) {
+    summary.finalStructuredOutput = finalStructuredOutput
+    summary.finalOutputLength = latestCompletedOutput.output?.trim().length ?? 0
+    summary.finalOutputTruncated = true
+    return
+  }
+  const finalOutput = summarizeRunbookStepTextDetails(latestCompletedOutput.output, 320)
+  const finalOutputMarkdown = summarizeRunbookStepMarkdownDetails(latestCompletedOutput.output)
   if (finalOutput !== undefined) {
     summary.finalOutputExcerpt = finalOutput.excerpt
     summary.finalOutputLength = finalOutput.length
@@ -1739,11 +1741,6 @@ function appendFinalRunbookOutputSummary(
     summary.finalOutputMarkdownExcerpt = finalOutputMarkdown.excerpt
     summary.finalOutputMarkdownLength = finalOutputMarkdown.length
     summary.finalOutputMarkdownTruncated = finalOutputMarkdown.truncated
-  }
-  if (finalStructuredOutput !== undefined) {
-    summary.finalStructuredOutput = finalStructuredOutput
-    summary.finalOutputLength = latestCompletedOutput?.output?.trim().length ?? 0
-    summary.finalOutputTruncated = true
   }
 }
 
@@ -2034,9 +2031,10 @@ export class AgentRuntimeService {
    */
   private async startOrRestore(input: AgentStartInput, followUp?: AgentSendInput): Promise<string> {
     if (this.shuttingDown) throw new Error('Agent runtime is shutting down')
-    const incidentThreadId = input.incidentThreadId !== undefined && input.incidentThreadId.length > 0
-      ? input.incidentThreadId
-      : undefined
+    let incidentThreadId: string | undefined
+    if (input.incidentThreadId !== undefined && input.incidentThreadId.length > 0) {
+      incidentThreadId = input.incidentThreadId
+    }
     const rejectIfIncidentSessionActive = () => {
       if (incidentThreadId === undefined) return
       if (this.findActiveIncidentSession(incidentThreadId) !== null) {
@@ -2326,11 +2324,14 @@ export class AgentRuntimeService {
     return { ...session.snapshot, sequence: session.sequence }
   }
 
+  private async listPersistedRunbookAuthoringProposals(incidentThreadId: string | undefined) {
+    if (incidentThreadId === undefined) return []
+    return await this.authoringProposalStore?.list(incidentThreadId) ?? []
+  }
+
   async listRunbookAuthoringProposals(input: { sessionId?: string; incidentThreadId?: string }): Promise<RunbookAuthoringProposalReview[]> {
     const inMemory = this.resolveRunbookAuthoringSessions(input).flatMap((session) => session.runbookAuthoringProposals)
-    const persisted = input.incidentThreadId === undefined
-      ? []
-      : await this.authoringProposalStore?.list(input.incidentThreadId) ?? []
+    const persisted = await this.listPersistedRunbookAuthoringProposals(input.incidentThreadId)
     const proposals = [...new Map([...persisted, ...inMemory].map((proposal) => [proposal.id, proposal])).values()]
     const latestVersions = new Map<string, number>()
     for (const proposal of proposals) {
@@ -2393,9 +2394,7 @@ export class AgentRuntimeService {
 
   async restoreRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string }): Promise<RunbookAuthoringProposalDecisionResult> {
     const { session, proposal } = await this.resolveRunbookAuthoringProposalWithPersistence(input)
-    const persisted = input.incidentThreadId === undefined
-      ? []
-      : await this.authoringProposalStore?.list(input.incidentThreadId) ?? []
+    const persisted = await this.listPersistedRunbookAuthoringProposals(input.incidentThreadId)
     const history = [...persisted, ...this.resolveRunbookAuthoringSessions(input)
       .flatMap((candidate) => candidate.runbookAuthoringProposals)
     ].filter((candidate) => (candidate.artifactId ?? candidate.id) === (proposal.artifactId ?? proposal.id))
@@ -2757,6 +2756,10 @@ export class AgentRuntimeService {
           !isLocalCodingAgentProvider ||
           this.debugHooks.isLocalCodingAgentDeltaStreamingEnabled()
         const remainingSessionTimeoutMs = Math.max(1, session.expiresAt - Date.now())
+        let hostToolContext: HostToolContext | undefined
+        if (this.hasRunbookTools()) {
+          hostToolContext = this.createHostToolContext(session, { observeEvents: true })
+        }
         const response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>> = await runOrchestratedOperation({
             operation: 'LLM response',
             signal: abortController.signal,
@@ -2769,9 +2772,7 @@ export class AgentRuntimeService {
                 llm: session.llmSelection,
                 accessLevel: session.accessLevel,
                 traitValues: session.traitValues,
-                hostToolContext: this.hasRunbookTools()
-                  ? this.createHostToolContext(session, { observeEvents: true })
-                  : undefined,
+                hostToolContext,
 
             onDelta: (delta) => {
               // Stream assistant deltas to renderer
@@ -3022,9 +3023,9 @@ export class AgentRuntimeService {
           return
         }
 
-        postToolFallbackResults = this.hasVisibleRunbookToolResult(completedToolResults)
-          ? completedToolResults
-          : null
+        if (this.hasVisibleRunbookToolResult(completedToolResults)) {
+          postToolFallbackResults = completedToolResults
+        }
 
         session.messages = trimMessageHistory(session.messages)
       }
@@ -3211,9 +3212,10 @@ export class AgentRuntimeService {
   }
 
   private startNextQueuedFollowUp(session: AgentSession): void {
-    const nextIndex = session.queueHeld
-      ? session.queuedFollowUps.findIndex((entry) => entry.runAfterHold)
-      : 0
+    let nextIndex = 0
+    if (session.queueHeld) {
+      nextIndex = session.queuedFollowUps.findIndex((entry) => entry.runAfterHold)
+    }
     for (const entry of session.queuedFollowUps) {
       entry.runAfterHold = false
     }
@@ -3884,13 +3886,19 @@ export class AgentRuntimeService {
           return result;
         },
       },
-      ...(session.incidentThreadId !== undefined && this.pluginRuntime !== undefined
-        ? { customerReportIntake: this.customerReportIntakePort(session.incidentThreadId, session) }
-        : {}),
-      ...(options.observeEvents
-        ? { onToolEvent: (event: HostToolEvent) => this.observeHostToolEvent(session, event) }
-        : {}),
+      ...this.customerReportIntakeField(session),
+      ...this.hostToolObservationField(session, options.observeEvents),
     }
+  }
+
+  private customerReportIntakeField(session: AgentSession) {
+    if (session.incidentThreadId === undefined || this.pluginRuntime === undefined) return {}
+    return { customerReportIntake: this.customerReportIntakePort(session.incidentThreadId, session) }
+  }
+
+  private hostToolObservationField(session: AgentSession, observeEvents: boolean | undefined) {
+    if (!observeEvents) return {}
+    return { onToolEvent: (event: HostToolEvent) => this.observeHostToolEvent(session, event) }
   }
 
   /** The quote check reads the engineer's messages in this session; the device's zone reads a typed time. */
@@ -4071,9 +4079,7 @@ export class AgentRuntimeService {
     input: { sessionId?: string; incidentThreadId?: string },
     proposal: RunbookAuthoringProposal,
   ): Promise<void> {
-    const persisted = input.incidentThreadId === undefined
-      ? []
-      : await this.authoringProposalStore?.list(input.incidentThreadId) ?? []
+    const persisted = await this.listPersistedRunbookAuthoringProposals(input.incidentThreadId)
     const artifactId = proposal.artifactId ?? proposal.id
     const history = [...persisted, ...this.resolveRunbookAuthoringSessions(input)
       .flatMap((session) => session.runbookAuthoringProposals)
@@ -4118,9 +4124,10 @@ export class AgentRuntimeService {
   private async createApprovedRunbookAuthoringProposal(store: AgentRuntimeRunbookStore, runbook: RunbookRecord): Promise<RunbookRecord> {
     const saved = await this.createApprovedRunbookShell(store, runbook)
     try {
-      const updated = runbook.actions.length > 0
-        ? await store.updateActions({ runbookId: saved.id, actions: runbook.actions })
-        : saved
+      let updated: RunbookRecord | null = saved
+      if (runbook.actions.length > 0) {
+        updated = await store.updateActions({ runbookId: saved.id, actions: runbook.actions })
+      }
       if (updated === null) throw new Error(`Runbook authoring approval did not save runbook: ${runbook.id}`)
       this.verifyApprovedRunbookPersistence(runbook, updated)
       return updated
@@ -4196,9 +4203,10 @@ export class AgentRuntimeService {
     if (input.reason !== undefined && input.reason.length > 0) details.push(`reason=${input.reason}`)
     if (input.requestedEdit !== undefined && input.requestedEdit.length > 0) details.push(`requestedEdit=${input.requestedEdit}`)
 
-    const executionInstruction = input.decision === 'approved'
-      ? ' Use savedRunbookId with execute_runbook, or call list_runbooks to obtain a current id.'
-      : ''
+    let executionInstruction = ''
+    if (input.decision === 'approved') {
+      executionInstruction = ' Use savedRunbookId with execute_runbook, or call list_runbooks to obtain a current id.'
+    }
     session.messages.push({
       role: 'system',
       content: `Internal runbook authoring outcome: ${details.join('; ')}.${executionInstruction}`,
@@ -4453,10 +4461,11 @@ export class AgentRuntimeService {
   private readVisibleRunbookExecutionOutput(executionSummary: Record<string, unknown> | null): Pick<VisibleRunbookExecutionData, 'finalOutput' | 'finalOutputTruncated' | 'finalOutputLength' | 'windowCount'> {
     const finalStructuredOutput = readRecordProperty(executionSummary, 'finalStructuredOutput')
     const structuredIssues = readRecordArrayProperty(finalStructuredOutput, 'issues')
-    const finalOutput = structuredIssues.length > 0
-      ? [`Top ${String(structuredIssues.length)} issues:`, ...formatStructuredIssuePreview(structuredIssues)].join('\n')
-      : readNonEmptyTrimmedStringProperty(executionSummary, 'finalOutputMarkdownExcerpt')
-        ?? readNonEmptyTrimmedStringProperty(executionSummary, 'finalOutputExcerpt')
+    let finalOutput = readNonEmptyTrimmedStringProperty(executionSummary, 'finalOutputMarkdownExcerpt')
+      ?? readNonEmptyTrimmedStringProperty(executionSummary, 'finalOutputExcerpt')
+    if (structuredIssues.length > 0) {
+      finalOutput = [`Top ${String(structuredIssues.length)} issues:`, ...formatStructuredIssuePreview(structuredIssues)].join('\n')
+    }
     return {
       finalOutput,
       finalOutputTruncated: executionSummary?.finalOutputMarkdownTruncated === true || executionSummary?.finalOutputTruncated === true,
