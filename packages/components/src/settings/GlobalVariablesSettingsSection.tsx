@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Braces } from "lucide-react";
 import {
   useCreateGlobalVariable,
@@ -139,14 +139,16 @@ function VariablePanel({
 
   // Re-sync draft when the upstream record updates (avoids stomping in-flight typing
   // because we only sync when keys differ — the rare case where another client edits).
-  useEffect(() => {
+  const [previousGlobalVariableId, setPreviousGlobalVariableId] = useState(globalVariable.id);
+  if (previousGlobalVariableId !== globalVariable.id) {
+    setPreviousGlobalVariableId(globalVariable.id);
     setDraft((current) => {
       if (current.key === "" && current.description === "" && !current.secure) {
         return toDraft(globalVariable);
       }
       return current;
     });
-  }, [globalVariable.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   const { status, error } = useDebouncedAutoSave(
     draft,

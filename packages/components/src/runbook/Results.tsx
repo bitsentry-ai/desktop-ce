@@ -914,33 +914,35 @@ export default function ResultsPage() {
     );
   }, [runbooks]);
 
-  useEffect(() => {
+  const [previousActiveExecution, setPreviousActiveExecution] = useState(activeExecution);
+  if (previousActiveExecution !== activeExecution) {
+    setPreviousActiveExecution(activeExecution);
     if (activeExecution === null) {
       setSelectedStepKey(null);
-      return;
+    } else {
+      const preferred =
+        activeExecution.steps.find((step) => step.status === "running") ??
+        activeExecution.steps.find((step) => step.status === "pending") ??
+        activeExecution.steps.find((step) => step.status === "failed") ??
+        activeExecution.steps.find((step) => step.status === "completed") ??
+        activeExecution.steps[0];
+      setSelectedStepKey((current) => {
+        if (
+          current !== null &&
+          current.length > 0 &&
+          activeExecution.steps.some((step) => stepSelectionKey(step) === current)
+        ) {
+          return current;
+        }
+
+        if (preferred !== undefined) {
+          return stepSelectionKey(preferred);
+        }
+
+        return null;
+      });
     }
-    const preferred =
-      activeExecution.steps.find((step) => step.status === "running") ??
-      activeExecution.steps.find((step) => step.status === "pending") ??
-      activeExecution.steps.find((step) => step.status === "failed") ??
-      activeExecution.steps.find((step) => step.status === "completed") ??
-      activeExecution.steps[0];
-    setSelectedStepKey((current) => {
-      if (
-        current !== null &&
-        current.length > 0 &&
-        activeExecution.steps.some((step) => stepSelectionKey(step) === current)
-      ) {
-        return current;
-      }
-
-      if (preferred !== undefined) {
-        return stepSelectionKey(preferred);
-      }
-
-      return null;
-    });
-  }, [activeExecution]);
+  }
 
   const activeStep =
     activeExecution?.steps.find((step) => stepSelectionKey(step) === selectedStepKey) ??

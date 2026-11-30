@@ -138,7 +138,8 @@ export function RunbookAuthoringProposalCards({
   }, [agent, canDecideProposals, decisionSessionId, incidentId]);
 
   useEffect(() => {
-    void refreshLiveProposals();
+    const timer = setTimeout(() => { void refreshLiveProposals(); }, 0);
+    return () => { clearTimeout(timer); };
   }, [refreshLiveProposals]);
 
   const { canOperate, operatorTitle } = useActionPermissions();

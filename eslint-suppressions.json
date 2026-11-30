@@ -1282,9 +1282,6 @@
   "packages/components/src/investigation/incidents/RunbookAuthoringProposalCards.tsx": {
     "local/no-multiline-ternary": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/investigation/incidents/incidentAgentRequest.ts": {
@@ -1422,9 +1419,6 @@
     },
     "local/no-multiline-ternary": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/runbook/ResultsDetailPanels.tsx": {
@@ -1577,31 +1571,15 @@
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/settings/IntegrationPermissions.tsx": {
     "local/no-multiline-ternary": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/settings/SettingsRow.tsx": {
     "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/components/src/settings/TelemetrySection.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "packages/components/src/settings/UpdateSettingsSection.tsx": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },

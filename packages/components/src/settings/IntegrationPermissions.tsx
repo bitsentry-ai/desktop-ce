@@ -26,14 +26,16 @@ function PermissionsTable({ connectionId, service }: { connectionId: string; ser
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null);
-    void service.list(connectionId).then((result) => { if (active) setRows(result); }, (caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-    }).finally(() => { if (active) setLoading(false); });
-    if (service.canEdit && service.listUsers) void service.listUsers().then((result) => { if (active) setUsers(result); }, (caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-    });
-    return () => { active = false; };
+    const timer = setTimeout(() => {
+      setLoading(true); setError(null);
+      void service.list(connectionId).then((result) => { if (active) setRows(result); }, (caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
+      }).finally(() => { if (active) setLoading(false); });
+      if (service.canEdit && service.listUsers) void service.listUsers().then((result) => { if (active) setUsers(result); }, (caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
+      });
+    }, 0);
+    return () => { active = false; clearTimeout(timer); };
   }, [connectionId, service, t]);
   return <div className="space-y-3 pb-2">
     <p className="text-muted-foreground">{t(key("help"))}</p>
