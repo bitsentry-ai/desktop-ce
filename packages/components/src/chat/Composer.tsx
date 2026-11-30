@@ -16,6 +16,8 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import type {
   AgentThreadTokenUsage,
@@ -266,6 +268,21 @@ function composerPlaceholder(t: (key: string) => string, isBlocked: boolean, thr
   return placeholder ?? t("common.incidents.describeTheSecurityIssueTo");
 }
 
+type ComposerTraitValues = ReturnType<typeof getComposerDefaultTraitValues>;
+
+function useExternalThinkingEnabled(
+  thinkingEnabled: boolean,
+  setTraitValues: Dispatch<SetStateAction<ComposerTraitValues>>,
+): void {
+  const [previousThinkingEnabled, setPreviousThinkingEnabled] = useState(thinkingEnabled);
+  if (previousThinkingEnabled === thinkingEnabled) return;
+  setPreviousThinkingEnabled(thinkingEnabled);
+  setTraitValues((prev) => {
+    if (prev.thinking === undefined || prev.thinking === thinkingEnabled) return prev;
+    return { ...prev, thinking: thinkingEnabled };
+  });
+}
+
 export function Composer({
   prompt,
   onPromptChange,
@@ -382,12 +399,7 @@ export function Composer({
   }, [traitValues.thinking]);
 
   // thinkingEnabled prop → traitValues.thinking (external reset on model switch)
-  useEffect(() => {
-    setTraitValues((prev) => {
-      if (prev.thinking === undefined || prev.thinking === thinkingEnabled) return prev;
-      return { ...prev, thinking: thinkingEnabled };
-    });
-  }, [thinkingEnabled]);
+  useExternalThinkingEnabled(thinkingEnabled, setTraitValues);
 
   // A new customer report question takes the focus, so the engineer can type the answer at once.
   const questionKey = question?.question.key;

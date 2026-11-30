@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ChevronDown } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -42,11 +42,18 @@ export function RunbookLlmActionFields({
     : getModelDisplayName(resolvedActionModel.providerKey, resolvedActionModel.modelId);
   const [modelQuery, setModelQuery] = useState(currentDisplayName);
   const [modelError, setModelError] = useState<string | null>(null);
-
-  useEffect(() => {
+  const modelContextKey = JSON.stringify([
+    action.id,
+    action.llmModel,
+    action.llmProviderKey,
+    currentDisplayName,
+  ]);
+  const [previousModelContextKey, setPreviousModelContextKey] = useState(modelContextKey);
+  if (previousModelContextKey !== modelContextKey) {
+    setPreviousModelContextKey(modelContextKey);
     setModelQuery(currentDisplayName);
     setModelError(null);
-  }, [action.id, action.llmModel, action.llmProviderKey, currentDisplayName]);
+  }
 
   const findSelectableModel = (value: string) => {
     const resolved = resolveCatalogModel(value);

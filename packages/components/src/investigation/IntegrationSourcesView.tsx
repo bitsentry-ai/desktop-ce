@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, ExternalLink, FileText, Link2, RefreshCw, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -180,7 +180,7 @@ function ResourceCard({ row, disabled, onToggle, onRefresh }: { row: Integration
 export function useExecutionPanelState(rows: IntegrationResource[]) {
   const anySelected = rows.some((row) => row.selected === true);
   const [everSelected, setEverSelected] = useState(false);
-  useEffect(() => { if (anySelected) setEverSelected(true); }, [anySelected]);
+  if (anySelected && !everSelected) setEverSelected(true);
   return { anySelected, visible: anySelected || everSelected };
 }
 

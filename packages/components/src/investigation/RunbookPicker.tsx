@@ -66,7 +66,7 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
   const active = results.find((row) => row.id === activeId) ?? results[0] ?? null;
 
   // A running request locks the chooser; it must not stay open over a control that can no longer be used.
-  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  if (disabled && open) setOpen(false);
 
   function openPicker() {
     setQuery("");

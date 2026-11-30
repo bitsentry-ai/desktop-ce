@@ -33,11 +33,14 @@ export function ResponseStalledBadge({ messages, children }: { messages: readonl
 
   useEffect(() => {
     if (!running) return;
-    setNowMs(Date.now());
+    const initialTick = setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, STALL_CHECK_INTERVAL_MS);
     return () => {
+      clearTimeout(initialTick);
       clearInterval(interval);
     };
   }, [running]);

@@ -858,9 +858,6 @@
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/chat/CitationControls.tsx": {
@@ -870,11 +867,6 @@
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/Composer.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -926,11 +918,6 @@
   "packages/components/src/chat/RemediationQuestionPanel.tsx": {
     "local/no-multiline-ternary": {
       "count": 5
-    }
-  },
-  "packages/components/src/chat/ResponseStalledBadge.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/chat/SendButton.tsx": {
@@ -1106,9 +1093,6 @@
   "packages/components/src/desktop/runbook/RunbookLlmActionFields.tsx": {
     "local/no-multiline-ternary": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/desktop/runbook/RunbookPluginActionFields.tsx": {
@@ -1281,17 +1265,11 @@
     },
     "quality/no-unknown-returns": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/investigation/KnowledgeExecutionPanel.tsx": {
     "quality/no-known-value-widening": {
       "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 2
     }
   },
   "packages/components/src/investigation/RunbookPicker.tsx": {
@@ -1299,9 +1277,6 @@
       "count": 1
     },
     "quality/no-known-value-widening": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },

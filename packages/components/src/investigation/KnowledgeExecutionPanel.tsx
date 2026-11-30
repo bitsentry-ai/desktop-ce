@@ -107,17 +107,17 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
     return () => { alive = false; clearInterval(timer); };
   }, [runbooks, active]);
   // The approval covers exactly the steps that were shown. When they change, or the runbook disappears, it no longer applies.
-  useEffect(() => {
-    if (!selected) return;
+  if (selected) {
     const fresh = catalog.find((row) => row.id === selected.id);
-    if (fresh !== undefined && sameReviewedSteps(fresh, selected)) return;
-    setSelected(fresh ?? null); setApproved(false); setChanged(true);
-  }, [catalog, selected]);
+    if (fresh === undefined || !sameReviewedSteps(fresh, selected)) {
+      setSelected(fresh ?? null);
+      setApproved(false);
+      setChanged(true);
+    }
+  }
   useEffect(() => {
     if (!executionId) return;
     let alive = true;
-    // A new run must not show the previous run's status and output while its own record loads.
-    setExecution(null);
     const refresh = async () => { try { const value = await runbooks.getExecution(executionId); if (alive) { setExecution(value); setLoadError(false); } } catch { if (alive) setLoadError(true); } };
     void refresh(); const timer = setInterval(() => { void refresh(); }, 2000);
     return () => { alive = false; clearInterval(timer); };

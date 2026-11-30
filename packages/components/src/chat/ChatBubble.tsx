@@ -428,11 +428,14 @@ export const ChatBubble = memo(function ChatBubble({
   useEffect(() => {
     if (!shouldTickElapsed) return;
 
-    setNowMs(Date.now());
+    const initialTick = setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
     return () => {
+      clearTimeout(initialTick);
       clearInterval(interval);
     };
   }, [shouldTickElapsed]);
