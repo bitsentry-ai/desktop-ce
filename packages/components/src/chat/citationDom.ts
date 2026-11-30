@@ -579,7 +579,9 @@ export function revealCitationInList({
     if (!scrolling || root === null || list === null) return;
     scrolling = false;
     if (!root.isConnected) return;
-    void list.scrollToOffset({ offset: root.scrollTop, animated: false });
+    const node = root;
+    // Read when the list runs it: it may wait for layout, and by then the view may have moved (as in T3 Code).
+    void list.scrollToOffset({ get offset() { return node.scrollTop; }, animated: false });
   };
   const onNavigation = () => {
     if (settled) return;

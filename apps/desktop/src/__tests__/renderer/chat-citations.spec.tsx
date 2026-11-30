@@ -410,7 +410,10 @@ describe("going to a citation's source in a virtualized list", () => {
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
-    expect(list.scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+    // The list may run the stop later; it then holds the view where it is at that moment, not where it was.
+    const [stop] = vi.mocked(list.scrollToOffset).mock.lastCall ?? [];
+    (list.getScrollableNode() as HTMLElement).scrollTop = 40;
+    expect(stop).toMatchObject({ offset: 40, animated: false });
   });
 
   it("finds a quote in an answer shown under another id", async () => {
