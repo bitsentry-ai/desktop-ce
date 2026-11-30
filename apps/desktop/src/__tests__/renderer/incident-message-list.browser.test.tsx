@@ -7,6 +7,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
+import { joinCitations } from "@bitsentry-ce/components/chat/citations";
 
 const commits = new Map<string, number>();
 
@@ -61,7 +62,7 @@ function mountList(initial: ChatMessage[], height = 600) {
   const view = (messages: ChatMessage[]) => (
     <TooltipProvider>
       <div style={{ position: "relative", height, width: 800 }}>
-        <IncidentMessageList messages={messages} providerKey={null} listRef={listRef} headerClassName="h-6" onAtEndChange={onAtEndChange} />
+        <IncidentMessageList threadId="incident-1" messages={messages} providerKey={null} listRef={listRef} headerClassName="h-6" onAtEndChange={onAtEndChange} />
       </div>
     </TooltipProvider>
   );
@@ -205,6 +206,52 @@ describe("incident message list", () => {
       messages = await streamStep(list, messages, step);
       await expect.poll(() => atBottom(viewport)).toBe(true);
     }
+  });
+
+  it("keeps following a streaming reply after going to a quote that needed no scroll", async () => {
+    const quote = { threadId: "incident-1", sourceId: "m1:final", text: "answer 1", start: 0, end: 8, prefix: "", suffix: "" };
+    let messages: ChatMessage[] = [{ id: "m0", kind: "user", text: joinCitations([quote], "question 0") }, agentMessage("m1", "answer 1"), agentMessage("m2", "answer 2")];
+    const list = mountList(messages);
+    const viewport = list.viewport();
+    await vi.waitFor(() => { expect(rowFor("m1")?.textContent).toContain("answer 1"); });
+
+    await userEvent.click(document.querySelector<HTMLElement>('[aria-label="common.chat.citations.goToQuote"]')!);
+    for (let step = 1; step <= 20; step += 1) {
+      messages = await streamStep(list, messages, step);
+    }
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight * 1.5);
+    await expect.poll(() => atBottom(viewport)).toBe(true);
+  });
+
+  it("stays put when the reader scrolls away while going to a quote", async () => {
+    const quote = { threadId: "incident-1", sourceId: "m55:final", text: "answer 55", start: 0, end: 9, prefix: "", suffix: "" };
+    let messages: ChatMessage[] = [...conversation(60), { id: "m60", kind: "user", text: joinCitations([quote], "question 60") }, agentMessage("m61", "answer 61")];
+    const list = mountList(messages);
+    const viewport = list.viewport();
+    await vi.waitFor(() => { expect(atBottom(viewport)).toBe(true); });
+
+    document.querySelector<HTMLElement>('[aria-label="common.chat.citations.goToQuote"]')!.click();
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
+    const readingAt = viewport.scrollTop;
+    for (let step = 1; step <= 6; step += 1) {
+      messages = await streamStep(list, messages, step);
+    }
+    expect(atBottom(viewport)).toBe(false);
+    expect(Math.abs(viewport.scrollTop - readingAt)).toBeLessThan(2);
+  });
+
+  it("unfolds a collapsed table to show a quote in one of its folded rows", async () => {
+    const rows = Array.from({ length: 12 }, (_, index) => `| host-${String(index + 1).padStart(2, "0")} | ok |`).join("\n");
+    const quote = { threadId: "incident-1", sourceId: "m1:final", text: "host-11", start: 0, end: 7, prefix: "", suffix: "" };
+    mountList([{ id: "m0", kind: "user", text: "Which hosts?" }, agentMessage("m1", `| Host | State |\n| --- | --- |\n${rows}`), { id: "m2", kind: "user", text: joinCitations([quote], "And this one?") }]);
+    await vi.waitFor(() => { expect(rowFor("m1")?.textContent).toContain("host-01"); });
+    const folded = () => [...document.querySelectorAll("td")].find((cell) => cell.textContent === "host-11");
+    expect(folded()?.checkVisibility()).toBe(false);
+
+    await userEvent.click(document.querySelector<HTMLElement>('[aria-label="common.chat.citations.goToQuote"]')!);
+
+    await vi.waitFor(() => { expect(folded()?.checkVisibility()).toBe(true); });
+    await vi.waitFor(() => { expect(CSS.highlights.has("bitsentry-citation")).toBe(true); }, { timeout: 4000 });
   });
 
   it("keeps the first visible row in place when a row above it grows", async () => {

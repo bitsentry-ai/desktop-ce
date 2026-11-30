@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { cn } from "../lib/utils";
+import { SHOW_FOLDED_ROWS_EVENT } from "../chat/citationDom";
 import {
   isIdentifierColumn,
   readableKey,
@@ -35,6 +36,15 @@ const MIN_HIDDEN_ROWS = 3;
 export function RecordTableView({ table, previewRows }: { table: RecordTable; previewRows?: number }) {
   const { t } = useTranslation();
   const [showAllRows, setShowAllRows] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Going to a quote in a row the preview leaves out shows all rows.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root === null) return;
+    const showAll = () => { setShowAllRows(true); };
+    root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
+    return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
+  }, []);
   const previewable = previewRows !== undefined && table.rows.length >= previewRows + MIN_HIDDEN_ROWS;
   const rows = previewable && !showAllRows ? table.rows.slice(0, previewRows) : table.rows;
   // Number columns are short; they take a narrow right-aligned track so the
@@ -47,8 +57,8 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
     ),
   );
   return (
-    <div className="border-t border-border">
-      <p className="px-3 py-2 text-xs text-muted-foreground">
+    <div ref={rootRef} className="border-t border-border" data-collapsed={previewable && !showAllRows ? "true" : undefined}>
+      <p className="px-3 py-2 text-xs text-muted-foreground" data-citation-skip="">
         {t("common.results.recordCount", { count: table.total })}
         {table.name !== null && (
           <>
@@ -122,7 +132,7 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
         </table>
       </div>
       {(previewable || table.total > table.rows.length) && (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border px-3 py-2 text-xs text-muted-foreground" data-citation-skip="">
           <span>
             {t("common.results.recordsShown", {
               shown: rows.length,

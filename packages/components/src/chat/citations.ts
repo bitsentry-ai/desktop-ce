@@ -179,9 +179,10 @@ export function expandCitationsForModel(text: string): string {
 const normalizeWhitespace = (value: string) => value.replace(/\s+/g, " ");
 
 /**
- * Finds the quote again in its source's text: at its saved place if the text
- * there still matches, else wherever the quote appears with the same
- * surrounding text, else its only appearance. Null when it cannot be told apart.
+ * Finds the quote again in its source's text: where it appears with the same
+ * surrounding text, else its only appearance. Null when it cannot be told
+ * apart; as in T3 Code, the saved place does not break a tie, since the text
+ * may have moved.
  */
 export function findCitationRange(sourceText: string, citation: AssistantCitation): { start: number; end: number } | null {
   const normalized = normalizeWhitespace(sourceText);
@@ -191,15 +192,18 @@ export function findCitationRange(sourceText: string, citation: AssistantCitatio
     normalized.slice(Math.max(0, start - citation.prefix.length), start) === citation.prefix &&
     normalized.slice(start + quote.length, start + quote.length + citation.suffix.length) === citation.suffix;
 
-  if (normalized.slice(citation.start, citation.start + quote.length) === quote && matchesContext(citation.start)) {
-    return { start: citation.start, end: citation.start + quote.length };
-  }
   const occurrences: number[] = [];
   for (let start = normalized.indexOf(quote); start !== -1; start = normalized.indexOf(quote, start + 1)) occurrences.push(start);
   const withContext = occurrences.filter(matchesContext);
   if (withContext.length === 1) return { start: withContext[0], end: withContext[0] + quote.length };
   if (occurrences.length === 1) return { start: occurrences[0], end: occurrences[0] + quote.length };
   return null;
+}
+
+function splitsSurrogatePair(text: string, offset: number): boolean {
+  const before = text.charCodeAt(offset - 1);
+  const after = text.charCodeAt(offset);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
 /** The citation for a selected quote, with its place in the source's whitespace-normalized text. */
@@ -220,13 +224,18 @@ export function buildCitation(input: {
   const normalized = normalizeWhitespace(input.sourceText);
   const start = normalizeWhitespace(input.sourceText.slice(0, selectionStart)).length;
   const end = start + normalizeWhitespace(raw).length;
+  // Context that starts or ends inside an emoji would carry half of it, which the message link turns into U+FFFD.
+  let prefixStart = Math.max(0, start - CITATION_CONTEXT_LENGTH);
+  let suffixEnd = Math.min(normalized.length, end + CITATION_CONTEXT_LENGTH);
+  if (splitsSurrogatePair(normalized, prefixStart)) prefixStart += 1;
+  if (splitsSurrogatePair(normalized, suffixEnd)) suffixEnd -= 1;
   return {
     threadId: input.threadId,
     sourceId: input.sourceId,
     text: raw,
     start,
     end,
-    prefix: normalized.slice(Math.max(0, start - CITATION_CONTEXT_LENGTH), start),
-    suffix: normalized.slice(end, end + CITATION_CONTEXT_LENGTH),
+    prefix: normalized.slice(prefixStart, start),
+    suffix: normalized.slice(end, suffixEnd),
   };
 }

@@ -2,9 +2,8 @@ import { memo, useEffect, useImperativeHandle, useRef, useState, type RefObject 
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
-import { CitationRevealContext } from "../../chat/CitationControls";
-import { revealCitationInMessages } from "../../chat/citationDom";
-import type { AssistantCitation } from "../../chat/citations";
+import { useCitationRevealer } from "../../chat/CitationControls";
+import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
 
@@ -68,6 +67,7 @@ function LiveChatBubble({ msg, providerKey }: { msg: ChatMessage; providerKey: s
  * otherwise, anywhere short of the very end.
  */
 export const IncidentMessageList = memo(function IncidentMessageList({
+  threadId,
   messages,
   providerKey,
   listRef,
@@ -76,6 +76,8 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   scrollToEndRef,
   onStartReached,
 }: {
+  /** The incident; citations of its answers come back to this list. */
+  threadId: string;
   messages: ChatMessage[];
   providerKey: string | null;
   listRef: RefObject<LegendListRef | null>;
@@ -103,16 +105,39 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     void listRef.current?.scrollToEnd({ animated });
   }, [listRef]);
 
-  // Going to a citation's source leaves the end, so following stops first. A source row outside the render window
-  // is not mounted, so the list scrolls to its message and highlights the quote once the row mounts.
-  const revealSource = (citation: AssistantCitation) => {
+  // Going to a citation's source leaves the end, so following stops first and stays off while the reveal scrolls. A
+  // source row outside the render window is not mounted, so the list scrolls to its message and highlights the quote
+  // once the row mounts. A reveal that ends at the very end, for example one that needed no scroll, follows again.
+  const stopRevealRef = useRef<(() => void) | null>(null);
+  const revealingRef = useRef(0);
+  const revealCountRef = useRef(0);
+  useCitationRevealer(threadId, (citation, onSettled) => {
+    const reveal = revealCountRef.current + 1;
+    revealCountRef.current = reveal;
+    revealingRef.current = reveal;
     liveFollowRef.current = false;
-    leftEndRef.current = true;
+    leftEndRef.current = false;
     setLiveFollow(false);
-    revealCitationInMessages(citation, messages, (index) => {
-      void listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+    stopRevealRef.current = revealCitationInList({
+      citation,
+      messages,
+      list: listRef.current,
+      onSettled: (outcome) => {
+        onSettled(outcome);
+        if (revealingRef.current !== reveal) return;
+        revealingRef.current = 0;
+        // A reveal the engineer cancelled by scrolling or pressing a key is their move; following stays off.
+        if (outcome === "cancelled") return;
+        const gap = endGap(listRef.current?.getState());
+        if (gap !== undefined && gap <= END_EPSILON_PX && !liveFollowRef.current) {
+          liveFollowRef.current = true;
+          setLiveFollow(true);
+        }
+      },
     });
-  };
+  });
+  // A reveal still waiting for its row belongs to this list, so it stops with it.
+  useEffect(() => () => { stopRevealRef.current?.(); }, []);
 
   useEffect(() => {
     const node = listRef.current?.getScrollableNode();
@@ -170,7 +195,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     };
   }, [listRef]);
   return (
-    <CitationRevealContext value={revealSource}>
+    <>
       <LegendList<ChatMessage>
         ref={listRef}
         data={messages}
@@ -201,7 +226,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
           inBandRef.current = inBand;
           if (!liveFollowRef.current) {
             if (!atVeryEnd) leftEndRef.current = true;
-            if (enteredBand || (atVeryEnd && leftEndRef.current)) {
+            if (revealingRef.current === 0 && (enteredBand || (atVeryEnd && leftEndRef.current))) {
               liveFollowRef.current = true;
               setLiveFollow(true);
             }
@@ -219,6 +244,6 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         // 24px under the last message so it never sits against the composer, even before the list settles at the end.
         ListFooterComponent={<div className="h-6" />}
       />
-    </CitationRevealContext>
+    </>
   );
 });

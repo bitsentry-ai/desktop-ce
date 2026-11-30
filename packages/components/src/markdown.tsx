@@ -17,6 +17,7 @@ import { cn } from "./lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { readCollapsible, readHiddenColumns, readRowCount, rehypeCompactTables } from "./markdownTableCompaction";
+import { SHOW_FOLDED_ROWS_EVENT } from "./chat/citationDom";
 
 const HTML_BREAK_TAG_REGEX = /<br\s*\/?>/gi;
 
@@ -819,12 +820,21 @@ const MARKDOWN_COMPONENTS = {
     const overflows = useOverflowsHorizontally(scrollRef);
     const [expanded, setExpanded] = useState(false);
     const [showAllRows, setShowAllRows] = useState(false);
+    const rootRef = useRef<HTMLDivElement>(null);
+    // Going to a quote in a folded row shows all rows.
+    useEffect(() => {
+      const root = rootRef.current;
+      if (root === null) return;
+      const showAll = () => { setShowAllRows(true); };
+      root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
+      return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
+    }, []);
     const hiddenColumns = readHiddenColumns(node?.properties);
     const rowCount = readRowCount(node?.properties);
     const collapsible = readCollapsible(node?.properties);
     const table = <table {...props}>{children}</table>;
     return (
-      <div className="chat-markdown-table" data-collapsed={collapsible && !showAllRows ? "true" : undefined}>
+      <div ref={rootRef} className="chat-markdown-table" data-collapsed={collapsible && !showAllRows ? "true" : undefined}>
         {overflows && (
           <button type="button" className="chat-markdown-table-expand" onClick={() => { setExpanded(true); }}>
             <Maximize2 aria-hidden="true" size={14} />
@@ -837,7 +847,7 @@ const MARKDOWN_COMPONENTS = {
         {(collapsible || hiddenColumns.length > 0) && (
           <div className="chat-markdown-table-footer">
             {hiddenColumns.length > 0 && (
-              <span className="chat-markdown-table-note" title={hiddenColumns.join(", ")}>
+              <span className="chat-markdown-table-note" title={hiddenColumns.join(", ")} data-citation-skip="">
                 {t("common.markdown.emptyColumns", { columns: hiddenColumns.join(", ") })}
               </span>
             )}
