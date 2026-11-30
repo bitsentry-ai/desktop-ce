@@ -732,9 +732,13 @@ export class ErrorSourceSyncService {
     source = await resolveErrorSourceCredentials(source, this.credentialsStore);
     await this.sourcesRepository.updateSyncStatus(source.id, "in_progress");
     const syncStartMs = Date.now();
-    log.info(
-      `[sync] start id=${source.id} type=${source.sourceType} name="${source.name}" threshold=${source.logLevelThreshold} lastSyncAt=${source.lastSyncAt ?? "never"}`,
-    );
+    log.info("[sync] start", {
+      id: source.id,
+      type: source.sourceType,
+      name: source.name,
+      threshold: source.logLevelThreshold,
+      lastSyncAt: source.lastSyncAt ?? "never",
+    });
 
     try {
       return await this.syncCustomPluginSource(source, signal);
@@ -743,9 +747,11 @@ export class ErrorSourceSyncService {
       if (error instanceof Error) {
         message = error.message;
       }
-      log.error(
-        `[sync] failed id=${source.id} elapsedMs=${formatElapsedMs(syncStartMs)}: ${message}`,
-      );
+      log.error("[sync] failed", {
+        id: source.id,
+        elapsedMs: formatElapsedMs(syncStartMs),
+        message,
+      });
       await this.sourcesRepository.update({
         id: source.id,
         lastSyncStatus: "failed",
@@ -1097,9 +1103,13 @@ export class ErrorSourceSyncService {
       );
     }
 
-    log.info(
-      `[sync] id=${args.source.id} pluginListIssues page=${String(args.pageCount)} returned=${String(page.issues.length)} hasMore=${String(page.hasMore && page.issues.length > 0)} elapsedMs=${formatElapsedMs(pageStartMs)}`,
-    );
+    log.info("[sync] pluginListIssues", {
+      id: args.source.id,
+      page: args.pageCount,
+      returned: page.issues.length,
+      hasMore: page.hasMore && page.issues.length > 0,
+      elapsedMs: formatElapsedMs(pageStartMs),
+    });
     return page;
   }
 
@@ -1357,9 +1367,14 @@ export class ErrorSourceSyncService {
     if (eventPage === null) {
       throw new Error(`Plugin "${args.pluginId}" returned an invalid event batch for source sync`);
     }
-    log.info(
-      `[sync] id=${args.source.id} pluginListIssueEvents issue=${args.issueContext.externalIssueId} page=${String(pageCount)} returned=${String(eventPage.events.length)} hasMore=${String(eventPage.hasMore && eventPage.events.length > 0)} elapsedMs=${formatElapsedMs(eventPageStartMs)}`,
-    );
+    log.info("[sync] pluginListIssueEvents", {
+      id: args.source.id,
+      issue: args.issueContext.externalIssueId,
+      page: pageCount,
+      returned: eventPage.events.length,
+      hasMore: eventPage.hasMore && eventPage.events.length > 0,
+      elapsedMs: formatElapsedMs(eventPageStartMs),
+    });
     return eventPage;
   }
 
@@ -1549,9 +1564,12 @@ export class ErrorSourceSyncService {
       lastSyncStatus: "success",
       lastSyncError: null,
     });
-    log.info(
-      `[sync] success id=${source.id} type=${source.sourceType} issues=${String(syncedIssues)} events=${String(syncedEvents)}`,
-    );
+    log.info("[sync] success", {
+      id: source.id,
+      type: source.sourceType,
+      issues: syncedIssues,
+      events: syncedEvents,
+    });
     return {
       sourceId: source.id,
       syncedIssues,

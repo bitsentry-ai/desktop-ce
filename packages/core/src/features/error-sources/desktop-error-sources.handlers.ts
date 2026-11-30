@@ -774,9 +774,7 @@ function recoverInterruptedSyncs(
       .markInterruptedSyncsFailed(INTERRUPTED_SYNC_MESSAGE)
       .then((count) => {
         if (count > 0) {
-          log.warn(
-            `[error-sources] Recovered ${String(count)} interrupted source sync(s)`,
-          );
+          log.warn("[error-sources] Recovered interrupted source syncs", { count });
         }
       })
       .catch((error: unknown) => {
@@ -856,9 +854,10 @@ export function createDesktopErrorSourcesHandlers(
       );
       const plugin = pluginRuntime.getPlugin(pluginId);
 
-      log.info(
-        `[error-sources] probeConnection:start type=${sourceType} org=${requestedOrgSlug ?? "<auto>"}`,
-      );
+      log.info("[error-sources] probeConnection:start", {
+        type: sourceType,
+        org: requestedOrgSlug ?? "<auto>",
+      });
 
       if (plugin?.metadata?.dataSource?.sourceType !== sourceType) {
         throw new Error(
@@ -936,9 +935,11 @@ export function createDesktopErrorSourcesHandlers(
           name: org.name,
         }));
 
-        log.info(
-          `[error-sources] probeConnection:success type=${sourceType} orgs=${String(organizations.length)} projects=${String(projects.length)}`,
-        );
+        log.info("[error-sources] probeConnection:success", {
+          type: sourceType,
+          organizations: organizations.length,
+          projects: projects.length,
+        });
         return { organizations, projects };
       } catch (error) {
         log.warn("[error-sources] probeConnection:failed", error);
@@ -1135,7 +1136,7 @@ export function createDesktopErrorSourcesHandlers(
         persistedSetup.configuration,
       );
       const baseUrl = readOptionalTrimmed(persistedSetup.configuration.baseUrl);
-      log.info(`[error-sources] initiateOAuth:start sourceType=${sourceType}`);
+      log.info("[error-sources] initiateOAuth:start", { sourceType });
       return oauthManager.initiateOAuth(sourceType, {
         pluginId,
         clientId:
@@ -1170,7 +1171,7 @@ export function createDesktopErrorSourcesHandlers(
         persistedSetup.configuration.baseUrl,
       );
 
-      log.info(`[error-sources] completeOAuth:start sourceType=${sourceType}`);
+      log.info("[error-sources] completeOAuth:start", { sourceType });
       const oauthClientId =
         readOptionalTrimmed(payload.clientId) ??
         oauthConfigOverrides.oauthClientId;
@@ -1237,9 +1238,11 @@ export function createDesktopErrorSourcesHandlers(
           syncEnabled: payload.syncEnabled !== false,
           autoDiagnosisEnabled: payload.autoDiagnosisEnabled === true,
         });
-        log.info(
-          `[error-sources] completeOAuth:success id=${source.id} type=${sourceType} plugin=${pluginId}`,
-        );
+        log.info("[error-sources] completeOAuth:success", {
+          id: source.id,
+          type: sourceType,
+          plugin: pluginId,
+        });
 
         return {
           source: toRendererErrorSource(source),
@@ -1255,7 +1258,7 @@ export function createDesktopErrorSourcesHandlers(
     "errorSources:testConnection": async (rawPayload: unknown) => {
       const payload = idPayloadSchema.parse(rawPayload);
       const sourceId = payload.id;
-      log.info(`[error-sources] testConnection:start sourceId=${sourceId}`);
+      log.info("[error-sources] testConnection:start", { sourceId });
       const storedSource = await sourcesRepository.findById(payload.id);
       const source =
         storedSource === null
@@ -1355,9 +1358,9 @@ export function createDesktopErrorSourcesHandlers(
         }
       } catch (error) {
         if (isMissingPluginAuthError(error)) {
-          log.info(
-            `[error-sources] testConnection:plugin sourceId=${source.id} missing plugin auth`,
-          );
+          log.info("[error-sources] testConnection:plugin missing auth", {
+            sourceId: source.id,
+          });
           return {
             success: false,
             provider: source.sourceType,
@@ -1378,7 +1381,7 @@ export function createDesktopErrorSourcesHandlers(
       const payload = triggerSyncPayloadSchema.parse(rawPayload);
       await syncRecovery;
       if (payload.id !== undefined && payload.id.length > 0) {
-        log.info(`[error-sources] triggerSync:start sourceId=${payload.id}`);
+        log.info("[error-sources] triggerSync:start", { sourceId: payload.id });
         return syncService.syncSourceById(payload.id);
       }
       log.info("[error-sources] triggerSync:start all enabled sources");

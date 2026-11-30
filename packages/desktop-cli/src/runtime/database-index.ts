@@ -85,7 +85,7 @@ export async function initializeDatabase(): Promise<DbClient> {
   if (isDatabaseBackupEnabled()) {
     backupPath = await createDatabaseSnapshot(databasePath)
   }
-  log.info(`[database] Initializing SQLite at ${databasePath}`)
+  log.info('[database] Initializing SQLite', { databasePath })
 
   let logLevels = ['error']
   if (process.env.NODE_ENV === 'development') {
@@ -1333,7 +1333,7 @@ export async function resetDatabase(): Promise<void> {
 
   await seeders.seedDefaults(client)
   await client.$executeRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)')
-  log.warn(`[database] Reset local SQLite data in-place at ${getDatabasePath()}`)
+  log.warn('[database] Reset local SQLite data in-place', { databasePath: getDatabasePath() })
 }
 
 export async function closeDatabase(): Promise<void> {

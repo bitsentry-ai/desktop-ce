@@ -692,9 +692,6 @@
   "apps/desktop/src/main/platform/app/electron/main.ts": {
     "local/no-multiline-ternary": {
       "count": 1
-    },
-    "local/static-log-message": {
-      "count": 6
     }
   },
   "apps/desktop/src/main/platform/app/electron/startup-fingerprint.ts": {
@@ -2190,9 +2187,6 @@
     }
   },
   "packages/core/src/features/error-sources/desktop-error-source-sync.service.ts": {
-    "local/static-log-message": {
-      "count": 5
-    },
     "quality/no-known-value-widening": {
       "count": 8
     },
@@ -2203,9 +2197,6 @@
   "packages/core/src/features/error-sources/desktop-error-sources.handlers.ts": {
     "local/no-multiline-ternary": {
       "count": 4
-    },
-    "local/static-log-message": {
-      "count": 9
     },
     "quality/no-known-value-widening": {
       "count": 13
@@ -2312,11 +2303,6 @@
   "packages/core/src/features/error-sources/desktop-sqlite-row.ts": {
     "quality/no-unsafe-dictionary-type": {
       "count": 3
-    }
-  },
-  "packages/core/src/features/error-sources/desktop-sync-scheduler.service.ts": {
-    "local/static-log-message": {
-      "count": 2
     }
   },
   "packages/core/src/features/error-sources/posthog-hogql.ts": {
@@ -2979,11 +2965,6 @@
   "packages/desktop-cli/src/runtime/credential-file-lock.ts": {
     "local/filename-matches-export": {
       "count": 1
-    }
-  },
-  "packages/desktop-cli/src/runtime/database-index.ts": {
-    "local/static-log-message": {
-      "count": 2
     }
   },
   "packages/desktop-cli/src/runtime/desktop-coding-agents.ts": {

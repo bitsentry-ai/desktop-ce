@@ -230,11 +230,13 @@ function publishRunbooksChanged(): void {
 
 function handleDeepLink(rawUrl: string, source: string): void {
   const payload = parseOAuthCallbackUrl(rawUrl)
-  log.info(
-    `[oauth] Received deep link via ${source}: valid=${String(payload.valid)} url=${payload.url}`,
-  )
+  log.info("[oauth] Received deep link", {
+    source,
+    valid: payload.valid,
+    url: payload.url,
+  })
   if (!payload.valid) {
-    log.warn(`[oauth] Deep link rejected: ${payload.error ?? 'unknown reason'}`)
+    log.warn("[oauth] Deep link rejected", { error: payload.error ?? "unknown reason" })
   }
 
   publishOAuthCallback(payload)
@@ -313,7 +315,7 @@ function writeSmokeMarker(marker: string): void {
   try {
     appendFileSync(smokeMarkerFilePath, `${marker}\n`, 'utf8')
   } catch (error) {
-    log.error(`[smoke] Failed to write marker ${marker}:`, error)
+    log.error("[smoke] Failed to write marker", { marker }, error)
   }
 }
 
@@ -443,7 +445,7 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
   },
   closeDatabase,
   onShutdownError: (step, error) => {
-    log.error(`[main] Failed to release ${step} during shutdown`, error)
+    log.error("[main] Failed to release resource during shutdown", { step }, error)
   },
 })
 
@@ -521,7 +523,8 @@ app
         await runbookResultStore.markStaleRunningSessionsFailed({
           onRowError: (error, context) => {
             log.error(
-              `[runbooks] Stale-session recovery skipped result ${context.resultId} (execution ${context.executionId}):`,
+              "[runbooks] Stale-session recovery skipped result",
+              { resultId: context.resultId, executionId: context.executionId },
               error,
             )
           },
@@ -715,7 +718,9 @@ app
         services?.jobRuntime.resume()
       })
 
-      log.debug(`[main] Registered ${String(dispatcher.getRegisteredChannels().length)} IPC channels`)
+      log.debug("[main] Registered IPC channels", {
+        count: dispatcher.getRegisteredChannels().length,
+      })
       await writeStartupDiagnosticsArtifact(desktopServices, dispatcher)
 
       ipcMain.handle('bitsentry:llm:getProviders', async () => {
