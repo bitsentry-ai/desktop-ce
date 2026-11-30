@@ -344,6 +344,17 @@ describe('IntegrationConnectionsPanel', () => {
     expect(rows[0]?.name).toBe('Replacement')
   })
 
+  it('hides Remove when the host says this user may not delete connections, and still lets them edit and add', async () => {
+    const { rows, service } = createConnectionService()
+    rows.push({ ...storedConnection, enabled: true })
+    render(<IntegrationConnectionsPanel service={service} canRemove={false} />)
+
+    expect(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' })).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('button', { name: 'settings.integrationConnections.moreActions' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'settings.integrationConnections.remove' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' })).toHaveProperty('disabled', false)
+  })
+
   it('lists connections apart from the form that adds one', async () => {
     const { rows, service } = createConnectionService()
     render(<IntegrationConnectionsPanel service={service} />)

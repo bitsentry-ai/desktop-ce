@@ -36,6 +36,8 @@ export interface IntegrationConnectionsPanelProps {
   startNew?: boolean;
   /** Reports the connection being edited, or null, so the host can keep its URL in step. */
   onEditConnectionChange?: (id: string | null) => void;
+  /** False hides Remove, for a host where this user may add and edit connections but not delete them. Defaults to true. */
+  canRemove?: boolean;
 }
 
 type PluginState = { status: "loading" } | { status: "failed" } | { status: "ready"; plugins: PluginDescriptor[] };
@@ -113,6 +115,8 @@ interface ConnectionListProps {
   busy: boolean;
   onEdit: (row: IntegrationConnection) => void;
   onRemove: (id: string) => void;
+  /** False hides Remove. */
+  canRemove: boolean;
   /** Opens the form for a new connection. */
   onAdd: () => void;
   /** Hides Add connection while the form is already open. */
@@ -152,7 +156,7 @@ function withoutWebScheme(target: string): string {
 }
 
 /** The saved connections, in a card of their own above the form that adds one. */
-function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove, onAdd, formOpen }: ConnectionListProps) {
+function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove, canRemove, onAdd, formOpen }: ConnectionListProps) {
   const { t } = useTranslation();
   return <section aria-labelledby={titleId} className={cardClass}>
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -178,7 +182,7 @@ function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <ConnectionStatus row={row} />
         <Button size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy || !plugins.some((item) => item.id === row.pluginId)} onClick={() => { onEdit(row); }}>{t("settings.integrationConnections.edit")}</Button>
-        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(row.id); }} />
+        {canRemove && <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(row.id); }} />}
       </div>
     </li>)}</ul>}
   </section>;
@@ -207,7 +211,7 @@ function useConnectionForm(rowCount: number, editing: boolean, startNew: boolean
   return { addOpen, setAddOpen, formVisible, showCancel };
 }
 
-export function IntegrationConnectionsPanel({ service, emptyAction, editConnectionId = null, startNew = false, onEditConnectionChange }: IntegrationConnectionsPanelProps) {
+export function IntegrationConnectionsPanel({ service, emptyAction, editConnectionId = null, startNew = false, onEditConnectionChange, canRemove = true }: IntegrationConnectionsPanelProps) {
   const { t } = useTranslation();
   const formId = useId();
   const [rows, setRows] = useState<IntegrationConnection[]>([]);
@@ -416,6 +420,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       busy={busy}
       onEdit={editRow}
       onRemove={remove}
+      canRemove={canRemove}
       onAdd={openAdd}
       formOpen={formVisible}
     />}
