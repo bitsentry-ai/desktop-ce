@@ -29,10 +29,14 @@ const mappings = {
   }),
 }
 // Remote tickets per connection; staging keeps its lifecycle in `state`, not `status`.
-const tickets = {
-  [production]: { 12: { status: 'resolved' }, 13: { status: 'new' }, 14: { status: 'assigned' } },
-  [staging]: { 12: { state: 'done', status: 'new' } },
-}
+const tickets = new Map([
+  [production, new Map([
+    [12, { status: 'resolved' }],
+    [13, { status: 'new' }],
+    [14, { status: 'assigned' }],
+  ])],
+  [staging, new Map([[12, { state: 'done', status: 'new' }]])],
+])
 
 const itopFieldType = (key: string) => {
   if (key === 'fields') return 'json' as const
@@ -58,7 +62,7 @@ function remote(resources?: IntegrationResource[]) {
     gateway: {} as HostToolContext['gateway'], session: { id: 'session' },
     pluginRuntime: { listPlugins: () => [plugin] },
     integrationConnections: {
-      list: async () => [production, staging].map((id) => ({
+      list: async () => ([production, staging] as const).map((id) => ({
         id, name: id === production ? 'Production' : 'Staging', pluginId: 'itop' as const, enabled: true, authMode: 'token' as const,
         availability: 'configured' as const, target: 'https://itop.example', actions: plugin.actions, ticketMapping: mappings[id],
       })),
@@ -66,9 +70,11 @@ function remote(resources?: IntegrationResource[]) {
       executeRead: async (request: IntegrationActionInput, _expected?: unknown, options?: IntegrationReadOptions) => {
         received.push({ connectionId: request.connectionId, actionId: request.actionId, id: request.input.id, options })
         const id = Number(request.input.id)
-        const ticket = tickets[request.connectionId]?.[id]
-        if (request.actionId !== 'get_object' || ticket === undefined) return { ok: false, status: 404, summary: 'iTop object was not found' }
-        return { ok: true, status: 200, summary: 'ok', data: { code: 0, objects: { [`${String(request.input.class)}::${id}`]: { code: 0, fields: ticket } } } }
+        const ticket = tickets.get(request.connectionId)?.get(id)
+        if (request.actionId !== 'get_object' || ticket === undefined) {
+          return { pluginId: 'itop', actionId: request.actionId, ok: false, status: 404, summary: 'iTop object was not found' }
+        }
+        return { pluginId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects: { [`${String(request.input.class)}::${id}`]: { code: 0, fields: ticket } } } }
       },
     },
   }

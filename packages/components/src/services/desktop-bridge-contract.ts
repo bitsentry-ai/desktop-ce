@@ -1,3 +1,4 @@
+import { desktopUpdaterStatusSchema } from "./desktop-api";
 import type { AgentThreadSnapshot } from "../chat/types";
 import type { AgentEvent } from "./contracts";
 import { z } from "zod";
@@ -15,17 +16,6 @@ export interface DesktopNativeDialogFilter {
   name: string;
   extensions: string[];
 }
-export const desktopUpdaterStatusSchema = z.enum([
-  "disabled",
-  "idle",
-  "checking",
-  "available",
-  "downloading",
-  "downloaded",
-  "installing",
-  "error",
-]);
-
 export type DesktopUpdaterStatus =
   z.infer<typeof desktopUpdaterStatusSchema>;
 

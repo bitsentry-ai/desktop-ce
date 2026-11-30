@@ -111,7 +111,7 @@ function createPluginHostContext(
   };
 }
 
-function validateNormalizedResources(plugin: DesktopCodePlugin, data: unknown) {
+function validateNormalizedResources(plugin: DesktopCodePlugin, data: unknown): unknown {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return data;
   const result = data as Record<string, unknown>;
   if (!Array.isArray(result.resources)) return data;

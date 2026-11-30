@@ -1,18 +1,18 @@
+import { ChildProcess } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { terminateProcessTree } from '../src/features/agent-runtime/shared/local-process'
 
 function fakeChild(pid: number | undefined) {
-  const child = {
-    pid,
-    exitCode: null as number | null,
-    signalCode: null as NodeJS.Signals | null,
-    kill: vi.fn((signal: NodeJS.Signals) => {
-      child.signalCode = signal
-      return true
-    }),
-    once: vi.fn(() => child),
-    removeListener: vi.fn(() => child),
-  }
+  const child = new ChildProcess()
+  Object.defineProperty(child, 'pid', { value: pid })
+  vi.spyOn(child, 'kill').mockImplementation((signal) => {
+    if (typeof signal === 'string') {
+      Object.defineProperty(child, 'signalCode', { value: signal, configurable: true })
+    }
+    return true
+  })
+  vi.spyOn(child, 'once')
+  vi.spyOn(child, 'removeListener')
   return child
 }
 

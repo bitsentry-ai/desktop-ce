@@ -4,6 +4,7 @@
  * Main-process agentic tool execution with structured tool calling.
  * All tool execution happens in main process only - renderer never executes directly.
  */
+import { runbookActionTypeSchema } from "../runbooks/runbooks.schemas";
 import { z } from "zod";
 
 /** Agent session state tracked in-memory (no persisted secrets). */
@@ -463,18 +464,6 @@ export interface ToolResult {
   artifactId?: string  // Reference to stored full output if too large
   error?: string
 }
-export const runbookActionTypeSchema = z.enum([
-  "shell",
-  "llm",
-  "http",
-  "plugin",
-  "external_source",
-  "telemetry_existing_entry",
-  "data_source_query",
-  "telemetry_ingest",
-  "diagnosis",
-]);
-
 /**
  * Runbook action types (mirrors renderer RunbookAction).
  */

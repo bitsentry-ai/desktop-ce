@@ -226,9 +226,12 @@ export default function RunbookProposalArtifact({
     (selectedProposal.kind === "edit_existing_runbook" ||
       selectedProposal.parentProposalId !== undefined);
   const toggleOperation = (operationId: string) => {
-    setSelectedOperationIds((current) =>
-      { if (current.includes(operationId)) { return current.filter((id) => id !== operationId); } return [...current, operationId]; },
-    );
+    setSelectedOperationIds((current) => {
+      if (current.includes(operationId)) {
+        return current.filter((id) => id !== operationId);
+      }
+      return [...current, operationId];
+    });
   };
   const riskLabels = [
     ...new Set(

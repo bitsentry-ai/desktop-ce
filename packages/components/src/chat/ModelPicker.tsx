@@ -182,6 +182,14 @@ export function ModelPicker({
   const discoveredModels = useDiscoveredModels();
   // Which provider's models are shown in the right panel
   const [activePanel, setActivePanel] = useState<ModelCatalogProviderKey | null>(null);
+  const [previousSelectedProviderKey, setPreviousSelectedProviderKey] = useState(selectedProviderKey);
+  if (previousSelectedProviderKey !== selectedProviderKey) {
+    setPreviousSelectedProviderKey(selectedProviderKey);
+    if (open) {
+      setActivePanel(selectedProviderKey);
+      setSearch("");
+    }
+  }
   const ref = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 

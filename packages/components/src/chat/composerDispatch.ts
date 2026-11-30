@@ -29,9 +29,12 @@ export function useShortcutModifierState(): { metaKey: boolean; ctrlKey: boolean
 
   useEffect(() => {
     const update = (event: KeyboardEvent) => {
-      setState((previous) =>
-        { if (previous.metaKey === event.metaKey && previous.ctrlKey === event.ctrlKey) { return previous; } return { metaKey: event.metaKey, ctrlKey: event.ctrlKey }; },
-      );
+      setState((previous) => {
+        if (previous.metaKey === event.metaKey && previous.ctrlKey === event.ctrlKey) {
+          return previous;
+        }
+        return { metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+      });
     };
     const reset = () => { setState({ metaKey: false, ctrlKey: false }); };
     window.addEventListener("keydown", update);

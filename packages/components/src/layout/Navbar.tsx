@@ -444,7 +444,7 @@ function archiveIncidentRecord(
   value: unknown,
   incidentId: string,
   archivedAt: string,
-) {
+): unknown {
   if (!isRecord(value)) return value;
   if (value.id !== incidentId) return value;
 

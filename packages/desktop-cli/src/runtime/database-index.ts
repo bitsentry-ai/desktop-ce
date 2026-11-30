@@ -85,7 +85,7 @@ export async function initializeDatabase(): Promise<DbClient> {
   if (isDatabaseBackupEnabled()) {
     backupPath = await createDatabaseSnapshot(databasePath)
   }
-  log.info('[database] Initializing SQLite', { databasePath })
+  log.info(`[database] Initializing SQLite at ${databasePath}`)
 
   let logLevels = ['error']
   if (process.env.NODE_ENV === 'development') {

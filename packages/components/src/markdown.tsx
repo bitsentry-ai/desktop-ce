@@ -507,12 +507,15 @@ export function normalizeMarkdownContent(content: string): string {
   const protectedLines = getProtectedMarkdownLines(lines);
   const tableInfo = getMarkdownTableLines(lines, protectedLines);
   return lines
-    .map((line, index) =>
-      { if (tableInfo.lines.has(index)) { return escapeInlineCodePipesInTableRow(
-                    line,
-                    tableInfo.codeOnlyHeaderLines.has(index),
-                  ); } return line; },
-    )
+    .map((line, index) => {
+      if (tableInfo.lines.has(index)) {
+        return escapeInlineCodePipesInTableRow(
+          line,
+          tableInfo.codeOnlyHeaderLines.has(index),
+        );
+      }
+      return line;
+    })
     .join("\n");
 }
 

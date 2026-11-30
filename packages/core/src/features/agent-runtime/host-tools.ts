@@ -223,7 +223,7 @@ function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionR
   return true
 }
 
-function normalizeCreateRunbookActionOutputPlaceholders(input: unknown) {
+function normalizeCreateRunbookActionOutputPlaceholders(input: unknown): unknown {
   if (!isObjectRecord(input) || !isObjectRecord(input.draftRunbook)) return input
   const actions = input.draftRunbook.actions
   if (!Array.isArray(actions) || !actions.every(isSafeToNormalizeRunbookAction)) return input

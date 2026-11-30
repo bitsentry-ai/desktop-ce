@@ -72,9 +72,12 @@ function normalizeLastUsedExternalSourceId(value: unknown): string | undefined {
   return trimmed;
 }
 
-function settingUpdates<TInput extends object>(
+function settingUpdates(
   prefix: string,
-  input: TInput,
+  input:
+    | UpdateGeneralSettingsInput
+    | UpdateSecurityPolicyInput
+    | UpdateNotificationSettingsInput,
   userId: number,
 ): SettingUpdate[] {
   const updates: SettingUpdate[] = [];

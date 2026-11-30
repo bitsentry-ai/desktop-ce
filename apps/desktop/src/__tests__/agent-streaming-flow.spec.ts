@@ -11,15 +11,24 @@ import type { AgentEventData } from '@bitsentry-ce/core/features/agent-runtime/t
 const timestamp = '2026-10-19T10:00:00.000Z'
 
 function historyMessages(count: number): Array<Record<string, unknown>> {
-  return Array.from({ length: count }, (_, index) => { if (index % 2 === 0) { return { id: `m-${String(index)}`, kind: 'user', text: `Question ${String(index)} `.padEnd(400, 'q') }; } return {
-          id: `m-${String(index)}`,
-          kind: 'agent',
-          iterations: [{ id: `it-${String(index)}`, startedAt: timestamp, text: 'a'.repeat(400), toolCallIds: [], status: 'done' }],
-          activeIterationId: null,
-          toolCalls: [{ toolCallId: `tool-${String(index)}`, toolName: 'execute_shell_command', state: 'done', output: 'o'.repeat(400) }],
-          finalText: 'a'.repeat(400),
-          status: 'done',
-        }; })
+  return Array.from({ length: count }, (_, index) => {
+    if (index % 2 === 0) {
+      return {
+        id: `m-${String(index)}`,
+        kind: 'user',
+        text: `Question ${String(index)} `.padEnd(400, 'q'),
+      };
+    }
+    return {
+      id: `m-${String(index)}`,
+      kind: 'agent',
+      iterations: [{ id: `it-${String(index)}`, startedAt: timestamp, text: 'a'.repeat(400), toolCallIds: [], status: 'done' }],
+      activeIterationId: null,
+      toolCalls: [{ toolCallId: `tool-${String(index)}`, toolName: 'execute_shell_command', state: 'done', output: 'o'.repeat(400) }],
+      finalText: 'a'.repeat(400),
+      status: 'done',
+    };
+  })
 }
 
 /** A restored session whose model call streams `deltaCount` text deltas, then hangs until abort. */

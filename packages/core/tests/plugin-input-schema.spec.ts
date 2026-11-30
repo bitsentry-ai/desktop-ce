@@ -53,11 +53,9 @@ describe('buildPluginInputSchema', () => {
         enumValues: ['read', 'write', 'admin'],
       }),
     ])
-    const jsonSchema = z.toJSONSchema(schema) as {
-      properties: { scope: Record<string, unknown> };
-    }
+    const jsonSchema = z.toJSONSchema(schema)
 
-    expect(jsonSchema.properties.scope).toEqual({
+    expect(jsonSchema.properties?.scope).toEqual({
       default: 'read',
       type: 'string',
       enum: ['read', 'write', 'admin'],

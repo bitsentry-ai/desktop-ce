@@ -43,11 +43,12 @@ function createDesktopStateDatabase() {
     investigationReport: createNoopTable(),
     $queryRawUnsafe: vi.fn().mockResolvedValue([]),
     $executeRawUnsafe: vi.fn().mockResolvedValue(undefined),
-  };
+    $executeBatch: vi.fn().mockResolvedValue(undefined),
+    $queryRawInWorker: vi.fn().mockResolvedValue([]),
+  } satisfies DesktopStateDatabase;
 
-  const dbHandle: unknown = db;
   return {
-    db: dbHandle as DesktopStateDatabase,
+    db,
     runbookActionCreate,
     investigationSessionCreate,
     investigationSessionDeleteMany,

@@ -623,7 +623,7 @@ function applyTimestampCreateDefaults(model: ModelName, output: Record<string, u
   }
 }
 
-function hydrateDateField(value: unknown) {
+function hydrateDateField(value: unknown): unknown {
   if (value instanceof Date) return value
   const asDate = new Date(toSqlLikeText(value))
   if (!Number.isNaN(asDate.getTime())) return asDate

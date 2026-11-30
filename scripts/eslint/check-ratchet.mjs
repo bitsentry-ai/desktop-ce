@@ -102,9 +102,12 @@ const configDiff = git([
   "diff",
   base,
   "--",
-  "scripts/eslint",
-  ":(glob)**/eslint.config.{ts,mjs}",
-  ":(glob)**/*.eslint.{ts,mjs}",
+  "scripts/eslint/create-config.mjs",
+  "scripts/eslint/quality-plugin.mjs",
+  ":(glob)**/eslint.config.ts",
+  ":(glob)**/eslint.config.mjs",
+  ":(glob)**/*.eslint.ts",
+  ":(glob)**/*.eslint.mjs",
 ]);
 const addedConfigLines = [];
 for (const line of configDiff.split("\n")) {

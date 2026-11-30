@@ -22,12 +22,15 @@ function createRuntime(
   sentEvents?: AgentRuntimeEventPayload[],
 ): AgentRuntimeService {
   return new AgentRuntimeService(
-    () => { if (sentEvents === undefined) { return null; } return {
-            isDestroyed: () => false,
-            webContents: {
-              send: (_channel, payload) => { sentEvents.push(payload) },
-            },
-          }; },
+    () => {
+      if (sentEvents === undefined) return null;
+      return {
+        isDestroyed: () => false,
+        webContents: {
+          send: (_channel, payload) => { sentEvents.push(payload) },
+        },
+      };
+    },
     llmAdapter,
   )
 }

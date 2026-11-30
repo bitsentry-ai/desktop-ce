@@ -162,6 +162,47 @@ describe('ModelPicker live API models', () => {
     expect(await screen.findByText('Unable to load models')).toBeTruthy()
   })
 
+  it('resets the open panel and search when the selected provider changes', () => {
+    const providerConfigs = {
+      anthropic: createProviderConfig(),
+      openai: createProviderConfig({
+        baseUrl: 'https://api.openai.com',
+        model: 'gpt-5.6-terra',
+        availableModels: ['gpt-5.6-terra'],
+      }),
+    }
+    const picker = (
+      <ModelPicker
+        selectedProviderKey="anthropic"
+        selectedModelId="claude-opus-4-7"
+        onSelectProvider={vi.fn()}
+        onSelectModel={vi.fn()}
+        configuredProviderKeys={["anthropic", "openai"]}
+        providerConfigs={providerConfigs}
+      />
+    )
+    const { rerender } = render(picker)
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }))
+    fireEvent.change(screen.getByPlaceholderText('Search models...'), {
+      target: { value: 'claude' },
+    })
+
+    rerender(
+      <ModelPicker
+        selectedProviderKey="openai"
+        selectedModelId="gpt-5.6-terra"
+        onSelectProvider={vi.fn()}
+        onSelectModel={vi.fn()}
+        configuredProviderKeys={["anthropic", "openai"]}
+        providerConfigs={providerConfigs}
+      />,
+    )
+
+    expect((screen.getByPlaceholderText('Search models...') as HTMLInputElement).value).toBe('')
+    expect(screen.getByText('OpenAI')).toBeTruthy()
+    expect(screen.queryByText('Claude Opus 4.7')).toBeNull()
+  })
+
   it('shows the provider lock reason and refuses another provider during an active conversation', () => {
     const onSelectProvider = vi.fn()
     const onSelectModel = vi.fn()

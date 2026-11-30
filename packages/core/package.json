@@ -250,8 +250,8 @@
       "default": "./dist/*.js"
     },
     "./test/runbook-gateway-contract": {
-      "types": "./tests/describe-runbook-gateway-contract.contract.ts",
-      "default": "./tests/describe-runbook-gateway-contract.contract.ts"
+      "types": "./tests/runbook-gateway.contract.ts",
+      "default": "./tests/runbook-gateway.contract.ts"
     }
   },
   "scripts": {

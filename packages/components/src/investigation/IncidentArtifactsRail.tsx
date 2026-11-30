@@ -182,7 +182,7 @@ function getUuid(
   return undefined;
 }
 
-function safeParseJson(input?: string) {
+function safeParseJson(input?: string): unknown {
   if (input === undefined || input.length === 0) return null;
   try {
     return JSON.parse(input);

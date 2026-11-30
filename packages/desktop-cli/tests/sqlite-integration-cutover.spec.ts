@@ -37,12 +37,12 @@ describe('SQLite integration runtime cutover', () => {
       let executions = 0
       const service = (storage: typeof first) => new IntegrationOperationService(storage.operations, async () => {
         const row = (await storage.connections.list())[0]
-        return { connection: describeIntegrationConnection(row, plugin), plugin, execute: async () => {
+        return { connection: describeIntegrationConnection(row, plugin), plugin, execute: async (request) => {
           executions++
           await f.db.$queryRaw('UPDATE "IntegrationOperation" SET "leaseExpiresAt"=0 WHERE status=\'executing\' RETURNING id')
           await second.operations.lease!.expire()
-          return { ok: true, status: 200, data: { id: 'remote-created', title: 'Private document title' } }
-        } }
+          return { pluginId: 'outline', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { id: 'remote-created', title: 'Private document title' } }
+        }, read: async (request) => ({ pluginId: 'outline', actionId: request.actionId, ok: false, status: 404, summary: 'not found' }) }
       })
       const a = service(first)
       const b = service(second)
@@ -66,7 +66,7 @@ describe('SQLite integration runtime cutover', () => {
   it('imports encrypted history once, disables connections, keeps selections, and preserves originals', async () => {
     const f = await fixture()
     try {
-      const operation: IntegrationOperation = { id: '80000000-0000-4000-8000-000000000002', connectionId: connection.id, threadId: 'thread', connectionName: connection.name, pluginId: 'outline', actionId: 'create_document', target: 'https://outline.example/api', input: { title: 'Historical document' }, publicUpdate: true, requiresCloseRequest: false, status: 'executing', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+      const operation: IntegrationOperation = { id: '80000000-0000-4000-8000-000000000002', connectionId: connection.id, threadId: 'thread', connectionName: connection.name, pluginId: 'outline', pluginVersion: '1.0.0', actionId: 'create_document', target: 'https://outline.example/api', input: { title: 'Historical document' }, publicUpdate: true, requiresCloseRequest: false, status: 'executing', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
       const resource = { connectionId: connection.id, connectionName: connection.name, threadId: 'thread', resourceType: 'document', externalId: '42', title: 'Historical document', url: 'https://outline.example/doc/42', state: { revision: 1 }, observedAt: new Date().toISOString(), selected: true }
       await f.secrets.set('bitsentry.integration-connections.v1', { connections: JSON.stringify([connection]) })
       await f.secrets.set('bitsentry.integration-resources.v1', { resources: JSON.stringify([resource]) })
@@ -93,7 +93,7 @@ describe('SQLite integration runtime cutover', () => {
       let executed = false
       const service = new IntegrationOperationService(storage.operations, async () => {
         const row = (await storage.connections.list())[0]
-        return { connection: describeIntegrationConnection(row, plugin), plugin, execute: async () => { executed = true; return { ok: true, status: 200, data: {} } } }
+        return { connection: describeIntegrationConnection(row, plugin), plugin, execute: async (request) => { executed = true; return { pluginId: 'outline', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: {} } }, read: async (request) => ({ pluginId: 'outline', actionId: request.actionId, ok: false, status: 404, summary: 'not found' }) }
       })
       const proposal = await service.propose('thread', { connectionId: connection.id, actionId: 'create_document', input: { title: 'Preview' } })
       await storage.connections.save({ ...connection, auth: { ...connection.auth, accessToken: 'replacement-token' } })

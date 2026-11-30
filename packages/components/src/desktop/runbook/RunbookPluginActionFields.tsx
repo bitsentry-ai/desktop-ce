@@ -36,7 +36,7 @@ function describePluginFields(
     .join(", ");
 }
 
-function buildFieldTemplateValue(field: PluginFieldDefinition) {
+function buildFieldTemplateValue(field: PluginFieldDefinition): unknown {
   if (field.defaultValue !== undefined) {
     return field.defaultValue;
   }

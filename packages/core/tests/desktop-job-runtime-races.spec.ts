@@ -15,6 +15,19 @@ function harness() {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+  const rowKeys = [
+    "id",
+    "type",
+    "status",
+    "attempt",
+    "maxAttempts",
+    "timeoutMs",
+    "createdAt",
+    "updatedAt",
+  ] as const;
+  type RowKey = (typeof rowKeys)[number];
+  const isRowKey = (key: string): key is RowKey =>
+    rowKeys.includes(key as RowKey);
   const table = {
     create: async () => row,
     findUnique: async () => ({ ...row }),
@@ -28,6 +41,7 @@ function harness() {
       data: Record<string, unknown>;
     }) => {
       const matches = Object.entries(where).every(([key, value]) => {
+        if (!isRowKey(key)) return false;
         if (value !== null && typeof value === "object" && "in" in value)
           return (value.in as unknown[]).includes(row[key]);
         return row[key] === value;

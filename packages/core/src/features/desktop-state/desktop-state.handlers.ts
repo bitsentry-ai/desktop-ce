@@ -637,7 +637,7 @@ function payloadResults(payload: DesktopStatePayload): unknown[] {
   return []
 }
 
-function payloadResultTraces(payload: DesktopStatePayload) {
+function payloadResultTraces(payload: DesktopStatePayload): unknown {
   if (payload.resultTraces !== undefined && typeof payload.resultTraces === 'object') return payload.resultTraces
   if (payload.investigationTraces !== undefined && typeof payload.investigationTraces === 'object') {
     return payload.investigationTraces

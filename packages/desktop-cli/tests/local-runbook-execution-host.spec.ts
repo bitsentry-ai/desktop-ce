@@ -16,15 +16,15 @@ vi.mock('../src/cli/runbooks-cli', () => ({ runRunbooksCli: entryRun }))
 vi.mock('electron-log', () => ({ default: { transports: { console: { level: 'error' } } } }))
 vi.mock('@bitsentry-desktop/runbook-runtime', () => ({ DesktopRunbookRuntime: {} }))
 
-function createRuntime(label: string): LocalRunbookExecutionHostRuntime & {
+type TestRuntime = LocalRunbookExecutionHostRuntime & {
   readonly executions: Map<string, Record<string, unknown>>
   destroyed: boolean
-} {
+  destroy(): Promise<void>
+}
+
+function createRuntime(label: string): TestRuntime {
   const executions = new Map<string, Record<string, unknown>>()
-  const runtime: LocalRunbookExecutionHostRuntime & {
-    readonly executions: Map<string, Record<string, unknown>>
-    destroyed: boolean
-  } = {
+  const runtime: TestRuntime = {
     listRunbooks: () => Promise.resolve([{ id: label, title: `${label} runbook` }]),
     deleteRunbook: () => Promise.resolve({ ok: true as const }),
     exportRunbooks: () => Promise.resolve({ version: 1, runbooks: [] }),
@@ -152,12 +152,12 @@ describe('local runbook execution host', () => {
           createHeadlessRuntime: async () => { throw new Error('Unexpected execution replay') },
         })
         vi.spyOn(net, 'createConnection').mockImplementationOnce((...args) => {
-          const socket = connect(...args) as net.Socket
+          const socket = Reflect.apply(connect, net, args) as net.Socket
           if (kind === 'wait-response') return socket
           socket.pause()
           const write = socket.write
           socket.write = ((...writeArgs: unknown[]) => {
-            void closed.then(() => write.call(socket, ...writeArgs))
+            void closed.then(() => Reflect.apply(write, socket, writeArgs))
             return true
           }) as typeof socket.write
           socket.once('error', (error) => {

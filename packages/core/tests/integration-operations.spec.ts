@@ -12,16 +12,19 @@ function memoryStore() {
 function setup() {
   const store = memoryStore()
   const remote = { documents: [] as Array<{ id: string; title: string }>, reads: [] as string[] }
-  const execute = vi.fn(async (request: Parameters<IntegrationWriteRuntime['execute']>[0]) => {
+  const execute = vi.fn<IntegrationWriteRuntime['execute']>(async (request) => {
     const document = { id: 'remote-document', title: String(request.input.title ?? '') }
     remote.documents.push(document)
-    return { ok: true, status: 200, data: document }
+    return { pluginId: 'outline', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: document }
   })
-  const read = vi.fn(async (request: Parameters<IntegrationWriteRuntime['read']>[0]) => {
+  const read = vi.fn<IntegrationWriteRuntime['read']>(async (request) => {
     const id = String(request.input.id)
     remote.reads.push(id)
     const document = remote.documents.find((row) => row.id === id)
-    return document === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, data: document }
+    if (document === undefined) {
+      return { pluginId: 'outline', actionId: request.actionId, ok: false, status: 404, summary: 'not found' }
+    }
+    return { pluginId: 'outline', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: document }
   })
   const runtime: IntegrationWriteRuntime = {
     connection: { id: '11111111-1111-4111-8111-111111111111', name: 'Knowledge', pluginId: 'outline', target: 'https://outline.example/api', enabled: true, authMode: 'token', availability: 'configured', actions: [] },
@@ -110,12 +113,12 @@ describe('durable integration approval boundary', () => {
       vi.setSystemTime(now + 121_000)
       expect(await service.list('thread')).toMatchObject([{ id: proposal.id, status: 'uncertain', message: expect.stringContaining('still running') }])
       await expect(reconnected.reconcile('thread', proposal.id, false, true)).rejects.toThrow(/still running/i)
-      finishWrite({ ok: true, status: 200, data: { id: 'remote-document' } })
+      finishWrite({ pluginId: 'outline', actionId: 'create_document', ok: true, status: 200, summary: 'ok', data: { id: 'remote-document' } })
       // Ownership was lost when the write was marked uncertain, so a late answer cannot turn it into a success.
       expect(await approval).toMatchObject({ status: 'uncertain' })
       expect(remote.documents).toEqual([{ id: 'remote-document', title: 'Exact approved title' }])
     } finally {
-      finishWrite({ ok: true, status: 200, data: { id: 'remote-document' } })
+      finishWrite({ pluginId: 'outline', actionId: 'create_document', ok: true, status: 200, summary: 'ok', data: { id: 'remote-document' } })
       vi.useRealTimers()
       await approval.catch(() => {})
     }
@@ -208,7 +211,21 @@ function itopSetup() {
       ],
     },
     execute: vi.fn(async (request) => { remote.writes.push(request as unknown as Record<string, unknown>); return { ok: true, status: 200, data: { code: 0 } } }),
-    read: vi.fn(async () => { if (remote.readable) { return { ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::12': { code: 0, fields: { status: remote.status } } } } }; } return { ok: false, status: 502 }; }),
+    read: vi.fn(async () => {
+      if (remote.readable) {
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            code: 0,
+            objects: {
+              'UserRequest::12': { code: 0, fields: { status: remote.status } },
+            },
+          },
+        };
+      }
+      return { ok: false, status: 502 };
+    }),
   } as unknown as IntegrationWriteRuntime
   const service = new IntegrationOperationService(memoryStore(), async () => runtime)
   const proposeClose = () => service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'UserRequest', id: 12, stimulus: 'ev_close' } }, { ticketOperation: 'close' })
@@ -339,17 +356,17 @@ describe('iTop write approval re-checks what may have changed since the preview'
 it.each([[401, 'failed', 'credentials_rejected'], [409, 'failed', 'stale_resource'], [422, 'failed', 'remote_rejected'], [503, 'uncertain', expect.stringContaining('Inspect the remote resource')]])('records remote status %s without retrying', async (status, expected, message) => {
   const { service, propose, execute } = setup()
   const proposal = await propose()
-  execute.mockResolvedValue({ ok: false, status, data: {} })
+  execute.mockResolvedValue({ pluginId: 'outline', actionId: 'create_document', ok: false, status, summary: 'rejected' })
   expect(await service.approve('thread', proposal.id, false)).toMatchObject({ status: expected, message })
   await service.approve('thread', proposal.id, false)
   expect(execute).toHaveBeenCalledTimes(1)
 })
 it('keeps reconciliation uncertain when a read returns a different resource', async () => {
-  const { service, propose, execute, runtime, store } = setup()
+  const { service, propose, read, runtime, store } = setup()
   const proposal = await propose()
   await store.transition(proposal.id, 'proposed', { status: 'uncertain', updatedAt: new Date().toISOString() })
   runtime.plugin.actions.push({ id: 'get_document', title: 'Read', description: 'Read', riskLevel: 'read', fields: [] })
-  execute.mockResolvedValue({ ok: true, status: 200, data: { data: { id: 'wrong', title: 'Wrong', url: '/doc/wrong' } } })
+  read.mockResolvedValue({ pluginId: 'outline', actionId: 'get_document', ok: true, status: 200, summary: 'ok', data: { id: 'wrong', title: 'Wrong', url: '/doc/wrong' } })
   await expect(service.reconcile('thread', proposal.id, true, true, 'expected')).rejects.toThrow('exact remote resource')
   expect((await service.list('thread'))[0].status).toBe('uncertain')
 })

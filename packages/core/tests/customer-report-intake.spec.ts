@@ -64,7 +64,7 @@ function conversation(messages: string[] = []) {
     const result = await executeHostTool(context, 'request_customer_report_input', args)
     return JSON.parse(result?.output ?? result?.error ?? '{}') as { status: string; intakeId?: string; question?: { field: string }; known?: Record<string, unknown>; customerReportId?: string; code?: string }
   }
-  const answer = async (intakeId: string, value: { field: string; value: unknown }, clientRequestId: string = crypto.randomUUID()) =>
+  const answer = async (intakeId: string, value: { field: string; value: unknown; timeZone?: string }, clientRequestId: string = crypto.randomUUID()) =>
     await service.answer({ threadId: THREAD, intakeId, clientRequestId, answer: value as never }, 'wira')
   return { messages, service, intakes, reports, tool, answer, say: (text: string) => { messages.push(text) } }
 }

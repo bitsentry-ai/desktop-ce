@@ -216,14 +216,9 @@ function getProviderArgs(
   settings: LocalAiSettings,
   provider: LocalAiProviderKey,
 ): string[] | undefined {
-  const config = getProviderConfig(provider);
-  if (config.argsKey === undefined) return undefined;
-  const providerSettings = toRecord(settings[config.settingsKey]);
-  const value = providerSettings?.[config.argsKey];
-  if (!Array.isArray(value) || !value.every((arg) => typeof arg === "string")) {
-    return undefined;
-  }
-  return value;
+  if (provider === "codex") return settings.codex.codexArgs;
+  if (provider === "opencode") return settings.opencode.opencodeArgs;
+  return undefined;
 }
 
 function runOpenCodeModelsCommand(
@@ -349,14 +344,14 @@ export class CodingAgentsProviderService {
     for (const config of PROVIDER_CONFIGS) {
       const patchSettings = patch[config.settingsKey] as Record<string, unknown> | undefined;
       if (patchSettings === undefined) continue;
-      const previousSettings = toRecord(previous[config.settingsKey]);
+      const previousSettings = getProviderSettings(previous, config.provider);
       const binaryChanged =
         patchSettings.binaryPath !== undefined &&
-        patchSettings.binaryPath !== previousSettings?.binaryPath;
+        patchSettings.binaryPath !== previousSettings.binaryPath;
       const argsChanged =
         config.argsKey !== undefined &&
         patchSettings[config.argsKey] !== undefined &&
-        JSON.stringify(patchSettings[config.argsKey]) !== JSON.stringify(previousSettings?.[config.argsKey]);
+        JSON.stringify(patchSettings[config.argsKey]) !== JSON.stringify(getProviderArgs(previous, config.provider));
       if (!binaryChanged && !argsChanged) continue;
 
       delete this.settings[config.settingsKey].lastProbe;
