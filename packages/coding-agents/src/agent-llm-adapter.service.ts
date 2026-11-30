@@ -373,9 +373,11 @@ function getRoutedReasoningEffort(
     providerKey === 'kilocode'
     && (modelId === 'anthropic/claude-opus-4.6' || modelId === 'openai/gpt-5.2')
   ) {
-    supportedEfforts = modelId.startsWith('anthropic/')
-      ? ['low', 'medium', 'high', 'max']
-      : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
+    if (modelId.startsWith('anthropic/')) {
+      supportedEfforts = ['low', 'medium', 'high', 'max']
+    } else {
+      supportedEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
+    }
   } else if (providerKey === 'openrouter') {
     if (modelId === 'openai/gpt-5.2') {
       supportedEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
@@ -423,9 +425,12 @@ function getOpenAiReasoningParams(
   // Prefer an explicit effort level from composer traitValues.
   // OpenAI keeps its API-specific clamp; routed providers pass through only
   // values advertised by the selected model.
-  const explicitEffort = isOpenAiProvider(providerKey)
-    ? getExplicitOpenAiReasoningEffort(effortLevel)
-    : getRoutedReasoningEffort(providerKey, model, effortLevel)
+  let explicitEffort: string | null
+  if (isOpenAiProvider(providerKey)) {
+    explicitEffort = getExplicitOpenAiReasoningEffort(effortLevel)
+  } else {
+    explicitEffort = getRoutedReasoningEffort(providerKey, model, effortLevel)
+  }
   if (explicitEffort !== null) {
     return { reasoning_effort: explicitEffort }
   }
@@ -1069,10 +1074,10 @@ function getGeminiGenerationConfig(
 ): Record<string, unknown> | undefined {
   if (model.startsWith('gemini-3')) {
     const selectedLevel = traitValues?.thinkingLevel
-    const thinkingLevel = typeof selectedLevel === 'string'
-      && GEMINI_3_THINKING_LEVELS.has(selectedLevel)
-      ? selectedLevel
-      : 'high'
+    let thinkingLevel = 'high'
+    if (typeof selectedLevel === 'string' && GEMINI_3_THINKING_LEVELS.has(selectedLevel)) {
+      thinkingLevel = selectedLevel
+    }
 
     return {
       thinkingConfig: { thinkingLevel },
@@ -1835,15 +1840,14 @@ export class AgentLlmAdapterService {
           if (text.length > 0) {
             parts.push({ text })
           }
-          parts.push(...m.toolCalls.map(tc => ({
-            functionCall: {
+          parts.push(...m.toolCalls.map(tc => {
+            const functionCall = {
               name: tc.name,
               args: tc.args,
-            },
-            ...(tc.thoughtSignature !== undefined
-              ? { thoughtSignature: tc.thoughtSignature }
-              : {}),
-          })))
+            }
+            if (tc.thoughtSignature === undefined) return { functionCall }
+            return { functionCall, thoughtSignature: tc.thoughtSignature }
+          }))
           return {
             role: 'model' as const,
             parts,
