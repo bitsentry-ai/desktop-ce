@@ -112,9 +112,8 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
                         isIdentifierColumn(column) && "font-mono text-xs",
                       )}
                     >
-                      {tone === null ? (
-                        plain
-                      ) : (
+                      {tone === null && plain}
+                      {tone !== null && (
                         <span className="inline-flex items-center gap-1.5 font-medium">
                           <span
                             aria-hidden="true"
@@ -148,9 +147,8 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
               }}
               className="rounded-sm font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {showAllRows
-                ? t("common.structured.showFewer")
-                : t("common.markdown.showAllRows", { count: table.rows.length })}
+              {!showAllRows && t("common.markdown.showAllRows", { count: table.rows.length })}
+              {showAllRows && t("common.structured.showFewer")}
             </button>
           )}
         </div>

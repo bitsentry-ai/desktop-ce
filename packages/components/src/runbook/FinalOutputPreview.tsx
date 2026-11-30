@@ -136,10 +136,10 @@ export function FieldRows({ fields }: { fields: JsonSummary["fields"] }) {
 function OutcomeHeadline({ headline }: { headline: NonNullable<JsonSummary["headline"]> }) {
   const { t } = useTranslation();
   const noun = humanizeKey(headline.noun);
-  const text =
-    headline.total === null
-      ? t("common.results.outcomeReturned", { shown: headline.shown, noun })
-      : t("common.results.outcomeReturnedOf", { shown: headline.shown, total: headline.total, noun });
+  let text = t("common.results.outcomeReturned", { shown: headline.shown, noun });
+  if (headline.total !== null) {
+    text = t("common.results.outcomeReturnedOf", { shown: headline.shown, total: headline.total, noun });
+  }
   return <p className="text-sm font-semibold leading-5 text-foreground">{text}</p>;
 }
 
@@ -216,9 +216,8 @@ export function FinalOutputPreview({
       <div className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
         {t("common.results.finalOutput")}
       </div>
-      {preview === null ? (
-        <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>
-      ) : (
+      {preview === null && <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>}
+      {preview !== null && (
         <>
           <div className={cn(RUN_OUTPUT_BLOCK_CLASS, "space-y-2 px-3 py-2.5")}>
             {preview.lead.length > 0 && (
@@ -243,11 +242,8 @@ export function FinalOutputPreview({
                   !short && "line-clamp-[10]",
                 )}
               >
-                {preview.json ? (
-                  <HighlightedJson text={preview.body} />
-                ) : (
-                  withoutAlignmentSpaces(preview.body)
-                )}
+                {preview.json && <HighlightedJson text={preview.body} />}
+                {!preview.json && withoutAlignmentSpaces(preview.body)}
               </pre>
             )}
           </div>

@@ -94,13 +94,13 @@ export function formatRunDuration(ms: number, t: Translate): string {
 function completedOutcome(input: RunOutcomeInput, t: Translate): RunOutcome {
   const counts = { completed: input.completedSteps, count: input.totalSteps };
   const duration = runDurationMs(input.startedAt, input.completedAt);
-  const text =
-    duration === null
-      ? t("common.results.outcomeCompletedSteps", counts)
-      : t("common.results.outcomeCompleted", {
-          ...counts,
-          duration: formatRunDuration(duration, t),
-        });
+  let text = t("common.results.outcomeCompletedSteps", counts);
+  if (duration !== null) {
+    text = t("common.results.outcomeCompleted", {
+      ...counts,
+      duration: formatRunDuration(duration, t),
+    });
+  }
   return { text, tone: "success" };
 }
 
@@ -119,10 +119,8 @@ function failedOutcome(input: RunOutcomeInput, t: Translate): RunOutcome {
 
   const position = { position: index + 1, total: steps.length };
   const title = steps[index].title.trim();
-  const text =
-    title.length > 0
-      ? t("common.results.outcomeFailedAt", { ...position, title })
-      : t("common.results.outcomeFailedAtUntitled", position);
+  let text = t("common.results.outcomeFailedAtUntitled", position);
+  if (title.length > 0) text = t("common.results.outcomeFailedAt", { ...position, title });
   return { text, tone: "danger" };
 }
 

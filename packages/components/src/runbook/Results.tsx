@@ -818,9 +818,10 @@ export default function ResultsPage() {
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const sortedResults = sortResults(results);
-  const filteredResults = runbookFilter !== null && runbookFilter.length > 0
-    ? sortedResults.filter((result) => result.runbookId === runbookFilter)
-    : sortedResults;
+  let filteredResults = sortedResults;
+  if (runbookFilter !== null && runbookFilter.length > 0) {
+    filteredResults = sortedResults.filter((result) => result.runbookId === runbookFilter);
+  }
   const resultCounts = filteredResults.reduce<Record<RunResultStatus | "total", number>>(
     (counts, result) => {
       counts.total += 1;
@@ -973,11 +974,9 @@ export default function ResultsPage() {
     };
     await cancelExecution()
       .catch((error: unknown) => {
-        setCancelError(
-          error instanceof Error
-            ? error.message
-            : "Unable to cancel this runbook execution.",
-        );
+        let message = "Unable to cancel this runbook execution.";
+        if (error instanceof Error) message = error.message;
+        setCancelError(message);
       })
       .finally(() => {
         setCancelPending(false);

@@ -117,13 +117,12 @@ function BlockToolbar({
 }) {
   return (
     <div className="flex items-center justify-between gap-2 px-3 pt-2 pb-1.5">
-      {typeof label === "string" ? (
+      {typeof label === "string" && (
         <span className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
           {label}
         </span>
-      ) : (
-        label
       )}
+      {typeof label !== "string" && label}
       <div className="flex shrink-0 items-center gap-1.5">
         {children}
         <RunOutputCopyButton text={copyText} />
@@ -253,9 +252,8 @@ function TruncatedMonospace({
           }}
           className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 rounded-sm"
         >
-          {expanded
-            ? t("common.results.showFewerLines")
-            : t("common.results.showAllLines", { count: truncated.totalLines })}
+          {!expanded && t("common.results.showAllLines", { count: truncated.totalLines })}
+          {expanded && t("common.results.showFewerLines")}
         </button>
       </div>
     );
@@ -367,13 +365,12 @@ export function RunOutputBlock({
           {format.lead.length > 0 && (
             <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{format.lead}</p>
           )}
-          {table === null ? (
+          {table === null && (
             <div className="px-3 pb-3">
               <StructuredValue value={format.value} />
             </div>
-          ) : (
-            <RecordTableView table={table} />
           )}
+          {table !== null && <RecordTableView table={table} />}
         </div>
       );
     case "text":

@@ -1337,32 +1337,9 @@
       "count": 1
     }
   },
-  "packages/components/src/runbook/FinalOutputPreview.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 3
-    }
-  },
-  "packages/components/src/runbook/RecordTableView.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    }
-  },
   "packages/components/src/runbook/Results.tsx": {
     "local/filename-matches-export": {
       "count": 1
-    },
-    "local/no-multiline-ternary": {
-      "count": 2
-    }
-  },
-  "packages/components/src/runbook/ResultsDetailPanels.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    }
-  },
-  "packages/components/src/runbook/RunOutputBlock.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 3
     }
   },
   "packages/components/src/runbook/StructuredOutputDisplay.tsx": {
@@ -1374,9 +1351,6 @@
     }
   },
   "packages/components/src/runbook/StructuredValue.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
     }
@@ -1397,9 +1371,6 @@
     }
   },
   "packages/components/src/runbook/runOutcome.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
     }

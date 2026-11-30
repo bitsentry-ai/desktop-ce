@@ -182,9 +182,8 @@ export function ResultsDetailPanels({
                 }}
                 className={cn(
                   "rounded-[5px] text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 max-sm:text-[13px]",
-                  selected
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
+                  selected && "bg-background text-foreground shadow-sm",
+                  !selected && "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {t(PANEL_LABEL_KEYS[panel])}
@@ -208,10 +207,8 @@ export function ResultsDetailPanels({
         )}
       >
         {PANEL_IDS.map((panel, index) => {
-          const divider =
-            index < PANEL_IDS.length - 1
-              ? (index as ResultsColumnDivider)
-              : null;
+          let divider: ResultsColumnDivider | null = null;
+          if (index < PANEL_IDS.length - 1) divider = index as ResultsColumnDivider;
           return (
             <Fragment key={panel}>
               <div

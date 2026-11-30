@@ -105,9 +105,8 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
   const capped = entries.length > LIST_PREVIEW + 1;
   const folded = (grouped || capped) && !showAll;
   const foldedCount = capped ? LIST_PREVIEW : entries.length;
-  const visible: ListEntry[] = folded
-    ? entries.slice(0, foldedCount)
-    : items.map((item, index) => ({ item, count: 1, index }));
+  let visible: ListEntry[] = items.map((item, index) => ({ item, count: 1, index }));
+  if (folded) visible = entries.slice(0, foldedCount);
   return (
     <div className="min-w-0 space-y-1.5">
       <ol className="space-y-2">
@@ -134,9 +133,8 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
           }}
           className={LIST_TOGGLE_CLASS}
         >
-          {showAll
-            ? t("common.structured.showFewer")
-            : t("common.structured.showAllItems", { count: items.length })}
+          {!showAll && t("common.structured.showAllItems", { count: items.length })}
+          {showAll && t("common.structured.showFewer")}
         </button>
       )}
     </div>
