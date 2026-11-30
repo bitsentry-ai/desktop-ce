@@ -12,6 +12,7 @@ import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./I
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
 import { IntegrationSourcesView, deadlineLevelLabel, deadlineSummary, resourceKey, useExecutionPanelState, type IntegrationResourcesPort } from "./IntegrationSourcesView";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
+import { useNow } from "../hooks/useNow";
 
 const COUNT_PILL = "rounded-full bg-muted px-1.5 py-0.5 text-xs";
 const NEED_YOU_PILL = "rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary";
@@ -136,7 +137,8 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
   const deliveryList = orderDeliveries(deliveryRows.rows);
   const pendingOperations = useMemo(() => operationRows.filter((row) => row.status === "proposed"), [operationRows]);
   const reviewDeliveries = deliveryList.filter(needsReview);
-  const dueTickets = ticketsAwaitingResponse(sources.rows, Date.now());
+  const now = useNow();
+  const dueTickets = ticketsAwaitingResponse(sources.rows, now);
   const needYou = pendingOperations.length + reviewDeliveries.length + runbookSummary.failedRuns.length + runbookSummary.pendingDrafts.length + dueTickets.length;
   const total = sources.rows.length + runbookSummary.count + operationRows.length + deliveryRows.rows.length;
   const pendingIds = useMemo(
@@ -245,7 +247,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
         {runbookSummary.pendingDrafts.map((draft) => <AttentionRow key={draft.proposalId} icon={FileText} title={draft.title} actionLabel={t("incidents.artifactsPanel.review")} onAction={() => { reviewDraft(draft.proposalId); }}
           subtitle={`${t(draft.kind === "create_new_runbook" ? "common.incidentArtifactsRail.proposal.newRunbook" : "common.incidentArtifactsRail.proposal.runbookUpdate")} · ${t("common.incidentArtifactsRail.proposal.versionOption", { version: draft.version })} · ${t("incidents.artifactsPanel.pendingApproval")}`} />)}
         {dueTickets.map(({ row, level, status }) => {
-          const due = deadlineSummary(status, Date.now(), t);
+          const due = deadlineSummary(status, now, t);
           return <AttentionRow key={`deadline:${resourceKey(row)}`} icon={Clock} title={row.title} actionLabel={t("incidents.integrationResources.deadlines.view")} onAction={() => { onFilterChange("sources"); }}
             subtitle={`${deadlineLevelLabel(level, t)} · ${due.detail}`} badge={<Badge variant={due.variant} className="whitespace-nowrap">{due.label}</Badge>} />;
         })}

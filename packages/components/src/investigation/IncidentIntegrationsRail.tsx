@@ -63,7 +63,7 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
 }): IntegrationsRailState {
   const [ui, setUi] = useState<RailUiState>(() => closedRail(incidentId));
   const [summaryState, setSummaryState] = useState<{ incidentId: string | null; summary: IntegrationsRailSummary }>({ incidentId, summary: EMPTY_INTEGRATIONS_SUMMARY });
-  const seenPendingRef = useRef<{ incidentId: string | null; ids: Set<string> }>({ incidentId, ids: new Set() });
+  const [seenPendingState, setSeenPendingState] = useState<{ incidentId: string | null; ids: Set<string> }>({ incidentId, ids: new Set() });
   const current = forIncident(ui, incidentId);
   const summary = summaryState.incidentId === incidentId ? summaryState.summary : EMPTY_INTEGRATIONS_SUMMARY;
 
@@ -84,18 +84,23 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
   const close = () => { update({ open: false }); };
   const setView = (view: IntegrationsRailView) => { update({ view }); };
 
-  useEffect(() => {
-    if (runbookRailOpen) update({ open: false });
-  }, [runbookRailOpen, update]);
-  useEffect(() => {
-    if (seenPendingRef.current.incidentId !== incidentId) seenPendingRef.current = { incidentId, ids: new Set() };
-    const seen = seenPendingRef.current.ids;
-    const arrived = summary.pendingIds.filter((id) => !seen.has(id));
-    if (arrived.length === 0) return;
-    arrived.forEach((id) => seen.add(id));
-    if (current.open || runbookRailOpen) return;
-    update({ open: true, view: "actions", openedByUser: false });
-  }, [current.open, incidentId, runbookRailOpen, summary.pendingIds, update]);
+  if (runbookRailOpen && current.open) update({ open: false });
+  let seenPending = new Set<string>();
+  if (seenPendingState.incidentId === incidentId) seenPending = seenPendingState.ids;
+  const arrived = summary.pendingIds.filter((id) => !seenPending.has(id));
+  if (arrived.length > 0) {
+    const ids = new Set(seenPending);
+    arrived.forEach((id) => ids.add(id));
+    setSeenPendingState({ incidentId, ids });
+    if (!current.open && !runbookRailOpen) {
+      setUi((previous) => ({
+        ...forIncident(previous, incidentId),
+        open: true,
+        view: "actions",
+        openedByUser: false,
+      }));
+    }
+  }
 
   return { open: current.open, view: current.view, openedByUser: current.openedByUser, summary, toggle, close, setView, reportSummary };
 }
@@ -179,11 +184,18 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
       if (show()) setFailed(true);
     }
   }, [port, threadId]);
-  useEffect(() => {
-    generationRef.current += 1;
-    // Rows belong to one conversation: show nothing from the previous one while the new list loads.
+  const [previousTarget, setPreviousTarget] = useState({ port, threadId, intervalMs });
+  if (
+    previousTarget.port !== port ||
+    previousTarget.threadId !== threadId ||
+    previousTarget.intervalMs !== intervalMs
+  ) {
+    setPreviousTarget({ port, threadId, intervalMs });
     setRows([]);
     setFailed(false);
+  }
+  useEffect(() => {
+    generationRef.current += 1;
     void refresh();
     const timer = setInterval(() => { void refresh(); }, intervalMs);
     return () => { generationRef.current += 1; clearInterval(timer); };

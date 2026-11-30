@@ -192,16 +192,14 @@ export function CitationSelectionToolbar({
   // list appearing once messages load), so it is looked up after every render; until it exists, every frame.
   const readViewport = useEffectEvent(getViewport);
   useEffect(() => {
-    const found = readViewport();
-    if (found !== null) {
-      setViewport((current) => (current === found ? current : found));
-      return;
-    }
     let frame = 0;
     const check = () => {
       const next = readViewport();
-      if (next !== null) setViewport(next);
-      else frame = requestAnimationFrame(check);
+      if (next !== null) {
+        setViewport((current) => (current === next ? current : next));
+      } else {
+        frame = requestAnimationFrame(check);
+      }
     };
     frame = requestAnimationFrame(check);
     return () => { cancelAnimationFrame(frame); };

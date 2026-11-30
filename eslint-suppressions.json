@@ -863,12 +863,6 @@
   "packages/components/src/chat/CitationControls.tsx": {
     "local/no-multiline-ternary": {
       "count": 3
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/chat/ComposerBlockedNotice.tsx": {
@@ -993,9 +987,6 @@
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 2
     }
   },
   "packages/components/src/chat/utils.ts": {
@@ -1141,12 +1132,6 @@
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 2
-    },
-    "react-hooks/refs": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "packages/components/src/desktop/runbook/useRunbookDeleteFlow.ts": {
@@ -1198,11 +1183,6 @@
       "count": 3
     }
   },
-  "packages/components/src/investigation/IncidentArtifactsPanel.tsx": {
-    "react-hooks/purity": {
-      "count": 2
-    }
-  },
   "packages/components/src/investigation/IncidentArtifactsRail.tsx": {
     "local/no-multiline-ternary": {
       "count": 6
@@ -1231,7 +1211,7 @@
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/components/src/investigation/IntegrationActionsView.tsx": {

@@ -82,8 +82,6 @@ export function useRunbookCatalogFlow({
   // Mirrors `runbooks` so callers can derive the next list without reading stale
   // state from an async callback, and without doing it inside a state updater.
   const runbooksRef = useRef<RunbookRecord[]>([]);
-  const activeIdRef = useRef(activeId);
-  activeIdRef.current = activeId;
   // Non-zero while this hook is dispatching, so it can skip its own broadcast.
   const selfDispatchDepthRef = useRef(0);
   const libraryVersionRef = useRef(0);
@@ -151,7 +149,7 @@ export function useRunbookCatalogFlow({
         return;
       commitRunbooks(replaceRunbookInList(runbooksRef.current, updated));
       setEditingRunbook((prev) => {
-        if (activeIdRef.current !== updated.id) return prev;
+        if (activeId !== updated.id) return prev;
         if (
           prev !== null &&
           prev.id === updated.id &&
@@ -171,7 +169,7 @@ export function useRunbookCatalogFlow({
       // re-reading and re-writing the whole library from localStorage.
       notifyRunbooksUpdated(updated);
     },
-    [commitRunbooks, notifyRunbooksUpdated],
+    [activeId, commitRunbooks, notifyRunbooksUpdated],
   );
 
   const handleDeleteSuccess = useCallback(
@@ -260,25 +258,16 @@ export function useRunbookCatalogFlow({
     };
   }, [activeId, commitRunbooks, navigateToRunbooks]);
 
-  useEffect(() => {
-    // Hydrate the draft when the editor opens a different runbook, or once the
-    // library finally loads. An existing draft for the same runbook is kept, so
-    // a background refresh cannot wipe unsaved edits.
-    if (activeId === null) {
-      setEditingRunbook(null);
-      return;
-    }
-
-    setEditingRunbook((prev) => {
-      if (prev !== null && prev.id === activeId) {
-        return prev;
-      }
-
-      return cloneRunbook(
-        runbooksRef.current.find((runbook) => runbook.id === activeId) ?? null,
-      );
+  const [previousDraftInputs, setPreviousDraftInputs] = useState({ activeId, runbooks });
+  if (previousDraftInputs.activeId !== activeId || previousDraftInputs.runbooks !== runbooks) {
+    setPreviousDraftInputs({ activeId, runbooks });
+    setEditingRunbook((previous) => {
+      if (activeId === null) return null;
+      if (previous !== null && previous.id === activeId) return previous;
+      const source = runbooks.find((runbook) => runbook.id === activeId) ?? null;
+      return cloneRunbook(source);
     });
-  }, [activeId, runbooks]);
+  }
 
   const handleNew = useCallback(async () => {
     const id = crypto.randomUUID();

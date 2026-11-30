@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
   formatCustomerReportDismissMessage,
@@ -110,6 +110,41 @@ function typedReceivedTime(iso: string, timeZone: string, now: Date = new Date()
   return local.startsWith(yesterday) ? `yesterday ${local.slice(11)}` : "";
 }
 
+function useCustomerReportModeReset(
+  client: CustomerReportIntakeClient | undefined,
+  threadId: string | null,
+  setMode: Dispatch<SetStateAction<Mode>>,
+): void {
+  const [previousTarget, setPreviousTarget] = useState({ client, threadId });
+  if (previousTarget.client === client && previousTarget.threadId === threadId) return;
+  setPreviousTarget({ client, threadId });
+  setMode({ kind: "asked" });
+}
+
+function useCustomerReportFormReset(
+  viewKey: string,
+  mode: Mode,
+  view: IntakeQuestionView | null,
+  intake: CustomerReportIntake | null,
+  setError: Dispatch<SetStateAction<string | null>>,
+  setSelected: Dispatch<SetStateAction<number | undefined>>,
+  setAnswerText: Dispatch<SetStateAction<string>>,
+): void {
+  const [previousViewKey, setPreviousViewKey] = useState(viewKey);
+  if (previousViewKey === viewKey) return;
+  setPreviousViewKey(viewKey);
+  setError(null);
+  let startSelected: number | undefined;
+  let startText = "";
+  if (mode.kind === "edit" && view !== null && intake !== null) {
+    const start = prefill(view, intake.answers[mode.field], intake.timeZone);
+    startSelected = start.selected;
+    startText = start.text ?? "";
+  }
+  setSelected(startSelected);
+  setAnswerText(startText);
+}
+
 /**
  * The conversation's customer report intake. The agent opens a question; the engineer answers in the composer panel;
  * each answer is saved, then sent to the agent as a chat message. The answered question stays, disabled, until the
@@ -161,8 +196,8 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
     if (sentRef.current?.version === done.version) hold(null);
   }, [hold]);
 
+  useCustomerReportModeReset(client, threadId, setMode);
   useEffect(() => {
-    setMode({ kind: "asked" });
     void load();
   }, [load]);
   // The agent opens questions during its turn; read the intake again once the turn ends.
@@ -188,18 +223,18 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
 
   // A new question starts empty; changing an answer starts from the current value.
   const viewKey = `${intake?.id ?? ""}:${mode.kind}:${key ?? ""}`;
+  useCustomerReportFormReset(
+    viewKey,
+    mode,
+    view,
+    intake,
+    setError,
+    setSelected,
+    setAnswerText,
+  );
   useEffect(() => {
-    setError(null);
     request.current = null;
-    if (mode.kind === "edit" && view !== null && intake !== null) {
-      const start = prefill(view, intake.answers[mode.field], intake.timeZone);
-      setSelected(start.selected);
-      setAnswerText(start.text ?? "");
-    } else {
-      setSelected(undefined);
-      setAnswerText("");
-    }
-  }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [viewKey]);
 
   const submitAnswer = useCallback(async (index: number | undefined, typed: string) => {
     if (client === undefined || intake === null || view === null || threadId === null || submitting) return;
