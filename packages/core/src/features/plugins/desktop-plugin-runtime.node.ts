@@ -221,7 +221,7 @@ function parseStoredFieldValue(
 function resolveStoredAuth(
   fields: DesktopPluginFieldDefinition[],
   storedValues: DesktopPluginStoredAuthRecord,
-): Record<string, unknown> {
+) {
   const resolved: Record<string, unknown> = {};
 
   for (const field of fields) {
@@ -243,7 +243,7 @@ function resolveStoredAuth(
 function applyFieldDefaults(
   fields: DesktopPluginFieldDefinition[],
   values: Record<string, unknown>,
-): Record<string, unknown> {
+) {
   const resolved = {
     ...values,
   };

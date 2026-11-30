@@ -94,7 +94,7 @@ function errorMessage(t: Translate, error: unknown): string {
 }
 
 /** The value an earlier answer stands for, so changing it starts from what the engineer gave. */
-function prefill(view: IntakeQuestionView, value: unknown, timeZone: string): { selected?: number; text?: string } {
+function prefill(view: IntakeQuestionView, value: unknown, timeZone: string) {
   const index = view.options.findIndex((option) => JSON.stringify(option.value) === JSON.stringify(value) && option.value !== undefined);
   if (index >= 0) return { selected: index };
   if (typeof value !== "string") return {};

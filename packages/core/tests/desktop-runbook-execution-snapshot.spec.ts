@@ -142,11 +142,7 @@ type LocalAiExecute = (
   onDelta?: (delta: LocalAiStreamDelta) => void,
 ) => Promise<LocalAiExecutionResult>;
 
-function createHarness(options?: { execute?: LocalAiExecute }): {
-  service: RunbookExecutionService;
-  store: FakeResultStore;
-  runbook: RunbookRecord;
-} {
+function createHarness(options?: { execute?: LocalAiExecute }) {
   const store = new FakeResultStore();
   const execute =
     options?.execute ??

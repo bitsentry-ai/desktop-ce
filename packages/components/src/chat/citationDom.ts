@@ -512,7 +512,7 @@ function shownMarkdown(message: Extract<ChatMessage, { kind: "agent" }>): string
  * the text around it, else the only one with the quote at all. Ambiguous when that is not one place, so nothing is
  * guessed. Letter case is ignored only when the exact text is in no message.
  */
-function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation): { index: number | null; ambiguous: boolean } {
+function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation) {
   const lookup = (ignoreCase: boolean) => {
     const quote = looseText(citation.text, ignoreCase);
     const context = looseText(`${citation.prefix}${citation.text}${citation.suffix}`, ignoreCase);

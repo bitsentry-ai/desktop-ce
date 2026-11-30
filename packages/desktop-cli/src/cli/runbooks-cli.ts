@@ -134,7 +134,7 @@ function addFlagValue(flags: Map<string, string[]>, key: string, value: string):
   flags.set(key, existing)
 }
 
-function readSeparatedFlagValue(argv: string[], index: number): { value: string; nextIndex: number } {
+function readSeparatedFlagValue(argv: string[], index: number) {
   const next = argv[index + 1]
   if (index + 1 < argv.length && !next.startsWith('--')) {
     return { value: next, nextIndex: index + 1 }

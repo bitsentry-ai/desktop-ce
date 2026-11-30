@@ -79,7 +79,7 @@ export class SqliteErrorIssuesRepositoryAdapter {
   }
 
   async list(query: ErrorIssueQuery): Promise<{ data: ErrorIssue[]; total: number }> {
-    const where: Record<string, unknown> = {
+    const where = {
       sourceId: query.sourceId,
     }
     this.addIssueFilter(where, 'status', query.status)

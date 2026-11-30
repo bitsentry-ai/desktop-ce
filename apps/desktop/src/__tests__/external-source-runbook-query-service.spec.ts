@@ -199,8 +199,8 @@ function readString(value: unknown): string {
 
 function buildSentryAuth(
   source: DesktopPluginDataSourceRecord,
-): Record<string, unknown> {
-  const auth: Record<string, unknown> = { ...source.configuration }
+) {
+  const auth = { ...source.configuration }
   const accessToken = readString(source.accessTokenRef)
   if (accessToken.length > 0) {
     auth.accessToken = accessToken
@@ -211,8 +211,8 @@ function buildSentryAuth(
 
 function buildWazuhAuth(
   source: DesktopPluginDataSourceRecord,
-): Record<string, unknown> {
-  const auth: Record<string, unknown> = { ...source.configuration }
+) {
+  const auth = { ...source.configuration }
   const baseUrl = readString(source.configuration.baseUrl)
   if (baseUrl.length > 0) {
     auth.indexUrl = baseUrl

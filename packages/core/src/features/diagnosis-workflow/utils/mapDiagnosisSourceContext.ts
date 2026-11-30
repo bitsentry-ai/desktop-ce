@@ -313,7 +313,7 @@ function providerNativeFields(
 function normalizedDataWithProviderFields(
   input: MapDiagnosisSourceContextInput,
   providerNative: ProviderNativeFields,
-): Record<string, unknown> {
+) {
   const existingProviderNativeSeverity = sourceText(
     input.normalizedData?.provider_native_severity,
   );

@@ -24,7 +24,7 @@ function primitiveString(value: unknown): string | null {
   return null;
 }
 
-function parseIssueTags(tags: unknown): Record<string, unknown> {
+function parseIssueTags(tags: unknown) {
   const output: Record<string, unknown> = {};
 
   if (Array.isArray(tags)) {

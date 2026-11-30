@@ -5,7 +5,7 @@ import {
 } from "../src/features/jobs/desktop-job-runtime";
 
 function harness() {
-  const row: Record<string, unknown> = {
+  const row = {
     id: "job-1",
     type: "test",
     status: "queued",

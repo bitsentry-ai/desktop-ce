@@ -21,10 +21,7 @@ function createOAuthPluginRuntime(input: {
     publicClient: boolean
   }
   refreshResult?: Record<string, unknown>
-}): {
-  runtime: DesktopPluginRuntimeService
-  executeAction: ReturnType<typeof vi.fn>
-} {
+}) {
   const descriptor: DesktopPluginDescriptor = {
     id: input.pluginId,
     name: input.pluginId,

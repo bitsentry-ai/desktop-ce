@@ -139,7 +139,7 @@ function sourceIdFromArtifactRef(
 
 function sanitizeExportedErrorSourceConfiguration(
   value: unknown,
-): Record<string, unknown> {
+) {
   const configuration = asObject(value);
   const sanitized = { ...configuration };
   delete sanitized.oauthClientSecret;
@@ -255,12 +255,7 @@ function buildExternalSourceAdditionalMetadata(
   return { pluginId };
 }
 
-function normalizeExportedExternalSourceCredentials(value: unknown): {
-  authToken?: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  grantedScopes?: string[];
-} {
+function normalizeExportedExternalSourceCredentials(value: unknown) {
   const credentials = asObject(value);
   const authToken = asString(credentials.authToken).trim();
   const refreshToken = asString(credentials.refreshToken).trim();
@@ -370,21 +365,21 @@ type RunbookActionFingerprintInput = {
   title?: string;
 };
 
-function buildSharedRunbookActionFingerprint(action: RunbookActionFingerprintInput): Record<string, unknown> {
+function buildSharedRunbookActionFingerprint(action: RunbookActionFingerprintInput) {
   const shared: Record<string, unknown> = { type: action.type };
   if (action.logFilter !== undefined) shared.logFilter = action.logFilter;
   if (action.parameters !== undefined && action.parameters.length > 0) shared.parameters = normalizeRunbookParameterFingerprint(action.parameters);
   return shared;
 }
 
-function buildLlmActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>): Record<string, unknown> {
+function buildLlmActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>) {
   const fingerprint: Record<string, unknown> = { ...shared, prompt: action.prompt ?? "" };
   if (action.llmProviderKey !== undefined) fingerprint.llmProviderKey = action.llmProviderKey;
   if (action.llmModel !== undefined && action.llmModel.length > 0) fingerprint.llmModel = action.llmModel;
   return fingerprint;
 }
 
-function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>): Record<string, unknown> {
+function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>) {
   const fingerprint: Record<string, unknown> = { ...shared, method: action.method ?? "GET", url: action.url ?? "" };
   if (typeof action.body === "string") fingerprint.body = action.body;
   if (action.headers !== undefined && action.headers.length > 0) fingerprint.headers = action.headers;
@@ -395,7 +390,7 @@ function buildExternalSourceActionFingerprint(
   action: RunbookActionFingerprintInput,
   shared: Record<string, unknown>,
   resolveSourceFingerprint: (sourceId: string) => string | undefined,
-): Record<string, unknown> {
+) {
   const sourceId = action.sourceId?.trim();
   const sourceRef = action.sourceRef?.trim();
   if (sourceId === undefined || sourceId.length === 0) {
@@ -407,7 +402,7 @@ function buildExternalSourceActionFingerprint(
   return { ...shared, query: action.query ?? "", sourceFingerprint };
 }
 
-function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>): Record<string, unknown> {
+function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>) {
   const fingerprint: Record<string, unknown> = { ...shared };
   if (typeof action.body === "string") fingerprint.body = action.body;
   if (typeof action.query === "string") fingerprint.query = action.query;
@@ -418,7 +413,7 @@ function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, 
 function normalizeRunbookActionFingerprint(
   action: RunbookActionFingerprintInput,
   resolveSourceFingerprint: (sourceId: string) => string | undefined,
-): Record<string, unknown> {
+) {
   const shared = buildSharedRunbookActionFingerprint(action);
 
   switch (action.type) {

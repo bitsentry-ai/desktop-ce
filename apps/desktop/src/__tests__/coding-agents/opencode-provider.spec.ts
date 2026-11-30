@@ -46,7 +46,7 @@ class MockChildProcess extends EventEmitter {
 }
 
 /** OpenCode 2 spawns one `serve` per server and one `run --server` client per turn. */
-function mockOpenCode2Processes(listen = true): { servers: MockChildProcess[]; clients: MockChildProcess[] } {
+function mockOpenCode2Processes(listen = true) {
   const servers: MockChildProcess[] = []
   const clients: MockChildProcess[] = []
   mocks.spawn.mockImplementation((_command: string, args: string[]) => {
@@ -95,7 +95,7 @@ async function waitForSpawn(count = 1): Promise<void> {
   await vi.waitFor(() => { expect(mocks.spawn).toHaveBeenCalledTimes(count) })
 }
 
-function spawnCall(index = 0): { args: string[]; env: Record<string, string | undefined> } {
+function spawnCall(index = 0) {
   const [, args, options] = mocks.spawn.mock.calls[index] as [string, string[], { env: Record<string, string | undefined> }]
   return { args, env: options.env }
 }

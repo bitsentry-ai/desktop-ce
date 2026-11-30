@@ -29,7 +29,7 @@ const mappings = {
   }),
 }
 // Remote tickets per connection; staging keeps its lifecycle in `state`, not `status`.
-const tickets: Record<string, Record<number, Record<string, string>>> = {
+const tickets = {
   [production]: { 12: { status: 'resolved' }, 13: { status: 'new' }, 14: { status: 'assigned' } },
   [staging]: { 12: { state: 'done', status: 'new' } },
 }

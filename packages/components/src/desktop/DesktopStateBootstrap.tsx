@@ -332,7 +332,7 @@ function normalizeStoredResults(results: unknown[]): StoredRunResult[] {
 
 function normalizeResultTraces(
   traces: Record<string, unknown>,
-): Record<string, ResultTraceMemory> {
+) {
   const normalized: Record<string, ResultTraceMemory> = {};
   for (const [key, value] of Object.entries(traces)) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {

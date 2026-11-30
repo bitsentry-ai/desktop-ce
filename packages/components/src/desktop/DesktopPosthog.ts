@@ -168,7 +168,7 @@ function isConfigured(): boolean {
 
 function withDefaultProperties(
   properties: Record<string, unknown> | undefined,
-): Record<string, unknown> {
+) {
   return {
     product: PRODUCT_NAME,
     app_version: analyticsContext?.appVersion,
@@ -186,7 +186,7 @@ function daysBetween(start: Date, end: Date): number {
   return Math.floor(diffMs / 86_400_000)
 }
 
-function readAppOpenReturnProperties(): Record<string, unknown> {
+function readAppOpenReturnProperties() {
   if (typeof window === 'undefined') {
     return {}
   }
@@ -498,7 +498,7 @@ function buildIdentifyFingerprint(
 
 function buildIdentifyProperties(
   user: DesktopAnalyticsUser,
-): Record<string, unknown> {
+) {
   const context = analyticsContext
   if (context === null) {
     return {}

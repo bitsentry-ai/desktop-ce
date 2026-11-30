@@ -92,7 +92,7 @@ function mergeProviderConfig(input: {
 function getPluginProviderConfigOverride(
   source: Pick<DesktopOAuthSource, "sourceType" | "additionalMetadata">,
   pluginRuntime: Pick<DesktopPluginRuntimeService, "getPlugin">,
-): { pluginId: string; oauth?: PluginOAuthProviderConfigOverride } {
+) {
   const pluginConfig = resolvePluginOAuthConfig({
     runtime: pluginRuntime,
     sourceType: source.sourceType,

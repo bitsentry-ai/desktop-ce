@@ -38,7 +38,7 @@ function getUsageRatio(
 
 function getMeterClasses(
   usageRatio: number | null,
-): { ringClass: string; barClass: string } {
+) {
   if (usageRatio !== null && usageRatio > 1) {
     return { ringClass: "stroke-destructive", barClass: "bg-destructive" };
   }

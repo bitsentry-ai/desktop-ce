@@ -189,7 +189,7 @@ function HostPanelButtons({ buttons }: { buttons: NonNullable<ComposerHostPanel[
 function getSeededTraitValues(
   model: ModelCatalogEntry | undefined,
   thinkingEnabled: boolean,
-): Record<string, string | boolean> {
+) {
   const defaults = getComposerDefaultTraitValues(model);
   if (defaults.thinking === undefined) return defaults;
 

@@ -223,7 +223,7 @@ function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionR
   return true
 }
 
-function normalizeCreateRunbookActionOutputPlaceholders(input: unknown): unknown {
+function normalizeCreateRunbookActionOutputPlaceholders(input: unknown) {
   if (!isObjectRecord(input) || !isObjectRecord(input.draftRunbook)) return input
   const actions = input.draftRunbook.actions
   if (!Array.isArray(actions) || !actions.every(isSafeToNormalizeRunbookAction)) return input
@@ -524,7 +524,7 @@ async function resolveRunbookReference(
   throw new Error('execute_runbook requires runbookId or runbookTitle when there is no active runbook context')
 }
 
-function summarizeExecution(execution: RunbookExecutionRecord): Record<string, unknown> {
+function summarizeExecution(execution: RunbookExecutionRecord) {
   return {
     executionId: execution.executionId,
     runbookId: execution.runbookId,
@@ -610,7 +610,7 @@ function mergeCatalogParameter(
   }
 }
 
-function summarizeRunbookForCatalog(runbook: RunbookRecord): Record<string, unknown> {
+function summarizeRunbookForCatalog(runbook: RunbookRecord) {
   const parameters = new Map<string, CatalogParameter>()
   for (const action of runbook.actions) {
     for (const parameter of action.parameters ?? []) {
@@ -641,7 +641,7 @@ async function listRunbooks(context: HostToolContext): Promise<ToolResult> {
   }
 }
 
-function summarizePluginForCatalog(plugin: DesktopPluginDescriptor): Record<string, unknown> {
+function summarizePluginForCatalog(plugin: DesktopPluginDescriptor) {
   return {
     id: plugin.id,
     name: plugin.name,
@@ -897,7 +897,7 @@ function describeRunbookCandidates(runbooks: RunbookRecord[]): string {
   return runbooks.map((runbook) => `${runbook.id} (${runbook.title})`).join(', ')
 }
 
-function summarizeAuthoringProposal(proposal: RunbookAuthoringProposal): Record<string, unknown> {
+function summarizeAuthoringProposal(proposal: RunbookAuthoringProposal) {
   return {
     status: proposal.status, approvalRequired: true, saved: false, proposalId: proposal.id, kind: proposal.kind,
     artifactId: proposal.artifactId,

@@ -16,13 +16,7 @@ function createNoopTable() {
   };
 }
 
-function createDesktopStateDatabase(): {
-  db: DesktopStateDatabase;
-  runbookActionCreate: ReturnType<typeof vi.fn>;
-  investigationSessionCreate: ReturnType<typeof vi.fn>;
-  investigationSessionDeleteMany: ReturnType<typeof vi.fn>;
-  investigationSessionFindMany: ReturnType<typeof vi.fn>;
-} {
+function createDesktopStateDatabase() {
   const runbookActionCreate = vi.fn().mockResolvedValue({});
   const investigationSessionCreate = vi.fn().mockResolvedValue({});
   const investigationSessionDeleteMany = vi.fn().mockResolvedValue({});
@@ -51,8 +45,9 @@ function createDesktopStateDatabase(): {
     $executeRawUnsafe: vi.fn().mockResolvedValue(undefined),
   };
 
+  const dbHandle: unknown = db;
   return {
-    db: db as DesktopStateDatabase,
+    db: dbHandle as DesktopStateDatabase,
     runbookActionCreate,
     investigationSessionCreate,
     investigationSessionDeleteMany,

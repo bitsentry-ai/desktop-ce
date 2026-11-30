@@ -189,11 +189,7 @@ function applyOptionalOAuthConfiguration(
 
 function readOAuthConfigurationOverrides(
   configuration: Record<string, unknown>,
-): {
-  oauthClientId?: string;
-  oauthClientSecret?: string;
-  oauthRedirectUri?: string;
-} {
+) {
   const oauthClientId = readOptionalTrimmed(configuration.oauthClientId);
   const oauthClientSecret = readOptionalTrimmed(
     configuration.oauthClientSecret,
@@ -448,7 +444,7 @@ function toRendererErrorSource(source: ErrorSource) {
 
 function sanitizeErrorSourceConfiguration(
   configuration: ErrorSource["configuration"] | null | undefined,
-): Record<string, unknown> {
+) {
   if (configuration === null || configuration === undefined) {
     return {};
   }
@@ -612,14 +608,7 @@ function buildUpdatedErrorSourceConfiguration(input: {
 
 function buildTokenMetadataUpdate(
   persistedSetup: DesktopPluginPersistedDataSourceSetup,
-): {
-  credentialUpdate: boolean;
-  tokenMetadataUpdate: {
-    refreshTokenRef?: string | null;
-    expiresAt?: string | null;
-    grantedScopes?: string[];
-  };
-} {
+) {
   const tokenReplacement = persistedSetup.accessTokenRef !== undefined;
   const credentialUpdate =
     tokenReplacement || persistedSetup.refreshTokenRef !== undefined;
@@ -723,7 +712,7 @@ function readConfiguredOrganizationCount(
 
 function buildGenericPluginConnectionInput(
   source: ErrorSource,
-): Record<string, unknown> {
+) {
   const input: Record<string, unknown> = {
     query: "*",
     limit: 1,

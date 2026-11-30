@@ -58,7 +58,7 @@ function readPluginId(additionalMetadata: unknown): string | undefined {
   );
 }
 
-function buildOAuthAuth(baseUrl: string | undefined): Record<string, unknown> {
+function buildOAuthAuth(baseUrl: string | undefined) {
   const auth: Record<string, unknown> = {};
   const normalizedBaseUrl = readOptionalString(baseUrl);
   if (normalizedBaseUrl !== undefined) {

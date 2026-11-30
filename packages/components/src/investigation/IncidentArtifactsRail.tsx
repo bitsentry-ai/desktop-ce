@@ -182,7 +182,7 @@ function getUuid(
   return undefined;
 }
 
-function safeParseJson(input?: string): unknown {
+function safeParseJson(input?: string) {
   if (input === undefined || input.length === 0) return null;
   try {
     return JSON.parse(input);
@@ -713,7 +713,7 @@ function collapseArtifactsByRunbook(
   });
 }
 
-function loadStoredResultTraces(): Record<string, StoredResultTraceMemory> {
+function loadStoredResultTraces() {
   if (typeof window === "undefined") return {};
 
   try {

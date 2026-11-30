@@ -217,7 +217,7 @@ function resolveOAuthCredentials(
   sourceType: ErrorSourceType,
   input: CompleteOAuthInput,
   config: OAuthProviderConfig,
-): { clientId: string; clientSecret: string; redirectUri: string } {
+) {
   const clientId = input.clientId?.trim() || getRequiredEnv(config.envClientIdName, sourceType);
   const suppliedSecret = input.clientSecret?.trim() ?? "";
   const clientSecret = suppliedSecret.length > 0

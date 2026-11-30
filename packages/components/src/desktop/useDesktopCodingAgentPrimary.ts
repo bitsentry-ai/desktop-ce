@@ -30,7 +30,7 @@ function createPlaceholderSavedProvider(
 
 function cloneSavedProviders(
   saved: DesktopSavedLlmProviders,
-): DesktopSavedLlmProviders {
+) {
   const next: DesktopSavedLlmProviders = {};
   for (const [providerKey, config] of Object.entries(saved)) {
     if (config === undefined) continue;

@@ -41,7 +41,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function getOpenExternalInvocation(urlMatcher: unknown): { command: string; args: unknown[] } {
+function getOpenExternalInvocation(urlMatcher: unknown) {
   if (process.platform === 'darwin') {
     return { command: 'open', args: [urlMatcher] }
   }

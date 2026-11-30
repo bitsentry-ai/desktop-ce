@@ -724,10 +724,7 @@ function getRemovedDraftActionWarnings(
 function buildDraftActionDiffs(
   parentRunbook: RunbookRecord,
   proposedRunbook: RunbookRecord,
-): {
-  operationDiffs: RunbookAuthoringOperationDiff[];
-  warnings: string[];
-} {
+) {
   const parentActions = new Map(
     parentRunbook.actions.map((action) => [normalizeString(action.id), action] as const),
   );
@@ -1326,7 +1323,7 @@ type RunbookOperationApprovalProposal = {
 function selectApprovedOperations(
   proposal: RunbookOperationApprovalProposal,
   approvedOperationIds: string[] | undefined,
-): { approvedOperationIds: string[]; selectedOperations: RunbookAuthoringOperation[] } {
+) {
   const allOperationIds = proposal.operationDiffs.map((diff) => diff.operationId);
   const selectedOperationIds = approvedOperationIds ?? allOperationIds;
   const selectedOperationIdSet = new Set(selectedOperationIds);
@@ -1352,7 +1349,7 @@ function applyApprovedOperations(input: {
   approvedOperationIds: string[] | undefined;
   revisionNumber: number;
   updatedAt: string;
-}): { approvedOperationIds: string[]; runbook: RunbookRecord } {
+}) {
   const { approvedOperationIds, selectedOperations } = selectApprovedOperations(
     input.proposal,
     input.approvedOperationIds,

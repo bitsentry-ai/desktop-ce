@@ -623,7 +623,7 @@ function applyTimestampCreateDefaults(model: ModelName, output: Record<string, u
   }
 }
 
-function hydrateDateField(value: unknown): unknown {
+function hydrateDateField(value: unknown) {
   if (value instanceof Date) return value
   const asDate = new Date(toSqlLikeText(value))
   if (!Number.isNaN(asDate.getTime())) return asDate
@@ -1299,14 +1299,14 @@ export class DbClient {
   }
 
   private applyCreateDefaults(model: ModelName, prepared: Record<string, unknown>): Record<string, unknown> {
-    const output: Record<string, unknown> = { ...prepared }
+    const output = { ...prepared }
     applyModelCreateDefaults(model, output)
     applyTimestampCreateDefaults(model, output)
     return output
   }
 
   private applyUpdateDefaults(model: ModelName, prepared: Record<string, unknown>): Record<string, unknown> {
-    const output: Record<string, unknown> = { ...prepared }
+    const output = { ...prepared }
     if (dateColumnsByModel[model].has('updatedAt') && output.updatedAt === undefined) {
       output.updatedAt = new Date().toISOString()
     }
@@ -1323,7 +1323,7 @@ export class DbClient {
   }
 
   private hydrateRow(model: ModelName, row: Record<string, unknown>): Record<string, unknown> {
-    const hydrated: Record<string, unknown> = { ...row }
+    const hydrated = { ...row }
     for (const [field, value] of Object.entries(hydrated)) {
       hydrated[field] = this.hydrateField(model, field, value)
     }

@@ -36,7 +36,7 @@ function describePluginFields(
     .join(", ");
 }
 
-function buildFieldTemplateValue(field: PluginFieldDefinition): unknown {
+function buildFieldTemplateValue(field: PluginFieldDefinition) {
   if (field.defaultValue !== undefined) {
     return field.defaultValue;
   }
@@ -78,10 +78,7 @@ function buildFieldTemplateJson(
   return JSON.stringify(template, null, 2);
 }
 
-function parseJsonObject(raw: string | undefined): {
-  value: Record<string, unknown> | null;
-  error: boolean;
-} {
+function parseJsonObject(raw: string | undefined) {
   if (raw === undefined || raw.trim().length === 0) {
     return { value: {}, error: false };
   }
@@ -182,7 +179,7 @@ function readStructuredFieldStringValue(
 function omitRecordField(
   record: Record<string, unknown>,
   keyToRemove: string,
-): Record<string, unknown> {
+) {
   const nextRecord: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(record)) {
@@ -194,7 +191,7 @@ function omitRecordField(
   return nextRecord;
 }
 
-function updateNumberField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateNumberField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean) {
   if (typeof value !== "string" || value.trim().length === 0) return omitRecordField(record, field.key);
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return record;
@@ -207,7 +204,7 @@ function updateStringArrayField(record: Record<string, unknown>, field: PluginFi
   return items.length === 0 ? omitRecordField(record, field.key) : { ...record, [field.key]: items };
 }
 
-function updateJsonField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateJsonField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean) {
   if (typeof value !== "string" || value.trim().length === 0) return omitRecordField(record, field.key);
   try {
     return { ...record, [field.key]: JSON.parse(value) as unknown };
@@ -216,7 +213,7 @@ function updateJsonField(record: Record<string, unknown>, field: PluginFieldDefi
   }
 }
 
-function updateStringField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateStringField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean) {
   if (typeof value !== "string" || (value.length === 0 && !field.required)) return omitRecordField(record, field.key);
   return { ...record, [field.key]: value };
 }
@@ -225,7 +222,7 @@ function updateStructuredFieldRecord(input: {
   record: Record<string, unknown>;
   field: PluginFieldDefinition;
   nextValue: string | boolean;
-}): Record<string, unknown> {
+}) {
   const { field, nextValue } = input;
 
   switch (field.type) {

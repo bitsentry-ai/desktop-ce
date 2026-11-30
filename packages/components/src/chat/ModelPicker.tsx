@@ -93,12 +93,7 @@ function buildTriggerPresentation({
   selectedModelId: string;
   isProviderLocked: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
-}): {
-  triggerIcon: ReactNode;
-  triggerLabel: string;
-  triggerTitle: string | undefined;
-  triggerRightIcon: ReactNode;
-} {
+}) {
   let triggerIcon: ReactNode = <Cpu size={13} className="shrink-0" />;
   if (selectedProviderKey !== null) {
     const TriggerLogo = getProviderLogo(selectedProviderKey);

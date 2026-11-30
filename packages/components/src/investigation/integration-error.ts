@@ -3,7 +3,7 @@
  * Errors that cross the desktop IPC boundary arrive as plain text, so those fall back to markers that name a specific cause.
  * Anything unrecognised stays generic: a precise message is only shown when the cause is certain.
  */
-const KEY_BY_CODE: Record<string, string> = {
+const KEY_BY_CODE = {
   INTEGRATION_READ_CANCELLED: "incidents.integrationRecovery.cancelled",
   INTEGRATION_READ_TIMEOUT: "incidents.integrationRecovery.timeout",
   DESTINATION_NOT_ALLOWED: "incidents.integrationRecovery.destinationBlocked",

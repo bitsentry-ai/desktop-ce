@@ -14,7 +14,7 @@ const compilerPlugin = requireFromDesktop.resolve('babel-plugin-react-compiler')
 // Files the compiler skips today. A skipped file still ships, just unmemoized.
 // This list only shrinks: the test fails when a file here starts compiling, so
 // delete its entry in the same change.
-const KNOWN_BAILOUTS: Record<string, string> = {
+const KNOWN_BAILOUTS = {
   'packages/components/src/chat/useCustomerReportIntake.ts': 'try/finally in answer and dismiss',
   'packages/components/src/desktop/DesktopStateBootstrap.tsx': 'try/finally; ++ on a variable captured by a closure',
   'packages/components/src/desktop/runbook/useRunbookCatalogFlow.ts': 'try without catch',

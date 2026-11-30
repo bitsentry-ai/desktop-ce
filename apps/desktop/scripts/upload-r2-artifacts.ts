@@ -297,7 +297,7 @@ function createR2Client(r2Env: RequiredR2Env): S3Client {
   });
 }
 
-function parseAliasDefinition(aliasDefinition: string): { pattern: string; aliasName: string } {
+function parseAliasDefinition(aliasDefinition: string) {
   const separatorIndex = aliasDefinition.indexOf("=");
   if (separatorIndex <= 0 || separatorIndex === aliasDefinition.length - 1) {
     throw new Error(`Invalid --alias value: ${aliasDefinition}`);

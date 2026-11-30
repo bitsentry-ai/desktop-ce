@@ -44,10 +44,7 @@ type DesktopExternalSourceSourcesRepository = {
   }): Promise<unknown>;
 };
 
-function readQueryInput(input: ExternalSourceRunbookQueryInput): {
-  sourceId: string;
-  query: string;
-} {
+function readQueryInput(input: ExternalSourceRunbookQueryInput) {
   const sourceId = input.sourceId.trim();
   const query = input.query.trim();
 
@@ -135,7 +132,7 @@ function buildGenericPluginQueryInput(
   source: ErrorSource,
   query: string,
   limit: number,
-): Record<string, unknown> {
+) {
   const input: Record<string, unknown> = {
     query,
     limit,

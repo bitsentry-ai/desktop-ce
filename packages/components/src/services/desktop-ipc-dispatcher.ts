@@ -217,7 +217,7 @@ function isSafeTelemetryScalarKey(key: string): boolean {
     SAFE_SCALAR_KEY_SUFFIXES.some((suffix) => key.endsWith(suffix));
 }
 
-function summarizePayloadForTelemetry(payload: unknown): Record<string, unknown> {
+function summarizePayloadForTelemetry(payload: unknown) {
   if (payload === null || payload === undefined) {
     return {};
   }

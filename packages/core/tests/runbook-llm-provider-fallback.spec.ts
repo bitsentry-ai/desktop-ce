@@ -68,7 +68,7 @@ function createResultStore(): RunbookResultPersistence {
 function createService(
   defaultProviderKey: string | null,
   runbook: RunbookRecord,
-): { service: RunbookExecutionService; dispatch: Dispatch } {
+) {
   const dispatch: Dispatch = { local: [], remote: 0, requestedModels: [] };
   const localResult: LocalAiExecutionResult = {
     output: "Local provider result",

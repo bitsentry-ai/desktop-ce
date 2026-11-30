@@ -36,7 +36,7 @@ const desktopCodingAgentBindings = createDesktopCodingAgentBindings({
     )
   },
   captureException(error: unknown, context: CodingAgentsErrorContext) {
-    const sentryContext: Record<string, unknown> = { ...context }
+    const sentryContext = { ...context }
     captureDesktopSentryException(
       error,
       sentryContext,

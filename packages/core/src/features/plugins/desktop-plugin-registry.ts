@@ -111,7 +111,7 @@ function createPluginHostContext(
   };
 }
 
-function validateNormalizedResources(plugin: DesktopCodePlugin, data: unknown): unknown {
+function validateNormalizedResources(plugin: DesktopCodePlugin, data: unknown) {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return data;
   const result = data as Record<string, unknown>;
   if (!Array.isArray(result.resources)) return data;
@@ -219,8 +219,8 @@ function defaultResolveErrorSourceSetup(
 
 function defaultBuildErrorSourceAuth(
   source: DesktopPluginDataSourceRecord,
-): Record<string, unknown> {
-  const auth: Record<string, unknown> = {
+) {
+  const auth = {
     ...normalizeOptionalRecord(source.configuration),
   };
   const accessToken = source.accessTokenRef?.trim();

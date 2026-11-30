@@ -118,7 +118,7 @@ describe('SqliteRunbookResultStore', () => {
     const executionId = randomUUID()
     const resultId = randomUUID()
     const running = snapshot(executionId, 3)
-    const row: Record<string, unknown> = {
+    const row = {
       id: resultId,
       executionId,
       status: 'running',

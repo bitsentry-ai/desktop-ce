@@ -189,7 +189,7 @@ function addIssueTagRecord(output: Record<string, unknown>, tags: unknown): void
   }
 }
 
-function parseIssueTags(tags: unknown): Record<string, unknown> {
+function parseIssueTags(tags: unknown) {
   const output: Record<string, unknown> = {};
 
   if (Array.isArray(tags)) {
@@ -211,13 +211,7 @@ function extractTagValue(
   return readOptionalString(value);
 }
 
-function extractException(event: ExternalPayloadRecord): {
-  exceptionType: string | null;
-  exceptionValue: string | null;
-  stacktrace: Record<string, unknown> | null;
-  inAppFrames: Array<Record<string, unknown>> | null;
-  mechanism: Record<string, unknown> | null;
-} {
+function extractException(event: ExternalPayloadRecord) {
   const entries = readRecordArray(event.entries);
   const exceptionEntry = entries.find((entry) => entry.type === "exception");
   let exceptionDataInput: unknown;
@@ -368,7 +362,7 @@ function buildGenericPluginSyncInput(args: {
   cursor?: string;
   since?: string;
   until?: string;
-}): Record<string, unknown> {
+}) {
   const { source, query, limit, cursor, since, until } = args;
   const input: Record<string, unknown> = {
     query,

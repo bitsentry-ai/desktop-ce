@@ -561,7 +561,7 @@ function normalizeResult(raw: unknown): StoredRunResult | null {
 
 function normalizeResultTraces(
   value: unknown,
-): Record<string, ResultTraceMemory> {
+) {
   const input = asObject(value)
   const output: Record<string, ResultTraceMemory> = {}
 
@@ -637,7 +637,7 @@ function payloadResults(payload: DesktopStatePayload): unknown[] {
   return []
 }
 
-function payloadResultTraces(payload: DesktopStatePayload): unknown {
+function payloadResultTraces(payload: DesktopStatePayload) {
   if (payload.resultTraces !== undefined && typeof payload.resultTraces === 'object') return payload.resultTraces
   if (payload.investigationTraces !== undefined && typeof payload.investigationTraces === 'object') {
     return payload.investigationTraces
@@ -1007,7 +1007,7 @@ class DesktopStateStore {
     if (id.length === 0) throw new Error('Incident thread id is required')
     const now = new Date().toISOString()
     const present = incidentThreadPatchColumns(patch, now)
-    const row: Record<string, string | null> = {
+    const row = {
       title: 'New Incident', prompt: '', state: 'IDLE', sessionId: null, createdAt: now,
       archivedAt: null, lastMessagePreview: null, ...Object.fromEntries(present),
     }

@@ -165,7 +165,7 @@ function uniqueValues(values: Array<string | null | undefined>): string[] {
   return unique
 }
 
-function describeProbeError(error: unknown): Record<string, unknown> {
+function describeProbeError(error: unknown) {
   const probeError = toProbeError(error, 'not_executable')
   return {
     kind: probeError.kind,
@@ -505,7 +505,7 @@ function createWindowsCmdInvocation(
   command: string,
   args: string[],
   env: NodeJS.ProcessEnv,
-): { command: string; args: string[] } {
+) {
   return {
     command: getWindowsCmdExecutable(env),
     args: ['/d', '/s', '/c', buildWindowsCmdCommandLine(command, args)],

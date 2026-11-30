@@ -138,7 +138,7 @@ function buildPostHogPersistedSetup(
 function buildPostHogAuth(
   accessTokenRef: string | null | undefined,
   configuration: Record<string, unknown> | undefined,
-): Record<string, unknown> {
+) {
   const auth = { ...configuration };
   const accessToken = readString(accessTokenRef);
   if (accessToken.length > 0) {
@@ -272,7 +272,7 @@ function createTestDb() {
       }),
   );
 
-  const db = {
+  const db: unknown = {
     errorSource: {
       create,
       delete: vi.fn(),

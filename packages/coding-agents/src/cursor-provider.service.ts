@@ -410,7 +410,7 @@ export function chooseCursorPermissionResponse(
   }
 }
 
-function summarizeCursorPermissionRequest(requestParams: unknown): Record<string, unknown> {
+function summarizeCursorPermissionRequest(requestParams: unknown) {
   const toolCall = asRecord(asRecord(requestParams)?.toolCall)
   return {
     toolCallKeys: toolCall === undefined ? [] : Object.keys(toolCall).sort(),

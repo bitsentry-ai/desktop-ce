@@ -175,7 +175,7 @@ function stableRunbookPersistenceValue(value: unknown): string {
   return JSON.stringify(value)
 }
 
-function comparableRunbookPersistenceAction(action: RunbookRecord['actions'][number]): Record<string, unknown> {
+function comparableRunbookPersistenceAction(action: RunbookRecord['actions'][number]) {
   const actionWithoutId = Object.fromEntries(
     Object.entries(action).filter(([key]) => key !== 'id'),
   ) as Omit<typeof action, 'id'>
@@ -304,7 +304,7 @@ function normalizeRunbookParameterRecord(value: unknown): Record<string, string>
   return Object.fromEntries(entries)
 }
 
-function normalizeExecuteRunbookArgs(args: Record<string, unknown>): Record<string, unknown> {
+function normalizeExecuteRunbookArgs(args: Record<string, unknown>) {
   const wrappedInput = parseWrappedToolInput(args)
   const mergedArgs = { ...args }
   if (wrappedInput !== null) {
@@ -347,7 +347,7 @@ function normalizeExecuteRunbookArgs(args: Record<string, unknown>): Record<stri
   return normalized
 }
 
-function normalizeGetRunbookExecutionArgs(args: Record<string, unknown>): Record<string, unknown> {
+function normalizeGetRunbookExecutionArgs(args: Record<string, unknown>) {
   const wrappedInput = parseWrappedToolInput(args)
   const mergedArgs = { ...args }
   if (wrappedInput !== null) {
@@ -457,7 +457,7 @@ function normalizeSshJournalValue(key: string, rawValue: unknown): unknown {
  * Only applies to tools that are known to receive wrapped or loosely-shaped args.
  */
 
-function normalizeToolArgs(toolName: string, args: Record<string, unknown>): Record<string, unknown> {
+function normalizeToolArgs(toolName: string, args: Record<string, unknown>) {
   if (toolName === 'execute_runbook') {
     return normalizeExecuteRunbookArgs(args)
   }
@@ -1591,7 +1591,7 @@ function readJournalWindowFromTableLine(
   line: string,
   cells: string[],
   tableHeader: JournalWindowTableHeader | null,
-): { tableHeader: JournalWindowTableHeader | null; window: ActionableJournalTimeWindow | null } {
+) {
   const nextTableHeader = readJournalWindowTableHeader(cells)
   if (nextTableHeader !== null) return { tableHeader: nextTableHeader, window: null }
   if (tableHeader === null) {
@@ -1669,7 +1669,7 @@ function buildAggregateActionableJournalTimeWindow(
   }
 }
 
-function summarizeRunbookExecutionStep(step: RunbookExecutionStepRecord): Record<string, unknown> {
+function summarizeRunbookExecutionStep(step: RunbookExecutionStepRecord) {
   const output = summarizeRunbookStepTextDetails(step.output)
   const error = summarizeRunbookStepTextDetails(step.error)
   const structuredOutput = summarizeRunbookStepStructuredOutput(step)
@@ -1944,7 +1944,7 @@ function readFirstStringProperty(
  * Manages agentic sessions with tool execution.
  * All execution happens in main process; renderer only receives events.
  */
-function formatVisibleRunbookListEntry(runbook: Record<string, unknown>): { title: string; lines: string[] } {
+function formatVisibleRunbookListEntry(runbook: Record<string, unknown>) {
   const title = readFirstStringProperty([runbook], 'title', 'Untitled runbook')
   const actionCount = readNumberProperty(runbook, 'actionCount')
   const actionNoun = actionCount === 1 ? 'action' : 'actions'

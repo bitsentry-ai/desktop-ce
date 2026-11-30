@@ -199,7 +199,7 @@ function isSafeTelemetryScalarKey(key: string): boolean {
 function summarizeTelemetryShape(
   value: unknown,
   prefix: "payload" | "result",
-): Record<string, unknown> {
+) {
   if (value === null || value === undefined) {
     return {};
   }
@@ -224,9 +224,9 @@ function summarizeTelemetryShape(
 function summarizeTelemetryObject(
   record: Record<string, unknown>,
   prefix: "payload" | "result",
-): Record<string, unknown> {
+) {
   const keys = Object.keys(record);
-  const summary: Record<string, unknown> = {
+  const summary = {
     [`${prefix}_kind`]: "object",
     [`${prefix}_key_count`]: keys.length,
   };
@@ -421,7 +421,7 @@ const CHANNEL_TELEMETRY_EXTRACTORS: Partial<
 
 function extractRunbookUpdateMetaTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   const fields = listKeys(record, ["title", "description", "idleTimeout"]);
   return {
     runbook_field_count: fields.length,
@@ -431,7 +431,7 @@ function extractRunbookUpdateMetaTelemetry(
 
 function extractRunbookSaveActionTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   const action = telemetryRecord(record?.action);
   const parameterCount = telemetryArrayCount(action, "parameters");
   return {
@@ -447,7 +447,7 @@ function extractRunbookSaveActionTelemetry(
 
 function extractRunbookReorderTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   return {
     runbook_action_count: telemetryArrayCount(record, "actionIdsInOrder"),
   };
@@ -455,7 +455,7 @@ function extractRunbookReorderTelemetry(
 
 function extractRunbookExecuteTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   const trigger = telemetryRecord(record?.triggerContext);
   return {
     runtime_parameter_count: telemetryObjectKeyCount(record, "parameterValues"),
@@ -465,7 +465,7 @@ function extractRunbookExecuteTelemetry(
 
 function extractRunbookExportTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   return {
     runbook_count: telemetryArrayCount(record, "ids"),
     include_globals: telemetryBoolean(record, "includeGlobals"),
@@ -475,7 +475,7 @@ function extractRunbookExportTelemetry(
 function extractRunbookImportTelemetry(
   record: Record<string, unknown> | null,
   resultRecord: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   const options = telemetryRecord(record?.options);
   return {
     import_conflict_policy: telemetryString(options, "conflictPolicy"),
@@ -489,7 +489,7 @@ function extractSettingsTelemetry(
   record: Record<string, unknown> | null,
   _resultRecord: Record<string, unknown> | null,
   channel: DesktopRpcChannel,
-): Record<string, unknown> {
+) {
   const data = telemetryRecord(record?.data);
   const fields = telemetryFieldKeys(data);
   return {
@@ -501,7 +501,7 @@ function extractSettingsTelemetry(
 
 function extractErrorSourceCreateTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   return {
     error_source_operation: "create",
     error_source_type: telemetryString(record, "sourceType"),
@@ -516,7 +516,7 @@ function extractErrorSourceCreateTelemetry(
 
 function extractErrorSourceUpdateTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   return {
     error_source_operation: "update",
     error_source_project_count: telemetryProjectCount(record),
@@ -530,7 +530,7 @@ function extractErrorSourceUpdateTelemetry(
 
 function extractErrorSourceIdTelemetry(
   record: Record<string, unknown> | null,
-): Record<string, unknown> {
+) {
   return {
     error_source_id_present: typeof record?.id === "string",
   };

@@ -277,7 +277,7 @@ function scrubExceptions(event: DesktopSentryEvent): void {
   }
 }
 
-function scrubRecord(data: Record<string, unknown>): Record<string, unknown> {
+function scrubRecord(data: Record<string, unknown>) {
   const scrubbed = { ...data }
   for (const key of Object.keys(scrubbed)) {
     const value = scrubbed[key]

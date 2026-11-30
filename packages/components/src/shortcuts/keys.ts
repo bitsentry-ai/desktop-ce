@@ -117,7 +117,7 @@ export function isMacPlatform(): boolean {
   return platform.startsWith("mac") || platform.startsWith("iphone") || platform.startsWith("ipad");
 }
 
-function expectedModifiers(step: ShortcutStep, isMac: boolean): { meta: boolean; ctrl: boolean } {
+function expectedModifiers(step: ShortcutStep, isMac: boolean) {
   return {
     meta: step.meta || (step.mod && isMac),
     ctrl: step.ctrl || (step.mod && !isMac),

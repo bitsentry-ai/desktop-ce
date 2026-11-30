@@ -406,10 +406,7 @@ function normalizeExceptionListEntries(
   return materialize(exceptionList);
 }
 
-function extractIssueTitlePartsFromExceptionList(exceptionList: unknown): {
-  exceptionType: string | null;
-  message: string | null;
-} {
+function extractIssueTitlePartsFromExceptionList(exceptionList: unknown) {
   for (const record of normalizeExceptionListEntries(exceptionList)) {
     const exceptionType = pickFirstString(record.type);
     const message = pickFirstString(record.value, record.message);
@@ -897,15 +894,7 @@ function countConsumedPostHogIssuesByProject(
 
 function createPostHogMergeState(
   perProjectResults: Array<PerProjectIssueResult>,
-): {
-  tagged: Array<{
-    projectId: string;
-    issue: Record<string, unknown>;
-    cursor?: PostHogIssueCursor;
-  }>;
-  projectHasMore: Map<string, boolean>;
-  projectStart: Map<string, PostHogIssueCursor | undefined>;
-} {
+) {
   const tagged: Array<{
     projectId: string;
     issue: Record<string, unknown>;
