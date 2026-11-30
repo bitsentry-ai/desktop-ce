@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "apps/desktop/scripts/rewrite-update-manifest.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
   "apps/desktop/scripts/verify-r2-artifacts.ts": {
     "quality/no-known-value-widening": {
       "count": 1
@@ -30,11 +25,6 @@
   "apps/desktop/src/__tests__/agent-runtime-integration-read.spec.ts": {
     "quality/no-chained-type-assertions": {
       "count": 6
-    }
-  },
-  "apps/desktop/src/__tests__/agent-runtime-model-switch.spec.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
     }
   },
   "apps/desktop/src/__tests__/agent-runtime-queue-persistence.spec.ts": {
@@ -70,9 +60,6 @@
     }
   },
   "apps/desktop/src/__tests__/agent-streaming-flow.spec.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-chained-type-assertions": {
       "count": 2
     },
@@ -145,7 +132,7 @@
   },
   "apps/desktop/src/__tests__/coding-agents/host-mcp-server.spec.ts": {
     "local/no-multiline-ternary": {
-      "count": 5
+      "count": 4
     },
     "quality/no-chained-type-assertions": {
       "count": 1
@@ -659,9 +646,6 @@
     "local/filename-matches-export": {
       "count": 1
     },
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unknown-returns": {
       "count": 1
     },
@@ -695,7 +679,7 @@
   },
   "packages/coding-agents/src/agent-runtime.service.ts": {
     "local/no-multiline-ternary": {
-      "count": 18
+      "count": 16
     },
     "quality/no-known-value-widening": {
       "count": 5
@@ -749,7 +733,7 @@
   },
   "packages/coding-agents/src/codex-app-server-client.ts": {
     "local/no-multiline-ternary": {
-      "count": 3
+      "count": 2
     },
     "quality/no-unknown-returns": {
       "count": 2
@@ -810,7 +794,7 @@
   },
   "packages/coding-agents/src/cursor-acp-client.ts": {
     "local/no-multiline-ternary": {
-      "count": 2
+      "count": 1
     },
     "quality/no-unknown-returns": {
       "count": 1
@@ -892,7 +876,7 @@
   },
   "packages/components/src/chat/ChatBubble.tsx": {
     "local/no-multiline-ternary": {
-      "count": 6
+      "count": 4
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
@@ -916,9 +900,6 @@
     }
   },
   "packages/components/src/chat/Composer.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -1013,11 +994,6 @@
       "count": 1
     },
     "quality/no-known-value-widening": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/composerDispatch.ts": {
-    "local/no-multiline-ternary": {
       "count": 1
     }
   },
@@ -1261,9 +1237,6 @@
     }
   },
   "packages/components/src/investigation/IncidentArtifactsPanel.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "react-hooks/purity": {
       "count": 2
     }
@@ -1356,7 +1329,7 @@
   },
   "packages/components/src/investigation/RunbookProposalArtifact.tsx": {
     "local/no-multiline-ternary": {
-      "count": 6
+      "count": 5
     },
     "quality/no-known-value-widening": {
       "count": 1
@@ -1489,7 +1462,7 @@
   },
   "packages/components/src/markdown.tsx": {
     "local/no-multiline-ternary": {
-      "count": 8
+      "count": 3
     }
   },
   "packages/components/src/markdownTableCompaction.ts": {
@@ -1512,7 +1485,7 @@
       "count": 1
     },
     "local/no-multiline-ternary": {
-      "count": 3
+      "count": 2
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -1743,9 +1716,6 @@
     }
   },
   "packages/core/src/features/agent-runtime/agent-queue.store.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unknown-returns": {
       "count": 2
     },
@@ -2126,7 +2096,7 @@
   },
   "packages/core/src/features/llm/modelCatalog.ts": {
     "local/no-multiline-ternary": {
-      "count": 3
+      "count": 2
     },
     "quality/no-known-value-widening": {
       "count": 3
@@ -2180,13 +2150,10 @@
   },
   "packages/core/src/features/plugins/integration-connections.ts": {
     "local/no-multiline-ternary": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/core/src/features/plugins/integration-operations.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-known-value-widening": {
       "count": 1
     },
@@ -2214,9 +2181,6 @@
     }
   },
   "packages/core/src/features/plugins/ticket-deadlines.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 2
     }
@@ -2451,11 +2415,6 @@
       "count": 3
     }
   },
-  "packages/core/src/shared/runbook-match.ts": {
-    "local/no-multiline-ternary": {
-      "count": 3
-    }
-  },
   "packages/core/tests/agent-queue.store.spec.ts": {
     "quality/no-unsafe-dictionary-type": {
       "count": 2
@@ -2491,9 +2450,6 @@
     }
   },
   "packages/core/tests/desktop-runbook-execution.service.spec.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-chained-type-assertions": {
       "count": 2
     },
@@ -2507,11 +2463,6 @@
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
-    }
-  },
-  "packages/core/tests/desktop-runbook.gateway.spec.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
     }
   },
   "packages/core/tests/desktop-state-incident-messages.spec.ts": {
@@ -2559,9 +2510,6 @@
     }
   },
   "packages/core/tests/integration-operations.spec.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-chained-type-assertions": {
       "count": 2
     },
@@ -2613,11 +2561,6 @@
   "packages/core/tests/runbook-authoring.spec.ts": {
     "local/no-multiline-ternary": {
       "count": 2
-    }
-  },
-  "packages/core/tests/runbook-execution-ownership.spec.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
     }
   },
   "packages/core/tests/runbook-gateway.contract.ts": {

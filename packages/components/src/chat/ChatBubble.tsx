@@ -170,34 +170,34 @@ function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?
     ? (
         <div className="flex flex-wrap gap-2">
           {msg.attachments.map((attachment) =>
-            attachment.type === "image" ? (
-              <img
-                key={attachment.id}
-                src={attachment.dataUrl}
-                alt={attachment.name}
-                className="max-h-40 w-[calc(50%-0.25rem)] grow rounded-xl border border-border/60 object-cover"
-              />
-            ) : (
-              <div
-                key={attachment.id}
-                className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-background/50 py-2 pl-2 pr-3"
-              >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                  <FileText size={14} />
-                </span>
-                <span className="min-w-0 truncate text-xs font-medium">
-                  {attachment.name}
-                </span>
-                {attachment.type === "csv" && (
-                  <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {t("common.incidents.attachmentRows", {
-                      rowCount: attachment.rowCount,
-                      totalRowCount: attachment.totalRowCount,
-                    })}
-                  </span>
-                )}
-              </div>
-            ),
+            { if (attachment.type === "image") { return (
+                            <img
+                              key={attachment.id}
+                              src={attachment.dataUrl}
+                              alt={attachment.name}
+                              className="max-h-40 w-[calc(50%-0.25rem)] grow rounded-xl border border-border/60 object-cover"
+                            />
+                          ); } return (
+                            <div
+                              key={attachment.id}
+                              className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-background/50 py-2 pl-2 pr-3"
+                            >
+                              <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                                <FileText size={14} />
+                              </span>
+                              <span className="min-w-0 truncate text-xs font-medium">
+                                {attachment.name}
+                              </span>
+                              {attachment.type === "csv" && (
+                                <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                                  {t("common.incidents.attachmentRows", {
+                                    rowCount: attachment.rowCount,
+                                    totalRowCount: attachment.totalRowCount,
+                                  })}
+                                </span>
+                              )}
+                            </div>
+                          ); },
           )}
         </div>
       )
@@ -207,9 +207,7 @@ function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?
     ? (
         <div className="whitespace-pre-wrap break-words">
           {messageBlocks(bodyText).map((segment, index, segments) =>
-            segment.kind === "text"
-              ? <span key={index}>{segment.text}</span>
-              : <CitationCard key={index} citation={segment.citation} leading={index === 0} trailing={index === segments.length - 1} />,
+            { if (segment.kind === "text") { return <span key={index}>{segment.text}</span>; } return <CitationCard key={index} citation={segment.citation} leading={index === 0} trailing={index === segments.length - 1} />; },
           )}
         </div>
       )

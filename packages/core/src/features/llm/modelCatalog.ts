@@ -207,9 +207,10 @@ function resolveCatalogModelInProvider(
     model.aliases?.some((alias) => slugModelText(alias) === sluggedValue),
   )
   const model = exactIdMatch ?? sluggedIdMatch ?? aliasMatch ?? displayNameMatch
-  return model === undefined
-    ? undefined
-    : { providerKey: provider.providerKey, modelId: model.id }
+  if (model === undefined) {
+      return undefined;
+    }
+    return { providerKey: provider.providerKey, modelId: model.id };
 }
 
 export function resolveCatalogModelForProvider(

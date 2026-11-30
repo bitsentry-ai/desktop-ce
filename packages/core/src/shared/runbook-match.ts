@@ -219,9 +219,10 @@ function scoreByWords(query: string, runbook: MatchableRunbook, meanings: boolea
   if (inTitle === queryWords.length) return RUNBOOK_MATCH_TIER.allWordsInTitle + titleBonus;
   if (anywhere === queryWords.length) return RUNBOOK_MATCH_TIER.allWords + titleBonus;
   const needed = Math.max(2, Math.ceil((queryWords.length * 2) / 3));
-  return queryWords.length >= 2 && anywhere >= needed
-    ? RUNBOOK_MATCH_TIER.mostWords + titleBonus
-    : 0;
+  if (queryWords.length >= 2 && anywhere >= needed) {
+      return RUNBOOK_MATCH_TIER.mostWords + titleBonus;
+    }
+    return 0;
 }
 
 /**
@@ -241,17 +242,19 @@ export function scoreRunbookMatch(
   const position = title.indexOf(needle);
   if (position === 0) return RUNBOOK_MATCH_TIER.titlePrefix;
   if (position > 0) {
-    return startsAtWord(title, position)
-      ? RUNBOOK_MATCH_TIER.titleWordStart
-      : RUNBOOK_MATCH_TIER.titleSubstring;
+    if (startsAtWord(title, position)) {
+        return RUNBOOK_MATCH_TIER.titleWordStart;
+      }
+      return RUNBOOK_MATCH_TIER.titleSubstring;
   }
 
   const byWords = scoreByWords(query, runbook, options.meanings ?? true);
   if (byWords > 0) return byWords;
 
-  return !needle.includes(" ") && isLettersInOrder(needle, title)
-    ? RUNBOOK_MATCH_TIER.lettersInOrder
-    : 0;
+  if (!needle.includes(" ") && isLettersInOrder(needle, title)) {
+      return RUNBOOK_MATCH_TIER.lettersInOrder;
+    }
+    return 0;
 }
 
 /** Runbooks that match `query`, best first; equal scores keep their original order. */

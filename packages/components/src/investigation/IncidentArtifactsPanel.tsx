@@ -186,10 +186,8 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
   const showActions = filter === "actions" || (everything && (sectionOperations.length > 0 || actions.failed || decisions.failed));
   const showDeliveries = deliveries !== undefined && (filter === "deliveries" || (everything && (sectionDeliveries.length > 0 || deliveryRows.failed)));
 
-  const operationCard = (row: IntegrationOperation) => operations === undefined ? null
-    : <OperationCard key={row.id} row={row} open={cards.isOpen(operationCardId(row.id))} onToggle={() => { cards.toggle(operationCardId(row.id)); }} disabled={disabled} decisions={decisions} service={operations} onRefresh={actions.refresh} />;
-  const deliveryCard = (row: IntegrationDelivery) => deliveries === undefined ? null
-    : <DeliveryItemCard key={row.id} row={row} open={cards.isOpen(deliveryCardId(row.id))} onToggle={() => { cards.toggle(deliveryCardId(row.id)); }} threadId={threadId} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />;
+  const operationCard = (row: IntegrationOperation) => { if (operations === undefined) { return null; } return <OperationCard key={row.id} row={row} open={cards.isOpen(operationCardId(row.id))} onToggle={() => { cards.toggle(operationCardId(row.id)); }} disabled={disabled} decisions={decisions} service={operations} onRefresh={actions.refresh} />; };
+  const deliveryCard = (row: IntegrationDelivery) => { if (deliveries === undefined) { return null; } return <DeliveryItemCard key={row.id} row={row} open={cards.isOpen(deliveryCardId(row.id))} onToggle={() => { cards.toggle(deliveryCardId(row.id)); }} threadId={threadId} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />; };
 
   return <aside ref={asideRef} tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>

@@ -145,9 +145,7 @@ export class IntegrationOperationService {
       }
     }
     const current = await this.store.list(threadId);
-    return current.map((row) => row.status === "uncertain" && (activeExecutions.get(row.id) ?? 0) > 0
-      ? { ...row, message: "The original write is still running. Wait for it to finish before reconciling." }
-      : row);
+    return current.map((row) => { if (row.status === "uncertain" && (activeExecutions.get(row.id) ?? 0) > 0) { return { ...row, message: "The original write is still running. Wait for it to finish before reconciling." }; } return row; });
   }
 
   async propose(threadId: string, request: IntegrationWriteRequest, meta: IntegrationWriteMeta = {}, renewalOf?: string): Promise<IntegrationOperation> {

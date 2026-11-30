@@ -155,16 +155,17 @@ function readFenceOpening(line: string): MarkdownFence | undefined {
   const listContentStart = readListContentStart(text, contentStart);
   if (listContentStart === undefined) return undefined;
   const listFence = readFenceAt(text, listContentStart);
-  return listFence === undefined
-    ? undefined
-    : {
-        ...listFence,
-        closingIndent: listContentStart + 3,
-        blockquoteDepth: depth,
-        listContentIndent: getIndentColumns(
-          text.slice(0, listContentStart).replace(/[^\t ]/g, " "),
-        ),
-      };
+  if (listFence === undefined) {
+      return undefined;
+    }
+    return {
+            ...listFence,
+            closingIndent: listContentStart + 3,
+            blockquoteDepth: depth,
+            listContentIndent: getIndentColumns(
+              text.slice(0, listContentStart).replace(/[^\t ]/g, " "),
+            ),
+          };
 }
 
 function isFenceClosing(line: string, fence: MarkdownFence): boolean {
@@ -334,9 +335,10 @@ function readMarkdownTableHeaderText(content: string): string {
     content,
     skipUpToThreeSpaces(content),
   );
-  return listContentStart === undefined
-    ? content
-    : content.slice(listContentStart);
+  if (listContentStart === undefined) {
+      return content;
+    }
+    return content.slice(listContentStart);
 }
 
 function getMarkdownTableLines(
@@ -412,9 +414,10 @@ function consumeEscapedCharacter(
   if (codeDelimiterLength > 0 && line[index + 1] === "|") {
     return { replacement: "\\|", nextIndex: index + 2 };
   }
-  return codeDelimiterLength === 0
-    ? { replacement: line.slice(index, index + 2), nextIndex: index + 2 }
-    : undefined;
+  if (codeDelimiterLength === 0) {
+      return { replacement: line.slice(index, index + 2), nextIndex: index + 2 };
+    }
+    return undefined;
 }
 
 interface MarkdownDelimiterResult extends MarkdownEscapeResult {
@@ -505,12 +508,10 @@ export function normalizeMarkdownContent(content: string): string {
   const tableInfo = getMarkdownTableLines(lines, protectedLines);
   return lines
     .map((line, index) =>
-      tableInfo.lines.has(index)
-        ? escapeInlineCodePipesInTableRow(
-            line,
-            tableInfo.codeOnlyHeaderLines.has(index),
-          )
-        : line,
+      { if (tableInfo.lines.has(index)) { return escapeInlineCodePipesInTableRow(
+                    line,
+                    tableInfo.codeOnlyHeaderLines.has(index),
+                  ); } return line; },
     )
     .join("\n");
 }
@@ -609,9 +610,10 @@ function stripMarkdownLinePrefix(line: string): string {
 
   let digitCount = 0;
   while (value[digitCount] >= "0" && value[digitCount] <= "9") digitCount += 1;
-  return value[digitCount] === "." && value[digitCount + 1]?.trim() === ""
-    ? value.slice(digitCount + 1).trimStart()
-    : line;
+  if (value[digitCount] === "." && value[digitCount + 1]?.trim() === "") {
+      return value.slice(digitCount + 1).trimStart();
+    }
+    return line;
 }
 
 function stripHtmlTags(value: string): string {

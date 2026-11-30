@@ -105,17 +105,17 @@ function mergeExecutionEventIntoResults(
       completionReason: execution.completionReason,
     }, ...previous];
   }
-  return previous.map((result) => result.id !== resultId ? result : {
-    ...result,
-    executionId,
-    incidentThreadId: incidentThreadId ?? result.incidentThreadId,
-    runbookId: execution.runbookId,
-    runbookTitle: execution.runbookTitle,
-    status: execution.status,
-    startedAt: result.startedAt.length === 0 ? execution.startedAt : result.startedAt,
-    completedAt: execution.completedAt ?? result.completedAt,
-    completionReason: execution.completionReason ?? result.completionReason,
-  });
+  return previous.map((result) => { if (result.id !== resultId) { return result; } return {
+      ...result,
+      executionId,
+      incidentThreadId: incidentThreadId ?? result.incidentThreadId,
+      runbookId: execution.runbookId,
+      runbookTitle: execution.runbookTitle,
+      status: execution.status,
+      startedAt: result.startedAt.length === 0 ? execution.startedAt : result.startedAt,
+      completedAt: execution.completedAt ?? result.completedAt,
+      completionReason: execution.completionReason ?? result.completionReason,
+    }; });
 }
 
 const RESULTS_KEY = "bitsentry_results";

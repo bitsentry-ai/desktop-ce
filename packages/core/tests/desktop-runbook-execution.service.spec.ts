@@ -224,9 +224,7 @@ describe('RunbookExecutionService lifecycle', () => {
     const resultStore = {
       requestExecutionCancellation: async () => false,
       markStaleRunningSessionsFailed: async () => { reconciled = true; return 1 },
-      getExecutionSnapshotByExecutionId: async () => reconciled
-        ? { executionId, status: 'failed' }
-        : { executionId, status: 'running' },
+      getExecutionSnapshotByExecutionId: async () => { if (reconciled) { return { executionId, status: 'failed' }; } return { executionId, status: 'running' }; },
     } as unknown as RunbookResultPersistence
     const service = new RunbookExecutionService(
       {} as never, {} as never, {} as never, {} as never, resultStore,

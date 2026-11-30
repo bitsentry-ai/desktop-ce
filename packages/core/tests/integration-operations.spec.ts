@@ -208,9 +208,7 @@ function itopSetup() {
       ],
     },
     execute: vi.fn(async (request) => { remote.writes.push(request as unknown as Record<string, unknown>); return { ok: true, status: 200, data: { code: 0 } } }),
-    read: vi.fn(async () => remote.readable
-      ? { ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::12': { code: 0, fields: { status: remote.status } } } } }
-      : { ok: false, status: 502 }),
+    read: vi.fn(async () => { if (remote.readable) { return { ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::12': { code: 0, fields: { status: remote.status } } } } }; } return { ok: false, status: 502 }; }),
   } as unknown as IntegrationWriteRuntime
   const service = new IntegrationOperationService(memoryStore(), async () => runtime)
   const proposeClose = () => service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'UserRequest', id: 12, stimulus: 'ev_close' } }, { ticketOperation: 'close' })

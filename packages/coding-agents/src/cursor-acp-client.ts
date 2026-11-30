@@ -10,9 +10,10 @@ const REQUEST_TIMEOUT_MS = 300_000
 const MAX_STDERR_BUFFER = 5_000
 
 function resolveRequestTimeoutMs(value: number | undefined): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? value
-    : REQUEST_TIMEOUT_MS
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return value;
+    }
+    return REQUEST_TIMEOUT_MS;
 }
 
 export type CursorJsonRpcId = string | number | null

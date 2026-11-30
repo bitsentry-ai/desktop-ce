@@ -227,9 +227,7 @@ export default function RunbookProposalArtifact({
       selectedProposal.parentProposalId !== undefined);
   const toggleOperation = (operationId: string) => {
     setSelectedOperationIds((current) =>
-      current.includes(operationId)
-        ? current.filter((id) => id !== operationId)
-        : [...current, operationId],
+      { if (current.includes(operationId)) { return current.filter((id) => id !== operationId); } return [...current, operationId]; },
     );
   };
   const riskLabels = [

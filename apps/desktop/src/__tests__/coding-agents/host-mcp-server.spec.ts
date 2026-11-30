@@ -12,9 +12,10 @@ const servers: HostMcpServerService[] = []
 const MCP_PROTOCOL_VERSION = '2026-07-28'
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {}
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+    return {};
 }
 
 function modernMcpRequest(body: Record<string, unknown>, contextId: string): Record<string, unknown> {

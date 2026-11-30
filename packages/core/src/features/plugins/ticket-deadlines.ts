@@ -87,9 +87,10 @@ function levelStatus(level: ObservedTicketDeadlines["l1"], priority: string | nu
   if (level.dueAt === null || level.target === null) return { kind: "no_target", priority };
   // Time left rounds up and time overdue rounds down, so neither claims a minute that has not passed.
   const left = Date.parse(level.dueAt) - now;
-  return left >= 0
-    ? { kind: "pending", targetMinutes: level.target, dueAt: level.dueAt, minutesLeft: Math.ceil(left / 60_000) }
-    : { kind: "overdue", targetMinutes: level.target, dueAt: level.dueAt, minutesOverdue: Math.max(1, Math.floor(-left / 60_000)) };
+  if (left >= 0) {
+      return { kind: "pending", targetMinutes: level.target, dueAt: level.dueAt, minutesLeft: Math.ceil(left / 60_000) };
+    }
+    return { kind: "overdue", targetMinutes: level.target, dueAt: level.dueAt, minutesOverdue: Math.max(1, Math.floor(-left / 60_000)) };
 }
 
 /** Where a ticket stands against its deadlines now, or null when its connection tracks no deadlines. */

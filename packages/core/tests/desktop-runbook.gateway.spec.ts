@@ -147,9 +147,10 @@ class InMemoryExecutionService {
     const match = [...this.executions.values()].find(
       (entry) => entry.execution.incidentThreadId === incidentThreadId,
     );
-    return match === undefined
-      ? null
-      : { resultId: match.resultId, execution: match.execution };
+    if (match === undefined) {
+        return null;
+      }
+      return { resultId: match.resultId, execution: match.execution };
   }
 
   async getByRequestKey(runbookId: string, requestKey: string) {
@@ -158,9 +159,10 @@ class InMemoryExecutionService {
         entry.execution.runbookId === runbookId &&
         entry.requestKey === requestKey,
     );
-    return match === undefined
-      ? null
-      : { resultId: match.resultId, execution: match.execution };
+    if (match === undefined) {
+        return null;
+      }
+      return { resultId: match.resultId, execution: match.execution };
   }
 
   async waitForCompletion(executionId: string) {

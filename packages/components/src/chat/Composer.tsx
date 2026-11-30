@@ -598,58 +598,58 @@ export function Composer({
           {composerImages.length > 0 && (
             <div className="mb-3 flex flex-wrap gap-2">
               {composerImages.map((image) =>
-                image.type === "image" ? (
-                  <div
-                    key={image.id}
-                    className="relative size-16 overflow-hidden rounded-lg border border-border/80 bg-background"
-                  >
-                    <img
-                      src={image.dataUrl}
-                      alt={image.name}
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => { onRemoveImage(image.id); }}
-                      className="absolute right-1 top-1 rounded-full bg-background/80 p-0.5 text-muted-foreground hover:bg-background/90"
-                      aria-label={t("common.incidents.removeAttachment", {
-                        name: image.name,
-                      })}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ) : (
-                  <div
-                    key={image.id}
-                    className="flex max-w-72 items-center gap-2.5 rounded-lg border border-border/80 bg-background py-1.5 pl-2 pr-1.5 transition-colors hover:border-border"
-                  >
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                      <FileText size={14} />
-                    </span>
-                    <span className="min-w-0 truncate text-xs font-medium text-foreground">
-                      {image.name}
-                    </span>
-                    {image.type === "csv" && (
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {t("common.incidents.attachmentRows", {
-                          rowCount: image.rowCount,
-                          totalRowCount: image.totalRowCount,
-                        })}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => { onRemoveImage(image.id); }}
-                      className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                      aria-label={t("common.incidents.removeAttachment", {
-                        name: image.name,
-                      })}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ),
+                { if (image.type === "image") { return (
+                                    <div
+                                      key={image.id}
+                                      className="relative size-16 overflow-hidden rounded-lg border border-border/80 bg-background"
+                                    >
+                                      <img
+                                        src={image.dataUrl}
+                                        alt={image.name}
+                                        className="h-full w-full object-cover"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => { onRemoveImage(image.id); }}
+                                        className="absolute right-1 top-1 rounded-full bg-background/80 p-0.5 text-muted-foreground hover:bg-background/90"
+                                        aria-label={t("common.incidents.removeAttachment", {
+                                          name: image.name,
+                                        })}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    </div>
+                                  ); } return (
+                                    <div
+                                      key={image.id}
+                                      className="flex max-w-72 items-center gap-2.5 rounded-lg border border-border/80 bg-background py-1.5 pl-2 pr-1.5 transition-colors hover:border-border"
+                                    >
+                                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                                        <FileText size={14} />
+                                      </span>
+                                      <span className="min-w-0 truncate text-xs font-medium text-foreground">
+                                        {image.name}
+                                      </span>
+                                      {image.type === "csv" && (
+                                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                          {t("common.incidents.attachmentRows", {
+                                            rowCount: image.rowCount,
+                                            totalRowCount: image.totalRowCount,
+                                          })}
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => { onRemoveImage(image.id); }}
+                                        className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                                        aria-label={t("common.incidents.removeAttachment", {
+                                          name: image.name,
+                                        })}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    </div>
+                                  ); },
               )}
             </div>
           )}

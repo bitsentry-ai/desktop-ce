@@ -112,9 +112,10 @@ function parseManifestPathLine(
   }
 
   const value = line.slice(valueStart, valueEnd);
-  return value === "" || value.includes("'") || value.includes('"')
-    ? undefined
-    : { indentation, key, quote, value };
+  if (value === "" || value.includes("'") || value.includes('"')) {
+      return undefined;
+    }
+    return { indentation, key, quote, value };
 }
 
 function rewriteManifest(content: string, prefix: string): string {

@@ -42,9 +42,10 @@ function parseRow(row: Record<string, unknown>): StoredQueuedMessage | null {
   }
   try {
     const input = JSON.parse(row.inputJson) as AgentSendInput
-    return typeof input.message === 'string' && input.message.length > 0
-      ? { id: row.id, input, queuedAt: row.queuedAt }
-      : null
+    if (typeof input.message === 'string' && input.message.length > 0) {
+        return { id: row.id, input, queuedAt: row.queuedAt };
+      }
+      return null;
   } catch {
     return null
   }

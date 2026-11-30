@@ -52,9 +52,7 @@ function createGateway(previous: RunbookExecutionRecord | null) {
           completedAt: undefined,
         }),
       getByRequestKey: async () =>
-        previous === null
-          ? null
-          : { resultId: "result-old", execution: previous },
+        { if (previous === null) { return null; } return { resultId: "result-old", execution: previous }; },
       getLatestForIncidentThread: async () => null,
       getLatestWithResultForIncidentThread: async () => null,
       waitForCompletion: async () => null,
