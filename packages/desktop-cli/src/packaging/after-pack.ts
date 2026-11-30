@@ -1,7 +1,8 @@
 import { access, chmod, cp, mkdir, readdir, realpath, writeFile } from 'fs/promises'
 import path from 'path'
 
-export type ElectronPlatformName = 'darwin' | 'linux' | 'win32'
+export const ELECTRON_PLATFORM_NAMES = ['darwin', 'linux', 'win32'] as const
+export type ElectronPlatformName = (typeof ELECTRON_PLATFORM_NAMES)[number]
 const CLI_WRAPPER_NODE_PATH_ENV = 'BITSENTRY_CLI_WRAPPER_NODE_PATH'
 
 export interface AfterPackContextLike {

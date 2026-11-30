@@ -20,7 +20,7 @@ import { cn } from "../lib/utils";
 import { formatJsonBlockForDisplay } from "../lib/jsonDisplay";
 import { StructuredOutputDisplay } from "../runbook/StructuredOutputDisplay";
 import { StructuredValue } from "../runbook/StructuredValue";
-import { detectRunOutputFormat, parseJsonContainer } from "../runbook/runOutputFormat";
+import { detectRunOutputFormat, parseJsonContainer, type JsonContainer } from "../runbook/runOutputFormat";
 import { readableKey } from "../runbook/recordTable";
 import type {
   RunbookParameterValues,
@@ -436,13 +436,13 @@ function stepOutputPreview(text: string): string {
   return format.kind === "json" ? format.lead.trim() : text;
 }
 
-function dataCountLabel(value: object, t: ReturnType<typeof useTranslation>["t"]): string {
+function dataCountLabel(value: JsonContainer, t: ReturnType<typeof useTranslation>["t"]): string {
   if (Array.isArray(value)) return t("common.structured.items", { count: value.length });
   return t("common.structured.fields", { count: Object.keys(value).length });
 }
 
 /** A parameter that holds JSON, such as the findings a runbook was given, collapsed to its name and size. */
-function ParameterData({ name, value }: { name: string; value: object }) {
+function ParameterData({ name, value }: { name: string; value: JsonContainer }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -1179,6 +1179,24 @@ function ArtifactListItem({
   );
 }
 
+function reconcileSelectedStepKey(
+  artifact: IncidentArtifactEntry | null,
+  selectedStepKey: string | null,
+): string | null {
+  const execution = artifact?.execution ?? null;
+  if (execution === null) return null;
+  const selectedStillExists = execution.steps.some(
+    (step) => stepSelectionKey(step) === selectedStepKey,
+  );
+  if (selectedStillExists) return selectedStepKey;
+  const preferred =
+    execution.steps.find((step) => step.status === "running") ??
+    artifact?.latestStep ??
+    execution.steps[0] ??
+    null;
+  return preferred === null ? null : stepSelectionKey(preferred);
+}
+
 function ArtifactDetails({
   artifact,
   layout,
@@ -1189,6 +1207,13 @@ function ArtifactDetails({
   const { t } = useTranslation();
   const flow = layout === "flow";
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
+  const [previousArtifact, setPreviousArtifact] = useState<
+    IncidentArtifactEntry | null | undefined
+  >(undefined);
+  if (previousArtifact !== artifact) {
+    setPreviousArtifact(artifact);
+    setSelectedStepKey(reconcileSelectedStepKey(artifact, selectedStepKey));
+  }
 
   const selectedStep =
     artifact?.execution?.steps.find(

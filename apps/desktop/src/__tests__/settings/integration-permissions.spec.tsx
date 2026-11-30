@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IntegrationActionPoliciesPort, IntegrationActionPolicy } from '@bitsentry-ce/components/services/contracts'
 import { IntegrationPermissions } from '@bitsentry-ce/components/settings/IntegrationPermissions'
@@ -41,5 +41,37 @@ describe('connection action permissions', () => {
     fireEvent.click(screen.getByRole('button', { name: key('save') }))
     await waitFor(() => { expect(service.save).toHaveBeenCalledWith({ connectionId: 'connection', actionId: 'action', mode: 'restricted', approverUserIds: [7] }) })
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Approvers must be active users in this organization')
+  })
+
+  it('does not show the previous connection policies while the new connection loads', async () => {
+    const policyOne = policy('read', { actionId: 'read-one' })
+    const policyTwo = policy('read', { actionId: 'read-two' })
+    let resolveTwo!: (rows: IntegrationActionPolicy[]) => void
+    const service: IntegrationActionPoliciesPort = {
+      canEdit: true,
+      list: vi.fn(async (connectionId: string) => {
+        if (connectionId === 'one') return [policyOne]
+        return new Promise<IntegrationActionPolicy[]>((resolve) => { resolveTwo = resolve })
+      }),
+      save: vi.fn(async () => undefined),
+      listUsers: vi.fn(async () => []),
+    }
+    const view = render(<IntegrationPermissions connectionId="one" service={service} />)
+    const details = view.container.querySelector('details')!
+    details.open = true
+    fireEvent(details, new Event('toggle'))
+    await screen.findByRole('table')
+    expect(screen.getAllByText('read-one').length).toBeGreaterThan(0)
+
+    view.rerender(<IntegrationPermissions connectionId="two" service={service} />)
+
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByText('read-one')).toBeNull()
+    expect(screen.getByRole('status')).toBeTruthy()
+
+    await act(async () => { resolveTwo([policyTwo]) })
+
+    expect(await screen.findByRole('table')).toBeTruthy()
+    expect(screen.getAllByText('read-two').length).toBeGreaterThan(0)
   })
 })

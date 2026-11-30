@@ -14,29 +14,28 @@ export function IntegrationPermissions({ connectionId, service }: { connectionId
   if (!service) return null;
   return <details className="w-full text-sm" onToggle={(event) => { setOpen(event.currentTarget.open); }}>
     <summary className="cursor-pointer py-2 font-medium">{t(key("title"))}</summary>
-    {open && <PermissionsTable connectionId={connectionId} service={service} />}
+    {open && <PermissionsTable key={connectionId} connectionId={connectionId} service={service} />}
   </details>;
 }
 
 function PermissionsTable({ connectionId, service }: { connectionId: string; service: IntegrationActionPoliciesPort }) {
   const { t } = useTranslation();
-  const [rows, setRows] = useState<IntegrationActionPolicy[]>([]);
+  const [rows, setRows] = useState<IntegrationActionPolicy[] | null>(null);
   const [users, setUsers] = useState<Approver[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    const timer = setTimeout(() => {
-      setLoading(true); setError(null);
-      void service.list(connectionId).then((result) => { if (active) setRows(result); }, (caught: unknown) => {
-        if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-      }).finally(() => { if (active) setLoading(false); });
-      if (service.canEdit && service.listUsers) void service.listUsers().then((result) => { if (active) setUsers(result); }, (caught: unknown) => {
+    void service.list(connectionId).then((result) => { if (active) setRows(result); }, (caught: unknown) => {
+      if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
+    });
+    if (service.canEdit && service.listUsers) {
+      void service.listUsers().then((result) => { if (active) setUsers(result); }, (caught: unknown) => {
         if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
       });
-    }, 0);
-    return () => { active = false; clearTimeout(timer); };
+    }
+    return () => { active = false; };
   }, [connectionId, service, t]);
+  const loading = error === null && rows === null;
   return <div className="space-y-3 pb-2">
     <p className="text-muted-foreground">{t(key("help"))}</p>
     {error !== null && <p role="alert" className="text-destructive">{error}</p>}
@@ -45,7 +44,7 @@ function PermissionsTable({ connectionId, service }: { connectionId: string; ser
       <thead><tr className="border-b border-border">
         <th className="px-2 py-2 font-medium text-muted-foreground">{t(key("action"))}</th><th className="px-2 py-2 font-medium text-muted-foreground">{t(key("risk"))}</th><th className="px-2 py-2 font-medium text-muted-foreground">{t(key("mode"))}</th>
       </tr></thead>
-      <tbody>{rows.map((row) => <PolicyRow key={`${connectionId}:${row.actionId}`} connectionId={connectionId} row={row} users={users} service={service} />)}</tbody>
+      <tbody>{(rows ?? []).map((row) => <PolicyRow key={`${connectionId}:${row.actionId}`} connectionId={connectionId} row={row} users={users} service={service} />)}</tbody>
     </table>}
   </div>;
 }

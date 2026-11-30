@@ -185,6 +185,32 @@ describe('the integrations rail beside the Incident chat', () => {
     expect((await actionsTrigger()).textContent).toContain('2 pending')
   })
 
+  it('reopens the rail for a pending proposal when the engineer returns to the incident', async () => {
+    const rows = { current: [] as IntegrationOperation[] }
+    const operations = operationsPort(rows)
+    const emptyOperations = operationsPort({ current: [] })
+    const host = (threadId: string, port: IntegrationOperationsPort) => (
+      <Host operations={port} threadId={threadId} />
+    )
+    const { rerender } = render(host('incident-1', operations))
+    const composer = screen.getByRole('textbox', { name: 'Message' })
+    composer.focus()
+    rows.current = [operation({ id: 'first' })]
+    await tick(2600)
+    expect(railIsOpen()).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'incidents.integrationRail.close' }))
+    expect(railIsOpen()).toBe(false)
+
+    rerender(host('incident-2', emptyOperations))
+    await tick(2600)
+    expect(railIsOpen()).toBe(false)
+
+    rerender(host('incident-1', operations))
+    await tick(2600)
+    expect(railIsOpen()).toBe(true)
+  })
+
   it('only raises the pending count when a proposal arrives while the Runbook rail is open', async () => {
     render(<Host operations={operationsPort({ current: [operation()] })} runbookOpenAtStart />)
 

@@ -67,6 +67,10 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
   const current = forIncident(ui, incidentId);
   const summary = summaryState.incidentId === incidentId ? summaryState.summary : EMPTY_INTEGRATIONS_SUMMARY;
 
+  if (seenPendingState.incidentId !== incidentId) {
+    setSeenPendingState({ incidentId, ids: new Set() });
+  }
+
   const update = useCallback((patch: Partial<Omit<RailUiState, "incidentId">>) => {
     setUi((previous) => ({ ...forIncident(previous, incidentId), ...patch }));
   }, [incidentId]);

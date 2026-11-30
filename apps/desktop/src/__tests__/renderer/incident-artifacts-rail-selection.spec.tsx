@@ -273,6 +273,121 @@ describe("IncidentArtifactsRail step selection", () => {
     });
   });
 
+  it("keeps the displayed step pinned while a poll advances the running step", async () => {
+    const runningExecution: RunbookExecutionRecord = {
+      ...execution,
+      status: "running",
+      completedAt: undefined,
+      completionReason: undefined,
+      steps: [
+        { ...execution.steps[0], status: "running", output: "First poll output" },
+      ],
+    };
+    const polledExecution: RunbookExecutionRecord = {
+      ...execution,
+      status: "running",
+      completedAt: undefined,
+      completionReason: undefined,
+      steps: [
+        { ...execution.steps[0], status: "completed", output: "First poll output" },
+        {
+          ...execution.steps[1],
+          status: "running",
+          output: "Second poll output",
+        },
+      ],
+    };
+    const messagesFor = (snapshot: RunbookExecutionRecord) => [
+      {
+        kind: "agent" as const,
+        toolCalls: [
+          {
+            toolCallId: "call-1",
+            toolName: "get_runbook_execution",
+            state: "done" as const,
+            output: JSON.stringify(snapshot),
+          },
+        ],
+      },
+    ];
+    const services = createRailServices(vi.fn().mockResolvedValue(null));
+    const rail = (snapshot: RunbookExecutionRecord) => (
+      <BitsentryServicesProvider services={services}>
+        <IncidentArtifactsRail
+          isOpen
+          incidentId="incident-1"
+          onClose={() => {}}
+          messages={messagesFor(snapshot)}
+        />
+      </BitsentryServicesProvider>
+    );
+    const detail = () =>
+      document.querySelector('[data-tour="incidents-artifacts-detail"]');
+    const { rerender } = render(rail(runningExecution));
+
+    await waitFor(() => {
+      expect(detail()?.textContent).toContain("First poll output");
+    });
+
+    rerender(rail(polledExecution));
+
+    await waitFor(() => {
+      expect(detail()?.textContent).toContain("First poll output");
+      expect(detail()?.textContent).not.toContain("Second poll output");
+    });
+  });
+
+  it("clears a manually selected step when the execution disappears and reappears", async () => {
+    const messages = [
+      {
+        kind: "agent" as const,
+        toolCalls: [
+          {
+            toolCallId: "call-1",
+            toolName: "get_runbook_execution",
+            state: "done" as const,
+            output: JSON.stringify(execution),
+          },
+        ],
+      },
+    ];
+    const services = createRailServices(vi.fn().mockResolvedValue(null));
+    const rail = (railMessages: typeof messages) => (
+      <BitsentryServicesProvider services={services}>
+        <IncidentArtifactsRail
+          isOpen
+          incidentId="incident-1"
+          onClose={() => {}}
+          messages={railMessages}
+        />
+      </BitsentryServicesProvider>
+    );
+    const pressedStepButtons = () =>
+      screen
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("aria-pressed"));
+    const sentryStep = () =>
+      pressedStepButtons().find((button) =>
+        button.textContent.includes("Retrieve errors from Sentry"),
+      );
+    const { rerender } = render(rail(messages));
+
+    await waitFor(() => {
+      expect(pressedStepButtons()).toHaveLength(2);
+    });
+    fireEvent.click(sentryStep() as HTMLElement);
+    await waitFor(() => {
+      expect(sentryStep()?.getAttribute("aria-pressed")).toBe("true");
+    });
+
+    rerender(rail([]));
+    rerender(rail(messages));
+
+    await waitFor(() => {
+      expect(sentryStep()?.getAttribute("aria-pressed")).toBe("false");
+    });
+  });
+
   it("prefers the latest execution snapshot over a stale stored trace", async () => {
     localStorage.setItem(
       "bitsentry_results",

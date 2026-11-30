@@ -93,6 +93,22 @@ export function ticketsAwaitingResponse(rows: IntegrationResource[], now: number
   }).sort((a, b) => Date.parse(a.status.dueAt) - Date.parse(b.status.dueAt));
 }
 
+function earliestDeadlineAt(rows: IntegrationResource[]): number | null {
+  const dueTimes: number[] = [];
+  for (const row of rows) {
+    if (row.resourceType !== "ticket" || row.state.deleted === true) continue;
+    const status = ticketDeadlineStatus(row.state, 0);
+    if (status === null) continue;
+    for (const key of DEADLINE_LEVELS) {
+      const current = status[key];
+      if (current.kind === "pending" || current.kind === "overdue") {
+        dueTimes.push(Date.parse(current.dueAt));
+      }
+    }
+  }
+  return dueTimes.length === 0 ? null : Math.min(...dueTimes);
+}
+
 /**
  * Every artifact of one Incident in a single panel beside the chat: the sources the agent read, the runbook results, the
  * ticket actions and the webhook deliveries. What waits for the engineer is on top, and the filters narrow it to one kind.
@@ -137,7 +153,8 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
   const deliveryList = orderDeliveries(deliveryRows.rows);
   const pendingOperations = useMemo(() => operationRows.filter((row) => row.status === "proposed"), [operationRows]);
   const reviewDeliveries = deliveryList.filter(needsReview);
-  const now = useNow();
+  const nextDeadlineAt = useMemo(() => earliestDeadlineAt(sources.rows), [sources.rows]);
+  const now = useNow(60_000, nextDeadlineAt);
   const dueTickets = ticketsAwaitingResponse(sources.rows, now);
   const needYou = pendingOperations.length + reviewDeliveries.length + runbookSummary.failedRuns.length + runbookSummary.pendingDrafts.length + dueTickets.length;
   const total = sources.rows.length + runbookSummary.count + operationRows.length + deliveryRows.rows.length;

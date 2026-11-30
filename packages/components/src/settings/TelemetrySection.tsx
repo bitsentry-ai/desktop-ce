@@ -99,33 +99,22 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
   const [loadError, setLoadError] = useState(false)
 
   useEffect(() => {
-    let active = true
-    const timer = setTimeout(() => {
-      const telemetry = getDesktopApi()?.telemetry
-      if (telemetry === undefined) {
-        if (active) {
-          setLoadError(true)
-          setLoaded(true)
-        }
-        return
-      }
-
-      telemetry.getStatus().then((status: DesktopTelemetryStatus) => {
-        if (!active) return
-        setEnabled(status.enabled)
-        setCanDisable(status.canDisable)
-        setLoadError(false)
-        setLoaded(true)
-      }).catch(() => {
-        if (!active) return
-        setLoadError(true)
-        setLoaded(true)
-      })
-    }, 0)
-    return () => {
-      active = false
-      clearTimeout(timer)
+    const telemetry = getDesktopApi()?.telemetry
+    if (telemetry === undefined) {
+      setLoadError(true)
+      setLoaded(true)
+      return
     }
+
+    telemetry.getStatus().then((status: DesktopTelemetryStatus) => {
+      setEnabled(status.enabled)
+      setCanDisable(status.canDisable)
+      setLoadError(false)
+      setLoaded(true)
+    }).catch(() => {
+      setLoadError(true)
+      setLoaded(true)
+    })
   }, [])
 
   const handleToggle = useCallback(async () => {

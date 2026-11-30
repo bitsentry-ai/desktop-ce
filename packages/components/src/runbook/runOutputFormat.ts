@@ -32,7 +32,9 @@ export type RunOutputFormat =
 // with many `{` lines costs a bounded number of parse attempts.
 const MAX_EMBEDDED_JSON_CANDIDATES = 3;
 
-function isJsonContainer(value: unknown): value is object {
+export type JsonContainer = unknown[] | Record<string, unknown>;
+
+function isJsonContainer(value: unknown): value is JsonContainer {
   return value !== null && typeof value === "object";
 }
 
@@ -44,7 +46,7 @@ function opensJsonContainer(text: string): boolean {
  * Parses `text` as a JSON object or array. A JSON string literal whose content
  * is itself an object or array (JSON serialized twice) is unwrapped once.
  */
-export function parseJsonContainer(text: string): object | null {
+export function parseJsonContainer(text: string): JsonContainer | null {
   const trimmed = text.trim();
   const first = trimmed[0];
   if (first !== "{" && first !== "[" && first !== '"') return null;

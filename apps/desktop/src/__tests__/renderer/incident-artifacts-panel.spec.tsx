@@ -540,6 +540,25 @@ describe('deliveries and sources in the panel', () => {
     expect(within(screen.getByRole('article', { name: /^Ticket change from iTop/ })).getByText('Processing')).toBeTruthy()
   })
 
+  it('moves a running deadline to overdue when it passes, without waiting for the next clock tick', async () => {
+    const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+    const dueSoon = {
+      priority: '2',
+      l1: { target: 15, startedAt: minutesFromNow(-1), dueAt: minutesFromNow(1.5), metAt: null, met: false },
+      l2: { target: 30, startedAt: null, dueAt: null, metAt: null, met: false },
+    }
+    const rows = { current: [ticket({ state: { ...ticket().state, status: 'assigned', deadlines: dueSoon } })] }
+    render(<Host resources={resourcesPort(rows)} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Artifacts/ }))
+
+    const row = within(needsYou()).getByRole('article', { name: ticket().title })
+    expect(within(row).getByText('2 min left')).toBeTruthy()
+
+    await tick(96_000)
+
+    expect(within(row).getByText('Overdue 1 min')).toBeTruthy()
+  })
+
   it('lists a ticket whose acknowledgement is overdue under "Needs you" until the ticket is acknowledged', async () => {
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
     const overdue = { priority: '2', l1: { target: 15, startedAt: minutesAgo(40), dueAt: minutesAgo(25), metAt: minutesAgo(36), met: true }, l2: { target: 30, startedAt: minutesAgo(36), dueAt: minutesAgo(6), metAt: null, met: false } }

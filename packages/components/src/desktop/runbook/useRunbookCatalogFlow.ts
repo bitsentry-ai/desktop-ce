@@ -86,6 +86,11 @@ export function useRunbookCatalogFlow({
   const selfDispatchDepthRef = useRef(0);
   const libraryVersionRef = useRef(0);
   const refreshSequenceRef = useRef(0);
+  const activeIdRef = useRef(activeId);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
 
   const syncRunbooksCache = useCallback((nextRunbooks: RunbookRecord[]) => {
     try {
@@ -149,7 +154,8 @@ export function useRunbookCatalogFlow({
         return;
       commitRunbooks(replaceRunbookInList(runbooksRef.current, updated));
       setEditingRunbook((prev) => {
-        if (activeId !== updated.id) return prev;
+        if (prev !== null && prev.id !== updated.id) return prev;
+        if (activeIdRef.current !== updated.id) return prev;
         if (
           prev !== null &&
           prev.id === updated.id &&
@@ -169,7 +175,7 @@ export function useRunbookCatalogFlow({
       // re-reading and re-writing the whole library from localStorage.
       notifyRunbooksUpdated(updated);
     },
-    [activeId, commitRunbooks, notifyRunbooksUpdated],
+    [commitRunbooks, notifyRunbooksUpdated],
   );
 
   const handleDeleteSuccess = useCallback(

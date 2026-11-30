@@ -46,6 +46,29 @@ describe("runbook catalog save races", () => {
     );
   });
 
+  it("keeps the new runbook's unsaved edits when a previous save finishes", async () => {
+    const { result, rerender } = renderHook(
+      ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),
+      { initialProps: { activeId: "a" } },
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const finishOldSave = result.current.replaceRunbook;
+    rerender({ activeId: "b" });
+    act(() => {
+      result.current.setEditingRunbook((prev) =>
+        prev === null ? prev : { ...prev, title: "Unsaved b edit" },
+      );
+    });
+    expect(result.current.editingRunbook?.title).toBe("Unsaved b edit");
+    act(() => {
+      finishOldSave({ ...first, revisionNumber: 2, title: "Saved first" });
+    });
+    expect(result.current.editingRunbook?.id).toBe("b");
+    expect(result.current.editingRunbook?.title).toBe("Unsaved b edit");
+  });
+
   it("ignores an older save response for the same runbook", async () => {
     const { result } = renderHook(() =>
       useRunbookCatalogFlow({ ...options, activeId: "a" }),

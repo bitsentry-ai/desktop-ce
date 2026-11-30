@@ -190,13 +190,8 @@ export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionPr
     let cancelled = false
     const updater = getDesktopApi()?.updater
     if (updater === undefined) {
-      const timer = setTimeout(() => {
-        if (!cancelled) setLoaded(true)
-      }, 0)
-      return () => {
-        cancelled = true
-        clearTimeout(timer)
-      }
+      setLoaded(true)
+      return
     }
 
     void updater

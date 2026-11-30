@@ -216,9 +216,15 @@ function getProviderArgs(
   settings: LocalAiSettings,
   provider: LocalAiProviderKey,
 ): string[] | undefined {
-  if (provider === "codex") return settings.codex.codexArgs;
-  if (provider === "opencode") return settings.opencode.opencodeArgs;
+  if (provider === "codex") return argsArrayOrUndefined(settings.codex.codexArgs);
+  if (provider === "opencode") {
+    return argsArrayOrUndefined(settings.opencode.opencodeArgs);
+  }
   return undefined;
+}
+
+function argsArrayOrUndefined(args: unknown): string[] | undefined {
+  return Array.isArray(args) ? args : undefined;
 }
 
 function runOpenCodeModelsCommand(

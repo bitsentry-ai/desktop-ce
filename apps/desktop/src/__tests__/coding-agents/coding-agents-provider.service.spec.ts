@@ -339,4 +339,58 @@ describe("CodingAgentsProviderService", () => {
       ['opencode/big-pickle'],
     ])
   })
+
+  it('passes persisted non-array provider args to doctor as undefined', async () => {
+    const db = createDbMock();
+    vi.mocked(db.setting.findUnique).mockResolvedValue({
+      value: JSON.stringify({
+        codex: { enabled: true, binaryPath: 'codex', codexArgs: '--model' },
+      }),
+    });
+    const service = createService(db);
+    await service.loadSettings();
+    vi.mocked(cli.doctor).mockResolvedValue({
+      provider: 'codex',
+      binaryPath: 'codex',
+      probe: {
+        installed: true,
+        version: '0.42.0',
+        auth: { status: 'authenticated' },
+        status: 'ready',
+      },
+    });
+
+    await service.runDoctor('codex');
+
+    expect(cli.doctor).toHaveBeenCalledWith('codex', 'codex', undefined);
+  });
+
+  it('passes persisted mixed-element provider args through to doctor', async () => {
+    const db = createDbMock();
+    vi.mocked(db.setting.findUnique).mockResolvedValue({
+      value: JSON.stringify({
+        codex: {
+          enabled: true,
+          binaryPath: 'codex',
+          codexArgs: ['--model', 5],
+        },
+      }),
+    });
+    const service = createService(db);
+    await service.loadSettings();
+    vi.mocked(cli.doctor).mockResolvedValue({
+      provider: 'codex',
+      binaryPath: 'codex',
+      probe: {
+        installed: true,
+        version: '0.42.0',
+        auth: { status: 'authenticated' },
+        status: 'ready',
+      },
+    });
+
+    await service.runDoctor('codex');
+
+    expect(cli.doctor).toHaveBeenCalledWith('codex', 'codex', ['--model', 5]);
+  });
 });

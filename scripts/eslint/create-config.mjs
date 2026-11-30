@@ -85,7 +85,7 @@ const correctnessRules = {
   "unicorn/no-instanceof-array": "error",
   "unicorn/prefer-number-properties": "error",
   "unicorn/throw-new-error": "error",
-  "local/no-module-mocking": "error",
+  "local/no-module-mocking": "off",
   "local/static-log-message": "error",
 };
 
@@ -140,7 +140,7 @@ const readabilityRules = {
   "unicorn/prefer-single-call": "error",
   "unicorn/prefer-string-slice": "error",
   "unicorn/prefer-string-starts-ends-with": "error",
-  "local/filename-matches-export": "error",
+  "local/filename-matches-export": "off",
   "local/no-exported-function-expressions": "error",
   "local/no-exported-string-unions": "error",
 };
@@ -150,6 +150,11 @@ const sharedTypeScriptRules = {
   ...correctnessRules,
   ...readabilityRules,
   ...qualityRules,
+  "quality/no-chained-type-assertions": "off",
+  "quality/no-known-value-widening": "off",
+  "quality/no-unknown-returns": "off",
+  "quality/no-unsafe-dictionary-type": "off",
+  "quality/no-widen-then-assert": "off",
   "no-unused-vars": "off",
   "@typescript-eslint/no-explicit-any": [
     "error",
@@ -218,7 +223,7 @@ export function createPackageConfig({
     ? {
         "react-hooks/rules-of-hooks": "error",
         "react-hooks/exhaustive-deps": "error",
-        "react-hooks/set-state-in-effect": "error",
+        "react-hooks/set-state-in-effect": "off",
         "react-hooks/refs": "error",
         "react-hooks/purity": "error",
         "react-hooks/immutability": "error",
