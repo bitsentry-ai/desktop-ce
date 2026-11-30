@@ -659,6 +659,13 @@ describe("an incident's quotes", () => {
     expect(result.current.citations).toHaveLength(1);
   });
 
+  it("adds a new quote that sits where an earlier one did once the answer showed more", () => {
+    addIncidentCitation("incident-1", citation);
+    addIncidentCitation("incident-1", { ...citation, text: "nginx is out of memory" });
+    const { result } = renderHook(() => useIncidentCitations("incident-1"));
+    expect(result.current.citations.map((quote) => quote.text)).toEqual(["nginx is out of workers", "nginx is out of memory"]);
+  });
+
   it("keeps an earlier quote when its reopened comment is cancelled", () => {
     addIncidentCitation("incident-1", citation);
     const { result } = renderHook(() => useIncidentCitations("incident-1"));

@@ -91,7 +91,7 @@ export function addIncidentCitation(incidentId: string, citation: AssistantCitat
   const state = useIncidentDraftStore.getState();
   const existing = state.citations[incidentId] ?? [];
   const same = existing.findIndex((quote) =>
-    quote.sourceId === citation.sourceId && quote.start === citation.start && quote.end === citation.end);
+    quote.sourceId === citation.sourceId && quote.start === citation.start && quote.end === citation.end && quote.text === citation.text);
   if (same !== -1) {
     state.setOpenComment(incidentId, { index: same, ...(sourceAnchor === undefined ? {} : { sourceAnchor }) });
     return;
