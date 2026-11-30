@@ -252,7 +252,7 @@ describe("a sent message with a citation", () => {
 });
 
 describe("going to a citation's source in a virtualized list", () => {
-  const agentMessage = (iterationId: string): ChatMessage => ({
+  const agentMessage = (iterationId: string): Extract<ChatMessage, { kind: "agent" }> => ({
     kind: "agent",
     id: `message-${iterationId}`,
     iterations: [{ id: iterationId, startedAt: "2026-08-11T00:00:00.000Z", text: "", toolCallIds: [], status: "done" }],
