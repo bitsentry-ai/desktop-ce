@@ -349,10 +349,22 @@ describe('IntegrationConnectionsPanel', () => {
     rows.push({ ...storedConnection, enabled: true })
     render(<IntegrationConnectionsPanel service={service} canRemove={false} />)
 
-    expect(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' })).toHaveProperty('disabled', false)
+    const edit = await screen.findByRole('button', { name: 'settings.integrationConnections.edit' })
     expect(screen.queryByRole('button', { name: 'settings.integrationConnections.moreActions' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'settings.integrationConnections.remove' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' })).toHaveProperty('disabled', false)
+
+    fireEvent.click(edit)
+    fill('settings.integrationConnections.name', 'Renamed')
+    save()
+    await waitFor(() => expect(rows[0]?.name).toBe('Renamed'))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.addHeading' }))
+    fill('settings.integrationConnections.name', 'Second')
+    fill('Service URL', 'https://second.example/api')
+    fill('API token', 'second-token')
+    save()
+    await waitFor(() => expect(rows.map((row) => row.name)).toEqual(['Renamed', 'Second']))
+    expect(screen.queryByRole('button', { name: 'settings.integrationConnections.moreActions' })).toBeNull()
   })
 
   it('lists connections apart from the form that adds one', async () => {
