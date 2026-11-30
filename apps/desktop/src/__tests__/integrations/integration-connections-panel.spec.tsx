@@ -364,6 +364,8 @@ describe('IntegrationConnectionsPanel', () => {
     fill('API token', 'second-token')
     save()
     await waitFor(() => expect(rows.map((row) => row.name)).toEqual(['Renamed', 'Second']))
+    expect(await screen.findByText('Second')).toBeTruthy()
+    expect(screen.getByText('Renamed')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'settings.integrationConnections.moreActions' })).toBeNull()
   })
 
