@@ -202,6 +202,12 @@ export function findCitationRange(sourceText: string, citation: AssistantCitatio
   return null;
 }
 
+function splitsSurrogatePair(text: string, offset: number): boolean {
+  const before = text.charCodeAt(offset - 1);
+  const after = text.charCodeAt(offset);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
 /** The citation for a selected quote, with its place in the source's whitespace-normalized text. */
 export function buildCitation(input: {
   threadId: string;
@@ -220,13 +226,18 @@ export function buildCitation(input: {
   const normalized = normalizeWhitespace(input.sourceText);
   const start = normalizeWhitespace(input.sourceText.slice(0, selectionStart)).length;
   const end = start + normalizeWhitespace(raw).length;
+  // Context that starts or ends inside an emoji would carry half of it, which the message link turns into U+FFFD.
+  let prefixStart = Math.max(0, start - CITATION_CONTEXT_LENGTH);
+  let suffixEnd = Math.min(normalized.length, end + CITATION_CONTEXT_LENGTH);
+  if (splitsSurrogatePair(normalized, prefixStart)) prefixStart += 1;
+  if (splitsSurrogatePair(normalized, suffixEnd)) suffixEnd -= 1;
   return {
     threadId: input.threadId,
     sourceId: input.sourceId,
     text: raw,
     start,
     end,
-    prefix: normalized.slice(Math.max(0, start - CITATION_CONTEXT_LENGTH), start),
-    suffix: normalized.slice(end, end + CITATION_CONTEXT_LENGTH),
+    prefix: normalized.slice(prefixStart, start),
+    suffix: normalized.slice(end, suffixEnd),
   };
 }

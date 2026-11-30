@@ -223,6 +223,23 @@ describe("incident message list", () => {
     await expect.poll(() => atBottom(viewport)).toBe(true);
   });
 
+  it("stays put when the reader scrolls away while going to a quote", async () => {
+    const quote = { threadId: "incident-1", sourceId: "m55:final", text: "answer 55", start: 0, end: 9, prefix: "", suffix: "" };
+    let messages: ChatMessage[] = [...conversation(60), { id: "m60", kind: "user", text: joinCitations([quote], "question 60") }, agentMessage("m61", "answer 61")];
+    const list = mountList(messages);
+    const viewport = list.viewport();
+    await vi.waitFor(() => { expect(atBottom(viewport)).toBe(true); });
+
+    document.querySelector<HTMLElement>('[aria-label="common.chat.citations.goToQuote"]')!.click();
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
+    const readingAt = viewport.scrollTop;
+    for (let step = 1; step <= 6; step += 1) {
+      messages = await streamStep(list, messages, step);
+    }
+    expect(atBottom(viewport)).toBe(false);
+    expect(Math.abs(viewport.scrollTop - readingAt)).toBeLessThan(2);
+  });
+
   it("keeps the first visible row in place when a row above it grows", async () => {
     const messages = conversation(120);
     const list = mountList(messages);

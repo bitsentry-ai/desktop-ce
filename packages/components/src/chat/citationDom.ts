@@ -14,9 +14,17 @@ import type { ChatMessage } from "./types";
 
 export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
-const BLOCK_SELECTOR = "p, li, pre, div, h1, h2, h3, h4, h5, h6, blockquote, tr, td, th, table, ul, ol";
-// Controls inside an answer, such as a table's "Show all rows", are not part of what the agent wrote.
-const EXCLUDED_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable], [hidden], [aria-hidden=true], script, style, template, noscript, svg";
+const BLOCK_SELECTOR = "p, li, pre, div, h1, h2, h3, h4, h5, h6, blockquote, tr, td, th, table, ul, ol, dl, dt, dd";
+// Controls and notes inside an answer, such as a table's "Show all rows", are not part of what the agent wrote.
+const EXCLUDED_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable], [hidden], [aria-hidden=true], [data-citation-skip], script, style, template, noscript, svg";
+
+/** Whether a text node is part of the answer as shown: not a control or note, and not hidden, such as rows a collapsed table folds away. */
+function isQuotable(text: Text): boolean {
+  const parent = text.parentElement;
+  if (parent === null) return true;
+  if (parent.closest(EXCLUDED_SELECTOR) !== null) return false;
+  return typeof parent.checkVisibility !== "function" || parent.checkVisibility();
+}
 
 interface SourceText {
   text: string;
@@ -35,10 +43,7 @@ function readSourceText(source: Element): SourceText {
   let previousBlock: Element | null = null;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const textNode = node as Text;
-    const parent = textNode.parentElement;
-    if (parent?.closest(EXCLUDED_SELECTOR) != null) continue;
-    // Rows a collapsed table hides are not on screen, so they are not part of what can be quoted.
-    if (parent !== null && typeof parent.checkVisibility === "function" && !parent.checkVisibility()) continue;
+    if (!isQuotable(textNode)) continue;
     const block = blockOf(textNode, source);
     if (previousBlock !== null && block !== previousBlock && text.length > 0 && !text.endsWith("\n")) text += "\n";
     previousBlock = block;
@@ -92,7 +97,7 @@ function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | n
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : text.length;
     const selectable = text.parentElement === null || getComputedStyle(text.parentElement).userSelect !== "none";
-    return start < end && selectable ? text : null;
+    return start < end && selectable && isQuotable(text) ? text : null;
   }
   for (let child = last ? node.lastChild : node.firstChild; child !== null; child = last ? child.previousSibling : child.nextSibling) {
     const boundary = selectedTextBoundary(range, child, last);
@@ -452,9 +457,9 @@ function withoutLinkTargets(markdown: string): string {
 /** Text with markdown markers and whitespace runs left out, so rendered text and its markdown compare equal. */
 const looseText = (value: string) => flatten(value.replace(/[*_`~[\]]/g, "")).trim();
 
-/** Message markdown near enough to what the reader sees to find a quote in it: no list or heading marks, links as their text. */
+/** Message markdown near enough to what the reader sees to find a quote in it: no list, heading or table marks, links as their text. */
 function markdownAsText(markdown: string): string {
-  const lines = markdown.split("\n").map((line) => line.trimStart().replace(/^(?:[-*+>]|\d{1,9}[.)]|#{1,6}) /, ""));
+  const lines = markdown.split("\n").map((line) => line.trimStart().replace(/^(?:[-*+>]|\d{1,9}[.)]|#{1,6}) /, "").replace(/\|/g, " "));
   return looseText(withoutLinkTargets(lines.join("\n")));
 }
 

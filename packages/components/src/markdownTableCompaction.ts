@@ -145,7 +145,8 @@ function foldRepeatedRows(rows: HastNode[]): boolean {
           {
             type: "element",
             tagName: "span",
-            properties: { className: [ROW_REPEAT_CLASS] },
+            // A count the folded table adds, not the agent's text, so citations leave it out.
+            properties: { className: [ROW_REPEAT_CLASS], dataCitationSkip: "" },
             children: [{ type: "text", value: `×${String(count)}` }],
           },
         ];

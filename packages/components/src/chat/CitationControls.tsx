@@ -361,10 +361,13 @@ export function CitationChip({
   citation,
   onRemove,
   commentEditor,
+  hidden = false,
 }: {
   citation: AssistantCitation;
   onRemove?: () => void;
   commentEditor?: CitationCommentEditorState;
+  /** Set while a question takes the composer's place; an open comment is kept and its editor closes. */
+  hidden?: boolean;
 }) {
   const { t } = useTranslation();
   const reveal = useRevealCitation();
@@ -394,6 +397,13 @@ export function CitationChip({
     commentEditor?.onSave(trimmedComment(draft));
     return true;
   };
+
+  const closeForQuestion = useEffectEvent(() => {
+    if (open && settleDraft()) commentEditor?.onOpenChange(false);
+  });
+  useEffect(() => {
+    if (hidden) closeForQuestion();
+  }, [hidden]);
 
   // The quoted text is marked while its comment is written.
   const currentCitation = useEffectEvent(() => citation);

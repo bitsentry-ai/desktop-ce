@@ -576,14 +576,16 @@ export function Composer({
         {host.card}
         {/* Textarea area with optional attach button */}
         <div className="relative px-3 pb-2 pt-3.5 sm:px-4 sm:pt-4" hidden={hidesText}>
-          {citations.length > 0 && question === undefined && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
+          {citations.length > 0 && (
+            // Kept mounted while a question is up, so a comment being written is saved rather than lost.
+            <div className={cn("mb-2 flex flex-wrap gap-1.5", { hidden: question !== undefined })}>
               {citations.map((citation, index) => (
                 <CitationChip
                   key={citationKeys[index]}
                   citation={citation}
                   onRemove={() => { removeCitation(index); }}
                   commentEditor={commentEditorFor(index)}
+                  hidden={question !== undefined}
                 />
               ))}
             </div>

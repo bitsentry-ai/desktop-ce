@@ -126,6 +126,8 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         onSettled(outcome);
         if (revealingRef.current !== reveal) return;
         revealingRef.current = 0;
+        // A reveal the engineer cancelled by scrolling or pressing a key is their move; following stays off.
+        if (outcome === "cancelled") return;
         const gap = endGap(listRef.current?.getState());
         if (gap !== undefined && gap <= END_EPSILON_PX && !liveFollowRef.current) {
           liveFollowRef.current = true;

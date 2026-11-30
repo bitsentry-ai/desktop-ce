@@ -4,6 +4,7 @@ import React, { useRef } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  buildCitation,
   expandCitationsForModel,
   findCitationRange,
   joinCitations,
@@ -140,21 +141,28 @@ describe("citation capture", () => {
     expect(captured?.citation.prefix).not.toContain("Show all");
   });
 
-  it("keeps table cells apart and leaves out rows a collapsed table hides", () => {
-    document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><table><tr><td>nginx</td><td>down</td></tr><tr style="display: none"><td>redis</td><td>up</td></tr></table><p>Restart it.</p></div></div>`;
-    const cells = document.querySelectorAll("td");
-    const paragraph = document.querySelector("p")!.firstChild as Text;
+  it("keeps cells and list terms apart and leaves out what is hidden or not the agent's text", () => {
+    document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><dl><dt>Status</dt><dd>Blocked</dd></dl><table><tr><td>nginx<span data-citation-skip="">×5</span></td><td>down</td></tr><tr style="display: none"><td>redis</td><td>up</td></tr></table><div><span data-citation-skip="">Empty columns hidden: Notes</span><button>Show all 3 rows</button></div></div></div>`;
     Object.defineProperty(Element.prototype, "checkVisibility", {
       configurable: true,
       value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
     });
     try {
-      selectText(cells[0].firstChild!, 0, paragraph, 7);
+      const button = document.querySelector("button")!.firstChild as Text;
+      selectText(document.querySelector("dt")!.firstChild!, 0, button, button.length);
       const captured = captureSelectionCitation(document.getElementById("viewport")!, "incident-1");
-      expect(captured?.citation.text).toBe("nginx\ndown\nRestart");
+      expect(captured?.citation.text).toBe("Status\nBlocked\nnginx\ndown");
     } finally {
       Reflect.deleteProperty(Element.prototype, "checkVisibility");
     }
+  });
+
+  it("keeps the text around a quote whole when it starts or ends inside an emoji", () => {
+    const sourceText = `🔍${"a".repeat(31)}nginx${"b".repeat(31)}🔍`;
+    const quoted = buildCitation({ threadId: "incident-1", sourceId: "iteration-1:text", sourceText, selectionStart: 33, selectionEnd: 38 });
+    expect(quoted?.text).toBe("nginx");
+    expect(quoted?.prefix).toBe("a".repeat(31));
+    expect(quoted?.suffix).toBe("b".repeat(31));
   });
 
   it("ignores a selection that spans two answers", () => {
@@ -227,6 +235,16 @@ describe("a citation's comment in the composer", () => {
 
     fireEvent.keyDown(input, { key: "Escape" });
     expect(editor.onCancel).toHaveBeenCalled();
+  });
+
+  it("saves a typed comment when the chip is hidden for a question", () => {
+    const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
+    const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
+    const { rerender } = render(chip(false));
+    fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+    rerender(chip(true));
+    expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
+    expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("stays open when Command+Enter cannot send the message", () => {
@@ -404,6 +422,19 @@ describe("going to a citation's source in a virtualized list", () => {
     revealCitationInList({ citation: wholeAnswer, messages: [reloadedMessage("message-7", "Checking the logs."), reloadedMessage("message-8", "Checking the logs.")], list, onSettled });
     expect(onSettled).toHaveBeenCalledWith("missing");
     expect(list.scrollToIndex).not.toHaveBeenCalled();
+  });
+
+  it("finds a reloaded answer by a quote across table cells", async () => {
+    document.body.innerHTML = "";
+    const table = "| Service | State |\n| --- | --- |\n| nginx | down |";
+    const list = fakeList(() => {
+      (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-7-step:text"><table><tr><th>Service</th><th>State</th></tr><tr><td>nginx</td><td>down</td></tr></table></div>`;
+    });
+    const onSettled = vi.fn();
+    const acrossCells = { ...citation, sourceId: "live-step:text", text: "nginx\ndown", prefix: "Service State ", suffix: "", start: 14, end: 24 };
+    revealCitationInList({ citation: acrossCells, messages: [reloadedMessage("message-7", table), { kind: "user", text: "Why?" }], list, onSettled });
+    expect(list.scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
+    await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
   });
 
   it("does not pick another answer when the one it came from holds the quote in context twice", () => {

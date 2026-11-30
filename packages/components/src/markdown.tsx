@@ -837,7 +837,7 @@ const MARKDOWN_COMPONENTS = {
         {(collapsible || hiddenColumns.length > 0) && (
           <div className="chat-markdown-table-footer">
             {hiddenColumns.length > 0 && (
-              <span className="chat-markdown-table-note" title={hiddenColumns.join(", ")}>
+              <span className="chat-markdown-table-note" title={hiddenColumns.join(", ")} data-citation-skip="">
                 {t("common.markdown.emptyColumns", { columns: hiddenColumns.join(", ") })}
               </span>
             )}
