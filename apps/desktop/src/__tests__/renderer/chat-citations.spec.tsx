@@ -140,6 +140,23 @@ describe("citation capture", () => {
     expect(captured?.citation.prefix).not.toContain("Show all");
   });
 
+  it("keeps table cells apart and leaves out rows a collapsed table hides", () => {
+    document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><table><tr><td>nginx</td><td>down</td></tr><tr style="display: none"><td>redis</td><td>up</td></tr></table><p>Restart it.</p></div></div>`;
+    const cells = document.querySelectorAll("td");
+    const paragraph = document.querySelector("p")!.firstChild as Text;
+    Object.defineProperty(Element.prototype, "checkVisibility", {
+      configurable: true,
+      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
+    });
+    try {
+      selectText(cells[0].firstChild!, 0, paragraph, 7);
+      const captured = captureSelectionCitation(document.getElementById("viewport")!, "incident-1");
+      expect(captured?.citation.text).toBe("nginx\ndown\nRestart");
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+    }
+  });
+
   it("ignores a selection that spans two answers", () => {
     document.body.innerHTML = `<div id="viewport"><div data-citation-source="a"><p>One.</p></div><div data-citation-source="b"><p>Two.</p></div></div>`;
     const [first, second] = [...document.querySelectorAll("p")].map((paragraph) => paragraph.firstChild as Text);
@@ -385,6 +402,16 @@ describe("going to a citation's source in a virtualized list", () => {
     const onSettled = vi.fn();
     const wholeAnswer = { ...citation, sourceId: "live-step:text", text: "Checking the logs.", prefix: "", suffix: "", start: 0, end: 18 };
     revealCitationInList({ citation: wholeAnswer, messages: [reloadedMessage("message-7", "Checking the logs."), reloadedMessage("message-8", "Checking the logs.")], list, onSettled });
+    expect(onSettled).toHaveBeenCalledWith("missing");
+    expect(list.scrollToIndex).not.toHaveBeenCalled();
+  });
+
+  it("does not pick another answer when the one it came from holds the quote in context twice", () => {
+    document.body.innerHTML = "";
+    const list = fakeList(() => undefined);
+    const onSettled = vi.fn();
+    const repeated = "The cause: nginx is out of workers. The cause: nginx is out of workers.";
+    revealCitationInList({ citation: { ...citation, sourceId: "live-step:text" }, messages: [reloadedMessage("message-7", repeated), reloadedMessage("message-8", "The cause: nginx is out of workers.")], list, onSettled });
     expect(onSettled).toHaveBeenCalledWith("missing");
     expect(list.scrollToIndex).not.toHaveBeenCalled();
   });

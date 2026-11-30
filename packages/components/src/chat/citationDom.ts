@@ -14,7 +14,7 @@ import type { ChatMessage } from "./types";
 
 export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
-const BLOCK_SELECTOR = "p, li, pre, div, h1, h2, h3, h4, h5, h6, blockquote, tr, table, ul, ol";
+const BLOCK_SELECTOR = "p, li, pre, div, h1, h2, h3, h4, h5, h6, blockquote, tr, td, th, table, ul, ol";
 // Controls inside an answer, such as a table's "Show all rows", are not part of what the agent wrote.
 const EXCLUDED_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable], [hidden], [aria-hidden=true], script, style, template, noscript, svg";
 
@@ -35,7 +35,10 @@ function readSourceText(source: Element): SourceText {
   let previousBlock: Element | null = null;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const textNode = node as Text;
-    if (textNode.parentElement?.closest(EXCLUDED_SELECTOR) != null) continue;
+    const parent = textNode.parentElement;
+    if (parent?.closest(EXCLUDED_SELECTOR) != null) continue;
+    // Rows a collapsed table hides are not on screen, so they are not part of what can be quoted.
+    if (parent !== null && typeof parent.checkVisibility === "function" && !parent.checkVisibility()) continue;
     const block = blockOf(textNode, source);
     if (previousBlock !== null && block !== previousBlock && text.length > 0 && !text.endsWith("\n")) text += "\n";
     previousBlock = block;
@@ -463,22 +466,23 @@ function shownMarkdown(message: Extract<ChatMessage, { kind: "agent" }>): string
 
 /**
  * The agent message that holds the quote, for an answer reloaded under another id: the one message with the quote and
- * the text around it, else the only one with the quote at all. Ambiguous when several messages hold it in context.
+ * the text around it, else the only one with the quote at all. Ambiguous when the quote in context is not in exactly
+ * one place.
  */
 function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation): { index: number | null; ambiguous: boolean } {
   const quote = looseText(citation.text);
   const context = looseText(`${citation.prefix}${citation.text}${citation.suffix}`);
-  const inContext: number[] = [];
+  const inContext: Array<{ index: number; once: boolean }> = [];
   const anywhere: number[] = [];
   messages.forEach((message, index) => {
     if (message.kind !== "agent") return;
     const text = markdownAsText(shownMarkdown(message));
     const first = text.indexOf(context);
-    if (first >= 0 && !text.includes(context, first + 1)) inContext.push(index);
+    if (first >= 0) inContext.push({ index, once: !text.includes(context, first + 1) });
     else if (text.includes(quote)) anywhere.push(index);
   });
   if (inContext.length > 1) return { index: null, ambiguous: true };
-  if (inContext.length === 1) return { index: inContext[0], ambiguous: false };
+  if (inContext.length === 1) return { index: inContext[0].once ? inContext[0].index : null, ambiguous: !inContext[0].once };
   return { index: anywhere.length === 1 ? anywhere[0] : null, ambiguous: false };
 }
 
