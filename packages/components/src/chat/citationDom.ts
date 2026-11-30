@@ -619,8 +619,10 @@ export function revealCitationInList({
   };
 
   const highlight = (source: HTMLElement, range: Range | null) => {
-    // A quote not shown with its context may sit in a folded row, even when another row shows the same text.
-    if ((range === null || !holdsQuoteInContext(readSourceText(source).text, citation)) && unfoldAndRetry(source)) return;
+    // A quote not shown with its context may sit in a folded row, even when another row shows the same text. A quote
+    // found in a collapsed table is checked again with every row shown, so a folded twin row is not mistaken for it.
+    const inFoldedTable = range?.startContainer.parentElement?.closest(FOLDED_TABLE_SELECTOR) != null;
+    if ((range === null || inFoldedTable || !holdsQuoteInContext(readSourceText(source).text, citation)) && unfoldAndRetry(source)) return;
     // Screen readers follow focus, not scroll; leave someone already typing alone.
     const active = source.ownerDocument.activeElement;
     if (!(active instanceof HTMLElement) || !(active.isContentEditable || active.matches("input, textarea, select"))) {

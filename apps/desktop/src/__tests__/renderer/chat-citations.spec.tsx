@@ -568,6 +568,31 @@ describe("going to a citation's source in a virtualized list", () => {
     }
   });
 
+  it("unfolds a collapsed table before marking a quote in it, so a folded twin row is not mistaken for it", async () => {
+    document.body.innerHTML = "";
+    Object.defineProperty(Element.prototype, "checkVisibility", {
+      configurable: true,
+      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
+    });
+    try {
+      const list = fakeList(() => undefined);
+      const node = list.getScrollableNode() as HTMLElement;
+      node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>Restart the pool</td></tr><tr style="display: none"><td>Restart the pool</td></tr></table></div></div>`;
+      const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
+      table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
+        table.removeAttribute("data-collapsed");
+        table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
+      });
+      const onSettled = vi.fn();
+      revealCitationInList({ citation: { ...citation, text: "pool", prefix: "Restart the ", suffix: "", start: 29, end: 33 }, messages: [], list, onSettled });
+      await waitFor(() => { expect(onSettled).toHaveBeenCalled(); });
+      expect(table.hasAttribute("data-collapsed")).toBe(false);
+      expect(onSettled).toHaveBeenCalledWith("changed");
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+    }
+  });
+
   it("shows all rows of a JSON record table to reach a quote in a row it leaves out", async () => {
     document.body.innerHTML = "";
     const rows = Array.from({ length: 12 }, (_, index) => ({ host: `host-${String(index + 1).padStart(2, "0")}`, state: "ok" }));
