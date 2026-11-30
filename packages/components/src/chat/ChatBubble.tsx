@@ -358,9 +358,16 @@ function isWorkingTurn(msg: AgentMessage, nowMs: number): boolean {
   return (msg.status === "thinking" || msg.status === "streaming") && !isTurnStalled(msg, nowMs);
 }
 
+function renderProviderLogo(providerKey: string | null | undefined): ReactNode {
+  if (providerKey === undefined || providerKey === null) {
+    return <ShieldAlert size={14} className="text-muted-foreground" />;
+  }
+  const ProviderLogo = getProviderLogo(providerKey);
+  return <ProviderLogo size={14} />;
+}
+
 /** The provider's logo, with an activity dot while the turn works. */
 function AgentAvatar({ providerKey, working }: { providerKey: string | null | undefined; working: boolean }) {
-  const ProviderLogo = providerKey === undefined || providerKey === null ? null : getProviderLogo(providerKey);
   return (
     <div
       className={cn(
@@ -368,7 +375,7 @@ function AgentAvatar({ providerKey, working }: { providerKey: string | null | un
         working && "border-primary/25 bg-primary/5",
       )}
     >
-      {ProviderLogo === null ? <ShieldAlert size={14} className="text-muted-foreground" /> : <ProviderLogo size={14} />}
+      {renderProviderLogo(providerKey)}
       {working && (
         <span
           className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary/70 shadow-[0_0_0_3px_hsl(var(--background))]"

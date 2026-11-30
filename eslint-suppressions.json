@@ -883,9 +883,6 @@
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
-    },
-    "react-hooks/static-components": {
-      "count": 1
     }
   },
   "packages/components/src/chat/CitationControls.tsx": {
@@ -935,9 +932,6 @@
       "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
@@ -1689,11 +1683,6 @@
   },
   "packages/components/src/shortcuts/registry.ts": {
     "quality/no-known-value-widening": {
-      "count": 1
-    }
-  },
-  "packages/components/src/theme/ThemeProvider.tsx": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },

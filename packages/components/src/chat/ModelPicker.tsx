@@ -194,15 +194,6 @@ export function ModelPicker({
     threadStatus !== "ready";
   const isProviderLocked = isConversationActive && selectedProviderKey !== null;
 
-  // When picker opens, default right panel to the selected provider
-  useEffect(() => {
-    if (open) {
-      setActivePanel(selectedProviderKey);
-      setSearch("");
-      setTimeout(() => searchRef.current?.focus(), 50);
-    }
-  }, [open, selectedProviderKey]);
-
   // Close on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -401,7 +392,15 @@ export function ModelPicker({
       {/* Trigger */}
       <button
         type="button"
-        onClick={() => { setOpen((v) => !v); }}
+        onClick={() => {
+          const nextOpen = !open;
+          setOpen(nextOpen);
+          if (nextOpen) {
+            setActivePanel(selectedProviderKey);
+            setSearch("");
+            setTimeout(() => searchRef.current?.focus(), 50);
+          }
+        }}
         disabled={disabled === true || configuredProviderKeys.length === 0}
         title={triggerTitle}
         className={cn(
