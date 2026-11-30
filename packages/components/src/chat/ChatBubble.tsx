@@ -363,6 +363,9 @@ function renderProviderLogo(providerKey: string | null | undefined): ReactNode {
     return <ShieldAlert size={14} className="text-muted-foreground" />;
   }
   const ProviderLogo = getProviderLogo(providerKey);
+  if (ProviderLogo === null) {
+    return <ShieldAlert size={14} className="text-muted-foreground" />;
+  }
   return <ProviderLogo size={14} />;
 }
 
