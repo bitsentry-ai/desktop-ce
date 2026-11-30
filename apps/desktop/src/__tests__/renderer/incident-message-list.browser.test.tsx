@@ -7,6 +7,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
+import { joinCitations } from "@bitsentry-ce/components/chat/citations";
 
 const commits = new Map<string, number>();
 
@@ -205,6 +206,21 @@ describe("incident message list", () => {
       messages = await streamStep(list, messages, step);
       await expect.poll(() => atBottom(viewport)).toBe(true);
     }
+  });
+
+  it("keeps following a streaming reply after going to a quote that needed no scroll", async () => {
+    const quote = { threadId: "incident-1", sourceId: "m1:final", text: "answer 1", start: 0, end: 8, prefix: "", suffix: "" };
+    let messages: ChatMessage[] = [{ id: "m0", kind: "user", text: joinCitations([quote], "question 0") }, agentMessage("m1", "answer 1"), agentMessage("m2", "answer 2")];
+    const list = mountList(messages);
+    const viewport = list.viewport();
+    await vi.waitFor(() => { expect(rowFor("m1")?.textContent).toContain("answer 1"); });
+
+    await userEvent.click(document.querySelector<HTMLElement>('[aria-label="common.chat.citations.goToQuote"]')!);
+    for (let step = 1; step <= 20; step += 1) {
+      messages = await streamStep(list, messages, step);
+    }
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight * 1.5);
+    await expect.poll(() => atBottom(viewport)).toBe(true);
   });
 
   it("keeps the first visible row in place when a row above it grows", async () => {

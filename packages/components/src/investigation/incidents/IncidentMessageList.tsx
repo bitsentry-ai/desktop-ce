@@ -105,14 +105,34 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     void listRef.current?.scrollToEnd({ animated });
   }, [listRef]);
 
-  // Going to a citation's source leaves the end, so following stops first. A source row outside the render window
-  // is not mounted, so the list scrolls to its message and highlights the quote once the row mounts.
+  // Going to a citation's source leaves the end, so following stops first and stays off while the reveal scrolls. A
+  // source row outside the render window is not mounted, so the list scrolls to its message and highlights the quote
+  // once the row mounts. A reveal that ends at the very end, for example one that needed no scroll, follows again.
   const stopRevealRef = useRef<(() => void) | null>(null);
+  const revealingRef = useRef(0);
+  const revealCountRef = useRef(0);
   useCitationRevealer(threadId, (citation, onSettled) => {
+    const reveal = revealCountRef.current + 1;
+    revealCountRef.current = reveal;
+    revealingRef.current = reveal;
     liveFollowRef.current = false;
-    leftEndRef.current = true;
+    leftEndRef.current = false;
     setLiveFollow(false);
-    stopRevealRef.current = revealCitationInList({ citation, messages, list: listRef.current, onSettled });
+    stopRevealRef.current = revealCitationInList({
+      citation,
+      messages,
+      list: listRef.current,
+      onSettled: (outcome) => {
+        onSettled(outcome);
+        if (revealingRef.current !== reveal) return;
+        revealingRef.current = 0;
+        const gap = endGap(listRef.current?.getState());
+        if (gap !== undefined && gap <= END_EPSILON_PX && !liveFollowRef.current) {
+          liveFollowRef.current = true;
+          setLiveFollow(true);
+        }
+      },
+    });
   });
   // A reveal still waiting for its row belongs to this list, so it stops with it.
   useEffect(() => () => { stopRevealRef.current?.(); }, []);
@@ -204,7 +224,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
           inBandRef.current = inBand;
           if (!liveFollowRef.current) {
             if (!atVeryEnd) leftEndRef.current = true;
-            if (enteredBand || (atVeryEnd && leftEndRef.current)) {
+            if (revealingRef.current === 0 && (enteredBand || (atVeryEnd && leftEndRef.current))) {
               liveFollowRef.current = true;
               setLiveFollow(true);
             }

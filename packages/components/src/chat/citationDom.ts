@@ -15,6 +15,8 @@ import type { ChatMessage } from "./types";
 export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
 const BLOCK_SELECTOR = "p, li, pre, div, h1, h2, h3, h4, h5, h6, blockquote, tr, table, ul, ol";
+// Controls inside an answer, such as a table's "Show all rows", are not part of what the agent wrote.
+const EXCLUDED_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable], [hidden], [aria-hidden=true], script, style, template, noscript, svg";
 
 interface SourceText {
   text: string;
@@ -33,6 +35,7 @@ function readSourceText(source: Element): SourceText {
   let previousBlock: Element | null = null;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const textNode = node as Text;
+    if (textNode.parentElement?.closest(EXCLUDED_SELECTOR) != null) continue;
     const block = blockOf(textNode, source);
     if (previousBlock !== null && block !== previousBlock && text.length > 0 && !text.endsWith("\n")) text += "\n";
     previousBlock = block;
@@ -75,6 +78,26 @@ export interface CitationSourceAnchor {
   viewport: HTMLElement;
 }
 
+/**
+ * The first or last text node with selected characters. A triple-click range runs from the paragraph into the next
+ * block, past the end of the answer; that text is not selected.
+ */
+function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | null {
+  if (!range.intersectsNode(node)) return null;
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = node as Text;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : text.length;
+    const selectable = text.parentElement === null || getComputedStyle(text.parentElement).userSelect !== "none";
+    return start < end && selectable ? text : null;
+  }
+  for (let child = last ? node.lastChild : node.firstChild; child !== null; child = last ? child.previousSibling : child.nextSibling) {
+    const boundary = selectedTextBoundary(range, child, last);
+    if (boundary !== null) return boundary;
+  }
+  return null;
+}
+
 /** The citation for the current selection, when it sits inside one agent text source in the viewport. */
 export function captureSelectionCitation(
   viewport: HTMLElement,
@@ -82,10 +105,14 @@ export function captureSelectionCitation(
 ): { citation: AssistantCitation; anchor: CitationSourceAnchor } | null {
   const selection = viewport.ownerDocument.getSelection();
   if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0);
-  const startElement = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-  const source = startElement?.closest(`[${CITATION_SOURCE_ATTRIBUTE}]`) ?? null;
-  if (source === null || !viewport.contains(source) || !source.contains(range.endContainer)) return null;
+  const range = selection.getRangeAt(0).cloneRange();
+  const first = selectedTextBoundary(range, range.commonAncestorContainer, false);
+  const last = selectedTextBoundary(range, range.commonAncestorContainer, true);
+  if (first === null || last === null) return null;
+  range.setStart(first, first === range.startContainer ? range.startOffset : 0);
+  range.setEnd(last, last === range.endContainer ? range.endOffset : last.length);
+  const source = first.parentElement?.closest(`[${CITATION_SOURCE_ATTRIBUTE}]`) ?? null;
+  if (source === null || !viewport.contains(source) || !source.contains(last)) return null;
 
   const sourceText = readSourceText(source);
   const textNodes = sourceText.nodes.map((entry) => entry.node);
@@ -101,8 +128,7 @@ export function captureSelectionCitation(
     selectionEnd: end,
   });
   if (citation === null || citation.sourceId.length === 0) return null;
-  // The selection's own range changes as the engineer selects again; the anchor keeps its own copy.
-  return { citation, anchor: { source, range: range.cloneRange(), viewport } };
+  return { citation, anchor: { source, range, viewport } };
 }
 
 /** The part of a text node inside a range, or null when that part is blank or cannot be selected. */
@@ -429,24 +455,31 @@ function markdownAsText(markdown: string): string {
   return looseText(withoutLinkTargets(lines.join("\n")));
 }
 
+/** The text an agent message shows, step by step, as markdown. */
+function shownMarkdown(message: Extract<ChatMessage, { kind: "agent" }>): string {
+  const { rows, foldedRows } = deriveTurnTimeline(message);
+  return [...foldedRows, ...rows].flatMap((row) => (row.kind === "text" ? [row.text] : [])).join("\n");
+}
+
 /**
- * The agent message that holds the quote, for an answer reloaded under another id and not mounted: the latest one with
- * the quote and the text around it, else the only one with the quote at all.
+ * The agent message that holds the quote, for an answer reloaded under another id: the one message with the quote and
+ * the text around it, else the only one with the quote at all. Ambiguous when several messages hold it in context.
  */
-function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation): number | null {
+function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation): { index: number | null; ambiguous: boolean } {
   const quote = looseText(citation.text);
   const context = looseText(`${citation.prefix}${citation.text}${citation.suffix}`);
   const inContext: number[] = [];
   const anywhere: number[] = [];
   messages.forEach((message, index) => {
     if (message.kind !== "agent") return;
-    const text = markdownAsText([...message.iterations.map((iteration) => iteration.text), message.finalText ?? ""].join("\n"));
+    const text = markdownAsText(shownMarkdown(message));
     const first = text.indexOf(context);
     if (first >= 0 && !text.includes(context, first + 1)) inContext.push(index);
     else if (text.includes(quote)) anywhere.push(index);
   });
-  if (inContext.length > 0) return inContext[inContext.length - 1];
-  return anywhere.length === 1 ? anywhere[0] : null;
+  if (inContext.length > 1) return { index: null, ambiguous: true };
+  if (inContext.length === 1) return { index: inContext[0], ambiguous: false };
+  return { index: anywhere.length === 1 ? anywhere[0] : null, ambiguous: false };
 }
 
 let activeReveal: (() => void) | null = null;
@@ -611,8 +644,10 @@ export function revealCitationInList({
     return dispose;
   }
   const holder = findSourceMessage(messages, citation.sourceId);
-  if (holder === null) {
-    // No message owns the id any more: the answer was reloaded under another one.
+  // No message owns the id any more: the answer was reloaded under another one. When several answers hold the quote in
+  // context, the one on screen may not be the one it came from, so none is guessed.
+  const movedMessage = holder === null ? findMovedSourceMessage(messages, citation) : null;
+  if (holder === null && movedMessage?.ambiguous !== true) {
     findSource = (within) => findMovedCitationSource(within, citation);
     const moved = findSource(scope);
     if (moved !== null) {
@@ -620,7 +655,7 @@ export function revealCitationInList({
       return dispose;
     }
   }
-  const index = holder?.index ?? findMovedSourceMessage(messages, citation);
+  const index = holder?.index ?? movedMessage?.index ?? null;
   if (index === null || list === null) {
     settle("missing");
     dispose();

@@ -129,6 +129,17 @@ describe("citation capture", () => {
     expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
   });
 
+  it("captures a triple-clicked last paragraph whose selection ends past the answer, leaving out control labels", () => {
+    document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><p>Rows:</p><button>Show all 50 rows</button><p>Check the pool.</p></div><div id="actions"><button>Copy</button></div></div>`;
+    const last = document.querySelectorAll("p")[1].firstChild as Text;
+    selectText(last, 0, document.getElementById("actions")!, 0);
+
+    const captured = captureSelectionCitation(document.getElementById("viewport")!, "incident-1");
+
+    expect(captured?.citation.text).toBe("Check the pool.");
+    expect(captured?.citation.prefix).not.toContain("Show all");
+  });
+
   it("ignores a selection that spans two answers", () => {
     document.body.innerHTML = `<div id="viewport"><div data-citation-source="a"><p>One.</p></div><div data-citation-source="b"><p>Two.</p></div></div>`;
     const [first, second] = [...document.querySelectorAll("p")].map((paragraph) => paragraph.firstChild as Text);
@@ -261,6 +272,13 @@ describe("going to a citation's source in a virtualized list", () => {
     finalText: null,
     status: "done",
   });
+  // The Dashboard reloads a finished turn with its answer in both the step and the final text.
+  const reloadedMessage = (id: string, text: string): ChatMessage => ({
+    ...agentMessage(id),
+    id,
+    iterations: [{ id: `${id}-step`, startedAt: "2026-08-11T00:00:00.000Z", text, toolCallIds: [], status: "done" }],
+    finalText: text,
+  });
   const fakeList = (onScrollToIndex: () => void): CitationRevealList & { scrollToIndex: ReturnType<typeof vi.fn> } => {
     const node = document.createElement("div");
     document.body.append(node);
@@ -337,7 +355,7 @@ describe("going to a citation's source in a virtualized list", () => {
 
   it("scrolls to a reloaded answer that is not mounted, found by its quote", async () => {
     document.body.innerHTML = "";
-    const reloaded: ChatMessage = { ...agentMessage("message-7"), finalText: "The cause: nginx is out of workers." };
+    const reloaded = reloadedMessage("message-7", "The cause: nginx is out of workers.");
     const list = fakeList(() => {
       (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-7:text"><p>The cause: nginx is out of workers.</p></div>`;
     });
@@ -349,8 +367,8 @@ describe("going to a citation's source in a virtualized list", () => {
 
   it("finds a reloaded answer by its quote in context, past later answers that repeat the quote, and through markdown", async () => {
     document.body.innerHTML = "";
-    const original: ChatMessage = { ...agentMessage("message-7"), finalText: "- The cause: **nginx** is out of [workers](https://nginx.org)." };
-    const later: ChatMessage = { ...agentMessage("message-8"), finalText: "Later, nginx is out of workers again" };
+    const original = reloadedMessage("message-7", "- The cause: **nginx** is out of [workers](https://nginx.org).");
+    const later = reloadedMessage("message-8", "Later, nginx is out of workers again");
     const list = fakeList(() => {
       (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-7:text"><p>The cause: <strong>nginx</strong> is out of workers.</p></div>`;
     });
@@ -358,6 +376,17 @@ describe("going to a citation's source in a virtualized list", () => {
     revealCitationInList({ citation: { ...citation, sourceId: "live-step:text" }, messages: [original, later], list, onSettled });
     expect(list.scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
     await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+  });
+
+  it("does not reveal a whole-answer quote in a later answer while the answer it came from is unmounted", () => {
+    document.body.innerHTML = "";
+    const list = fakeList(() => undefined);
+    (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-8-step:text"><p>Checking the logs.</p></div>`;
+    const onSettled = vi.fn();
+    const wholeAnswer = { ...citation, sourceId: "live-step:text", text: "Checking the logs.", prefix: "", suffix: "", start: 0, end: 18 };
+    revealCitationInList({ citation: wholeAnswer, messages: [reloadedMessage("message-7", "Checking the logs."), reloadedMessage("message-8", "Checking the logs.")], list, onSettled });
+    expect(onSettled).toHaveBeenCalledWith("missing");
+    expect(list.scrollToIndex).not.toHaveBeenCalled();
   });
 
   it("does not guess between two answers that both hold a whole-answer quote", () => {
