@@ -240,6 +240,20 @@ describe("incident message list", () => {
     expect(Math.abs(viewport.scrollTop - readingAt)).toBeLessThan(2);
   });
 
+  it("unfolds a collapsed table to show a quote in one of its folded rows", async () => {
+    const rows = Array.from({ length: 12 }, (_, index) => `| host-${String(index + 1).padStart(2, "0")} | ok |`).join("\n");
+    const quote = { threadId: "incident-1", sourceId: "m1:final", text: "host-11", start: 0, end: 7, prefix: "", suffix: "" };
+    mountList([{ id: "m0", kind: "user", text: "Which hosts?" }, agentMessage("m1", `| Host | State |\n| --- | --- |\n${rows}`), { id: "m2", kind: "user", text: joinCitations([quote], "And this one?") }]);
+    await vi.waitFor(() => { expect(rowFor("m1")?.textContent).toContain("host-01"); });
+    const folded = () => [...document.querySelectorAll("td")].find((cell) => cell.textContent === "host-11");
+    expect(folded()?.checkVisibility()).toBe(false);
+
+    await userEvent.click(document.querySelector<HTMLElement>('[aria-label="common.chat.citations.goToQuote"]')!);
+
+    await vi.waitFor(() => { expect(folded()?.checkVisibility()).toBe(true); });
+    await vi.waitFor(() => { expect(CSS.highlights.has("bitsentry-citation")).toBe(true); }, { timeout: 4000 });
+  });
+
   it("keeps the first visible row in place when a row above it grows", async () => {
     const messages = conversation(120);
     const list = mountList(messages);

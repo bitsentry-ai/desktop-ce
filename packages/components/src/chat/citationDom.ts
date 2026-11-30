@@ -37,15 +37,22 @@ function blockOf(node: Node, source: Element): Element {
 }
 
 function readSourceText(source: Element): SourceText {
-  const walker = source.ownerDocument.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+  const walker = source.ownerDocument.createTreeWalker(source, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const nodes: SourceText["nodes"] = [];
   let text = "";
   let previousBlock: Element | null = null;
+  // A hard line break separates its lines as a new block does.
+  let lineBreak = false;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.nodeType !== Node.TEXT_NODE) {
+      if (node.nodeName === "BR") lineBreak = true;
+      continue;
+    }
     const textNode = node as Text;
     if (!isQuotable(textNode)) continue;
     const block = blockOf(textNode, source);
-    if (previousBlock !== null && block !== previousBlock && text.length > 0 && !text.endsWith("\n")) text += "\n";
+    if ((lineBreak || (previousBlock !== null && block !== previousBlock)) && text.length > 0 && !text.endsWith("\n")) text += "\n";
+    lineBreak = false;
     previousBlock = block;
     nodes.push({ node: textNode, start: text.length });
     text += textNode.data;
@@ -275,6 +282,12 @@ function highlightApi(): { registry: HighlightRegistry; Highlight: HighlightCons
 
 const COMMENT_HIGHLIGHT_NAME = "bitsentry-citation-comment";
 
+/** Sent to a collapsed table that may hold a quote in a folded row, so it shows all its rows. */
+export const SHOW_FOLDED_ROWS_EVENT = "bitsentry-show-folded-rows";
+const FOLDED_TABLE_SELECTOR = '[data-collapsed="true"]';
+// Frames to wait for an unfolded table to show its rows.
+const UNFOLD_FRAMES = 10;
+
 /**
  * Marks the quoted text while its comment is being written, and keeps the range on the quote as the answer re-renders.
  * Calls onUnavailable once the source leaves the screen or the quote can no longer be found.
@@ -459,7 +472,13 @@ const looseText = (value: string) => flatten(value.replace(/[*_`~[\]]/g, "")).tr
 
 /** Message markdown near enough to what the reader sees to find a quote in it: no list, heading or table marks, links as their text. */
 function markdownAsText(markdown: string): string {
-  const lines = markdown.split("\n").map((line) => line.trimStart().replace(/^(?:[-*+>]|\d{1,9}[.)]|#{1,6}) /, "").replace(/\|/g, " "));
+  const lines = markdown.split("\n").map((line) => {
+    const text = line.trimStart().replace(/^(?:[-*+>]|\d{1,9}[.)]|#{1,6}) /, "");
+    // A table row's pipes separate cells and its delimiter row is not shown; a pipe anywhere else, such as in a
+    // shell command, is text.
+    if (!text.startsWith("|")) return text;
+    return /^[\s|:-]+$/.test(text) ? "" : text.replace(/\|/g, " ");
+  });
   return looseText(withoutLinkTargets(lines.join("\n")));
 }
 
@@ -563,7 +582,27 @@ export function revealCitationInList({
     }
   };
 
+  // A quote in a row a collapsed table folds away is not shown: unfold the table once, then go to the quote again.
+  let unfolded = false;
+  const unfoldAndRetry = (source: HTMLElement): boolean => {
+    const folded = unfolded ? [] : [...source.querySelectorAll(FOLDED_TABLE_SELECTOR)];
+    if (folded.length === 0) return false;
+    unfolded = true;
+    for (const table of folded) table.dispatchEvent(new Event(SHOW_FOLDED_ROWS_EVENT));
+    const retry = (attempt: number) => {
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (stopped) return;
+        if (resolveCitationRange(source, citation) === null && attempt < UNFOLD_FRAMES) retry(attempt + 1);
+        else scrollTo(source);
+      });
+    };
+    retry(1);
+    return true;
+  };
+
   const highlight = (source: HTMLElement, range: Range | null) => {
+    if (range === null && unfoldAndRetry(source)) return;
     // Screen readers follow focus, not scroll; leave someone already typing alone.
     const active = source.ownerDocument.activeElement;
     if (!(active instanceof HTMLElement) || !(active.isContentEditable || active.matches("input, textarea, select"))) {
@@ -622,6 +661,17 @@ export function revealCitationInList({
     );
   };
 
+  // The row of an answer found under another id; its quote can sit in a folded table row, which the lookup cannot see.
+  let movedRowId: string | null = null;
+  const unfoldMovedRow = () => {
+    if (unfolded || movedRowId === null || root === null) return;
+    const row = [...root.querySelectorAll("[data-message-id]")].find((element) => element.getAttribute("data-message-id") === movedRowId);
+    const folded = row === undefined ? [] : [...row.querySelectorAll(FOLDED_TABLE_SELECTOR)];
+    if (folded.length === 0) return;
+    unfolded = true;
+    for (const table of folded) table.dispatchEvent(new Event(SHOW_FOLDED_ROWS_EVENT));
+  };
+
   const waitForSource = (attempt: number) => {
     frame = null;
     if (stopped) return;
@@ -631,6 +681,7 @@ export function revealCitationInList({
       scrollTo(source);
       return;
     }
+    unfoldMovedRow();
     if (attempt >= REVEAL_MOUNT_FRAMES) {
       scrolling = false;
       settle("missing");
@@ -665,6 +716,7 @@ export function revealCitationInList({
     }
   }
   const index = holder?.index ?? movedMessage?.index ?? null;
+  if (holder === null && index !== null) movedRowId = messages[index]?.id ?? null;
   if (index === null || list === null) {
     settle("missing");
     dispose();

@@ -179,9 +179,10 @@ export function expandCitationsForModel(text: string): string {
 const normalizeWhitespace = (value: string) => value.replace(/\s+/g, " ");
 
 /**
- * Finds the quote again in its source's text: at its saved place if the text
- * there still matches, else wherever the quote appears with the same
- * surrounding text, else its only appearance. Null when it cannot be told apart.
+ * Finds the quote again in its source's text: where it appears with the same
+ * surrounding text, else its only appearance. Null when it cannot be told
+ * apart; as in T3 Code, the saved place does not break a tie, since the text
+ * may have moved.
  */
 export function findCitationRange(sourceText: string, citation: AssistantCitation): { start: number; end: number } | null {
   const normalized = normalizeWhitespace(sourceText);
@@ -191,9 +192,6 @@ export function findCitationRange(sourceText: string, citation: AssistantCitatio
     normalized.slice(Math.max(0, start - citation.prefix.length), start) === citation.prefix &&
     normalized.slice(start + quote.length, start + quote.length + citation.suffix.length) === citation.suffix;
 
-  if (normalized.slice(citation.start, citation.start + quote.length) === quote && matchesContext(citation.start)) {
-    return { start: citation.start, end: citation.start + quote.length };
-  }
   const occurrences: number[] = [];
   for (let start = normalized.indexOf(quote); start !== -1; start = normalized.indexOf(quote, start + 1)) occurrences.push(start);
   const withContext = occurrences.filter(matchesContext);

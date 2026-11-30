@@ -11,7 +11,8 @@ import {
   separateCitations,
   type AssistantCitation,
 } from "@bitsentry-ce/components/chat/citations";
-import { captureSelectionCitation, resolveCitationRange, revealCitationInList, type CitationRevealList } from "@bitsentry-ce/components/chat/citationDom";
+import { captureSelectionCitation, resolveCitationRange, revealCitationInList, SHOW_FOLDED_ROWS_EVENT, type CitationRevealList } from "@bitsentry-ce/components/chat/citationDom";
+import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import {
   addIncidentCitation,
@@ -89,6 +90,8 @@ describe("citations in a message", () => {
   it("finds a quote again after the text around it moved, and gives up when it is ambiguous", () => {
     expect(findCitationRange("Update. The cause: nginx is out of workers.", citation)).toEqual({ start: 19, end: 42 });
     expect(findCitationRange("nginx is out of workers; nginx is out of workers", { ...citation, prefix: "x", suffix: "y" })).toBeNull();
+    // A whole step cited while it read "healthy" does not pick one of two once the step repeats it.
+    expect(findCitationRange("healthy healthy", { ...citation, text: "healthy", prefix: "", suffix: "", start: 0, end: 7 })).toBeNull();
   });
 });
 
@@ -155,6 +158,13 @@ describe("citation capture", () => {
     } finally {
       Reflect.deleteProperty(Element.prototype, "checkVisibility");
     }
+  });
+
+  it("keeps the lines of a hard line break apart", () => {
+    document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><p>Line one<br>Line two</p></div></div>`;
+    const [first, second] = [...document.querySelector("p")!.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE) as Text[];
+    selectText(first, 5, second, 4);
+    expect(captureSelectionCitation(document.getElementById("viewport")!, "incident-1")?.citation.text).toBe("one\nLine");
   });
 
   it("keeps the text around a quote whole when it starts or ends inside an emoji", () => {
@@ -245,6 +255,30 @@ describe("a citation's comment in the composer", () => {
     rerender(chip(true));
     expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
     expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("saves and closes an open comment when a step's buttons take the composer's place", () => {
+    const onCitationCommentChange = vi.fn();
+    const onOpenChange = vi.fn();
+    const onSend = vi.fn();
+    const composer = (hostPanel?: React.ComponentProps<typeof Composer>["hostPanel"]) => (
+      <Composer
+        prompt="" onPromptChange={vi.fn()} onSend={onSend} onCancel={vi.fn()} isProcessing={false} isBlocked={false} isArchived={false}
+        composerImages={[]} onRemoveImage={vi.fn()} onPickImages={vi.fn()} onPickFiles={vi.fn()} onImageFilesSelected={vi.fn()} onPaste={vi.fn()}
+        imageInputRef={React.createRef<HTMLInputElement>()} fileInputRef={React.createRef<HTMLInputElement>()}
+        selectedProviderKey={null} selectedModelId="" onSelectProvider={vi.fn()} onSelectModel={vi.fn()} configuredProviderKeys={[]} providerConfigs={{}}
+        selectedModelCapability={undefined} thinkingEnabled={false} onThinkingToggle={vi.fn()}
+        citations={[{ ...citation, comment: undefined }]} onRemoveCitation={vi.fn()} onCitationCommentChange={onCitationCommentChange}
+        citationCommentEditor={() => ({ open: true, onOpenChange, onCancel: vi.fn() })}
+        hostPanel={hostPanel}
+      />
+    );
+    const { rerender } = render(composer());
+    fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+    rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
+    expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("stays open when Command+Enter cannot send the message", () => {
@@ -424,6 +458,18 @@ describe("going to a citation's source in a virtualized list", () => {
     expect(list.scrollToIndex).not.toHaveBeenCalled();
   });
 
+  it("finds a reloaded answer by a quote with a shell pipe in it", async () => {
+    document.body.innerHTML = "";
+    const list = fakeList(() => {
+      (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-7-step:text"><p>Run <code>journalctl -u nginx | tail -20</code> now.</p></div>`;
+    });
+    const onSettled = vi.fn();
+    const piped = { ...citation, sourceId: "live-step:text", text: "journalctl -u nginx | tail -20", prefix: "Run ", suffix: " now.", start: 4, end: 34 };
+    revealCitationInList({ citation: piped, messages: [reloadedMessage("message-7", "Run `journalctl -u nginx | tail -20` now."), { kind: "user", text: "Why?" }], list, onSettled });
+    expect(list.scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
+    await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+  });
+
   it("finds a reloaded answer by a quote across table cells", async () => {
     document.body.innerHTML = "";
     const table = "| Service | State |\n| --- | --- |\n| nginx | down |";
@@ -432,9 +478,35 @@ describe("going to a citation's source in a virtualized list", () => {
     });
     const onSettled = vi.fn();
     const acrossCells = { ...citation, sourceId: "live-step:text", text: "nginx\ndown", prefix: "Service State ", suffix: "", start: 14, end: 24 };
-    revealCitationInList({ citation: acrossCells, messages: [reloadedMessage("message-7", table), { kind: "user", text: "Why?" }], list, onSettled });
+    const later = reloadedMessage("message-9", "Earlier, nginx down for a minute.");
+    revealCitationInList({ citation: acrossCells, messages: [reloadedMessage("message-7", table), { kind: "user", text: "Why?" }, later], list, onSettled });
     expect(list.scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
     await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+  });
+
+  it("unfolds a reloaded answer's collapsed table to reach a quote in a folded row", async () => {
+    document.body.innerHTML = "";
+    Object.defineProperty(Element.prototype, "checkVisibility", {
+      configurable: true,
+      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
+    });
+    try {
+      const list = fakeList(() => {
+        const node = list.getScrollableNode() as HTMLElement;
+        node.innerHTML = `<div data-message-id="message-7"><div data-citation-source="message-7-step:text"><div data-collapsed="true"><table><tr><td>host-01</td></tr><tr style="display: none"><td>host-11</td></tr></table></div></div></div>`;
+        const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
+        table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
+          table.removeAttribute("data-collapsed");
+          table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
+        });
+      });
+      const onSettled = vi.fn();
+      const folded = { ...citation, sourceId: "live-step:text", text: "host-11", prefix: "host-01 ", suffix: "", start: 8, end: 15 };
+      revealCitationInList({ citation: folded, messages: [reloadedMessage("message-7", "| Host |\n| --- |\n| host-01 |\n| host-11 |")], list, onSettled });
+      await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+    }
   });
 
   it("does not pick another answer when the one it came from holds the quote in context twice", () => {
