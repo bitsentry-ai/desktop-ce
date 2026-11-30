@@ -262,12 +262,12 @@
   },
   "dependencies": {
     "@bitsentry/plugin-sdk": "workspace:*",
-    "better-sqlite3": "^12.6.2",
+    "better-sqlite3": "^12.11.1",
     "drizzle-orm": "^0.45.2",
     "effect": "3.22.0",
     "electron-log": "^5.4.3",
     "yaml": "^2.9.0",
-    "zod": "^4.3.6"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
