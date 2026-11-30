@@ -95,8 +95,8 @@ import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/p
 import { ErrorSourceCredentialsStore } from './error-source-credentials-store'
 import { LocalRunbookExecutionHost } from '@bitsentry-ce/desktop-cli/runtime/local-runbook-execution-host'
 import { DesktopShutdownCoordinator } from './shutdown-coordinator'
-import { formatDesktopStartupFingerprint } from './startup-fingerprint'
-import { registerDesktopManagedLlmModelHandler } from './llm-models'
+import { formatDesktopStartupFingerprint } from './format-desktop-startup-fingerprint'
+import { registerDesktopManagedLlmModelHandler } from './register-desktop-managed-llm-model-handler'
 
 type UpdaterController = ReturnType<typeof startAutoUpdater> | null
 type LocalAiProviderService = InstanceType<typeof CodingAgentsProviderService>

@@ -1,9 +1,4 @@
 {
-  "apps/desktop/scripts/notarize.ts": {
-    "local/filename-matches-export": {
-      "count": 1
-    }
-  },
   "apps/desktop/scripts/verify-r2-artifacts.ts": {
     "quality/no-known-value-widening": {
       "count": 1
@@ -632,25 +627,9 @@
       "count": 1
     }
   },
-  "apps/desktop/src/main/platform/app/dialog/dialog.handlers.ts": {
-    "local/filename-matches-export": {
-      "count": 1
-    }
-  },
   "apps/desktop/src/main/platform/app/electron/index.ts": {
     "local/no-multiline-ternary": {
       "count": 1
-    }
-  },
-  "apps/desktop/src/main/platform/app/electron/llm-models.ts": {
-    "local/filename-matches-export": {
-      "count": 1
-    },
-    "quality/no-unknown-returns": {
-      "count": 1
-    },
-    "quality/no-unsafe-dictionary-type": {
-      "count": 3
     }
   },
   "apps/desktop/src/main/platform/app/electron/main.ts": {
@@ -658,9 +637,12 @@
       "count": 1
     }
   },
-  "apps/desktop/src/main/platform/app/electron/startup-fingerprint.ts": {
-    "local/filename-matches-export": {
+  "apps/desktop/src/main/platform/app/electron/register-desktop-managed-llm-model-handler.ts": {
+    "quality/no-unknown-returns": {
       "count": 1
+    },
+    "quality/no-unsafe-dictionary-type": {
+      "count": 3
     }
   },
   "packages/coding-agents/src/agent-llm-adapter.service.ts": {
@@ -2545,11 +2527,6 @@
   "packages/core/tests/runbook-authoring.spec.ts": {
     "local/no-multiline-ternary": {
       "count": 2
-    }
-  },
-  "packages/core/tests/runbook-gateway.contract.ts": {
-    "local/filename-matches-export": {
-      "count": 1
     }
   },
   "packages/core/tests/runbook-worker-v2.spec.ts": {

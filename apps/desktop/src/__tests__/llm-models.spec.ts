@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerDesktopManagedLlmModelHandler } from '../main/platform/app/electron/llm-models'
+import { registerDesktopManagedLlmModelHandler } from '../main/platform/app/electron/register-desktop-managed-llm-model-handler'
 
 describe('desktop managed LLM model handler', () => {
   afterEach(() => {

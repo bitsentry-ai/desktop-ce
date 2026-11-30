@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createDesktopRunbookGateway } from "../src/features/runbooks/desktop-runbook.gateway";
-import { describeRunbookGatewayContract } from "./runbook-gateway.contract";
+import { describeRunbookGatewayContract } from "./describe-runbook-gateway-contract.contract";
 import type {
   RunbookContextV1,
   RunbookExecutionRecord,

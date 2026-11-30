@@ -87,7 +87,7 @@ publish:
 afterPack: scripts/electron-builder-after-pack.js
 
 # ── After-sign hook for macOS notarization ───────────────────────────────────
-afterSign: scripts/dist/notarize.js
+afterSign: scripts/dist/notarizing.js
 
 # ── Source map handling ──────────────────────────────────────────────────────
 # Strip source maps from production builds

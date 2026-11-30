@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
   },
 }))
 
-import { createDialogHandlers } from '../main/platform/app/dialog/dialog.handlers'
+import { createDialogHandlers } from '../main/platform/app/dialog/create-dialog-handlers.handlers'
 import {
   consumeApprovedRunbookExportPath,
   consumeApprovedRunbookImportPath,
