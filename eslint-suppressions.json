@@ -751,9 +751,6 @@
     }
   },
   "packages/coding-agents/src/coding-agents-provider.service.ts": {
-    "quality/no-chained-type-assertions": {
-      "count": 2
-    },
     "quality/no-known-value-widening": {
       "count": 2
     },
@@ -761,7 +758,7 @@
       "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 8
+      "count": 6
     }
   },
   "packages/coding-agents/src/coding-agents.handlers.ts": {
