@@ -509,6 +509,27 @@ describe("going to a citation's source in a virtualized list", () => {
     await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
   });
 
+  it("tells reloaded answers apart by letter case before ignoring it", async () => {
+    document.body.innerHTML = "";
+    const list = fakeList(() => undefined);
+    (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-7-step:text"><p>Run <code>curl -I https://api.example</code> now.</p></div>`;
+    const onSettled = vi.fn();
+    const command = { ...citation, sourceId: "live-step:text", text: "curl -I https://api.example", prefix: "Run ", suffix: " now.", start: 4, end: 31 };
+    revealCitationInList({ citation: command, messages: [reloadedMessage("message-7", "Run `curl -I https://api.example` now."), reloadedMessage("message-9", "Run `curl -i https://api.example` now.")], list, onSettled });
+    await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+  });
+
+  it("does not guess when several reloaded answers hold the quote but none with its context", () => {
+    document.body.innerHTML = "";
+    const list = fakeList(() => undefined);
+    (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-9-step:text"><table><tr><td>api</td><td>Not ready</td></tr></table></div>`;
+    const onSettled = vi.fn();
+    const snapshot = "```json\n[{\"host\":\"api\",\"state\":\"not_ready\"}]\n```";
+    const cell = { ...citation, sourceId: "live-step:text", text: "Not ready", prefix: "api ", suffix: "", start: 4, end: 13 };
+    revealCitationInList({ citation: cell, messages: [reloadedMessage("message-7", snapshot), reloadedMessage("message-9", snapshot)], list, onSettled });
+    expect(onSettled).toHaveBeenCalledWith("missing");
+  });
+
   it("finds a reloaded answer by a quote across table cells", async () => {
     document.body.innerHTML = "";
     const table = "| Service | State |\n| --- | --- |\n| nginx | down |";

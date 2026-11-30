@@ -469,11 +469,14 @@ function withoutLinkTargets(markdown: string): string {
 
 /** Text with markdown markers and whitespace runs left out, so rendered text and its markdown compare equal. */
 // Snake-case values read as words in a JSON record table ("not_ready" shows as "Not ready"), so underscores count as
-// spaces and case is ignored.
-const looseText = (value: string) => flatten(value.replace(/[*`~[\]]/g, "").replace(/_/g, " ")).trim().toLowerCase();
+// spaces. Letter case is ignored only when the exact text is nowhere, since case can matter ("curl -I" and "curl -i").
+const looseText = (value: string, ignoreCase = false) => {
+  const text = flatten(value.replace(/[*`~[\]]/g, "").replace(/_/g, " ")).trim();
+  return ignoreCase ? text.toLowerCase() : text;
+};
 
 /** Message markdown near enough to what the reader sees to find a quote in it: no list, heading or table marks, links as their text. */
-function markdownAsText(markdown: string): string {
+function markdownAsText(markdown: string, ignoreCase: boolean): string {
   // Inside a fenced code block every line is shown as written, such as a shell comment that starts with "# ".
   let inCode = false;
   const lines = markdown.split("\n").map((line) => {
@@ -488,7 +491,7 @@ function markdownAsText(markdown: string): string {
     if (!text.startsWith("|")) return text;
     return /^[\s|:-]+$/.test(text) ? "" : text.replace(/\|/g, " ");
   });
-  return looseText(withoutLinkTargets(lines.join("\n")));
+  return looseText(withoutLinkTargets(lines.join("\n")), ignoreCase);
 }
 
 /** The text an agent message shows, step by step, as markdown. */
@@ -499,24 +502,29 @@ function shownMarkdown(message: Extract<ChatMessage, { kind: "agent" }>): string
 
 /**
  * The agent message that holds the quote, for an answer reloaded under another id: the one message with the quote and
- * the text around it, else the only one with the quote at all. Ambiguous when the quote in context is not in exactly
- * one place.
+ * the text around it, else the only one with the quote at all. Ambiguous when that is not one place, so nothing is
+ * guessed. Letter case is ignored only when the exact text is in no message.
  */
 function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation): { index: number | null; ambiguous: boolean } {
-  const quote = looseText(citation.text);
-  const context = looseText(`${citation.prefix}${citation.text}${citation.suffix}`);
-  const inContext: Array<{ index: number; once: boolean }> = [];
-  const anywhere: number[] = [];
-  messages.forEach((message, index) => {
-    if (message.kind !== "agent") return;
-    const text = markdownAsText(shownMarkdown(message));
-    const first = text.indexOf(context);
-    if (first >= 0) inContext.push({ index, once: !text.includes(context, first + 1) });
-    else if (text.includes(quote)) anywhere.push(index);
-  });
+  const lookup = (ignoreCase: boolean) => {
+    const quote = looseText(citation.text, ignoreCase);
+    const context = looseText(`${citation.prefix}${citation.text}${citation.suffix}`, ignoreCase);
+    const inContext: Array<{ index: number; once: boolean }> = [];
+    const anywhere: number[] = [];
+    messages.forEach((message, index) => {
+      if (message.kind !== "agent") return;
+      const text = markdownAsText(shownMarkdown(message), ignoreCase);
+      const first = text.indexOf(context);
+      if (first >= 0) inContext.push({ index, once: !text.includes(context, first + 1) });
+      else if (text.includes(quote)) anywhere.push(index);
+    });
+    return { inContext, anywhere };
+  };
+  const exact = lookup(false);
+  const { inContext, anywhere } = exact.inContext.length + exact.anywhere.length > 0 ? exact : lookup(true);
   if (inContext.length > 1) return { index: null, ambiguous: true };
   if (inContext.length === 1) return { index: inContext[0].once ? inContext[0].index : null, ambiguous: !inContext[0].once };
-  return { index: anywhere.length === 1 ? anywhere[0] : null, ambiguous: false };
+  return { index: anywhere.length === 1 ? anywhere[0] : null, ambiguous: anywhere.length > 1 };
 }
 
 let activeReveal: (() => void) | null = null;
