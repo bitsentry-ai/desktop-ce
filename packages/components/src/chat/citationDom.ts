@@ -612,7 +612,9 @@ export function revealCitationInList({
       frame = requestAnimationFrame(() => {
         frame = null;
         if (stopped) return;
-        if (!holdsQuoteInContext(readSourceText(source).text, citation) && attempt < UNFOLD_FRAMES) retry(attempt + 1);
+        // The tables show their rows when they next render, which can be a few frames later.
+        const waiting = source.querySelector(FOLDED_TABLE_SELECTOR) !== null || !holdsQuoteInContext(readSourceText(source).text, citation);
+        if (waiting && attempt < UNFOLD_FRAMES) retry(attempt + 1);
         else scrollTo(source);
       });
     };

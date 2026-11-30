@@ -582,9 +582,14 @@ describe("going to a citation's source in a virtualized list", () => {
       const node = list.getScrollableNode() as HTMLElement;
       node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>Restart the pool</td></tr><tr style="display: none"><td>Restart the pool</td></tr></table></div></div>`;
       const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
+      // Like React, the table shows its rows a couple of frames after it is asked to, not at once.
       table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
-        table.removeAttribute("data-collapsed");
-        table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            table.removeAttribute("data-collapsed");
+            table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
+          });
+        });
       });
       const onSettled = vi.fn();
       revealCitationInList({ citation: { ...citation, text: "pool", prefix: "Restart the ", suffix: "", start: 29, end: 33 }, messages: [], list, onSettled });
