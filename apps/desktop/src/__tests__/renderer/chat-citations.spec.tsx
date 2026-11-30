@@ -497,6 +497,18 @@ describe("going to a citation's source in a virtualized list", () => {
     await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
   });
 
+  it("finds a reloaded answer by a value its JSON record table shows as words", async () => {
+    document.body.innerHTML = "";
+    const list = fakeList(() => {
+      (list.getScrollableNode() as HTMLElement).innerHTML = `<div data-citation-source="message-7-step:text"><table><tr><th>State</th></tr><tr><td>Not ready</td></tr><tr><td>Ready</td></tr></table></div>`;
+    });
+    const onSettled = vi.fn();
+    const cell = { ...citation, sourceId: "live-step:text", text: "Not ready", prefix: "State ", suffix: " Ready", start: 6, end: 15 };
+    revealCitationInList({ citation: cell, messages: [reloadedMessage("message-7", "```json\n[{\"state\":\"not_ready\"},{\"state\":\"ready\"}]\n```"), { kind: "user", text: "Why?" }], list, onSettled });
+    expect(list.scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
+    await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+  });
+
   it("finds a reloaded answer by a quote across table cells", async () => {
     document.body.innerHTML = "";
     const table = "| Service | State |\n| --- | --- |\n| nginx | down |";

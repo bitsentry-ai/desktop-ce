@@ -468,7 +468,9 @@ function withoutLinkTargets(markdown: string): string {
 }
 
 /** Text with markdown markers and whitespace runs left out, so rendered text and its markdown compare equal. */
-const looseText = (value: string) => flatten(value.replace(/[*_`~[\]]/g, "")).trim();
+// Snake-case values read as words in a JSON record table ("not_ready" shows as "Not ready"), so underscores count as
+// spaces and case is ignored.
+const looseText = (value: string) => flatten(value.replace(/[*`~[\]]/g, "").replace(/_/g, " ")).trim().toLowerCase();
 
 /** Message markdown near enough to what the reader sees to find a quote in it: no list, heading or table marks, links as their text. */
 function markdownAsText(markdown: string): string {
