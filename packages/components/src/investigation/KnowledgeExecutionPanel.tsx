@@ -164,7 +164,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
 /** The server's plain reason when the member's role refused the run; other failures keep the generic message. */
 function permissionRefusal(error: unknown): string | null {
   if (!(error instanceof Error) || typeof error !== "object") return null;
-  const data: unknown = Reflect.get(error, "data");
-  const code: unknown = typeof data === "object" && data !== null ? Reflect.get(data, "code") : undefined;
-  return code === "FORBIDDEN" ? error.message : null;
+  const data: unknown = "data" in error ? error.data : undefined;
+  if (typeof data !== "object" || data === null || !("code" in data)) return null;
+  return data.code === "FORBIDDEN" ? error.message : null;
 }

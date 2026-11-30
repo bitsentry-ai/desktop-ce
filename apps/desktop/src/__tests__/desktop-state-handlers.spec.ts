@@ -51,9 +51,8 @@ function createDesktopStateDatabase(): {
     $executeRawUnsafe: vi.fn().mockResolvedValue(undefined),
   };
 
-  const dbHandle: unknown = db;
   return {
-    db: dbHandle as DesktopStateDatabase,
+    db: db as DesktopStateDatabase,
     runbookActionCreate,
     investigationSessionCreate,
     investigationSessionDeleteMany,

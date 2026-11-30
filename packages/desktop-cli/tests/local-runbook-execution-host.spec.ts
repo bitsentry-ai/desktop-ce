@@ -152,12 +152,12 @@ describe('local runbook execution host', () => {
           createHeadlessRuntime: async () => { throw new Error('Unexpected execution replay') },
         })
         vi.spyOn(net, 'createConnection').mockImplementationOnce((...args) => {
-          const socket = Reflect.apply(connect, net, args) as net.Socket
+          const socket = connect(...args) as net.Socket
           if (kind === 'wait-response') return socket
           socket.pause()
           const write = socket.write
           socket.write = ((...writeArgs: unknown[]) => {
-            void closed.then(() => Reflect.apply(write, socket, writeArgs))
+            void closed.then(() => write.call(socket, ...writeArgs))
             return true
           }) as typeof socket.write
           socket.once('error', (error) => {

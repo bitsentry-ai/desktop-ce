@@ -272,7 +272,7 @@ function createTestDb() {
       }),
   );
 
-  const db: unknown = {
+  const db = {
     errorSource: {
       create,
       delete: vi.fn(),

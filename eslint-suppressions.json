@@ -196,13 +196,10 @@
   },
   "apps/desktop/src/__tests__/desktop-state-handlers.spec.ts": {
     "quality/no-known-value-widening": {
-      "count": 2
+      "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 2
-    },
-    "quality/no-widen-then-assert": {
-      "count": 1
     }
   },
   "apps/desktop/src/__tests__/dialog.handlers.spec.ts": {
@@ -217,13 +214,10 @@
   },
   "apps/desktop/src/__tests__/error-source-handlers.spec.ts": {
     "quality/no-known-value-widening": {
-      "count": 2
+      "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 9
-    },
-    "quality/no-widen-then-assert": {
-      "count": 1
     }
   },
   "apps/desktop/src/__tests__/error-source-sync.spec.ts": {
@@ -1389,9 +1383,6 @@
     "quality/no-known-value-widening": {
       "count": 1
     },
-    "quality/no-reflect-get": {
-      "count": 2
-    },
     "react-hooks/set-state-in-effect": {
       "count": 2
     }
@@ -2482,9 +2473,6 @@
     "quality/no-known-value-widening": {
       "count": 3
     },
-    "quality/no-object-parameters": {
-      "count": 1
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
     }
@@ -2899,9 +2887,6 @@
       "count": 3
     },
     "local/no-multiline-ternary": {
-      "count": 2
-    },
-    "quality/no-reflect-apply": {
       "count": 2
     },
     "quality/no-unsafe-dictionary-type": {
