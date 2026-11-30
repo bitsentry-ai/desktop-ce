@@ -1314,9 +1314,6 @@
     }
   },
   "packages/core/src/features/agent-runtime/host-tools.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-chained-type-assertions": {
       "count": 1
     },
@@ -1509,9 +1506,6 @@
     }
   },
   "packages/core/src/features/error-sources/desktop-error-sources.handlers.ts": {
-    "local/no-multiline-ternary": {
-      "count": 3
-    },
     "quality/no-known-value-widening": {
       "count": 9
     },

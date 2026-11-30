@@ -813,9 +813,8 @@ async function getRunbookExecution(
   }
 
   if (execution === null) {
-    throw new Error(requestedExecutionId === undefined
-      ? 'No runbook execution was found for this incident yet'
-      : `Runbook execution not found: ${requestedExecutionId}`)
+    const notFoundMessage = requestedExecutionId === undefined ? 'No runbook execution was found for this incident yet' : `Runbook execution not found: ${requestedExecutionId}`
+    throw new Error(notFoundMessage)
   }
 
   if (input.waitForCompletion === true) {
