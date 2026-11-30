@@ -35,6 +35,8 @@ import type {
   AgentSendRequest,
   AgentSessionStatus,
   AgentStartRequest,
+  DesktopMutationAcknowledgement,
+  IntegrationOperationWithPolicy,
 } from './contracts'
 import type {
   AllSettingsDto,
@@ -347,20 +349,20 @@ export function createDesktopLocalBitsentryServices({
         artifactBase64,
       })
     },
-    selectResource: (resource: import('@bitsentry-ce/core/features/plugins').IntegrationResource, selected: boolean) => ipcInvoke('plugins:selectResource', { threadId: resource.threadId, connectionId: resource.connectionId, resourceType: resource.resourceType, externalId: resource.externalId, selected }),
-    refreshResource: (input: import('@bitsentry-ce/core/features/plugins').LinkedResourceInput) => ipcInvoke('plugins:refreshResource', { threadId: input.threadId, connectionId: input.connectionId, resourceType: input.resourceType, externalId: input.externalId }),
+    selectResource: (resource: import('@bitsentry-ce/core/features/plugins').IntegrationResource, selected: boolean) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:selectResource', { threadId: resource.threadId, connectionId: resource.connectionId, resourceType: resource.resourceType, externalId: resource.externalId, selected }),
+    refreshResource: (input: import('@bitsentry-ce/core/features/plugins').LinkedResourceInput) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').IntegrationResource>('plugins:refreshResource', { threadId: input.threadId, connectionId: input.connectionId, resourceType: input.resourceType, externalId: input.externalId }),
     listResources: (threadId: string) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').IntegrationResource[]>('plugins:listResources', { threadId }),
-    renewOperation: (threadId: string, id: string) => ipcInvoke('plugins:renewOperation', { threadId, id }),
-    reconcileOperation: (threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string) => ipcInvoke('plugins:reconcileOperation', { threadId, id, applied, confirmed, externalId }),
+    renewOperation: (threadId: string, id: string) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:renewOperation', { threadId, id }),
+    reconcileOperation: (threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:reconcileOperation', { threadId, id, applied, confirmed, externalId }),
     listOperations: (threadId: string) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').IntegrationOperation[]>('plugins:listOperations', { threadId }),
-    approveOperation: (threadId: string, id: string, closeRequested: boolean) => ipcInvoke('plugins:approveOperation', { threadId, id, closeRequested }),
-    cancelOperation: (threadId: string, id: string) => ipcInvoke('plugins:cancelOperation', { threadId, id }),
+    approveOperation: (threadId: string, id: string, closeRequested: boolean) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:approveOperation', { threadId, id, closeRequested }),
+    cancelOperation: (threadId: string, id: string) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:cancelOperation', { threadId, id }),
     getCustomerReportIntake: (threadId: string) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake | null>('plugins:getCustomerReportIntake', { threadId }),
     answerCustomerReportIntake: (input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeAnswerInput) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeResult>('plugins:answerCustomerReportIntake', input),
     dismissCustomerReportIntake: (input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeDismissInput) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake>('plugins:dismissCustomerReportIntake', input),
     listConnections: () => ipcInvoke<IntegrationConnection[]>('plugins:listConnections', {}),
-    saveConnection: (input: IntegrationConnectionInput) => ipcInvoke('plugins:saveConnection', input),
-    removeConnection: (id: string) => ipcInvoke('plugins:removeConnection', { id }),
+    saveConnection: (input: IntegrationConnectionInput) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:saveConnection', input),
+    removeConnection: (id: string) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:removeConnection', { id }),
     async getStoredAuth(pluginId: string): Promise<Record<string, unknown>> {
       return ipcInvoke<Record<string, unknown>>('plugins:getStoredAuth', { pluginId })
     },

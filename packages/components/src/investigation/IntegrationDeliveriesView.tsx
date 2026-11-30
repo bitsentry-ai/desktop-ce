@@ -27,11 +27,11 @@ export interface IntegrationDelivery {
 }
 export interface IntegrationDeliveriesPort {
   list(threadId: string): Promise<IntegrationDelivery[]>;
-  retry(threadId: string, id: string): Promise<unknown>;
-  reconcile(threadId: string, id: string, externalId: string, confirmed: boolean): Promise<unknown>;
+  retry(threadId: string, id: string): Promise<IntegrationDelivery | undefined>;
+  reconcile(threadId: string, id: string, externalId: string, confirmed: boolean): Promise<IntegrationDelivery | undefined>;
   /** Hosts that gate external ticket creation let the engineer create or dismiss a held event, always with a reason. */
-  authorize?(threadId: string, id: string, reason: string): Promise<unknown>;
-  dismiss?(threadId: string, id: string, reason: string): Promise<unknown>;
+  authorize?(threadId: string, id: string, reason: string): Promise<IntegrationDelivery | undefined>;
+  dismiss?(threadId: string, id: string, reason: string): Promise<IntegrationDelivery | undefined>;
 }
 
 const CHANGES_CHANNEL = "itop:changes";
@@ -61,7 +61,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
   const [failure, setFailure] = useState<string | null>(null);
   // Once the provider has returned a ticket ID that is the only ID that can be reconciled; an earlier typed value never outlives it.
   const externalId = row.externalId ?? typedId.trim();
-  async function perform(action: () => Promise<unknown>) {
+  async function perform(action: () => Promise<IntegrationDelivery | undefined>) {
     setBusy(true);
     setFailure(null);
     try {
@@ -92,7 +92,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
 }
 
 function HeldReview({ row, threadId, disabled, service, perform }: {
-  row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; perform(action: () => Promise<unknown>): Promise<void>;
+  row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; perform(action: () => Promise<IntegrationDelivery | undefined>): Promise<void>;
 }) {
   const { t } = useTranslation();
   const { canOperate, operatorTitle } = useActionPermissions();

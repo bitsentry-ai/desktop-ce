@@ -1147,9 +1147,6 @@
     "quality/no-known-value-widening": {
       "count": 1
     },
-    "quality/no-unknown-returns": {
-      "count": 5
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
     }
@@ -1160,17 +1157,11 @@
     },
     "quality/no-known-value-widening": {
       "count": 1
-    },
-    "quality/no-unknown-returns": {
-      "count": 6
     }
   },
   "packages/components/src/investigation/IntegrationSourcesView.tsx": {
     "quality/no-known-value-widening": {
       "count": 5
-    },
-    "quality/no-unknown-returns": {
-      "count": 2
     }
   },
   "packages/components/src/investigation/KnowledgeExecutionPanel.tsx": {
@@ -1366,7 +1357,7 @@
   },
   "packages/components/src/services/contracts.ts": {
     "quality/no-unknown-returns": {
-      "count": 9
+      "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 14

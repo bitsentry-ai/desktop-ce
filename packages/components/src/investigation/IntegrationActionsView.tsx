@@ -17,11 +17,11 @@ import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { StructuredValue } from "../runbook/StructuredValue";
 export interface IntegrationOperationsPort {
   currentUserId?: number;
-  renew?(threadId: string, id: string): Promise<unknown>;
-  reconcile?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<unknown>;
+  renew?(threadId: string, id: string): Promise<IntegrationOperation | undefined>;
+  reconcile?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<IntegrationOperation | undefined>;
   list(threadId: string): Promise<IntegrationOperation[]>;
-  approve(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<unknown>;
-  cancel(threadId: string, id: string): Promise<unknown>;
+  approve(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<IntegrationOperation | undefined>;
+  cancel(threadId: string, id: string): Promise<IntegrationOperation | undefined>;
 }
 type StatusVariant = "warning" | "info" | "success" | "destructive" | "secondary";
 const STATUS_VARIANTS: Record<IntegrationOperation["status"], StatusVariant> = {
@@ -278,7 +278,7 @@ function OperationRecoveryControls({ row, service, disabled, onRefresh }: { row:
   const [externalId, setExternalId] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  async function perform(action: () => Promise<unknown>) {
+  async function perform(action: () => Promise<IntegrationOperation | undefined>) {
     setBusy(true);
     setFailure(null);
     try {

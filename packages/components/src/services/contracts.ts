@@ -551,6 +551,7 @@ export interface IntegrationActionPolicy {
   approverUserIds: number[];
   hardDenied: boolean;
 }
+export interface DesktopMutationAcknowledgement { ok: true }
 export interface IntegrationActionPoliciesPort {
   canEdit: boolean;
   list(connectionId: string): Promise<IntegrationActionPolicy[]>;
@@ -564,22 +565,22 @@ export type IntegrationOperationWithPolicy = import("@bitsentry-ce/core/features
 export interface PluginsServicePort {
   actionPolicies?: IntegrationActionPoliciesPort;
   currentUserId?: number;
-  refreshResource?(resource: import("@bitsentry-ce/core/features/plugins").LinkedResourceInput): Promise<unknown>;
-  selectResource?(resource: import("@bitsentry-ce/core/features/plugins").IntegrationResource, selected: boolean): Promise<unknown>;
-  renewOperation?(threadId: string, id: string): Promise<unknown>;
-  reconcileOperation?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<unknown>;
+  refreshResource?(resource: import("@bitsentry-ce/core/features/plugins").LinkedResourceInput): Promise<import("@bitsentry-ce/core/features/plugins").IntegrationResource | undefined>;
+  selectResource?(resource: import("@bitsentry-ce/core/features/plugins").IntegrationResource, selected: boolean): Promise<DesktopMutationAcknowledgement | undefined>;
+  renewOperation?(threadId: string, id: string): Promise<IntegrationOperationWithPolicy | undefined>;
+  reconcileOperation?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<IntegrationOperationWithPolicy | undefined>;
   listResources?(threadId: string): Promise<import("@bitsentry-ce/core/features/plugins").IntegrationResource[]>;
   listOperations?(threadId: string): Promise<IntegrationOperationWithPolicy[]>;
-  approveOperation?(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<unknown>;
-  cancelOperation?(threadId: string, id: string): Promise<unknown>;
+  approveOperation?(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<IntegrationOperationWithPolicy | undefined>;
+  cancelOperation?(threadId: string, id: string): Promise<IntegrationOperationWithPolicy | undefined>;
   /** The conversation's newest customer report intake, or null. */
   getCustomerReportIntake?(threadId: string): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake | null>;
   /** Applies one answer; the same client request ID applies once. A complete intake returns its saved report. */
   answerCustomerReportIntake?(input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeAnswerInput): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeResult>;
   dismissCustomerReportIntake?(input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeDismissInput): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake>;
   listConnections?(): Promise<IntegrationConnection[]>;
-  saveConnection?(input: IntegrationConnectionInput): Promise<unknown>;
-  removeConnection?(id: string): Promise<unknown>;
+  saveConnection?(input: IntegrationConnectionInput): Promise<DesktopMutationAcknowledgement | undefined>;
+  removeConnection?(id: string): Promise<DesktopMutationAcknowledgement | undefined>;
   list(): Promise<PluginDescriptor[]>;
   get(pluginId: string): Promise<PluginDescriptor | null>;
   listAvailable(
