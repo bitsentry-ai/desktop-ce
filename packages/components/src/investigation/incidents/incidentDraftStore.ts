@@ -6,8 +6,10 @@ import { joinCitations, separateCitations, withCitationComment, type AssistantCi
 /** The citation whose comment editor is open in an incident's composer. */
 interface OpenCitationComment {
   index: number;
-  /** Set right after Cite: the editor opens under the quoted text, and Cancel drops the citation. */
+  /** Set right after Cite: the editor opens under the quoted text. */
   sourceAnchor?: CitationSourceAnchor;
+  /** Set when that Cite added the citation; Cancel then drops it. */
+  added?: boolean;
 }
 
 interface IncidentDraftStore {
@@ -91,12 +93,12 @@ export function addIncidentCitation(incidentId: string, citation: AssistantCitat
   const same = existing.findIndex((quote) =>
     quote.sourceId === citation.sourceId && quote.start === citation.start && quote.end === citation.end);
   if (same !== -1) {
-    state.setOpenComment(incidentId, { index: same });
+    state.setOpenComment(incidentId, { index: same, ...(sourceAnchor === undefined ? {} : { sourceAnchor }) });
     return;
   }
   const citations = [...existing, citation];
   state.setCitations(incidentId, citations);
-  state.setOpenComment(incidentId, { index: citations.length - 1, ...(sourceAnchor === undefined ? {} : { sourceAnchor }) });
+  state.setOpenComment(incidentId, { index: citations.length - 1, added: true, ...(sourceAnchor === undefined ? {} : { sourceAnchor }) });
 }
 
 const NO_CITATIONS: AssistantCitation[] = [];
@@ -139,7 +141,7 @@ export function useIncidentCitations(incidentId: string): {
         onCancel: () => {
           const current = useIncidentDraftStore.getState().openComments[incidentId] as OpenCitationComment | undefined;
           // Cancel takes back a Cite pressed a moment ago, as in T3 Code.
-          if (current?.index === index && current.sourceAnchor !== undefined) remove(index);
+          if (current?.index === index && current.added === true) remove(index);
           else if (current?.index === index) setOpenComment(incidentId, null);
         },
       };

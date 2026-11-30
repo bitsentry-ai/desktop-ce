@@ -366,7 +366,10 @@ export function CitationChip({
   citation: AssistantCitation;
   onRemove?: () => void;
   commentEditor?: CitationCommentEditorState;
-  /** Set while a question takes the composer's place; an open comment is kept and its editor closes. */
+  /**
+   * Set while the chips are hidden: a question, step, card or notice takes their place. An editor that would sit by the
+   * chip saves its comment and closes; one under the quoted text stays open.
+   */
   hidden?: boolean;
 }) {
   const { t } = useTranslation();
@@ -398,12 +401,12 @@ export function CitationChip({
     return true;
   };
 
-  const closeForQuestion = useEffectEvent(() => {
-    if (open && settleDraft()) commentEditor?.onOpenChange(false);
+  const closeByHiddenChip = useEffectEvent(() => {
+    if (settleDraft()) commentEditor?.onOpenChange(false);
   });
   useEffect(() => {
-    if (hidden) closeForQuestion();
-  }, [hidden]);
+    if (hidden && open && sourceAnchor === undefined) closeByHiddenChip();
+  }, [hidden, open, sourceAnchor]);
 
   // The quoted text is marked while its comment is written.
   const currentCitation = useEffectEvent(() => citation);

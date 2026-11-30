@@ -160,15 +160,6 @@ export interface ComposerHostPanel {
   buttons?: { back?: ComposerHostButton; primary: ComposerHostButton };
 }
 
-/**
- * Whether a question, a step without text input or a host card takes the composer's place. Citation chips then give
- * way: a comment being written is saved and its editor closes. A notice alone does not, so citing stays possible while
- * chat is unavailable.
- */
-function panelTakesComposer(question: unknown, remediation: { input?: unknown } | undefined, host: ComposerHostPanel): boolean {
-  return question !== undefined || host.buttons !== undefined || (remediation !== undefined && remediation.input === undefined);
-}
-
 /** The host card shows while no question or step is open and the composer is idle; otherwise its chip shows. */
 function hostPanelParts(
   hostPanel: ComposerHostPanel | undefined,
@@ -350,7 +341,8 @@ export function Composer({
   const highlighted = asking || remediation !== undefined || host.card !== undefined;
   const notice = isBlocked ? blockedNotice : undefined;
   const hidesText = (remediation !== undefined && remediation.input === undefined) || host.buttons !== undefined || notice !== undefined;
-  const chipsGiveWay = panelTakesComposer(question, remediation, host);
+  // The chips sit in the text area, and a question hides them too.
+  const chipsHidden = hidesText || question !== undefined;
   const hasAttachOptions =
     composerSupportsPhotos || composerFileAccept?.includes(".csv") === true;
   // The IPC schemas refuse a longer message, so it never leaves the composer.
@@ -457,7 +449,7 @@ export function Composer({
       // Command/Ctrl+Enter in the comment saves it and sends the message, when the message could be sent.
       onSaveAndSend: (comment) => {
         // Without a queue, a message cannot go out while the agent runs, nor past a question, step or card.
-        if ((isProcessing && queue === undefined) || notice !== undefined || remediation !== undefined || panelTakesComposer(question, remediation, host)) return false;
+        if ((isProcessing && queue === undefined) || chipsHidden || remediation !== undefined) return false;
         const next = citations.map((citation, position) => (position === index ? withCitationComment(citation, comment) : citation));
         if (!composerCanSend(isBlocked, prompt, composerImages.length + next.length)) return false;
         if (joinCitations(next, prompt).length > CHAT_MESSAGE_MAX_LENGTH) return false;
@@ -595,7 +587,7 @@ export function Composer({
                   citation={citation}
                   onRemove={() => { removeCitation(index); }}
                   commentEditor={commentEditorFor(index)}
-                  hidden={chipsGiveWay}
+                  hidden={chipsHidden}
                 />
               ))}
             </div>

@@ -472,7 +472,14 @@ const looseText = (value: string) => flatten(value.replace(/[*_`~[\]]/g, "")).tr
 
 /** Message markdown near enough to what the reader sees to find a quote in it: no list, heading or table marks, links as their text. */
 function markdownAsText(markdown: string): string {
+  // Inside a fenced code block every line is shown as written, such as a shell comment that starts with "# ".
+  let inCode = false;
   const lines = markdown.split("\n").map((line) => {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inCode = !inCode;
+      return "";
+    }
+    if (inCode) return line;
     const text = line.trimStart().replace(/^(?:[-*+>]|\d{1,9}[.)]|#{1,6}) /, "");
     // A table row's pipes separate cells and its delimiter row is not shown; a pipe anywhere else, such as in a
     // shell command, is text.
@@ -593,7 +600,7 @@ export function revealCitationInList({
       frame = requestAnimationFrame(() => {
         frame = null;
         if (stopped) return;
-        if (resolveCitationRange(source, citation) === null && attempt < UNFOLD_FRAMES) retry(attempt + 1);
+        if (!holdsQuoteInContext(readSourceText(source).text, citation) && attempt < UNFOLD_FRAMES) retry(attempt + 1);
         else scrollTo(source);
       });
     };
@@ -602,7 +609,8 @@ export function revealCitationInList({
   };
 
   const highlight = (source: HTMLElement, range: Range | null) => {
-    if (range === null && unfoldAndRetry(source)) return;
+    // A quote not shown with its context may sit in a folded row, even when another row shows the same text.
+    if ((range === null || !holdsQuoteInContext(readSourceText(source).text, citation)) && unfoldAndRetry(source)) return;
     // Screen readers follow focus, not scroll; leave someone already typing alone.
     const active = source.ownerDocument.activeElement;
     if (!(active instanceof HTMLElement) || !(active.isContentEditable || active.matches("input, textarea, select"))) {
