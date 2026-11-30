@@ -216,7 +216,7 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                     <QueuedRowText message={message} />
                   </span>
                   <span className="flex items-center justify-end gap-1">
-                    {isEditing ? (
+                    {isEditing && (
                       <button
                         type="button"
                         aria-label={t("common.incidents.queue.cancelEdit")}
@@ -225,7 +225,8 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                       >
                         {t("common.actions.cancel")}
                       </button>
-                    ) : (
+                    )}
+                    {!isEditing && (
                       <>
                         <QueueTooltip label={t("common.incidents.queue.editTooltip")}>
                           <button

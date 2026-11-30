@@ -151,9 +151,8 @@ export function SendButton({
               className={cn(
                 "flex size-8 items-center justify-center rounded-full shadow-sm transition-all duration-150",
                 "enabled:cursor-pointer enabled:hover:scale-105 enabled:hover:bg-primary disabled:pointer-events-none disabled:shadow-none",
-                unavailable
-                  ? "bg-muted text-muted-foreground"
-                  : "bg-primary/90 text-primary-foreground disabled:opacity-30",
+                unavailable && "bg-muted text-muted-foreground",
+                !unavailable && "bg-primary/90 text-primary-foreground disabled:opacity-30",
               )}
             >
               <SendIcon showResume={showResume} isEditingQueuedMessage={isEditingQueuedMessage} isQueuing={isQueuing} isRunning={isRunning} />

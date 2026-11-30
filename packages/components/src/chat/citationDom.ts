@@ -398,23 +398,25 @@ function pulseCitation(source: HTMLElement, citation: AssistantCitation, initial
   }
   const at = (milliseconds: number) => milliseconds / HIGHLIGHT_TOTAL_MS;
   const holdEnd = at(HIGHLIGHT_TOTAL_MS - HIGHLIGHT_FADE_MS);
-  const keyframes: Keyframe[] = prefersReducedMotion()
-    ? [
-        { offset: 0, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
-      ]
-    : [
-        { offset: 0, [HIGHLIGHT_OPACITY]: 0 },
-        { offset: at(PULSE_DURATION_MS * 0.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: at(PULSE_DURATION_MS), [HIGHLIGHT_OPACITY]: 0 },
-        { offset: at(PULSE_DURATION_MS * 1.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
-      ];
-  const animation = typeof source.animate === "function"
-    ? source.animate(keyframes, { duration: HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" })
-    : null;
+  let keyframes: Keyframe[] = [
+    { offset: 0, [HIGHLIGHT_OPACITY]: 0 },
+    { offset: at(PULSE_DURATION_MS * 0.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+    { offset: at(PULSE_DURATION_MS), [HIGHLIGHT_OPACITY]: 0 },
+    { offset: at(PULSE_DURATION_MS * 1.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+    { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+    { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
+  ];
+  if (prefersReducedMotion()) {
+    keyframes = [
+      { offset: 0, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+      { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+      { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
+    ];
+  }
+  let animation: Animation | null = null;
+  if (typeof source.animate === "function") {
+    animation = source.animate(keyframes, { duration: HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" });
+  }
   const stop = () => {
     if (stopped) return;
     stopped = true;

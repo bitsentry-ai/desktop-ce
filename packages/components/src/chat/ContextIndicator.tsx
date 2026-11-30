@@ -64,22 +64,24 @@ export function ContextIndicator({
 }: ContextIndicatorProps) {
   const { t } = useTranslation();
   const usageUnavailable = unavailable || kind === "estimate";
-  const compactionThreshold = sandboxTokenBudget === undefined
-    ? undefined
-    : Math.min(
-        sandboxTokenBudget.inputLimit,
-        sandboxTokenBudget.costThreshold ?? Infinity,
-        sandboxTokenBudget.accountRequestCeiling ?? Infinity,
-      );
+  let compactionThreshold: number | undefined;
+  if (sandboxTokenBudget !== undefined) {
+    compactionThreshold = Math.min(
+      sandboxTokenBudget.inputLimit,
+      sandboxTokenBudget.costThreshold ?? Infinity,
+      sandboxTokenBudget.accountRequestCeiling ?? Infinity,
+    );
+  }
   const totalProcessed = inputTokens + outputTokens;
   const total = contextTokens ?? totalProcessed;
   const hasContextLimit = contextLimit !== undefined && contextLimit > 0;
   if (total === 0 && totalProcessed === 0 && !hasContextLimit) return null;
 
   const usageRatio = getUsageRatio(total, contextLimit, usageUnavailable);
-  const contextPercentage = hasContextLimit
-    ? Math.round((total / contextLimit) * 100)
-    : 0;
+  let contextPercentage = 0;
+  if (contextLimit !== undefined && contextLimit > 0) {
+    contextPercentage = Math.round((total / contextLimit) * 100);
+  }
   const progressPercentage = Math.min(Math.max(contextPercentage, 0), 100);
   const showMeter = hasContextLimit && !usageUnavailable;
   const radius = 6;
@@ -104,13 +106,14 @@ export function ContextIndicator({
       limit: formatCompact(contextLimit),
     });
   }
-  const progressLabel = hasContextLimit
-    ? t("common.contextIndicator.contextWindowProgressLabel", {
-        percentage: contextPercentage,
-        used: formatVerbose(total),
-        limit: formatVerbose(contextLimit),
-      })
-    : usageSummary;
+  let progressLabel = usageSummary;
+  if (contextLimit !== undefined && contextLimit > 0) {
+    progressLabel = t("common.contextIndicator.contextWindowProgressLabel", {
+      percentage: contextPercentage,
+      used: formatVerbose(total),
+      limit: formatVerbose(contextLimit),
+    });
+  }
   const provider =
     providerDisplayName ?? t("common.contextIndicator.defaultProvider");
   const ariaLabel = t("common.contextIndicator.contextWindowAriaLabel", {

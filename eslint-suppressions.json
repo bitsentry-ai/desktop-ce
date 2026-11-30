@@ -859,36 +859,15 @@
       "count": 3
     }
   },
-  "packages/components/src/chat/ComposerBlockedNotice.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/ComposerQuestionCard.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/ContextIndicator.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 3
-    }
-  },
   "packages/components/src/chat/JsonEvidenceBlock.tsx": {
     "local/filename-matches-export": {
       "count": 1
-    },
-    "local/no-multiline-ternary": {
-      "count": 2
     },
     "quality/no-unsafe-dictionary-type": {
       "count": 2
     }
   },
   "packages/components/src/chat/ModelPicker.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
     }
@@ -898,48 +877,17 @@
       "count": 1
     }
   },
-  "packages/components/src/chat/QueuedMessagesPanel.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
   "packages/components/src/chat/RemediationQuestionPanel.tsx": {
     "local/no-multiline-ternary": {
       "count": 5
     }
   },
-  "packages/components/src/chat/SendButton.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/ToolCallCard.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    }
-  },
-  "packages/components/src/chat/TraitsDropdown.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/TurnTimeline.tsx": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    }
-  },
   "packages/components/src/chat/citationDom.ts": {
-    "local/no-multiline-ternary": {
-      "count": 2
-    },
     "quality/no-unknown-returns": {
       "count": 1
     }
   },
   "packages/components/src/chat/citations.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-known-value-widening": {
       "count": 1
     }
@@ -950,9 +898,6 @@
     }
   },
   "packages/components/src/chat/runtimeProjection.ts": {
-    "local/no-multiline-ternary": {
-      "count": 1
-    },
     "quality/no-unsafe-dictionary-type": {
       "count": 1
     }
@@ -980,11 +925,6 @@
       "count": 1
     },
     "quality/no-unsafe-dictionary-type": {
-      "count": 1
-    }
-  },
-  "packages/components/src/chat/utils.ts": {
-    "local/no-multiline-ternary": {
       "count": 1
     }
   },

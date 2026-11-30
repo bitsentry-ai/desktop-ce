@@ -34,13 +34,12 @@ export function getProviderModelOptions(
   const hasCapabilitySnapshot =
     (providerKey === "codex" || providerKey === "claude_code") &&
     discoveredModels.length > 0;
-  const merged = hasCapabilitySnapshot
-    ? discoveredModels
-    : [
-      ...discoveredModels,
-      ...getCatalogModelIds(providerKey),
-      ...(saved?.model === undefined ? [] : [saved.model]),
-    ];
+  let merged = [
+    ...discoveredModels,
+    ...getCatalogModelIds(providerKey),
+    ...(saved?.model === undefined ? [] : [saved.model]),
+  ];
+  if (hasCapabilitySnapshot) merged = discoveredModels;
 
   return filterSelectableModelIds(providerKey, merged);
 }

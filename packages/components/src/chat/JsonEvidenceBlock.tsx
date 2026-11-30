@@ -67,10 +67,8 @@ function listVerdictOf(value: unknown): ListVerdict | null {
     .sort((a, b) => b.count - a.count);
   const firstReason = known[0].reason;
   const reason = firstReason !== null && known.every((verdict) => verdict.reason === firstReason) ? firstReason : null;
-  const items =
-    counts.length === 1 && reason !== null
-      ? known.map((verdict) => verdict.rest)
-      : value;
+  let items = value;
+  if (counts.length === 1 && reason !== null) items = known.map((verdict) => verdict.rest);
   return { counts, reason, items };
 }
 
@@ -116,10 +114,10 @@ function JsonEvidenceBlock({ code, rawBlock }: { code: string; rawBlock: ReactNo
     );
   }
 
-  const value =
-    Array.isArray(format.value) && format.value.length === 1 && typeof format.value[0] === "object" && format.value[0] !== null
-      ? (format.value[0] as unknown)
-      : format.value;
+  let value = format.value;
+  if (Array.isArray(format.value) && format.value.length === 1 && typeof format.value[0] === "object" && format.value[0] !== null) {
+    value = format.value[0] as unknown;
+  }
   const verdict = verdictOf(value);
   return (
     <div className="my-3 min-w-0 rounded-lg border border-border bg-muted/30 px-3 py-2.5">

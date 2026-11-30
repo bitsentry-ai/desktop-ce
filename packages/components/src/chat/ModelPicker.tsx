@@ -116,9 +116,10 @@ function buildTriggerPresentation({
     });
   }
 
-  const triggerRightIcon: ReactNode = isProviderLocked
-    ? <Lock size={9} className="shrink-0 opacity-50" />
-    : <ChevronDown size={10} className="shrink-0 opacity-60" />;
+  let triggerRightIcon: ReactNode = <ChevronDown size={10} className="shrink-0 opacity-60" />;
+  if (isProviderLocked) {
+    triggerRightIcon = <Lock size={9} className="shrink-0 opacity-50" />;
+  }
 
   return { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon };
 }

@@ -20,16 +20,14 @@ export function ToolCard({ card, messageId }: { card: ToolCallCard; messageId: s
   }
   const modelContext = card.modelContext?.trim();
   const progressText = card.progress?.trim() ?? "";
-  const progress =
-    card.state === "running" && progressText.length > 0
-      ? progressText
-      : undefined;
+  let progress: string | undefined;
+  if (card.state === "running" && progressText.length > 0) progress = progressText;
   // Host tools fail with a JSON payload aimed at the model. Show the sentence
   // and keep the codes and field paths behind the details disclosure.
-  const failure =
-    card.error !== undefined && card.error.trim().length > 0
-      ? parseHostToolError(card.error)
-      : undefined;
+  let failure: ReturnType<typeof parseHostToolError> | undefined;
+  if (card.error !== undefined && card.error.trim().length > 0) {
+    failure = parseHostToolError(card.error);
+  }
   const hasFailureDetails =
     failure !== undefined && (failure.structured || failure.summary !== failure.raw);
   let containerClassName = "flex w-fit max-w-xs items-center gap-2";

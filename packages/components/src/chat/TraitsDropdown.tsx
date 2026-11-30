@@ -82,9 +82,12 @@ function buildSummary(
   const parts: string[] = [];
   for (const option of options) {
     const rawValue = values[option.id];
-    const label = option.type === "select"
-      ? getSelectSummaryLabel(option, rawValue, t)
-      : getBooleanSummaryLabel(option, rawValue, t);
+    let label: string;
+    if (option.type === "select") {
+      label = getSelectSummaryLabel(option, rawValue, t);
+    } else {
+      label = getBooleanSummaryLabel(option, rawValue, t);
+    }
     if (label.length > 0) parts.push(label);
   }
   if (parts.length > 0) {

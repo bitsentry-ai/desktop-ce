@@ -74,13 +74,14 @@ export function QuestionOption({ label, hint, index, selected, disabled, onSelec
       onClick={onSelect}
       className={cn(compact ? OPTION_COMPACT : OPTION, tone)}
     >
-      {compact ? (
+      {compact && (
         <span className="flex min-w-0 flex-1 items-baseline gap-3">
           {pinned && <Plus size={14} aria-hidden="true" className="shrink-0 self-center" />}
           <span className={cn("whitespace-nowrap text-sm font-medium", !pinned && "text-foreground")}>{label}</span>
           {hint !== undefined && <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{hint}</span>}
         </span>
-      ) : (
+      )}
+      {!compact && (
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">{label}</span>
           {hint !== undefined && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
