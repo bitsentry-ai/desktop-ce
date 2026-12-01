@@ -125,6 +125,15 @@ export type DesktopBitsentryApi = {
       requestId: string;
     }>;
     clearAllCredentials?: () => Promise<{ ok: boolean }>;
+    onPingProgress?: (
+      callback: (event: {
+        requestId: string;
+        providerKey: string;
+        level: "info" | "chunk" | "error" | "done";
+        message: string;
+        at: string;
+      }) => void,
+    ) => () => void;
     listModels?: (
       providerKey: string,
       config: { apiKey?: string; baseUrl?: string },

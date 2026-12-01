@@ -41,7 +41,7 @@
         "src/features/analytics/index.ts",
         "src/features/auth/{auth.schemas,index}.ts",
         "src/features/desktop-state/desktop-state.handlers.ts",
-        "src/features/desktop/{desktop-database-client,desktop-database-seeding,desktop-edition-identity,desktop-electron-shell,desktop-llm-provider-settings,desktop-oauth-callback-bindings,desktop-preload-runtime}.ts",
+        "src/features/desktop/{desktop-database-client,desktop-database-seeding,desktop-edition-identity,desktop-electron-shell,desktop-ipc,desktop-llm-provider-settings,desktop-oauth-callback-bindings,desktop-preload-runtime}.ts",
         "src/features/diagnosis-workflow/domain/entities/DiagnosisRecord.ts",
         "src/features/diagnosis-workflow/domain/value-objects/index.ts",
         "src/features/diagnosis-workflow/index.ts",
@@ -83,7 +83,6 @@
         "src/layout/runbook-nav.ts",
         "src/layout/{DashboardLayout,Navbar,TopBar}.tsx",
         "src/lib/utils.ts",
-        "src/llm/modelCatalog.ts",
         "src/markdown.tsx",
         "src/runbook/{RunbookImportDialog,StructuredOutputDisplay}.tsx",
         "src/services/context.tsx",
@@ -101,8 +100,7 @@
         "src/runbook/{FinalOutputPreview,RunOutcomeLine,RunOutputBlock}.tsx",
         "src/runbook/runOutcome.ts",
         "src/layout/SidebarRows.tsx",
-        "src/chat/ComposerBlockedNotice.tsx",
-        "src/chat/citations.ts"
+        "src/chat/ComposerBlockedNotice.tsx"
       ],
       "project": [
         "src/**/*.{ts,tsx,css}",

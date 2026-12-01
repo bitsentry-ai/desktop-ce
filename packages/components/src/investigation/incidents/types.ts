@@ -1,5 +1,5 @@
 import type { JsonObject } from '../../json.types'
-import type { ModelCatalogProviderKey } from "../../llm/modelCatalog";
+import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   AccessLevel,
   AgentSessionState,

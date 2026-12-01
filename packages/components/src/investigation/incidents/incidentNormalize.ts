@@ -1,8 +1,8 @@
 import type { JsonObject } from '../../json.types'
 import { markdownToPlainText } from "../../lib/plainText";
-import { citationsToPlainText } from "../../chat/citations";
+import { citationsToPlainText } from "@bitsentry-ce/core/features/chat/citations";
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
-import type { ModelCatalogProviderKey } from "../../llm/modelCatalog";
+import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   AccessLevel,
   AgentActivityPhase,

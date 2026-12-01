@@ -21,8 +21,8 @@ import {
 import { createIPCHandler } from 'electron-trpc/main'
 import log from 'electron-log'
 import MenuBuilder from './menu'
-import { DesktopIpcDispatcher, createDesktopTrpcRouter } from '@bitsentry-ce/components/services'
-import { getCatalogModel, getCatalogModelIds } from '@bitsentry-ce/components/llm/modelCatalog'
+import { DesktopIpcDispatcher, createDesktopTrpcRouter } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
+import { getCatalogModel, getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import {
   createDesktopElectronShell,
   createDesktopMainWindow,

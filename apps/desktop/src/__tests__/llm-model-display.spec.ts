@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getProviderModelOptions } from '@bitsentry-ce/components/chat/utils'
-import { formatModelDisplayName, getModelDisplayName } from '@bitsentry-ce/components/llm/modelCatalog'
+import { formatModelDisplayName, getModelDisplayName } from '@bitsentry-ce/core/features/llm/modelCatalog'
 
 describe('model display names', () => {
   it('formats OpenCode provider-prefixed model slugs without leaking raw separators', () => {

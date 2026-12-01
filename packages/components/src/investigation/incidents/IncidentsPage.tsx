@@ -36,7 +36,7 @@ import {
 } from "../../ui/tooltip";
 import { useAgentService } from "../../services/hooks";
 import { useNow } from "../../hooks/useNow";
-import { type ModelCatalogProviderKey } from "../../llm/modelCatalog";
+import { type ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type {
   AccessLevel,

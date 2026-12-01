@@ -4,7 +4,7 @@ import { getProviderModelOptions } from "../chat/utils";
 import {
   filterSelectableModelIds,
   type ModelCatalogProviderKey,
-} from "./modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 
 export type DiscoveredModelCache = Readonly<Record<string, readonly string[]>>;
 

@@ -10,7 +10,7 @@ import {
   joinCitations,
   separateCitations,
   type AssistantCitation,
-} from "@bitsentry-ce/components/chat/citations";
+} from "@bitsentry-ce/core/features/chat/citations";
 import { captureSelectionCitation, resolveCitationRange, revealCitationInList, SHOW_FOLDED_ROWS_EVENT, type CitationRevealList } from "@bitsentry-ce/components/chat/citationDom";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import { RecordTableView } from "@bitsentry-ce/components/runbook/RecordTableView";

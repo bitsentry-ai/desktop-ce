@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { CitationCommentEditorState } from "../../chat/CitationControls";
 import type { CitationSourceAnchor } from "../../chat/citationDom";
-import { joinCitations, separateCitations, withCitationComment, type AssistantCitation } from "../../chat/citations";
+import { joinCitations, separateCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 
 /** The citation whose comment editor is open in an incident's composer. */
 interface OpenCitationComment {

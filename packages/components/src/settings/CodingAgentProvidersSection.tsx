@@ -8,7 +8,7 @@ import {
   filterSelectableModelIds,
   getCatalogModelIds,
   getModelDisplayName,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { useTranslation } from '@bitsentry-ce/i18n'
 import { resolveSyncedDefaultModel } from './resolveSyncedDefaultModel'
 import { settingsDescriptionClass, settingsPageTitleClass } from './SettingsRow'

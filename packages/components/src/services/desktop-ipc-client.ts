@@ -2,7 +2,7 @@ import type { JsonObject } from '../json.types'
 import {
   DESKTOP_RPC_CHANNEL_SET,
   type DesktopRpcChannel,
-} from "./desktop-ipc-contract";
+} from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 
 export interface DesktopIpcClientErrorShape {
   code: string;

@@ -7,7 +7,7 @@ import {
   getEffectiveComposerOptions,
   getModelCapability,
   type ModelCatalogProviderKey,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 
 vi.mock('@bitsentry-ce/i18n', () => ({
   useTranslation: () => ({

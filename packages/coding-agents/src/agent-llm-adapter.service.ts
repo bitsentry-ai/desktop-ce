@@ -35,7 +35,7 @@ import {
   getComposerDefaultTraitValues,
   getModelContextWindowLimit,
   resolveCatalogModel,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { z } from "zod";
 
 export const llmProviderKeySchema = z.enum([

@@ -13,7 +13,7 @@ import type {
   ComposerOptionDescriptor,
   ComposerSelectOption,
   ComposerBooleanOption,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 interface TraitsDropdownProps {

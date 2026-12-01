@@ -7,7 +7,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
-import { joinCitations } from "@bitsentry-ce/components/chat/citations";
+import { joinCitations } from "@bitsentry-ce/core/features/chat/citations";
 
 const commits = new Map<string, number>();
 

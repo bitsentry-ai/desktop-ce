@@ -27,7 +27,7 @@ import {
   setAgentThreadRuntimeState,
   settleInterruptedAgentTurn,
 } from '@bitsentry-ce/components/chat/runtimeProjection'
-import { expandCitationsForModel } from '@bitsentry-ce/components/chat/citations'
+import { expandCitationsForModel } from '@bitsentry-ce/core/features/chat/citations'
 import {
   validateToolInput,
   getTool,

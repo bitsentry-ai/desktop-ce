@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCatalogModelIds } from '@bitsentry-ce/components/llm/modelCatalog'
+import { getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
 
 const mocks = vi.hoisted(() => ({
   getProviders: vi.fn(),

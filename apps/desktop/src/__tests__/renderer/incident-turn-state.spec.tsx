@@ -10,7 +10,7 @@ import { ResponseStalledBadge } from "@bitsentry-ce/components/chat/ResponseStal
 import { isTurnStalled, TURN_STALL_AFTER_MS } from "@bitsentry-ce/components/chat/turnTimelineRows";
 import { TurnStopContext } from "@bitsentry-ce/components/chat/turnStop";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
-import type { ModelCatalogEntry } from "@bitsentry-ce/components/llm/modelCatalog";
+import type { ModelCatalogEntry } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 
 vi.mock("@bitsentry-ce/i18n", () => ({

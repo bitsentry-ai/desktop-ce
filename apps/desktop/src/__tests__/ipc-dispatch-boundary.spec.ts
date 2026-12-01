@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { DesktopIpcDispatcher } from '@bitsentry-ce/components/services'
+import { DesktopIpcDispatcher } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
 import { validateIpcPayload } from '../main/platform/app/ipc/schemas'
 
 function createDispatcher(): DesktopIpcDispatcher {

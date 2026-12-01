@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
 import type { ComposerQueue } from "@bitsentry-ce/components/chat/QueuedMessagesPanel";
-import type { AssistantCitation } from "@bitsentry-ce/components/chat/citations";
+import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 
 vi.mock("@bitsentry-ce/i18n", () => ({
   useTranslation: () => ({

@@ -33,7 +33,7 @@ import {
   getEffectiveComposerOptions,
   getModelContextWindowLimit,
   providerSupportsPlanMode,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
   FileText,
@@ -63,7 +63,7 @@ import { ContextIndicator } from "./ContextIndicator";
 import { QueuedMessagesPanel, type ComposerQueue } from "./QueuedMessagesPanel";
 import { resolveComposerDispatchMode } from "./composerDispatch";
 import { CitationChip, type CitationCommentEditorState } from "./CitationControls";
-import { CHAT_MESSAGE_MAX_LENGTH, joinCitations, withCitationComment, type AssistantCitation } from "./citations";
+import { CHAT_MESSAGE_MAX_LENGTH, joinCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import type { AgentMessageDelivery } from "../services/contracts";
 
 /** A stable key per citation: where it quotes from, and which repeat of the same quote it is. */

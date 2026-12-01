@@ -11,7 +11,7 @@ import {
   type AccessLevel,
 } from './composer.js'
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
-import { resolveCatalogModelId } from '@bitsentry-ce/components/llm/modelCatalog'
+import { resolveCatalogModelId } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { prependRunbookOnlyScope } from './runbook-only-scope.js'
 
 export interface CodingAgentDebugRecorder {

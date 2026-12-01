@@ -23,7 +23,7 @@ import {
   executeClaudeCode,
   type ClaudeCodeExecutionOptions,
 } from "./claude-code-provider.service.js";
-import { getCatalogModelIds } from "@bitsentry-ce/components/llm/modelCatalog";
+import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { CodexAppServerClient } from "./codex-app-server-client.js";
 import { closePooledProcesses } from "./process-pool.js";
 import {

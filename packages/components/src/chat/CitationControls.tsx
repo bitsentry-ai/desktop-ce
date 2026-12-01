@@ -17,7 +17,7 @@ import {
   CITATION_MAX_TEXT_LENGTH,
   citationLabel,
   type AssistantCitation,
-} from "./citations";
+} from "@bitsentry-ce/core/features/chat/citations";
 import {
   captureSelectionCitation,
   findCitationSource,

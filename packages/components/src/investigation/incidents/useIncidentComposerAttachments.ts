@@ -1,5 +1,5 @@
 import { useRef, useState, type ClipboardEvent } from "react";
-import type { ModelCatalogEntry } from "../../llm/modelCatalog";
+import type { ModelCatalogEntry } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   ComposerAttachment,
   ComposerTextAttachmentMimeType,

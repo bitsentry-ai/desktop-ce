@@ -12,7 +12,7 @@ import { TurnTimeline } from "./TurnTimeline";
 import { isInterruptedAgentTurn } from "./runtimeProjection";
 import { isTurnStalled } from "./turnTimelineRows";
 import { CitationCard } from "./CitationControls";
-import { splitCitations, type MessageSegment } from "./citations";
+import { splitCitations, type MessageSegment } from "@bitsentry-ce/core/features/chat/citations";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
   CheckIcon,

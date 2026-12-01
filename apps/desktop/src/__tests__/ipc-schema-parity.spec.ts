@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { DESKTOP_RPC_CHANNELS } from '@bitsentry-ce/components/services'
+import { DESKTOP_RPC_CHANNELS } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
 import { validateIpcPayload } from '../main/platform/app/ipc/schemas'
 
 describe('desktop IPC schema parity', () => {

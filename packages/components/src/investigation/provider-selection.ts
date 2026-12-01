@@ -1,6 +1,6 @@
 import type { SavedProviderConfig } from "../chat/types";
 import { getProviderModelOptions } from "../chat/utils";
-import type { ModelCatalogProviderKey } from "../llm/modelCatalog";
+import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 
 export interface IncidentModelSelection {
   modelId: string;

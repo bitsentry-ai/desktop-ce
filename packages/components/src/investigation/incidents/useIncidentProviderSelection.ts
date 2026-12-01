@@ -3,7 +3,7 @@ import {
   type ModelCatalogEntry,
   type ModelCatalogProviderKey,
   getModelCapability,
-} from "../../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import {
   type DiscoveredModelCache,
   getProviderModelOptionsWithDiscovery,

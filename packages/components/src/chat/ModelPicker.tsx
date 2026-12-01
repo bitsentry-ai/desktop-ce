@@ -29,7 +29,7 @@ import {
   getProviderModelCatalog,
   getModelDisplayName,
   isCliProvider,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { getProviderModelOptions } from "./utils";
 import type { SavedProviderConfig, ThreadStatus } from "./types";
 import { getProviderLogo } from "./ProviderLogos";

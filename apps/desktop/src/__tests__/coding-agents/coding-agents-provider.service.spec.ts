@@ -35,7 +35,7 @@ import {
 import {
   getCatalogModel,
   getCatalogModelIds,
-} from "@bitsentry-ce/components/llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 
 const cli = {
   detectBinary: vi.fn(),

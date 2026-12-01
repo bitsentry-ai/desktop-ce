@@ -6,7 +6,7 @@
  * keeps them apart.
  */
 
-import { buildCitation, findCitationRange, type AssistantCitation } from "./citations";
+import { buildCitation, findCitationRange, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import { openDisclosure } from "./disclosureStore";
 import { deriveTurnTimeline, finalTextSourceId, iterationTextSourceId } from "./turnTimelineRows";
 import { isSelectionRectVisible, type SelectionRect } from "./selectionActions";

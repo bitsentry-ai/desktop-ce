@@ -18,7 +18,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import type { AgentQueuedMessage } from "./types";
-import { citationsToPlainText } from "./citations";
+import { citationsToPlainText } from "@bitsentry-ce/core/features/chat/citations";
 
 export interface ComposerQueue {
   messages: AgentQueuedMessage[];

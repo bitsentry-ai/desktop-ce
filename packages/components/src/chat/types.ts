@@ -280,7 +280,7 @@ export type {
   ComposerSelectOption as SelectOptionDescriptor,
   ComposerBooleanOption as BooleanOptionDescriptor,
   ComposerOptionDescriptor as OptionDescriptor,
-} from '../llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 
 // ---------------------------------------------------------------------------
 // Well-known option IDs

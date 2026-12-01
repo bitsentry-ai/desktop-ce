@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { AgentRuntimeService } from '../main/features/agent-runtime/services/agent-runtime.service'
 import type { AgentRuntimeLlmAdapter } from '../main/features/agent-runtime/services/agent-runtime.service'
-import { joinCitations } from '@bitsentry-ce/components/chat/citations'
+import { joinCitations } from '@bitsentry-ce/core/features/chat/citations'
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
 

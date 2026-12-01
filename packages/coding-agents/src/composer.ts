@@ -26,7 +26,7 @@ export type {
   ComposerSelectOption as SelectOptionDescriptor,
   ComposerBooleanOption as BooleanOptionDescriptor,
   ComposerOptionDescriptor as OptionDescriptor,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 
 export type CodexPolicies = {
   approvalPolicy: 'untrusted' | 'on-request' | 'never'

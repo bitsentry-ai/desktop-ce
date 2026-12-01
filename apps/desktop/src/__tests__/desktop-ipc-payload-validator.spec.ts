@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { createDesktopIpcPayloadValidator } from '@bitsentry-ce/components/services'
+import { createDesktopIpcPayloadValidator } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
 
 function createValidator() {
   const looseObjectSchema = z.looseObject({})

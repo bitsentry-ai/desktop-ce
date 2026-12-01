@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatBubble, hasWaitingAgentIndicator } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
-import { getModelCapability } from "@bitsentry-ce/components/llm/modelCatalog";
-import type { ModelCatalogEntry } from "@bitsentry-ce/components/llm/modelCatalog";
+import { getModelCapability } from "@bitsentry-ce/core/features/llm/modelCatalog";
+import type { ModelCatalogEntry } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 
 let traitTranslations: Record<string, string> = {

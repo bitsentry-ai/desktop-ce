@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 import {
   getModelDisplayName,
   resolveCatalogModel,
-} from "../../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { LlmModelOption, RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
 
 type RunbookLlmActionFieldsProps = Pick<

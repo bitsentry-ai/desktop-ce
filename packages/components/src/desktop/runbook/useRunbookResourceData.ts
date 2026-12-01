@@ -4,7 +4,7 @@ import {
   getCatalogModelIds,
   getModelDisplayName,
   type ModelCatalogProviderKey,
-} from "../../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   DesktopRpcChannel,
   ErrorSourceRow,

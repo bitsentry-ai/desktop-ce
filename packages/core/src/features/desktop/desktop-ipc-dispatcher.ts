@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from '../json.types'
+import type { JsonObject, JsonValue } from "../../shared/json"
 import { ZodError } from "zod";
 import {
   DESKTOP_RPC_CHANNELS,
