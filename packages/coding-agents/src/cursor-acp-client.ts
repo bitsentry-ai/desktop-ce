@@ -1,8 +1,9 @@
+import type { JsonObject } from './json.types.js'
 import { spawn } from 'child_process'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
 import readline from 'readline'
 import { EventEmitter } from 'events'
-import { createCodingAgentsProcessEnv } from './coding-agents-process-env.js'
+import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import { codingAgentsLogger as log } from './logger.js'
 import { terminateProcessTree } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 
@@ -67,7 +68,7 @@ function getJsonRpcMethod(value: unknown): string | undefined {
   return value
 }
 
-function getCursorMessageMetadata(parsed: Record<string, unknown>): CursorMessageMetadata {
+function getCursorMessageMetadata(parsed: JsonObject): CursorMessageMetadata {
   return {
     hasId: Object.prototype.hasOwnProperty.call(parsed, 'id'),
     id: getJsonRpcId(parsed.id),
@@ -106,9 +107,9 @@ function appendStderrTail(message: string, stderrTail: string): string {
   return `${message}\nCursor stderr:\n${trimmedTail}`
 }
 
-function parseJsonObjectLine(line: string): Record<string, unknown> | null {
+function parseJsonObjectLine(line: string): JsonObject | null {
   try {
-    return JSON.parse(line) as Record<string, unknown>
+    return JSON.parse(line) as JsonObject
   } catch (error) {
     log.warn('[cursor-acp] Invalid JSON from stdout:', line.slice(0, 200))
     return { parseError: String(error), raw: line.slice(0, 500) }
@@ -244,7 +245,7 @@ export class CursorAcpClient extends EventEmitter {
   private handleRpcResponse(
     id: CursorJsonRpcId,
     hasError: boolean,
-    parsed: Record<string, unknown>,
+    parsed: JsonObject,
   ): void {
     const pending = this.pending.get(id)
     if (pending === undefined) {
@@ -265,14 +266,14 @@ export class CursorAcpClient extends EventEmitter {
     pending.resolve(parsed.result)
   }
 
-  async sendRequest(method: string, params?: unknown): Promise<unknown> {
+  async sendRequest<T>(method: string, params?: unknown): Promise<T> {
     const child = this.child
     if (this.closed || child === null || !child.stdin.writable) {
       throw new Error(`Cannot send ${method}: Cursor ACP client is not running`)
     }
 
     const id = this.nextId++
-    return new Promise<unknown>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(
@@ -280,7 +281,12 @@ export class CursorAcpClient extends EventEmitter {
         ))
       }, this.requestTimeoutMs)
 
-      this.pending.set(id, { method, timeout, resolve, reject })
+      this.pending.set(id, {
+        method,
+        timeout,
+        resolve: (value) => { resolve(value as T); },
+        reject,
+      })
       this.writeMessage({ jsonrpc: '2.0', id, method, params })
     })
   }

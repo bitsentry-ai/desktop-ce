@@ -1,11 +1,12 @@
+import type { JsonObject } from './json.types.js'
 import { execFile, spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import readline from 'readline'
 import { access, constants, readdir } from 'fs/promises'
 import path from 'path'
 import type { CLIProbeResult, CLIProbeErrorKind } from './types.js'
-import { createClaudeCodeSubscriptionEnv } from './claude-code-env.js'
-import { createCodingAgentsProcessEnv } from './coding-agents-process-env.js'
+import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
+import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import { resolveOpenCodeWindowsBinary } from './cli-binary-resolution.js'
 import {
   buildWindowsCmdCommandLine,
@@ -82,12 +83,12 @@ function toProbeError(error: unknown, fallbackKind: CLIProbeErrorKind): CLIProbe
   return new CLIProbeError(String(error), fallbackKind)
 }
 
-function getUnknownRecord(value: unknown): Record<string, unknown> | undefined {
+function getUnknownRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
-function parseJsonRecord(value: string): Record<string, unknown> | undefined {
+function parseJsonRecord(value: string): JsonObject | undefined {
   const parsed: unknown = JSON.parse(value)
   return getUnknownRecord(parsed)
 }
@@ -713,7 +714,7 @@ function authWarningMessage(auth: CLIProbeResult['auth'], providerName: string):
   return undefined
 }
 
-function authStatusFromRecordFlags(record: Record<string, unknown> | undefined): CLIProbeResult['auth'] | undefined {
+function authStatusFromRecordFlags(record: JsonObject | undefined): CLIProbeResult['auth'] | undefined {
   if (record === undefined) return undefined
   if (record.authenticated === true || record.loggedIn === true || record.auth === true) {
     return { status: 'authenticated' }
@@ -909,7 +910,7 @@ function parseOpenCodeJsonAuth(stdout: string): CLIProbeResult['auth'] | undefin
   }
 }
 
-function parseOpenCodeRecordAuth(record: Record<string, unknown> | undefined): CLIProbeResult['auth'] | undefined {
+function parseOpenCodeRecordAuth(record: JsonObject | undefined): CLIProbeResult['auth'] | undefined {
   if (record === undefined) return undefined
 
   const providers = getOpenCodeAuthenticatedProviders(record)
@@ -981,7 +982,7 @@ function isOpenCodeModelCharacter(value: string | undefined): boolean {
   )
 }
 
-function getOpenCodeAuthenticatedProviders(record: Record<string, unknown>): unknown[] | undefined {
+function getOpenCodeAuthenticatedProviders(record: JsonObject): unknown[] | undefined {
   const providers = getUnknownArray(record.providers)
   if (providers !== undefined) return providers
   return getUnknownArray(record.authenticated)
@@ -1265,7 +1266,7 @@ async function hasOpenCodeFreeModels(
 }
 
 function handleCursorInitializeResponse(
-  parsed: Record<string, unknown>,
+  parsed: JsonObject,
   resolve: () => void,
   reject: (error: Error) => void,
 ): void {
@@ -1291,7 +1292,7 @@ function handleCursorInitializeResponse(
   resolve()
 }
 
-function parseProbeLine(line: string): Record<string, unknown> | undefined {
+function parseProbeLine(line: string): JsonObject | undefined {
   try {
     return parseJsonRecord(line)
   } catch {
@@ -1308,7 +1309,7 @@ function authStatusFromCodexError(error: unknown): CLIProbeResult['auth'] {
   return { status: 'unknown' }
 }
 
-function authStatusFromCodexAccount(result: Record<string, unknown> | undefined): CLIProbeResult['auth'] {
+function authStatusFromCodexAccount(result: JsonObject | undefined): CLIProbeResult['auth'] {
   if (result === undefined) return { status: 'unknown' }
 
   const account = getUnknownRecord(result.account)
@@ -1320,8 +1321,8 @@ function authStatusFromCodexAccount(result: Record<string, unknown> | undefined)
 }
 
 function isAuthenticatedCodexAccount(
-  result: Record<string, unknown>,
-  account: Record<string, unknown> | undefined,
+  result: JsonObject,
+  account: JsonObject | undefined,
 ): boolean {
   const email = result.email
   return (
@@ -1334,7 +1335,7 @@ function isAuthenticatedCodexAccount(
 }
 
 function handleCodexInitializeResponse(
-  parsed: Record<string, unknown>,
+  parsed: JsonObject,
   accountId: number,
   writeMessage: (message: unknown) => void,
   reject: (error: Error) => void,
@@ -1349,7 +1350,7 @@ function handleCodexInitializeResponse(
 }
 
 function handleCodexAccountResponse(
-  parsed: Record<string, unknown>,
+  parsed: JsonObject,
   resolve: (auth: CLIProbeResult['auth']) => void,
 ): void {
   if (parsed.error !== undefined) {

@@ -1,4 +1,5 @@
+import type { JsonObject } from './json.types.js'
 export interface CodingAgentsDebugRecorder {
-  recordEvent(stage: string, data: Record<string, unknown>): void
-  recordAnomaly(stage: string, data: Record<string, unknown>): void
+  recordEvent(stage: string, data: JsonObject): void
+  recordAnomaly(stage: string, data: JsonObject): void
 }

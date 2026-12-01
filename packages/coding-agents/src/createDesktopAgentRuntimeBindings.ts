@@ -12,9 +12,7 @@ import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/pl
 import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import type { AgentQueuePersistence } from '@bitsentry-ce/core/features/agent-runtime'
 
-export function createDesktopAgentRuntimeBindings(
-  debugHooks: AgentRuntimeDebugHooks,
-): {
+export type DesktopAgentRuntimeBindings = {
   AgentRuntimeService: new (
     windowGetter: () => AgentRuntimeWindow | null,
     llmAdapter: AgentRuntimeLlmAdapter,
@@ -27,7 +25,11 @@ export function createDesktopAgentRuntimeBindings(
     saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
     queueStore?: AgentQueuePersistence,
   ) => SharedAgentRuntimeService
-} {
+}
+
+export function createDesktopAgentRuntimeBindings(
+  debugHooks: AgentRuntimeDebugHooks,
+): DesktopAgentRuntimeBindings {
   return {
     AgentRuntimeService: class AgentRuntimeService extends SharedAgentRuntimeService {
       constructor(

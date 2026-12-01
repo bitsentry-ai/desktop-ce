@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from './json.types.js'
 import os from 'os'
 import path from 'path'
 import { CursorAcpClient, type CursorJsonRpcId } from './cursor-acp-client.js'
@@ -14,8 +15,8 @@ import { resolveCatalogModelId } from '@bitsentry-ce/components/llm/modelCatalog
 import { prependRunbookOnlyScope } from './runbook-only-scope.js'
 
 export interface CodingAgentDebugRecorder {
-  recordEvent(stage: string, data: Record<string, unknown>): void
-  recordAnomaly(stage: string, data: Record<string, unknown>): void
+  recordEvent(stage: string, data: JsonObject): void
+  recordAnomaly(stage: string, data: JsonObject): void
 }
 
 export interface CursorExecutionOptions {
@@ -69,19 +70,6 @@ const CURSOR_SESSION_NEW_TIMEOUT_MS = 30_000
 const READ_ONLY_TOOL_KINDS = new Set<CursorToolKind>(['read', 'search', 'think'])
 const EDIT_TOOL_KINDS = new Set<CursorToolKind>(['edit', 'delete', 'move'])
 const TEXTY_TOOL_CONTENT_TYPES = new Set(['content', 'text', 'markdown', 'stdout', 'stderr'])
-const CURSOR_TOOL_KINDS: readonly CursorToolKind[] = [
-  'read',
-  'edit',
-  'delete',
-  'move',
-  'search',
-  'execute',
-  'think',
-  'fetch',
-  'switch_mode',
-  'other',
-]
-const CURSOR_TOOL_KIND_NAMES = new Set<string>(CURSOR_TOOL_KINDS)
 const HOST_TOOL_NAMES: ReadonlySet<string> = new Set(getHostTools().map((tool) => tool.name))
 const HOST_TOOL_IDENTITY_FIELDS = ['name', 'toolName', 'title', 'toolCallId'] as const
 const MCP_SERVER_IDENTITY_FIELDS = ['server', 'serverName', 'serverId', 'mcpServer', 'mcpServerName'] as const
@@ -97,11 +85,11 @@ const TOOL_KIND_PATTERNS: Array<{ kind: CursorToolKind; pattern: RegExp }> = [
   { kind: 'execute', pattern: /\b(run|exec|execute|bash|shell|terminal|command|cmd|powershell)\b/ },
 ]
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
 function asArray(value: unknown): unknown[] {
@@ -120,7 +108,7 @@ function asString(value: unknown): string | undefined {
   return undefined
 }
 
-function hasOwn(record: Record<string, unknown>, key: string): boolean {
+function hasOwn(record: JsonObject, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key)
 }
 
@@ -162,10 +150,6 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   })
 }
 
-function isCursorToolKind(value: unknown): value is CursorToolKind {
-  return typeof value === 'string' && CURSOR_TOOL_KIND_NAMES.has(value)
-}
-
 function normalizePermissionOptions(value: unknown): CursorPermissionOption[] {
   return asArray(value)
     .map((raw) => {
@@ -196,10 +180,23 @@ function isPermissionOptionKind(value: unknown): value is PermissionOptionKind {
   )
 }
 
-function inferToolKind(toolCall: Record<string, unknown> | undefined): CursorToolKind {
+function inferToolKind(toolCall: JsonObject | undefined): CursorToolKind {
   const explicitKind = asString(toolCall?.kind)
   if (explicitKind !== undefined) {
-    return isCursorToolKind(explicitKind) ? explicitKind : 'other'
+    switch (explicitKind) {
+      case 'read':
+      case 'edit':
+      case 'delete':
+      case 'move':
+      case 'search':
+      case 'execute':
+      case 'think':
+      case 'fetch':
+      case 'switch_mode':
+        return explicitKind
+      default:
+        return 'other'
+    }
   }
 
   const searchable = getToolSearchText(toolCall)
@@ -261,7 +258,7 @@ function mcpServerNameFromIdentity(value: unknown): string | undefined {
     ?? asString(asRecord(value)?.id)
 }
 
-function toolIdentityRecords(toolCall: Record<string, unknown>): Record<string, unknown>[] {
+function toolIdentityRecords(toolCall: JsonObject): JsonObject[] {
   return [
     toolCall,
     ...NESTED_TOOL_IDENTITY_FIELDS.flatMap((field) => {
@@ -272,7 +269,7 @@ function toolIdentityRecords(toolCall: Record<string, unknown>): Record<string, 
   ]
 }
 
-export function isBitsentryHostToolCall(toolCall: Record<string, unknown> | undefined): boolean {
+export function isBitsentryHostToolCall(toolCall: JsonObject | undefined): boolean {
   return hostToolNameFromPermissionTitle(toolCall?.title) !== undefined
 }
 
@@ -336,7 +333,7 @@ function hostToolNameFromCursorToolIdentity(identity: CursorToolCallIdentity | u
   return hostToolNameFromIdentity(identity.name) ?? hostToolNameFromIdentity(identity.title)
 }
 
-function getToolSearchText(toolCall: Record<string, unknown> | undefined): string {
+function getToolSearchText(toolCall: JsonObject | undefined): string {
   return [
     stringifyToolSearchValue(toolCall?.name),
     stringifyToolSearchValue(toolCall?.toolName),
@@ -420,7 +417,7 @@ function summarizeCursorPermissionRequest(requestParams: unknown) {
   }
 }
 
-function summarizeToolIdentities(toolCall: Record<string, unknown> | undefined): Record<string, string>[] {
+function summarizeToolIdentities(toolCall: JsonObject | undefined): Record<string, string>[] {
   if (toolCall === undefined) return []
 
   return toolIdentityRecords(toolCall).map((record) => Object.fromEntries(
@@ -455,7 +452,7 @@ function extractTextContent(value: unknown): string | undefined {
   )
 }
 
-function extractTypedText(record: Record<string, unknown>): string | undefined {
+function extractTypedText(record: JsonObject): string | undefined {
   if (typeof record.text !== 'string') return undefined
   if (record.type === 'text') return record.text
   if (typeof record.type === 'string' && TEXTY_TOOL_CONTENT_TYPES.has(record.type)) return record.text
@@ -521,11 +518,11 @@ function textDeltasFromUpdate(
   return [{ type, text }]
 }
 
-function getToolName(update: Record<string, unknown>): string {
+function getToolName(update: JsonObject): string {
   return asString(update.title) ?? asString(update.kind) ?? 'Tool'
 }
 
-function toolCallDeltasFromUpdate(update: Record<string, unknown>): LocalAiStreamDelta[] {
+function toolCallDeltasFromUpdate(update: JsonObject): LocalAiStreamDelta[] {
   const toolName = getToolName(update)
   const deltas: LocalAiStreamDelta[] = []
   if (update.status === 'completed' || update.status === 'failed') {
@@ -537,7 +534,7 @@ function toolCallDeltasFromUpdate(update: Record<string, unknown>): LocalAiStrea
   return deltas
 }
 
-function toolCallUpdateDeltasFromUpdate(update: Record<string, unknown>): LocalAiStreamDelta[] {
+function toolCallUpdateDeltasFromUpdate(update: JsonObject): LocalAiStreamDelta[] {
   const toolName = getToolName(update)
   const deltas: LocalAiStreamDelta[] = []
   addToolContentDelta(deltas, toolName, update.content)
@@ -569,7 +566,7 @@ function getModelConfigOptionId(sessionResult: unknown): string | undefined {
 
 function getConfigOptionId(
   sessionResult: unknown,
-  predicate: (option: Record<string, unknown>) => boolean,
+  predicate: (option: JsonObject) => boolean,
 ): string | undefined {
   const configOptions = asArray(asRecord(sessionResult)?.configOptions)
   for (const rawOption of configOptions) {
@@ -583,14 +580,14 @@ function getConfigOptionId(
   return undefined
 }
 
-function isModelConfigOption(option: Record<string, unknown>): boolean {
+function isModelConfigOption(option: JsonObject): boolean {
   const category = asString(option.category)?.toLowerCase()
   const id = asString(option.id)?.toLowerCase()
   const name = asString(option.name)?.toLowerCase()
   return category === 'model' || id === 'model' || name?.includes('model') === true
 }
 
-function isEffortConfigOption(option: Record<string, unknown>): boolean {
+function isEffortConfigOption(option: JsonObject): boolean {
   const category = asString(option.category)?.toLowerCase()
   const id = asString(option.id)?.toLowerCase()
   const name = asString(option.name)?.toLowerCase()
@@ -624,7 +621,7 @@ function getEffortConfigOptionId(
 }
 
 function selectConfigOptionHasValue(
-  option: Record<string, unknown>,
+  option: JsonObject,
   value: string,
 ): boolean {
   if (option.type !== 'select') return false
@@ -986,24 +983,24 @@ function collectMcpServerNamesFromList(servers: unknown[], names: Set<string>): 
   }
 }
 
-function collectMcpServerNamesFromMap(servers: Record<string, unknown>, names: Set<string>): void {
+function collectMcpServerNamesFromMap(servers: JsonObject, names: Set<string>): void {
   for (const name of Object.keys(servers)) {
     if (name !== '') names.add(name)
   }
 }
 
-function collectMcpServerNamesFromRecord(record: Record<string, unknown>, names: Set<string>): void {
+function collectMcpServerNamesFromRecord(record: JsonObject, names: Set<string>): void {
   for (const key of ['mcpServers', 'mcp_servers']) {
     const servers = record[key]
     if (Array.isArray(servers)) {
       collectMcpServerNamesFromList(servers, names)
     } else if (servers !== null && typeof servers === 'object') {
-      collectMcpServerNamesFromMap(servers as Record<string, unknown>, names)
+      collectMcpServerNamesFromMap(servers as JsonObject, names)
     }
   }
 }
 
-function collectNestedMcpServerNames(record: Record<string, unknown>, names: Set<string>, depth: number): void {
+function collectNestedMcpServerNames(record: JsonObject, names: Set<string>, depth: number): void {
   for (const nested of Object.values(record)) {
     collectReportedCursorMcpServerNames(nested, names, depth + 1)
   }
@@ -1023,7 +1020,7 @@ function collectReportedCursorMcpServerNames(
     return
   }
 
-  const record = value as Record<string, unknown>
+  const record = value as JsonObject
   collectMcpServerNamesFromRecord(record, names)
   collectNestedMcpServerNames(record, names, depth)
 }
@@ -1045,7 +1042,7 @@ async function createCursorSession(
   client: CursorAcpClient,
   cwd: string,
   mcpEndpoint?: HostMcpEndpoint,
-): Promise<unknown> {
+): Promise<JsonValue> {
   const mcpServers = toCursorMcpServers(mcpEndpoint)
   if (mcpEndpoint !== undefined) {
     const configuredHostTools = getHostTools()
@@ -1057,7 +1054,7 @@ async function createCursorSession(
   const startedAt = Date.now()
   try {
     const session = await withTimeout(
-      client.sendRequest('session/new', {
+      client.sendRequest<JsonValue>('session/new', {
         cwd,
         mcpServers,
       }),
@@ -1092,7 +1089,7 @@ async function sendCursorPrompt(
   client: CursorAcpClient,
   sessionId: string,
   prompt: string,
-): Promise<Record<string, unknown> | undefined> {
+): Promise<JsonObject | undefined> {
   return asRecord(await client.sendRequest('session/prompt', {
     sessionId,
     prompt: [
@@ -1105,7 +1102,7 @@ async function sendCursorPrompt(
 }
 
 function cursorPromptResult(
-  promptResult: Record<string, unknown> | undefined,
+  promptResult: JsonObject | undefined,
   options: CursorExecutionOptions,
   accessLevel: AccessLevel,
   state: CursorExecutionState,
@@ -1147,7 +1144,10 @@ async function runCursorSession(
   await setCursorModel(client, sessionResult, state.sessionId, options.model)
   await setCursorEffort(client, sessionResult, state.sessionId, options.traitValues?.effort)
 
-  const prompt = options.mcpEndpoint === undefined ? options.prompt : prependRunbookOnlyScope(options.prompt, options.mcpEndpoint.scopeOptions)
+  let prompt = options.prompt
+  if (options.mcpEndpoint !== undefined) {
+    prompt = prependRunbookOnlyScope(options.prompt, options.mcpEndpoint.scopeOptions)
+  }
   const promptResult = await sendCursorPrompt(client, state.sessionId, prompt)
   return cursorPromptResult(promptResult, options, accessLevel, state)
 }

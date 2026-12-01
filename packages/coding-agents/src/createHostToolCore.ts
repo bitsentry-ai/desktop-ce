@@ -1,3 +1,4 @@
+import type { JsonObject } from './json.types.js'
 import {
   executeHostTool,
   getHostTools,
@@ -7,7 +8,7 @@ import {
 } from '@bitsentry-ce/core/features/agent-runtime'
 import { z } from 'zod'
 
-interface HostToolCallResult extends Record<string, unknown> {
+interface HostToolCallResult extends JsonObject {
   content: Array<{ type: 'text'; text: string }>
   isError?: boolean
 }
@@ -41,8 +42,14 @@ export function createHostToolCore(
     inputSchemaFor,
     async call(name: string, args: unknown): Promise<HostToolCallResult> {
       const tool = getHostTools().find((candidate) => candidate.name === name)
-      const argsRecord = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : null
-      const suppliedContextId = argsRecord === null ? undefined : argsRecord.contextId
+      let argsRecord: JsonObject | null = null
+      if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+        argsRecord = args as JsonObject
+      }
+      let suppliedContextId: unknown
+      if (argsRecord !== null) {
+        suppliedContextId = argsRecord.contextId
+      }
       if (contextId !== undefined && tool !== undefined && suppliedContextId !== undefined && suppliedContextId !== contextId) {
         return {
           content: [{
@@ -55,7 +62,12 @@ export function createHostToolCore(
           isError: true,
         }
       }
-      const toolArgs = argsRecord === null ? args : Object.fromEntries(Object.entries(argsRecord).filter(([key]) => key !== 'contextId'))
+      let toolArgs = args
+      if (argsRecord !== null) {
+        toolArgs = Object.fromEntries(
+          Object.entries(argsRecord).filter(([key]) => key !== 'contextId'),
+        )
+      }
       const result = await executeHostTool({
         ...context,
         onToolEvent: (event) => {

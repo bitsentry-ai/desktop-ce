@@ -28,10 +28,12 @@ export type {
   ComposerOptionDescriptor as OptionDescriptor,
 } from '@bitsentry-ce/components/llm/modelCatalog'
 
-export function getCodexPolicies(accessLevel: AccessLevel): {
+export type CodexPolicies = {
   approvalPolicy: 'untrusted' | 'on-request' | 'never'
   sandboxPolicy: { type: 'readOnly' | 'workspaceWrite' | 'dangerFullAccess' }
-} {
+}
+
+export function getCodexPolicies(accessLevel: AccessLevel): CodexPolicies {
   switch (accessLevel) {
     case 'auto-accept-edits':
       return {

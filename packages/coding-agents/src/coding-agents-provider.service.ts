@@ -1,3 +1,4 @@
+import type { JsonObject } from './json.types.js'
 import { codingAgentsLogger as log } from "./logger.js";
 import { execFile } from "child_process";
 import type {
@@ -71,7 +72,7 @@ export interface CodingAgentsSettingsStore {
       where: { key: string };
       create: { key: string; value: string };
       update: { value: string };
-    }): Promise<unknown>;
+    }): Promise<{ value?: unknown }>;
   };
 }
 
@@ -154,18 +155,18 @@ const PROVIDER_CONFIGS: readonly ProviderConfig[] = [
 ];
 
 // Claude Code's composer effort caps the agent loop; it is not a model thinking-token budget.
-const EFFORT_MAX_TURNS: Record<string, number> = {
-  low: 3,
-  medium: 8,
-  high: 16,
-  xhigh: 24,
-  max: 40,
-  ultrathink: 64,
-};
+const EFFORT_MAX_TURNS = new Map<string, number>([
+  ['low', 3],
+  ['medium', 8],
+  ['high', 16],
+  ['xhigh', 24],
+  ['max', 40],
+  ['ultrathink', 64],
+]);
 
 function effortToMaxTurns(effort: string | undefined): number | undefined {
   if (effort === undefined || effort === "") return undefined;
-  return EFFORT_MAX_TURNS[effort];
+  return EFFORT_MAX_TURNS.get(effort);
 }
 
 function readTraitString(
@@ -184,21 +185,12 @@ function createDefaultLocalAiSettings(): LocalAiSettings {
   return structuredClone(DEFAULT_LOCAL_AI_SETTINGS);
 }
 
-function isProviderKey(value: unknown): value is LocalAiProviderKey {
-  return (
-    value === "claude_code" ||
-    value === "codex" ||
-    value === "opencode" ||
-    value === "cursor"
-  );
-}
-
-function toRecord(value: unknown): Record<string, unknown> | null {
+function toRecord(value: unknown): JsonObject | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function getProviderSettings(
@@ -348,7 +340,7 @@ export class CodingAgentsProviderService {
     previous: LocalAiSettings,
   ): void {
     for (const config of PROVIDER_CONFIGS) {
-      const patchSettings = patch[config.settingsKey] as Record<string, unknown> | undefined;
+      const patchSettings = patch[config.settingsKey] as JsonObject | undefined;
       if (patchSettings === undefined) continue;
       const previousSettings = getProviderSettings(previous, config.provider);
       const binaryChanged =
@@ -443,7 +435,7 @@ export class CodingAgentsProviderService {
   }
 
   isLocalProvider(providerKey: string): boolean {
-    return isProviderKey(providerKey);
+    return PROVIDER_CONFIGS.some((config) => config.provider === providerKey);
   }
 
   private async persistSettings(context: string): Promise<void> {
@@ -734,24 +726,24 @@ export class CodingAgentsProviderService {
 }
 
 function getModelRecords(
-  result: Record<string, unknown> | null,
-): Array<Record<string, unknown>> | undefined {
+  result: JsonObject | null,
+): Array<JsonObject> | undefined {
   if (Array.isArray(result?.data)) {
     return result.data.filter(
-      (entry): entry is Record<string, unknown> => toRecord(entry) !== null,
+      (entry): entry is JsonObject => toRecord(entry) !== null,
     );
   }
 
   if (Array.isArray(result?.models)) {
     return result.models.filter(
-      (entry): entry is Record<string, unknown> => toRecord(entry) !== null,
+      (entry): entry is JsonObject => toRecord(entry) !== null,
     );
   }
 
   return undefined;
 }
 
-function readModelId(model: Record<string, unknown>): string | null {
+function readModelId(model: JsonObject): string | null {
   if (typeof model.model === "string") {
     return model.model;
   }

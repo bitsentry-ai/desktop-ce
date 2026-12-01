@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue, ToolJsonSchema } from './json.types.js'
 /**
  * Agent LLM Adapter Service
  *
@@ -90,7 +91,7 @@ export type AgentLlmSettingsStore = {
 
 export type RawAgentLlmSettingsStore = {
   setting: {
-    findUnique(args: { where: { key: string } }): Promise<unknown>
+    findUnique(args: { where: { key: string } }): Promise<{ value?: unknown } | null>
   }
 }
 
@@ -201,7 +202,7 @@ export type ToolCall = AgentToolCall
 export interface LlmToolDefinition {
   name: string
   description: string
-  inputSchema: Record<string, unknown>
+  inputSchema: ToolJsonSchema
 }
 
 /**
@@ -210,7 +211,7 @@ export interface LlmToolDefinition {
 export type OnDelta = (delta: {
   type: 'text' | 'tool_call' | 'reasoning' | 'command_output'
   text?: string
-  toolCall?: { id: string; name: string; args: Record<string, unknown> }
+  toolCall?: { id: string; name: string; args: JsonObject }
 } | {
   type: 'token_usage'
   tokenUsage: NonNullable<ChatResponse['tokenUsage']>
@@ -323,7 +324,7 @@ function isOpenAiGpt51FamilyModel(model: string): boolean {
 function getOpenAiCompletionLimitParams(
   providerKey: LlmProviderKey,
   maxOutputTokens: number,
-): Record<string, number> {
+) {
   if (isOpenAiProvider(providerKey)) {
     return { max_completion_tokens: maxOutputTokens }
   }
@@ -333,7 +334,7 @@ function getOpenAiCompletionLimitParams(
 function getOpenAiSamplingParams(
   providerKey: LlmProviderKey,
   model: string,
-): Record<string, number> {
+) {
   if (isOpenAiProvider(providerKey) && isOpenAiReasoningFamilyModel(model)) {
     return {}
   }
@@ -342,17 +343,17 @@ function getOpenAiSamplingParams(
 
 // All values the OpenAI API accepts for reasoning_effort. 'xhigh' is a catalog alias
 // for 'high' (OpenAI doesn't have xhigh, so we cap at high).
-const OPENAI_EFFORT_MAP: Record<string, string> = {
-  none: 'none', minimal: 'minimal', low: 'low', medium: 'medium',
-  high: 'high', xhigh: 'high', max: 'high', ultrathink: 'high',
-}
+const OPENAI_EFFORT_MAP = new Map<string, string>([
+  ['none', 'none'], ['minimal', 'minimal'], ['low', 'low'], ['medium', 'medium'],
+  ['high', 'high'], ['xhigh', 'high'], ['max', 'high'], ['ultrathink', 'high'],
+])
 
 function getExplicitOpenAiReasoningEffort(effortLevel?: string): string | null {
   if (effortLevel === undefined || effortLevel.length === 0) {
     return null
   }
 
-  return OPENAI_EFFORT_MAP[effortLevel] ?? null
+  return OPENAI_EFFORT_MAP.get(effortLevel) ?? null
 }
 
 function getRoutedReasoningEffort(
@@ -412,12 +413,14 @@ function getOpenAiThinkingEffort(
   return 'minimal'
 }
 
+type OpenAiReasoningParams = { reasoning_effort?: string }
+
 function getOpenAiReasoningParams(
   providerKey: LlmProviderKey,
   model: string,
   thinkingEnabled: boolean | undefined,
   effortLevel?: string,
-): Record<string, string> {
+): OpenAiReasoningParams {
   if (!isOpenAiCompatibleReasoningProvider(providerKey)) {
     return {}
   }
@@ -468,7 +471,7 @@ function getOpenAiResponsesReasoningEffort(
   return typeof defaultEffort === 'string' ? defaultEffort : 'medium'
 }
 
-function parseDataUrl(dataUrl: string): { mediaType: string; base64: string } {
+function parseDataUrl(dataUrl: string) {
   const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/)
   if (match === null) {
     throw new Error('Invalid image attachment format. Expected base64 data URL.')
@@ -484,7 +487,7 @@ function normalizeTextContent(content: string | ChatContentPart[]): string {
     .join('\n')
 }
 
-function toOpenAiMessageContent(content: string | ChatContentPart[]): string | Array<Record<string, unknown>> {
+function toOpenAiMessageContent(content: string | ChatContentPart[]): string | Array<JsonObject> {
   if (typeof content === 'string') return content
   return content.map((part) => {
     if (part.type === 'text') {
@@ -499,7 +502,7 @@ function toOpenAiMessageContent(content: string | ChatContentPart[]): string | A
   })
 }
 
-function toOpenAiResponsesContent(content: string | ChatContentPart[]): string | Array<Record<string, unknown>> {
+function toOpenAiResponsesContent(content: string | ChatContentPart[]): string | Array<JsonObject> {
   if (typeof content === 'string') return content
   return content.map((part) => {
     if (part.type === 'text') {
@@ -512,8 +515,8 @@ function toOpenAiResponsesContent(content: string | ChatContentPart[]): string |
   })
 }
 
-function toOpenAiResponsesInput(messages: ChatMessage[]): Array<Record<string, unknown>> {
-  return messages.flatMap((message): Array<Record<string, unknown>> => {
+function toOpenAiResponsesInput(messages: ChatMessage[]): Array<JsonObject> {
+  return messages.flatMap((message): Array<JsonObject> => {
     if (message.role === 'tool') {
       return [{
         type: 'function_call_output',
@@ -542,9 +545,9 @@ function toOpenAiResponsesInput(messages: ChatMessage[]): Array<Record<string, u
   })
 }
 
-function toAnthropicContent(content: string | ChatContentPart[]): string | Array<Record<string, unknown>> {
+function toAnthropicContent(content: string | ChatContentPart[]): string | Array<JsonObject> {
   if (typeof content === 'string') return content.length > 0 ? content : []
-  return content.flatMap((part): Array<Record<string, unknown>> => {
+  return content.flatMap((part): Array<JsonObject> => {
     if (part.type === 'text') {
       return part.text.length > 0 ? [{ type: 'text', text: part.text }] : []
     }
@@ -560,7 +563,7 @@ function toAnthropicContent(content: string | ChatContentPart[]): string | Array
   })
 }
 
-function toGeminiParts(content: string | ChatContentPart[]): Array<Record<string, unknown>> {
+function toGeminiParts(content: string | ChatContentPart[]): Array<JsonObject> {
   if (typeof content === 'string') {
     return [{ text: content }]
   }
@@ -722,7 +725,7 @@ async function* iterateSseEvents(stream: ReadableStream<Uint8Array>): AsyncGener
   }
 }
 
-function parseJsonObject(value: string, context: string): Record<string, unknown> {
+function parseJsonObject(value: string, context: string): JsonObject {
   const normalized = value.trim()
   if (normalized.length === 0) {
     return {}
@@ -731,7 +734,7 @@ function parseJsonObject(value: string, context: string): Record<string, unknown
   try {
     const parsed = JSON.parse(normalized) as unknown
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
+      return parsed as JsonObject
     }
   } catch (error) {
     log.warn(`[agent-llm] Failed to parse ${context}:`, error)
@@ -827,13 +830,13 @@ function getRequestEndpoint(url: string): string {
   }
 }
 
-function getNestedValue(value: unknown, path: readonly string[]): unknown {
-  let current = value
+function getNestedValue(value: unknown, path: readonly string[]): JsonValue | undefined {
+  let current = value as JsonValue | undefined
   for (const key of path) {
     if (current === null || typeof current !== 'object') {
       return undefined
     }
-    current = (current as Record<string, unknown>)[key]
+    current = (current as JsonObject)[key]
   }
   return current
 }
@@ -922,7 +925,7 @@ function getAnthropicThinkingConfig(
   model: string,
   thinkingEnabled: boolean | undefined,
   effortLevel: string | undefined,
-): Record<string, unknown> {
+): JsonObject {
   if (thinkingEnabled !== true) {
     return {}
   }
@@ -945,7 +948,7 @@ function getAnthropicThinkingConfig(
   }
 }
 
-function getGeminiSystemInstruction(systemInstruction: string): Record<string, unknown> | undefined {
+function getGeminiSystemInstruction(systemInstruction: string): JsonObject | undefined {
   if (systemInstruction.length === 0) {
     return undefined
   }
@@ -975,7 +978,7 @@ const GEMINI_SCHEMA_ALLOWED_KEYS = new Set([
   'pattern',
 ])
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
@@ -984,9 +987,9 @@ function decodeJsonPointerPart(part: string): string {
 }
 
 function resolveGeminiSchemaReference(
-  root: Record<string, unknown>,
+  root: JsonObject,
   reference: string,
-): unknown {
+): JsonValue | undefined {
   if (!reference.startsWith('#/')) {
     return undefined
   }
@@ -995,7 +998,7 @@ function resolveGeminiSchemaReference(
     .slice(2)
     .split('/')
     .map(decodeJsonPointerPart)
-    .reduce<unknown>((value, part) => {
+    .reduce<JsonValue | undefined>((value, part) => {
       if (!isRecord(value)) {
         return undefined
       }
@@ -1005,19 +1008,20 @@ function resolveGeminiSchemaReference(
 }
 
 function sanitizeGeminiSchema(
-  schema: Record<string, unknown>,
-): Record<string, unknown> {
+  schema: ToolJsonSchema,
+): JsonObject {
+  const root = schema as JsonObject
   const visit = (
     value: unknown,
     resolvingReferences: Set<string>,
     preserveObjectKeys = false,
-  ): unknown => {
+  ): JsonValue | undefined => {
     if (Array.isArray(value)) {
-      return value.map((item) => visit(item, resolvingReferences))
+      return value.map((item) => visit(item, resolvingReferences) ?? null)
     }
 
     if (!isRecord(value)) {
-      return value
+      return value as JsonValue | undefined
     }
 
     const reference = value.$ref
@@ -1029,12 +1033,16 @@ function sanitizeGeminiSchema(
         return visit({ type: 'object', ...siblings }, resolvingReferences)
       }
 
-      const resolved = resolveGeminiSchemaReference(schema, reference)
+      const resolved = resolveGeminiSchemaReference(root, reference)
       if (resolved !== undefined) {
         const nextReferences = new Set(resolvingReferences)
         nextReferences.add(reference)
+        let resolvedWithSiblings = siblings
+        if (resolved !== null && typeof resolved === 'object' && !Array.isArray(resolved)) {
+          resolvedWithSiblings = { ...resolved, ...siblings }
+        }
         return visit(
-          isRecord(resolved) ? { ...resolved, ...siblings } : siblings,
+          resolvedWithSiblings,
           nextReferences,
         )
       }
@@ -1050,12 +1058,12 @@ function sanitizeGeminiSchema(
     )
   }
 
-  return visit(schema, new Set()) as Record<string, unknown>
+  return visit(schema, new Set()) as JsonObject
 }
 
 function getGeminiTools(
-  functionDeclarations: Array<Record<string, unknown>> | undefined,
-): Array<Record<string, unknown>> | undefined {
+  functionDeclarations: Array<JsonObject> | undefined,
+): Array<JsonObject> | undefined {
   if (functionDeclarations === undefined) {
     return undefined
   }
@@ -1069,7 +1077,7 @@ function getGeminiGenerationConfig(
   model: string,
   thinkingEnabled: boolean | undefined,
   traitValues?: Record<string, string | boolean>,
-): Record<string, unknown> | undefined {
+): JsonObject | undefined {
   if (model.startsWith('gemini-3')) {
     const selectedLevel = traitValues?.thinkingLevel
     let thinkingLevel = 'high'
@@ -1104,6 +1112,12 @@ function getGeminiGenerationConfig(
  * Provides tool-calling LLM capabilities for agent runtime.
  * All provider configuration resolved from settings + the local provider auth store.
  */
+type OpenAiStreamingState = {
+  content: string
+  tokenUsage: ChatResponse['tokenUsage']
+  toolCallsByIndex: Map<number, OpenAiStreamingToolCallFragment>
+}
+
 export class AgentLlmAdapterService {
   private localAiProvider?: LocalAiProviderPort
 
@@ -1414,13 +1428,13 @@ export class AgentLlmAdapterService {
         reasoningEffort: getOpenAiResponsesReasoningEffort(model, reasoningParams),
       })
     }
-    const headers: Record<string, string> = {
+    const headers = new Headers({
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
-    }
+    })
     if (input.providerKey === 'openrouter') {
-      headers['HTTP-Referer'] = 'https://desktop.bitsentry.ai'
-      headers['X-Title'] = 'BitSentry Desktop'
+      headers.set('HTTP-Referer', 'https://desktop.bitsentry.ai')
+      headers.set('X-Title', 'BitSentry Desktop')
     }
 
     // Convert our tools to OpenAI format
@@ -1531,11 +1545,11 @@ export class AgentLlmAdapterService {
     providerKey: LlmProviderKey,
     model: string,
   ): Promise<ChatResponse> {
-    const state: {
-      content: string
-      tokenUsage: ChatResponse['tokenUsage']
-      toolCallsByIndex: Map<number, OpenAiStreamingToolCallFragment>
-    } = { content: '', tokenUsage: undefined, toolCallsByIndex: new Map() }
+    const state: OpenAiStreamingState = {
+      content: '',
+      tokenUsage: undefined,
+      toolCallsByIndex: new Map(),
+    }
     for await (const event of iterateSseEvents(body)) {
       if (event.data === '[DONE]') break
       this.applyOpenAiStreamEvent(event, state, onDelta, providerKey, model)
@@ -1768,7 +1782,7 @@ export class AgentLlmAdapterService {
         text?: string
         id?: string
         name?: string
-        input?: Record<string, unknown>
+        input?: JsonObject
       }>
       usage?: { input_tokens?: number; output_tokens?: number }
     }
@@ -1834,14 +1848,14 @@ export class AgentLlmAdapterService {
         }
         if (m.toolCalls !== undefined && m.toolCalls.length > 0) {
           const text = normalizeTextContent(m.content)
-          const parts: Array<Record<string, unknown>> = []
+          const parts: Array<JsonObject> = []
           if (text.length > 0) {
             parts.push({ text })
           }
           parts.push(...m.toolCalls.map(tc => {
             const functionCall = {
               name: tc.name,
-              args: tc.args,
+              args: tc.args as JsonObject,
             }
             if (tc.thoughtSignature === undefined) return { functionCall }
             return { functionCall, thoughtSignature: tc.thoughtSignature }
@@ -1901,7 +1915,7 @@ export class AgentLlmAdapterService {
             thoughtSignature?: string
             functionCall?: {
               name: string
-              args: Record<string, unknown>
+              args: JsonObject
             }
           }>
         }

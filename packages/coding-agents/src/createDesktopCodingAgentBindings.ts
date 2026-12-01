@@ -1,3 +1,4 @@
+import type { JsonObject } from './json.types.js'
 import {
   executeClaudeCode as executeSharedClaudeCode,
   type ClaudeCodeExecutionOptions,
@@ -46,7 +47,7 @@ function isTruthyEnvFlag(env: NodeJS.ProcessEnv, name: string): boolean {
 }
 
 function sanitizeDebugData(
-  data: Record<string, unknown>,
+  data: JsonObject,
 ): DesktopBreadcrumbData {
   return Object.fromEntries(
     Object.entries(data).flatMap(([key, value]) => {
@@ -64,13 +65,11 @@ function sanitizeDebugData(
   )
 }
 
-export function createDesktopCodingAgentBindings(
-  options: DesktopCodingAgentBindingsOptions,
-): {
+export type DesktopCodingAgentBindings = {
   isCodingAgentDebugEnabled(): boolean
   isLocalCodingAgentDeltaStreamingEnabled(): boolean
-  recordCodingAgentDebugEvent(stage: string, data: Record<string, unknown>): void
-  recordCodingAgentDebugAnomaly(stage: string, data: Record<string, unknown>): void
+  recordCodingAgentDebugEvent(stage: string, data: JsonObject): void
+  recordCodingAgentDebugAnomaly(stage: string, data: JsonObject): void
   executeClaudeCode(options: ClaudeCodeExecutionOptions): ReturnType<typeof executeSharedClaudeCode>
   executeCodex(options: CodexExecutionOptions): ReturnType<typeof executeSharedCodex>
   executeOpenCode(options: OpenCodeExecutionOptions): ReturnType<typeof executeSharedOpenCode>
@@ -82,7 +81,11 @@ export function createDesktopCodingAgentBindings(
     localAiProvider: CodingAgentsHandlerProvider,
   ): void
   unregisterDesktopCodingAgentsHandlers(ipcMain: CodingAgentsIpcMain): void
-} {
+}
+
+export function createDesktopCodingAgentBindings(
+  options: DesktopCodingAgentBindingsOptions,
+): DesktopCodingAgentBindings {
   const env = options.env ?? process.env
 
   function isCodingAgentDebugEnabled(): boolean {
@@ -95,7 +98,7 @@ export function createDesktopCodingAgentBindings(
 
   function recordCodingAgentDebugEvent(
     stage: string,
-    data: Record<string, unknown>,
+    data: JsonObject,
   ): void {
     if (!isCodingAgentDebugEnabled()) {
       return
@@ -108,7 +111,7 @@ export function createDesktopCodingAgentBindings(
 
   function recordCodingAgentDebugAnomaly(
     stage: string,
-    data: Record<string, unknown>,
+    data: JsonObject,
   ): void {
     if (!isCodingAgentDebugEnabled()) {
       return

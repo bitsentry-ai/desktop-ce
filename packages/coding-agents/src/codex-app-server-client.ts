@@ -1,9 +1,10 @@
+import type { JsonObject } from './json.types.js'
 import { spawn } from 'child_process'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
 import readline from 'readline'
 import { EventEmitter } from 'events'
 import { codingAgentsLogger as log } from './logger.js'
-import { createCodingAgentsProcessEnv } from './coding-agents-process-env.js'
+import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import { terminateProcessTree } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 
 const REQUEST_TIMEOUT_MS = 300_000
@@ -43,7 +44,7 @@ interface JsonRpcNotification {
   params?: unknown
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
@@ -58,7 +59,7 @@ function readJsonRpcId(value: unknown): JsonRpcId | undefined {
 }
 
 function readStringField(
-  record: Record<string, unknown>,
+  record: JsonObject,
   key: string,
 ): string | undefined {
   const value = record[key]
@@ -66,6 +67,12 @@ function readStringField(
     return value
   }
   return undefined
+}
+
+type JsonRpcResponse = {
+  id: JsonRpcId
+  result?: unknown
+  error?: { code: number; message: string }
 }
 
 export class CodexAppServerClient extends EventEmitter {
@@ -142,7 +149,7 @@ export class CodexAppServerClient extends EventEmitter {
     this.writeMessage({ method: 'initialized' })
   }
 
-  private parseOutputLine(line: string): Record<string, unknown> | undefined {
+  private parseOutputLine(line: string): JsonObject | undefined {
     if (line.trim().length === 0) return undefined
     try {
       const parsed = asRecord(JSON.parse(line))
@@ -156,7 +163,7 @@ export class CodexAppServerClient extends EventEmitter {
     return undefined
   }
 
-  private handleResponse(parsed: Record<string, unknown>, id: JsonRpcId, hasError: boolean): void {
+  private handleResponse(parsed: JsonObject, id: JsonRpcId, hasError: boolean): void {
     const pending = this.pending.get(id)
     if (pending === undefined) return
     this.pending.delete(id)
@@ -166,7 +173,11 @@ export class CodexAppServerClient extends EventEmitter {
       return
     }
     const error = asRecord(parsed.error)
-    const message = error === undefined ? `Codex RPC error for ${pending.method}` : readStringField(error, 'message') ?? `Codex RPC error for ${pending.method}`
+    const fallbackMessage = `Codex RPC error for ${pending.method}`
+    let message = fallbackMessage
+    if (error !== undefined) {
+      message = readStringField(error, 'message') ?? fallbackMessage
+    }
     pending.reject(new Error(message))
   }
 
@@ -189,27 +200,32 @@ export class CodexAppServerClient extends EventEmitter {
     this.emit('notification', { method, params: parsed.params })
   }
 
-  async sendRequest(method: string, params?: unknown): Promise<unknown> {
-    return this.sendRequestWithTimeout(method, params, this.requestTimeoutMs)
+  async sendRequest<T>(method: string, params?: unknown): Promise<T> {
+    return this.sendRequestWithTimeout<T>(method, params, this.requestTimeoutMs)
   }
 
-  private async sendRequestWithTimeout(
+  private async sendRequestWithTimeout<T>(
     method: string,
     params: unknown,
     timeoutMs: number,
-  ): Promise<unknown> {
+  ): Promise<T> {
     if (this.closed || this.child?.stdin.writable !== true) {
       throw new Error(`Cannot send ${method}: Codex app-server is not running`)
     }
 
     const id = this.nextId++
-    return new Promise<unknown>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(`Codex RPC ${method} timed out after ${String(timeoutMs / 1000)}s`))
       }, timeoutMs)
 
-      this.pending.set(id, { method, timeout, resolve, reject })
+      this.pending.set(id, {
+        method,
+        timeout,
+        resolve: (value) => { resolve(value as T); },
+        reject,
+      })
       const request: JsonRpcRequest = { id, method, params }
       this.writeMessage(request)
     })
@@ -223,7 +239,7 @@ export class CodexAppServerClient extends EventEmitter {
     this.writeMessage({ id: requestId, error: { code: -1, message } })
   }
 
-  private writeMessage(msg: JsonRpcRequest | JsonRpcNotification | Record<string, unknown>): void {
+  private writeMessage(msg: JsonRpcRequest | JsonRpcNotification | JsonRpcResponse): void {
     if (this.child?.stdin.writable === true) {
       this.child.stdin.write(`${JSON.stringify(msg)}\n`)
     }

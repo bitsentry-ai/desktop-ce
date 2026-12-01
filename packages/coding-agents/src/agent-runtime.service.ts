@@ -1,3 +1,4 @@
+import type { JsonObject, ToolJsonSchema } from './json.types.js'
 import { extractIntegrationResources } from "@bitsentry-ce/core/features/plugins";
 /**
  * Agent Runtime Service
@@ -14,9 +15,8 @@ import { extractIntegrationResources } from "@bitsentry-ce/core/features/plugins
 import { codingAgentsLogger as log } from './logger.js'
 import { createHash, randomUUID } from 'crypto'
 import { zodToJsonSchema } from '@alcyone-labs/zod-to-json-schema'
-import { z } from 'zod'
 import { getErrorMessage } from '@bitsentry-ce/core'
-import type { AgentEventPayload, AgentQueuedMessage, AgentSnapshotReply, AgentThreadSnapshot, ChatMessage as ThreadChatMessage, ComposerAttachment, ToolCallCard } from '@bitsentry-ce/components/chat/types'
+import type { AgentEventPayload, AgentIteration, AgentQueuedMessage, AgentSnapshotReply, AgentThreadSnapshot, ChatMessage as ThreadChatMessage, ComposerAttachment, ToolCallCard } from '@bitsentry-ce/components/chat/types'
 import {
   appendPromptToThreadSnapshot,
   appendSteerToThreadSnapshot,
@@ -103,7 +103,7 @@ const MAX_RESTORED_TURN_TOOL_CHARS = 8_000
 /** Loads an incident thread's persisted renderer messages, oldest first. */
 export type AgentRuntimeIncidentHistoryLoader = (
   incidentThreadId: string,
-) => Promise<ReadonlyArray<Record<string, unknown>>>
+) => Promise<ReadonlyArray<JsonObject>>
 
 /** Persists an incident thread's messages; the runtime owns what its agent produced. */
 export type AgentRuntimeIncidentHistorySaver = (
@@ -123,7 +123,28 @@ export interface AgentRuntimeWindow {
 
 export type AgentRuntimeLlmAdapter = Pick<AgentLlmAdapterService, 'chatWithTools'>
 export type AgentRuntimeRunbookGateway = RunbookGateway
-export interface AgentRuntimeRunbookStore { list(): Promise<RunbookRecord[]>; create(payload: Record<string, unknown>): Promise<RunbookRecord>; getIncludingDeleted(id: string): Promise<{ runbook: RunbookRecord; deletedAt: string | null } | null>; updateMeta(payload: Record<string, unknown>): Promise<RunbookRecord | null>; updateActions(payload: Record<string, unknown>): Promise<RunbookRecord | null>; remove(payload: Record<string, unknown>): Promise<unknown>; purge(payload: Record<string, unknown>): Promise<unknown> }
+export interface AgentRuntimeRunbookStore {
+  list(): Promise<RunbookRecord[]>
+  create(payload: {
+    id: string
+    title: string
+    description: string
+    idleTimeout?: number
+  }): Promise<RunbookRecord>
+  getIncludingDeleted(id: string): Promise<{ runbook: RunbookRecord; deletedAt: string | null } | null>
+  updateMeta(payload: {
+    id: string
+    title: string
+    description: string
+    idleTimeout?: number
+  }): Promise<RunbookRecord | null>
+  updateActions(payload: {
+    runbookId: string
+    actions: RunbookRecord['actions']
+  }): Promise<RunbookRecord | null>
+  remove(payload: { id: string }): Promise<{ ok: true }>
+  purge(payload: { id: string }): Promise<{ ok: true }>
+}
 export interface RunbookAuthoringProposalReview { status: RunbookAuthoringProposal['status']; approvalRequired: true; saved: boolean; proposalId: string; artifactId: string; artifactVersion: number; parentProposalId?: string; restoredFromProposalId?: string; isLatest: boolean; kind: RunbookAuthoringProposal['kind']; incidentThreadId?: string; targetRunbookId?: string; targetRevisionNumber?: number; supportsOperationApproval: boolean; proposedRunbook: { id: string; title: string; description: string; revisionNumber: number; actionCount: number; actions: Array<{ id: string; type: string; title: string }> }; validation: RunbookAuthoringProposal['validation']; operationDiffs: RunbookAuthoringProposal['operationDiffs']; nextStep: string }
 export interface RunbookAuthoringProposalDecisionResult { proposal: RunbookAuthoringProposalReview; savedRunbook?: RunbookRecord; approvedOperationIds?: string[]; reason?: string; requestedEdit?: string }
 
@@ -131,11 +152,11 @@ export interface AgentRuntimeDebugHooks {
   isLocalCodingAgentDeltaStreamingEnabled(): boolean
   recordCodingAgentDebugEvent(
     stage: string,
-    data: Record<string, unknown>,
+    data: JsonObject,
   ): void
   recordCodingAgentDebugAnomaly(
     stage: string,
-    data: Record<string, unknown>,
+    data: JsonObject,
   ): void
 }
 
@@ -166,7 +187,7 @@ function stableRunbookPersistenceValue(value: unknown): string {
     return `[${value.map(stableRunbookPersistenceValue).join(',')}]`
   }
   if (value !== null && typeof value === 'object') {
-    return `{${Object.entries(value as Record<string, unknown>)
+    return `{${Object.entries(value as JsonObject)
       .filter(([, item]) => item !== undefined)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([key, item]) => `${JSON.stringify(key)}:${stableRunbookPersistenceValue(item)}`)
@@ -230,19 +251,16 @@ const MAX_DERIVED_JOURNAL_TIME_WINDOW_SPAN_MS = 24 * 60 * 60 * 1000
 const INCIDENT_TIMESTAMP_PATTERN =
   /\b\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z| UTC|[+-]\d\d:?\d\d)?\b/g
 
-const unknownRecordSchema = z.record(z.string(), z.unknown())
-
-function readUnknownRecord(value: unknown): Record<string, unknown> | null {
-  const parsed = unknownRecordSchema.safeParse(value)
-  if (!parsed.success) {
+function readUnknownRecord(value: unknown): JsonObject | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
 
-  return parsed.data
+  return value as JsonObject
 }
 
-function parseKeyValueToolInput(input: string): Record<string, unknown> | null {
-  const parsed: Record<string, unknown> = {}
+function parseKeyValueToolInput(input: string): JsonObject | null {
+  const parsed: JsonObject = {}
 
   for (const line of input.trim().split('\n')) {
     const colonIndex = line.indexOf(':')
@@ -265,7 +283,7 @@ function parseKeyValueToolInput(input: string): Record<string, unknown> | null {
   return parsed
 }
 
-function parseWrappedToolInput(args: Record<string, unknown>): Record<string, unknown> | null {
+function parseWrappedToolInput(args: JsonObject): JsonObject | null {
   const inputField = args.input
   if (typeof inputField !== 'string') {
     return null
@@ -304,7 +322,7 @@ function normalizeRunbookParameterRecord(value: unknown): Record<string, string>
   return Object.fromEntries(entries)
 }
 
-function normalizeExecuteRunbookArgs(args: Record<string, unknown>) {
+function normalizeExecuteRunbookArgs(args: JsonObject) {
   const wrappedInput = parseWrappedToolInput(args)
   const mergedArgs = { ...args }
   if (wrappedInput !== null) {
@@ -333,7 +351,7 @@ function normalizeExecuteRunbookArgs(args: Record<string, unknown>) {
     ...topLevelParameterValues,
     ...explicitParameterValues,
   }
-  const normalized: Record<string, unknown> = {}
+  const normalized: JsonObject = {}
   if (Object.keys(parameterValues).length > 0) {
     normalized.parameterValues = parameterValues
   }
@@ -347,7 +365,7 @@ function normalizeExecuteRunbookArgs(args: Record<string, unknown>) {
   return normalized
 }
 
-function normalizeGetRunbookExecutionArgs(args: Record<string, unknown>) {
+function normalizeGetRunbookExecutionArgs(args: JsonObject) {
   const wrappedInput = parseWrappedToolInput(args)
   const mergedArgs = { ...args }
   if (wrappedInput !== null) {
@@ -355,7 +373,7 @@ function normalizeGetRunbookExecutionArgs(args: Record<string, unknown>) {
   }
   delete mergedArgs.input
 
-  const normalized: Record<string, unknown> = {}
+  const normalized: JsonObject = {}
   if ('executionId' in mergedArgs) {
     normalized.executionId = mergedArgs.executionId
   }
@@ -457,7 +475,8 @@ function normalizeSshJournalValue(key: string, rawValue: unknown) {
  * Only applies to tools that are known to receive wrapped or loosely-shaped args.
  */
 
-function normalizeToolArgs(toolName: string, args: Record<string, unknown>) {
+function normalizeToolArgs(toolName: string, rawArgs: unknown) {
+  const args = readUnknownRecord(rawArgs) ?? {}
   if (toolName === 'execute_runbook') {
     return normalizeExecuteRunbookArgs(args)
   }
@@ -475,7 +494,7 @@ function normalizeToolArgs(toolName: string, args: Record<string, unknown>) {
     return args
   }
 
-  const normalized: Record<string, unknown> = { ...args }
+  const normalized: JsonObject = { ...args }
 
   for (const [key, rawValue] of Object.entries(parsed)) {
     if (!sshJournalFields.has(key)) continue
@@ -673,7 +692,7 @@ type VisibleRunbookExecutionData = {
   runbookTitle: string
   status: string
   executionId: string
-  latestStep: Record<string, unknown> | null
+  latestStep: JsonObject | null
   finalOutput: string | null
   finalOutputTruncated: boolean
   finalOutputLength: number | null
@@ -880,21 +899,68 @@ function changedMessageIndexes(messages: ThreadChatMessage[], persisted: ThreadC
   return messages.flatMap((message, index) => (message === persisted[index] ? [] : [index]))
 }
 
-function restoreThreadMessage(raw: Record<string, unknown>): ThreadChatMessage | null {
+function isAgentIteration(value: unknown): value is AgentIteration {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  return 'id' in value && typeof value.id === 'string' &&
+    'startedAt' in value && typeof value.startedAt === 'string' &&
+    'text' in value && typeof value.text === 'string' &&
+    'toolCallIds' in value && Array.isArray(value.toolCallIds) &&
+    value.toolCallIds.every((id) => typeof id === 'string') &&
+    'status' in value &&
+    (value.status === 'thinking' || value.status === 'streaming' || value.status === 'done' || value.status === 'error')
+}
+
+function isToolCallCard(value: unknown): value is ToolCallCard {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  return 'toolCallId' in value && typeof value.toolCallId === 'string' &&
+    'toolName' in value && typeof value.toolName === 'string' &&
+    'state' in value &&
+    (value.state === 'running' || value.state === 'done' || value.state === 'failed')
+}
+
+function agentMessageStatus(value: unknown): Extract<ThreadChatMessage, { kind: 'agent' }>['status'] {
+  if (value === 'thinking' || value === 'streaming' || value === 'done' || value === 'error' || value === 'cancelled') {
+    return value
+  }
+  return 'thinking'
+}
+
+function readAgentIterations(value: unknown): AgentIteration[] {
+  const iterations: AgentIteration[] = []
+  if (!Array.isArray(value)) return iterations
+  for (const iteration of value) {
+    if (isAgentIteration(iteration)) iterations.push(iteration)
+  }
+  return iterations
+}
+
+function readToolCallCards(value: unknown): ToolCallCard[] {
+  const toolCalls: ToolCallCard[] = []
+  if (!Array.isArray(value)) return toolCalls
+  for (const toolCall of value) {
+    if (isToolCallCard(toolCall)) toolCalls.push(toolCall)
+  }
+  return toolCalls
+}
+
+function restoreThreadMessage(raw: JsonObject): ThreadChatMessage | null {
   const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : randomUUID()
   if (raw.kind === 'user') {
     return { ...raw, id, kind: 'user', text: typeof raw.text === 'string' ? raw.text : '' } as ThreadChatMessage
   }
   if (raw.kind !== 'agent') return null
 
+  const iterations = readAgentIterations(raw.iterations)
+  const toolCalls = readToolCallCards(raw.toolCalls)
   return {
     ...raw,
     id,
-    iterations: Array.isArray(raw.iterations) ? raw.iterations : [],
+    kind: 'agent' as const,
+    iterations,
     activeIterationId: typeof raw.activeIterationId === 'string' ? raw.activeIterationId : null,
-    toolCalls: Array.isArray(raw.toolCalls) ? raw.toolCalls : [],
+    toolCalls,
     finalText: typeof raw.finalText === 'string' ? raw.finalText : null,
-    status: typeof raw.status === 'string' ? raw.status : 'thinking',
+    status: agentMessageStatus(raw.status),
   } as Extract<ThreadChatMessage, { kind: 'agent' }>
 }
 
@@ -1147,7 +1213,7 @@ function summarizeRunbookStepMarkdownDetails(
   }
 }
 
-function parseRunbookStepStructuredOutput(step: RunbookExecutionStepRecord): Record<string, unknown> | null {
+function parseRunbookStepStructuredOutput(step: RunbookExecutionStepRecord): JsonObject | null {
   const structuredOutput = readUnknownRecord(step.structuredOutput)
   if (structuredOutput !== null) {
     return structuredOutput
@@ -1216,7 +1282,7 @@ function summarizeRunbookStepStructuredOutput(
   }
 }
 
-function formatStructuredIssuePreview(issues: Array<Record<string, unknown>>): string[] {
+function formatStructuredIssuePreview(issues: Array<JsonObject>): string[] {
   return issues.map((issue, index) => {
     const title = readFirstStringProperty([issue], 'title', `Issue ${String(index + 1)}`)
     const details = [
@@ -1676,7 +1742,7 @@ function summarizeRunbookExecutionStep(step: RunbookExecutionStepRecord) {
   const output = summarizeRunbookStepTextDetails(step.output)
   const error = summarizeRunbookStepTextDetails(step.error)
   const structuredOutput = summarizeRunbookStepStructuredOutput(step)
-  const summary: Record<string, unknown> = {
+  const summary: JsonObject = {
     order: step.order,
     title: step.title,
     type: step.type,
@@ -1697,7 +1763,7 @@ function summarizeRunbookExecutionStep(step: RunbookExecutionStepRecord) {
 }
 
 function appendActionableJournalWindowSummary(
-  summary: Record<string, unknown>,
+  summary: JsonObject,
   derivedJournalTimeWindow: RunbookParameterValues | undefined,
   actionableJournalTimeWindows: ActionableJournalTimeWindow[],
   aggregateActionableJournalTimeWindow: RunbookParameterValues | undefined,
@@ -1717,7 +1783,7 @@ function appendActionableJournalWindowSummary(
 }
 
 function appendFinalRunbookOutputSummary(
-  summary: Record<string, unknown>,
+  summary: JsonObject,
   latestStep: RunbookExecutionStepRecord | undefined,
   latestCompletedOutput: RunbookExecutionStepRecord | undefined,
 ): void {
@@ -1744,7 +1810,7 @@ function appendFinalRunbookOutputSummary(
   }
 }
 
-export function summarizeRunbookExecutionForToolOutput(execution: RunbookExecutionRecord): Record<string, unknown> {
+export function summarizeRunbookExecutionForToolOutput(execution: RunbookExecutionRecord): JsonObject {
   const completedStepCount = execution.steps.filter((step) => step.status === 'completed').length
   const failedStepCount = execution.steps.filter((step) => step.status === 'failed').length
   const latestStep = execution.steps.at(-1)
@@ -1758,7 +1824,7 @@ export function summarizeRunbookExecutionForToolOutput(execution: RunbookExecuti
     aggregateActionableJournalTimeWindow = buildAggregateActionableJournalTimeWindow(actionableJournalTimeWindows)
   }
 
-  const summary: Record<string, unknown> = {
+  const summary: JsonObject = {
     executionId: execution.executionId,
     runbookId: execution.runbookId,
     runbookTitle: execution.runbookTitle,
@@ -1811,7 +1877,7 @@ function formatRunbookParameterSummary(
   return lines
 }
 
-function readStringProperty(record: Record<string, unknown> | null, key: string): string | null {
+function readStringProperty(record: JsonObject | null, key: string): string | null {
   const value = record?.[key]
   if (typeof value !== 'string') {
     return null
@@ -1820,7 +1886,7 @@ function readStringProperty(record: Record<string, unknown> | null, key: string)
   return value
 }
 
-function readNumberProperty(record: Record<string, unknown> | null, key: string): number | null {
+function readNumberProperty(record: JsonObject | null, key: string): number | null {
   const value = record?.[key]
   if (typeof value !== 'number') {
     return null
@@ -1829,11 +1895,11 @@ function readNumberProperty(record: Record<string, unknown> | null, key: string)
   return value
 }
 
-function readBooleanProperty(record: Record<string, unknown> | null, key: string): boolean {
+function readBooleanProperty(record: JsonObject | null, key: string): boolean {
   return record?.[key] === true
 }
 
-function readNonEmptyTrimmedStringProperty(record: Record<string, unknown> | null, key: string): string | null {
+function readNonEmptyTrimmedStringProperty(record: JsonObject | null, key: string): string | null {
   const value = readStringProperty(record, key)
   if (value === null) {
     return null
@@ -1847,11 +1913,11 @@ function readNonEmptyTrimmedStringProperty(record: Record<string, unknown> | nul
   return trimmed
 }
 
-function readRecordProperty(record: Record<string, unknown> | null, key: string): Record<string, unknown> | null {
+function readRecordProperty(record: JsonObject | null, key: string): JsonObject | null {
   return readUnknownRecord(record?.[key])
 }
 
-function readRecordArrayProperty(record: Record<string, unknown> | null, key: string): Array<Record<string, unknown>> {
+function readRecordArrayProperty(record: JsonObject | null, key: string): Array<JsonObject> {
   const value = record?.[key]
   if (!Array.isArray(value)) {
     return []
@@ -1874,7 +1940,7 @@ type RunbookParameterSummary = {
   required: boolean
 }
 
-function readRunbookParameters(parameters: Array<Record<string, unknown>>): RunbookParameterSummary[] {
+function readRunbookParameters(parameters: Array<JsonObject>): RunbookParameterSummary[] {
   return parameters.flatMap((parameter) => {
     const key = readStringProperty(parameter, 'key')
     if (key === null) {
@@ -1898,7 +1964,7 @@ function readRunbookParameters(parameters: Array<Record<string, unknown>>): Runb
   })
 }
 
-function readRunbookParameterSummaries(runbook: Record<string, unknown>): RunbookParameterSummary[] {
+function readRunbookParameterSummaries(runbook: JsonObject): RunbookParameterSummary[] {
   const catalogParameters = readRunbookParameters(readRecordArrayProperty(runbook, 'parameters'))
   if (catalogParameters.length > 0) {
     return catalogParameters
@@ -1914,7 +1980,7 @@ function readRunbookParameterSummaries(runbook: Record<string, unknown>): Runboo
   })
 }
 
-function readExecutionSummaryRecord(toolName: string, payload: Record<string, unknown> | null): Record<string, unknown> | null {
+function readExecutionSummaryRecord(toolName: string, payload: JsonObject | null): JsonObject | null {
   if (toolName === 'execute_runbook') {
     return readRecordProperty(payload, 'execution')
   }
@@ -1923,7 +1989,7 @@ function readExecutionSummaryRecord(toolName: string, payload: Record<string, un
 }
 
 function readFirstStringProperty(
-  records: Array<Record<string, unknown> | null>,
+  records: Array<JsonObject | null>,
   key: string,
   fallback: string,
 ): string {
@@ -1943,7 +2009,7 @@ function readFirstStringProperty(
  * Manages agentic sessions with tool execution.
  * All execution happens in main process; renderer only receives events.
  */
-function formatVisibleRunbookListEntry(runbook: Record<string, unknown>) {
+function formatVisibleRunbookListEntry(runbook: JsonObject) {
   const title = readFirstStringProperty([runbook], 'title', 'Untitled runbook')
   const actionCount = readNumberProperty(runbook, 'actionCount')
   const actionNoun = actionCount === 1 ? 'action' : 'actions'
@@ -3790,7 +3856,7 @@ export class AgentRuntimeService {
   private getDynamicToolDefinitions(): Array<{
     name: string
     description: string
-    inputSchema: Record<string, unknown>
+    inputSchema: ToolJsonSchema
   }> {
     if (!this.hasRunbookTools()) return []
 
@@ -4248,7 +4314,7 @@ export class AgentRuntimeService {
 
   private buildDeferredRunbookLookupResult(toolCall: ToolCall): ToolResult {
     const normalizedArgs = normalizeToolArgs(toolCall.name, toolCall.args)
-    const payload: Record<string, unknown> = {
+    const payload: JsonObject = {
       status: 'deferred',
       runbookTitle: 'Runbook execution lookup',
       lookupDeferred: true,
@@ -4458,7 +4524,7 @@ export class AgentRuntimeService {
     }
   }
 
-  private readVisibleRunbookExecutionOutput(executionSummary: Record<string, unknown> | null): Pick<VisibleRunbookExecutionData, 'finalOutput' | 'finalOutputTruncated' | 'finalOutputLength' | 'windowCount'> {
+  private readVisibleRunbookExecutionOutput(executionSummary: JsonObject | null): Pick<VisibleRunbookExecutionData, 'finalOutput' | 'finalOutputTruncated' | 'finalOutputLength' | 'windowCount'> {
     const finalStructuredOutput = readRecordProperty(executionSummary, 'finalStructuredOutput')
     const structuredIssues = readRecordArrayProperty(finalStructuredOutput, 'issues')
     let finalOutput = readNonEmptyTrimmedStringProperty(executionSummary, 'finalOutputMarkdownExcerpt')
@@ -4518,7 +4584,7 @@ export class AgentRuntimeService {
     return visibleResult
   }
 
-  private safeParseObject(value: string): Record<string, unknown> | null {
+  private safeParseObject(value: string): JsonObject | null {
     try {
       return readUnknownRecord(JSON.parse(value) as unknown)
     } catch {
@@ -4571,7 +4637,7 @@ export class AgentRuntimeService {
     return lines.join('\n')
   }
 
-  private appendRunbookListSummary(lines: string[], runbook: Record<string, unknown>): void {
+  private appendRunbookListSummary(lines: string[], runbook: JsonObject): void {
     lines.push(`- ${readFirstStringProperty([runbook], 'title', 'Untitled runbook')}`)
     const description = readNonEmptyTrimmedStringProperty(runbook, 'description')
     if (description !== null) {
@@ -4666,7 +4732,7 @@ export class AgentRuntimeService {
     return lines.join('\n')
   }
 
-  private appendRunbookExecutionStepLines(lines: string[], executionSummary: Record<string, unknown> | null): void {
+  private appendRunbookExecutionStepLines(lines: string[], executionSummary: JsonObject | null): void {
     const latestStep = readRecordProperty(executionSummary, 'latestStep')
     if (latestStep !== null) {
       const title = readFirstStringProperty([latestStep], 'title', 'Unknown')
@@ -4694,7 +4760,7 @@ export class AgentRuntimeService {
     }
   }
 
-  private appendRunbookExecutionOutputLines(lines: string[], executionSummary: Record<string, unknown> | null): void {
+  private appendRunbookExecutionOutputLines(lines: string[], executionSummary: JsonObject | null): void {
     const finalStructuredOutput = readRecordProperty(executionSummary, 'finalStructuredOutput')
     const structuredIssues = readRecordArrayProperty(finalStructuredOutput, 'issues')
     if (structuredIssues.length > 0) {
@@ -4719,7 +4785,7 @@ export class AgentRuntimeService {
   private appendRunbookExecutionWindowLines(
     lines: string[],
     input: {
-      executionSummary: Record<string, unknown> | null
+      executionSummary: JsonObject | null
       derivedJournalTimeWindow: RunbookParameterValues | undefined
       aggregateActionableJournalTimeWindow: RunbookParameterValues | undefined
       actionableJournalTimeWindows: ActionableJournalTimeWindow[]
@@ -4782,7 +4848,7 @@ export class AgentRuntimeService {
   private appendRunbookExecutionControlLines(
     lines: string[],
     input: {
-      payload: Record<string, unknown> | null
+      payload: JsonObject | null
       status: string
       lookupDeferred: boolean
       repeatBlocked: boolean

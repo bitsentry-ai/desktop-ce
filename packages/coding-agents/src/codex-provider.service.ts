@@ -1,3 +1,4 @@
+import type { JsonObject } from './json.types.js'
 import os from 'os'
 import { mkdtemp, rm } from 'fs/promises'
 import path from 'path'
@@ -24,8 +25,8 @@ const CODEX_MODELS_WITHOUT_REASONING_SUMMARIES = new Set([
 const CODEX_MCP_ELICITATION_METHOD = 'mcpServer/elicitation/request'
 
 export interface CodexDebugRecorder {
-  recordEvent(stage: string, data: Record<string, unknown>): void
-  recordAnomaly(stage: string, data: Record<string, unknown>): void
+  recordEvent(stage: string, data: JsonObject): void
+  recordAnomaly(stage: string, data: JsonObject): void
 }
 
 export interface CodexExecutionOptions {
@@ -43,7 +44,7 @@ export interface CodexExecutionOptions {
   systemPrompt?: string
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
@@ -65,7 +66,7 @@ function readString(value: unknown): string | undefined {
 }
 
 function readStringField(
-  record: Record<string, unknown> | undefined,
+  record: JsonObject | undefined,
   key: string,
 ): string | undefined {
   return readString(record?.[key])
@@ -73,9 +74,9 @@ function readStringField(
 
 type CodexApprovalChoice = 'allow-host-tool' | 'allow-file-change' | 'allow-full-access' | 'deny'
 
-type CodexApprovalResponse = { choice: CodexApprovalChoice; result: Record<string, unknown> }
+type CodexApprovalResponse = { choice: CodexApprovalChoice; result: JsonObject }
 
-function codexMcpElicitationMetadata(params: unknown): Record<string, unknown> | undefined {
+function codexMcpElicitationMetadata(params: unknown): JsonObject | undefined {
   return asRecord(asRecord(params)?._meta)
 }
 
@@ -94,7 +95,7 @@ function isBitsentryMcpToolApprovalElicitation(params: unknown): boolean {
     Object.keys(properties).length === 0
 }
 
-function summarizeCodexMcpElicitation(params: unknown): Record<string, unknown> {
+function summarizeCodexMcpElicitation(params: unknown): JsonObject {
   const record = asRecord(params)
   const metadata = codexMcpElicitationMetadata(params)
   return {
@@ -107,7 +108,7 @@ function summarizeCodexMcpElicitation(params: unknown): Record<string, unknown> 
   }
 }
 
-function summarizeRequestedSchema(value: unknown): Record<string, unknown> | null {
+function summarizeRequestedSchema(value: unknown): JsonObject | null {
   const schema = asRecord(value)
   if (schema === undefined) return null
 
@@ -183,7 +184,7 @@ function chooseCodexPermissionsApprovalResponse(params: unknown, accessLevel: Ac
   }
 }
 
-export function isBitsentryMcpToolItem(item: Record<string, unknown> | undefined): boolean {
+export function isBitsentryMcpToolItem(item: JsonObject | undefined): boolean {
   return item?.type === 'mcpToolCall' &&
     readStringField(item, 'server') === HOST_MCP_SERVER_NAME &&
     getHostTools().some((hostTool) => hostTool.name === readStringField(item, 'tool'))
@@ -198,7 +199,7 @@ function firstNumber(...values: unknown[]): number | undefined {
 }
 
 function firstNumberField(
-  records: Array<Record<string, unknown> | undefined>,
+  records: Array<JsonObject | undefined>,
   keys: string[],
 ): number | undefined {
   for (const record of records) {
@@ -225,7 +226,7 @@ function isForeignThreadMessage(params: unknown, threadId: string | undefined): 
 }
 
 function parseCodexTokenUsage(
-  params: Record<string, unknown> | undefined,
+  params: JsonObject | undefined,
 ): LocalAiExecutionResult['tokenUsage'] | undefined {
   const tokenUsage = asRecord(params?.tokenUsage)
   if (tokenUsage === undefined) {
@@ -270,7 +271,7 @@ function parseCodexTokenUsage(
   }
 }
 
-function getCompletedAgentMessageText(item: Record<string, unknown> | undefined): string | undefined {
+function getCompletedAgentMessageText(item: JsonObject | undefined): string | undefined {
   if (item?.type !== 'agentMessage') {
     return undefined
   }
@@ -283,7 +284,7 @@ function getCompletedAgentMessageText(item: Record<string, unknown> | undefined)
   return readStringField(message, 'text')
 }
 
-function getNotificationTextDelta(params: Record<string, unknown> | undefined): string | undefined {
+function getNotificationTextDelta(params: JsonObject | undefined): string | undefined {
   const delta = params?.delta ?? params?.textDelta
   return readString(delta)
 }
@@ -804,7 +805,7 @@ export async function executeCodex(
     if (options.mcpEndpoint === undefined && options.systemPrompt?.trim()) {
       prompt = [options.systemPrompt, options.prompt].join('\n\n')
     }
-    const turnStartPayload: Record<string, unknown> = {
+    const turnStartPayload: JsonObject = {
       threadId,
       input: [{ type: 'text', text: prompt, text_elements: [] }],
       approvalPolicy: policies.approvalPolicy,
