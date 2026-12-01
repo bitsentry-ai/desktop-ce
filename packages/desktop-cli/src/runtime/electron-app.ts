@@ -3,10 +3,6 @@ export type ElectronAppLike = {
   getVersion(): string
 }
 
-type ElectronModuleLike = {
-  app?: unknown
-}
-
 function isElectronApp(value: unknown): value is ElectronAppLike {
   if (value === null || typeof value !== 'object') {
     return false
@@ -28,7 +24,10 @@ export function tryGetElectronApp(): ElectronAppLike | null {
       return null
     }
 
-    const { app } = electron as ElectronModuleLike
+    if (!('app' in electron)) {
+      return null
+    }
+    const { app } = electron
     if (isElectronApp(app)) {
       return app
     }

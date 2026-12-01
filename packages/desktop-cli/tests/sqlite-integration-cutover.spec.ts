@@ -7,9 +7,9 @@ import { IntegrationOperationService, type IntegrationOperation } from '@bitsent
 import { describeIntegrationConnection } from '@bitsentry-ce/core/features/plugins/integration-connections'
 import type { DesktopPluginDescriptor } from '@bitsentry-ce/core/features/plugins/plugins.types'
 import { LocalPluginCredentialsStore } from '../src/runtime/plugin-credentials-store.js'
-import { keychainPluginCredentialCipher } from '../src/runtime/keychain-plugin-cipher.js'
-import { ensureIntegrationStorageSchema } from '../src/runtime/integration-storage-schema.js'
-import { backfillDesktopIntegrationStorage } from '../src/runtime/integration-storage-backfill.js'
+import { keychainPluginCredentialCipher } from '../src/runtime/keychainPluginCredentialCipher.js'
+import { ensureIntegrationStorageSchema } from '../src/runtime/ensureIntegrationStorageSchema.js'
+import { backfillDesktopIntegrationStorage } from '../src/runtime/backfillDesktopIntegrationStorage.js'
 import { createDesktopIntegrationStorage } from '../src/runtime/sqlite-integration-storage.js'
 
 const connection = { id: '80000000-0000-4000-8000-000000000001', pluginId: 'outline', name: 'Knowledge', enabled: true, auth: { apiBase: 'https://outline.example/api', accessToken: 'private-token' } }
@@ -49,7 +49,7 @@ describe('SQLite integration runtime cutover', () => {
       const request = { connectionId: connection.id, actionId: 'create_document', input: { title: 'Private document title' } }
       const proposals = await Promise.all([a.propose('thread', request), b.propose('thread', request)])
       expect(proposals[0].id).toBe(proposals[1].id)
-      const raw = (await f.db.$queryRaw<Record<string, unknown>>('SELECT * FROM "IntegrationOperation"'))[0]
+      const raw = (await f.db.$queryRaw<Record<string, string | number | null>>('SELECT * FROM "IntegrationOperation"'))[0]
       expect(JSON.stringify(raw)).not.toContain('Private document title')
       await Promise.all([a.approve('thread', proposals[0].id, false), b.approve('thread', proposals[0].id, false)])
       expect(executions).toBe(1)

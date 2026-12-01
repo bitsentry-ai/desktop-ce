@@ -9,37 +9,94 @@ import {
   LocalRunbookExecutionHost,
   type LocalRunbookExecutionHostRuntime,
 } from '../src/runtime/local-runbook-execution-host'
+import type {
+  RunbookExecutionRecord,
+  RunbookExportArtifactV1,
+  RunbookImportSummary,
+  RunbookRecord,
+} from '@bitsentry-ce/core/features/runbooks'
+import { runDesktopRunbooksEntry } from '../src/cli/runDesktopRunbooksEntry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const entryRun = vi.hoisted(() => vi.fn())
-vi.mock('../src/cli/runbooks-cli', () => ({ runRunbooksCli: entryRun }))
-vi.mock('electron-log', () => ({ default: { transports: { console: { level: 'error' } } } }))
-vi.mock('@bitsentry-desktop/runbook-runtime', () => ({ DesktopRunbookRuntime: {} }))
+const entryRun = vi.fn()
+
+type TestExecution = RunbookExecutionRecord & { resultId: string }
+
+function createTestExecution(
+  executionId: string,
+  resultId: string,
+  runbookId: string,
+  title: string,
+  incidentThreadId?: string,
+): TestExecution {
+  const execution: TestExecution = {
+    executionId,
+    resultId,
+    runbookId,
+    runbookTitle: title,
+    status: 'running',
+    startedAt: '2026-01-01T00:00:00.000Z',
+    source: 'manual',
+    steps: [],
+  }
+  if (incidentThreadId !== undefined) {
+    execution.incidentThreadId = incidentThreadId
+  }
+  return execution
+}
+
+function createListedRunbook(label: string): RunbookRecord {
+  return {
+    id: label,
+    title: `${label} runbook`,
+    description: '',
+    revisionNumber: 0,
+    actions: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }
+}
+
+function createExportArtifact(): RunbookExportArtifactV1 {
+  return {
+    format: 'bitsentry.runbooks.export',
+    version: 1,
+    exportedAt: '2026-01-01T00:00:00.000Z',
+    runbooks: [],
+  }
+}
+
+function createImportSummary(): RunbookImportSummary {
+  return { imported: 0, skipped: 0, failed: 0, warnings: [], results: [] }
+}
 
 type TestRuntime = LocalRunbookExecutionHostRuntime & {
-  readonly executions: Map<string, Record<string, unknown>>
+  readonly executions: Map<string, TestExecution>
   destroyed: boolean
   destroy(): Promise<void>
 }
 
 function createRuntime(label: string): TestRuntime {
-  const executions = new Map<string, Record<string, unknown>>()
+  const executions = new Map<string, TestExecution>()
   const runtime: TestRuntime = {
-    listRunbooks: () => Promise.resolve([{ id: label, title: `${label} runbook` }]),
+    listRunbooks: () => Promise.resolve([createListedRunbook(label)]),
     deleteRunbook: () => Promise.resolve({ ok: true as const }),
-    exportRunbooks: () => Promise.resolve({ version: 1, runbooks: [] }),
+    exportRunbooks: () => Promise.resolve(createExportArtifact()),
     exportRunbooksToFile: (filePath) => Promise.resolve({ ok: true as const, filePath, count: 0 }),
-    importRunbooksFromFile: () => Promise.resolve({ imported: 0 }),
+    importRunbooksFromFile: () => Promise.resolve(createImportSummary()),
     executeRunbook: (input) => {
       const executionId = `${label}-${input.runbookId}-execution`
       const resultId = `${label}-${input.runbookId}-result`
-      executions.set(executionId, {
+      executions.set(
         executionId,
-        resultId,
-        runbookId: input.runbookId,
-        incidentThreadId: input.incidentThreadId,
-        status: 'running',
-      })
+        createTestExecution(
+          executionId,
+          resultId,
+          input.runbookId,
+          `${label} runbook`,
+          input.incidentThreadId,
+        ),
+      )
       return Promise.resolve({ executionId, resultId })
     },
     getExecution: (executionId) => Promise.resolve(executions.get(executionId) ?? null),
@@ -97,7 +154,6 @@ describe('local runbook execution host', () => {
   it.skipIf(process.platform === 'win32').each(['write', 'remote-response', 'unsafe-fields', 'wait-response'] as const)(
     'prints bounded %s context without leaking request data',
     async (kind) => {
-      vi.resetModules()
       const hostModule = await import('../src/runtime/local-runbook-execution-host')
       const directory = await createUserDataDirectory()
       const sentinel = 'DO_NOT_LOG_TOKEN_ARGS_ENV_PATH_STACK'
@@ -151,12 +207,12 @@ describe('local runbook execution host', () => {
           userDataPath: directory,
           createHeadlessRuntime: async () => { throw new Error('Unexpected execution replay') },
         })
-        vi.spyOn(net, 'createConnection').mockImplementationOnce((...args) => {
+        vi.spyOn(net, 'createConnection').mockImplementationOnce((...args: Parameters<typeof net.createConnection>) => {
           const socket = connect.call(net, ...args) as net.Socket
           if (kind === 'wait-response') return socket
           socket.pause()
           const write = socket.write
-          socket.write = ((...writeArgs: unknown[]) => {
+          socket.write = ((...writeArgs: Parameters<typeof socket.write>) => {
             void closed.then(() => write.call(socket, ...writeArgs))
             return true
           }) as typeof socket.write
@@ -179,7 +235,10 @@ describe('local runbook execution host', () => {
           await client.destroy()
           expect(executions).toEqual([sentinel])
         }
-        const message = kind === 'wait-response' ? 'Local runbook host closed the connection before responding.' : 'write EPIPE'
+        let message = 'write EPIPE'
+        if (kind === 'wait-response') {
+          message = 'Local runbook host closed the connection before responding.'
+        }
         if (kind === 'wait-response') expect(executions).toEqual([sentinel])
         expect(failure).toMatchObject({ message })
         entryRun.mockRejectedValueOnce(failure)
@@ -187,7 +246,7 @@ describe('local runbook execution host', () => {
         vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { output.push(String(chunk)); return true })
         const previousExitCode = process.exitCode
         try {
-          await import('../src/cli/desktop-runbooks-entry')
+          await runDesktopRunbooksEntry(entryRun)
           await vi.waitFor(() => expect(output.join('').split('\n').filter(Boolean)).toHaveLength(2))
           const lines = output.join('').split('\n').filter(Boolean)
           expect(lines[0]).toBe(message)
@@ -216,14 +275,13 @@ describe('local runbook execution host', () => {
   )
 
   it.each([true, false])('adds no context line when the entry has no classified failure (success %s)', async (success) => {
-    vi.resetModules()
     if (success) entryRun.mockResolvedValueOnce(undefined)
     else entryRun.mockRejectedValueOnce(Object.assign(new Error('synthetic failure'), { token: 'DO_NOT_LOG' }))
     const output: string[] = []
     vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { output.push(String(chunk)); return true })
     const previousExitCode = process.exitCode
     try {
-      await import('../src/cli/desktop-runbooks-entry')
+      await runDesktopRunbooksEntry(entryRun)
       expect(output.join('')).toBe(success ? '' : 'synthetic failure\n')
       expect(process.exitCode).toBe(success ? previousExitCode : 1)
     } finally { process.exitCode = previousExitCode }
@@ -233,7 +291,10 @@ describe('local runbook execution host', () => {
     'settles a disconnected %s request and only retries reads',
     async (method) => {
       const userDataPath = await createUserDataDirectory()
-      const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\bitsentry-disconnect-${path.basename(userDataPath)}` : path.join(userDataPath, 'host.sock')
+      let endpoint = path.join(userDataPath, 'host.sock')
+      if (process.platform === 'win32') {
+        endpoint = `\\\\.\\pipe\\bitsentry-disconnect-${path.basename(userDataPath)}`
+      }
       let requests = 0
       const server = net.createServer((socket) => {
         socket.once('data', (data) => {
@@ -289,7 +350,7 @@ describe('local runbook execution host', () => {
       })
 
       await expect(cliRuntime.listRunbooks()).resolves.toEqual([
-        { id: 'desktop', title: 'desktop runbook' },
+        createListedRunbook('desktop'),
       ])
       const accepted = await cliRuntime.executeRunbook({
         runbookId: 'rb-desktop',
@@ -329,7 +390,7 @@ describe('local runbook execution host', () => {
 
       expect(runtimeCreations).toBe(0)
       await expect(cliRuntime.listRunbooks()).resolves.toEqual([
-        { id: 'desktop', title: 'desktop runbook' },
+        createListedRunbook('desktop'),
       ])
       expect(runtimeCreations).toBe(1)
       await cliRuntime.destroy()
@@ -343,7 +404,7 @@ describe('local runbook execution host', () => {
     const desktopRuntime = createRuntime('slow-desktop')
     desktopRuntime.listRunbooks = async () => {
       await new Promise((resolve) => setTimeout(resolve, 800))
-      return [{ id: 'slow-desktop', title: 'slow-desktop runbook' }]
+      return [createListedRunbook('slow-desktop')]
     }
     const desktopHost = new LocalRunbookExecutionHost({ userDataPath, runtime: desktopRuntime })
     await desktopHost.start()
@@ -355,7 +416,7 @@ describe('local runbook execution host', () => {
       })
 
       await expect(cliRuntime.listRunbooks()).resolves.toEqual([
-        { id: 'slow-desktop', title: 'slow-desktop runbook' },
+        createListedRunbook('slow-desktop'),
       ])
       await cliRuntime.destroy()
     } finally {
@@ -374,7 +435,7 @@ describe('local runbook execution host', () => {
     })
 
     await expect(cliRuntime.listRunbooks()).resolves.toEqual([
-      { id: 'headless', title: 'headless runbook' },
+      createListedRunbook('headless'),
     ])
     const accepted = await cliRuntime.executeRunbook({ runbookId: 'rb-headless' })
     await expect(cliRuntime.waitForExecution(accepted.executionId)).resolves.toMatchObject({
@@ -405,7 +466,7 @@ describe('local runbook execution host', () => {
       await desktopHost.close()
 
       await expect(cliRuntime.listRunbooks()).resolves.toEqual([
-        { id: 'headless', title: 'headless runbook' },
+        createListedRunbook('headless'),
       ])
     } finally {
       await cliRuntime.destroy()
@@ -454,10 +515,10 @@ describe('local runbook execution host', () => {
 
     try {
       await expect(firstClient.listRunbooks()).resolves.toEqual([
-        { id: 'shared-headless', title: 'shared-headless runbook' },
+        createListedRunbook('shared-headless'),
       ])
       await expect(secondClient.listRunbooks()).resolves.toEqual([
-        { id: 'shared-headless', title: 'shared-headless runbook' },
+        createListedRunbook('shared-headless'),
       ])
       const firstAccepted = await firstClient.executeRunbook({ runbookId: 'rb-shared' })
       await expect(secondClient.getExecution(firstAccepted.executionId)).resolves.toMatchObject({
@@ -489,7 +550,7 @@ describe('local runbook execution host', () => {
 
     try {
       await expect(cliRuntime.listRunbooks()).resolves.toEqual([
-        { id: 'reclaimed-owner', title: 'reclaimed-owner runbook' },
+        createListedRunbook('reclaimed-owner'),
       ])
     } finally {
       await cliRuntime.destroy()
@@ -575,7 +636,16 @@ describe('local runbook execution host', () => {
       activeStarts -= 1
       const executionId = `shared-headless-${input.runbookId}-execution`
       const resultId = `shared-headless-${input.runbookId}-result`
-      headlessRuntime.executions.set(executionId, { executionId, resultId, status: 'running' })
+      headlessRuntime.executions.set(
+        executionId,
+        createTestExecution(
+          executionId,
+          resultId,
+          input.runbookId,
+          `shared-headless-${input.runbookId} runbook`,
+          input.incidentThreadId,
+        ),
+      )
       return { executionId, resultId }
     }
 

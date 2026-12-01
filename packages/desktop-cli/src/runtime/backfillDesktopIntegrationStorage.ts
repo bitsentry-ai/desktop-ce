@@ -18,7 +18,7 @@ type MigrationCipher = Parameters<Parameters<LocalPluginCredentialsStore['migrat
 async function stageConnections(db: DbClient, cipher: MigrationCipher, connections: IntegrationConnectionInput[], statements: Statement[], timestamp: string): Promise<void> {
     for (const row of connections) {
       const target = describeIntegrationConnection(row).target
-      const existing = (await db.$queryRaw<Record<string, unknown>>('SELECT * FROM "IntegrationConnection" WHERE id=?', row.id))[0]
+      const existing = (await db.$queryRaw<Record<string, string | number | null>>('SELECT * FROM "IntegrationConnection" WHERE id=?', row.id))[0]
       if (existing) {
         if (existing.target !== target || existing.pluginId !== row.pluginId) throw new Error('Legacy connection identity conflicts with SQLite; originals were retained.')
         continue
@@ -54,7 +54,7 @@ function importedStatus(status: IntegrationOperation['status']): IntegrationOper
 }
 async function stageOperations(db: DbClient, cipher: MigrationCipher, connections: IntegrationConnectionInput[], operations: IntegrationOperation[], statements: Statement[]): Promise<void> {
     for (const row of operations) {
-      const existing = (await db.$queryRaw<Record<string, unknown>>('SELECT "connectionId","requestHash" FROM "IntegrationOperation" WHERE id=?', row.id))[0]
+      const existing = (await db.$queryRaw<Record<string, string | number | null>>('SELECT "connectionId","requestHash" FROM "IntegrationOperation" WHERE id=?', row.id))[0]
       if (existing && (existing.connectionId !== row.connectionId || existing.requestHash !== hash(row))) throw new Error('Historical operation identity conflicts with SQLite; originals were retained.')
       const connection = connections.find(item => item.id === row.connectionId)
       if (!connection) throw new Error('Historical operation references a missing connection; originals were retained.')

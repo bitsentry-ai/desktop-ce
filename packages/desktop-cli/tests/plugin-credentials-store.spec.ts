@@ -1,5 +1,4 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import * as fileSystem from 'fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
@@ -8,11 +7,6 @@ import {
   LocalPluginCredentialsStore,
   type PluginCredentialCipher,
 } from '../src/runtime/plugin-credentials-store'
-
-vi.mock('fs/promises', async (importOriginal) => {
-  const original = await importOriginal<typeof import('fs/promises')>()
-  return { ...original, rename: vi.fn(original.rename) }
-})
 
 // Test-only in-memory key. Production keys are managed by the OS, not files.
 function cipher(): PluginCredentialCipher {
@@ -114,7 +108,11 @@ describe('encrypted plugin profiles', () => {
       token: 'secret',
     })
     const mixed = JSON.parse(await readFile(filename, 'utf8')) as {
-      plugins: Record<string, unknown>
+      plugins: Record<string, {
+        values?: { token: string }
+        encryptedValues?: string
+        updatedAt: string
+      }>
     }
     mixed.plugins.outline = {
       values: { token: 'legacy-secret' },
@@ -159,12 +157,11 @@ describe('encrypted plugin profiles', () => {
     })
     await writeFile(filename, original)
     const originalPlatform = process.platform
-    const replacement = vi
-      .mocked(fileSystem.rename)
+    const replacement = vi.fn<typeof import('fs/promises').rename>()
       .mockRejectedValue(new Error('File replacement failed'))
     try {
       Object.defineProperty(process, 'platform', { value: 'win32' })
-      const store = new LocalPluginCredentialsStore(directory, cipher)
+      const store = new LocalPluginCredentialsStore(directory, cipher, replacement)
 
       await expect(store.get('github')).rejects.toThrow(
         'File replacement failed',

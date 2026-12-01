@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createDesktopStateHandlers, saveIncidentThreadMessages } from '@bitsentry-ce/core/features/desktop-state/desktop-state.handlers'
 import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
-import { ensureIntegrationStorageSchema } from '../src/runtime/integration-storage-schema.js'
+import { ensureIntegrationStorageSchema } from '../src/runtime/ensureIntegrationStorageSchema.js'
 import { DesktopIntegrationOperationStore } from '../src/runtime/integration-operation-store.js'
 
 describe('generic SQLite integration storage', () => {

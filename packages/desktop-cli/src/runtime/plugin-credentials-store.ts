@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, rename, rm } from 'fs/promises'
-import { withCredentialFileLock } from './credential-file-lock.js'
+import { withCredentialFileLock } from './withCredentialFileLock.js'
 import { randomUUID } from 'node:crypto'
-import { keychainPluginCredentialCipher } from './keychain-plugin-cipher.js'
+import { keychainPluginCredentialCipher } from './keychainPluginCredentialCipher.js'
 import path from 'path'
 
 import type {
@@ -203,6 +203,7 @@ async function readStore(storePath: string): Promise<PluginCredentialsFile> {
 async function writeStore(
   storePath: string,
   data: PluginCredentialsFile,
+  renameFile: typeof rename,
 ): Promise<void> {
   await mkdir(path.dirname(storePath), { recursive: true, mode: 0o700 })
   const tempPath = `${storePath}.tmp-${randomUUID()}`
@@ -215,7 +216,7 @@ async function writeStore(
       await file.close()
     }
     // Never unlink the original as a fallback: failed replacement preserves it.
-    await rename(tempPath, storePath)
+    await renameFile(tempPath, storePath)
     if (process.platform !== 'win32') {
       const directory = await open(path.dirname(storePath), 'r')
       try {
@@ -231,6 +232,7 @@ async function writeStore(
 
 export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore {
   private readonly storePath: string
+  private readonly renameFile: typeof rename
   private queue: Promise<unknown> = Promise.resolve()
 
   constructor(
@@ -240,8 +242,10 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
         userDataPath ?? getRuntimeUserDataPath(),
         electronPluginCredentialCipher,
       ),
+    renameFile: typeof rename = rename,
   ) {
     this.storePath = resolveStorePath(userDataPath)
+    this.renameFile = renameFile
   }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -295,7 +299,12 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
     // Verify all existing ciphertext before creating a replacement key or writing.
     const values = new Map<string, DesktopPluginStoredAuthRecord>()
     for (const [id, record] of Object.entries(store.plugins)) {
-      const value = record.values === undefined ? this.decode(record, cipher, id) : normalizeStoredAuthRecord(record.values)
+      let value: DesktopPluginStoredAuthRecord
+      if (record.values === undefined) {
+        value = this.decode(record, cipher, id)
+      } else {
+        value = normalizeStoredAuthRecord(record.values)
+      }
       values.set(id, value)
     }
     let changed = false
@@ -336,11 +345,11 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
           return encrypted
         },
         saveAuth: (id, values) => { store.plugins[id] = this.encrypt(values, cipher, id) },
-        flush: () => writeStore(this.storePath, store),
+        flush: () => writeStore(this.storePath, store, this.renameFile),
       })
       // Originals remain encrypted for backup verification; no legacy record is cleared here.
       store.plugins['bitsentry.integration-sqlite-cutover.v1'] = this.encrypt({ completed: 'true' }, cipher, 'bitsentry.integration-sqlite-cutover.v1')
-      await writeStore(this.storePath, store)
+      await writeStore(this.storePath, store, this.renameFile)
     })
   }
 
@@ -349,7 +358,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
     return this.serial(async () => {
       const store = await readStore(this.storePath)
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await writeStore(this.storePath, store)
+      if (this.migrate(store, cipher)) await writeStore(this.storePath, store, this.renameFile)
       const encrypted = cipher.encrypt(value, `database:${recordId}`)
       if (cipher.decrypt(encrypted, `database:${recordId}`) !== value) throw new Error('Payload encryption verification failed')
       return encrypted
@@ -365,7 +374,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       const store = await readStore(this.storePath)
       if (!Object.hasOwn(store.plugins, pluginId)) return {}
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await writeStore(this.storePath, store)
+      if (this.migrate(store, cipher)) await writeStore(this.storePath, store, this.renameFile)
       const record = store.plugins[pluginId]
       return record === undefined ? {} : this.decode(record, cipher, pluginId)
     })
@@ -390,7 +399,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
           configurable: true,
         })
       }
-      await writeStore(this.storePath, store)
+      await writeStore(this.storePath, store, this.renameFile)
       return { ...normalized }
     })
   }
@@ -402,7 +411,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       const cipher = this.cipherFactory()
       this.migrate(store, cipher)
       store.plugins = removePluginRecord(store.plugins, pluginId)
-      await writeStore(this.storePath, store)
+      await writeStore(this.storePath, store, this.renameFile)
     })
   }
 }

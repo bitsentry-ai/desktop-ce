@@ -1,6 +1,6 @@
-import { archiveRetiredDesktopData } from './retirement-archive.js'
+import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
-import { ensureIntegrationStorageSchema } from './integration-storage-schema.js'
+import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
 import { mkdir } from 'fs/promises'
 import path from 'path'
 import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'

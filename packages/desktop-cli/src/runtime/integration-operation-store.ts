@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 
-type OperationRow = Record<string, unknown> & {
+type OperationRow = {
   id: string
   status: string
   leaseToken: string | null

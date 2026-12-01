@@ -9,10 +9,10 @@ import { customerReportInputSchema, customerReportSchema, type CustomerReport, t
 import { customerReportIntakeSchema, type CustomerReportIntake, type CustomerReportIntakeStore } from '@bitsentry-ce/core/features/plugins/customer-report-intake'
 import type { DesktopPluginDescriptor } from '@bitsentry-ce/core/features/plugins/plugins.types'
 import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
-import { backfillDesktopIntegrationStorage } from './integration-storage-backfill.js'
+import { backfillDesktopIntegrationStorage } from './backfillDesktopIntegrationStorage.js'
 import { DesktopIntegrationOperationStore } from './integration-operation-store.js'
 
-type Row = Record<string, unknown>
+type Row = Record<string, string | number | null>
 type Statement = { sql: string; parameters: (string | number | null)[] }
 const now = () => new Date().toISOString()
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')

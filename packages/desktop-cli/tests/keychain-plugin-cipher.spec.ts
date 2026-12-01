@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { keychainPluginCredentialCipher } from '../src/runtime/keychain-plugin-cipher'
+import { keychainPluginCredentialCipher } from '../src/runtime/keychainPluginCredentialCipher'
 import { LocalPluginCredentialsStore } from '../src/runtime/plugin-credentials-store'
 
 const directories: string[] = []
