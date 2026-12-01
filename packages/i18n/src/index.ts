@@ -22,7 +22,7 @@ export {
   type CreateI18nOptions,
 } from "./instance";
 
-export { I18nProvider, type I18nProviderProps } from "./provider";
+export { I18nProvider, type I18nProviderProps } from "./I18nProvider";
 
 export { getCurrentLocale, useLocale, useTranslation, type UseLocaleResult } from "./hooks";
 
