@@ -4,7 +4,7 @@ import {
   type DesktopStateBootstrapProps,
 } from './DesktopStateBootstrap'
 import { ipcInvoke } from './DesktopIpcRuntime'
-import { subscribeToFullExecutions } from '../services/runbookExecutionEvents'
+import { subscribeToFullExecutions } from '../services/subscribeToFullExecutions'
 import { captureDesktopAnalyticsEvent } from './DesktopPosthogRenderer'
 
 type DesktopRunbookBridge = {

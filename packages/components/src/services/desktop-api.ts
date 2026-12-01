@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { z } from "zod";
 
 export const desktopUpdaterStatusSchema = z.enum([
@@ -82,7 +83,7 @@ export type DesktopBitsentryApi = {
     /** The newest page before `before`; `before` in the result pages further back, null at the start. */
     getThreadMessages: (threadId: string, before?: number) => Promise<{ messages: unknown[]; before: number | null }>;
     /** Writes only the fields present; `archivedAt: null` unarchives. */
-    saveThread: (thread: { id: string } & Record<string, unknown>) => Promise<{ ok: true }>;
+    saveThread: (thread: { id: string } & JsonObject) => Promise<{ ok: true }>;
     appendThreadMessages: (threadId: string, messages: unknown[]) => Promise<{ ok: true }>;
   };
   llm?: {
@@ -100,7 +101,7 @@ export type DesktopBitsentryApi = {
     ) => Promise<{ ok: boolean }>;
     local?: {
       getSettings: () => Promise<DesktopLocalLlmSettings>;
-      saveSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+      saveSettings: (patch: JsonObject) => Promise<unknown>;
       detectBinary: (
         provider: string,
         preferredBinaryPath?: string,

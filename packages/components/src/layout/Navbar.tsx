@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -46,7 +47,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
-import { useNavbarSubNavigation } from "./navigation-context";
+import { useNavbarSubNavigation } from "./useNavbarSubNavigation";
 import { PaletteSearchButton } from "../shortcuts/PaletteSearchButton";
 import { BitSentryLogo } from "./BitSentryLogo";
 import {
@@ -184,7 +185,7 @@ const INCIDENT_STATUS_LABEL_KEYS: Record<IncidentNavStatus, string> = {
   completed: "navigation.navbar.incidentStatus.completed",
 };
 
-type UnknownRecord = Record<string, unknown>;
+type UnknownRecord = JsonObject;
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
@@ -375,8 +376,8 @@ function readDebugUpdateIslandState(): "available" | "downloaded" | null {
 function keepIfSameNavItems<T extends object>(next: T[]): (prev: T[]) => T[] {
   return (prev) => {
     const same = prev.length === next.length && prev.every((item, index) => {
-      const a = item as Record<string, unknown>;
-      const b = next[index] as Record<string, unknown>;
+      const a = item as JsonObject;
+      const b = next[index] as JsonObject;
       const keys = Object.keys(a);
       return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
     });
@@ -862,7 +863,10 @@ const Navbar = ({
     });
   }, [services.agent]);
 
-  const currentIncidentId = currentPath.startsWith("/incidents") ? new URLSearchParams(location.search).get("id") : null;
+  let currentIncidentId: string | null = null;
+  if (currentPath.startsWith("/incidents")) {
+    currentIncidentId = new URLSearchParams(location.search).get("id");
+  }
   const [unseenOutcomes, setUnseenOutcomes] = React.useState(readUnseenIncidentOutcomes);
 
   React.useEffect(() => {

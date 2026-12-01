@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useActionPermissions } from "../services/context";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, FileText, Ticket } from "lucide-react";
@@ -38,7 +39,7 @@ interface Change { key: string; value: string }
 /** Readable view of what the request changes; the raw input stays available under technical details. */
 export function summarizeOperation(row: IntegrationOperation) {
   const listedFields = typeof row.input.fields === "object" && row.input.fields !== null && !Array.isArray(row.input.fields);
-  const fields = listedFields ? row.input.fields as Record<string, unknown> : {};
+  const fields = listedFields ? row.input.fields as JsonObject : {};
   // `class`, `id` and `stimulus` only mean a ticket, ticket ID and transition for iTop; other plugins list them like any input.
   const factKeys: readonly string[] = row.pluginId === "itop" ? ITOP_FACT_KEYS : [];
   const hiddenKeys = new Set(["outputFields", ...(listedFields ? ["fields"] : []), ...factKeys]);

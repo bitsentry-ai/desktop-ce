@@ -14,7 +14,7 @@ import OfflineIndicator from './OfflineIndicator'
 import UpdateBanner from './UpdateBanner'
 
 const RunbookResultsPage = lazy(() =>
-  Promise.all([import('../runbook/Results'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+  Promise.all([import('../runbook/ResultsPage'), loadNamespaces(['runbooks'])]).then(([page]) => page),
 )
 const DesktopIntegrationsPage = lazy(() =>
   Promise.all([import('./DesktopIntegrationsPage'), loadNamespaces(['settings'])]).then(([page]) => page),

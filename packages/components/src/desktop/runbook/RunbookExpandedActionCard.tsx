@@ -1,3 +1,4 @@
+import type { RunbookLogFilterPreviewResult } from "@bitsentry-ce/core/features/runbooks";
 import type { ReactNode, RefObject } from "react";
 
 import { Check, GripVertical, Loader2, Trash2 } from "../../icons";
@@ -44,8 +45,10 @@ export function RunbookActionTypeSelector<T extends RunbookActionType>({
     >
       {actionTypes.map((type) => {
         const { labelKey, icon: Icon } = actionMeta[type];
-        const actionTypeButtonClass =
-          action.type === type ? "border-primary bg-primary/5 text-foreground" : "border-border text-muted-foreground hover:bg-muted/50";
+        let actionTypeButtonClass = "border-border text-muted-foreground hover:bg-muted/50";
+        if (action.type === type) {
+          actionTypeButtonClass = "border-primary bg-primary/5 text-foreground";
+        }
 
         return (
           <button
@@ -104,13 +107,7 @@ type RunbookExpandedActionCardProps = {
   parameterErrors: string[];
   globalVariables: GlobalVariable[];
   logFilterErrors: string[];
-  logFilterPreview: {
-    error?: string;
-    groupNames?: string[];
-    matchCount?: number;
-    matched?: boolean;
-    structuredOutput?: Record<string, unknown>;
-  };
+  logFilterPreview: RunbookLogFilterPreviewResult;
   logFilterSample: string;
   logFilterToggleText: string;
   onCollapse: () => void;

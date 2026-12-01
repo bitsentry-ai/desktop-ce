@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from '../json.types'
 import { ZodError } from "zod";
 import {
   DESKTOP_RPC_CHANNELS,
@@ -23,7 +24,7 @@ interface DesktopIpcLogger {
 
 interface DesktopIpcDispatcherOptions {
   logger: DesktopIpcLogger;
-  captureException: (error: unknown, context: Record<string, unknown>) => void;
+  captureException: (error: unknown, context: JsonObject) => void;
   validatePayload: (channel: DesktopRpcChannel, payload: unknown) => unknown;
 }
 
@@ -171,7 +172,7 @@ function isDesktopRpcChannel(channel: string): channel is DesktopRpcChannel {
   return (DESKTOP_RPC_CHANNELS as readonly string[]).includes(channel);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null;
 }
 
@@ -236,7 +237,7 @@ function summarizePayloadForTelemetry(payload: unknown) {
   }
 
   const keys = Object.keys(payload);
-  const summary: Record<string, unknown> = {
+  const summary: JsonObject = {
     payload_kind: "object",
     payload_key_count: keys.length,
   };
@@ -254,7 +255,7 @@ function summarizePayloadForTelemetry(payload: unknown) {
 function summarizeTelemetryEntry(
   key: string,
   value: unknown,
-): { key: string; value: unknown } | null {
+): { key: string; value: JsonValue } | null {
   if (isSensitiveTelemetryKey(key)) return null;
 
   const telemetryKey = toTelemetryKey(key);

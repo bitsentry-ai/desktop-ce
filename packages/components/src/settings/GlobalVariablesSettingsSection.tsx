@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useMemo, useState, type ReactNode } from "react";
 import { Braces } from "lucide-react";
 import {
@@ -64,12 +65,12 @@ function validateDraft(
   draft: GlobalVariableDraft,
   globals: GlobalVariable[],
   currentId?: string,
-  t?: (key: string, options?: Record<string, unknown>) => string,
+  t?: (key: string, options?: JsonObject) => string,
 ): string | null {
   const translate = (
       key: string,
       defaultValue: string,
-      options?: Record<string, unknown>,
+      options?: JsonObject,
     ) => t?.(key, { defaultValue, ...options }) ?? defaultValue;
   const key = draft.key.trim();
   if (key.length === 0) {

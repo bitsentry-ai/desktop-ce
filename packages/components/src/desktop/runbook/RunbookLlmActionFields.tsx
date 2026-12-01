@@ -6,7 +6,7 @@ import {
   getModelDisplayName,
   resolveCatalogModel,
 } from "../../llm/modelCatalog";
-import type { RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
+import type { LlmModelOption, RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
 
 type RunbookLlmActionFieldsProps = Pick<
   RunbookActionTypeFieldsProps,
@@ -37,8 +37,13 @@ export function RunbookLlmActionFields({
   t,
 }: RunbookLlmActionFieldsProps) {
   const resolvedActionModel = resolveCatalogModel(action.llmModel);
-  const currentDisplayName =
-    resolvedActionModel === undefined ? action.llmModel ?? "" : getModelDisplayName(resolvedActionModel.providerKey, resolvedActionModel.modelId);
+  let currentDisplayName = action.llmModel ?? "";
+  if (resolvedActionModel !== undefined) {
+    currentDisplayName = getModelDisplayName(
+      resolvedActionModel.providerKey,
+      resolvedActionModel.modelId,
+    );
+  }
   const [modelQuery, setModelQuery] = useState(currentDisplayName);
   const [modelError, setModelError] = useState<string | null>(null);
   const modelContextKey = JSON.stringify([
@@ -56,7 +61,12 @@ export function RunbookLlmActionFields({
 
   const findSelectableModel = (value: string) => {
     const resolved = resolveCatalogModel(value);
-    const resolvedOption = resolved === undefined ? undefined : llmModelOptions.find((option) => option.providerKey === resolved.providerKey && option.modelId === resolved.modelId);
+    let resolvedOption: LlmModelOption | undefined;
+    if (resolved !== undefined) {
+      resolvedOption = llmModelOptions.find(
+        (option) => option.providerKey === resolved.providerKey && option.modelId === resolved.modelId,
+      );
+    }
     if (resolvedOption !== undefined) return resolvedOption;
 
     const slug = value.trim().toLowerCase().replace(/\s+/g, "-");

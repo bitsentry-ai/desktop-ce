@@ -833,6 +833,10 @@ const MARKDOWN_COMPONENTS = {
     }, []);
     const hiddenColumns = readHiddenColumns(node?.properties);
     const rowCount = readRowCount(node?.properties);
+    let rowToggleLabel = t("common.markdown.showAllRows", { count: rowCount });
+    if (showAllRows) {
+      rowToggleLabel = t("common.markdown.showFewerRows");
+    }
     const collapsible = readCollapsible(node?.properties);
     const table = <table {...props}>{children}</table>;
     return (
@@ -860,7 +864,7 @@ const MARKDOWN_COMPONENTS = {
                 aria-expanded={showAllRows}
                 onClick={() => { setShowAllRows((current) => !current); }}
               >
-                {showAllRows ? t("common.markdown.showFewerRows") : t("common.markdown.showAllRows", { count: rowCount })}
+                {rowToggleLabel}
               </button>
             )}
           </div>

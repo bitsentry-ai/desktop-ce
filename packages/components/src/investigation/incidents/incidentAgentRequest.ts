@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import { citationsToPlainText } from "../../chat/citations";
 import type { ModelCatalogProviderKey } from "../../llm/modelCatalog";
@@ -91,7 +92,7 @@ export function listConfiguredProviderKeys(
 }
 
 export function normalizeProviderConfigs(
-  input: Record<string, unknown>,
+  input: JsonObject,
 ): Record<string, SavedProviderConfig> {
   const configs: Record<string, SavedProviderConfig> = {};
   for (const [key, value] of Object.entries(input)) {

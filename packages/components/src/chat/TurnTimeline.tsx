@@ -33,7 +33,7 @@ import { TurnStopContext } from "./turnStop";
 import { useDisclosure } from "./disclosureStore";
 import { CITATION_SOURCE_ATTRIBUTE } from "./citationDom";
 import type { ChatMessage, ToolCallCard } from "./types";
-import { renderJsonEvidence } from "./JsonEvidenceBlock";
+import { renderJsonEvidence } from "./renderJsonEvidence";
 import { StructuredValue } from "../runbook/StructuredValue";
 import { detectRunOutputFormat } from "../runbook/runOutputFormat";
 

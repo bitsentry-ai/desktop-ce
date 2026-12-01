@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../ui/button";
@@ -46,7 +47,7 @@ import { ProviderIcon, type ProviderIconKind } from "./icons";
 import InstallPluginDialog from "./InstallPluginDialog";
 
 type StatusKind = "info" | "success" | "error";
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = (key: string, options?: JsonObject) => string;
 
 function normalizeSyncErrorMessage(message: string): string {
   const normalized = message.trim();
@@ -166,7 +167,7 @@ function formatSyncStatus(
 
 function formatSyncSummary(
   source: ErrorSourceRow,
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: (key: string, options?: JsonObject) => string,
 ): string {
   const parts = [
     t("common.dataSourcesManager.lastSyncAt", {
@@ -727,7 +728,7 @@ export default function DataSourcesManager({
   }
 
   function buildCreateSourceInput(trimmedName: string): CreateErrorSourceInput {
-    const setupValues: Record<string, unknown> = {};
+    const setupValues: JsonObject = {};
     const input: CreateErrorSourceInput = {
       pluginId:
         selectedPlugin?.id ?? selectedProviderCard?.pluginId ?? sourceType,
@@ -884,7 +885,7 @@ export default function DataSourcesManager({
     }
 
     const setupFields = plugin?.metadata?.dataSource?.setupFields ?? [];
-    const setupValues: Record<string, unknown> = {};
+    const setupValues: JsonObject = {};
     for (const field of setupFields) {
       if (field.control === "password") {
         const value = readEditSetupFieldTextValue(field);

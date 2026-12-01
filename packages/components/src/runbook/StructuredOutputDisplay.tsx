@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -45,7 +46,7 @@ function StructuredValueCell({ value }: { value: unknown }) {
   );
 }
 
-function getLogFilterMetadata(metadata: Record<string, unknown> | undefined): {
+function getLogFilterMetadata(metadata: JsonObject | undefined): {
   matchCount: number;
   groupNames: string[];
   error?: string;
@@ -96,8 +97,8 @@ export function StructuredOutputDisplay({
   structuredOutput,
   collapsed = false,
 }: {
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
   /**
    * Starts the extracted fields folded under their heading. Results pages pass
    * it because the step's output block above already shows the same values.

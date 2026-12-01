@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import {
   customerReportChannels,
   editableIntakeFields,
@@ -75,7 +76,7 @@ export interface IntakeQuestionView {
   options: IntakeOption[];
 }
 
-type Translate = (key: string, values?: Record<string, unknown>) => string;
+type Translate = (key: string, values?: JsonObject) => string;
 const K = "common.incidents.customerReport";
 export const TYPE_INSTEAD = "type";
 /** The confirm option that opens "What should I change?" instead of saving. */

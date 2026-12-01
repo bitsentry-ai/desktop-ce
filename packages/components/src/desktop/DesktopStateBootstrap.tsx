@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import {
   useCallback,
   useEffect,
@@ -23,7 +24,7 @@ type IpcInvoke = <T = unknown>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void;
 
 function scheduleDesktopStateSync(
@@ -65,7 +66,7 @@ type RunbookExecutionStepStatus =
 interface DesktopProductStateSnapshot {
   runbooks: unknown[];
   results: unknown[];
-  resultTraces: Record<string, unknown>;
+  resultTraces: Record<string, ResultTraceMemory>;
 }
 
 interface ExecutionSnapshotRecord {
@@ -85,7 +86,7 @@ interface ExecutionSnapshotRecord {
     type: RunbookExecutionActionType;
     title: string;
     status: RunbookExecutionStepStatus;
-    input?: Record<string, unknown>;
+    input?: JsonObject;
     startedAt?: string;
     completedAt?: string;
     output?: string;
@@ -280,7 +281,7 @@ function isTerminalStatus(status: RunbookExecutionStatus): boolean {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-function dispatchRunbookTerminalAnalytics(summary: Record<string, unknown>): void {
+function dispatchRunbookTerminalAnalytics(summary: JsonObject): void {
   window.dispatchEvent(
     new CustomEvent("bitsentry:runbook-terminal-analytics", {
       detail: summary,
@@ -331,7 +332,7 @@ function normalizeStoredResults(results: unknown[]): StoredRunResult[] {
 }
 
 function normalizeResultTraces(
-  traces: Record<string, unknown>,
+  traces: Record<string, { execution?: ExecutionSnapshotRecord | null }>,
 ) {
   const normalized: Record<string, ResultTraceMemory> = {};
   for (const [key, value] of Object.entries(traces)) {

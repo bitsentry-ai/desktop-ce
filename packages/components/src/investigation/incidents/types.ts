@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import type { ModelCatalogProviderKey } from "../../llm/modelCatalog";
 import type {
   AccessLevel,
@@ -47,7 +48,7 @@ export type ProviderLockEntry = {
   accessLevel?: AccessLevel;
 };
 
-export type UnknownRecord = Record<string, unknown>;
+export type UnknownRecord = JsonObject;
 
 /** Normalized messages for a session plus the raw JSON they were built from. */
 export interface SessionMessagesCache {

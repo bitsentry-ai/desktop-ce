@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 /**
  * Static preview of the Results detail view for the guided tour.
  * Renders hardcoded demo data — no database, IPC, or localStorage access.
@@ -22,7 +23,7 @@ interface DemoStep {
   status: "completed" | "failed";
   output?: string;
   error?: string;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
 }
 
 const RUNBOOK_TITLE = "Investigate suspicious egress from db-prod-03";

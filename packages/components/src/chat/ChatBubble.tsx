@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import {
   memo,
   useEffect,
@@ -165,7 +166,7 @@ function UserChatBubble({ msg }: { msg: UserMessage }) {
   return <UserTextBubble msg={msg} t={t} />;
 }
 
-function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?: Record<string, unknown>) => string }) {
+function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?: JsonObject) => string }) {
   const report = parseCustomerReportMessage(msg.text);
   const attachments = msg.attachments ?? [];
   let attachmentsContent: ReactNode = null;
@@ -461,7 +462,10 @@ export const ChatBubble = memo(function ChatBubble({
       message: msg.errorMsg,
     });
     if (msg.status === "cancelled") {
-      statusText = isInterruptedAgentTurn(msg) ? t("common.incidents.sessionInterrupted") : t("common.incidents.sessionCancelled");
+      statusText = t("common.incidents.sessionCancelled");
+      if (isInterruptedAgentTurn(msg)) {
+        statusText = t("common.incidents.sessionInterrupted");
+      }
     }
 
     errorStatusContent = (

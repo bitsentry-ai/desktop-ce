@@ -197,6 +197,12 @@ export function RunbookAuthoringProposalCards({
         const allOperationIds = proposal.operationDiffs.map((diff) => diff.operationId);
         const selectedOperationIds = selectedOperationIdsByProposalId[proposal.proposalId] ?? allOperationIds;
         const statusKey = { approved: "common.incidents.statusApproved", pending_approval: "common.incidents.statusPendingApproval", rejected: "common.incidents.statusRejected", revision_requested: "common.incidents.statusRevisionRequested" }[proposal.status];
+        let revisionMessageKey = "common.incidents.reviseExistingRunbookProposal";
+        let proposalTitle = t("common.incidents.runbookEditProposal");
+        if (proposal.kind === "create_new_runbook") {
+          revisionMessageKey = "common.incidents.reviseNewRunbookProposal";
+          proposalTitle = t("common.incidents.newRunbookProposal");
+        }
 
         const handleApprove = async () => {
           if (!canDecideProposals) return;
@@ -261,7 +267,7 @@ export function RunbookAuthoringProposalCards({
             });
             setDecisionProposal(result.proposal);
             onRevisionRequested(
-              t(proposal.kind === "create_new_runbook" ? "common.incidents.reviseNewRunbookProposal" : "common.incidents.reviseExistingRunbookProposal",
+              t(revisionMessageKey,
                 {
                   proposalId: proposal.proposalId,
                   requestedEdit,
@@ -285,7 +291,7 @@ export function RunbookAuthoringProposalCards({
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">
-                    {proposal.kind === "create_new_runbook" ? t("common.incidents.newRunbookProposal") : t("common.incidents.runbookEditProposal")}
+                    {proposalTitle}
                   </span>
                   <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {t(statusKey)}

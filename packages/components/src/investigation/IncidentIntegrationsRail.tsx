@@ -5,7 +5,7 @@ import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/co
 import { cn } from "../lib/utils";
 import { useBitsentryServices } from "../services/context";
 import type { CustomerReportIntakeClient } from "../chat/customerReport";
-import { integrationErrorKey } from "./integration-error";
+import { integrationErrorKey } from "./integrationErrorKey";
 import { IntegrationActionsView, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { IntegrationDeliveriesView, needsReview, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
 import { IntegrationSourcesView, type IntegrationResourcesPort } from "./IntegrationSourcesView";

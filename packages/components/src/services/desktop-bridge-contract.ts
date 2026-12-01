@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { desktopUpdaterStatusSchema } from "./desktop-api";
 import type { AgentThreadSnapshot } from "../chat/types";
 import type { AgentEvent } from "./contracts";
@@ -111,8 +112,7 @@ export interface DesktopAgentStatus<TState extends string = string> {
 export type DesktopUnknownAgentEvent = {
   type: string;
   timestamp: string;
-  [key: string]: unknown;
-};
+} & JsonObject;
 
 export type DesktopAgentEventEnvelope<
   TEvent = DesktopUnknownAgentEvent,
@@ -272,7 +272,7 @@ export interface DesktopBitsentryBridge<
         };
         cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
       }>;
-      saveSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+      saveSettings: (patch: JsonObject) => Promise<unknown>;
       probe: (provider: DesktopLlmProviderKey) => Promise<{
         installed: boolean;
         version: string | null;

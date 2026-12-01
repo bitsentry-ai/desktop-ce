@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from '../json.types'
 import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
@@ -42,21 +43,21 @@ type PluginState = { status: "loading" } | { status: "failed" } | { status: "rea
 
 const invalidJson = Symbol("invalid JSON");
 
-function parseJson(text: string): unknown {
+function parseJson(text: string): JsonValue | typeof invalidJson {
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text) as JsonValue
   } catch {
     return invalidJson;
   }
 }
 
 /** Converts the form's text values to the types the plugin declares; returns the label of the first field that is not valid JSON. */
-function parseFields(fields: DesktopPluginFieldDefinition[], values: Record<string, string>): { config: Record<string, unknown> } | { invalidField: string } {
-  const config: Record<string, unknown> = {};
+function parseFields(fields: DesktopPluginFieldDefinition[], values: Record<string, string>): { config: JsonObject } | { invalidField: string } {
+  const config: JsonObject = {};
   for (const field of fields) {
     const value = values[field.key];
     if (value === undefined || value === "") {
-      if (field.defaultValue !== undefined) config[field.key] = field.defaultValue;
+      if (field.defaultValue !== undefined) config[field.key] = field.defaultValue as JsonValue;
     } else if (field.type === "json" || field.type === "string_array") {
       const parsed = parseJson(value);
       if (parsed === invalidJson) return { invalidField: field.label };
@@ -90,7 +91,7 @@ function isAdvancedField(field: DesktopPluginFieldDefinition): boolean {
   return field.required !== true && field.type === "json";
 }
 
-function hasAdvancedValue(plugin: PluginDescriptor | undefined, config: Record<string, unknown> | undefined): boolean {
+function hasAdvancedValue(plugin: PluginDescriptor | undefined, config: IntegrationConnection["config"] | undefined): boolean {
   const fields = plugin?.metadata?.persistence?.configFields ?? [];
   return fields.some((field) => isAdvancedField(field) && config?.[field.key] !== undefined);
 }

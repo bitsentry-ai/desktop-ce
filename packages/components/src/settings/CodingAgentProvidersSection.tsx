@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { Badge } from '@bitsentry-ce/components/ui/badge'
@@ -9,7 +10,7 @@ import {
   getModelDisplayName,
 } from '@bitsentry-ce/components/llm/modelCatalog'
 import { useTranslation } from '@bitsentry-ce/i18n'
-import { resolveSyncedDefaultModel } from './model-selection'
+import { resolveSyncedDefaultModel } from './resolveSyncedDefaultModel'
 import { settingsDescriptionClass, settingsPageTitleClass } from './SettingsRow'
 import {
   mergeDiscoveredModelIds,
@@ -26,12 +27,12 @@ import { z } from "zod";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void
 
 type CaptureRendererException = (
   error: unknown,
-  context?: Record<string, unknown>,
+  context?: JsonObject,
 ) => void
 
 type DesktopLlmApi = NonNullable<DesktopBitsentryApi['llm']> & {

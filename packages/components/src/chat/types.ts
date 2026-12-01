@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 /**
  * Shared types for the chat surface.
  * Extracted from packages/components/src/investigation/Incidents.tsx
@@ -42,7 +43,7 @@ export const threadStatusSchema = z.enum([
 export type ThreadStatus =
   z.infer<typeof threadStatusSchema>;
 
-export interface ToolCallCard {
+export type ToolCallCard = {
   toolCallId: string;
   toolName: string;
   state: "running" | "done" | "failed";
@@ -50,7 +51,7 @@ export interface ToolCallCard {
   startedAt?: string;
   completedAt?: string;
   error?: string;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   output?: string;
   modelContext?: string;
   /** Latest progress line of a running tool, such as checked and remaining counts. */
@@ -79,7 +80,7 @@ export type AgentErrorCode = "NO_LLM_PROVIDER_CONFIGURED";
  * A single agent loop iteration.
  * Each thinking_start creates a new iteration.
  */
-export interface AgentIteration {
+export type AgentIteration = {
   id: string;
   startedAt: string;
   completedAt?: string;
@@ -174,7 +175,7 @@ export interface SavedProviderConfig {
   isPrimary: boolean;
 }
 
-export interface ComposerImageAttachment {
+export type ComposerImageAttachment = {
   id: string;
   type: "image";
   name: string;
@@ -183,7 +184,7 @@ export interface ComposerImageAttachment {
   dataUrl: string;
 }
 
-export interface ComposerCsvAttachment {
+export type ComposerCsvAttachment = {
   id: string;
   type: "csv";
   name: string;
@@ -207,7 +208,7 @@ export const composerTextAttachmentMimeTypeSchema = z.enum([
 export type ComposerTextAttachmentMimeType =
   z.infer<typeof composerTextAttachmentMimeTypeSchema>;
 
-export interface ComposerTextAttachment {
+export type ComposerTextAttachment = {
   id: string;
   type: "text";
   name: string;

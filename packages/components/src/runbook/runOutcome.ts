@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { z } from "zod";
 
 export const runOutcomeStatusSchema = z.enum([
@@ -49,7 +50,7 @@ export interface RunOutcome {
   tone: RunOutcomeTone;
 }
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = (key: string, options?: JsonObject) => string;
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;

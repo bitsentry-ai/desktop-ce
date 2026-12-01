@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import {
   type ReactNode,
 } from "react";
@@ -36,7 +37,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void;
 
 type SortableSourceLike = {

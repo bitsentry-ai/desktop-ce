@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
@@ -12,8 +13,6 @@ const MAX_DEPTH = 3;
 
 /** A lower-case snake_case token such as `vendor_fix_pending`: a state name, which reads better as words. */
 const ENUM_VALUE = /^[a-z]+(?:_[a-z]+)+$/;
-
-type JsonObject = Record<string, unknown>;
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

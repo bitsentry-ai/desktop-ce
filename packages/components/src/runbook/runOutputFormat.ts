@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 /**
  * Classifies captured runbook output for the Results view.
  *
@@ -32,7 +33,7 @@ export type RunOutputFormat =
 // with many `{` lines costs a bounded number of parse attempts.
 const MAX_EMBEDDED_JSON_CANDIDATES = 3;
 
-export type JsonContainer = unknown[] | Record<string, unknown>;
+export type JsonContainer = unknown[] | JsonObject;
 
 function isJsonContainer(value: unknown): value is JsonContainer {
   return value !== null && typeof value === "object";

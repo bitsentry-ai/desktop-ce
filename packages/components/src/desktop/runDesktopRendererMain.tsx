@@ -4,7 +4,7 @@ import {
   configureDesktopPosthogRendererRuntime,
   initDesktopAnalytics,
 } from './DesktopPosthogRenderer'
-import { renderDesktopRendererEntry } from './DesktopRendererEntry'
+import { renderDesktopRendererEntry } from './renderDesktopRendererEntry'
 import { initSentryRenderer } from './DesktopSentryRenderer'
 import { localBitsentryServices } from './DesktopLocalServicesRuntime'
 

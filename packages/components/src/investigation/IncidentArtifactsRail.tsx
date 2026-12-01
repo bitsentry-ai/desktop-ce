@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
@@ -46,7 +47,7 @@ interface IncidentArtifactsToolCall {
   toolCallId: string;
   toolName: string;
   state: IncidentArtifactsToolCallState;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   output?: string;
   error?: string;
 }
@@ -174,7 +175,7 @@ function isUuid(value: string | null | undefined): value is string {
 }
 
 function getUuid(
-  record: Record<string, unknown> | null,
+  record: JsonObject | null,
   key: string,
 ): string | undefined {
   const value = getString(record, key);
@@ -191,15 +192,15 @@ function safeParseJson(input?: string): unknown {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown): JsonObject | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return null;
   }
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function getString(
-  record: Record<string, unknown> | null,
+  record: JsonObject | null,
   key: string,
 ): string | undefined {
   const value = record?.[key];
@@ -414,7 +415,7 @@ function formatJsonBlock(value: unknown): string {
 
 function sameParameterValues(left: unknown, right: RunbookParameterValues | undefined): boolean {
   if (right === undefined || typeof left !== "object" || left === null || Array.isArray(left)) return false;
-  const leftEntries = Object.entries(left as Record<string, unknown>);
+  const leftEntries = Object.entries(left as JsonObject);
   const rightEntries = Object.entries(right);
   return leftEntries.length === rightEntries.length && leftEntries.every(([key, value]) => right[key] === value);
 }
@@ -425,7 +426,7 @@ function sameParameterValues(left: unknown, right: RunbookParameterValues | unde
  */
 function stepInputForDisplay(input: unknown, runParameters: RunbookParameterValues | undefined): unknown {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
-  const record = input as Record<string, unknown>;
+  const record = input as JsonObject;
   if (!("parameterValues" in record) || !sameParameterValues(record.parameterValues, runParameters)) return input;
   return Object.fromEntries(Object.entries(record).filter(([key]) => key !== "parameterValues"));
 }
@@ -1179,6 +1180,24 @@ function ArtifactListItem({
   );
 }
 
+const EMPTY_ARTIFACT_CLASS = cn(
+  "rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6",
+  "text-center text-sm text-muted-foreground",
+);
+const EMPTY_ARTIFACT_PANEL_CLASS = "flex h-full items-center justify-center";
+const ARTIFACT_DETAILS_CLASS = cn(
+  "rounded-2xl border border-border bg-card",
+);
+const ARTIFACT_DETAILS_FLOW_CLASS = "flex min-w-0 flex-col overflow-hidden";
+const ARTIFACT_DETAILS_PANEL_CLASS = "flex h-full min-w-0 flex-col overflow-hidden";
+const ARTIFACT_STEPS_GRID_CLASS =
+  "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(180px,0.9fr)]";
+const ARTIFACT_OUTPUT_FLOW_CLASS = "min-w-0 overflow-x-hidden border-t border-border px-4 py-4";
+const ARTIFACT_OUTPUT_PANEL_CLASS = cn(
+  "min-h-0 min-w-0 overflow-y-auto overflow-x-hidden",
+  "border-t border-border px-4 py-4",
+);
+
 function reconcileSelectedStepKey(
   artifact: IncidentArtifactEntry | null,
   selectedStepKey: string | null,
@@ -1234,16 +1253,27 @@ function ArtifactDetails({
   if (artifact === null) {
     return (
       <div
-        className={flow ? "rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 py-6 text-center text-sm text-muted-foreground" : "flex h-full items-center justify-center rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 text-center text-sm text-muted-foreground"}
+        className={cn(
+          EMPTY_ARTIFACT_CLASS,
+          flow ? "py-6" : EMPTY_ARTIFACT_PANEL_CLASS,
+        )}
       >
         {t("common.incidentArtifactsRail.selectARunbookExecutionTo")}
       </div>
     );
   }
 
+  let stepsLabel = t("common.incidentArtifactsRail.liveSteps");
+  if (isFinishedStatus(artifact.status)) {
+    stepsLabel = t("common.incidentArtifactsRail.steps");
+  }
+
   return (
     <div
-      className={flow ? "flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card" : "flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card"}
+      className={cn(
+        ARTIFACT_DETAILS_CLASS,
+        flow ? ARTIFACT_DETAILS_FLOW_CLASS : ARTIFACT_DETAILS_PANEL_CLASS,
+      )}
     >
       <div className={cn("border-b border-border px-4", flow ? "py-2" : "py-3")}>
         {/* In the flow layout the selected run's card sits right above, with the same title and status. */}
@@ -1271,14 +1301,12 @@ function ArtifactDetails({
       </div>
 
       <div
-        className={
-          flow ? undefined : "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(180px,0.9fr)]"
-        }
+        className={cn(!flow && ARTIFACT_STEPS_GRID_CLASS)}
       >
-        <div className={flow ? "px-4 py-4" : "min-h-0 overflow-y-auto px-4 py-4"}>
+        <div className={cn("px-4 py-4", !flow && "min-h-0 overflow-y-auto")}>
           <div className="mb-3 flex items-center justify-between text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
             <span>
-              {isFinishedStatus(artifact.status) ? t("common.incidentArtifactsRail.steps") : t("common.incidentArtifactsRail.liveSteps")}
+              {stepsLabel}
             </span>
             <span>
               {artifact.completedStepCount}/{artifact.stepCount || 0}
@@ -1360,7 +1388,9 @@ function ArtifactDetails({
         </div>
 
         <div
-          className={flow ? "min-w-0 overflow-x-hidden border-t border-border px-4 py-4" : "min-h-0 min-w-0 overflow-y-auto overflow-x-hidden border-t border-border px-4 py-4"}
+          className={cn(
+            flow ? ARTIFACT_OUTPUT_FLOW_CLASS : ARTIFACT_OUTPUT_PANEL_CLASS,
+          )}
         >
           <div className="space-y-3">
             <div>
@@ -1551,7 +1581,12 @@ export function useRunbookResults({
     if (!showProposalDetails && !proposalCountIncreased) return;
     const selected = proposals.find((proposal) => proposal.proposalId === selectedProposalId);
     if (selected === undefined || !viewingProposalHistoryRef.current) {
-      const latest = selected === undefined ? proposals.find((proposal) => proposal.isLatest) ?? proposals[0] : proposals.find((proposal) => proposal.artifactId === selected.artifactId && proposal.isLatest) ?? selected;
+      let latest = proposals.find((proposal) => proposal.isLatest) ?? proposals[0];
+      if (selected !== undefined) {
+        latest = proposals.find(
+          (proposal) => proposal.artifactId === selected.artifactId && proposal.isLatest,
+        ) ?? selected;
+      }
       setSelectedProposalId(latest.proposalId);
       viewingProposalHistoryRef.current = false;
     }

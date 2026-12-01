@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import {
   useCallback,
   useEffect,
@@ -42,7 +43,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void;
 
 type UseRunbookCatalogFlowOptions = {
@@ -51,7 +52,7 @@ type UseRunbookCatalogFlowOptions = {
   captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
   summarizeRunbookForTelemetry: (
     runbook: RunbookRecord,
-  ) => Record<string, unknown>;
+  ) => JsonObject;
   navigateToRunbook: (runbookId: string) => void;
   navigateToRunbooks: () => void;
 };
@@ -231,9 +232,21 @@ export function useRunbookCatalogFlow({
         return;
       }
 
-      const detail = event instanceof CustomEvent && typeof event.detail === "object" && event.detail !== null && "runbook" in event.detail ? event.detail : null;
-      const updatedRunbook = detail === null ? undefined : (detail.runbook as RunbookRecord);
-      const nextRunbooks = updatedRunbook === undefined ? readStoredRunbooks() : replaceRunbookInList(runbooksRef.current, updatedRunbook);
+      let updatedRunbook: RunbookRecord | undefined;
+      if (
+        event instanceof CustomEvent &&
+        typeof event.detail === "object" &&
+        event.detail !== null &&
+        "runbook" in event.detail
+      ) {
+        updatedRunbook = event.detail.runbook as RunbookRecord;
+      }
+      let nextRunbooks: RunbookRecord[];
+      if (updatedRunbook === undefined) {
+        nextRunbooks = readStoredRunbooks();
+      } else {
+        nextRunbooks = replaceRunbookInList(runbooksRef.current, updatedRunbook);
+      }
       commitRunbooks(nextRunbooks);
 
       if (

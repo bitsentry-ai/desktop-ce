@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -209,7 +210,7 @@ export function useDesktopSavedLlmProviders() {
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void;
 
 type SetDesktopPrimaryAgentOptions = {

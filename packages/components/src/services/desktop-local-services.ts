@@ -1,6 +1,7 @@
+import type { JsonObject } from '../json.types'
 import type { IntegrationConnection, IntegrationConnectionInput } from "@bitsentry-ce/core/features/plugins";
 import type { AgentEventPayload, AgentSnapshotReply } from '../chat/types'
-import { subscribeToFullExecutions } from './runbookExecutionEvents'
+import { subscribeToFullExecutions } from './subscribeToFullExecutions'
 import type {
   AuthSessionState,
   AvailablePlugin,
@@ -363,14 +364,14 @@ export function createDesktopLocalBitsentryServices({
     listConnections: () => ipcInvoke<IntegrationConnection[]>('plugins:listConnections', {}),
     saveConnection: (input: IntegrationConnectionInput) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:saveConnection', input),
     removeConnection: (id: string) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:removeConnection', { id }),
-    async getStoredAuth(pluginId: string): Promise<Record<string, unknown>> {
-      return ipcInvoke<Record<string, unknown>>('plugins:getStoredAuth', { pluginId })
+    async getStoredAuth(pluginId: string): Promise<JsonObject> {
+      return ipcInvoke<JsonObject>('plugins:getStoredAuth', { pluginId })
     },
     async updateStoredAuth(
       pluginId: string,
-      auth: Record<string, unknown>,
-    ): Promise<Record<string, unknown>> {
-      return ipcInvoke<Record<string, unknown>>('plugins:updateStoredAuth', {
+      auth: JsonObject,
+    ): Promise<JsonObject> {
+      return ipcInvoke<JsonObject>('plugins:updateStoredAuth', {
         pluginId,
         auth,
       })
@@ -381,8 +382,8 @@ export function createDesktopLocalBitsentryServices({
     async execute(input: {
       pluginId: string
       actionId: string
-      auth?: Record<string, unknown>
-      input?: Record<string, unknown>
+      auth?: JsonObject
+      input?: JsonObject
     }): Promise<PluginActionExecutionResult> {
       return ipcInvoke<PluginActionExecutionResult>('plugins:execute', input)
     },

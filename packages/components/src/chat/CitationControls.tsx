@@ -450,7 +450,10 @@ export function CitationChip({
     return observeCitationCommentSource({ anchor, citation: cited, onUnavailable: onSourceUnavailable });
   }, [open, sourceAnchor]);
 
-  const commentLabel = citation.comment === undefined ? t("common.chat.citations.addComment") : t("common.chat.citations.editComment");
+  let commentLabel = t("common.chat.citations.editComment");
+  if (citation.comment === undefined) {
+    commentLabel = t("common.chat.citations.addComment");
+  }
 
   return (
     <PopoverPrimitive.Root

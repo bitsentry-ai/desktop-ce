@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import type { IntegrationConnection, IntegrationConnectionInput } from "@bitsentry-ce/core/features/plugins";
 import type {
   AccessLevel,
@@ -42,7 +43,7 @@ export interface StateHistoryItem {
   fromState: string | null;
   toState: string;
   transitionedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface DiagnosisRecord {
@@ -59,8 +60,8 @@ export interface DiagnosisRecord {
   category_confidence?: number;
   description?: string;
   environment?: string;
-  source_metadata?: Record<string, unknown>;
-  normalized_data?: Record<string, unknown>;
+  source_metadata?: JsonObject;
+  normalized_data?: JsonObject;
   state_history: StateHistoryItem[];
   state_texts: string;
   created_at: string;
@@ -388,14 +389,14 @@ export interface ErrorSourceRow {
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
   lastSyncError: string | null;
-  configuration?: Record<string, unknown>;
+  configuration?: JsonObject;
 }
 
 export interface CreateErrorSourceInput {
   pluginId: string;
   sourceType: string;
   name: string;
-  setupValues?: Record<string, unknown>;
+  setupValues?: JsonObject;
   logLevelThreshold: LogLevelThreshold;
   syncEnabled: boolean;
   autoDiagnosisEnabled: boolean;
@@ -404,7 +405,7 @@ export interface CreateErrorSourceInput {
 export interface UpdateErrorSourceInput {
   id: string;
   name?: string;
-  setupValues?: Record<string, unknown>;
+  setupValues?: JsonObject;
   logLevelThreshold?: LogLevelThreshold;
   syncEnabled?: boolean;
   autoDiagnosisEnabled?: boolean;
@@ -521,7 +522,7 @@ export interface PluginActionExecutionResult {
   data?: unknown;
 }
 
-export type PluginStoredAuthRecord = Record<string, unknown>;
+export type PluginStoredAuthRecord = JsonObject;
 
 export interface AvailablePlugin {
   name: string;
@@ -600,8 +601,8 @@ export interface PluginsServicePort {
   execute(input: {
     pluginId: string;
     actionId: string;
-    auth?: Record<string, unknown>;
-    input?: Record<string, unknown>;
+    auth?: JsonObject;
+    input?: JsonObject;
   }): Promise<PluginActionExecutionResult>;
 }
 export const runbookActionTypeSchema = z.enum([
@@ -906,7 +907,7 @@ export interface RunbookExecutionStepRecord {
   type: RunbookActionType;
   title: string;
   status: RunbookExecutionStepStatus;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   startedAt?: string;
   completedAt?: string;
   output?: string;
@@ -918,8 +919,8 @@ export interface RunbookExecutionStepRecord {
     text: string;
     kind?: "text" | "command_output";
   }>;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
 }
 
 export type GlobalVariableScope =
@@ -1209,7 +1210,7 @@ export type AgentEvent =
       type: "tool_start";
       toolName: string;
       toolCallId: string;
-      input: Record<string, unknown>;
+      input: JsonObject;
       timestamp: string;
     }
   | {
@@ -1612,7 +1613,7 @@ export interface IncidentToolCall {
   toolCallId: string;
   toolName: string;
   state: "running" | "done" | "failed";
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   output?: string;
   modelContext?: string;
   error?: string;

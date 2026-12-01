@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 /**
  * ModelPicker — T3Code-style two-panel provider/model picker.
  *
@@ -92,7 +93,7 @@ function buildTriggerPresentation({
   selectedProviderKey: ModelCatalogProviderKey | null;
   selectedModelId: string;
   isProviderLocked: boolean;
-  t: (key: string, options?: Record<string, unknown>) => string;
+  t: (key: string, options?: JsonObject) => string;
 }) {
   let triggerIcon: ReactNode = <Cpu size={13} className="shrink-0" />;
   if (selectedProviderKey !== null) {

@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import {
   useEffect,
   useRef,
@@ -142,12 +143,12 @@ function SectionHeader({
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void;
 
 type CaptureRendererException = (
   error: unknown,
-  context?: Record<string, unknown>,
+  context?: JsonObject,
 ) => void;
 
 export type DesktopAppSettingsScaffoldProps = {

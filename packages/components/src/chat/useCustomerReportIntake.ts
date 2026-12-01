@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
@@ -55,7 +56,7 @@ type Mode = { kind: "asked" } | { kind: "edit"; field: EditableIntakeField } | {
 interface Stored { threadId: string | null; intake: CustomerReportIntake | null; version: number }
 /** An answer sent to the agent: the intake it answered, the intake it saved, and whether the agent's turn started. */
 interface Sent { threadId: string; asked: CustomerReportIntake; next: CustomerReportIntake; version: number; turn: boolean }
-type Translate = (key: string, values?: Record<string, unknown>) => string;
+type Translate = (key: string, values?: JsonObject) => string;
 const K = "common.incidents.customerReport";
 
 const NO = /^(no|nope|tidak|bukan|nggak|enggak|ga|gak|non|否|不是)\b/i;

@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { rollbackRunbookReorder } from "@bitsentry-ce/core";
@@ -33,7 +34,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonObject,
 ) => void;
 
 type SortableSourceLike = {
@@ -54,8 +55,8 @@ type UseRunbookActionEditorFlowOptions = {
   setEditingRunbook: Dispatch<SetStateAction<RunbookRecord | null>>;
   ipcInvoke: DesktopIpcInvoke;
   captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
-  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => Record<string, unknown>;
-  summarizeRunbookActionForTelemetry: (action: RunbookActionRecord) => Record<string, unknown>;
+  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => JsonObject;
+  summarizeRunbookActionForTelemetry: (action: RunbookActionRecord) => JsonObject;
   replaceRunbook: (
     updated: RunbookRecord,
     draftMode?: DraftReconcileMode,

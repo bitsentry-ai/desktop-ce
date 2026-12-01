@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 /**
  * How a tool call reads in the chat timeline: a verb, the argument that
  * matters, and an icon. Groups of settled calls summarize by kind, the way
@@ -20,7 +21,7 @@ export const toolKindSchema = z.enum([
 
 export type ToolKind = z.infer<typeof toolKindSchema>;
 
-type Translate = (key: string, values?: Record<string, unknown>) => string;
+type Translate = (key: string, values?: JsonObject) => string;
 
 const K = "common.chat.tools";
 
@@ -40,7 +41,7 @@ export function toolKind(toolName: string): ToolKind {
   return "other";
 }
 
-function readString(input: Record<string, unknown> | undefined, ...keys: string[]): string | undefined {
+function readString(input: JsonObject | undefined, ...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = input?.[key];
     if (typeof value === "string" && value.trim().length > 0) return value.trim();
