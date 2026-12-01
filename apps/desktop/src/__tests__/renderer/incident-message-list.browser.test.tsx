@@ -8,6 +8,7 @@ import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
 import { joinCitations } from "@bitsentry-ce/components/chat/citations";
+import { captureSelectionCitation, revealCitationInList, type CitationRevealOutcome } from "@bitsentry-ce/components/chat/citationDom";
 
 const commits = new Map<string, number>();
 
@@ -327,5 +328,77 @@ describe("incident message list", () => {
     await scrollTo(viewport, viewport.scrollHeight);
     await vi.waitFor(() => { expect(rowFor("m1")).toBeNull(); });
     expect((await rowAtTop()).querySelector("details")?.open).toBe(true);
+  });
+});
+
+describe("going to a quote in a collapsed table", () => {
+  const hostRows = (count: number) => Array.from({ length: count }, (_, index) => `| host-${String(index + 1).padStart(2, "0")} | ok |`).join("\n");
+  const cells = (text: string) => [...document.querySelectorAll("td")].filter((cell) => cell.firstChild?.textContent === text);
+  const collapsedTables = () => [...document.querySelectorAll('[data-collapsed="true"]')];
+  const highlightedCell = () => {
+    const ranges = [...(CSS.highlights.get("bitsentry-citation") ?? [])] as Range[];
+    return ranges[0]?.startContainer.parentElement?.closest("td") ?? null;
+  };
+
+  /** Cites a table cell the way an engineer does, by selecting its text, then goes to the quote; returns how it went. */
+  async function citeCell(markdown: string, pickCell: () => HTMLTableCellElement, hooks: { beforeCite?: () => Promise<void>; beforeReveal?: () => Promise<void> } = {}) {
+    const messages: ChatMessage[] = [{ id: "m0", kind: "user", text: "Which hosts?" }, agentMessage("m1", markdown)];
+    const list = mountList(messages, 900);
+    const viewport = list.viewport();
+    await vi.waitFor(() => { expect(document.querySelector("td")).not.toBeNull(); });
+    await settle(viewport);
+    await hooks.beforeCite?.();
+    const cell = pickCell();
+    expect(cell.checkVisibility()).toBe(true);
+    const range = document.createRange();
+    range.selectNodeContents(cell.firstChild!);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const captured = captureSelectionCitation(viewport, "incident-1");
+    selection.removeAllRanges();
+    if (captured === null) throw new Error("selection not captured");
+    await hooks.beforeReveal?.();
+    const outcomes: CitationRevealOutcome[] = [];
+    revealCitationInList({ citation: captured.citation, messages, list: list.listRef.current as never, onSettled: (outcome) => { outcomes.push(outcome); } });
+    await vi.waitFor(() => { expect(outcomes).toHaveLength(1); }, { timeout: 5000 });
+    return outcomes[0];
+  }
+
+  it("marks a visible row of a folded run in place, leaving the message's collapsed tables collapsed", async () => {
+    const markdown = `| Host | State |\n| --- | --- |\n${hostRows(12)}\n\n| Worker | Action |\n| --- | --- |\n| worker-us | ok |\n${"| worker-eu | restart |\n".repeat(8)}| worker-ap | ok |`;
+    const outcome = await citeCell(markdown, () => cells("worker-eu")[0]);
+    expect(outcome).toBe("highlighted");
+    expect(highlightedCell()).toBe(cells("worker-eu")[0]);
+    expect(collapsedTables()).toHaveLength(2);
+  });
+
+  it("marks the last visible row of a long table in place when its text also appears below the table", async () => {
+    const outcome = await citeCell(`| Host | State |\n| --- | --- |\n${hostRows(12)}\n\nReboot host-05 first.`, () => cells("host-05")[0]);
+    expect(outcome).toBe("highlighted");
+    expect(highlightedCell()).toBe(cells("host-05")[0]);
+    expect(collapsedTables()).toHaveLength(1);
+  });
+
+  it("still unfolds only the table with a quote in a folded row, even when a visible row has the same text", async () => {
+    const nodeRows = Array.from({ length: 12 }, (_, index) => `| node-${String(index + 1)} | a |`).join("\n");
+    const unrelated = `| Node | Zone |\n| --- | --- |\n${nodeRows}`;
+    const markdown = `${unrelated}\n\n| Host | State |\n| --- | --- |\n| db-main | primary |\n${hostRows(10)}\n| db-main | primary |`;
+    const toggle = () => document.querySelectorAll<HTMLElement>(".chat-markdown-table-rows")[1];
+    // Cited with every row shown, then folded again before going to the quote.
+    const outcome = await citeCell(markdown, () => cells("db-main")[1], {
+      beforeCite: async () => {
+        await userEvent.click(toggle());
+        await vi.waitFor(() => { expect(cells("db-main")[1].checkVisibility()).toBe(true); });
+      },
+      beforeReveal: async () => {
+        await userEvent.click(toggle());
+        await vi.waitFor(() => { expect(cells("db-main")[1].checkVisibility()).toBe(false); });
+      },
+    });
+    expect(outcome).toBe("highlighted");
+    expect(highlightedCell()).toBe(cells("db-main")[1]);
+    expect(collapsedTables()).toHaveLength(1);
+    expect(collapsedTables()[0].textContent).toContain("node-1");
   });
 });
