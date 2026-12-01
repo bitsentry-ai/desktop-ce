@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import type { DbClient } from '../desktop/desktop-database-client'
+import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
 import type { ErrorIssue, ErrorIssueQuery } from './desktop-error-sources.types'
 import {
   nullableJsonRecordSchema,
@@ -140,7 +140,7 @@ export class SqliteErrorIssuesRepositoryAdapter {
     }
   }
 
-  private toIssueData(input: UpsertErrorIssueInput): Record<string, unknown> {
+  private toIssueData(input: UpsertErrorIssueInput): DbRow {
     return {
       sourceId: input.sourceId,
       externalIssueId: input.externalIssueId,
@@ -166,7 +166,7 @@ export class SqliteErrorIssuesRepositoryAdapter {
   }
 
   private addIssueFilter(
-    where: Record<string, unknown>,
+    where: WhereInput,
     key: 'status' | 'level' | 'projectIdentifier' | 'environment',
     value: string | undefined,
   ): void {

@@ -1,6 +1,7 @@
 import { z } from "zod";
+import type { DbRow } from "../desktop/desktop-database-client";
 
-export type SqliteRow = Record<string, unknown>;
+export type SqliteRow = DbRow;
 
 export const jsonRecordSchema = z.record(z.string(), z.unknown());
 export const nullableJsonRecordSchema = jsonRecordSchema.nullable();

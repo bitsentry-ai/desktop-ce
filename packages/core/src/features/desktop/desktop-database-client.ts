@@ -428,10 +428,36 @@ const modelTables = {
 } as const
 
 type ModelName = keyof typeof modelTables
-type WhereInput = Record<string, unknown>
-type SelectInput = Record<string, boolean>
-type IncludeInput = Record<string, unknown>
-type OrderByInput = Record<string, 'asc' | 'desc'>
+
+/** A value a hydrated row stores: sqlite primitives, with date and boolean columns hydrated back to their types. */
+export type SqliteCellValue = string | number | boolean | bigint | null | Date
+export type DbRow = { [key: string]: SqliteCellValue | undefined }
+
+/** One column condition: a plain value or the operator object form. */
+export type ColumnFilter = SqliteCellValue | DbColumnFilter
+
+export type DbColumnFilter = {
+  equals?: SqliteCellValue | null
+  contains?: SqliteCellValue
+  startsWith?: SqliteCellValue
+  in?: readonly SqliteCellValue[] | SqliteCellValue
+  gte?: SqliteCellValue
+  lte?: SqliteCellValue
+  gt?: SqliteCellValue
+  lt?: SqliteCellValue
+  not?: ColumnFilter | null
+}
+
+export type WhereInput = {
+  [key: string]:
+    | ColumnFilter
+    | null
+    | readonly WhereInput[]
+    | undefined
+}
+type SelectInput = { [key: string]: boolean | undefined }
+type IncludeInput = { [key: string]: boolean | undefined }
+type OrderByInput = { [key: string]: 'asc' | 'desc' | undefined }
 
 interface FindManyArgs {
   where?: WhereInput
@@ -447,21 +473,21 @@ interface FindUniqueArgs extends FindManyArgs {
 }
 
 interface CreateArgs {
-  data: Record<string, unknown>
+  data: DbRow
   include?: IncludeInput
   select?: SelectInput
 }
 
 interface UpdateArgs {
   where: WhereInput
-  data: Record<string, unknown>
+  data: DbRow
   include?: IncludeInput
   select?: SelectInput
 }
 
 interface UpdateManyArgs {
   where?: WhereInput
-  data: Record<string, unknown>
+  data: DbRow
 }
 
 interface DeleteArgs {
@@ -484,22 +510,27 @@ interface GroupByArgs {
 
 interface UpsertArgs {
   where: WhereInput
-  create: Record<string, unknown>
-  update: Record<string, unknown>
+  create: DbRow
+  update: DbRow
+}
+
+export type GroupRow = {
+  [key: string]: SqliteCellValue | number | { _all: number } | undefined
+  _count?: number | { _all: number }
 }
 
 interface ModelDelegate {
-  findUnique(args: FindUniqueArgs): Promise<Record<string, unknown> | null>
-  findFirst(args?: FindManyArgs): Promise<Record<string, unknown> | null>
-  findMany(args?: FindManyArgs): Promise<Record<string, unknown>[]>
+  findUnique(args: FindUniqueArgs): Promise<DbRow | null>
+  findFirst(args?: FindManyArgs): Promise<DbRow | null>
+  findMany(args?: FindManyArgs): Promise<DbRow[]>
   count(args?: CountArgs): Promise<number>
-  create(args: CreateArgs): Promise<Record<string, unknown>>
-  update(args: UpdateArgs): Promise<Record<string, unknown>>
+  create(args: CreateArgs): Promise<DbRow>
+  update(args: UpdateArgs): Promise<DbRow>
   updateMany(args: UpdateManyArgs): Promise<{ count: number }>
-  delete(args: DeleteArgs): Promise<Record<string, unknown>>
+  delete(args: DeleteArgs): Promise<DbRow>
   deleteMany(args?: DeleteManyArgs): Promise<{ count: number }>
-  groupBy(args: GroupByArgs): Promise<Record<string, unknown>[]>
-  upsert(args: UpsertArgs): Promise<Record<string, unknown>>
+  groupBy(args: GroupByArgs): Promise<GroupRow[]>
+  upsert(args: UpsertArgs): Promise<DbRow>
 }
 
 function combineSqlConditions(conditions: SQL[]): SQL | undefined {
@@ -553,25 +584,25 @@ function getModelColumn(model: ModelName, field: string): AnySQLiteColumn | unde
   return columns[field]
 }
 
-function hasOwnKey(value: Record<string, unknown>, key: string): boolean {
+function hasOwnKey(value: DbColumnFilter | DbRow, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key)
 }
 
 function setDefaultValue(
-  output: Record<string, unknown>,
+  output: DbRow,
   key: string,
-  value: unknown,
+  value: SqliteCellValue,
 ): void {
   if (output[key] === undefined) {
     output[key] = value
   }
 }
 
-function setUuidDefault(output: Record<string, unknown>): void {
+function setUuidDefault(output: DbRow): void {
   setDefaultValue(output, 'id', randomUUID())
 }
 
-function applyErrorSourceCreateDefaults(output: Record<string, unknown>): void {
+function applyErrorSourceCreateDefaults(output: DbRow): void {
   setUuidDefault(output)
   setDefaultValue(output, 'syncEnabled', true)
   setDefaultValue(output, 'autoDiagnosisEnabled', false)
@@ -579,7 +610,7 @@ function applyErrorSourceCreateDefaults(output: Record<string, unknown>): void {
   setDefaultValue(output, 'configuration', '{}')
 }
 
-function applyDiagnosisEntryCreateDefaults(output: Record<string, unknown>): void {
+function applyDiagnosisEntryCreateDefaults(output: DbRow): void {
   setDefaultValue(output, 'sourceCategory', 'telemetry')
   setDefaultValue(output, 'sourceKind', 'telemetry_entry')
   setDefaultValue(output, 'logLevel', 'infrastructure')
@@ -590,7 +621,7 @@ function applyDiagnosisEntryCreateDefaults(output: Record<string, unknown>): voi
   setDefaultValue(output, 'currentState', 'pending')
 }
 
-function applyModelCreateDefaults(model: ModelName, output: Record<string, unknown>): void {
+function applyModelCreateDefaults(model: ModelName, output: DbRow): void {
   if (model === 'setting') {
     setDefaultValue(output, 'type', 'string')
     return
@@ -613,7 +644,7 @@ function applyModelCreateDefaults(model: ModelName, output: Record<string, unkno
   }
 }
 
-function applyTimestampCreateDefaults(model: ModelName, output: Record<string, unknown>): void {
+function applyTimestampCreateDefaults(model: ModelName, output: DbRow): void {
   const now = new Date().toISOString()
   if (dateColumnsByModel[model].has('createdAt')) {
     setDefaultValue(output, 'createdAt', now)
@@ -623,14 +654,14 @@ function applyTimestampCreateDefaults(model: ModelName, output: Record<string, u
   }
 }
 
-function hydrateDateField(value: unknown): unknown {
+function hydrateDateField(value: SqliteCellValue): SqliteCellValue {
   if (value instanceof Date) return value
   const asDate = new Date(toSqlLikeText(value))
   if (!Number.isNaN(asDate.getTime())) return asDate
   return value
 }
 
-function hydrateBooleanField(value: unknown): unknown {
+function hydrateBooleanField(value: SqliteCellValue): SqliteCellValue {
   if (typeof value === 'boolean') return value
   if (typeof value === 'number') return value !== 0
   if (typeof value === 'string') return value !== '0' && value.toLowerCase() !== 'false'
@@ -734,14 +765,22 @@ function resolveDatabasePath(url: string): string {
   return decodeURIComponent(url.slice('file:'.length))
 }
 
-function normalizeSqliteValue(value: unknown): unknown {
+function normalizeSqliteValue(
+  value: ColumnFilter | readonly WhereInput[] | null | undefined,
+): SqliteCellValue {
+  if (value === null || value === undefined) {
+    return null
+  }
   if (value instanceof Date) {
     return value.toISOString()
+  }
+  if (typeof value === 'object') {
+    return null
   }
   return value
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is DbRow {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
 }
 
@@ -897,17 +936,17 @@ export class DbClient {
     }
   }
 
-  private async findUnique(model: ModelName, args: FindUniqueArgs): Promise<Record<string, unknown> | null> {
+  private async findUnique(model: ModelName, args: FindUniqueArgs): Promise<DbRow | null> {
     const rows = await this.findMany(model, { ...args, take: 1 })
     return rows[0] ?? null
   }
 
-  private async findFirst(model: ModelName, args: FindManyArgs): Promise<Record<string, unknown> | null> {
+  private async findFirst(model: ModelName, args: FindManyArgs): Promise<DbRow | null> {
     const rows = await this.findMany(model, { ...args, take: 1 })
     return rows[0] ?? null
   }
 
-  private async findMany(model: ModelName, args: FindManyArgs): Promise<Record<string, unknown>[]> {
+  private async findMany(model: ModelName, args: FindManyArgs): Promise<DbRow[]> {
     const table = modelTables[model]
     const whereExpr = this.buildWhere(model, args.where)
     const orderExpr = this.buildOrder(model, args.orderBy)
@@ -948,7 +987,7 @@ export class DbClient {
     return Promise.resolve(row?.value ?? 0)
   }
 
-  private async create(model: ModelName, args: CreateArgs): Promise<Record<string, unknown>> {
+  private async create(model: ModelName, args: CreateArgs): Promise<DbRow> {
     const prepared = this.applyCreateDefaults(model, this.prepareData(model, args.data))
     const result = this.db.insert(modelTables[model]).values(prepared).run()
 
@@ -981,7 +1020,7 @@ export class DbClient {
     return created
   }
 
-  private async update(model: ModelName, args: UpdateArgs): Promise<Record<string, unknown>> {
+  private async update(model: ModelName, args: UpdateArgs): Promise<DbRow> {
     const existing = await this.findFirst(model, { where: args.where })
     if (existing === null) {
       throw new Error(`${model}.update target not found`)
@@ -1025,7 +1064,7 @@ export class DbClient {
     return Promise.resolve({ count: result.changes })
   }
 
-  private async delete(model: ModelName, args: DeleteArgs): Promise<Record<string, unknown>> {
+  private async delete(model: ModelName, args: DeleteArgs): Promise<DbRow> {
     const existing = await this.findFirst(model, { where: args.where })
     if (existing === null) {
       throw new Error(`${model}.delete target not found`)
@@ -1046,7 +1085,7 @@ export class DbClient {
     return Promise.resolve({ count: result.changes })
   }
 
-  private async upsert(model: ModelName, args: UpsertArgs): Promise<Record<string, unknown>> {
+  private async upsert(model: ModelName, args: UpsertArgs): Promise<DbRow> {
     const existing = await this.findUnique(model, { where: args.where })
     if (existing !== null) {
       return this.update(model, { where: args.where, data: args.update })
@@ -1054,7 +1093,7 @@ export class DbClient {
     return this.create(model, { data: args.create })
   }
 
-  private groupBy(model: ModelName, args: GroupByArgs): Promise<Record<string, unknown>[]> {
+  private groupBy(model: ModelName, args: GroupByArgs): Promise<GroupRow[]> {
     const groupField = args.by[0]
     if (groupField.length === 0) return Promise.resolve([])
 
@@ -1074,17 +1113,17 @@ export class DbClient {
 
     query = query.groupBy(column)
 
-    const rows = query.all()
+    const rows = query.all() as Array<{ groupValue: SqliteCellValue | null; count: number }>
     const countAsObject = isPlainObject(args._count)
 
-    return Promise.resolve(rows.map((row) => {
-      const value = this.hydrateField(model, groupField, row.groupValue)
+    const grouped = rows.map((row): GroupRow => {
+      const value = this.hydrateField(model, groupField, row.groupValue ?? null)
       const countValue = row.count
-      if (countAsObject) {
-        return { [groupField]: value, _count: { _all: countValue } }
-      }
-      return { [groupField]: value, _count: countValue }
-    }))
+      const result: GroupRow = { _count: countAsObject ? { _all: countValue } : countValue }
+      result[groupField] = value
+      return result
+    })
+    return Promise.resolve(grouped)
   }
 
   private buildWhere(model: ModelName, where?: WhereInput): SQL | undefined {
@@ -1151,14 +1190,14 @@ export class DbClient {
     model: ModelName,
     field: string,
     column: AnySQLiteColumn,
-    rawValue: unknown,
+    rawValue: WhereInput[string],
   ): SQL | undefined {
     if (rawValue === null) {
       return isNull(column)
     }
 
     if (!isPlainObject(rawValue)) {
-      return eq(column, normalizeSqliteValue(rawValue))
+      return eq(column, normalizeSqliteValue(rawValue ?? null))
     }
 
     const operations: SQL[] = []
@@ -1173,7 +1212,7 @@ export class DbClient {
     this.addNotOperation(model, field, operations, column, rawValue)
 
     if (operations.length === 0) {
-      return eq(column, normalizeSqliteValue(rawValue))
+      return eq(column, normalizeSqliteValue(rawValue ?? null))
     }
     return combineSqlConditions(operations)
   }
@@ -1181,11 +1220,11 @@ export class DbClient {
   private addEqualsOperation(
     operations: SQL[],
     column: AnySQLiteColumn,
-    rawValue: Record<string, unknown>,
+    rawValue: DbColumnFilter,
   ): void {
     if (!hasOwnKey(rawValue, 'equals')) return
     const equalsValue = rawValue.equals
-    if (equalsValue === null) {
+    if (equalsValue === null || equalsValue === undefined) {
       operations.push(isNull(column))
       return
     }
@@ -1196,11 +1235,11 @@ export class DbClient {
   private addTextMatchOperation(
     operations: SQL[],
     column: AnySQLiteColumn,
-    rawValue: Record<string, unknown>,
+    rawValue: DbColumnFilter,
     operation: 'contains' | 'startsWith',
   ): void {
     if (!hasOwnKey(rawValue, operation)) return
-    const value = rawValue[operation]
+    const value = rawValue[operation] ?? null
     if (operation === 'contains') {
       operations.push(like(column, `%${toSqlLikeText(value)}%`))
       return
@@ -1212,7 +1251,7 @@ export class DbClient {
   private addInOperation(
     operations: SQL[],
     column: AnySQLiteColumn,
-    rawValue: Record<string, unknown>,
+    rawValue: DbColumnFilter,
   ): void {
     if (!hasOwnKey(rawValue, 'in')) return
     const inValue = rawValue.in
@@ -1230,11 +1269,11 @@ export class DbClient {
   private addComparisonOperation(
     operations: SQL[],
     column: AnySQLiteColumn,
-    rawValue: Record<string, unknown>,
+    rawValue: DbColumnFilter,
     operation: 'gte' | 'lte' | 'gt' | 'lt',
   ): void {
     if (!hasOwnKey(rawValue, operation)) return
-    const value = normalizeSqliteValue(rawValue[operation])
+    const value = normalizeSqliteValue(rawValue[operation] ?? null)
     if (operation === 'gte') {
       operations.push(gte(column, value))
       return
@@ -1256,11 +1295,11 @@ export class DbClient {
     field: string,
     operations: SQL[],
     column: AnySQLiteColumn,
-    rawValue: Record<string, unknown>,
+    rawValue: DbColumnFilter,
   ): void {
     if (!hasOwnKey(rawValue, 'not')) return
     const notValue = rawValue.not
-    if (notValue === null) {
+    if (notValue === null || notValue === undefined) {
       operations.push(isNotNull(column))
       return
     }
@@ -1289,8 +1328,8 @@ export class DbClient {
     return desc(column)
   }
 
-  private prepareData(model: ModelName, data: Record<string, unknown>): Record<string, unknown> {
-    const prepared: Record<string, unknown> = {}
+  private prepareData(model: ModelName, data: DbRow): DbRow {
+    const prepared: DbRow = {}
     for (const [field, value] of Object.entries(data)) {
       if (value === undefined) continue
       prepared[field] = this.toDbFieldValue(model, field, value)
@@ -1298,14 +1337,14 @@ export class DbClient {
     return prepared
   }
 
-  private applyCreateDefaults(model: ModelName, prepared: Record<string, unknown>): Record<string, unknown> {
+  private applyCreateDefaults(model: ModelName, prepared: DbRow): DbRow {
     const output = { ...prepared }
     applyModelCreateDefaults(model, output)
     applyTimestampCreateDefaults(model, output)
     return output
   }
 
-  private applyUpdateDefaults(model: ModelName, prepared: Record<string, unknown>): Record<string, unknown> {
+  private applyUpdateDefaults(model: ModelName, prepared: DbRow): DbRow {
     const output = { ...prepared }
     if (dateColumnsByModel[model].has('updatedAt') && output.updatedAt === undefined) {
       output.updatedAt = new Date().toISOString()
@@ -1313,7 +1352,7 @@ export class DbClient {
     return { ...output }
   }
 
-  private toDbFieldValue(model: ModelName, field: string, value: unknown): unknown {
+  private toDbFieldValue(model: ModelName, field: string, value: SqliteCellValue): SqliteCellValue {
     if (value === null) return null
     if (value instanceof Date) return value.toISOString()
     if (booleanColumnsByModel[model].has(field)) {
@@ -1322,7 +1361,7 @@ export class DbClient {
     return value
   }
 
-  private hydrateRow(model: ModelName, row: Record<string, unknown>): Record<string, unknown> {
+  private hydrateRow(model: ModelName, row: DbRow): DbRow {
     const hydrated = { ...row }
     for (const [field, value] of Object.entries(hydrated)) {
       hydrated[field] = this.hydrateField(model, field, value)
@@ -1330,7 +1369,7 @@ export class DbClient {
     return hydrated
   }
 
-  private hydrateField(model: ModelName, field: string, value: unknown): unknown {
+  private hydrateField(model: ModelName, field: string, value: SqliteCellValue | undefined): SqliteCellValue | undefined {
     if (value == null) return value
 
     if (dateColumnsByModel[model].has(field)) {
@@ -1344,8 +1383,8 @@ export class DbClient {
     return value
   }
 
-  private applySelect(row: Record<string, unknown>, select: SelectInput): Record<string, unknown> {
-    const selected: Record<string, unknown> = {}
+  private applySelect(row: DbRow, select: SelectInput): DbRow {
+    const selected: DbRow = {}
     for (const [field, enabled] of Object.entries(select)) {
       if (enabled) selected[field] = row[field]
     }
@@ -1354,7 +1393,7 @@ export class DbClient {
 
   private async applyInclude(
     _model: ModelName,
-    row: Record<string, unknown>,
+    row: DbRow,
     _include: IncludeInput,
-  ): Promise<Record<string, unknown>> { return { ...row } }
+  ): Promise<DbRow> { return { ...row } }
 }

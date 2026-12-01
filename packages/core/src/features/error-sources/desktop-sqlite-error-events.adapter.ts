@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import type { DbClient } from '../desktop/desktop-database-client'
+import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
 import type { ErrorEvent, ErrorEventQuery } from './desktop-error-sources.types'
 import {
   nullableJsonRecordArraySchema,
@@ -81,7 +81,7 @@ export class SqliteErrorEventsRepositoryAdapter {
   async list(query: ErrorEventQuery): Promise<{ data: ErrorEvent[]; total: number }> {
     const take = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 50)))
     const skip = Math.max(0, Math.trunc(query.offset ?? 0))
-    const where: Record<string, unknown> = { sourceId: query.sourceId }
+    const where: WhereInput = { sourceId: query.sourceId }
     if (query.issueId !== undefined && query.issueId.length > 0) {
       where.issueId = query.issueId
     }
@@ -154,7 +154,7 @@ export class SqliteErrorEventsRepositoryAdapter {
     }
   }
 
-  private toEventData(input: UpsertErrorEventInput): Record<string, unknown> {
+  private toEventData(input: UpsertErrorEventInput): DbRow {
     return {
       sourceId: input.sourceId,
       issueId: input.issueId,
