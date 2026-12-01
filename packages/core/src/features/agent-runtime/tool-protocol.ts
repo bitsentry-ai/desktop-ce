@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { jsonObjectSchema } from '../../shared/json'
 
 /**
  * Versioned envelope shared by every provider boundary before a host operation
@@ -9,7 +10,7 @@ const AGENT_TOOL_PROTOCOL_VERSION = 1 as const
 export const agentToolCallSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  args: z.record(z.string(), z.unknown()),
+  args: jsonObjectSchema,
   thoughtSignature: z.string().optional(),
 }).strict()
 

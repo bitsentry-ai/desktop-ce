@@ -5,6 +5,7 @@
  * All tool execution happens in main process only - renderer never executes directly.
  */
 import { runbookActionTypeSchema } from "../runbooks/runbooks.schemas";
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 
 /** Agent session state tracked in-memory (no persisted secrets). */
@@ -134,7 +135,7 @@ interface AgentActivityEvent extends AgentEvent {
   phase: AgentActivityPhase | null
 }
 
-interface AgentChatImageAttachment {
+type AgentChatImageAttachment = {
   id: string
   type: 'image'
   name: string
@@ -143,7 +144,7 @@ interface AgentChatImageAttachment {
   dataUrl: string
 }
 
-interface AgentChatCsvAttachment {
+type AgentChatCsvAttachment = {
   id: string
   type: 'csv'
   name: string
@@ -164,7 +165,7 @@ type AgentChatTextAttachmentMimeType =
   | 'text/x-markdown'
   | 'application/json'
 
-interface AgentChatTextAttachment {
+type AgentChatTextAttachment = {
   id: string
   type: 'text'
   name: string
@@ -198,14 +199,14 @@ export interface AgentLlmSelection {
   thinkingEnabled?: boolean
 }
 
-export interface ToolCallCard {
+export type ToolCallCard = {
   toolCallId: string
   toolName: string
   state: 'running' | 'done' | 'failed'
   startedAt?: string
   completedAt?: string
   error?: string
-  input?: Record<string, unknown>
+  input?: JsonObject
   output?: string
   modelContext?: string
 }
@@ -220,7 +221,7 @@ export interface AgentThreadTokenUsage {
   sandboxTokenBudget?: SandboxTokenBudgetMetadata
 }
 
-export interface AgentIteration {
+export type AgentIteration = {
   id: string
   startedAt: string
   completedAt?: string
@@ -285,7 +286,7 @@ interface ToolStartEvent extends AgentEvent {
   type: 'tool_start'
   toolName: string
   toolCallId: string
-  input: Record<string, unknown>
+  input: JsonObject
 }
 
 /**

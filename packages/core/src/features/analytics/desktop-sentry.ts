@@ -34,6 +34,10 @@ export interface DesktopSentryIntegration {
   name: string
 }
 
+export interface DesktopSentrySpan {
+  end(): void
+}
+
 export interface DesktopSentryPort {
   IPCMode: {
     Classic: unknown
@@ -66,7 +70,7 @@ export interface DesktopSentryPort {
   ): void
   captureMessage(message: string, level?: DesktopSentryLevel): void
   addBreadcrumb(breadcrumb: DesktopSentryBreadcrumb): void
-  startInactiveSpan(options: { name: string; op: string }): unknown
+  startInactiveSpan(options: { name: string; op: string }): DesktopSentrySpan
 }
 
 export interface DesktopSentryRuntime {
@@ -103,7 +107,7 @@ export interface DesktopSentryApi {
     message: string,
     data?: Record<string, unknown>,
   ): void
-  startTransaction(name: string, op: string): unknown
+  startTransaction(name: string, op: string): DesktopSentrySpan | undefined
 }
 
 export function createDesktopSentry(
@@ -257,7 +261,7 @@ export function createDesktopSentry(
       sentryModule.addBreadcrumb({ category, message, data, level: 'info' })
     },
 
-    startTransaction(name: string, op: string): unknown {
+    startTransaction(name: string, op: string): DesktopSentrySpan | undefined {
       if (!initialized || sentryModule === null) return undefined
       return sentryModule.startInactiveSpan({ name, op })
     },

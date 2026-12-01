@@ -1,4 +1,6 @@
 import { customerReportDisplayText } from '../plugins/customer-reports'
+import type { JsonObject } from '../../shared/json'
+import { isJsonObject } from '../../shared/json'
 import { logFilterConfigSchema, type LogFilterConfig } from '../runbooks'
 import {
   normalizeRunbookActionType,
@@ -68,11 +70,11 @@ export interface DesktopStateDatabase {
 
 type BatchStatement = { sql: string; parameters: (string | number | null)[] }
 
-interface ToolCallRecord {
+type ToolCallRecord = {
   toolCallId: string
   toolName: string
-  state: 'running' | 'done' | 'failed'
-  input?: Record<string, unknown>
+  state: "running" | "done" | "failed"
+  input?: JsonObject
   output?: string
   error?: string
 }
@@ -93,7 +95,7 @@ interface IncidentThreadRecord {
 
 // Renderer chat messages are stored verbatim in "messageJson"; the summary
 // columns are only read for rows written before that column existed.
-export type IncidentChatMessage = Record<string, unknown> & { kind: 'user' | 'agent' }
+export type IncidentChatMessage = JsonObject & { kind: 'user' | 'agent' }
 
 interface RunbookActionRecord {
   id: string
@@ -242,9 +244,9 @@ function safeJsonParse<T>(value: unknown, fallback: T): T {
   }
 }
 
-function asOptionalRecord(value: unknown): Record<string, unknown> | undefined {
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Record<string, unknown>
+function asOptionalRecord(value: unknown): JsonObject | undefined {
+  if (isJsonObject(value)) {
+    return value
   }
 
   return undefined

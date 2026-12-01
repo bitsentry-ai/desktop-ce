@@ -7,6 +7,8 @@ import { ticketDeadlineStatus } from '../plugins/ticket-deadlines'
 import type { CustomerReportIntakeStart } from '../plugins/customer-report-intake'
 import { REQUEST_CUSTOMER_REPORT_INPUT_DESCRIPTION, requestCustomerReportInput, requestCustomerReportInputSchema, type CustomerReportIntakePort } from './customer-report-intake-tool'
 import type { RunbookContext, ToolResult } from './types'
+import type { JsonObject } from '../../shared/json'
+import { isJsonObject } from '../../shared/json'
 import type {
   RunbookActionRecord,
   RunbookActionParameter,
@@ -106,8 +108,10 @@ function validateLlmActionProposal(action: RunbookActionProposal, context: z.Ref
   const modelText = action.llmModel?.trim() ?? ''
   if (modelText.length === 0 || /^\{\{[^{}]+\}\}$/.test(modelText)) return
 
-  const resolved =
-    action.llmProviderKey === undefined ? resolveCatalogModel(modelText) : resolveCatalogModelForProvider(action.llmProviderKey, modelText)
+  let resolved = resolveCatalogModel(modelText)
+  if (action.llmProviderKey !== undefined) {
+    resolved = resolveCatalogModelForProvider(action.llmProviderKey, modelText)
+  }
   if (resolved === undefined) {
     context.addIssue({
       code: 'custom',
@@ -302,7 +306,7 @@ export interface AgentSessionRef {
 export type HostToolEvent = {
   toolCallId: string
   toolName: HostToolName
-  args: Record<string, unknown>
+  args: JsonObject
   timestamp: string
 } & (
   | { type: 'started' }
@@ -443,8 +447,12 @@ function resolveRunbookByWords(runbooks: RunbookRecord[], words: string): Runboo
 
 function staleRunbookIdError(runbooks: RunbookRecord[], runbookId: string, runbookTitle?: string): Error {
   const normalizedTitle = runbookTitle?.trim().toLowerCase()
-  const matchingTitles: RunbookRecord[] =
-    normalizedTitle === undefined || normalizedTitle.length === 0 ? [] : runbooks.filter((runbook) => runbook.title.toLowerCase().includes(normalizedTitle))
+  let matchingTitles: RunbookRecord[] = []
+  if (normalizedTitle !== undefined && normalizedTitle.length > 0) {
+    matchingTitles = runbooks.filter(
+      (runbook) => runbook.title.toLowerCase().includes(normalizedTitle),
+    )
+  }
   let hint = ''
   if (matchingTitles.length > 0) {
     hint = ` Live title hint: ${describeRunbookCandidates(matchingTitles)}.`
@@ -813,7 +821,10 @@ async function getRunbookExecution(
   }
 
   if (execution === null) {
-    const notFoundMessage = requestedExecutionId === undefined ? 'No runbook execution was found for this incident yet' : `Runbook execution not found: ${requestedExecutionId}`
+    let notFoundMessage = `Runbook execution not found: ${requestedExecutionId}`
+    if (requestedExecutionId === undefined) {
+      notFoundMessage = 'No runbook execution was found for this incident yet'
+    }
     throw new Error(notFoundMessage)
   }
 
@@ -938,7 +949,10 @@ function resolveProposalLineage(
     (kind !== 'edit_existing_runbook' ||
       (proposal.kind === 'edit_existing_runbook' && proposal.targetRunbookId === targetRunbookId)),
   )
-  const normalizedParentProposalId = kind === 'edit_existing_runbook' ? normalizeEditParentProposalId(parentProposalId) : parentProposalId
+  let normalizedParentProposalId = parentProposalId
+  if (kind === 'edit_existing_runbook') {
+    normalizedParentProposalId = normalizeEditParentProposalId(parentProposalId)
+  }
   let referencedParent: RunbookAuthoringProposal | undefined
   if (normalizedParentProposalId === undefined) {
     referencedParent = undefined
@@ -1180,9 +1194,9 @@ function normalizeHostToolArgs(rawArgs: unknown): unknown {
   return rawArgs ?? {}
 }
 
-function eventArgs(rawArgs: unknown): Record<string, unknown> {
-  if (rawArgs !== null && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
-    return rawArgs as Record<string, unknown>
+function jsonObjectArgs(rawArgs: unknown): JsonObject {
+  if (isJsonObject(rawArgs)) {
+    return rawArgs
   }
   return {}
 }
@@ -1195,7 +1209,7 @@ export async function executeHostTool(
   const tool = getHostTool(name)
   if (tool === undefined) return null
   const normalizedArgs = normalizeHostToolArgs(rawArgs)
-  const diagnosticArgs = eventArgs(normalizedArgs)
+  const diagnosticArgs = jsonObjectArgs(normalizedArgs)
 
   const toolCallId = createHostToolCallId(tool.name)
   const startedAt = new Date().toISOString()
@@ -1231,19 +1245,22 @@ export async function executeHostTool(
       type: result.error === undefined ? 'completed' : 'failed',
       toolCallId,
       toolName: tool.name,
-      args: parsed.data,
+      args: jsonObjectArgs(parsed.data),
       result,
       timestamp: new Date().toISOString(),
     })
     return result
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const result = error instanceof RunbookProposalValidationError ? structuredToolError(error.code, message, { toolName: tool.name }) : structuredToolError('HOST_TOOL_EXECUTION_FAILED', message, { toolName: tool.name })
+    let result = structuredToolError('HOST_TOOL_EXECUTION_FAILED', message, { toolName: tool.name })
+    if (error instanceof RunbookProposalValidationError) {
+      result = structuredToolError(error.code, message, { toolName: tool.name })
+    }
     emitHostToolEvent(context, {
       type: 'failed',
       toolCallId,
       toolName: tool.name,
-      args: parsed.data,
+      args: jsonObjectArgs(parsed.data),
       result,
       timestamp: new Date().toISOString(),
     })

@@ -56,7 +56,10 @@ export function validateIntegrationConnection(input: unknown, plugin?: DesktopPl
   if (connection.config !== undefined) return validateVersionedConnection(connection, plugin);
   // Compatibility decoder for connections from the original chat stack; removed after backfill.
   if (!["itop", "outline"].includes(connection.pluginId)) throw new Error("Versioned plugin configuration is required.");
-  const allowed = connection.pluginId === "itop" ? ["baseUrl", "authToken", "username", "password"] : ["apiBase", "accessToken"];
+  let allowed = ["apiBase", "accessToken"];
+  if (connection.pluginId === "itop") {
+    allowed = ["baseUrl", "authToken", "username", "password"];
+  }
   if (Object.keys(connection.auth).some((key) => !allowed.includes(key))) {
     throw new Error("Connection contains an unsupported credential field.");
   }
@@ -97,7 +100,11 @@ export function describeIntegrationConnection(
   try {
     // The target is read from the endpoint that requests really use, never from a stored copy.
     const authDestinationField = connection.pluginId === "itop" ? "baseUrl" : "apiBase";
-    const destination = connection.config === undefined ? connection.auth[authDestinationField] : connection.config[plugin?.metadata?.persistence?.destinationField ?? "endpoint"];
+    let destination: unknown = connection.auth[authDestinationField];
+    if (connection.config !== undefined) {
+      const destinationField = plugin?.metadata?.persistence?.destinationField ?? "endpoint";
+      destination = connection.config[destinationField];
+    }
     const url = new URL(typeof destination === "string" ? destination : "");
     target = `${url.origin}${url.pathname}`;
   } catch { /* Invalid endpoints are reported as unavailable. */ }
@@ -105,13 +112,17 @@ export function describeIntegrationConnection(
     connection.pluginId === "itop" &&
     !(connection.auth.authToken?.trim()) &&
     Boolean(connection.auth.username?.trim() && connection.auth.password?.trim());
+  let authMode: "token" | "username_password" = "token";
+  if (usesUsernamePassword) {
+    authMode = "username_password";
+  }
   return {
     id: connection.id,
     name: connection.name,
     pluginId: connection.pluginId,
     enabled: connection.enabled,
     target,
-    authMode: usesUsernamePassword ? "username_password" : "token",
+    authMode,
     config: connection.config ?? { endpoint: target, ...(connection.ticketMapping ? { ticketMapping: connection.ticketMapping } : {}) },
     configVersion: connection.configVersion ?? 1,
     ticketMapping: connection.ticketMapping,

@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { getErrorMessage } from "../../shared/errors";
+import type { JsonObject } from "../../shared/json";
 import { readBoundedResponseText } from "../../shared/bounded-response";
 import {
   addStepTemplateWarnings as addSharedStepTemplateWarnings,
@@ -135,7 +136,7 @@ export interface LocalAiExecutionResult {
 export interface RunbookExecutionToolCall {
   id: string;
   name: string;
-  args: Record<string, unknown>;
+  args: JsonObject;
 }
 
 export interface RunbookExecutionServiceEvent {

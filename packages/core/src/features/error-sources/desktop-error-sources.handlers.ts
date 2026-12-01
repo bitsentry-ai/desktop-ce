@@ -1059,7 +1059,13 @@ export function createDesktopErrorSourcesHandlers(
         buildTokenMetadataUpdate(persistedSetup);
 
       if (credentialUpdate && credentialsStore !== undefined) {
-        const existingCredentials = persistedSetup.accessTokenRef === undefined ? await credentialsStore.get(existing.id) : { accessToken: null, refreshToken: null };
+        let existingCredentials: { accessToken: string | null; refreshToken: string | null } = {
+          accessToken: null,
+          refreshToken: null,
+        }
+        if (persistedSetup.accessTokenRef === undefined) {
+          existingCredentials = await credentialsStore.get(existing.id)
+        }
         let accessToken: string | null
         if (persistedSetup.accessTokenRef === undefined) {
           accessToken = existingCredentials.accessToken

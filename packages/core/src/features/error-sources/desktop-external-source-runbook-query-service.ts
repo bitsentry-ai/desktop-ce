@@ -347,7 +347,8 @@ async function executeCustomPluginQuery(args: {
       auth,
       input,
     };
-    const execution = signal === undefined ? pluginRuntime.executeAction(request) : pluginRuntime.executeAction(request, { signal });
+    const operation = signal === undefined ? undefined : { signal }
+    const execution = pluginRuntime.executeAction(request, operation)
 
     return execution.then((result) => {
       if (!result.ok) {
@@ -377,7 +378,8 @@ async function executeCustomPluginQuery(args: {
       auth,
       input,
     };
-    const execution = signal === undefined ? pluginRuntime.executeAction(request) : pluginRuntime.executeAction(request, { signal });
+    const operation = signal === undefined ? undefined : { signal }
+    const execution = pluginRuntime.executeAction(request, operation)
 
     return execution.then((result) => {
       if (!result.ok) {
