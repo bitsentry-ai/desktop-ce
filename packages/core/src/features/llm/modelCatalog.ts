@@ -660,7 +660,7 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
 
 export function getComposerDefaultTraitValues(
   model: ModelCatalogEntry | undefined,
-) {
+): Record<string, string | boolean> {
   if (model === undefined) return {}
 
   const defaults: Record<string, string | boolean> = {}

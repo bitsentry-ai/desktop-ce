@@ -203,6 +203,12 @@ export function ModelPicker({
     threadStatus !== "ready";
   const isProviderLocked = isConversationActive && selectedProviderKey !== null;
 
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => { searchRef.current?.focus(); }, 50);
+    return () => { clearTimeout(timer); };
+  }, [open, selectedProviderKey]);
+
   // Close on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -407,7 +413,6 @@ export function ModelPicker({
           if (nextOpen) {
             setActivePanel(selectedProviderKey);
             setSearch("");
-            setTimeout(() => searchRef.current?.focus(), 50);
           }
         }}
         disabled={disabled === true || configuredProviderKeys.length === 0}

@@ -19,6 +19,36 @@ export interface UseLocaleResult {
   backendCode: string;
 }
 
+type I18nInstance = ReturnType<typeof useTranslationBase>["i18n"];
+
+const localeChangers = new WeakMap<I18nInstance, UseLocaleResult["setLocale"]>();
+
+async function changeLocale(
+  next: SupportedLocale,
+  i18n: I18nInstance,
+): Promise<void> {
+  await ensureLocaleResources(next, i18n);
+  await i18n.changeLanguage(next);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = next;
+  }
+}
+
+function getLocaleChanger(i18n: I18nInstance): UseLocaleResult["setLocale"] {
+  const cached = localeChangers.get(i18n);
+  if (cached !== undefined) return cached;
+  const changer = (next: SupportedLocale) => changeLocale(next, i18n);
+  localeChangers.set(i18n, changer);
+  return changer;
+}
+
 export function useLocale(): UseLocaleResult {
   const { i18n } = useTranslationBase();
   const current =
@@ -26,20 +56,7 @@ export function useLocale(): UseLocaleResult {
     resolveSupportedLocale(i18n.resolvedLanguage) ??
     DEFAULT_LOCALE;
 
-  const setLocale = async (next: SupportedLocale) => {
-    await ensureLocaleResources(next, i18n);
-    await i18n.changeLanguage(next);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-      } catch {
-        /* ignore storage errors */
-      }
-    }
-    if (typeof document !== "undefined") {
-      document.documentElement.lang = next;
-    }
-  };
+  const setLocale = getLocaleChanger(i18n);
 
   return {
     locale: current,

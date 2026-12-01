@@ -155,7 +155,7 @@ describe('ModelPicker live API models', () => {
     expect(await screen.findByText('Unable to load models')).toBeTruthy()
   })
 
-  it('resets the open panel and search when the selected provider changes', () => {
+  it('resets the open panel and search and refocuses when the selected provider changes', async () => {
     const providerConfigs = {
       anthropic: createProviderConfig(),
       openai: createProviderConfig({
@@ -194,6 +194,9 @@ describe('ModelPicker live API models', () => {
     expect((screen.getByPlaceholderText('Search models...') as HTMLInputElement).value).toBe('')
     expect(screen.getByText('OpenAI')).toBeTruthy()
     expect(screen.queryByText('Claude Opus 4.7')).toBeNull()
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByPlaceholderText('Search models...'))
+    })
   })
 
   it('shows the provider lock reason and refuses another provider during an active conversation', () => {

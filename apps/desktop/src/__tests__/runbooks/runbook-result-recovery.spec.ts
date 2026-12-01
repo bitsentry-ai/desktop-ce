@@ -139,8 +139,9 @@ class EventJournalDatabase {
       const directStatus = where.status
       let allowedStatuses: Array<unknown> = []
       if (Array.isArray(where.OR)) {
-        allowedStatuses = where.OR
-          .filter((condition) =>
+        const conditions: unknown[] = where.OR
+        allowedStatuses = conditions
+          .filter((condition): condition is { status: unknown } =>
             typeof condition === 'object' && condition !== null && 'status' in condition,
           )
           .map((condition) => condition.status)

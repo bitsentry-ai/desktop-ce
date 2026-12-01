@@ -105,8 +105,12 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
   const capped = entries.length > LIST_PREVIEW + 1;
   const folded = (grouped || capped) && !showAll;
   const foldedCount = capped ? LIST_PREVIEW : entries.length;
-  let visible: ListEntry[] = items.map((item, index) => ({ item, count: 1, index }));
-  if (folded) visible = entries.slice(0, foldedCount);
+  let visible: ListEntry[];
+  if (folded) {
+    visible = entries.slice(0, foldedCount);
+  } else {
+    visible = items.map((item, index) => ({ item, count: 1, index }));
+  }
   return (
     <div className="min-w-0 space-y-1.5">
       <ol className="space-y-2">

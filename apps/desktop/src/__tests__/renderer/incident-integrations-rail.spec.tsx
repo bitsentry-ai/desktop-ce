@@ -400,10 +400,7 @@ describe('recovering a linked resource from the rail', () => {
 
   it('refreshes the card the engineer pressed and shows what the remote system reports now', async () => {
     const rows = { current: [ticket()] }
-    const refresh = vi.fn(async () => {
-      rows.current = [ticket({ state: { ref: 'R-000003', status: 'assigned', className: 'UserRequest' } })]
-      return rows.current[0]
-    })
+    const refresh = vi.fn(async () => { rows.current = [ticket({ state: { ref: 'R-000003', status: 'assigned', className: 'UserRequest' } })] })
     render(<Host resources={{ ...resourcesPort(rows), refresh }} />)
     fireEvent.click(await sourcesTrigger())
     expect(screen.getByText('resolved')).toBeTruthy()
@@ -416,10 +413,7 @@ describe('recovering a linked resource from the rail', () => {
 
   it('warns that the remote resource was deleted and keeps the last known details on the card', async () => {
     const rows = { current: [ticket()] }
-    const refresh = vi.fn(async () => {
-      rows.current = [ticket({ state: { ref: 'R-000003', status: 'resolved', className: 'UserRequest', deleted: true } })]
-      return rows.current[0]
-    })
+    const refresh = vi.fn(async () => { rows.current = [ticket({ state: { ref: 'R-000003', status: 'resolved', className: 'UserRequest', deleted: true } })] })
     render(<Host resources={{ ...resourcesPort(rows), refresh }} />)
     fireEvent.click(await sourcesTrigger())
 

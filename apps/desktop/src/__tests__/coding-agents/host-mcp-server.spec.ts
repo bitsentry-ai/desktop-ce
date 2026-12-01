@@ -23,7 +23,11 @@ function modernMcpRequest(body: Record<string, unknown>, contextId: string): Rec
   const toolArguments = body.method === 'tools/call' ? asRecord(params.arguments) : undefined
   const argumentsPatch: Record<string, unknown> = {}
   if (toolArguments !== undefined) {
-    argumentsPatch.arguments = { ...toolArguments, contextId: toolArguments.contextId ?? contextId }
+    const argumentsWithContext = { ...toolArguments }
+    if (argumentsWithContext.contextId === undefined) {
+      argumentsWithContext.contextId = contextId
+    }
+    argumentsPatch.arguments = argumentsWithContext
   }
   const modernParams = {
     ...params,

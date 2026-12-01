@@ -482,9 +482,9 @@ function cloneRunbook(runbook: RunbookRecord): MutableRunbook {
   };
 }
 
-function cloneOptionalJson<T>(value: T | undefined): T | undefined {
+function cloneOptionalValue<T>(value: T | undefined): T | undefined {
   if (value === undefined) return undefined;
-  return JSON.parse(JSON.stringify(value)) as T;
+  return structuredClone(value);
 }
 
 function cloneAction(action: RunbookActionRecord): RunbookActionRecord {
@@ -492,8 +492,8 @@ function cloneAction(action: RunbookActionRecord): RunbookActionRecord {
     ...action,
     headers: action.headers?.map((header) => ({ ...header })),
     parameters: action.parameters?.map((parameter) => ({ ...parameter })),
-    logFilter: cloneOptionalJson(action.logFilter),
-    telemetryConfig: cloneOptionalJson(action.telemetryConfig),
+    logFilter: cloneOptionalValue(action.logFilter),
+    telemetryConfig: cloneOptionalValue(action.telemetryConfig),
   };
 }
 

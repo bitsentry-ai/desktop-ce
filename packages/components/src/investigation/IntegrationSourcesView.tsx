@@ -10,7 +10,7 @@ import { buttonVariants } from "../ui/button.variants";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
 import { useNow } from "../hooks/useNow";
 import { relativeTime } from "./relative-time";
-export interface IntegrationResourcesPort { refresh?(resource: IntegrationResource): Promise<IntegrationResource | undefined>; select?(resource: IntegrationResource, selected: boolean): Promise<{ ok: true } | undefined>; list(threadId: string): Promise<IntegrationResource[]>; }
+export interface IntegrationResourcesPort { refresh?(resource: IntegrationResource): Promise<unknown>; select?(resource: IntegrationResource, selected: boolean): Promise<unknown>; list(threadId: string): Promise<IntegrationResource[]>; }
 
 type BadgeVariant = "success" | "info" | "warning" | "secondary" | "destructive";
 const SOLVED = new Set(["resolved", "closed"]);
