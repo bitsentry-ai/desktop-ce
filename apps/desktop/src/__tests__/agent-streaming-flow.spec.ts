@@ -1,3 +1,4 @@
+import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -10,7 +11,7 @@ import type { AgentEventData } from '@bitsentry-ce/core/features/agent-runtime/t
 
 const timestamp = '2026-10-19T10:00:00.000Z'
 
-function historyMessages(count: number): Array<Record<string, unknown>> {
+function historyMessages(count: number): JsonObject[] {
   return Array.from({ length: count }, (_, index) => {
     if (index % 2 === 0) {
       return {
@@ -63,7 +64,7 @@ afterEach(() => {
 describe('agent streaming data flow', () => {
   it('reduces deltas without touching earlier messages or keeping per-token records', () => {
     const turn = createAgentThreadSnapshot({ sessionId: 's', startedAt: timestamp, runtimeState: 'RUNNING', prompt: 'p' })
-    let snapshot = { ...turn, messages: [...(historyMessages(28) as unknown as ChatMessage[]), ...turn.messages] }
+    let snapshot = { ...turn, messages: [...(historyMessages(28) as ChatMessage[]), ...turn.messages] }
     expect(snapshot.messages).toHaveLength(30)
     const original = snapshot.messages
 

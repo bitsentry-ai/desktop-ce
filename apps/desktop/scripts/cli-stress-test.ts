@@ -3,9 +3,9 @@ import path from 'path'
 const { runCliStressTest } = require(
   path.resolve(
     __dirname,
-    '../../../../packages/desktop-cli/dist/testing/cli-stress-test.js',
+    '../../../../packages/desktop-cli/dist/testing/runCliStressTest.js',
   ),
-) as typeof import('../../../packages/desktop-cli/dist/testing/cli-stress-test.js', {
+) as typeof import('../../../packages/desktop-cli/dist/testing/runCliStressTest.js', {
   with: { 'resolution-mode': 'import' }
 })
 

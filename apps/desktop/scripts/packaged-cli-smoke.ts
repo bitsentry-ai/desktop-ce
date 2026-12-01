@@ -11,7 +11,7 @@ type PackagedCliSmokeModule = {
 const { runPackagedCliSmoke } = require(
   path.resolve(
     __dirname,
-    '../../../../packages/desktop-cli/dist/testing/packaged-cli-smoke.js',
+    '../../../../packages/desktop-cli/dist/testing/runPackagedCliSmoke.js',
   ),
 ) as PackagedCliSmokeModule
 

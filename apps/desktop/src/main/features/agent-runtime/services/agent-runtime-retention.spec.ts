@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 import { AgentRuntimeService, type AgentRuntimeLlmAdapter } from './agent-runtime.service'
 
 describe('completed incident sessions', () => {
   it('restores an evicted conversation from its saved history on a later send', async () => {
-    const stored = new Map<string, Array<Record<string, unknown>>>()
+    const stored = new Map<string, JsonObject[]>()
     const adapter: AgentRuntimeLlmAdapter = {
       chatWithTools: vi.fn().mockResolvedValue({ content: 'Saved answer', toolCalls: [] }),
     }

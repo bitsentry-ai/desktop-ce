@@ -24,7 +24,7 @@ import {
 import { getProviderModelOptions } from '@bitsentry-ce/components/chat/utils'
 import { resolveIncidentModelSelection } from '@bitsentry-ce/components/investigation/provider-selection'
 import { buildDesktopLocalProviderRecords } from '@bitsentry-ce/core/features/desktop/desktop-llm-provider-settings'
-import { resolveSyncedDefaultModel } from '@bitsentry-ce/components/settings/model-selection'
+import { resolveSyncedDefaultModel } from '@bitsentry-ce/components/settings/resolveSyncedDefaultModel'
 
 function providerConfig(
   model: string,

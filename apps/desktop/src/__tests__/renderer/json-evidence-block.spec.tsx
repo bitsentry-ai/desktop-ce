@@ -4,7 +4,7 @@ import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarkdownContent } from "@bitsentry-ce/components/markdown";
-import { renderJsonEvidence } from "@bitsentry-ce/components/chat/JsonEvidenceBlock";
+import { renderJsonEvidence } from "@bitsentry-ce/components/chat/renderJsonEvidence";
 
 vi.mock("@bitsentry-ce/i18n", () => ({
   useTranslation: () => ({

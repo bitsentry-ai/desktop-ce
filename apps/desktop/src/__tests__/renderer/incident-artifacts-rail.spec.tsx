@@ -9,6 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IncidentArtifactsRail from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
@@ -170,7 +171,7 @@ function execution(
   output: string,
   incidentThreadId: string | null = INCIDENT_ID,
   options: {
-    structuredOutput?: Record<string, unknown>;
+    structuredOutput?: JsonObject;
     type?: "shell" | "plugin";
   } = {},
 ): RunbookExecutionRecord {

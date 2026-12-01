@@ -567,7 +567,10 @@ describe('HostMcpServerService', () => {
     const server = new HostMcpServerService()
     servers.push(server)
     const endpoint = await server.createSession(createContext())
-    const params = argumentsValue === undefined ? { name: 'list_runbooks' } : { name: 'list_runbooks', arguments: argumentsValue }
+    const params: Record<string, unknown> = { name: 'list_runbooks' }
+    if (argumentsValue !== undefined) {
+      params.arguments = argumentsValue
+    }
 
     await expect(requestThroughShim(endpoint, {
       jsonrpc: '2.0',
