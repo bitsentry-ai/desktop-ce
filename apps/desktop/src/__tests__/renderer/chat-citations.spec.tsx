@@ -571,7 +571,7 @@ describe("going to a citation's source in a virtualized list", () => {
     }
   });
 
-  it("unfolds a collapsed table before marking a quote in it, so a folded twin row is not mistaken for it", async () => {
+  it("marks a quote shown with its context in a collapsed table in place, without unfolding the table for a folded twin row", async () => {
     document.body.innerHTML = "";
     Object.defineProperty(Element.prototype, "checkVisibility", {
       configurable: true,
@@ -594,8 +594,9 @@ describe("going to a citation's source in a virtualized list", () => {
       const onSettled = vi.fn();
       revealCitationInList({ citation: { ...citation, text: "pool", prefix: "Restart the ", suffix: "", start: 29, end: 33 }, messages: [], list, onSettled });
       await waitFor(() => { expect(onSettled).toHaveBeenCalled(); });
-      expect(table.hasAttribute("data-collapsed")).toBe(false);
-      expect(onSettled).toHaveBeenCalledWith("changed");
+      expect(onSettled).toHaveBeenCalledWith("highlighted");
+      expect(table.getAttribute("data-collapsed")).toBe("true");
+      expect(document.getSelection()?.anchorNode?.parentElement?.closest("tr")?.hasAttribute("style")).toBe(false);
     } finally {
       Reflect.deleteProperty(Element.prototype, "checkVisibility");
     }

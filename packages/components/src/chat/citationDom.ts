@@ -289,6 +289,29 @@ const FOLDED_TABLE_SELECTOR = '[data-collapsed="true"]';
 const UNFOLD_FRAMES = 10;
 
 /**
+ * The collapsed tables in a source to unfold for a quote not shown: those whose rows, folded ones included, hold the
+ * quote's text, and those that leave their folded rows out of the page, which cannot be checked. Every collapsed table
+ * when none of them can hold it, such as a quote that runs past a table's edge.
+ */
+function foldedTablesToShow(source: Element, citation: AssistantCitation): Element[] {
+  const folded = [...source.querySelectorAll(FOLDED_TABLE_SELECTOR)];
+  const quote = citation.text.replace(/\s+/g, "");
+  const holdsQuote = folded.filter((table) => {
+    const rows = [...table.querySelectorAll("tr")];
+    const hiddenRows = rows.filter((row) => typeof row.checkVisibility === "function" && !row.checkVisibility());
+    if (hiddenRows.length === 0) return true;
+    return (table.textContent ?? "").replace(/\s+/g, "").includes(quote);
+  });
+  return holdsQuote.length > 0 ? holdsQuote : folded;
+}
+
+/** Whether any of the tables asked to unfold is still on the page and collapsed. */
+function anyStillFolded(tables: readonly Element[]): boolean {
+  for (const table of tables) if (table.isConnected && table.matches(FOLDED_TABLE_SELECTOR)) return true;
+  return false;
+}
+
+/**
  * Marks the quoted text while its comment is being written, and keeps the range on the quote as the answer re-renders.
  * Calls onUnavailable once the source leaves the screen or the quote can no longer be found.
  */
@@ -604,7 +627,7 @@ export function revealCitationInList({
   // A quote in a row a collapsed table folds away is not shown: unfold the table once, then go to the quote again.
   let unfolded = false;
   const unfoldAndRetry = (source: HTMLElement): boolean => {
-    const folded = unfolded ? [] : [...source.querySelectorAll(FOLDED_TABLE_SELECTOR)];
+    const folded = unfolded ? [] : foldedTablesToShow(source, citation);
     if (folded.length === 0) return false;
     unfolded = true;
     for (const table of folded) table.dispatchEvent(new Event(SHOW_FOLDED_ROWS_EVENT));
@@ -613,7 +636,7 @@ export function revealCitationInList({
         frame = null;
         if (stopped) return;
         // The tables show their rows when they next render, which can be a few frames later.
-        const waiting = source.querySelector(FOLDED_TABLE_SELECTOR) !== null || !holdsQuoteInContext(readSourceText(source).text, citation);
+        const waiting = anyStillFolded(folded) || !holdsQuoteInContext(readSourceText(source).text, citation);
         if (waiting && attempt < UNFOLD_FRAMES) retry(attempt + 1);
         else scrollTo(source);
       });
@@ -624,9 +647,9 @@ export function revealCitationInList({
 
   const highlight = (source: HTMLElement, range: Range | null) => {
     // A quote not shown with its context may sit in a folded row, even when another row shows the same text. A quote
-    // found in a collapsed table is checked again with every row shown, so a folded twin row is not mistaken for it.
-    const inFoldedTable = range?.startContainer.parentElement?.closest(FOLDED_TABLE_SELECTOR) != null;
-    if ((range === null || inFoldedTable || !holdsQuoteInContext(readSourceText(source).text, citation)) && unfoldAndRetry(source)) return;
+    // shown once with its context is the one cited, even in a visible row of a collapsed table: unfolding would change
+    // that context (a folded twin row or the next row moves in next to it), so the quote is marked where it is.
+    if ((range === null || !holdsQuoteInContext(readSourceText(source).text, citation)) && unfoldAndRetry(source)) return;
     // Screen readers follow focus, not scroll; leave someone already typing alone.
     const active = source.ownerDocument.activeElement;
     if (!(active instanceof HTMLElement) || !(active.isContentEditable || active.matches("input, textarea, select"))) {
