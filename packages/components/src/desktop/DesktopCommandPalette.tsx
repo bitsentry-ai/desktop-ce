@@ -15,6 +15,7 @@ import {
   defaultNavigationCommands,
   useCommandPalette,
   type CommandPaletteGroup,
+  type ShortcutCommand,
 } from '../shortcuts'
 
 const RECENT_INCIDENT_LIMIT = 20
@@ -79,18 +80,18 @@ function DesktopCommandPaletteHost() {
     void navigate(to)
   }
 
-  const commands = defaultNavigationCommands(go, {
-    routes: { settings: '/app-settings' },
-    togglePalette: palette.togglePalette,
-    showShortcuts: palette.openShortcuts,
-    newIncident: () => {
-      void startNewDesktopIncident(go)
-    },
-    toggleTheme: theme?.toggleTheme,
-  })
-
-  let groups: CommandPaletteGroup[] = []
+  let commands: ShortcutCommand[] = [];
+  let groups: CommandPaletteGroup[] = [];
   if (palette.open) {
+    commands = defaultNavigationCommands(go, {
+      routes: { settings: '/app-settings' },
+      togglePalette: palette.togglePalette,
+      showShortcuts: palette.openShortcuts,
+      newIncident: () => {
+        void startNewDesktopIncident(go)
+      },
+      toggleTheme: theme?.toggleTheme,
+    });
     groups = [
       {
         id: 'recent-incidents',

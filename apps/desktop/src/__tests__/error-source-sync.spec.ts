@@ -293,10 +293,15 @@ describe("Sentry external source sync", () => {
       errorSource: {
         create: rejectUnexpectedDatabaseCall,
         delete: rejectUnexpectedDatabaseCall,
+        findFirst: rejectUnexpectedDatabaseCall,
         findMany: rejectUnexpectedDatabaseCall,
         findUnique: rejectUnexpectedDatabaseCall,
         update: rejectUnexpectedDatabaseCall,
         updateMany,
+        count: rejectUnexpectedDatabaseCall,
+        deleteMany: rejectUnexpectedDatabaseCall,
+        groupBy: rejectUnexpectedDatabaseCall,
+        upsert: rejectUnexpectedDatabaseCall,
       },
     };
     const repository = new SqliteErrorSourcesRepositoryAdapter(db);

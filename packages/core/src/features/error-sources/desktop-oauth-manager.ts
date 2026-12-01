@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import type { DbClient } from "../desktop/desktop-database-client";
 import { createHash, randomBytes } from "crypto";
 import type { ErrorSourceType } from "./error-sources.schemas";
 import type { DesktopPluginRuntimeService } from "../plugins";
@@ -10,22 +11,7 @@ import {
 } from "./desktop-plugin-oauth-actions";
 
 export interface DesktopOAuthSettingsDatabase {
-  setting: {
-    delete(args: { where: { key: string } }): Promise<unknown>;
-    findMany(args: {
-      where: {
-        key: { startsWith: string };
-      };
-    }): Promise<Array<Record<string, unknown>>>;
-    findUnique(args: {
-      where: { key: string };
-    }): Promise<Record<string, unknown> | null>;
-    upsert(args: {
-      where: { key: string };
-      create: Record<string, unknown>;
-      update: Record<string, unknown>;
-    }): Promise<unknown>;
-  };
+  setting: DbClient['setting'];
 }
 
 export interface DesktopOAuthAuthorizeInput {

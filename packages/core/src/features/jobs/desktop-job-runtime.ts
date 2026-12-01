@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { z } from "zod";
+import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 
 export const jobStatusSchema = z.enum([
   "queued",
@@ -74,34 +75,34 @@ interface ExecutableJob {
   payload: unknown
 }
 
-type DesktopJobRuntimeRow = Record<string, unknown>
+type DesktopJobRuntimeRow = DbRow
 
 interface DesktopJobRunTable {
-  create(args: { data: Record<string, unknown> }): Promise<DesktopJobRuntimeRow>
-  findUnique(args: { where: { id: string } }): Promise<DesktopJobRuntimeRow | null>
+  create(args: { data: DbRow }): Promise<DesktopJobRuntimeRow>
+  findUnique(args: { where: WhereInput }): Promise<DesktopJobRuntimeRow | null>
   update(args: {
-    where: { id: string }
-    data: Record<string, unknown>
+    where: WhereInput
+    data: DbRow
   }): Promise<DesktopJobRuntimeRow>
   updateMany(args: {
-    where: Record<string, unknown>
-    data: Record<string, unknown>
+    where: WhereInput
+    data: DbRow
   }): Promise<{ count: number }>
-  findMany(args: Record<string, unknown>): Promise<DesktopJobRuntimeRow[]>
-  findFirst(args: Record<string, unknown>): Promise<DesktopJobRuntimeRow | null>
+  findMany(args: FindManyArgs): Promise<DesktopJobRuntimeRow[]>
+  findFirst(args: FindManyArgs): Promise<DesktopJobRuntimeRow | null>
 }
 
 interface DesktopJobScheduleTable {
-  findMany(args: Record<string, unknown>): Promise<DesktopJobRuntimeRow[]>
+  findMany(args: FindManyArgs): Promise<DesktopJobRuntimeRow[]>
   upsert(args: {
-    where: { jobKey: string }
-    create: Record<string, unknown>
-    update: Record<string, unknown>
+    where: WhereInput
+    create: DbRow
+    update: DbRow
   }): Promise<DesktopJobRuntimeRow>
-  findUnique(args: { where: { jobKey: string } }): Promise<DesktopJobRuntimeRow | null>
+  findUnique(args: { where: WhereInput }): Promise<DesktopJobRuntimeRow | null>
   update(args: {
-    where: { jobKey: string }
-    data: Record<string, unknown>
+    where: WhereInput
+    data: DbRow
   }): Promise<DesktopJobRuntimeRow>
 }
 
@@ -310,10 +311,10 @@ export class DesktopJobRuntime {
   }
 
   async list(filter?: { status?: string; type?: string }): Promise<JobRunRecord[]> {
-    const where: Record<string, unknown> = {}
+    const where: WhereInput = {}
     if (filter?.status !== undefined && filter.status.length > 0) where.status = filter.status
     if (filter?.type !== undefined && filter.type.length > 0) where.type = filter.type
-    let whereClause: Record<string, unknown> | undefined
+    let whereClause: WhereInput | undefined
     if (Object.keys(where).length > 0) {
       whereClause = where
     }

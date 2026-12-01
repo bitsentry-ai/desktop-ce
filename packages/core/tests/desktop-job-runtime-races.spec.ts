@@ -3,6 +3,7 @@ import {
   DesktopJobRuntime,
   type DesktopJobRuntimeDatabase,
 } from "../src/features/jobs/desktop-job-runtime";
+import type { DbRow, WhereInput } from '../src/features/desktop/desktop-database-client';
 
 function harness() {
   const row = {
@@ -31,14 +32,14 @@ function harness() {
   const table = {
     create: async () => row,
     findUnique: async () => ({ ...row }),
-    update: async ({ data }: { data: Record<string, unknown> }) =>
+    update: async ({ data }: { data: DbRow }) =>
       Object.assign(row, data),
     updateMany: async ({
       where,
       data,
     }: {
-      where: Record<string, unknown>;
-      data: Record<string, unknown>;
+      where: WhereInput;
+      data: DbRow;
     }) => {
       const matches = Object.entries(where).every(([key, value]) => {
         if (!isRowKey(key)) return false;

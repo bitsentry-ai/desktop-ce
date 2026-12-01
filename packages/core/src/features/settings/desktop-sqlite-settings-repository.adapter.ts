@@ -1,34 +1,10 @@
 import { z } from "zod";
+import type { DbClient } from "../desktop/desktop-database-client";
 import type { SettingRecord } from "./contracts";
 import type { SettingsRepositoryPort } from "./application/ports/outbound";
 
 export interface DesktopSettingsRepositoryDatabase {
-  setting: {
-    findUnique(args: { where: { key: string } }): Promise<unknown>;
-    findMany(args: {
-      where: { key: { in?: string[]; startsWith?: string } };
-    }): Promise<unknown[]>;
-    upsert(args: {
-      where: { key: string };
-      create: {
-        key: string;
-        value: string;
-        type: string;
-        userId: number;
-        description: string | null;
-      };
-      update: {
-        value: string;
-        type: string;
-        userId: number;
-        description?: string;
-      };
-    }): Promise<unknown>;
-    delete(args: { where: { key: string } }): Promise<unknown>;
-    deleteMany(args: {
-      where: { key: { startsWith: string } };
-    }): Promise<unknown>;
-  };
+  setting: DbClient['setting'];
 }
 
 const settingRecordRowSchema = z.looseObject({

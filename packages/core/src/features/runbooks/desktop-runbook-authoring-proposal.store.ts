@@ -1,25 +1,9 @@
 import type { RunbookAuthoringProposal } from './authoring'
-
-interface ProposalRow extends Record<string, unknown> {
-  id: string
-  incidentThreadId: string
-  artifactId: string
-  artifactVersion: number
-  proposalJson: string
-  createdAt: string
-  updatedAt: string
-}
+import type { DbRow, FindManyArgs, UpsertArgs } from '../desktop/desktop-database-client'
 
 interface ProposalDelegate {
-  findMany(args: {
-    where: { incidentThreadId: string }
-    orderBy: { artifactVersion: 'asc' }
-  }): Promise<Array<Record<string, unknown>>>
-  upsert(args: {
-    where: { id: string }
-    create: ProposalRow
-    update: Omit<ProposalRow, 'id' | 'createdAt'>
-  }): Promise<unknown>
+  findMany(args: FindManyArgs): Promise<DbRow[]>
+  upsert(args: UpsertArgs): Promise<unknown>
 }
 
 export interface RunbookAuthoringProposalPersistence {
@@ -27,7 +11,7 @@ export interface RunbookAuthoringProposalPersistence {
   save(proposal: RunbookAuthoringProposal): Promise<void>
 }
 
-function parseProposal(row: Record<string, unknown>): RunbookAuthoringProposal {
+function parseProposal(row: DbRow): RunbookAuthoringProposal {
   if (typeof row.proposalJson !== 'string') {
     throw new Error('Stored runbook authoring proposal is invalid.')
   }

@@ -6,6 +6,7 @@ import {
   type DesktopRunbookResultDatabase,
 } from '../src/features/runbooks/desktop-runbook-result.store'
 import type { RunbookExecutionRecord } from '../src/features/runbooks/desktop-runbook.types'
+import type { DbRow, WhereInput } from '../src/features/desktop/desktop-database-client'
 
 function snapshot(executionId: string, snapshotVersion: number): RunbookExecutionRecord {
   return {
@@ -27,7 +28,7 @@ describe('SqliteRunbookResultStore', () => {
       ['result-a', snapshot('execution-a', 0)],
       ['result-b', snapshot('execution-b', 0)],
     ])
-    const rows = new Map<string, Record<string, unknown>>(
+    const rows = new Map<string, DbRow>(
       [...snapshots.entries()].map(([id, execution]) => [
         id,
         {
@@ -60,8 +61,8 @@ describe('SqliteRunbookResultStore', () => {
           let allowedStatuses: Array<unknown> = []
           if (Array.isArray(where?.OR)) {
             allowedStatuses = where.OR
-              .filter((condition): condition is Record<string, unknown> =>
-                typeof condition === 'object' && condition !== null,
+              .filter((condition): condition is WhereInput =>
+                typeof condition === 'object' && condition !== null && !Array.isArray(condition),
               )
               .map((condition) => condition.status)
           }

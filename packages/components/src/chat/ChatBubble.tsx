@@ -423,24 +423,20 @@ export const ChatBubble = memo(function ChatBubble({
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const shouldTickElapsed =
     msg.kind === "agent" &&
     (msg.status === "thinking" ||
       msg.status === "streaming" ||
       msg.iterations.some((iter) => iter.status === "thinking"));
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!shouldTickElapsed) return;
 
-    const initialTick = setTimeout(() => {
-      setNowMs(Date.now());
-    }, 0);
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
     return () => {
-      clearTimeout(initialTick);
       clearInterval(interval);
     };
   }, [shouldTickElapsed]);

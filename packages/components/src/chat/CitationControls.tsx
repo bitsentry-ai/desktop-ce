@@ -179,6 +179,7 @@ export function CitationSelectionToolbar({
   onCite: (citation: AssistantCitation, anchor: CitationSourceAnchor) => void;
 }) {
   const { t } = useTranslation();
+  const viewportRef = useRef<HTMLElement | null>(null);
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
@@ -193,22 +194,13 @@ export function CitationSelectionToolbar({
   const readViewport = useEffectEvent(getViewport);
   useEffect(() => {
     const found = readViewport();
-    if (found !== null) {
-      setViewport((current) => (current === found ? current : found));
-      return;
-    }
-    let frame = 0;
-    const check = () => {
-      const next = readViewport();
-      if (next !== null) {
-        setViewport(next);
-      } else {
-        frame = requestAnimationFrame(check);
-      }
-    };
-    frame = requestAnimationFrame(check);
+    if (found === viewportRef.current) return;
+    viewportRef.current = found;
+    const frame = requestAnimationFrame(() => {
+      setViewport(found);
+    });
     return () => { cancelAnimationFrame(frame); };
-  }, [getViewport]);
+  });
 
   useLayoutEffect(() => {
     const button = buttonRef.current;

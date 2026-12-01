@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
+import { jsonObjectSchema } from '../../shared/json'
 import {
   createInterruptedExecutionSnapshot,
   parseExecutionSnapshot as parseSharedExecutionSnapshot,
@@ -37,31 +39,31 @@ interface RunbookResultRunbook {
   title: string
 }
 
-type DesktopRunbookResultRow = Record<string, unknown>
+type DesktopRunbookResultRow = DbRow
 
 interface InvestigationSessionTable {
   create(args: {
-    data: Record<string, unknown>
+    data: DbRow
   }): Promise<DesktopRunbookResultRow>
   update(args: {
     where: { id: string }
-    data: Record<string, unknown>
+    data: DbRow
   }): Promise<DesktopRunbookResultRow>
   updateMany(args: {
-    where?: Record<string, unknown>
-    data: Record<string, unknown>
+    where?: WhereInput
+    data: DbRow
   }): Promise<{ count: number }>
   findUnique(args: {
-    where: Record<string, unknown>
+    where: WhereInput
   }): Promise<DesktopRunbookResultRow | null>
-  findFirst(args: Record<string, unknown>): Promise<DesktopRunbookResultRow | null>
-  findMany(args: Record<string, unknown>): Promise<DesktopRunbookResultRow[]>
+  findFirst(args: FindManyArgs): Promise<DesktopRunbookResultRow | null>
+  findMany(args: FindManyArgs): Promise<DesktopRunbookResultRow[]>
 }
 
 export interface DesktopRunbookResultDatabase {
   investigationSession: InvestigationSessionTable
   auditLog?: {
-    create(args: { data: Record<string, unknown> }): Promise<unknown>
+    create(args: { data: DbRow }): Promise<unknown>
   }
   $executeRawUnsafe(query: string): Promise<unknown>
   $queryRawUnsafe<T extends DesktopRunbookResultRow = DesktopRunbookResultRow>(
@@ -70,7 +72,7 @@ export interface DesktopRunbookResultDatabase {
   $transaction?<T>(operation: () => Promise<T>): Promise<T>
 }
 
-const runbookSessionRowSchema = z.record(z.string(), z.unknown())
+const runbookSessionRowSchema = jsonObjectSchema
 
 function isTerminalExecutionStatus(
   status: RunbookExecutionRecord['status'],

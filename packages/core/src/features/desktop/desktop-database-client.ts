@@ -459,7 +459,7 @@ type SelectInput = { [key: string]: boolean | undefined }
 type IncludeInput = { [key: string]: boolean | undefined }
 type OrderByInput = { [key: string]: 'asc' | 'desc' | undefined }
 
-interface FindManyArgs {
+export interface FindManyArgs {
   where?: WhereInput
   include?: IncludeInput
   select?: SelectInput
@@ -468,29 +468,29 @@ interface FindManyArgs {
   take?: number
 }
 
-interface FindUniqueArgs extends FindManyArgs {
+export interface FindUniqueArgs extends FindManyArgs {
   where: WhereInput
 }
 
-interface CreateArgs {
+export interface CreateArgs {
   data: DbRow
   include?: IncludeInput
   select?: SelectInput
 }
 
-interface UpdateArgs {
+export interface UpdateArgs {
   where: WhereInput
   data: DbRow
   include?: IncludeInput
   select?: SelectInput
 }
 
-interface UpdateManyArgs {
+export interface UpdateManyArgs {
   where?: WhereInput
   data: DbRow
 }
 
-interface DeleteArgs {
+export interface DeleteArgs {
   where: WhereInput
 }
 
@@ -498,17 +498,17 @@ interface DeleteManyArgs {
   where?: WhereInput
 }
 
-interface CountArgs {
+export interface CountArgs {
   where?: WhereInput
 }
 
-interface GroupByArgs {
+export interface GroupByArgs {
   by: string[]
   where?: WhereInput
   _count?: true | { _all?: boolean }
 }
 
-interface UpsertArgs {
+export interface UpsertArgs {
   where: WhereInput
   create: DbRow
   update: DbRow
