@@ -1,6 +1,6 @@
 import type { JsonObject } from './json.types.js'
 import { codingAgentsLogger as log } from "./logger.js";
-import { execFile } from "child_process";
+import { getCodingAgentsProcessRuntime } from "./process-runtime.js";
 import type {
   LocalAiProviderKey,
   LocalAiSettings,
@@ -216,7 +216,8 @@ function getProviderArgs(
 }
 
 function argsArrayOrUndefined(args: unknown): string[] | undefined {
-  return Array.isArray(args) ? args : undefined;
+  if (!Array.isArray(args)) return undefined;
+  return args as string[];
 }
 
 function runOpenCodeModelsCommand(
@@ -228,7 +229,7 @@ function runOpenCodeModelsCommand(
       resolveOpenCodeWindowsBinary(binaryPath),
       [...args, "models"],
     );
-    execFile(
+    getCodingAgentsProcessRuntime().execFile(
       invocation.command,
       invocation.args,
       {

@@ -1,8 +1,7 @@
 import type { JsonObject } from './json.types.js'
-import { execFile, spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import readline from 'readline'
-import { access, constants, readdir } from 'fs/promises'
+import { constants } from 'fs/promises'
 import path from 'path'
 import type { CLIProbeResult, CLIProbeErrorKind } from './types.js'
 import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
@@ -15,6 +14,7 @@ import {
   isWindowsCmdShim,
 } from './windows-cmd.js'
 import { codingAgentsLogger as log } from './logger.js'
+import { getCodingAgentsProcessRuntime } from './process-runtime.js'
 import { terminateProcessTree } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 export { setCodingAgentsLoggerForTesting } from './logger.js'
 
@@ -224,7 +224,7 @@ async function resolveExplicitBinaryCandidates(
 
   for (const candidate of candidates) {
     try {
-      await access(candidate, constants.X_OK)
+      await getCodingAgentsProcessRuntime().access(candidate, constants.X_OK)
       accessible.push(candidate)
     } catch {
       // Try the next extension candidate.
@@ -382,7 +382,7 @@ function addNpmPrefixCandidate(
 
 async function listWindowsSubdirectories(root: string): Promise<string[]> {
   try {
-    const entries = await readdir(root, { withFileTypes: true })
+    const entries = await getCodingAgentsProcessRuntime().readdir(root, { withFileTypes: true })
     return entries
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -556,7 +556,7 @@ function runCommandInvocation(
   displayCommand: string,
 ): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(command, args, {
+    const child = getCodingAgentsProcessRuntime().execFile(command, args, {
       timeout: timeoutMs,
       env,
     }, (error, stdout, stderr) => {
@@ -1426,7 +1426,7 @@ function createVoidProbeSettlers(
 
 function probeCursorAcp(binaryPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, ['acp'], {
+    const child = getCodingAgentsProcessRuntime().spawn(binaryPath, ['acp'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       shell: process.platform === 'win32',
@@ -1507,7 +1507,7 @@ function probeCodexAccount(
     if (process.platform === 'win32' && isWindowsCmdShim(binaryPath)) {
       invocation = createWindowsCmdInvocation(binaryPath, spawnArgs, commandEnv)
     }
-    const child = spawn(invocation.command, invocation.args, {
+    const child = getCodingAgentsProcessRuntime().spawn(invocation.command, invocation.args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       env: commandEnv,

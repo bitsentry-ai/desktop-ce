@@ -1,5 +1,5 @@
 import type { JsonObject } from './json.types.js'
-import { spawn } from 'child_process'
+import { getCodingAgentsProcessRuntime } from './process-runtime.js'
 import { randomBytes } from 'crypto'
 import os from 'os'
 import path from 'path'
@@ -597,7 +597,7 @@ function createOpenCodeProcess(
 ): OpenCodeChildProcess {
   const invocation = createCommandInvocation(binaryPath, args)
 
-  const child = spawn(invocation.command, invocation.args, {
+  const child = getCodingAgentsProcessRuntime().spawn(invocation.command, invocation.args, {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     // POSIX process group so termination reaches OpenCode's own children.

@@ -668,6 +668,15 @@ type CompletedToolResult = {
   modelContext: string
 }
 
+type AgentLoopState = {
+  iterations: number
+  lastToolResult: ToolResult | undefined
+  turnTokenUsage: TurnTokenUsage | undefined
+  postToolFallbackResults: CompletedToolResult[] | null
+  awaitingRunbookSummary: boolean
+  visibleRunbookExecutionIds: Set<string>
+}
+
 type ObservedHostToolCall = {
   toolCall: ToolCall
   result?: ToolResult
@@ -2671,6 +2680,178 @@ export class AgentRuntimeService {
     return [...baseInstructions, ...runbookInstructions].join('\n')
   }
 
+  private getAgentLoopToolDefinitions(session: AgentSession) {
+    const hasShellAction = session.runbookContext?.actions.some((action) => action.type === 'shell') ?? false
+    const hasHttpAction = session.runbookContext?.actions.some((action) => action.type === 'http') ?? false
+    const isApiProviderWithSafeAccess = isApiProviderWithSafeTools(session)
+    const sshToolNames = ['ssh_journal_query', 'list_log_sources', 'get_checkpoint']
+    return getAllToolDefinitions()
+      .filter((tool) => {
+        if (isApiProviderWithSafeAccess && API_ACCESS_RESTRICTED_TOOL_NAMES.has(tool.name)) return false
+        if (tool.name === 'execute_shell_command') return hasShellAction
+        if (tool.name === 'execute_http_request') return hasHttpAction
+        if (sshToolNames.includes(tool.name)) return hasShellAction
+        return true
+      })
+      .map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: zodToJsonSchema(tool.inputSchema as never),
+      }))
+      .concat(this.getDynamicToolDefinitions())
+  }
+
+  private async requestAgentLoopLlmResponse(
+    session: AgentSession,
+    toolDefinitions: Parameters<AgentLlmAdapterService['chatWithTools']>[0]['tools'],
+    observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
+    shouldEmitAssistantDeltas: boolean,
+  ): Promise<Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>> {
+    const { id: sessionId, abortController, llmAdapter } = session
+    const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
+    const remainingSessionTimeoutMs = Math.max(1, session.expiresAt - Date.now())
+    let hostToolContext: HostToolContext | undefined
+    if (this.hasRunbookTools()) {
+      hostToolContext = this.createHostToolContext(session, { observeEvents: true })
+    }
+    return runOrchestratedOperation({
+      operation: 'LLM response',
+      signal: abortController.signal,
+      timeoutMs: remainingSessionTimeoutMs,
+      execute: (signal) =>
+        llmAdapter.chatWithTools({
+          messages: session.messages,
+          tools: toolDefinitions,
+          signal,
+          llm: session.llmSelection,
+          accessLevel: session.accessLevel,
+          traitValues: session.traitValues,
+          hostToolContext,
+          onDelta: (delta) => {
+            if (delta.type === 'text') {
+              const deltaText = delta.text
+              if (deltaText !== undefined && deltaText.length > 0) {
+                observedIteration.textDelta = true
+                if (localCodingAgentProviderKey !== null) {
+                  this.debugHooks.recordCodingAgentDebugEvent('agent_runtime.delta_emitted', {
+                    provider: localCodingAgentProviderKey,
+                    sessionId,
+                    deltaLength: deltaText.length,
+                  })
+                }
+                if (shouldEmitAssistantDeltas) {
+                  this.sendEvent(sessionId, {
+                    type: 'assistant_delta',
+                    timestamp: new Date().toISOString(),
+                    delta: deltaText,
+                  })
+                }
+              }
+            } else if (delta.type === 'steer_handle') {
+              this.acceptSteerHandle(session, delta.steer)
+            } else if (delta.type === 'token_usage') {
+              observedIteration.tokenUsage = delta.tokenUsage
+              this.sendEvent(sessionId, {
+                type: 'token_usage',
+                timestamp: new Date().toISOString(),
+                tokenUsage: delta.tokenUsage,
+              })
+            }
+          },
+        }),
+    })
+  }
+
+  private emitAgentLoopVisibleRunbookResult(
+    sessionId: string,
+    toolCall: ToolCall,
+    visibleRunbookResult: VisibleRunbookToolResult | null,
+    visibleRunbookExecutionIds: Set<string>,
+  ): void {
+    if (visibleRunbookResult === null) return
+    let shouldEmit = true
+    if (visibleRunbookResult.executionId !== undefined) {
+      shouldEmit = !visibleRunbookExecutionIds.has(visibleRunbookResult.executionId)
+    }
+    if (!shouldEmit || toolCall.name === 'list_runbooks') return
+    if (visibleRunbookResult.executionId !== undefined) {
+      visibleRunbookExecutionIds.add(visibleRunbookResult.executionId)
+    }
+    this.sendEvent(sessionId, {
+      type: 'assistant_delta',
+      timestamp: new Date().toISOString(),
+      delta: visibleRunbookResult.text,
+      kind: 'command_output',
+    })
+  }
+
+  private async executeAgentLoopToolCall(
+    session: AgentSession,
+    toolCall: ToolCall,
+    context: {
+      hasRunbookStartInBatch: boolean
+      runbookStartCompletedInBatch: boolean
+      isLocalCodingAgentProvider: boolean
+      visibleRunbookExecutionIds: Set<string>
+    },
+  ): Promise<{ entry: CompletedToolResult; runbookStartCompleted: boolean } | null> {
+    const { id: sessionId, abortController } = session
+    if (isAbortSignalAborted(abortController.signal)) {
+      session.state = 'CANCELLED'
+      return null
+    }
+    session.currentToolCallId = toolCall.id
+    let result: ToolResult
+    if (
+      this.shouldDeferRunbookLookupInBatch(
+        session,
+        toolCall,
+        context.hasRunbookStartInBatch,
+        context.runbookStartCompletedInBatch,
+      )
+    ) {
+      this.sendEvent(sessionId, {
+        type: 'tool_start',
+        timestamp: new Date().toISOString(),
+        toolName: toolCall.name,
+        toolCallId: toolCall.id,
+        input: toolCall.args,
+      })
+      result = this.buildDeferredRunbookLookupResult(toolCall)
+    } else {
+      result = await this.executeToolCall(session, toolCall)
+    }
+    if (session.currentToolCallId === toolCall.id) session.currentToolCallId = null
+    const modelContext = this.buildToolConversationContent(toolCall, result)
+    const toolEndEvent: AgentEventData = {
+      type: 'tool_end',
+      timestamp: new Date().toISOString(),
+      toolCallId: toolCall.id,
+      state: getToolEndState(result),
+      output: result.output,
+      error: result.error,
+    }
+    if (this.isDynamicToolName(toolCall.name)) toolEndEvent.modelContext = modelContext
+    this.sendEvent(sessionId, toolEndEvent)
+    let visibleRunbookResult: VisibleRunbookToolResult | null = null
+    if (context.isLocalCodingAgentProvider) {
+      visibleRunbookResult = this.buildVisibleRunbookToolResult({ toolCall, result, modelContext })
+    }
+    this.emitAgentLoopVisibleRunbookResult(
+      sessionId,
+      toolCall,
+      visibleRunbookResult,
+      context.visibleRunbookExecutionIds,
+    )
+    if (result.error !== undefined && result.error.length > 0) {
+      log.warn(`[agent-runtime:${sessionId}] Tool ${toolCall.name} failed:`, result.error)
+    }
+    return {
+      entry: { toolCall, result, modelContext },
+      runbookStartCompleted: toolCall.name === 'execute_runbook' && result.error === undefined,
+    }
+  }
+
   /**
    * Run the agent loop: LLM -> tool calls -> results -> repeat.
    *
@@ -2681,48 +2862,257 @@ export class AgentRuntimeService {
    *
    * @param session - Active session
    */
-  // eslint-disable-next-line sonarjs/cognitive-complexity -- This cancellation, streaming, and tool-execution state machine must retain its ordered transitions.
-  private async runAgentLoop(session: AgentSession): Promise<void> {
-    const { id: sessionId, abortController, llmAdapter } = session
-    session.loopActive = true
+  private emitAgentLoopFinal(session: AgentSession, state: AgentLoopState, response: string): void {
+    session.state = 'COMPLETED'
+    this.sendEvent(session.id, {
+      type: 'final',
+      timestamp: new Date().toISOString(),
+      response,
+      llm: session.llmSelection,
+      tokenUsage: state.turnTokenUsage,
+    })
+  }
 
+  private endAgentLoopThinking(sessionId: string): void {
+    this.sendEvent(sessionId, {
+      type: 'thinking_end',
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  private emitAgentLoopResponseContent(
+    session: AgentSession,
+    response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
+    fallbackResults: CompletedToolResult[] | null,
+    observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
+    shouldEmitAssistantDeltas: boolean,
+  ): string {
+    const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
+    const hasVisiblePostToolResult = this.hasVisibleRunbookToolResult(fallbackResults)
+    const toolResponseFallbackText = this.buildVisibleRunbookFallbackResponse(
+      fallbackResults,
+      response.content,
+    )
+    let responseContent = response.content
+    if (
+      localCodingAgentProviderKey !== null &&
+      hasVisiblePostToolResult &&
+      response.toolCalls?.length === 0 &&
+      toolResponseFallbackText !== ''
+    ) {
+      responseContent = joinNonEmptyBlocks(response.content, toolResponseFallbackText)
+    }
+    if (responseContent.length > 0 && !observedIteration.textDelta) {
+      if (localCodingAgentProviderKey !== null) {
+        this.debugHooks.recordCodingAgentDebugAnomaly('agent_runtime.fallback_final_text', {
+          provider: localCodingAgentProviderKey,
+          sessionId: session.id,
+          finalTextLength: responseContent.length,
+        })
+      }
+      if (shouldEmitAssistantDeltas) {
+        this.sendEvent(session.id, {
+          type: 'assistant_delta',
+          timestamp: new Date().toISOString(),
+          delta: responseContent,
+        })
+      }
+    }
+    return responseContent
+  }
+
+  private appendAgentLoopAssistantMessage(
+    session: AgentSession,
+    response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
+    responseContent: string,
+  ): ToolCall[] {
+    const assistantMessage: ChatMessage = { role: 'assistant', content: responseContent }
+    let toolCalls: ToolCall[] = []
+    if (response.toolCalls !== undefined) {
+      toolCalls = this.dedupeToolCalls(session, response.toolCalls)
+    }
+    const observedHostToolCalls = this.takeCompletedHostToolCalls(session)
+    if (toolCalls.length > 0) {
+      assistantMessage.toolCalls = toolCalls
+    } else if (observedHostToolCalls.length > 0) {
+      assistantMessage.toolCalls = observedHostToolCalls.map(({ toolCall }) => toolCall)
+    }
+    session.messages.push(assistantMessage)
+    for (const { toolCall, result, modelContext } of observedHostToolCalls) {
+      session.messages.push({
+        role: 'tool',
+        content: modelContext,
+        toolCallId: toolCall.id,
+        toolResult: createAgentToolResultEnvelope(toolCall, result),
+      })
+    }
+    return toolCalls
+  }
+
+  private processAgentLoopResponse(
+    session: AgentSession,
+    state: AgentLoopState,
+    response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
+    fallbackResults: CompletedToolResult[] | null,
+    observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
+    shouldEmitAssistantDeltas: boolean,
+    shouldEmitThinkingStart: boolean,
+  ): ToolCall[] | null {
+    const responseContent = this.emitAgentLoopResponseContent(
+      session,
+      response,
+      fallbackResults,
+      observedIteration,
+      shouldEmitAssistantDeltas,
+    )
+    if (response.tokenUsage !== undefined) {
+      state.turnTokenUsage = mergeTurnTokenUsage(state.turnTokenUsage, response.tokenUsage)
+    } else if (observedIteration.tokenUsage !== undefined) {
+      state.turnTokenUsage = mergeTurnTokenUsage(state.turnTokenUsage, observedIteration.tokenUsage)
+    }
+    if (shouldEmitThinkingStart) this.endAgentLoopThinking(session.id)
+    const toolCalls = this.appendAgentLoopAssistantMessage(session, response, responseContent)
+    if (response.toolProtocol === 'mcp') {
+      if (toolCalls.length > 0) {
+        throw new Error('MCP providers must execute host tools through the MCP server, not return tool calls')
+      }
+      this.emitAgentLoopFinal(session, state, responseContent)
+      return null
+    }
+    if (toolCalls.length === 0) {
+      this.emitAgentLoopFinal(session, state, responseContent)
+      return null
+    }
+    return toolCalls
+  }
+
+  private async runAgentLoopToolBatch(
+    session: AgentSession,
+    state: AgentLoopState,
+    toolCalls: ToolCall[],
+    isLocalCodingAgentProvider: boolean,
+  ): Promise<boolean> {
+    const hasRunbookStartInBatch = toolCalls.some((toolCall) => toolCall.name === 'execute_runbook')
+    let runbookStartCompletedInBatch = false
+    const executedToolResults: CompletedToolResult[] = []
+    for (const toolCall of toolCalls) {
+      const outcome = await this.executeAgentLoopToolCall(session, toolCall, {
+        hasRunbookStartInBatch,
+        runbookStartCompletedInBatch,
+        isLocalCodingAgentProvider,
+        visibleRunbookExecutionIds: state.visibleRunbookExecutionIds,
+      })
+      if (outcome === null) break
+      executedToolResults.push(outcome.entry)
+      if (outcome.runbookStartCompleted) {
+        runbookStartCompletedInBatch = true
+        state.awaitingRunbookSummary = true
+      }
+    }
+    if (isAbortSignalAborted(session.abortController.signal)) {
+      session.state = 'CANCELLED'
+      return true
+    }
+    state.lastToolResult = executedToolResults[executedToolResults.length - 1]?.result
+    for (const { toolCall, result, modelContext } of executedToolResults) {
+      session.messages.push({
+        role: 'tool',
+        content: modelContext,
+        toolCallId: toolCall.id,
+        toolResult: createAgentToolResultEnvelope(toolCall, result),
+      })
+    }
+    const deferredRunbookResponse = this.buildDeferredRunbookResponse(executedToolResults)
+    if (deferredRunbookResponse !== null) {
+      session.currentToolCallId = null
+      this.emitAgentLoopFinal(session, state, deferredRunbookResponse)
+      return true
+    }
+    if (this.hasVisibleRunbookToolResult(executedToolResults)) {
+      state.postToolFallbackResults = executedToolResults
+    }
+    session.messages = trimMessageHistory(session.messages)
+    return false
+  }
+
+  private async runAgentLoopIteration(session: AgentSession, state: AgentLoopState): Promise<boolean> {
+    state.iterations += 1
+    const observedIteration = {
+      textDelta: false,
+      tokenUsage: undefined as TurnTokenUsage | undefined,
+    }
+    const fallbackResultsForThisLlmCall = state.postToolFallbackResults
+    state.postToolFallbackResults = null
+    if (isAbortSignalAborted(session.abortController.signal)) {
+      session.state = 'CANCELLED'
+      return true
+    }
+    this.applyPendingSteers(session)
+    this.sendEvent(session.id, {
+      type: 'activity',
+      timestamp: new Date().toISOString(),
+      phase: state.awaitingRunbookSummary ? 'waiting_for_summary' : 'asking_model',
+    })
+    this.refreshSystemPromptForRunbookResults(session)
+    const toolDefinitions = this.getAgentLoopToolDefinitions(session)
+    log.info(`[agent-runtime:${session.id}] LLM call iteration ${String(state.iterations)}, messages: ${String(session.messages.length)}`)
+    const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
+    const isLocalCodingAgentProvider = localCodingAgentProviderKey !== null
+    const hasVisiblePostToolResult = this.hasVisibleRunbookToolResult(fallbackResultsForThisLlmCall)
+    const shouldEmitThinkingStart = !(isLocalCodingAgentProvider && hasVisiblePostToolResult)
+    if (shouldEmitThinkingStart) {
+      this.sendEvent(session.id, {
+        type: 'thinking_start',
+        timestamp: new Date().toISOString(),
+      })
+    }
+    const shouldEmitAssistantDeltas =
+      !isLocalCodingAgentProvider ||
+      this.debugHooks.isLocalCodingAgentDeltaStreamingEnabled()
+    const response = await this.requestAgentLoopLlmResponse(
+      session,
+      toolDefinitions,
+      observedIteration,
+      shouldEmitAssistantDeltas,
+    )
+    if (isAbortSignalAborted(session.abortController.signal)) {
+      session.state = 'CANCELLED'
+      return true
+    }
+    const toolCalls = this.processAgentLoopResponse(
+      session,
+      state,
+      response,
+      fallbackResultsForThisLlmCall,
+      observedIteration,
+      shouldEmitAssistantDeltas,
+      shouldEmitThinkingStart,
+    )
+    if (toolCalls === null) return true
+    return this.runAgentLoopToolBatch(session, state, toolCalls, isLocalCodingAgentProvider)
+  }
+
+  private async runAgentLoop(session: AgentSession): Promise<void> {
+    const { id: sessionId } = session
+    session.loopActive = true
     try {
       session.currentTurnRunbookExecutionLookups = new Set()
       session.currentTurnStartedRunbookExecutionIds = new Set()
       session.currentTurnHostToolCalls = new Map()
       session.currentTurnVisibleRunbookExecutionIds = new Set()
       session.currentTurnId = randomUUID()
-      let iterations = 0
-      let lastToolResult: ToolResult | undefined
-      let turnTokenUsage: TurnTokenUsage | undefined
-      let postToolFallbackResults: CompletedToolResult[] | null = null
-      let awaitingRunbookSummary = false
-      const visibleRunbookExecutionIds = new Set<string>()
-      const accumulateTurnTokenUsage = (usage: TurnTokenUsage): void => {
-        turnTokenUsage = mergeTurnTokenUsage(turnTokenUsage, usage)
+      const state: AgentLoopState = {
+        iterations: 0,
+        lastToolResult: undefined,
+        turnTokenUsage: undefined,
+        postToolFallbackResults: null,
+        awaitingRunbookSummary: false,
+        visibleRunbookExecutionIds: new Set<string>(),
       }
-
-      const emitFinal = (response: string): void => {
-        session.state = 'COMPLETED'
-        this.sendEvent(sessionId, {
-          type: 'final',
-          timestamp: new Date().toISOString(),
-          response,
-          llm: session.llmSelection,
-          tokenUsage: turnTokenUsage,
-        })
-      }
-      const endThinking = (): void => {
-        this.sendEvent(sessionId, {
-          type: 'thinking_end',
-          timestamp: new Date().toISOString(),
-        })
-      }
-
       const directRunbookExecution = await this.runExplicitlyMentionedRunbook(session)
       if (directRunbookExecution !== null) {
-        awaitingRunbookSummary = true
-        lastToolResult = directRunbookExecution.result
+        state.awaitingRunbookSummary = true
+        state.lastToolResult = directRunbookExecution.result
         this.sendEvent(sessionId, {
           type: 'tool_start',
           timestamp: new Date().toISOString(),
@@ -2743,7 +3133,6 @@ export class AgentRuntimeService {
           role: 'system',
           content: directRunbookExecution.modelContext,
         })
-
         if (directRunbookExecution.visibleResult !== null) {
           this.sendEvent(sessionId, {
             type: 'assistant_delta',
@@ -2753,361 +3142,19 @@ export class AgentRuntimeService {
           })
         }
       }
-
-      while (iterations < MAX_TOOL_ITERATIONS) {
-        iterations++
-        const observedIteration = {
-          textDelta: false,
-          tokenUsage: undefined as TurnTokenUsage | undefined,
-        }
-        const fallbackResultsForThisLlmCall = postToolFallbackResults
-        postToolFallbackResults = null
-
-        if (isAbortSignalAborted(abortController.signal)) {
-          session.state = 'CANCELLED'
-          return
-        }
-
-        this.applyPendingSteers(session)
-
-        this.sendEvent(sessionId, {
-          type: 'activity',
-          timestamp: new Date().toISOString(),
-          phase: awaitingRunbookSummary ? 'waiting_for_summary' : 'asking_model',
-        })
-
-        this.refreshSystemPromptForRunbookResults(session)
-
-        // Determine which tools should be available based on runbook actions
-        const hasShellAction = session.runbookContext?.actions.some((a) => a.type === 'shell') ?? false
-        const hasHttpAction = session.runbookContext?.actions.some((a) => a.type === 'http') ?? false
-        const isApiProviderWithSafeAccess = isApiProviderWithSafeTools(session)
-
-        // SSH tools - only available when runbook has shell actions
-        const sshToolNames = ['ssh_journal_query', 'list_log_sources', 'get_checkpoint']
-
-        // Get tool definitions for LLM, filtering based on runbook actions
-        const toolDefinitions = getAllToolDefinitions()
-          .filter((tool) => {
-            if (isApiProviderWithSafeAccess && API_ACCESS_RESTRICTED_TOOL_NAMES.has(tool.name)) return false
-            if (tool.name === 'execute_shell_command') return hasShellAction
-            if (tool.name === 'execute_http_request') return hasHttpAction
-            // SSH tools only when shell action exists
-            if (sshToolNames.includes(tool.name)) return hasShellAction
-            // Other tools (if any) are always available
-            return true
-          })
-          .map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: zodToJsonSchema(tool.inputSchema as never),
-          }))
-          .concat(this.getDynamicToolDefinitions())
-
-        log.info(`[agent-runtime:${sessionId}] LLM call iteration ${String(iterations)}, messages: ${String(session.messages.length)}`)
-
-        const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
-        const isLocalCodingAgentProvider = localCodingAgentProviderKey !== null
-        const hasVisiblePostToolResult = this.hasVisibleRunbookToolResult(fallbackResultsForThisLlmCall)
-        const shouldEmitThinkingStart = !(isLocalCodingAgentProvider && hasVisiblePostToolResult)
-        if (shouldEmitThinkingStart) {
-          this.sendEvent(sessionId, {
-            type: 'thinking_start',
-            timestamp: new Date().toISOString(),
-          })
-        }
-
-        // Call LLM
-        const shouldEmitAssistantDeltas =
-          !isLocalCodingAgentProvider ||
-          this.debugHooks.isLocalCodingAgentDeltaStreamingEnabled()
-        const remainingSessionTimeoutMs = Math.max(1, session.expiresAt - Date.now())
-        let hostToolContext: HostToolContext | undefined
-        if (this.hasRunbookTools()) {
-          hostToolContext = this.createHostToolContext(session, { observeEvents: true })
-        }
-        const response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>> = await runOrchestratedOperation({
-            operation: 'LLM response',
-            signal: abortController.signal,
-            timeoutMs: remainingSessionTimeoutMs,
-            execute: (signal) =>
-              llmAdapter.chatWithTools({
-                messages: session.messages,
-                tools: toolDefinitions,
-                signal,
-                llm: session.llmSelection,
-                accessLevel: session.accessLevel,
-                traitValues: session.traitValues,
-                hostToolContext,
-
-            onDelta: (delta) => {
-              // Stream assistant deltas to renderer
-              if (delta.type === 'text') {
-                const deltaText = delta.text
-                if (deltaText !== undefined && deltaText.length > 0) {
-                  observedIteration.textDelta = true
-                  if (localCodingAgentProviderKey !== null) {
-                    this.debugHooks.recordCodingAgentDebugEvent('agent_runtime.delta_emitted', {
-                      provider: localCodingAgentProviderKey,
-                      sessionId,
-                      deltaLength: deltaText.length,
-                    })
-                  }
-                  if (shouldEmitAssistantDeltas) {
-                    this.sendEvent(sessionId, {
-                      type: 'assistant_delta',
-                      timestamp: new Date().toISOString(),
-                      delta: deltaText,
-                    })
-                  }
-                }
-              } else if (delta.type === 'steer_handle') {
-                this.acceptSteerHandle(session, delta.steer)
-              } else if (delta.type === 'token_usage') {
-                observedIteration.tokenUsage = delta.tokenUsage
-                this.sendEvent(sessionId, {
-                  type: 'token_usage',
-                  timestamp: new Date().toISOString(),
-                  tokenUsage: delta.tokenUsage,
-                })
-              }
-                },
-              }),
-          })
-
-        if (isAbortSignalAborted(abortController.signal)) {
-          session.state = 'CANCELLED'
-          return
-        }
-
-        const toolResponseFallbackText = this.buildVisibleRunbookFallbackResponse(
-          fallbackResultsForThisLlmCall,
-          response.content,
-        )
-        let responseContent = response.content
-        if (
-          isLocalCodingAgentProvider &&
-          hasVisiblePostToolResult &&
-          response.toolCalls?.length === 0 &&
-          toolResponseFallbackText !== ''
-        ) {
-          responseContent = joinNonEmptyBlocks(
-            response.content,
-            toolResponseFallbackText,
-          )
-        }
-
-        if (responseContent.length > 0 && !observedIteration.textDelta) {
-          if (localCodingAgentProviderKey !== null) {
-            this.debugHooks.recordCodingAgentDebugAnomaly('agent_runtime.fallback_final_text', {
-              provider: localCodingAgentProviderKey,
-              sessionId,
-              finalTextLength: responseContent.length,
-            })
-          }
-          if (shouldEmitAssistantDeltas) {
-            this.sendEvent(sessionId, {
-              type: 'assistant_delta',
-              timestamp: new Date().toISOString(),
-              delta: responseContent,
-            })
-          }
-        }
-
-        // Sum token usage across every LLM round-trip in this turn so the final
-        // event reflects the full cost of the tool loop, not just the last hop.
-        if (response.tokenUsage !== undefined) {
-          accumulateTurnTokenUsage(response.tokenUsage)
-        } else if (observedIteration.tokenUsage !== undefined) {
-          accumulateTurnTokenUsage(observedIteration.tokenUsage)
-        }
-
-        if (shouldEmitThinkingStart) {
-          endThinking()
-        }
-
-        // Add assistant response to history
-        const assistantMessage: ChatMessage = {
-          role: 'assistant',
-          content: responseContent,
-        }
-
-        let toolCalls: ToolCall[] = []
-        if (response.toolCalls !== undefined) {
-          toolCalls = this.dedupeToolCalls(session, response.toolCalls)
-        }
-
-        const observedHostToolCalls = this.takeCompletedHostToolCalls(session)
-        if (toolCalls.length > 0) {
-          assistantMessage.toolCalls = toolCalls
-        } else if (observedHostToolCalls.length > 0) {
-          assistantMessage.toolCalls = observedHostToolCalls.map(({ toolCall }) => toolCall)
-        }
-
-        session.messages.push(assistantMessage)
-
-        for (const { toolCall, result, modelContext } of observedHostToolCalls) {
-          session.messages.push({
-            role: 'tool',
-            content: modelContext,
-            toolCallId: toolCall.id,
-            toolResult: createAgentToolResultEnvelope(toolCall, result),
-          })
-        }
-
-        if (response.toolProtocol === 'mcp') {
-          if (toolCalls.length > 0) {
-            throw new Error('MCP providers must execute host tools through the MCP server, not return tool calls')
-          }
-          emitFinal(responseContent)
-          return
-        }
-
-        // If no tool calls, we're done with this turn but keep session RUNNING for follow-ups
-        if (toolCalls.length === 0) {
-          emitFinal(responseContent)
-          return
-        }
-
-        const hasRunbookStartInBatch = toolCalls.some((toolCall) => toolCall.name === 'execute_runbook')
-        let runbookStartCompletedInBatch = false
-
-        const executedToolResults: Array<CompletedToolResult | null> = []
-
-        for (const toolCall of toolCalls) {
-          if (isAbortSignalAborted(abortController.signal)) {
-            session.state = 'CANCELLED'
-            break
-          }
-
-          session.currentToolCallId = toolCall.id
-
-          let result: ToolResult
-          if (
-            this.shouldDeferRunbookLookupInBatch(
-              session,
-              toolCall,
-              hasRunbookStartInBatch,
-              runbookStartCompletedInBatch,
-            )
-          ) {
-            this.sendEvent(sessionId, {
-              type: 'tool_start',
-              timestamp: new Date().toISOString(),
-              toolName: toolCall.name,
-              toolCallId: toolCall.id,
-              input: toolCall.args,
-            })
-            result = this.buildDeferredRunbookLookupResult(toolCall)
-          } else {
-            result = await this.executeToolCall(session, toolCall)
-          }
-
-          if (session.currentToolCallId === toolCall.id) {
-            session.currentToolCallId = null
-          }
-
-          const modelContext = this.buildToolConversationContent(toolCall, result)
-          const toolEndEvent: AgentEventData = {
-            type: 'tool_end',
-            timestamp: new Date().toISOString(),
-            toolCallId: toolCall.id,
-            state: getToolEndState(result),
-            output: result.output,
-            error: result.error,
-          }
-
-          if (this.isDynamicToolName(toolCall.name)) {
-            toolEndEvent.modelContext = modelContext
-          }
-
-          this.sendEvent(sessionId, toolEndEvent)
-
-          let visibleRunbookResult: VisibleRunbookToolResult | null = null
-          if (isLocalCodingAgentProvider) {
-            visibleRunbookResult = this.buildVisibleRunbookToolResult({ toolCall, result, modelContext })
-          }
-
-          if (visibleRunbookResult !== null) {
-            let shouldEmitVisibleRunbookResult = true
-            if (visibleRunbookResult.executionId !== undefined) {
-              shouldEmitVisibleRunbookResult = !visibleRunbookExecutionIds.has(visibleRunbookResult.executionId)
-            }
-
-            // list_runbooks is already summarized by the assistant response. Keep the
-            // tool card/model context visible, but do not also stream the raw list into
-            // the same assistant iteration where the summary is rendered.
-            if (shouldEmitVisibleRunbookResult && toolCall.name !== 'list_runbooks') {
-              if (visibleRunbookResult.executionId !== undefined) {
-                visibleRunbookExecutionIds.add(visibleRunbookResult.executionId)
-              }
-              this.sendEvent(sessionId, {
-                type: 'assistant_delta',
-                timestamp: new Date().toISOString(),
-                delta: visibleRunbookResult.text,
-                kind: 'command_output',
-              })
-            }
-          }
-
-          if (result.error !== undefined && result.error.length > 0) {
-            // Tool failed - inform LLM and let it decide what to do
-            log.warn(`[agent-runtime:${sessionId}] Tool ${toolCall.name} failed:`, result.error)
-          }
-
-          if (toolCall.name === 'execute_runbook' && result.error === undefined) {
-            runbookStartCompletedInBatch = true
-            awaitingRunbookSummary = true
-          }
-
-          executedToolResults.push({ toolCall, result, modelContext })
-        }
-
-        if (isAbortSignalAborted(abortController.signal)) {
-          session.state = 'CANCELLED'
-          return
-        }
-
-        const completedToolResults = executedToolResults.filter(
-          (entry): entry is CompletedToolResult => entry !== null,
-        )
-        lastToolResult = completedToolResults[completedToolResults.length - 1]?.result
-
-        for (const { toolCall, result, modelContext } of completedToolResults) {
-          session.messages.push({
-            role: 'tool',
-            content: modelContext,
-            toolCallId: toolCall.id,
-            toolResult: createAgentToolResultEnvelope(toolCall, result),
-          })
-        }
-
-        const deferredRunbookResponse = this.buildDeferredRunbookResponse(completedToolResults)
-        if (deferredRunbookResponse !== null) {
-          session.currentToolCallId = null
-          emitFinal(deferredRunbookResponse)
-          return
-        }
-
-        if (this.hasVisibleRunbookToolResult(completedToolResults)) {
-          postToolFallbackResults = completedToolResults
-        }
-
-        session.messages = trimMessageHistory(session.messages)
+      while (state.iterations < MAX_TOOL_ITERATIONS) {
+        const stopped = await this.runAgentLoopIteration(session, state)
+        if (stopped) return
       }
-
-      // Max iterations reached
       log.warn(`[agent-runtime:${sessionId}] Max iterations (${String(MAX_TOOL_ITERATIONS)}) reached`)
-
-      let finalResponse = `Completed ${String(iterations)} iterations without final response.`
-      if (lastToolResult?.output !== undefined && lastToolResult.output.length > 0) {
-        finalResponse = `Completed ${String(iterations)} iterations. Last output: ${lastToolResult.output.slice(0, 200)}...`
+      let finalResponse = `Completed ${String(state.iterations)} iterations without final response.`
+      if (state.lastToolResult?.output !== undefined && state.lastToolResult.output.length > 0) {
+        finalResponse = `Completed ${String(state.iterations)} iterations. Last output: ${state.lastToolResult.output.slice(0, 200)}...`
       }
-      emitFinal(finalResponse)
+      this.emitAgentLoopFinal(session, state, finalResponse)
     } catch (error) {
       const message = getErrorMessage(error)
       log.error(`[agent-runtime:${sessionId}] Agent loop error:`, message)
-
       session.state = 'FAILED'
       session.snapshot = setAgentThreadRuntimeState(session.snapshot, 'FAILED')
       session.currentToolCallId = null

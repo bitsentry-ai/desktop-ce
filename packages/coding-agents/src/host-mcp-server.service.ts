@@ -124,11 +124,17 @@ export class HostMcpServerService {
     legacy: 'reject',
     onerror: (error) => log.warn('[host-mcp] stateless request failed', { reason: error.message }),
   })
-  private readonly nodeMcpHandler = toNodeHandler(this.mcpHandler, {
-    onerror: (error) => log.warn('[host-mcp] node transport failed', { reason: error.message }),
-  })
+  private readonly nodeMcpHandler: ReturnType<typeof toNodeHandler>
 
-  constructor(private readonly sessionSweepIntervalMs = DEFAULT_SESSION_SWEEP_INTERVAL_MS) {}
+  constructor(
+    private readonly sessionSweepIntervalMs = DEFAULT_SESSION_SWEEP_INTERVAL_MS,
+    decorateNodeMcpHandler?: (real: ReturnType<typeof toNodeHandler>) => ReturnType<typeof toNodeHandler>,
+  ) {
+    const real = toNodeHandler(this.mcpHandler, {
+      onerror: (error) => log.warn('[host-mcp] node transport failed', { reason: error.message }),
+    })
+    this.nodeMcpHandler = decorateNodeMcpHandler === undefined ? real : decorateNodeMcpHandler(real)
+  }
 
   async start(): Promise<void> {
     if (this.httpServer !== undefined && this.baseUrl !== undefined) return

@@ -1,7 +1,7 @@
 import type { JsonObject } from './json.types.js'
 import type { ZodRawShape } from 'zod'
 import type { McpSdkServerConfigWithInstance, SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
-import { spawn } from 'child_process'
+import { getCodingAgentsProcessRuntime } from './process-runtime.js'
 import type { ChildProcess } from 'child_process'
 import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
 import { createHostToolCore } from './createHostToolCore.js'
@@ -63,7 +63,7 @@ interface ClaudeCodeSpawnOptions {
 
 type ClaudeCodeSpawnedProcess = ChildProcess
 
-interface ClaudeCodeQueryOptions {
+export interface ClaudeCodeQueryOptions {
   abortController: AbortController
   cwd?: string
   model?: string
@@ -98,7 +98,7 @@ interface ClaudeCodeSessionState {
   lastAssistantTokenUsage: LocalAiExecutionResult['tokenUsage']
 }
 
-interface ClaudeSdkSession extends AsyncIterable<unknown> {
+export interface ClaudeSdkSession extends AsyncIterable<unknown> {
   getContextUsage(): Promise<{
     totalTokens: number
     maxTokens: number
@@ -119,7 +119,7 @@ export interface ClaudePromptMessage {
   priority?: 'next'
 }
 
-type ClaudeSdkQuery = (params: {
+export type ClaudeSdkQuery = (params: {
   prompt: AsyncIterable<ClaudePromptMessage>
   options?: ClaudeCodeQueryOptions
 }) => ClaudeSdkSession
@@ -177,6 +177,7 @@ export function createClaudePromptStream(prompt: string): ClaudePromptStream {
 }
 
 let testClaudeSdkQueryLoader: (() => Promise<ClaudeSdkQuery> | ClaudeSdkQuery) | undefined
+let testClaudeSdkMcpServerFactory: ClaudeSdkMcpServerFactory | undefined
 const CLAUDE_ONE_M_CONTEXT_BETA: ClaudeCodeSdkBeta = 'context-1m-2025-08-07'
 function buildClaudeRunbookOnlyScope(hostToolContext: HostToolContext | undefined): string {
   return buildRunbookOnlyScope(scopeOptionsFor(hostToolContext?.session))
@@ -192,6 +193,12 @@ export function __setLoadClaudeSdkQueryForTests(
   testClaudeSdkQueryLoader = loader
 }
 
+export function __setClaudeSdkMcpServerFactoryForTests(
+  factory: ClaudeSdkMcpServerFactory | undefined,
+): void {
+  testClaudeSdkMcpServerFactory = factory
+}
+
 async function loadClaudeSdkQuery(): Promise<ClaudeSdkQuery> {
   if (testClaudeSdkQueryLoader !== undefined) {
     return await testClaudeSdkQueryLoader()
@@ -204,7 +211,7 @@ async function loadClaudeSdkQuery(): Promise<ClaudeSdkQuery> {
   })
 }
 
-type ClaudeSdkMcpServerFactory = {
+export type ClaudeSdkMcpServerFactory = {
   createSdkMcpServer(options: {
     name: string
     version?: string
@@ -229,7 +236,7 @@ function isClaudeSdkMcpServerFactory(value: unknown): value is ClaudeSdkMcpServe
 }
 
 async function createClaudeHostMcpServer(context: HostToolContext): Promise<McpSdkServerConfigWithInstance> {
-  const sdkModule: unknown = await import('@anthropic-ai/claude-agent-sdk')
+  const sdkModule: unknown = testClaudeSdkMcpServerFactory ?? await import('@anthropic-ai/claude-agent-sdk')
   if (!isClaudeSdkMcpServerFactory(sdkModule)) {
     throw new Error('The Claude Agent SDK does not provide its MCP server factory.')
   }
@@ -262,7 +269,9 @@ const CLAUDE_CLOSE_GRACE_MS = 2_000
 
 function attachSubprocessTermination(child: ChildProcess, signal: AbortSignal | undefined): void {
   if (signal === undefined) return
-  const abort = (): void => { void terminateProcessTree(child) }
+  const abort = (): void => {
+    void terminateProcessTree(child, { spawnProcess: getCodingAgentsProcessRuntime().spawn })
+  }
   if (signal.aborted) {
     abort()
     return
@@ -316,9 +325,9 @@ function createClaudeCodeSpawner(
     }
     let child: ChildProcess
     if (wrapWindowsCmdShim) {
-      child = spawn(getWindowsCmdExecutable(env), ['/d', '/s', '/c', buildWindowsCmdCommandLine(options.command, options.args)], spawnOptions)
+      child = getCodingAgentsProcessRuntime().spawn(getWindowsCmdExecutable(env), ['/d', '/s', '/c', buildWindowsCmdCommandLine(options.command, options.args)], spawnOptions)
     } else {
-      child = spawn(options.command, options.args, spawnOptions)
+      child = getCodingAgentsProcessRuntime().spawn(options.command, options.args, spawnOptions)
     }
     children.add(child)
     child.stderr?.on('data', (chunk: Buffer) => { log.info(`[claude-code-provider] stderr: ${chunk.toString()}`) })
