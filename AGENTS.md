@@ -25,7 +25,7 @@ Use Node from `.nvmrc`, init submodules, then `pnpm run setup`. Follow `.github/
 - Lint with `pnpm run lint:ts6`; per-package `lint` scripts are no-ops.
 - Run Node tests before `pnpm --dir apps/desktop run prepare:native-deps`, which rebuilds `better-sqlite3` for Electron so Vitest can no longer load it.
 - Typecheck needs `electron-trpc` built first; browser tests need Playwright Chromium.
-- Fix lint violations in the code instead of silencing them: every rule is on, lint runs with `--max-warnings 0`, and inline `eslint-disable` comments are not allowed.
+- Fix lint violations in the code instead of silencing them: every rule is on, lint runs with `--max-warnings 0`, and suppression files, ESLint suppression flags and inline ESLint directives are forbidden.
 
 ## Commits and PRs
 
