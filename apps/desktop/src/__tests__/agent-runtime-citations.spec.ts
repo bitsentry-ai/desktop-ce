@@ -14,7 +14,7 @@ describe('agent runtime citations', () => {
         requests.push([...request.messages])
         return { content: 'Yes, raise it to auto.', toolCalls: [], toolProtocol: 'native_function_calling' as const }
       }),
-    } as unknown as AgentRuntimeLlmAdapter
+    } satisfies AgentRuntimeLlmAdapter
     const runtime = new AgentRuntimeService(() => null, adapter)
     const message = joinCitations([{
       threadId: 'incident-1',

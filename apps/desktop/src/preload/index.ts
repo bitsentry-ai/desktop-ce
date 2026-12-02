@@ -5,7 +5,7 @@ import '@sentry/electron/preload'
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   configureDesktopPreloadRuntime,
-} from '@bitsentry-ce/core/features/desktop/desktop-preload-runtime'
+} from '@bitsentry-ce/core/features/desktop/configure-desktop-preload-runtime'
 
 const bridge = {
   platform: process.platform,

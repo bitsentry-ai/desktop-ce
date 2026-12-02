@@ -2,12 +2,8 @@
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { I18nProvider, LOCALE_STORAGE_KEY, useTranslation } from "@bitsentry-ce/i18n";
-
-vi.mock("../../../../../packages/i18n/src/locales/fr-FR/common.json", () => {
-  throw new Error("chunk failed to download");
-});
 
 function BackLabel() {
   const { t } = useTranslation();
@@ -24,7 +20,10 @@ describe("I18nProvider startup locale", () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, "fr-FR");
 
     render(
-      <I18nProvider fallback={<p>Starting</p>}>
+      <I18nProvider
+        fallback={<p>Starting</p>}
+        loadResources={async () => { throw new Error("chunk failed to download"); }}
+      >
         <BackLabel />
       </I18nProvider>,
     );

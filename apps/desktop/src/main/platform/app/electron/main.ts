@@ -14,6 +14,7 @@ import {
   dialog,
   ipcMain,
   powerMonitor,
+  safeStorage,
   session,
   shell,
   type BrowserWindowConstructorOptions,
@@ -52,7 +53,7 @@ import {
   createDesktopNodePluginRuntimeService,
   createDesktopPluginHandlers,
 } from '@bitsentry-ce/core/features/plugins/node'
-import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-handler-yaml-bindings'
+import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/create-desktop-yaml-runbook-handlers'
 import { createDesktopStateHandlers, loadIncidentThreadMessages, saveIncidentThreadMessages } from '@bitsentry-ce/core/features/desktop-state/desktop-state.handlers'
 import {
   approveRunbookExportPath,
@@ -60,7 +61,7 @@ import {
 } from '@bitsentry-ce/core/features/runbooks/desktop-trusted-runbook-paths'
 import {
   createDesktopDialogHandlers,
-} from '@bitsentry-ce/core/features/runbooks/desktop-dialog.handlers'
+} from '@bitsentry-ce/core/features/runbooks/create-desktop-dialog-handlers'
 import {
   createDesktopAgentHandlers as createAgentHandlers,
   createDesktopAgentService,
@@ -483,7 +484,7 @@ app
       services = await composeServices(db)
       const desktopServices = services
       const userDataPath = app.getPath('userData')
-      const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath)
+      const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath, safeStorage)
       const pluginCredentialsStore = new LocalPluginCredentialsStore(userDataPath)
       const pluginRuntime = createDesktopNodePluginRuntimeService(
         [path.join(userDataPath, 'plugins')],

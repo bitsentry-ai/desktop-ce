@@ -3,18 +3,15 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { ChatBubble, getCopyableMarkdown } from '@bitsentry-ce/components/chat/ChatBubble'
 import type { ChatMessage } from '@bitsentry-ce/components/chat/types'
 import { getCodeText, MarkdownContent, normalizeMarkdownContent } from '@bitsentry-ce/components/markdown'
 import { TooltipProvider } from '@bitsentry-ce/components/ui/tooltip'
+import { initI18nForTests } from './helpers/initI18nForTests'
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}))
+initI18nForTests()
 
 afterEach(() => {
   cleanup()
@@ -531,7 +528,7 @@ describe('incident response copy and markdown extraction', () => {
 
     const response = screen.getByText('First complete paragraph.')
     const copyButton = screen.getByRole('button', {
-      name: 'common.markdown.copyResponseMarkdown',
+      name: 'Copy response as Markdown',
     })
 
     expect(

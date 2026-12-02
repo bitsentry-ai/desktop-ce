@@ -1,6 +1,9 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
+import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
   access: vi.fn(),
   execFile: vi.fn(),
   log: {
@@ -11,23 +14,15 @@ const mocks = vi.hoisted(() => ({
   readdir: vi.fn(),
   spawn: vi.fn(),
   spawnSync: vi.fn(),
-}))
-
-vi.mock('electron-log', () => ({
-  default: mocks.log,
-}))
-
-vi.mock('child_process', () => ({
+}
+setCodingAgentsLoggerForTesting(mocks.log)
+setCodingAgentsProcessRuntimeForTesting({
   execFile: mocks.execFile,
   spawn: mocks.spawn,
   spawnSync: mocks.spawnSync,
-}))
-
-vi.mock('fs/promises', () => ({
   access: mocks.access,
-  constants: { X_OK: 1 },
   readdir: mocks.readdir,
-}))
+})
 
 type ExecFileResult = {
   stdout?: string
@@ -42,7 +37,7 @@ type ExecFileResult = {
 type ExecFileHandler = (
   command: string,
   args: string[],
-  options: Record<string, unknown>,
+  options: JsonObject,
 ) => ExecFileResult
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
@@ -70,7 +65,7 @@ function mockExecFile(handler: ExecFileHandler): void {
   mocks.execFile.mockImplementation((
     command: string,
     args: string[],
-    options: Record<string, unknown>,
+    options: JsonObject,
     callback: (error: Error | null, stdout?: string, stderr?: string) => void,
   ) => {
     const result = handler(command, [...args], options)

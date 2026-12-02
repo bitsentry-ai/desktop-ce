@@ -4,20 +4,19 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PluginDescriptor } from '@bitsentry-ce/components/services/contracts'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
+import { spyOnRelativeTime } from '../helpers/spyOnRelativeTime'
+import * as DataSourcesManagerModule from '@bitsentry-ce/components/integrations/DataSourcesManager'
+
+spyOnRelativeTime()
+spyOnTranslation((key) => key)
 
 vi.hoisted(() => {
   // The navbar decides at import time whether it runs in Desktop.
   ;(window as { bitsentry?: unknown }).bitsentry = {}
 })
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}))
-
-vi.mock('@bitsentry-ce/components/integrations/DataSourcesManager', () => ({
-  default: () => <div>plugin management</div>,
-}))
+vi.spyOn(DataSourcesManagerModule, 'default').mockReturnValue(<div>plugin management</div>)
 
 import Navbar from '@bitsentry-ce/components/layout/Navbar'
 import DesktopIntegrationsPage from '@bitsentry-ce/components/desktop/DesktopIntegrationsPage'

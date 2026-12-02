@@ -8,23 +8,20 @@ import {
   getModelCapability,
   type ModelCatalogProviderKey,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { spyOnTranslation } from './helpers/spyOnTranslation'
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => ({
-      'common.traitsDropdown.traits': 'Traits',
-      'common.traitsDropdown.reasoning': 'Effort',
-      'common.traitsDropdown.reasoningLow': 'Low',
-      'common.traitsDropdown.reasoningMedium': 'Medium',
-      'common.traitsDropdown.reasoningHigh': 'High',
-      'common.traitsDropdown.reasoningMax': 'Max',
-      'common.traitsDropdown.reasoningExtraHigh': 'Extra high',
-      'common.traitsDropdown.reasoningExtraHighShort': 'XHigh',
-      'common.traitsDropdown.reasoningUltrathink': 'Ultrathink',
-      'common.traitsDropdown.reasoningUltrathinkShort': 'Ultra',
-    }[key] ?? key),
-  }),
-}))
+spyOnTranslation((key) => ({
+  'common.traitsDropdown.traits': 'Traits',
+  'common.traitsDropdown.reasoning': 'Effort',
+  'common.traitsDropdown.reasoningLow': 'Low',
+  'common.traitsDropdown.reasoningMedium': 'Medium',
+  'common.traitsDropdown.reasoningHigh': 'High',
+  'common.traitsDropdown.reasoningMax': 'Max',
+  'common.traitsDropdown.reasoningExtraHigh': 'Extra high',
+  'common.traitsDropdown.reasoningExtraHighShort': 'XHigh',
+  'common.traitsDropdown.reasoningUltrathink': 'Ultrathink',
+  'common.traitsDropdown.reasoningUltrathinkShort': 'Ultra',
+}[key] ?? key))
 
 afterEach(cleanup)
 

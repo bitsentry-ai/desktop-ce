@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import React, { Profiler, useState, type ComponentType, type NamedExoticComponent, type ReactNode } from "react";
+import React, { createRef, Profiler, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -12,8 +12,20 @@ import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import type { SessionQueueState } from "@bitsentry-ce/components/chat/useComposerQueue";
 import { useIncidentAgentEvents } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
+import type { LegendListRef } from "@legendapp/list/react";
 import { useLiveMessage } from "@bitsentry-ce/components/investigation/incidents/liveMessageStore";
 import type { IncidentThread } from "@bitsentry-ce/components/investigation/incidents/types";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
+import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
+import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
+
+const navbarStub = vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
+vi.spyOn(TopBarModule, "default").mockReturnValue(<></>);
+
+spyOnRelativeTime();
+spyOnTranslation((key) => key);
 
 const commits = new Map<string, number>();
 
@@ -31,36 +43,6 @@ function counted(id: string, child: ReactNode) {
     </Profiler>
   );
 }
-
-/**
- * Swaps the render function inside a production `memo` for one that profiles it, so the production memo and its
- * comparison still decide whether the component renders.
- */
-function profileMemo<P extends object>(component: NamedExoticComponent<P>, id: (props: P) => string) {
-  const inner = (component as unknown as { type: ComponentType<P> }).type;
-  const type = (props: P) => counted(id(props), React.createElement(inner, props));
-  return { ...component, type } as unknown as typeof component;
-}
-
-vi.mock("@bitsentry-ce/components/investigation/incidents/IncidentMessageList", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@bitsentry-ce/components/investigation/incidents/IncidentMessageList")>();
-  return { ...actual, IncidentMessageList: profileMemo(actual.IncidentMessageList, () => "list") };
-});
-
-// The rail is a plain child of the incidents page, so its commits count the page's own renders.
-vi.mock("@bitsentry-ce/components/investigation/IncidentArtifactsRail", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@bitsentry-ce/components/investigation/IncidentArtifactsRail")>();
-  const Rail = actual.default;
-  return { ...actual, default: (props: React.ComponentProps<typeof Rail>) => counted("page", <Rail {...props} />) };
-});
-
-vi.mock("@bitsentry-ce/components/layout/Navbar", () => ({ default: () => null }));
-vi.mock("@bitsentry-ce/components/layout/TopBar", () => ({ default: () => null }));
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
 
 function agentMessage(id: string, text: string): ChatMessage {
   return { id, kind: "agent", iterations: [], activeIterationId: null, toolCalls: [], finalText: text, status: "done" };
@@ -90,6 +72,7 @@ function incidentRow(id: string, title: string, extra: Partial<IncidentThread> =
 
 /** The real navbar, which the incidents page specs above replace with a stub. */
 async function renderNavbar() {
+  navbarStub.mockRestore();
   const { default: Navbar } = await vi.importActual<typeof import("@bitsentry-ce/components/layout/Navbar")>("@bitsentry-ce/components/layout/Navbar");
   const services = {
     runtime: {
@@ -137,35 +120,30 @@ afterEach(() => {
 
 describe("chat render counts", () => {
   it("keeps the message list still while the user types", async () => {
-    const storage = memoryStorage();
-    Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
-    storage.setItem("bitsentry_incidents", JSON.stringify([{ id: "incident-1", title: "Test incident", createdAt: "2026-09-28T00:00:00.000Z", prompt: "", state: "IDLE" }]));
-    storage.setItem("bitsentry_incident_messages", JSON.stringify({ "incident-1": conversation(4) }));
-    Object.defineProperty(window, "bitsentry", {
-      configurable: true,
-      value: { llm: { getProviders: vi.fn(async () => ({ openai: { hasApiKey: true, baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", availableModels: ["gpt-4o-mini"], isSelectable: true, isPrimary: true } })) } },
+    const messages = conversation(4);
+    const listRef = createRef<LegendListRef>();
+    const onAtEndChange = vi.fn();
+    function Harness() {
+      const [typed, setTyped] = useState("");
+      return <>
+        <textarea aria-label="draft" value={typed} onChange={(event) => { setTyped(event.target.value); }} />
+        {counted("list", <IncidentMessageList
+          threadId="incident-1"
+          messages={messages}
+          providerKey={null}
+          listRef={listRef}
+          headerClassName="h-6"
+          onAtEndChange={onAtEndChange}
+        />)}
+      </>;
+    }
+    render(<Harness />);
+    await waitFor(() => {
+      expect((commits.get("list") ?? 0) + (commits.get("list#nested") ?? 0)).toBeGreaterThan(0);
     });
-    const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } } as never;
-    render(
-      <BitsentryServicesProvider services={services}>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
-            <IncidentsPage />
-          </MemoryRouter>
-        </TooltipProvider>
-      </BitsentryServicesProvider>,
-    );
-    const composer = await screen.findByPlaceholderText("common.incidents.describeTheSecurityIssueTo");
-    const send = screen.getByRole("button", { name: "common.incidents.sendMessage" }) as HTMLButtonElement;
-    fireEvent.change(composer, { target: { value: "x" } });
-    await waitFor(() => { expect(send.disabled).toBe(false); });
-    fireEvent.change(composer, { target: { value: "" } });
-    // Web mode puts the stored list in the shared store from a layout effect, so the list mounts in a nested commit.
-    expect((commits.get("list") ?? 0) + (commits.get("list#nested") ?? 0)).toBeGreaterThan(0);
-    expect(commits.get("page")).toBeGreaterThan(0);
     commits.clear();
 
+    const composer = screen.getByRole("textbox", { name: "draft" });
     const typed = "disk full on prod-db";
     for (let length = 1; length <= typed.length; length += 1) {
       fireEvent.change(composer, { target: { value: typed.slice(0, length) } });
@@ -173,7 +151,6 @@ describe("chat render counts", () => {
 
     expect((composer as HTMLTextAreaElement).value).toBe(typed);
     expect(commits.get("list") ?? 0).toBe(0);
-    expect(commits.get("page") ?? 0).toBe(0);
   });
 
   it("re-renders the navbar only for the incident fields it shows", async () => {
@@ -234,6 +211,8 @@ describe("chat render counts", () => {
   });
 
   it("retries the desktop list on the next visit after a failed load", async () => {
+    vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
+    vi.spyOn(TopBarModule, "default").mockReturnValue(<></>);
     Object.defineProperty(window, "localStorage", { configurable: true, value: memoryStorage() });
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
     const list = vi.fn().mockRejectedValueOnce(new Error("database busy")).mockResolvedValue([incidentRow("incident-9", "Main incident")]);

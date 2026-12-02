@@ -1,4 +1,4 @@
-import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/desktop-database-seeding'
+import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 import { configureDesktopDatabaseRuntime } from '@bitsentry-ce/desktop-cli/runtime/database-index'
 import log from 'electron-log'
 

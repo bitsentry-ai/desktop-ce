@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 // @vitest-environment jsdom
 
 import React from "react";
@@ -8,14 +9,10 @@ import { reconcileMessages } from "@bitsentry-ce/components/investigation/incide
 import { summarizeToolGroup } from "@bitsentry-ce/components/chat/toolPresentation";
 import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import { TurnStopContext } from "@bitsentry-ce/components/chat/turnStop";
-import type { ChatMessage, ToolCallCard } from "@bitsentry-ce/components/chat/types";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) =>
-      values === undefined ? key : `${key}(${Object.values(values).join(",")})`,
-  }),
-}));
+spyOnTranslation((key, values) => values === undefined ? key : `${key}(${Object.values(values).join(",")})`);
+import type { ChatMessage, ToolCallCard } from "@bitsentry-ce/components/chat/types";
 
 afterEach(() => {
   cleanup();
@@ -91,7 +88,7 @@ describe("turn timeline", () => {
   });
 
   it("summarizes a group by its most frequent kinds", () => {
-    const t = (key: string, values?: Record<string, unknown>) => `${key}(${Object.values(values ?? {}).join(",")})`;
+    const t = (key: string, values?: JsonObject) => `${key}(${Object.values(values ?? {}).join(",")})`;
     const summary = summarizeToolGroup(
       [tool("a", "execute_runbook", 1), tool("b", "mcp__bitsentry__execute_runbook", 2), tool("c", "ssh_journal_query", 3), tool("d", "list_runbooks", 4)],
       t,

@@ -1,3 +1,5 @@
+import { jsonValueSchema } from "@bitsentry-ce/core/shared/json";
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { randomUUID } from 'crypto'
 
@@ -164,7 +166,7 @@ async function createPendingRunbookAuthoringProposal(
   const runbookExecutionService = { start: vi.fn(), waitForCompletion: vi.fn(), get: vi.fn().mockResolvedValue(null), getLatestForIncidentThread: vi.fn().mockResolvedValue(null) }
   const service = createRuntime({
     llmAdapter: makeCreationAuthoringLlmAdapter(title),
-    runbookStore: runbookStore as unknown as { list(): Promise<RunbookRecord[]> },
+    runbookStore,
     runbookExecutionService,
   })
   const sessionId = await service.start({ prompt: `Create ${title}.`, incidentThreadId: `incident-${title}` })
@@ -319,7 +321,7 @@ function getRequiredSystemContent(messages: LlmChatRequest['messages'], text: st
 
 function createRuntime(options: {
   llmAdapter: AgentRuntimeLlmAdapter
-  runbookStore?: { list(): Promise<RunbookRecord[]> }
+  runbookStore?: AgentRuntimeRunbookStore
   runbookExecutionService?: TestRunbookExecutionService
   sentEvents?: AgentRuntimeEventPayload[]
   onRunbooksChanged?: () => void
@@ -596,7 +598,7 @@ describe('summarizeRunbookExecutionForToolOutput', () => {
 })
 
 
-type ScriptedToolCall = { id: string; name: string; args: Record<string, unknown> }
+type ScriptedToolCall = { id: string; name: string; args: JsonObject }
 type StartInput = Parameters<AgentRuntimeService['start']>[0]
 
 const CODEX = { providerKey: 'codex', model: 'gpt-5.4-mini' } as const
@@ -605,7 +607,7 @@ const CLAUDE_SONNET_5 = { providerKey: 'claude_code', model: 'claude-sonnet-5' }
 const LOGS_TITLE = 'Check Logs in the Jagad backend server'
 const SENTRY_TITLE = "Retrieve errors from Jagad's Sentry"
 
-const tool = (id: string, name: string, args: Record<string, unknown> = {}): ScriptedToolCall => ({ id, name, args })
+const tool = (id: string, name: string, args: JsonObject = {}): ScriptedToolCall => ({ id, name, args })
 
 function scriptedLlm(...replies: Array<{ content: string; toolCalls?: ScriptedToolCall[] } | Error>) {
   const chatWithTools = vi.fn()
@@ -633,7 +635,21 @@ const startsAs = (...executions: RunbookExecutionRecord[]) => vi.fn().mockImplem
 const findsById = (...executions: RunbookExecutionRecord[]) => vi.fn().mockImplementation((executionId: string) => (
   Promise.resolve(executions.find((candidate) => candidate.executionId === executionId) ?? null)
 ))
-const listing = (...runbooks: RunbookRecord[]) => ({ list: vi.fn().mockResolvedValue(runbooks) })
+function storeFixture(overrides: Partial<AgentRuntimeRunbookStore> = {}): AgentRuntimeRunbookStore {
+  return {
+    list: async () => [],
+    create: async (payload) => makeRunbook(String(payload.id), String(payload.title), []),
+    getIncludingDeleted: async () => null,
+    updateMeta: async () => null,
+    updateActions: async () => null,
+    remove: async () => ({ ok: true }),
+    purge: async () => ({ ok: true }),
+    ...overrides,
+  }
+}
+
+const listing = (...runbooks: RunbookRecord[]): AgentRuntimeRunbookStore =>
+  storeFixture({ list: vi.fn().mockResolvedValue(runbooks) })
 
 const logsRunbook = () => makeRunbook('rb-logs', LOGS_TITLE, [{ id: 'step-1', type: 'shell', title: 'Check journalctl logs' }])
 const sentryRunbook = () => makeRunbook('rb-sentry', SENTRY_TITLE, [{ id: 'step-1', type: 'external_source', title: 'Retrieve errors from Sentry' }])
@@ -721,14 +737,30 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
   const backendRunbook = () => makeRunbook('rb-logs', 'Check backend logs', [{ id: 'step-1', type: 'shell', title: 'Check service status', command: 'systemctl status bitsentry' }])
   const addUptime = { id: 'op-add-uptime', type: 'add_action', rationale: 'Collect uptime before log inspection.', action: { id: 'step-2', type: 'shell', title: 'Collect uptime', command: 'uptime' } }
 
-  function editStore(list: Mock, saved?: RunbookRecord) {
-    return { list, create: vi.fn(), updateMeta: vi.fn().mockResolvedValue(saved), updateActions: vi.fn().mockResolvedValue(saved), remove: vi.fn() }
+  type EditStore = AgentRuntimeRunbookStore & {
+    list: Mock
+    create: Mock
+    updateMeta: Mock
+    updateActions: Mock
+    remove: Mock
+  }
+
+  function editStore(list: Mock, saved?: RunbookRecord): EditStore {
+    return {
+      list,
+      create: vi.fn(),
+      getIncludingDeleted: async () => null,
+      updateMeta: vi.fn().mockResolvedValue(saved),
+      updateActions: vi.fn().mockResolvedValue(saved),
+      remove: vi.fn(),
+      purge: async () => ({ ok: true }),
+    }
   }
 
   async function proposeEdit(runbookStore: ReturnType<typeof editStore>, operations: unknown[], onRunbooksChanged?: () => void) {
     const service = createRuntime({
       llmAdapter: scriptedLlm(
-        { content: 'I will draft an edit for review.', toolCalls: [tool('call-propose-edit', 'propose_runbook_edit', { runbookId: 'rb-logs', prompt: 'Add an uptime check.', operations })] },
+        { content: 'I will draft an edit for review.', toolCalls: [tool('call-propose-edit', 'propose_runbook_edit', { runbookId: 'rb-logs', prompt: 'Add an uptime check.', operations: jsonValueSchema.parse(operations) })] },
         { content: 'The proposal requires approval.' },
       ),
       runbookStore,
@@ -752,7 +784,7 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
     const { store } = createInMemoryAuthoringStore()
     const llmAdapter = makeCreationAuthoringLlmAdapter(title)
     llmAdapter.chatWithTools.mockResolvedValueOnce({ content: 'Acknowledged.', toolCalls: [] })
-    const service = createRuntime({ llmAdapter, runbookStore: store as unknown as { list(): Promise<RunbookRecord[]> }, runbookExecutionService: executionService() })
+    const service = createRuntime({ llmAdapter, runbookStore: store, runbookExecutionService: executionService() })
     const sessionId = await runToEnd(service, { prompt: `Create ${title}.`, incidentThreadId: `incident-${randomUUID()}` })
     const proposal = (await service.listRunbookAuthoringProposals({ sessionId }))[0]!
 
@@ -882,13 +914,13 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
 
   it('persists a store-valid creation proposal with an idle timeout in minutes', async () => {
     const createdRunbook = { ...makeRunbook('rb-new', 'New runbook', []), idleTimeout: 30 }
-    const runbookStore = {
+    const runbookStore = storeFixture({
       list: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(createdRunbook),
       updateMeta: vi.fn(),
       updateActions: vi.fn().mockResolvedValue({ ...createdRunbook, actions: [{ id: 'step-1', type: 'shell' as const, title: 'Collect status', command: 'systemctl status bitsentry' }] }),
       remove: vi.fn(),
-    }
+    })
     const service = createRuntime({
       llmAdapter: scriptedLlm(
         { content: 'I will draft a runbook for review.', toolCalls: [tool('call-propose-create', 'propose_runbook_create', { prompt: 'Create a status runbook.', draftRunbook: { title: 'New runbook', description: 'Collect status.', idleTimeout: 30, actions: [{ id: 'step-1', type: 'shell', title: 'Collect status', command: 'systemctl status bitsentry' }] } })] },
@@ -1396,7 +1428,7 @@ describe('incident chat runbook journeys', () => {
     const inspections: Array<{
       name: string
       startsFirst?: RunbookExecutionRecord
-      inspectArgs: Record<string, unknown>
+      inspectArgs: JsonObject
       persisted: RunbookExecutionRecord[]
       latest?: RunbookExecutionRecord
       state: 'done' | 'failed'

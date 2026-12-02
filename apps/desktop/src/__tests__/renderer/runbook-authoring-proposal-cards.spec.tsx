@@ -10,8 +10,9 @@ import type {
   AgentServicePort,
   RunbookAuthoringProposalReview,
 } from "@bitsentry-ce/components/services/contracts";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-const translations: Record<string, string> = {
+const translations = new Map<string, string>(Object.entries({
   "common.incidents.approve": "Approve",
   "common.incidents.deny": "Deny",
   "common.incidents.suggest": "Suggest",
@@ -25,16 +26,13 @@ const translations: Record<string, string> = {
   "common.incidents.savedAs": "Saved as {{title}}",
   "common.incidents.reviseNewRunbookProposal": "Revise create-kind proposal {{proposalId}}: {{requestedEdit}}. Use propose_runbook_create, not propose_runbook_edit, because the draft was never saved.",
   "common.incidents.reviseExistingRunbookProposal": "Revise edit-kind proposal {{proposalId}}: {{requestedEdit}}. Use propose_runbook_edit for target {{targetRunbookId}}.",
-};
+} satisfies Record<string, string>));
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) =>
-      (translations[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
-        String(options?.[name] ?? ""),
-      ),
-  }),
-}));
+spyOnTranslation((key, options) =>
+  (translations.get(key) ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+    String(options?.[name] ?? ""),
+  ),
+);
 
 afterEach(() => {
   cleanup();

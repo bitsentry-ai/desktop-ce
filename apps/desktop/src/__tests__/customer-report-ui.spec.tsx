@@ -21,10 +21,9 @@ import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "@bitse
 import { formatReceivedAt } from "@bitsentry-ce/components/chat/customerReport";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { OperationBody } from "@bitsentry-ce/components/investigation/IntegrationActionsView";
+import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+spyOnTranslation((key) => key);
 
 const K = "common.incidents.customerReport";
 const THREAD = "thread-1";
@@ -125,6 +124,8 @@ interface Frame { question: string | null; rows: number; reply: string | null; b
  * The Dashboard's Incident page: the sent message and the busy composer show in one render, the agent's turn starts
  * later, its reply streams, and the turn ends with the final reply and the idle composer in one render.
  */
+type PageAgentRef = { current: PageAgent | null };
+
 function Page({ service, steps, registerAgent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; registerAgent: (agent: PageAgent | null) => void; frames: Frame[] }) {
   const client = useMemo(() => ({
     latest: async (threadId: string) => { const latest = await service.latest(threadId); await steps.latest?.(); return latest; },
@@ -234,7 +235,7 @@ describe("customer report question in the composer", () => {
     const refreshed = gate();
     let slowRefresh = false;
     const steps: PageSteps = { answer: answer.done, messageSaved: messageSaved.done, runStarted: runStarted.done, latest: () => (slowRefresh ? refreshed.done : Promise.resolve()) };
-    const agent: { current: PageAgent | null } = { current: null };
+    const agent: PageAgentRef = { current: null };
     const registerAgent = (next: PageAgent | null) => { agent.current = next; };
     const frames: Frame[] = [];
     render(<Page service={service} steps={steps} registerAgent={registerAgent} frames={frames} />);
@@ -270,7 +271,7 @@ describe("customer report question in the composer", () => {
 
   it("opens the first question with the agent's reply that asks it", async () => {
     const { service, agentAsks } = intakeService();
-    const agent: { current: PageAgent | null } = { current: null };
+    const agent: PageAgentRef = { current: null };
     const registerAgent = (next: PageAgent | null) => { agent.current = next; };
     const frames: Frame[] = [];
     render(<Page service={service} steps={{}} registerAgent={registerAgent} frames={frames} />);

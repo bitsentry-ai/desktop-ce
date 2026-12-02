@@ -40,7 +40,7 @@ function providerConfig(
   }
 }
 
-const commonTranslationsByLocale: Record<string, Record<string, string>> = {
+const commonTranslationsByLocale = {
   'en-US': enUSCommon,
   'en-GB': enGBCommon,
   'en-AU': enAUCommon,
@@ -162,9 +162,10 @@ describe('local model catalog selection', () => {
     }
 
     for (const translations of Object.values(commonTranslationsByLocale)) {
+      const translationsByKey = new Map(Object.entries(translations))
       for (const key of labelKeys) {
-        expect(translations[key]).toEqual(expect.any(String))
-        expect(translations[key]).not.toBe(key)
+        expect(translationsByKey.get(key)).toEqual(expect.any(String))
+        expect(translationsByKey.get(key)).not.toBe(key)
       }
     }
   })

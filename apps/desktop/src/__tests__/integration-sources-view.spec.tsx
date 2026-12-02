@@ -4,19 +4,13 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import type { IntegrationResource } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { spyOnIncidentTranslation } from './helpers/spyOnIncidentTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // Keys are returned as they are, except where a value is interpolated: those use the real en-US text, so a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const english = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/i18n/src/locales/en-US/incidents.json'), 'utf8')) as Record<string, string>
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  return { useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => options === undefined ? key : fill(english[key] ?? key, options) }) }
-})
+spyOnIncidentTranslation()
 
 import { IntegrationSourcesView } from '@bitsentry-ce/components/investigation/IntegrationSourcesView'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
-import type { BitsentryServicePorts } from '@bitsentry-ce/components/services/contracts'
+import { createRunbookServices } from "./helpers/createRunbookServices";
 
 afterEach(cleanup)
 
@@ -46,7 +40,7 @@ type SelectHandler = (resource: IntegrationResource, selected: boolean) => void
 function renderView(rows: IntegrationResource[], options: { disabled?: boolean; failed?: boolean; select?: SelectHandler | null; refresh?: (resource: IntegrationResource) => void; actionError?: string | null } = {}) {
   const onSelect = options.select === null ? undefined : options.select ?? vi.fn<SelectHandler>()
   const view = render(
-    <BitsentryServicesProvider services={{ runbooks: { list: async () => [], getExecution: async () => null, execute: async () => ({}) } } as unknown as BitsentryServicePorts}>
+    <BitsentryServicesProvider services={{ runbooks: createRunbookServices({ list: async () => [], getExecution: async () => null, execute: async () => ({ executionId: "execution", resultId: "result" }) }) }}>
       <IntegrationSourcesView threadId="thread-1" rows={rows} failed={options.failed ?? false} disabled={options.disabled ?? false} onSelect={onSelect} onRefresh={options.refresh} actionError={options.actionError ?? null} />
     </BitsentryServicesProvider>,
   )

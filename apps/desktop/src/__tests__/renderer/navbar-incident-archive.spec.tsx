@@ -7,28 +7,25 @@ import { MemoryRouter } from "react-router-dom";
 import Navbar from "@bitsentry-ce/components/layout/Navbar";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({
-    relativeTime: (value: string) => value,
-  }),
-  useTranslation: () => ({
-    t: (key: string) =>
-      ({
-        "common.navbar.archiveIncident": "Archive incident",
-        "navigation.navbar.bitsentry": "BitSentry",
-        "navigation.navbar.diagnosis": "Diagnosis",
-        "navigation.navbar.incidents": "Incidents",
-        "navigation.navbar.more": "More",
-        "navigation.navbar.noIncidentsYet": "No incidents yet",
-        "navigation.navbar.runbooks": "Runbooks",
-        "navigation.navbar.results": "Results",
-        "navigation.navbar.logOut": "Log out",
-        "navigation.navbar.profile": "Profile",
-        "navigation.navbar.settings": "Settings",
-      })[key] ?? key,
-  }),
-}));
+spyOnRelativeTime();
+spyOnTranslation((key) =>
+  ({
+    "common.navbar.archiveIncident": "Archive incident",
+    "navigation.navbar.bitsentry": "BitSentry",
+    "navigation.navbar.diagnosis": "Diagnosis",
+    "navigation.navbar.incidents": "Incidents",
+    "navigation.navbar.more": "More",
+    "navigation.navbar.noIncidentsYet": "No incidents yet",
+    "navigation.navbar.runbooks": "Runbooks",
+    "navigation.navbar.results": "Results",
+    "navigation.navbar.logOut": "Log out",
+    "navigation.navbar.profile": "Profile",
+    "navigation.navbar.settings": "Settings",
+  })[key] ?? key,
+);
 
 const incident = {
   id: "incident-1",

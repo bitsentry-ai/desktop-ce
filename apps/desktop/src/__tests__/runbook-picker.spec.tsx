@@ -4,15 +4,9 @@ import { useState } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { spyOnIncidentTranslation } from './helpers/spyOnIncidentTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // Keys are returned as they are, except where a value is interpolated: those use the real en-US text, so a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const english = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/i18n/src/locales/en-US/incidents.json'), 'utf8')) as Record<string, string>
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  return { useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => options === undefined ? key : fill(english[key] ?? key, options) }) }
-})
+spyOnIncidentTranslation()
 
 import { RunbookPicker } from '@bitsentry-ce/components/investigation/RunbookPicker'
 

@@ -19,7 +19,7 @@ function createScriptedLlm() {
         respond: (content) => { resolve({ content, toolCalls: [], toolProtocol: 'native_function_calling' }) },
       })
     })),
-  } as unknown as AgentRuntimeLlmAdapter
+  } satisfies AgentRuntimeLlmAdapter
   return { adapter, calls }
 }
 

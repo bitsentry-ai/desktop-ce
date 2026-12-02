@@ -24,10 +24,9 @@ import {
 import { CitationChip, CitationSelectionToolbar, useCitationRevealer } from "@bitsentry-ce/components/chat/CitationControls";
 import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+spyOnTranslation((key) => key);
 
 beforeAll(() => {
   // jsdom has no layout; the toolbar only needs a rectangle to sit next to.
@@ -42,11 +41,11 @@ beforeAll(() => {
         this.isPrimary = init.isPrimary ?? true;
       }
     }
-    globalThis.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+    Object.defineProperty(globalThis, "PointerEvent", { configurable: true, writable: true, value: TestPointerEvent });
   }
   // The answers' scroll container covers the window, so a selection in it is on screen.
   HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, bottom: 1000, right: 1000, width: 1000, height: 1000, toJSON: () => ({}) }) as DOMRect;
-  Range.prototype.getClientRects = () => [rect] as unknown as DOMRectList;
+  Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
   Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 });
 

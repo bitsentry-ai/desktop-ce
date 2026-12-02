@@ -6,14 +6,9 @@ import type { IntegrationConnection, IntegrationConnectionInput } from '@bitsent
 import { describeIntegrationConnection } from '@bitsentry-ce/core/features/plugins'
 import type { PluginDescriptor } from '@bitsentry-ce/components/services/contracts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-const mocks = vi.hoisted(() => ({
-  t: (key: string, values?: Record<string, string>) => (values?.field === undefined ? key : `${key}:${values.field}`),
-}))
-
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({ t: mocks.t }),
-}))
+spyOnTranslation((key, values) => values?.field === undefined ? key : `${key}:${String(values.field)}`)
 
 import { IntegrationConnectionInputError, IntegrationConnectionsPanel, type IntegrationConnectionsPort } from '@bitsentry-ce/components/integrations/IntegrationConnectionsPanel'
 

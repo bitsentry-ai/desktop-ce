@@ -1,26 +1,24 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { Config } from 'driver.js'
+import type { Config, Driver } from 'driver.js'
+import { setTourDriverFactoryForTesting } from '@bitsentry-ce/components/tutorial/useTour'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnTranslation } from './helpers/spyOnTranslation'
+
+spyOnTranslation((key, options) => options?.count === undefined ? key : `${key}:${String(options.count)}`)
 
 const driven: Config[] = []
 
-vi.mock('driver.js', () => ({
-  driver: (config: Config) => {
-    driven.push(config)
-    return {
-      drive: () => undefined,
-      destroy: () => {
-        config.onDestroyed?.(undefined, {}, { config, state: {}, driver: undefined } as never)
-      },
-    }
-  },
-}))
-
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({ t: (key: string, options?: { count?: number }) => (options?.count === undefined ? key : `${key}:${options.count}`) }),
-}))
+setTourDriverFactoryForTesting((config: Config) => {
+  driven.push(config)
+  return {
+    drive: () => undefined,
+    destroy: () => {
+      config.onDestroyed?.(undefined, {}, { config, state: {}, driver: undefined } as never)
+    },
+  } as Driver
+})
 
 import { HelpSection, type HelpTourGroup } from '@bitsentry-ce/components/tutorial/HelpSection'
 import { isTourCompleted, resetTourProgress, startTourDefinition } from '@bitsentry-ce/components/tutorial/useTour'

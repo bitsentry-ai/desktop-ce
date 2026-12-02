@@ -6,10 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import type { ComposerRemediationFlow } from "@bitsentry-ce/components/chat/RemediationQuestionPanel";
 import type { ComposerCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
+import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+spyOnTranslation((key) => key);
 
 afterEach(cleanup);
 // jsdom has no layout, so it has no scrollIntoView.
@@ -352,5 +351,5 @@ function intake(patch: Partial<ComposerCustomerReportIntake> = {}): ComposerCust
     submit: vi.fn(),
     dismiss: vi.fn(),
     ...patch,
-  } as unknown as ComposerCustomerReportIntake;
+  } satisfies ComposerCustomerReportIntake;
 }

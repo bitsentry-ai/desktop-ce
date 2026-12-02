@@ -17,6 +17,7 @@ import type {
   BitsentryServicePorts,
   RunbookExecutionRecord,
 } from "@bitsentry-ce/components/services/contracts";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 const storage = new Map<string, string>();
 
@@ -54,30 +55,26 @@ function formatTranslationValue(value: unknown): string {
   return "";
 }
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) => {
-      const translations: Partial<Record<string, string>> = {
-        "common.incidentArtifactsRail.actionType.llm": "LLM",
-        "common.incidentArtifactsRail.runbookExecutionCount_one":
-          "{{count}} runbook execution",
-        "common.incidentArtifactsRail.runbookExecutionCount_other":
-          "{{count}} runbook executions",
-        "common.incidentArtifactsRail.status.completed": "Completed",
-        "common.incidentArtifactsRail.stepStatus.completed": "Completed",
-        "common.incidentArtifactsRail.stepsComplete":
-          "{{completed}}/{{total}} steps complete",
-      };
-      const count = options?.count;
-      const pluralKey = getPluralTranslationKey(key, count);
-      const template = translations[pluralKey] ?? translations[key] ?? key;
+spyOnTranslation((key, options) => {
+  const translations = new Map<string, string>(Object.entries({
+    "common.incidentArtifactsRail.actionType.llm": "LLM",
+    "common.incidentArtifactsRail.runbookExecutionCount_one":
+      "{{count}} runbook execution",
+    "common.incidentArtifactsRail.runbookExecutionCount_other":
+      "{{count}} runbook executions",
+    "common.incidentArtifactsRail.status.completed": "Completed",
+    "common.incidentArtifactsRail.stepStatus.completed": "Completed",
+    "common.incidentArtifactsRail.stepsComplete":
+      "{{completed}}/{{total}} steps complete",
+  } satisfies Record<string, string>));
+  const count = options?.count;
+  const pluralKey = getPluralTranslationKey(key, count);
+  const template = translations.get(pluralKey) ?? translations.get(key) ?? key;
 
-      return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
-        formatTranslationValue(options?.[name]),
-      );
-    },
-  }),
-}));
+  return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+    formatTranslationValue(options?.[name]),
+  );
+});
 
 const execution: RunbookExecutionRecord = {
   executionId: "11111111-1111-4111-8111-111111111111",

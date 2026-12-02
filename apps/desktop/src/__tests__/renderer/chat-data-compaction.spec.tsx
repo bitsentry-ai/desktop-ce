@@ -2,20 +2,13 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { MarkdownContent } from "@bitsentry-ce/components/markdown";
 import { renderJsonEvidence } from "@bitsentry-ce/components/chat/renderJsonEvidence";
 import { StructuredValue } from "@bitsentry-ce/components/runbook/StructuredValue";
+import { initI18nForTests } from "../helpers/initI18nForTests";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { count?: number; verdict?: string; columns?: string }) => {
-      if (key === "common.structured.verdictCount") return `${String(options?.count)} ${String(options?.verdict)}`;
-      if (options?.columns !== undefined) return `${key}:${options.columns}`;
-      return options?.count === undefined ? key : `${key}:${String(options.count)}`;
-    },
-  }),
-}));
+initI18nForTests();
 
 afterEach(() => {
   cleanup();
@@ -36,7 +29,7 @@ describe("long tables in chat replies", () => {
     expect(visibleHeaders).toEqual(["Decision"]);
     expect(container.querySelectorAll("th")).toHaveLength(3);
     expect(container.querySelectorAll("tbody td[data-empty-column]")).toHaveLength(8);
-    expect(screen.getByText("common.markdown.emptyColumns:CVE, Agent")).toBeTruthy();
+    expect(screen.getByText("Empty columns hidden: CVE, Agent")).toBeTruthy();
   });
 
   it("never folds rows that read the same but link to different places", () => {
@@ -51,7 +44,7 @@ describe("long tables in chat replies", () => {
   it("keeps an empty column when too few rows say so", () => {
     const { container } = render(<MarkdownContent content={markdownTable(2, () => ["—", "web-1", "blocked"])} />);
     expect(container.querySelectorAll("th")).toHaveLength(3);
-    expect(screen.queryByText(/common.markdown.emptyColumns/)).toBeNull();
+    expect(screen.queryByText(/Empty columns hidden/)).toBeNull();
   });
 
   it("starts a long table with its first rows and shows the rest on request", () => {
@@ -63,10 +56,10 @@ describe("long tables in chat replies", () => {
     expect(container.querySelectorAll("tbody tr")).toHaveLength(12);
     expect(container.querySelectorAll("tbody tr[data-overflow-row]")).toHaveLength(7);
 
-    const toggle = screen.getByRole("button", { name: "common.markdown.showAllRows:12" });
+    const toggle = screen.getByRole("button", { name: "Show all 12 rows" });
     fireEvent.click(toggle);
     expect(wrapper?.hasAttribute("data-collapsed")).toBe(false);
-    expect(screen.getByRole("button", { name: "common.markdown.showFewerRows" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Show fewer rows" }).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("folds a run of identical rows into its first row with a count", () => {
@@ -81,7 +74,7 @@ describe("long tables in chat replies", () => {
     expect(container.querySelectorAll("tbody tr[data-repeat-row]")).toHaveLength(49);
     expect(container.querySelector("tbody tr:first-child .chat-markdown-row-repeat")?.textContent).toBe("×50");
 
-    fireEvent.click(screen.getByRole("button", { name: "common.markdown.showAllRows:50" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show all 50 rows" }));
     expect(wrapper?.hasAttribute("data-collapsed")).toBe(false);
   });
 
@@ -112,7 +105,7 @@ describe("long tables in chat replies", () => {
       <MarkdownContent content={markdownTable(10, (index) => [`CVE-${String(index)}`, "web-1", "blocked"])} />,
     );
     expect(container.querySelector(".chat-markdown-table")?.hasAttribute("data-collapsed")).toBe(false);
-    expect(screen.queryByRole("button", { name: /showAllRows/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show all \d+ rows/ })).toBeNull();
   });
 });
 
@@ -160,9 +153,9 @@ describe("lists of records", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
     expect(container.querySelector("li > span")?.className).toContain("whitespace-nowrap");
 
-    fireEvent.click(screen.getByRole("button", { name: "common.structured.showAllItems:8" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show all 8" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(8);
-    expect(screen.getByRole("button", { name: "common.structured.showFewer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show fewer" })).toBeTruthy();
   });
 
   it("folds only neighbouring identical items and lists every item in order on request", () => {
@@ -173,7 +166,7 @@ describe("lists of records", () => {
     expect(folded).toHaveLength(3);
     expect(folded.map((item) => item.querySelector("span")?.textContent)).toEqual(["×2", "×1", "×1"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "common.structured.showAllItems:4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4" }));
     const all = screen.getAllByRole("listitem");
     expect(all.map((item) => item.querySelector("span")?.textContent)).toEqual(["1", "2", "3", "4"]);
     expect(all[3].textContent).toContain("First kind of record");
@@ -194,7 +187,7 @@ describe("JSON carried as text", () => {
     const findings = Array.from({ length: 12 }, (_, index) => ({ cveId: `CVE-2024-${String(1000 + index)}`, packageName: "Jinja2" }));
     render(<StructuredValue value={{ pluginId: "linux-cve-status", findings: JSON.stringify(findings) }} />);
     expect(screen.queryByText(/"cveId"/)).toBeNull();
-    const toggle = screen.getByRole("button", { name: /items.*12/ });
+    const toggle = screen.getByRole("button", { name: /12 items/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");

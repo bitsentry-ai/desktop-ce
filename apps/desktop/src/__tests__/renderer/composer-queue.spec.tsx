@@ -6,12 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
 import type { ComposerQueue } from "@bitsentry-ce/components/chat/QueuedMessagesPanel";
 import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
+import { initI18nForTests } from "../helpers/initI18nForTests";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+initI18nForTests();
 
 afterEach(() => {
   cleanup();
@@ -77,14 +74,14 @@ describe("Composer while the agent runs", () => {
     const { onCancel, textarea } = renderComposer({});
 
     expect((textarea as HTMLTextAreaElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "common.incidents.composer.stopGeneration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it("queues on Enter and steers on Ctrl/⌘+Enter", () => {
     const { onSend, textarea } = renderComposer({ prompt: "Focus on nginx.", queue: queueWith() });
 
-    expect(screen.getByRole("button", { name: "common.incidents.composer.queueMessage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Queue message" })).toBeTruthy();
     fireEvent.keyDown(textarea, { key: "Enter" });
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
 
@@ -97,7 +94,7 @@ describe("Composer while the agent runs", () => {
     fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
 
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ delivery: "queue" }));
-    const steerButtons = screen.getAllByRole("button", { name: /common.incidents.queue.steer$/ }) as HTMLButtonElement[];
+    const steerButtons = screen.getAllByRole("button", { name: "Steer" }) as HTMLButtonElement[];
     expect(steerButtons.every((button) => button.disabled)).toBe(true);
   });
 
@@ -108,14 +105,14 @@ describe("Composer while the agent runs", () => {
     fireEvent.keyDown(textarea, { key: "ArrowUp", altKey: true });
     expect(queue.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "q-2" }));
 
-    fireEvent.click(screen.getAllByRole("button", { name: "common.incidents.queue.remove" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove queued message" })[0]);
     expect(queue.onRemove).toHaveBeenCalledWith("q-1");
   });
 
   it("saves an edited queued message instead of sending a new one", () => {
     const { onSend, textarea } = renderComposer({ prompt: "Then check swap.", queue: queueWith({ editingId: "q-2" }) });
 
-    expect(screen.getByRole("button", { name: "common.incidents.composer.updateQueuedMessage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update queued message" })).toBeTruthy();
     fireEvent.keyDown(textarea, { key: "Enter" });
 
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ delivery: undefined }));
@@ -132,7 +129,7 @@ describe("Composer after a stop", () => {
       onResumeQueue,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "common.incidents.composer.resumeThread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume thread" }));
     expect(onResumeQueue).toHaveBeenCalledTimes(1);
   });
 });
@@ -153,8 +150,8 @@ describe("Composer message length", () => {
   it("refuses to send a message the IPC limit would reject, and says why", () => {
     const { onSend, textarea } = renderComposer({ isProcessing: false, threadStatus: "idle", prompt: "Why?", citations: [longQuote("i1:text"), longQuote("i2:text")] });
 
-    expect(screen.getByRole("alert").textContent).toBe("common.chat.citations.messageTooLong");
-    expect((screen.getByRole("button", { name: "common.incidents.sendMessage" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe("This message is too long to send. Remove a quote or shorten the text.");
+    expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
   });

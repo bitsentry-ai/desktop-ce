@@ -11,21 +11,9 @@ import {
   type IntegrationWriteRuntime,
 } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnEnglishTranslation } from '../helpers/spyOnEnglishTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // The real en-US text, with the plural form i18next would pick, so a count or a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const load = (name: string) => JSON.parse(readFileSync(resolve(process.cwd(), `../../packages/i18n/src/locales/en-US/${name}.json`), 'utf8')) as Record<string, string>
-  const english = { ...load('common'), ...load('incidents') }
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  const t = (key: string, options: Record<string, unknown> = {}) => {
-    const pluralForm = options.count === 1 ? 'one' : 'other'
-    const plural = typeof options.count === 'number' ? english[`${key}_${pluralForm}`] : undefined
-    return fill(plural ?? english[key] ?? key, options)
-  }
-  return { useTranslation: () => ({ t }) }
-})
+spyOnEnglishTranslation()
 
 import IncidentArtifactsPanel, { ArtifactsPanelTrigger } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
 import { useArtifactsPanelState } from '@bitsentry-ce/components/investigation/artifacts-panel-state'
@@ -34,7 +22,9 @@ import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investi
 import type { IntegrationDelivery, IntegrationDeliveriesPort } from '@bitsentry-ce/components/investigation/IntegrationDeliveriesView'
 import type { IntegrationResourcesPort } from '@bitsentry-ce/components/investigation/IntegrationSourcesView'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
-import type { AgentServicePort, BitsentryServicePorts, RunbookAuthoringProposalReview, RunbookExecutionStatus, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import type { RunbookAuthoringProposalReview, RunbookExecutionStatus, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 
 const INCIDENT = 'incident-1'
 const connectionId = '11111111-1111-4111-8111-111111111111'
@@ -46,14 +36,11 @@ const savedRunbook = {
   id: 'rb-1', title: 'Check uptime', description: '', revisionNumber: 1,
   createdAt: '2026-10-05T00:00:00.000Z', updatedAt: '2026-10-05T00:00:00.000Z',
   actions: [{ id: 'a1', type: 'shell', title: 'Uptime', command: 'uptime' }],
-} as unknown as RunbookRecord
+} satisfies RunbookRecord
 
 /** What the agent proposes for runbook authoring; a test changes it between refreshes. */
 const proposals = { current: [] as RunbookAuthoringProposalReview[] }
-const services = {
-  runbooks: { list: async () => [savedRunbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1' }), onExecutionEvent: () => () => undefined },
-  agent: { listRunbookAuthoringProposals: async () => proposals.current } as unknown as AgentServicePort,
-} as unknown as BitsentryServicePorts
+const services = { runbooks: createRunbookServices({ list: async () => [savedRunbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1', resultId: 'result-1' }), onExecutionEvent: () => () => undefined }), agent: createAgentServicePort({ listRunbookAuthoringProposals: async () => proposals.current }) }
 
 function ticket(overrides: Partial<IntegrationResource> = {}): IntegrationResource {
   return {
@@ -453,8 +440,8 @@ describe('ticket actions in the panel', () => {
     const proposal = await service.propose(INCIDENT, { connectionId, actionId: 'create_document', input: { title: 'Exact approved title' } })
     const port: IntegrationOperationsPort = {
       list: (threadId) => service.list(threadId),
-      approve: (threadId, id, closeRequested) => service.approve(threadId, id, closeRequested),
-      cancel: (threadId, id) => service.cancel(threadId, id),
+      approve: async (threadId, id, closeRequested) => { await service.approve(threadId, id, closeRequested); },
+      cancel: async (threadId, id) => { await service.cancel(threadId, id); },
     }
     return { runtime, service, proposal, port }
   }
@@ -599,7 +586,8 @@ describe('deliveries and sources in the panel', () => {
 // list on every streamed update (the IPC limit is 240 requests a minute).
 describe('the Artifacts panel while a reply streams', () => {
   it('asks for the proposal list once for a whole streamed reply and again when the turn finishes', async () => {
-    const agent = services.agent as unknown as { listRunbookAuthoringProposals: AgentServicePort['listRunbookAuthoringProposals'] }
+    const agent = services.agent
+    if (agent === undefined) throw new Error('Agent port is required')
     const spy = vi.spyOn(agent, 'listRunbookAuthoringProposals')
     try {
       const turn = (status: 'streaming' | 'done'): IncidentArtifactsMessage[] => [{ kind: 'user' }, { kind: 'agent', status, toolCalls: [] }]

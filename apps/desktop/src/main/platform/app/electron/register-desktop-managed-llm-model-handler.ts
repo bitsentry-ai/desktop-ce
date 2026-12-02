@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 type DesktopManagedLlmProviderKey =
   | 'groq'
   | 'kilocode'
@@ -11,16 +12,16 @@ interface DesktopManagedLlmListModelsConfig {
   baseUrl?: string
 }
 
-interface DesktopManagedLlmListModelsResult {
+export interface DesktopManagedLlmListModelsResult {
   providerKey: DesktopManagedLlmProviderKey
   models: string[]
   count: number
   fetchedAt: string
 }
 
-function readRecord(value: unknown): Record<string, unknown> | null {
+function readRecord(value: unknown): JsonObject | null {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      return value as Record<string, unknown>;
+      return value as JsonObject;
     }
     return null;
 }
@@ -75,7 +76,7 @@ async function fetchJson(
   url: string,
   init: RequestInit,
   fallbackError: string,
-): Promise<Record<string, unknown>> {
+): Promise<JsonObject> {
   const response = await fetch(url, {
     ...init,
     signal: AbortSignal.timeout(20_000),
@@ -230,7 +231,7 @@ async function listDesktopManagedModels(
 }
 
 export interface DesktopManagedLlmIpcMain {
-  handle(channel: string, listener: (...args: unknown[]) => unknown): void
+  handle(channel: string, listener: (...args: unknown[]) => Promise<DesktopManagedLlmListModelsResult>): void
 }
 
 export function registerDesktopManagedLlmModelHandler(ipcMain: DesktopManagedLlmIpcMain): void {

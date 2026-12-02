@@ -10,20 +10,18 @@ import {
   useCommandPalette,
   type CommandPaletteGroup,
 } from "@bitsentry-ce/components/shortcuts";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) =>
-      ({
-        "common.shortcuts.commands.goToIncidents": "Go to Incidents",
-        "common.shortcuts.commands.goToRunbooks": "Go to Runbooks",
-        "common.shortcuts.commands.newIncident": "New incident",
-        "common.shortcuts.commands.showShortcuts": "Show keyboard shortcuts",
-        "common.shortcuts.paletteTitle": "Command palette",
-        "common.shortcuts.title": "Keyboard shortcuts",
-      })[key] ?? key,
-  }),
-}));
+spyOnTranslation((key) =>
+  ({
+    "common.shortcuts.commands.goToIncidents": "Go to Incidents",
+    "common.shortcuts.commands.goToRunbooks": "Go to Runbooks",
+    "common.shortcuts.commands.newIncident": "New incident",
+    "common.shortcuts.commands.showShortcuts": "Show keyboard shortcuts",
+    "common.shortcuts.paletteTitle": "Command palette",
+    "common.shortcuts.title": "Keyboard shortcuts",
+  })[key] ?? key,
+);
 
 function Harness({ navigate, groups }: { navigate: (to: string) => void; groups?: CommandPaletteGroup[] }) {
   const palette = useCommandPalette();

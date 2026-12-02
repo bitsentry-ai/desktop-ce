@@ -26,7 +26,7 @@ function createScriptedLlm({ rejectOnAbort = true } = {}) {
         respond: (response) => { resolve({ toolProtocol: 'native_function_calling', ...response }) },
       })
     })),
-  } as unknown as AgentRuntimeLlmAdapter
+  } satisfies AgentRuntimeLlmAdapter
   return { adapter, calls }
 }
 
@@ -268,7 +268,7 @@ describe('agent runtime queue and steer', () => {
         }
         return Promise.resolve<LlmChatResponse>({ content: 'Done.', toolCalls: [], toolProtocol: 'native_function_calling' })
       }),
-    } as unknown as AgentRuntimeLlmAdapter
+    } satisfies AgentRuntimeLlmAdapter
     const runtime = new AgentRuntimeService(() => null, adapter)
     const sessionId = await runtime.start({ prompt: 'Rotate the logs.', llm: DIRECT_API })
     await waitFor(() => calls.length === 1)

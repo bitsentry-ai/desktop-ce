@@ -31,7 +31,7 @@ type RequiredR2Env = {
   bucket: string;
 };
 
-const CLI_OPTION_HANDLERS: Partial<Record<string, CliOptionHandler>> = {
+const CLI_OPTION_HANDLERS = new Map<string, CliOptionHandler>(Object.entries({
   "--manifest": (options, value) => {
     options.manifest = value;
   },
@@ -44,7 +44,7 @@ const CLI_OPTION_HANDLERS: Partial<Record<string, CliOptionHandler>> = {
   "--blockmap": (options, value) => {
     options.blockmap = value;
   },
-};
+} satisfies Record<string, CliOptionHandler>));
 
 const updateManifestSchema = z.object({
   path: z.string().optional(),
@@ -117,7 +117,7 @@ function parseArgs(argv: string[]): RequiredCliOptions {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    const handler = CLI_OPTION_HANDLERS[arg];
+    const handler = CLI_OPTION_HANDLERS.get(arg);
     if (handler === undefined) {
       throw new Error(`Unknown argument: ${arg}`);
     }

@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SqliteErrorSourcesRepositoryAdapter,
@@ -708,7 +709,7 @@ describe("Sentry external source sync", () => {
       ...(hasMore ? { nextCursor: "next-page" } : {}),
     },
   });
-  const failedPage = (actionId: string, summary: string, data: Record<string, unknown>): DesktopPluginExecutionResult => ({
+  const failedPage = (actionId: string, summary: string, data: JsonObject): DesktopPluginExecutionResult => ({
     pluginId: "posthog",
     actionId,
     ok: false,

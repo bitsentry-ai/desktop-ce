@@ -2,7 +2,7 @@ import { app, dialog } from 'electron'
 import {
   createDesktopDialogHandlers,
   type DesktopDialogWindow,
-} from '@bitsentry-ce/core/features/runbooks/desktop-dialog.handlers'
+} from '@bitsentry-ce/core/features/runbooks/create-desktop-dialog-handlers'
 import {
   approveRunbookExportPath,
   approveRunbookImportPaths,

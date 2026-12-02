@@ -2,7 +2,7 @@ import {
   OAUTH_CALLBACK_CHANNEL,
   type OAuthCallbackPayload,
 } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-callback'
-import { createDesktopEditionOAuthCallbackBindings } from '@bitsentry-ce/core/features/desktop/desktop-oauth-callback-bindings'
+import { createDesktopEditionOAuthCallbackBindings } from '@bitsentry-ce/core/features/desktop/create-desktop-edition-oauth-callback-bindings'
 
 const desktopOAuthCallback = createDesktopEditionOAuthCallbackBindings('ce')
 

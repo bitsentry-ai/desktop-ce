@@ -1,42 +1,103 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CreateArgs, DbRow, FindManyArgs, FindUniqueArgs } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
+import { afterEach, describe, expect, it, vi, type MockedFunction } from "vitest";
 
 import type { DesktopRunbookExportArtifactV1 } from "@bitsentry-ce/core/features/runbooks/desktop-runbook-ce.types";
-import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from "@bitsentry-ce/core/features/runbooks/desktop-runbook-handler-yaml-bindings";
-import { DesktopRunbookStore as RunbookStore } from "@bitsentry-ce/core/features/runbooks/desktop-runbook.store";
+import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from "@bitsentry-ce/core/features/runbooks/create-desktop-yaml-runbook-handlers";
+import {
+  DesktopRunbookStore as RunbookStore,
+  type DesktopRunbookStoreGlobalVariablesService,
+} from "@bitsentry-ce/core/features/runbooks/desktop-runbook.store";
+import type { DesktopRunbookHandlersDatabase } from "@bitsentry-ce/core/features/runbooks/create-desktop-runbook-handlers";
 
-function createDb(overrides?: Partial<Record<string, unknown>>) {
+type MockedDesktopRunbookDatabase = {
+  [K in keyof DesktopRunbookHandlersDatabase]: DesktopRunbookHandlersDatabase[K] extends (
+    ...args: never[]
+  ) => Promise<infer _Result>
+    ? MockedFunction<DesktopRunbookHandlersDatabase[K]>
+    : {
+        [M in keyof DesktopRunbookHandlersDatabase[K]]: DesktopRunbookHandlersDatabase[K][M] extends (
+          ...args: never[]
+        ) => Promise<infer _Result>
+          ? MockedFunction<DesktopRunbookHandlersDatabase[K][M]>
+          : DesktopRunbookHandlersDatabase[K][M];
+      };
+};
+
+type DesktopRunbookDbOverrides = {
+  [K in "runbook" | "runbookAction" | "errorSource" | "auditLog"]?: Partial<
+    MockedDesktopRunbookDatabase[K]
+  >;
+};
+
+function createDb(
+  overrides: DesktopRunbookDbOverrides = {},
+): MockedDesktopRunbookDatabase {
   return {
     runbook: {
-      findMany: vi.fn(() => []),
-      create: vi.fn(
-        ({ data }: { data: Record<string, unknown> }) => data,
-      ),
-      delete: vi.fn(() => {}),
-      ...(overrides?.runbook as Record<string, unknown> | undefined),
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      create: vi.fn(async ({ data }) => data),
+      update: vi.fn(async ({ data }) => data),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+      delete: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      groupBy: vi.fn(async () => []),
+      upsert: vi.fn(async ({ create }) => create),
+      ...overrides.runbook,
     },
     runbookAction: {
-      findMany: vi.fn(() => []),
-      create: vi.fn(
-        ({ data }: { data: Record<string, unknown> }) => data,
-      ),
-      deleteMany: vi.fn(() => {}),
-      ...(overrides?.runbookAction as Record<string, unknown> | undefined),
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      create: vi.fn(async ({ data }) => data),
+      update: vi.fn(async ({ data }) => data),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+      delete: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      groupBy: vi.fn(async () => []),
+      upsert: vi.fn(async ({ create }) => create),
+      ...overrides.runbookAction,
     },
     errorSource: {
-      findMany: vi.fn(() => []),
-      create: vi.fn(({ data }: { data: Record<string, unknown> }) => ({
-        ...data,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      })),
-      findUnique: vi.fn(() => null),
-      ...(overrides?.errorSource as Record<string, unknown> | undefined),
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      create: vi.fn(async ({ data }) => data),
+      update: vi.fn(async ({ data }) => data),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+      delete: vi.fn(async () => ({})),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      groupBy: vi.fn(async () => []),
+      upsert: vi.fn(async ({ create }) => create),
+      ...overrides.errorSource,
     },
+    auditLog: {
+      create: vi.fn(async () => ({})),
+      ...overrides.auditLog,
+    },
+    $executeRawUnsafe: vi.fn(async () => null),
+  } satisfies DesktopRunbookHandlersDatabase;
+}
+
+function createGlobalVariablesService(): DesktopRunbookStoreGlobalVariablesService {
+  return {
+    list: vi.fn(async () => []),
+    create: vi.fn(async (input) => ({
+      ...input,
+      id: "global-1",
+      scope: { product: "bitsentry-desktop", owner: "local_app" },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    })),
   };
 }
 
 function createStore(
-  dbOverrides?: Partial<Record<string, unknown>>,
+  dbOverrides?: DesktopRunbookDbOverrides,
   errorSourceCredentialsStore?: {
     get: (sourceId: string) => Promise<{ accessToken: string | null; refreshToken: string | null }>;
     set: (sourceId: string, credentials: { accessToken: string | null; refreshToken: string | null }) => Promise<void>;
@@ -44,15 +105,13 @@ function createStore(
   },
 ) {
   const db = createDb(dbOverrides);
-  const globalVariablesService = {
-    list: vi.fn(() => []),
-  };
+  const globalVariablesService = createGlobalVariablesService();
 
   return {
     db,
     store: new RunbookStore(
-      db as never,
-      globalVariablesService as never,
+      db,
+      globalVariablesService,
       errorSourceCredentialsStore,
     ),
   };
@@ -90,7 +149,7 @@ describe("RunbookStore exportRunbooks", () => {
     const { store } = createStore(
       {
         runbook: {
-          findUnique: vi.fn(() => ({
+          findUnique: vi.fn(async () => ({
             id: "runbook-1",
             title: "Sentry triage",
             description: "",
@@ -100,7 +159,7 @@ describe("RunbookStore exportRunbooks", () => {
           })),
         },
         runbookAction: {
-          findMany: vi.fn(() => [
+          findMany: vi.fn(async () => [
             {
               id: "action-1",
               runbookId: "runbook-1",
@@ -113,7 +172,7 @@ describe("RunbookStore exportRunbooks", () => {
           ]),
         },
         errorSource: {
-          findUnique: vi.fn(() => source),
+          findUnique: vi.fn(async () => source),
         },
       },
       credentialsStore,
@@ -152,13 +211,13 @@ describe("RunbookStore list", () => {
       title: id,
       command: "true",
     });
-    const actionFindMany = vi.fn(() => [
+    const actionFindMany = vi.fn(async () => [
       actionRow("a-first", "runbook-a", 0),
       actionRow("b-only", "runbook-b", 0),
       actionRow("a-second", "runbook-a", 1),
     ]);
     const { store } = createStore({
-      runbook: { findMany: vi.fn(() => [runbookRow("runbook-a"), runbookRow("runbook-b"), runbookRow("runbook-c")]) },
+      runbook: { findMany: vi.fn(async () => [runbookRow("runbook-a"), runbookRow("runbook-b"), runbookRow("runbook-c")]) },
       runbookAction: { findMany: actionFindMany },
     });
 
@@ -185,7 +244,7 @@ describe("RunbookStore importRunbooks", () => {
     };
     const { store } = createStore({
       runbook: {
-        findMany: vi.fn(() => [
+        findMany: vi.fn(async () => [
           {
             id: existingRunbookId,
             title: "Server health",
@@ -197,9 +256,11 @@ describe("RunbookStore importRunbooks", () => {
         ]),
       },
       runbookAction: {
-        findMany: vi.fn(({ where }: { where: { runbookId: { in: string[] } } }) =>
-          where.runbookId.in.includes(existingRunbookId) ? [action] : [],
-        ),
+        findMany: vi.fn(async (args?: FindManyArgs) => {
+          const filter = args?.where?.runbookId;
+          if (filter === null || typeof filter !== "object" || filter instanceof Date || Array.isArray(filter) || !("in" in filter) || !Array.isArray(filter.in)) return [];
+          return filter.in.includes(existingRunbookId) ? [action] : [];
+        }),
       },
     });
     const artifact: DesktopRunbookExportArtifactV1 = {
@@ -248,7 +309,7 @@ describe("RunbookStore importRunbooks", () => {
     };
     const { store } = createStore({
       runbook: {
-        findMany: vi.fn(() => [
+        findMany: vi.fn(async () => [
           {
             id: existingRunbookId,
             title: "Server health",
@@ -260,9 +321,11 @@ describe("RunbookStore importRunbooks", () => {
         ]),
       },
       runbookAction: {
-        findMany: vi.fn(({ where }: { where: { runbookId: { in: string[] } } }) =>
-          where.runbookId.in.includes(existingRunbookId) ? [action] : [],
-        ),
+        findMany: vi.fn(async (args?: FindManyArgs) => {
+          const filter = args?.where?.runbookId;
+          if (filter === null || typeof filter !== "object" || filter instanceof Date || Array.isArray(filter) || !("in" in filter) || !Array.isArray(filter.in)) return [];
+          return filter.in.includes(existingRunbookId) ? [action] : [];
+        }),
       },
     });
     const artifact: DesktopRunbookExportArtifactV1 = {
@@ -315,7 +378,7 @@ describe("RunbookStore importRunbooks", () => {
     };
     const { store } = createStore({
       runbook: {
-        findMany: vi.fn(() => [
+        findMany: vi.fn(async () => [
           {
             id: existingRunbookId,
             title: "Existing plugin runbook",
@@ -327,9 +390,11 @@ describe("RunbookStore importRunbooks", () => {
         ]),
       },
       runbookAction: {
-        findMany: vi.fn(({ where }: { where: { runbookId: { in: string[] } } }) =>
-          where.runbookId.in.includes(existingRunbookId) ? [action] : [],
-        ),
+        findMany: vi.fn(async (args?: FindManyArgs) => {
+          const filter = args?.where?.runbookId;
+          if (filter === null || typeof filter !== "object" || filter instanceof Date || Array.isArray(filter) || !("in" in filter) || !Array.isArray(filter.in)) return [];
+          return filter.in.includes(existingRunbookId) ? [action] : [];
+        }),
       },
     });
     const artifact: DesktopRunbookExportArtifactV1 = {
@@ -370,23 +435,23 @@ describe("RunbookStore importRunbooks", () => {
   });
 
   it("omits empty plugin auth after import round-trip", async () => {
-    const storedRunbooks: Array<Record<string, unknown>> = [];
-    const storedActions: Array<Record<string, unknown>> = [];
+    const storedRunbooks: Array<DbRow> = [];
+    const storedActions: Array<DbRow> = [];
     const { store } = createStore({
       runbook: {
-        findMany: vi.fn(() => storedRunbooks),
-        findUnique: vi.fn(({ where }: { where: { id: string } }) =>
+        findMany: vi.fn(async () => storedRunbooks),
+        findUnique: vi.fn(async ({ where }: FindUniqueArgs) =>
           storedRunbooks.find((runbook) => runbook.id === where.id) ?? null),
-        create: vi.fn(({ data }: { data: Record<string, unknown> }) => {
+        create: vi.fn(async ({ data }: CreateArgs) => {
           const row = { deletedAt: null, ...data };
           storedRunbooks.push(row);
           return row;
         }),
       },
       runbookAction: {
-        findMany: vi.fn(({ where }: { where: { runbookId: string } }) =>
-          storedActions.filter((action) => action.runbookId === where.runbookId)),
-        create: vi.fn(({ data }: { data: Record<string, unknown> }) => {
+        findMany: vi.fn(async (args?: FindManyArgs) =>
+          storedActions.filter((action) => action.runbookId === args?.where?.runbookId)),
+        create: vi.fn(async ({ data }: CreateArgs) => {
           storedActions.push(data);
           return data;
         }),
@@ -470,7 +535,7 @@ describe("RunbookStore importRunbooks", () => {
     const existingSourceId = "source-existing";
     const { store, db } = createStore({
       errorSource: {
-        findMany: vi.fn(() => [
+        findMany: vi.fn(async () => [
           {
             id: existingSourceId,
             sourceType: "github",
@@ -718,7 +783,7 @@ describe("Runbook import handlers", () => {
       db as never,
       {
         executionService: {} as never,
-        globalVariablesService: { list: vi.fn(() => []) } as never,
+        globalVariablesService: { list: vi.fn(async () => []) } as never,
         errorSourceCredentialsStore: credentialsStore,
       },
       { edition: "ce" },
@@ -770,7 +835,7 @@ describe("Runbook import handlers", () => {
 
   it("starts GUI executions through the runbook gateway", async () => {
     const db = createDb({
-      auditLog: { create: vi.fn(() => undefined) },
+      auditLog: { create: vi.fn(async () => ({})) },
     });
     const executionService = {
       start: vi.fn(),
@@ -794,7 +859,7 @@ describe("Runbook import handlers", () => {
       db as never,
       {
         executionService: executionService as never,
-        globalVariablesService: { list: vi.fn(() => []) } as never,
+        globalVariablesService: { list: vi.fn(async () => []) } as never,
       },
       { edition: "ce", runbookGateway: runbookGateway as never },
     );
@@ -821,8 +886,8 @@ describe("Runbook import handlers", () => {
       } as never);
       const executionService = { start: vi.fn(async () => ({ executionId: "exec-1", resultId: "result-1" })), get: vi.fn(), cancel: vi.fn() };
       const handlers = createRunbookHandlers(
-        createDb({ auditLog: { create: vi.fn(() => undefined) } }) as never,
-        { executionService: executionService as never, globalVariablesService: { list: vi.fn(() => []) } as never },
+        createDb({ auditLog: { create: vi.fn(async () => ({})) } }) as never,
+        { executionService: executionService as never, globalVariablesService: { list: vi.fn(async () => []) } as never },
         { edition: "ce" },
       );
       return { executionService, handlers };
@@ -847,7 +912,7 @@ describe("Runbook import handlers", () => {
     const db = createDb();
     const executionService = {};
     const globalVariablesService = {
-      list: vi.fn(() => []),
+      list: vi.fn(async () => []),
     };
     const handlers = createRunbookHandlers(
       db as never,
@@ -890,7 +955,7 @@ describe("Runbook import handlers", () => {
     const db = createDb();
     const executionService = {};
     const globalVariablesService = {
-      list: vi.fn(() => []),
+      list: vi.fn(async () => []),
     };
     const handlers = createRunbookHandlers(
       db as never,
@@ -933,7 +998,7 @@ describe("Runbook import handlers", () => {
 
 
 it("rejects stage-less canonical diagnosis in both store write paths before writes", async () => {
-  const { store, db } = createStore({ runbook: { findUnique: vi.fn(() => ({ id: "runbook", title: "Runbook" })) } });
+  const { store, db } = createStore({ runbook: { findUnique: vi.fn(async () => ({ id: "runbook", title: "Runbook" })) } });
   const action = { id: "action", type: "diagnosis", title: "Incomplete" };
   await expect(store.saveAction({ runbookId: "runbook", action })).rejects.toThrow("require a stage");
   await expect(store.updateActions({ runbookId: "runbook", actions: [action] })).rejects.toThrow("require a stage");

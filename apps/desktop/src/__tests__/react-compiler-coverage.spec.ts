@@ -6,9 +6,17 @@ import { describe, expect, it } from 'vitest'
 const desktopRoot = NodePath.resolve(__dirname, '../..')
 const ceRoot = NodePath.resolve(desktopRoot, '../..')
 const requireFromDesktop = NodeModule.createRequire(NodePath.join(desktopRoot, 'package.json'))
-const babel: {
-  transformFileSync: (file: string, options: Record<string, unknown>) => unknown
-} = requireFromDesktop('@babel/core')
+type CompilerLogger = { logEvent: (eventName: string, event: CompilerEvent) => void }
+type BabelTransformOptions = {
+  babelrc: false
+  configFile: false
+  code: false
+  parserOpts: { plugins: string[] }
+  plugins: Array<[string, { logger: CompilerLogger }]>
+}
+const babel = requireFromDesktop('@babel/core') as {
+  transformFileSync: (file: string, options: BabelTransformOptions) => void
+}
 const compilerPlugin = requireFromDesktop.resolve('babel-plugin-react-compiler')
 
 // Files the compiler skips today. A skipped file still ships, just unmemoized.
@@ -26,7 +34,6 @@ const KNOWN_BAILOUTS = {
   'packages/components/src/investigation/IntegrationActionsView.tsx': 'try/finally',
   'packages/components/src/investigation/IntegrationDeliveriesView.tsx': 'try/finally',
   'packages/components/src/investigation/KnowledgeExecutionPanel.tsx': 'try/finally',
-  'packages/components/src/investigation/RunbookPicker.tsx': 'eslint-disable of a react-hooks rule',
   'packages/components/src/settings/CodingAgentProvidersSection.tsx': 'conditional or optional chaining inside try',
   'packages/components/src/settings/GlobalVariablesSettingsSection.tsx': 'conditional or optional chaining inside try',
   'packages/components/src/settings/TelemetrySection.tsx': 'try/finally and throw inside try',

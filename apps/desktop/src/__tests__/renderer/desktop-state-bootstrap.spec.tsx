@@ -4,22 +4,15 @@ import React, { act } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapRuntime";
+import * as DesktopIpcRuntime from "@bitsentry-ce/components/desktop/DesktopIpcRuntime";
+import * as DesktopPosthogRenderer from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+
+spyOnTranslation((key) => key);
 
 const mockIpcInvoke = vi.fn();
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
-
-vi.mock("@bitsentry-ce/components/desktop/DesktopIpcRuntime", () => ({
-  ipcInvoke: (...args: unknown[]): unknown => mockIpcInvoke(...args) as unknown,
-}));
-
-vi.mock("@bitsentry-ce/components/desktop/DesktopPosthogRenderer", () => ({
-  captureDesktopAnalyticsEvent: () => {},
-}));
+vi.spyOn(DesktopIpcRuntime, "ipcInvoke").mockImplementation((...args) => mockIpcInvoke(...args));
+vi.spyOn(DesktopPosthogRenderer, "captureDesktopAnalyticsEvent").mockImplementation(() => undefined);
 
 type RunbookExecutionEvent = {
   resultId: string;

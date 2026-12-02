@@ -17,11 +17,13 @@ import type { RunbookRecord } from "@bitsentry-ce/components/services";
 
 // jsdom has no layout APIs; drag and drop (on import) and the editor's scrolling use them.
 vi.hoisted(() => {
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  if (globalThis.ResizeObserver === undefined) {
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, writable: true, value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } });
+  }
   Element.prototype.scrollIntoView ??= () => {};
   // The preload bridge: nothing pushes events, and other calls have no data.
   const unsubscribe = () => {};
@@ -31,12 +33,12 @@ vi.hoisted(() => {
     {},
     { get: (_target, name) => (String(name).startsWith("on") ? subscribe : noData) },
   );
-  const namespaces: Record<string, unknown> = {
-    updater: { getState: async () => ({ status: "idle" }), onState: subscribe },
-  };
+  const namespaces = new Map<string, unknown>([
+    ["updater", { getState: async () => ({ status: "idle" }), onState: subscribe }],
+  ]);
   (window as { bitsentry?: unknown }).bitsentry = new Proxy(
     {},
-    { get: (_target, name) => namespaces[String(name)] ?? quietNamespace },
+    { get: (_target, name) => namespaces.get(String(name)) ?? quietNamespace },
   );
 });
 

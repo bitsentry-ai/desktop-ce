@@ -12,15 +12,9 @@ import {
   type IntegrationWriteRuntime,
 } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnIncidentTranslation } from '../helpers/spyOnIncidentTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // Keys are returned as they are, except where a value is interpolated: those use the real en-US text, so a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const english = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/i18n/src/locales/en-US/incidents.json'), 'utf8')) as Record<string, string>
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  return { useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => options === undefined ? key : fill(english[key] ?? key, options) }) }
-})
+spyOnIncidentTranslation()
 
 import IncidentIntegrationsRail, {
   IntegrationsRailTriggers,
@@ -30,17 +24,16 @@ import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investi
 import type { IntegrationDelivery, IntegrationDeliveriesPort } from '@bitsentry-ce/components/investigation/IntegrationDeliveriesView'
 import type { IntegrationResourcesPort } from '@bitsentry-ce/components/investigation/IntegrationSourcesView'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
-import type { BitsentryServicePorts, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import type { RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import { createRunbookServices } from "../helpers/createRunbookServices";
 
 const connectionId = '11111111-1111-4111-8111-111111111111'
 const runbook = {
   id: 'rb-1', title: 'Check uptime', description: '', revisionNumber: 1,
   createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z',
   actions: [{ id: 'a1', type: 'shell', title: 'Uptime', command: 'uptime' }],
-} as unknown as RunbookRecord
-const services = {
-  runbooks: { list: async () => [runbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1' }) },
-} as unknown as BitsentryServicePorts
+} satisfies RunbookRecord
+const services = { runbooks: createRunbookServices({ list: async () => [runbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1', resultId: 'result-1' }) }) }
 
 function ticket(overrides: Partial<IntegrationResource> = {}): IntegrationResource {
   return {
@@ -500,8 +493,8 @@ describe('a refused approval in the rail', () => {
     const proposal = await service.propose('incident-1', { connectionId, actionId: 'create_document', input: { title: 'Exact approved title' } })
     const port: IntegrationOperationsPort = {
       list: (threadId) => service.list(threadId),
-      approve: (threadId, id, closeRequested) => service.approve(threadId, id, closeRequested),
-      cancel: (threadId, id) => service.cancel(threadId, id),
+      approve: async (threadId, id, closeRequested) => { await service.approve(threadId, id, closeRequested); },
+      cancel: async (threadId, id) => { await service.cancel(threadId, id); },
     }
     render(<Host operations={port} />)
     await waitFor(() => { expect(railIsOpen()).toBe(true) })

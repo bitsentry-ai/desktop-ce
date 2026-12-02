@@ -9,8 +9,11 @@ import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { getModelCapability } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { ModelCatalogEntry } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
-let traitTranslations: Record<string, string> = {
+spyOnTranslation((key) => traitTranslations.get(key) ?? key)
+
+let traitTranslations = new Map(Object.entries({
   "common.traitsDropdown.reasoning": "Reasoning",
   "common.traitsDropdown.reasoningExtraHigh": "Extra High",
   "common.traitsDropdown.reasoningExtraHighShort": "xHigh",
@@ -20,18 +23,12 @@ let traitTranslations: Record<string, string> = {
   "common.traitsDropdown.reasoningMedium": "Medium",
   "common.traitsDropdown.reasoningUltrathink": "Ultrathink",
   "common.traitsDropdown.reasoningUltrathinkShort": "Ultra",
-};
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => traitTranslations[key] ?? key,
-  }),
 }));
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  traitTranslations = {
+  traitTranslations = new Map(Object.entries({
     "common.traitsDropdown.reasoning": "Reasoning",
     "common.traitsDropdown.reasoningExtraHigh": "Extra High",
     "common.traitsDropdown.reasoningExtraHighShort": "xHigh",
@@ -41,7 +38,7 @@ afterEach(() => {
     "common.traitsDropdown.reasoningMedium": "Medium",
     "common.traitsDropdown.reasoningUltrathink": "Ultrathink",
     "common.traitsDropdown.reasoningUltrathinkShort": "Ultra",
-  };
+  }));
 });
 
 function derivedEffortModel(
@@ -264,7 +261,7 @@ describe("ChatBubble waiting state", () => {
 
 describe("Composer traits", () => {
   it("renders translated CLI fallback effort labels", () => {
-    traitTranslations = {
+    traitTranslations = new Map(Object.entries({
       "common.traitsDropdown.reasoning": "Penalaran",
       "common.traitsDropdown.reasoningExtraHigh": "Sangat Tinggi",
       "common.traitsDropdown.reasoningExtraHighShort": "Sangat Tinggi",
@@ -274,7 +271,7 @@ describe("Composer traits", () => {
       "common.traitsDropdown.reasoningMedium": "Sedang",
       "common.traitsDropdown.reasoningUltrathink": "Berpikir Ultra",
       "common.traitsDropdown.reasoningUltrathinkShort": "Ultra",
-    };
+    }));
 
     render(
       <Composer

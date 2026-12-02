@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -99,7 +100,7 @@ describe("desktop state handlers", () => {
 
   it("omits empty plugin auth after state bootstrap round-trip", async () => {
     const { db, runbookActionCreate } = createDesktopStateDatabase();
-    const storedActions: Array<Record<string, unknown>> = [];
+    const storedActions: Array<JsonObject> = [];
     const runbookRow = {
       id: "runbook-empty-auth",
       title: "Empty auth runbook",
@@ -112,7 +113,7 @@ describe("desktop state handlers", () => {
     const runbookActionFindMany = db.runbookAction.findMany as ReturnType<typeof vi.fn>;
     const runbookFindMany = db.runbook.findMany as ReturnType<typeof vi.fn>;
 
-    runbookActionCreate.mockImplementation(({ data }: { data: Record<string, unknown> }) => {
+    runbookActionCreate.mockImplementation(({ data }: { data: JsonObject }) => {
       storedActions.push(data);
       return data;
     });

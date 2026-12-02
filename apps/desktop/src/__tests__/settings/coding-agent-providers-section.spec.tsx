@@ -3,40 +3,34 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import * as desktopApiModule from '@bitsentry-ce/components/services/desktop-api'
+import * as autoSaveModule from '@bitsentry-ce/components/hooks/useDebouncedAutoSave'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-const mocks = vi.hoisted(() => ({
+spyOnTranslation((key) => key)
+
+const mocks = {
   getProviders: vi.fn(),
   getSettings: vi.fn(),
   listModels: vi.fn(),
   saveProvider: vi.fn(),
   saveSettings: vi.fn(),
-}))
+}
 
-vi.mock('@bitsentry-ce/components/services/desktop-api', () => ({
-  getDesktopApi: () => ({
-    llm: {
-      getProviders: mocks.getProviders,
-      saveProvider: mocks.saveProvider,
-      local: {
-        getSettings: mocks.getSettings,
-        saveSettings: mocks.saveSettings,
-        detectBinary: vi.fn(),
-        probe: vi.fn(),
-        listModels: mocks.listModels,
-      },
+vi.spyOn(desktopApiModule, 'getDesktopApi').mockReturnValue({
+  llm: {
+    getProviders: mocks.getProviders,
+    saveProvider: mocks.saveProvider,
+    local: {
+      getSettings: mocks.getSettings,
+      saveSettings: mocks.saveSettings,
+      detectBinary: vi.fn(),
+      probe: vi.fn(),
+      listModels: mocks.listModels,
     },
-  }),
-}))
-
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}))
-
-vi.mock('@bitsentry-ce/components/hooks/useDebouncedAutoSave', () => ({
-  useDebouncedAutoSave: () => ({ status: 'idle', error: null }),
-}))
+  },
+})
+vi.spyOn(autoSaveModule, 'useDebouncedAutoSave').mockReturnValue({ status: 'idle', error: null })
 
 import {
   CodingAgentProvidersSection,

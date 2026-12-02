@@ -9,22 +9,19 @@ import { notifyIncidentAttentionChanged } from "@bitsentry-ce/components/layout/
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import type { IncidentThread } from "@bitsentry-ce/components/investigation/incidents/types";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({
-    relativeTime: (value: string) => value,
-  }),
-  useTranslation: () => ({
-    t: (key: string) =>
-      ({
-        "navigation.navbar.incidents": "Incidents",
-        "navigation.navbar.incidentStatus.completed": "Completed",
-        "navigation.navbar.incidentStatus.failed": "Failed",
-        "navigation.navbar.incidentStatus.needsInput": "Needs your input",
-        "navigation.navbar.incidentStatus.working": "Working",
-      })[key] ?? key,
-  }),
-}));
+spyOnRelativeTime();
+spyOnTranslation((key) =>
+  ({
+    "navigation.navbar.incidents": "Incidents",
+    "navigation.navbar.incidentStatus.completed": "Completed",
+    "navigation.navbar.incidentStatus.failed": "Failed",
+    "navigation.navbar.incidentStatus.needsInput": "Needs your input",
+    "navigation.navbar.incidentStatus.working": "Working",
+  })[key] ?? key,
+);
 
 type AgentEventHandler = (data: { sessionId: string; kind: "snapshot"; sequence: number; event: unknown; snapshot?: { threadState: string } }) => void;
 

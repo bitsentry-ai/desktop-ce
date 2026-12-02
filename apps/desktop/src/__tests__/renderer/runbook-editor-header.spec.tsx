@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 // @vitest-environment jsdom
 
 import React from "react";
@@ -7,7 +8,7 @@ import { RunbookEditorHeader } from "@bitsentry-ce/components/desktop/runbook/Ru
 import type { RunbookRecord } from "@bitsentry-ce/components/services";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 
-const translations: Record<string, string> = {
+const translations = new Map<string, string>(Object.entries({
   "runbooks.runbook.run": "Run",
   "runbooks.runbook.runRunbook": "Run runbook",
   "runbooks.runbook.exportRunbook": "Export runbook",
@@ -21,13 +22,13 @@ const translations: Record<string, string> = {
   "runbooks.runbook.showFullDescription": "Show more",
   "runbooks.runbook.showShortDescription": "Show less",
   "common.actions.new": "New",
-};
+} satisfies Record<string, string>));
 
-function t(key: string, options?: Record<string, unknown>) {
+function t(key: string, options?: JsonObject) {
   if (key === "runbooks.runbooks.actionCount") {
     return `${String(options?.count)} actions`;
   }
-  return translations[key] ?? key;
+  return translations.get(key) ?? key;
 }
 
 function makeRunbook(actionCount: number): RunbookRecord {

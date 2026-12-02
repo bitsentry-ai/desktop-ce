@@ -1,19 +1,23 @@
 // @vitest-environment jsdom
 
-import { createElement, type ReactNode } from 'react'
+import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import * as DashboardLayoutModule from '@bitsentry-ce/components/layout/DashboardLayout'
+import * as AppearanceSettingsModule from '@bitsentry-ce/components/settings/AppearanceSettingsSection'
+import * as UpdateSettingsModule from '@bitsentry-ce/components/settings/UpdateSettingsSection'
+import * as PluginsSettingsModule from '@bitsentry-ce/components/settings/PluginsSettingsSection'
+import * as GlobalVariablesSettingsModule from '@bitsentry-ce/components/settings/GlobalVariablesSettingsSection'
+import * as CodingAgentProvidersModule from '@bitsentry-ce/components/settings/CodingAgentProvidersSection'
+import * as TelemetrySettingsModule from '@bitsentry-ce/components/settings/TelemetrySection'
+import * as HelpSectionModule from '@bitsentry-ce/components/tutorial/HelpSection'
+import * as ShortcutsModule from '@bitsentry-ce/components/shortcuts'
+import * as ToastModule from '@bitsentry-ce/components/hooks/use-toast'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}))
-
-vi.mock('@bitsentry-ce/components/layout/DashboardLayout', () => ({
-  default: ({ children }: { children: ReactNode }) => createElement('main', null, children),
-}))
+spyOnTranslation((key) => key)
+vi.spyOn(DashboardLayoutModule, 'default').mockImplementation(({ children }) => createElement('main', null, children))
 
 function stubSection(id: string) {
   return () => createElement('section', { id, 'data-testid': `section-${id}` }, id)
@@ -22,35 +26,17 @@ function stubSection(id: string) {
 const extraSections = [{ labelKey: 'navigation.navbar.llmProviders', hash: 'llm-providers' }];
 const additionalSection = createElement('section', { id: 'llm-providers', 'data-testid': 'section-llm-providers' });
 
-vi.mock('@bitsentry-ce/components/settings/AppearanceSettingsSection', () => ({
-  AppearanceSettingsSection: () => createElement('div', { 'data-testid': 'appearance-rows' }),
-}))
-vi.mock('@bitsentry-ce/components/settings/UpdateSettingsSection', () => ({
-  UpdateSettingsSection: () => null,
-}))
-vi.mock('@bitsentry-ce/components/settings/PluginsSettingsSection', () => ({
-  PluginsSettingsSection: stubSection('plugins'),
-}))
-vi.mock('@bitsentry-ce/components/settings/GlobalVariablesSettingsSection', () => ({
-  GlobalVariablesSettingsSection: stubSection('global-variables'),
-}))
-vi.mock('@bitsentry-ce/components/settings/CodingAgentProvidersSection', () => ({
-  CodingAgentProvidersSection: stubSection('coding-agents'),
-}))
-vi.mock('@bitsentry-ce/components/settings/TelemetrySection', () => ({
-  TelemetrySection: stubSection('telemetry'),
-}))
-vi.mock('@bitsentry-ce/components/tutorial/HelpSection', () => ({
-  HelpSection: () => createElement('div', { 'data-testid': 'help-tours' }),
-}))
-vi.mock('@bitsentry-ce/components/shortcuts', () => ({
-  defaultNavigationCommands: () => [],
-  KeyboardShortcutsList: () => createElement('div', { 'data-testid': 'shortcut-list' }),
-}))
-const toast = vi.hoisted(() => vi.fn())
-vi.mock('@bitsentry-ce/components/hooks/use-toast', () => ({
-  useToast: () => ({ toast }),
-}))
+vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('div', { 'data-testid': 'appearance-rows' }))
+vi.spyOn(UpdateSettingsModule, 'UpdateSettingsSection').mockReturnValue(null)
+vi.spyOn(PluginsSettingsModule, 'PluginsSettingsSection').mockImplementation(stubSection('plugins'))
+vi.spyOn(GlobalVariablesSettingsModule, 'GlobalVariablesSettingsSection').mockImplementation(stubSection('global-variables'))
+vi.spyOn(CodingAgentProvidersModule, 'CodingAgentProvidersSection').mockImplementation(stubSection('coding-agents'))
+vi.spyOn(TelemetrySettingsModule, 'TelemetrySection').mockImplementation(stubSection('telemetry'))
+vi.spyOn(HelpSectionModule, 'HelpSection').mockReturnValue(createElement('div', { 'data-testid': 'help-tours' }))
+vi.spyOn(ShortcutsModule, 'defaultNavigationCommands').mockReturnValue([])
+vi.spyOn(ShortcutsModule, 'KeyboardShortcutsList').mockReturnValue(createElement('div', { 'data-testid': 'shortcut-list' }))
+const toast = vi.fn()
+vi.spyOn(ToastModule, 'useToast').mockReturnValue({ toasts: [], toast, dismiss: vi.fn() })
 
 import { DesktopAppSettingsScaffold } from '@bitsentry-ce/components/desktop/DesktopAppSettingsScaffold'
 

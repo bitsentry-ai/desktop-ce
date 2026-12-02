@@ -11,29 +11,26 @@ import {
   useDiscoveredModels,
 } from '@bitsentry-ce/components/llm/modelDiscovery'
 import { resolveSyncedModelId } from '@bitsentry-ce/components/investigation/provider-selection'
+import { initI18nForTests } from './helpers/initI18nForTests'
 
-const mocks = vi.hoisted(() => ({
-  getDesktopApi: vi.fn(),
-  listModels: vi.fn(),
-}))
+initI18nForTests()
 
-vi.mock('../../../../packages/components/src/services/desktop-api', () => ({
-  getDesktopApi: mocks.getDesktopApi,
-}))
+const listModels = vi.fn()
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { provider?: string }) => ({
-      'common.modelPicker.modelsUnavailable': 'Unable to load models',
-      'common.modelPicker.noModelsFound': 'No models found',
-      'common.modelPicker.searchModels': 'Search models...',
-      'common.modelPicker.addToFavorites': 'Add to favorites',
-      'common.modelPicker.removeFromFavorites': 'Remove from favorites',
-      'common.modelPicker.providerLockedDuringActiveConversation': 'Provider locked to {{provider}} during active conversation',
-      'common.incidents.selectModel': 'Select model',
-    }[key] ?? key).replace('{{provider}}', options?.provider ?? ''),
-  }),
-}))
+type BitsentryWindow = { bitsentry?: unknown }
+
+function installDesktopApi(): void {
+  ;(window as BitsentryWindow).bitsentry = {
+    llm: {
+      getProviders: vi.fn(async () => []),
+      listModels,
+    },
+  }
+}
+
+function uninstallDesktopApi(): void {
+  delete (window as BitsentryWindow).bitsentry
+}
 
 function createProviderConfig(overrides: Partial<SavedProviderConfig> = {}): SavedProviderConfig {
   return {
@@ -49,9 +46,7 @@ function createProviderConfig(overrides: Partial<SavedProviderConfig> = {}): Sav
 }
 
 function renderPicker(config: SavedProviderConfig = createProviderConfig()): void {
-  mocks.getDesktopApi.mockReturnValue({
-    llm: { listModels: mocks.listModels },
-  })
+  installDesktopApi()
   render(
     <ModelPicker
       selectedProviderKey="anthropic"
@@ -95,13 +90,13 @@ function SelectionHarness() {
 describe('ModelPicker live API models', () => {
   afterEach(() => {
     cleanup()
+    uninstallDesktopApi()
     clearDiscoveredModels('anthropic')
-    mocks.getDesktopApi.mockReset()
-    mocks.listModels.mockReset()
+    listModels.mockReset()
   })
 
   it('renders a live Anthropic model that is absent from the catalog', async () => {
-    mocks.listModels.mockResolvedValue({
+    listModels.mockResolvedValue({
       providerKey: 'anthropic',
       models: ['claude-opus-4-8'],
       count: 1,
@@ -115,16 +110,14 @@ describe('ModelPicker live API models', () => {
   })
 
   it('keeps a live model selected after the provider sync effect runs', async () => {
-    mocks.listModels.mockResolvedValue({
+    listModels.mockResolvedValue({
       providerKey: 'anthropic',
       models: ['claude-opus-4-8'],
       count: 1,
       fetchedAt: '2026-08-10T00:00:00.000Z',
     })
 
-    mocks.getDesktopApi.mockReturnValue({
-      llm: { listModels: mocks.listModels },
-    })
+    installDesktopApi()
     render(<SelectionHarness />)
     fireEvent.click(screen.getByRole('button'))
 
@@ -139,7 +132,7 @@ describe('ModelPicker live API models', () => {
   })
 
   it('silently falls back to the catalog when the API key is missing', async () => {
-    mocks.listModels.mockRejectedValue(new Error('Anthropic API key is required'))
+    listModels.mockRejectedValue(new Error('Anthropic API key is required'))
 
     renderPicker(createProviderConfig({ hasApiKey: false, apiKey: undefined }))
 
@@ -148,7 +141,7 @@ describe('ModelPicker live API models', () => {
   })
 
   it('renders the unavailable state when live model loading fails', async () => {
-    mocks.listModels.mockRejectedValue(new Error('Anthropic request failed'))
+    listModels.mockRejectedValue(new Error('Anthropic request failed'))
 
     renderPicker()
 

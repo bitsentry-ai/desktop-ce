@@ -27,7 +27,7 @@ const loadNotarize = async (): Promise<
   return import('@electron/notarize');
 };
 
-export default async function notarizing(context: NotarizeContext) {
+export default async function notarize(context: NotarizeContext): Promise<void> {
   const { electronPlatformName, appOutDir } = context;
 
   // Only notarize macOS builds
@@ -58,9 +58,9 @@ export default async function notarizing(context: NotarizeContext) {
 
   console.log(`  • Notarizing ${appPath} ...`);
 
-  const { notarize } = await loadNotarize();
+  const { notarize: runNotarization } = await loadNotarize();
 
-  await notarize({
+  await runNotarization({
     appPath,
     appleId,
     appleIdPassword,

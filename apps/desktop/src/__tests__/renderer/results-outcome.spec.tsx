@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 // @vitest-environment jsdom
 
 import React from "react";
@@ -16,7 +17,7 @@ import {
   resultsStepStatusClass,
 } from "@bitsentry-ce/components/runbook/resultsStepStyles";
 
-const messages: Record<string, string> = {
+const messages = new Map<string, string>(Object.entries({
   "common.results.outcomeCompleted": "Completed {{completed}} of {{count}} steps in {{duration}}",
   "common.results.outcomeCompletedSteps": "Completed {{completed}} of {{count}} steps",
   "common.results.outcomeFailedAt": "Failed at step {{position}} of {{total}}: {{title}}",
@@ -30,10 +31,10 @@ const messages: Record<string, string> = {
   "common.results.durationSeconds": "{{value}} s",
   "common.results.durationMinutes": "{{minutes}} min {{seconds}} s",
   "common.results.durationHours": "{{hours}} h {{minutes}} min",
-};
+} satisfies Record<string, string>));
 
-function t(key: string, options: Record<string, unknown> = {}) {
-  const template = messages[key] ?? key;
+function t(key: string, options: JsonObject = {}) {
+  const template = messages.get(key) ?? key;
   return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(options[name]));
 }
 

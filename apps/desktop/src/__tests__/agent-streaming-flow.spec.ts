@@ -52,7 +52,7 @@ async function startStreamingSession(historyLength: number, deltaCount = 0) {
   const sessionId = await service.send({ sessionId: 'session-1', incidentThreadId: 'thread-1', message: 'Go on' })
   await vi.advanceTimersByTimeAsync(100)
   const emit = (event: AgentEventData) => {
-    (service as unknown as { sendEvent(id: string, data: AgentEventData): void }).sendEvent(sessionId, event)
+    service["sendEvent"](sessionId, event)
   }
   return { service, sent, emit, streamText }
 }

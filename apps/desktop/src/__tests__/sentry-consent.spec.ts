@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import log from "electron-log";
+
+vi.spyOn(log, "info").mockImplementation(() => undefined);
+vi.spyOn(log, "warn").mockImplementation(() => undefined);
 
 const sentryMocks = vi.hoisted(() => ({
   moduleLoadMock: vi.fn(),
@@ -8,13 +12,6 @@ const sentryMocks = vi.hoisted(() => ({
   captureMessageMock: vi.fn(),
   addBreadcrumbMock: vi.fn(),
   startInactiveSpanMock: vi.fn(),
-}));
-
-vi.mock("electron-log", () => ({
-  default: {
-    info: vi.fn(),
-    warn: vi.fn(),
-  },
 }));
 
 const importSentryModule = async (releaseChannel = "stable") => {

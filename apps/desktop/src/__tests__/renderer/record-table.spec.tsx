@@ -2,7 +2,7 @@
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   RECORD_TABLE_MAX_ROWS,
   findRecordTable,
@@ -12,13 +12,11 @@ import {
   readableKey,
 } from "@bitsentry-ce/components/runbook/recordTable";
 import { RunOutputBlock } from "@bitsentry-ce/components/runbook/RunOutputBlock";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { count?: number }) =>
-      options?.count === undefined ? key : `${key}:${String(options.count)}`,
-  }),
-}));
+spyOnTranslation((key, options) =>
+  options?.count === undefined ? key : `${key}:${String(options.count)}`,
+);
 
 afterEach(() => {
   cleanup();

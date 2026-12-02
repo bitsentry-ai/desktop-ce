@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCodingAgentsProcessEnv } from '@bitsentry-ce/coding-agents/coding-agents-process-env'
 
+const TEST_HOME = path.join(os.tmpdir(), 'bitsentry-home')
+
 describe('createCodingAgentsProcessEnv', () => {
   const tempDirs: string[] = []
 
@@ -64,7 +66,7 @@ describe('createCodingAgentsProcessEnv', () => {
 
   it('forwards only the environment needed to locate and run the local CLI', () => {
     const env = createCodingAgentsProcessEnv({
-      HOME: '/tmp/bitsentry-home', // eslint-disable-line sonarjs/publicly-writable-directories -- Test-only environment value; no directory is accessed.
+      HOME: TEST_HOME,
       PATH: '/usr/bin',
       LANG: 'en_US.UTF-8',
       OPENAI_API_KEY: 'must-not-reach-child-process',
@@ -73,7 +75,7 @@ describe('createCodingAgentsProcessEnv', () => {
     })
 
     expect(env).toMatchObject({
-      HOME: '/tmp/bitsentry-home', // eslint-disable-line sonarjs/publicly-writable-directories -- Test-only expected environment value; no directory is accessed.
+      HOME: TEST_HOME,
       PATH: '/usr/bin',
       LANG: 'en_US.UTF-8',
     })

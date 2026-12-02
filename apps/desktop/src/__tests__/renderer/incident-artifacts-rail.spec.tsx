@@ -21,11 +21,12 @@ import type {
   RunbookExecutionStepStatus,
   RunbookExecutionStatus,
 } from "@bitsentry-ce/components/services/contracts";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
+import { createRunbookServices } from "../helpers/createRunbookServices";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) => {
-      const translations: Partial<Record<string, string>> = {
+spyOnTranslation((key, options) => {
+      const translations = new Map<string, string>(Object.entries({
         "common.incidentArtifactsRail.runbookExecutionCount_one":
           "{{count}} runbook execution",
         "common.incidentArtifactsRail.runbookExecutionCount_other":
@@ -65,7 +66,7 @@ vi.mock("@bitsentry-ce/i18n", () => ({
         "common.incidentArtifactsRail.stepStatus.failed": "Failed",
         "common.incidentArtifactsRail.stepsComplete":
           "{{completed}}/{{total}} steps complete",
-      };
+      } satisfies Record<string, string>));
       const count = options?.count;
       let lookupKey = key;
       if (typeof count === "number") {
@@ -76,20 +77,18 @@ vi.mock("@bitsentry-ce/i18n", () => ({
       }
 
       let template = key;
-      const translated = translations[lookupKey];
+      const translated = translations.get(lookupKey);
       if (translated !== undefined) {
         template = translated;
       }
 
-      return template.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
+      return template.replace(/\{\{(\w+)\}\}/g, (_match: string, name: string) => {
         const value = options?.[name];
         if (typeof value === "string") return value;
         if (typeof value === "number") return String(value);
         return "";
       });
-    },
-  }),
-}));
+});
 
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
   configurable: true,
@@ -114,39 +113,6 @@ function completedAtFor(status: RunbookExecutionStatus): string | undefined {
   }
 
   return "2026-05-26T12:01:00.000Z";
-}
-
-function unusedRunbookPortMethod(method: string): () => Promise<never> {
-  return () => Promise.reject(new Error(`Unexpected runbook service call: ${method}`));
-}
-
-function createRunbookServices(): BitsentryServicePorts["runbooks"] {
-  return {
-    list: unusedRunbookPortMethod("list"),
-    get: unusedRunbookPortMethod("get"),
-    create: unusedRunbookPortMethod("create"),
-    updateMetadata: unusedRunbookPortMethod("updateMetadata"),
-    updateActions: unusedRunbookPortMethod("updateActions"),
-    saveAction: unusedRunbookPortMethod("saveAction"),
-    deleteAction: unusedRunbookPortMethod("deleteAction"),
-    reorderActions: unusedRunbookPortMethod("reorderActions"),
-    delete: unusedRunbookPortMethod("delete"),
-    exportContext: unusedRunbookPortMethod("exportContext"),
-    exportRunbooks: unusedRunbookPortMethod("exportRunbooks"),
-    importRunbooks: unusedRunbookPortMethod("importRunbooks"),
-    listTelemetryNeeds: unusedRunbookPortMethod("listTelemetryNeeds"),
-    execute: unusedRunbookPortMethod("execute"),
-    continueDiagnosis: unusedRunbookPortMethod("continueDiagnosis"),
-    getExecution: vi.fn(() => Promise.resolve(null)),
-    listExecutions: unusedRunbookPortMethod("listExecutions"),
-    listTelemetryActivity: unusedRunbookPortMethod("listTelemetryActivity"),
-    getLinkedTelemetryExecution: unusedRunbookPortMethod(
-      "getLinkedTelemetryExecution",
-    ),
-    cancelExecution: unusedRunbookPortMethod("cancelExecution"),
-    onExecutionEvent: vi.fn(() => () => {}),
-    onChanged: vi.fn(() => () => {}),
-  };
 }
 
 const RESULTS_KEY = "bitsentry_results";
@@ -197,20 +163,22 @@ function execution(
   };
 }
 
-function storedResult(
-  resultId: string,
-  executionRecord: RunbookExecutionRecord,
-  incidentThreadId: string | undefined = INCIDENT_ID,
-): {
+type StoredResult = {
   id: string;
   executionId: string;
   incidentThreadId?: string;
   runbookId: string;
   runbookTitle: string;
-  status: RunbookExecutionStatus;
+  status: RunbookExecutionRecord["status"];
   startedAt: string;
   completedAt?: string;
-} {
+};
+
+function storedResult(
+  resultId: string,
+  executionRecord: RunbookExecutionRecord,
+  incidentThreadId: string | undefined = INCIDENT_ID,
+): StoredResult {
   return {
     id: resultId,
     executionId: executionRecord.executionId,
@@ -224,7 +192,7 @@ function storedResult(
 }
 
 function writeStoredArtifacts(
-  results: Array<ReturnType<typeof storedResult>>,
+  results: StoredResult[],
   executions: Record<string, RunbookExecutionRecord>,
 ) {
   localStorage.setItem(RESULTS_KEY, JSON.stringify(results));
@@ -351,10 +319,10 @@ describe("IncidentArtifactsRail", () => {
     const restoreRunbookAuthoringProposal = vi.fn().mockResolvedValue({
       proposal: v3,
     });
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals,
       restoreRunbookAuthoringProposal,
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({
       agent,
@@ -423,7 +391,7 @@ describe("IncidentArtifactsRail", () => {
     const alpha = proposal("proposal-alpha", "artifact-alpha", "Alpha runbook");
     const beta = proposal("proposal-beta", "artifact-beta", "Beta runbook");
     const list = vi.fn().mockResolvedValue([alpha, beta]);
-    const agent = { listRunbookAuthoringProposals: list } as unknown as AgentServicePort;
+    const agent = createAgentServicePort({ listRunbookAuthoringProposals: list });
 
     const rail = renderRail({ agent });
 
@@ -498,10 +466,10 @@ describe("IncidentArtifactsRail", () => {
     const approveRunbookAuthoringProposal = vi.fn().mockResolvedValue({
       proposal,
     });
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals: vi.fn().mockResolvedValue([proposal]),
       approveRunbookAuthoringProposal,
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({ agent });
 
@@ -546,14 +514,14 @@ describe("IncidentArtifactsRail", () => {
       nextStep: "Review the proposal.",
     };
     let rejectApproval!: (error: Error) => void;
-    const approveRunbookAuthoringProposal = vi.fn(
-      () => new Promise((_resolve, reject) => { rejectApproval = reject; }),
+    const approveRunbookAuthoringProposal = vi.fn<AgentServicePort["approveRunbookAuthoringProposal"]>(
+      () => new Promise<Awaited<ReturnType<AgentServicePort["approveRunbookAuthoringProposal"]>>>((_resolve, reject) => { rejectApproval = reject; }),
     );
     const listRunbookAuthoringProposals = vi.fn().mockResolvedValue([proposal]);
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals,
       approveRunbookAuthoringProposal,
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({ agent });
 
@@ -604,9 +572,9 @@ describe("IncidentArtifactsRail", () => {
       }],
       nextStep: "Review the proposal.",
     };
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals: vi.fn().mockResolvedValue([proposal]),
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({ agent });
 
@@ -662,7 +630,7 @@ describe("IncidentArtifactsRail", () => {
         resolveFirst = resolve;
       });
     });
-    const agent = { listRunbookAuthoringProposals } as unknown as AgentServicePort;
+    const agent = createAgentServicePort({ listRunbookAuthoringProposals });
     const rail = renderRail({ agent });
 
     await waitFor(() => {
@@ -962,8 +930,8 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     );
   }
   const flush = () => act(async () => { await Promise.resolve(); });
-  const agentWith = (listRunbookAuthoringProposals: ReturnType<typeof vi.fn>) =>
-    ({ listRunbookAuthoringProposals } as unknown as AgentServicePort);
+  const agentWith = (listRunbookAuthoringProposals: AgentServicePort["listRunbookAuthoringProposals"]) =>
+    (createAgentServicePort({ listRunbookAuthoringProposals }));
 
   it("asks once for a whole streamed reply, then again when the turn finishes, and shows the final proposals", async () => {
     const final = proposalReview("proposal-stream-v1", 1, "Streamed runbook");
@@ -1044,7 +1012,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const v3 = { ...proposalReview("proposal-stream-v3", 3, "Action runbook v3"), restoredFromProposalId: v1.proposalId };
     const list = vi.fn().mockResolvedValueOnce([{ ...v1, isLatest: false }, v2]).mockResolvedValue([{ ...v1, isLatest: false }, { ...v2, isLatest: false }, v3]);
     const restore = vi.fn().mockResolvedValue({ proposal: v3 });
-    const agent = { listRunbookAuthoringProposals: list, restoreRunbookAuthoringProposal: restore } as unknown as AgentServicePort;
+    const agent = createAgentServicePort({ listRunbookAuthoringProposals: list, restoreRunbookAuthoringProposal: restore });
     const rail = renderRail({ agent, messages: turn("streaming", [proposalCall(v2)]) });
     expect((await screen.findAllByText("Action runbook v2")).length).toBeGreaterThan(0);
     const before = list.mock.calls.length;

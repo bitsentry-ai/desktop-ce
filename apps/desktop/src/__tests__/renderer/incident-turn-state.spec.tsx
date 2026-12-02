@@ -12,13 +12,11 @@ import { TurnStopContext } from "@bitsentry-ce/components/chat/turnStop";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import type { ModelCatalogEntry } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) =>
-      values === undefined ? key : `${key}(${Object.values(values).join(",")})`,
-  }),
-}));
+spyOnTranslation((key, values) =>
+  values === undefined ? key : `${key}(${Object.values(values).join(",")})`,
+);
 
 afterEach(() => {
   cleanup();

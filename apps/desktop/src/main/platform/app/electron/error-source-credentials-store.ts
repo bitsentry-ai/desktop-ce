@@ -1,6 +1,5 @@
 import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import path from "path";
-import { safeStorage } from "electron";
 
 import {
   type ErrorSourceCredentials,
@@ -45,18 +44,27 @@ async function writeStore(storePath: string, data: CredentialsFile): Promise<voi
   }
 }
 
-function assertEncryptionAvailable(): void {
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Error-source credential encryption is unavailable on this device.");
-  }
+export interface ErrorSourceCredentialEncryption {
+  isEncryptionAvailable(): boolean
+  encryptString(value: string): Buffer
+  decryptString(value: Buffer): string
 }
 
 export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreContract {
   private readonly storePath: string;
   private writeQueue: Promise<void> = Promise.resolve();
 
-  constructor(userDataPath: string) {
+  constructor(
+    userDataPath: string,
+    private readonly encryption: ErrorSourceCredentialEncryption,
+  ) {
     this.storePath = path.join(userDataPath, "auth", "error-sources.json");
+  }
+
+  private assertEncryptionAvailable(): void {
+    if (!this.encryption.isEncryptionAvailable()) {
+      throw new Error("Error-source credential encryption is unavailable on this device.");
+    }
   }
 
   private async withSerializedWrite<T>(operation: () => Promise<T>): Promise<T> {
@@ -77,8 +85,8 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
     const record = (await readStore(this.storePath)).sources[sourceId];
     if (record === undefined) return { accessToken: null, refreshToken: null };
     try {
-      assertEncryptionAvailable();
-      const parsed = JSON.parse(safeStorage.decryptString(Buffer.from(record.encryptedValue, "base64"))) as Partial<ErrorSourceCredentials>;
+      this.assertEncryptionAvailable();
+      const parsed = JSON.parse(this.encryption.decryptString(Buffer.from(record.encryptedValue, "base64"))) as Partial<ErrorSourceCredentials>;
       return {
         accessToken: typeof parsed.accessToken === "string" && parsed.accessToken.trim().length > 0 ? parsed.accessToken : null,
         refreshToken: typeof parsed.refreshToken === "string" && parsed.refreshToken.trim().length > 0 ? parsed.refreshToken : null,
@@ -89,14 +97,14 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
   }
 
   async set(sourceId: string, credentials: ErrorSourceCredentials): Promise<void> {
-    assertEncryptionAvailable();
+    this.assertEncryptionAvailable();
     await this.withSerializedWrite(async () => {
       const store = await readStore(this.storePath);
       if (credentials.accessToken === null && credentials.refreshToken === null) {
         store.sources = removeCredential(store.sources, sourceId);
       } else {
         store.sources[sourceId] = {
-          encryptedValue: safeStorage.encryptString(JSON.stringify(credentials)).toString("base64"),
+          encryptedValue: this.encryption.encryptString(JSON.stringify(credentials)).toString("base64"),
         };
       }
       await writeStore(this.storePath, store);

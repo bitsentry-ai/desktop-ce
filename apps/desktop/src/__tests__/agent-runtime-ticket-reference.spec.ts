@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
@@ -6,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentRuntimeService,
   type AgentRuntimeLlmAdapter,
-  type AgentRuntimeRunbookGateway,
 } from '../main/features/agent-runtime/services/agent-runtime.service'
 import {
   itopTicketMappingSchema,
@@ -15,6 +15,7 @@ import {
   type DesktopPluginStoredAuthStore,
 } from '@bitsentry-ce/core/features/plugins'
 import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/features/plugins/node'
+import { createAgentRuntimeRunbookGateway } from "./helpers/createAgentRuntimeRunbookGateway"
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
 
@@ -58,13 +59,13 @@ function createMemoryAuthStore(): DesktopPluginStoredAuthStore {
 
 function createRuntime(llmAdapter: AgentRuntimeLlmAdapter, pluginRuntime: DesktopPluginRuntimeService): AgentRuntimeService {
   return new AgentRuntimeService(
-    () => null, llmAdapter, { listExecutable: async () => [] } as unknown as AgentRuntimeRunbookGateway,
+    () => null, llmAdapter, createAgentRuntimeRunbookGateway(),
     undefined, undefined, undefined, pluginRuntime,
   )
 }
 
 /** One model turn that calls ticket_operation, then a closing message. */
-function ticketTurn(args: Record<string, unknown>): AgentRuntimeLlmAdapter {
+function ticketTurn(args: JsonObject): AgentRuntimeLlmAdapter {
   return {
     chatWithTools: vi.fn()
       .mockResolvedValueOnce({ content: 'Working on it.', toolCalls: [{ id: 'call-1', name: 'ticket_operation', args: { connectionId, ...args } }] })
@@ -107,7 +108,7 @@ async function setup() {
     auth: { baseUrl: 'https://itop.example', authToken: 'token' },
   })
   /** Each conversation turn is a brand-new runtime and session: nothing but the stored resources carries over. */
-  const turn = async (args: Record<string, unknown>) => {
+  const turn = async (args: JsonObject) => {
     const llmAdapter = ticketTurn(args)
     const service = createRuntime(llmAdapter, pluginRuntime)
     const sessionId = await service.start({ prompt: 'Continue.', llm: { providerKey: 'anthropic', model: 'model-a' }, incidentThreadId: threadId })

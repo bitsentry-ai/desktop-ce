@@ -1,18 +1,11 @@
 // @vitest-environment jsdom
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ContextIndicator } from "@bitsentry-ce/components/chat/ContextIndicator";
-import translations from "../../../../../packages/i18n/src/locales/en-US/common.json";
+import { initI18nForTests } from "../helpers/initI18nForTests";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, values: Record<string, unknown> = {}) =>
-      (translations[key as keyof typeof translations] ?? key).replace(
-        /\{\{(\w+)\}\}/g, (_, name: string) => String(values[name] ?? ""),
-      ),
-  }),
-}));
+initI18nForTests();
 
 afterEach(cleanup);
 

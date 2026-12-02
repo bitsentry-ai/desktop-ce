@@ -1,6 +1,9 @@
 import { EventEmitter } from 'events'
 import { readFile } from 'fs/promises'
 import { PassThrough } from 'stream'
+import os from 'os'
+import path from 'path'
+import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentLlmAdapterService,
@@ -9,7 +12,9 @@ import {
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
 
-const mocks = vi.hoisted(() => ({
+const HOST_MCP_SHIM_PATH = path.join(os.tmpdir(), 'host-mcp-shim.cjs')
+
+const mocks = {
   execFile: vi.fn(),
   spawn: vi.fn(),
   spawnSync: vi.fn(),
@@ -18,17 +23,12 @@ const mocks = vi.hoisted(() => ({
     error: vi.fn(),
     info: vi.fn(),
   },
-}))
-
-vi.mock('child_process', () => ({
+}
+setCodingAgentsProcessRuntimeForTesting({
   execFile: mocks.execFile,
   spawn: mocks.spawn,
   spawnSync: mocks.spawnSync,
-}))
-
-vi.mock('electron-log', () => ({
-  default: mocks.log,
-}))
+})
 
 // Fake PIDs far above any real one; process.kill is mocked below as well.
 let nextFakePid = 900_000
@@ -105,7 +105,7 @@ const MCP_ENDPOINT = {
   token: 'token',
   contextId: 'context-opencode',
   command: process.execPath,
-  args: ['/tmp/host-mcp-shim.cjs'], // eslint-disable-line sonarjs/publicly-writable-directories -- Mock MCP shim argument; the test never executes this path.
+  args: [HOST_MCP_SHIM_PATH],
   env: {
     BITSENTRY_MCP_URL: 'http://127.0.0.1:40123/mcp',
     BITSENTRY_MCP_TOKEN: 'token',
@@ -129,6 +129,7 @@ const LEGACY_OPENCODE_EXECUTION_CASES = [
 
 describe('executeOpenCode', () => {
   beforeEach(() => {
+    setCodingAgentsLoggerForTesting(mocks.log)
     mockOpenCodeVersion('1.14.20')
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
@@ -238,7 +239,7 @@ describe('executeOpenCode', () => {
       mcp: {
         bitsentry: {
           type: 'local',
-          command: [process.execPath, '/tmp/host-mcp-shim.cjs'], // eslint-disable-line sonarjs/publicly-writable-directories -- Asserted mock config, not an executed filesystem path.
+          command: [process.execPath, HOST_MCP_SHIM_PATH],
         },
       },
     })

@@ -13,19 +13,15 @@ import { MemoryRouter } from "react-router-dom";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
+import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
+import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-vi.mock("@bitsentry-ce/components/layout/Navbar", () => ({
-  default: () => null,
-}));
-
-vi.mock("@bitsentry-ce/components/layout/TopBar", () => ({
-  default: () => null,
-}));
+spyOnRelativeTime();
+spyOnTranslation((key) => key);
+vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
+vi.spyOn(TopBarModule, "default").mockReturnValue(<></>);
 
 const incident = {
   id: "incident-1",

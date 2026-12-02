@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IntegrationActionPoliciesPort, IntegrationActionPolicy } from '@bitsentry-ce/components/services/contracts'
 import { IntegrationPermissions } from '@bitsentry-ce/components/settings/IntegrationPermissions'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-const mocks = vi.hoisted(() => ({ t: (key: string, values?: { action?: string }) => values?.action ? `${key}:${values.action}` : key }))
-vi.mock('@bitsentry-ce/i18n', () => ({ useTranslation: () => ({ t: mocks.t }) }))
+spyOnTranslation((key, values) => values?.action ? `${key}:${String(values.action)}` : key)
 const originalScrollIntoView = Element.prototype.scrollIntoView
 beforeAll(() => { Element.prototype.scrollIntoView = vi.fn() })
 afterAll(() => { Element.prototype.scrollIntoView = originalScrollIntoView })
@@ -15,7 +15,7 @@ const policy = (riskLevel: 'read' | 'write', overrides: Partial<IntegrationActio
   actionId: 'action', riskLevel, mode: riskLevel === 'read' ? 'allow' : 'approve', approverUserIds: [], hardDenied: false, ...overrides,
 })
 function port(row: IntegrationActionPolicy, canEdit = true): IntegrationActionPoliciesPort {
-  return { canEdit, list: vi.fn(async () => [row]), save: vi.fn(async () => undefined), listUsers: vi.fn(async () => [{ id: 7, name: 'Pat', email: 'pat@example.com' }]) }
+  return { canEdit, list: vi.fn(async () => [row]), save: vi.fn(async () => ({ ok: true as const })), listUsers: vi.fn(async () => [{ id: 7, name: 'Pat', email: 'pat@example.com' }]) }
 }
 async function open(service: IntegrationActionPoliciesPort) {
   const view = render(<IntegrationPermissions connectionId="connection" service={service} />)
@@ -53,7 +53,7 @@ describe('connection action permissions', () => {
         if (connectionId === 'one') return [policyOne]
         return new Promise<IntegrationActionPolicy[]>((resolve) => { resolveTwo = resolve })
       }),
-      save: vi.fn(async () => undefined),
+      save: vi.fn(async () => ({ ok: true as const })),
       listUsers: vi.fn(async () => []),
     }
     const view = render(<IntegrationPermissions connectionId="one" service={service} />)

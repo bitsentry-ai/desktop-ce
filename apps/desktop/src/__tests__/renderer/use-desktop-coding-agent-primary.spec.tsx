@@ -8,18 +8,15 @@ import {
 } from "@bitsentry-ce/components/desktop/useDesktopCodingAgentPrimary";
 import * as desktopApiModule from "@bitsentry-ce/components/services/desktop-api";
 import type { DesktopBitsentryApi } from "@bitsentry-ce/components/services/desktop-api";
+import * as toastModule from "@bitsentry-ce/components/hooks/use-toast";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
-
-vi.mock("@bitsentry-ce/components/hooks/use-toast", () => ({
-  useToast: () => ({
-    toast: vi.fn(),
-  }),
-}));
+spyOnTranslation((key) => key);
+vi.spyOn(toastModule, "useToast").mockReturnValue({
+  toasts: [],
+  toast: vi.fn(),
+  dismiss: vi.fn(),
+});
 
 type DeferredPromise<T> = {
   promise: Promise<T>;

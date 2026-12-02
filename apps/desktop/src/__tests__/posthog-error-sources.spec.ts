@@ -1,8 +1,9 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { EventEmitter } from 'events'
 import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const childProcessMocks = vi.hoisted(() => ({
+const childProcessMocks = {
   spawnMock: vi.fn(() => {
     const child = new EventEmitter() as EventEmitter & { unref: () => void }
     child.unref = vi.fn()
@@ -11,11 +12,7 @@ const childProcessMocks = vi.hoisted(() => ({
     })
     return child
   }),
-}))
-
-vi.mock('child_process', () => ({
-  spawn: childProcessMocks.spawnMock,
-}))
+}
 
 import {
   createErrorSourceSchema,
@@ -42,25 +39,18 @@ function settingDb(
       findMany: vi.fn().mockResolvedValue([]),
       upsert: options.upsert ?? vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({}),
       findUnique: options.findUnique ?? vi.fn<DbClient['setting']['findUnique']>().mockResolvedValue(null),
-      findFirst: vi.fn().mockResolvedValue(null),
-      count: vi.fn().mockResolvedValue(0),
-      create: vi.fn().mockResolvedValue({}),
-      update: vi.fn().mockResolvedValue({}),
-      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       delete: vi.fn().mockResolvedValue({}),
-      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-      groupBy: vi.fn().mockResolvedValue([]),
     },
   }
 }
 
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): JsonObject {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return {}
   }
 
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
 function getOpenExternalInvocation(urlMatcher: unknown) {
@@ -501,6 +491,7 @@ describe('posthog error source support', () => {
     const manager = new OauthManagerService(
       db,
       createRepoPluginRuntime(),
+      { spawnProcess: childProcessMocks.spawnMock },
     )
 
     const initiated = await manager.initiateOAuth('posthog', {

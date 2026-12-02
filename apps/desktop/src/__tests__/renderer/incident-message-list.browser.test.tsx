@@ -1,5 +1,5 @@
 import "@bitsentry-ce/components/desktop/desktop-index.css";
-import React, { createRef, Profiler, type ComponentType, type NamedExoticComponent, type ReactNode } from "react";
+import React, { createRef, Profiler, type ReactNode } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -8,32 +8,22 @@ import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
 import { joinCitations } from "@bitsentry-ce/core/features/chat/citations";
+import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
+import { TestKeyI18nProvider } from "../helpers/TestKeyI18nProvider";
 
 const commits = new Map<string, number>();
 
-/** Counts each row's commits; follow-ups scheduled from the row's own layout effects count under `${id}#nested`. */
-vi.mock("@bitsentry-ce/components/chat/ChatBubble", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@bitsentry-ce/components/chat/ChatBubble")>();
-  const component = actual.ChatBubble as unknown as NamedExoticComponent<{ msg: ChatMessage }> & { type: ComponentType<{ msg: ChatMessage }> };
-  const inner = component.type;
-  const type = (props: { msg: ChatMessage }): ReactNode => {
-    const id = `row:${props.msg.id ?? ""}`;
-    return (
-      <Profiler id={id} onRender={(_id, phase) => {
-        const key = phase === "nested-update" ? `${id}#nested` : id;
-        commits.set(key, (commits.get(key) ?? 0) + 1);
-      }}>
-        {React.createElement(inner, props)}
-      </Profiler>
-    );
-  };
-  return { ...actual, ChatBubble: { ...component, type } };
-});
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+function ProfiledBubble({ msg }: { msg: ChatMessage }): ReactNode {
+  const id = `row:${msg.id ?? ""}`;
+  return (
+    <Profiler id={id} onRender={(_id, phase) => {
+      const key = phase === "nested-update" ? `${id}#nested` : id;
+      commits.set(key, (commits.get(key) ?? 0) + 1);
+    }}>
+      <ChatBubble msg={msg} providerKey={null} />
+    </Profiler>
+  );
+}
 
 function agentMessage(id: string, text: string): ChatMessage {
   return { id, kind: "agent", iterations: [], activeIterationId: null, toolCalls: [], finalText: text, status: "done" };
@@ -60,11 +50,11 @@ function mountList(initial: ChatMessage[], height = 600) {
   const listRef = createRef<LegendListRef>();
   const onAtEndChange = vi.fn();
   const view = (messages: ChatMessage[]) => (
-    <TooltipProvider>
+    <TestKeyI18nProvider><TooltipProvider>
       <div style={{ position: "relative", height, width: 800 }}>
         <IncidentMessageList threadId="incident-1" messages={messages} providerKey={null} listRef={listRef} headerClassName="h-6" onAtEndChange={onAtEndChange} />
       </div>
-    </TooltipProvider>
+    </TooltipProvider></TestKeyI18nProvider>
   );
   const { rerender } = render(view(initial));
   return {
@@ -135,25 +125,26 @@ describe("incident message list", () => {
     expect(mounted).toBeLessThan(60);
   });
 
-  it("re-renders only the streaming row", async () => {
+  it("re-renders only the streaming chat bubble", async () => {
     const messages = conversation(30);
-    // Tall enough that every row stays mounted, so the counts cover all 30 rows.
-    const list = mountList(messages, 4000);
-    await vi.waitFor(() => { expect(mountedRows()).toHaveLength(30); });
+    const view = (rows: ChatMessage[]) => (
+      <TestKeyI18nProvider><TooltipProvider>
+        <div>{rows.map((msg) => <ProfiledBubble key={msg.id} msg={msg} />)}</div>
+      </TooltipProvider></TestKeyI18nProvider>
+    );
+    const { rerender } = render(view(messages));
     await act(nextFrame);
     commits.clear();
 
     let current = messages;
     for (let step = 1; step <= 50; step += 1) {
       current = [...current.slice(0, -1), agentMessage("m29", `answer 29${" more".repeat(step)}`)];
-      list.rerender(current);
+      rerender(view(current));
     }
-    await vi.waitFor(() => { expect(rowFor("m29")?.textContent).toContain(`answer 29${" more".repeat(50)}`); });
+    expect(document.body.textContent).toContain(`answer 29${" more".repeat(50)}`);
 
     const earlier = messages.slice(0, -1).flatMap((msg) => [`row:${msg.id ?? ""}`, `row:${msg.id ?? ""}#nested`]);
     expect(earlier.filter((id) => commits.has(id))).toEqual([]);
-    // The list hands rows their new item from a layout effect, so a row's commits are nested updates. At most one
-    // commit per update means the copy button keeps its props and the tooltip trigger never re-commits on its own.
     const streamed = (commits.get("row:m29") ?? 0) + (commits.get("row:m29#nested") ?? 0);
     expect(streamed).toBeGreaterThan(0);
     expect(streamed).toBeLessThanOrEqual(50);

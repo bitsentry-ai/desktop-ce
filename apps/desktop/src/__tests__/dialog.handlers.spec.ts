@@ -1,26 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-const electronMocks = vi.hoisted(() => ({
-  getPathMock: vi.fn(),
-  showOpenDialogMock: vi.fn(),
-  showSaveDialogMock: vi.fn(),
-}))
-
-vi.mock('electron', () => ({
-  app: {
-    getPath: electronMocks.getPathMock,
-  },
-  dialog: {
-    showOpenDialog: electronMocks.showOpenDialogMock,
-    showSaveDialog: electronMocks.showSaveDialogMock,
-  },
-}))
-
-import { createDialogHandlers } from '../main/platform/app/dialog/create-dialog-handlers.handlers'
 import {
+  createDesktopDialogHandlers,
+  type DesktopDialogWindow,
+} from '@bitsentry-ce/core/features/runbooks/create-desktop-dialog-handlers'
+import {
+  approveRunbookExportPath,
+  approveRunbookImportPaths,
   consumeApprovedRunbookExportPath,
   consumeApprovedRunbookImportPath,
 } from '@bitsentry-ce/core/features/runbooks/desktop-trusted-runbook-paths'
+
+const electronMocks = {
+  getPathMock: vi.fn(),
+  showOpenDialogMock: vi.fn(),
+  showSaveDialogMock: vi.fn(),
+}
+
+function createDialogHandlers(getWindow: () => DesktopDialogWindow) {
+  return createDesktopDialogHandlers({
+    app: { getPath: electronMocks.getPathMock },
+    dialog: {
+      showOpenDialog: electronMocks.showOpenDialogMock,
+      showSaveDialog: electronMocks.showSaveDialogMock,
+    },
+    getWindow,
+    approveRunbookExportPath,
+    approveRunbookImportPaths,
+  })
+}
 
 describe('dialog handlers', () => {
   beforeEach(() => {
