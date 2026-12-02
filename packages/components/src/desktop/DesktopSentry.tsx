@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 type DesktopSentryClient = ReturnType<typeof import('@sentry/react').getClient>
@@ -23,15 +23,15 @@ type DesktopSentryRuntime = {
   browserTracingIntegration: () => DesktopSentryTracingIntegration
   browserProfilingIntegration: () => DesktopSentryProfilingIntegration
   setTag: (key: string, value: string) => void
-  setContext: (name: string, context: JsonObject) => void
+  setContext: (name: string, context: JsonInputObject) => void
   setUser: (user: { id: string; email?: string } | null) => void
   captureException: (
     error: unknown,
-    options?: { extra: JsonObject },
+    options?: { extra: JsonInputObject },
   ) => void
   captureMessage: (
     message: string,
-    options: { level: 'info' | 'warning' | 'error'; extra?: JsonObject },
+    options: { level: 'info' | 'warning' | 'error'; extra?: JsonInputObject },
   ) => void
   getClient: () => DesktopSentryClient
   startBrowserTracingNavigationSpan: (
@@ -48,12 +48,12 @@ export type DesktopSentryApi = {
   syncSentryUser: (user: { id: number; email: string | null } | null) => void
   captureRendererException: (
     error: unknown,
-    context?: JsonObject,
+    context?: JsonInputObject,
   ) => void
   captureRendererMessage: (
     message: string,
     level?: 'info' | 'warning' | 'error',
-    context?: JsonObject,
+    context?: JsonInputObject,
   ) => void
   DesktopRouteTracing: () => null
 }
@@ -118,7 +118,7 @@ function warnSentryFailure(action: string, error: unknown): void {
   console.warn(`[sentry] Failed to ${action}`, error)
 }
 
-function logSentry(message: string, details?: JsonObject): void {
+function logSentry(message: string, details?: JsonInputObject): void {
   if (details !== undefined) {
     console.info('[sentry]', message, JSON.stringify(details))
     return
@@ -264,7 +264,7 @@ function syncSentryUser(user: { id: number; email: string | null } | null): void
 
 export function captureRendererException(
   error: unknown,
-  context?: JsonObject,
+  context?: JsonInputObject,
 ): void {
   try {
     captureDesktopAnalyticsException(error)
@@ -296,7 +296,7 @@ export function captureRendererException(
 function captureRendererMessage(
   message: string,
   level: 'info' | 'warning' | 'error' = 'info',
-  context?: JsonObject,
+  context?: JsonInputObject,
 ): void {
   if (!initialized) {
     return

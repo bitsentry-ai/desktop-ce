@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../json.types'
+import type { JsonInputObject } from '../../json.types'
 import { useCallback, useEffect, useState } from "react";
 
 import { toast as showToast } from "../../hooks/use-toast";
@@ -21,7 +21,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ) => void;
 
 type UseRunbookImportFlowOptions = {

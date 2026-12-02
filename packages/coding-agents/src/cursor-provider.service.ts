@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from './json.types.js'
+import type { JsonInputObject, JsonObject, JsonValue } from './json.types.js'
 import os from 'os'
 import path from 'path'
 import { CursorAcpClient, type CursorJsonRpcId } from './cursor-acp-client.js'
@@ -15,8 +15,8 @@ import { resolveCatalogModelId } from '@bitsentry-ce/core/features/llm/modelCata
 import { prependRunbookOnlyScope } from './runbook-only-scope.js'
 
 export interface CodingAgentDebugRecorder {
-  recordEvent(stage: string, data: JsonObject): void
-  recordAnomaly(stage: string, data: JsonObject): void
+  recordEvent(stage: string, data: JsonInputObject): void
+  recordAnomaly(stage: string, data: JsonInputObject): void
 }
 
 export interface CursorExecutionOptions {

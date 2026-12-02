@@ -1,4 +1,4 @@
-import { jsonObjectSchema } from "../../shared/json";
+import { jsonInputObjectSchema, jsonObjectSchema } from "../../shared/json";
 import { z } from "zod";
 import { errorSourceTypeSchema } from "../error-sources/error-sources.schemas";
 import { globalVariableKeySchema } from "./globals.schemas";
@@ -464,6 +464,12 @@ export const executionStepSchema = z.object({
   structuredOutput: jsonObjectSchema.optional(),
 });
 
+const snapshotStepSchema = executionStepSchema.extend({
+  input: jsonInputObjectSchema.optional(),
+  metadata: jsonInputObjectSchema.optional(),
+  structuredOutput: jsonInputObjectSchema.optional(),
+});
+
 // Execution summary schema (for list view)
 export const executionSummarySchema = z.object({
   executionId: z.string(),
@@ -636,8 +642,10 @@ export const runbookWorkerExecutionContextResponseSchema = z.object({
   resolvedGlobals: runbookResolvedGlobalsSchema,
 });
 
+export const executionSnapshotSchema = executionDetailSchema.extend({ steps: z.array(snapshotStepSchema) });
+
 export const runbookWorkerSnapshotUpdateRequestSchema = z.object({
-  snapshot: executionDetailSchema,
+  snapshot: executionSnapshotSchema,
   runtimeId: z.string().trim().min(1),
   claimToken: z.string().trim().min(1),
 });
@@ -663,8 +671,8 @@ export type RunbookActionParameter = z.infer<
 export type LogFilterConfig = z.infer<typeof logFilterConfigSchema>;
 export type RunbookActionRecord = z.infer<typeof runbookActionRecordSchema>;
 export type RunbookRecord = z.infer<typeof runbookRecordSchema>;
-export type RunbookExecutionStepRecord = z.infer<typeof executionStepSchema>;
-export type RunbookExecutionRecord = z.infer<typeof executionDetailSchema>;
+export type RunbookExecutionStepRecord = z.infer<typeof snapshotStepSchema>;
+export type RunbookExecutionRecord = z.infer<typeof executionSnapshotSchema>;
 export type RunbookTriggerContext = z.infer<typeof runbookTriggerContextSchema>;
 export type TelemetryActionConfig = z.infer<typeof telemetryActionConfigSchema>;
 export type TelemetryActionConfigWithCli = z.infer<

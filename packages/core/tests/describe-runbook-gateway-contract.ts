@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type {
-  RunbookExecutionRequest,
-  RunbookGateway,
-} from '../src/features/runbooks'
+import type { RunbookGateway } from '../src/features/runbooks/runbook.gateway'
+import type { RunbookExecutionRequest } from '../src/features/runbooks/desktop-runbook.gateway.schemas'
 
 export type RunbookGatewayContractScenario = {
   gateway: RunbookGateway

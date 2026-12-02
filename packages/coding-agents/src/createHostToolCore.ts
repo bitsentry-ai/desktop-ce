@@ -1,4 +1,4 @@
-import type { JsonObject } from './json.types.js'
+import type { JsonInputObject, JsonObject } from './json.types.js'
 import {
   executeHostTool,
   getHostTools,
@@ -8,7 +8,7 @@ import {
 } from '@bitsentry-ce/core/features/agent-runtime'
 import { z } from 'zod'
 
-interface HostToolCallResult extends JsonObject {
+interface HostToolCallResult extends JsonInputObject {
   content: Array<{ type: 'text'; text: string }>
   isError?: boolean
 }

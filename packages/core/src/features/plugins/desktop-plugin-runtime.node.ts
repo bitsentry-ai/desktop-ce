@@ -1,4 +1,4 @@
-import { jsonObjectSchema, jsonValueSchema, type JsonObject, type JsonValue } from "../../shared/json";
+import { jsonObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
 import { refreshLinkedIntegrationResource, type LinkedResourceInput, StoredIntegrationResources, extractIntegrationResources } from "./integration-resources";
 import { IntegrationOperationService } from "./integration-operations";
 import { CustomerReportIntakeService } from "./customer-report-intake-service";
@@ -351,7 +351,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     const connection = (await this.listIntegrationConnections()).find((row) => row.id === input.connectionId);
     const plugin = connection ? this.getPlugin(connection.pluginId) : null;
     if (!connection || !plugin) throw new Error("Connection or plugin is unavailable.");
-    const read = (request: { connectionId: string; actionId: string; input: JsonObject }) => this.executeIntegrationAction(request, { deadlineAt: Date.now() + 30_000 }, { requiredRiskLevel: "read", expectedConnection: connection });
+    const read = (request: { connectionId: string; actionId: string; input: JsonInputObject }) => this.executeIntegrationAction(request, { deadlineAt: Date.now() + 30_000 }, { requiredRiskLevel: "read", expectedConnection: connection });
     return refreshLinkedIntegrationResource(input, this.getIntegrationResources(), { connection, plugin, execute: read, read });
   }
   private resources?: StoredIntegrationResources;
@@ -427,7 +427,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   override async executeIntegrationAction(
-    request: { connectionId: string; actionId: string; input: JsonObject },
+    request: { connectionId: string; actionId: string; input: JsonInputObject },
     operation?: DesktopPluginOperationContext,
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {

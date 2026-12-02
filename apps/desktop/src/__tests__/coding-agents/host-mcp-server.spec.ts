@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "@bitsentry-ce/core/shared/json";
+import type { JsonInputObject, JsonObject, JsonValue } from "@bitsentry-ce/core/shared/json";
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
@@ -388,7 +388,7 @@ describe('HostMcpServerService', () => {
     const server = new HostMcpServerService()
     servers.push(server)
     const context = createContext()
-    const events: Array<{ args: JsonObject }> = []
+    const events: Array<{ args: JsonInputObject }> = []
     context.onToolEvent = (event) => events.push(event)
     const endpoint = await server.createSession(context)
     const body = Buffer.from(JSON.stringify({

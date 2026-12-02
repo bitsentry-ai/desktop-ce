@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { DbClient, DbRow } from "../desktop/desktop-database-client";
-import { isJsonObject, type JsonObject } from "../../shared/json";
+import { isJsonInputObject, isJsonObject, type JsonInputObject } from "../../shared/json";
 import {
   SqliteErrorSourcesRepositoryAdapter,
   type ErrorSourceDatabase,
@@ -84,8 +84,8 @@ export interface DesktopRunbookStoreGlobalVariablesService {
   create(input: GlobalVariableInput): Promise<GlobalVariable>;
 }
 
-function asObject(value: unknown): JsonObject {
-  if (isJsonObject(value)) {
+function asObject(value: unknown): JsonInputObject {
+  if (isJsonInputObject(value)) {
     return value;
   }
 
@@ -148,7 +148,7 @@ function sourceIdFromArtifactRef(
 function sanitizeExportedErrorSourceConfiguration(
   value: unknown,
 ) {
-  const configuration = asObject(value);
+  const configuration = isJsonObject(value) ? value : {};
   const sanitized = { ...configuration };
   delete sanitized.oauthClientSecret;
   return sanitized;
@@ -243,7 +243,7 @@ function buildExternalSourceFingerprint(
 }
 
 function readExternalSourcePluginId(
-  additionalMetadata: JsonObject | null | undefined,
+  additionalMetadata: JsonInputObject | null | undefined,
 ): string | undefined {
   const pluginId = asString(additionalMetadata?.pluginId).trim();
   if (pluginId.length === 0) {
@@ -318,14 +318,14 @@ function collectReferencedArtifactSourceRefs(
 
 function normalizeRunbookParameterFingerprint(
   value: unknown,
-): Array<JsonObject> | undefined {
+): Array<JsonInputObject> | undefined {
   const parameters = normalizeRunbookParameters(value);
   if (parameters === undefined || parameters.length === 0) {
     return undefined;
   }
 
   return parameters.map((parameter) => {
-    const normalizedParameter: JsonObject = {
+    const normalizedParameter: JsonInputObject = {
       key: parameter.key,
     };
 
@@ -369,21 +369,21 @@ type RunbookActionFingerprintInput = {
 };
 
 function buildSharedRunbookActionFingerprint(action: RunbookActionFingerprintInput) {
-  const shared: JsonObject = { type: action.type };
+  const shared: JsonInputObject = { type: action.type };
   if (action.logFilter !== undefined) shared.logFilter = action.logFilter;
   if (action.parameters !== undefined && action.parameters.length > 0) shared.parameters = normalizeRunbookParameterFingerprint(action.parameters);
   return shared;
 }
 
-function buildLlmActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonObject) {
-  const fingerprint: JsonObject = { ...shared, prompt: action.prompt ?? "" };
+function buildLlmActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonInputObject) {
+  const fingerprint: JsonInputObject = { ...shared, prompt: action.prompt ?? "" };
   if (action.llmProviderKey !== undefined) fingerprint.llmProviderKey = action.llmProviderKey;
   if (action.llmModel !== undefined && action.llmModel.length > 0) fingerprint.llmModel = action.llmModel;
   return fingerprint;
 }
 
-function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonObject) {
-  const fingerprint: JsonObject = { ...shared, method: action.method ?? "GET", url: action.url ?? "" };
+function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonInputObject) {
+  const fingerprint: JsonInputObject = { ...shared, method: action.method ?? "GET", url: action.url ?? "" };
   if (typeof action.body === "string") fingerprint.body = action.body;
   if (action.headers !== undefined && action.headers.length > 0) fingerprint.headers = action.headers;
   return fingerprint;
@@ -391,7 +391,7 @@ function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, share
 
 function buildExternalSourceActionFingerprint(
   action: RunbookActionFingerprintInput,
-  shared: JsonObject,
+  shared: JsonInputObject,
   resolveSourceFingerprint: (sourceId: string) => string | undefined,
 ) {
   const sourceId = action.sourceId?.trim();
@@ -405,8 +405,8 @@ function buildExternalSourceActionFingerprint(
   return { ...shared, query: action.query ?? "", sourceFingerprint };
 }
 
-function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonObject) {
-  const fingerprint: JsonObject = { ...shared };
+function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonInputObject) {
+  const fingerprint: JsonInputObject = { ...shared };
   if (typeof action.body === "string") fingerprint.body = action.body;
   if (typeof action.query === "string") fingerprint.query = action.query;
   if (action.telemetryConfig !== undefined) fingerprint.telemetryConfig = action.telemetryConfig;
@@ -698,7 +698,7 @@ function normalizePositiveIntegerArray(value: unknown): number[] | undefined {
 }
 
 function copyTelemetryStringFields(
-  config: JsonObject,
+  config: JsonInputObject,
   normalized: TelemetryActionConfig,
 ): void {
   if (typeof config.needId === "string") normalized.needId = config.needId;
@@ -714,7 +714,7 @@ function copyTelemetryStringFields(
 }
 
 function copyTelemetryValidatedFields(
-  config: JsonObject,
+  config: JsonInputObject,
   normalized: TelemetryActionConfig,
 ): void {
   if (config.stage === "diagnose" || config.stage === "verify" || config.stage === "recommend") normalized.stage = config.stage;
@@ -1008,7 +1008,7 @@ function assertValidAction(action: DesktopRunbookActionRecord): void {
 }
 
 function parseIncomingRunbookAction(
-  action: JsonObject,
+  action: JsonInputObject,
   fallback: { id: string; type?: RunbookActionType },
 ): DesktopRunbookActionRecord {
   const type = normalizeRunbookActionType(action.type, fallback.type);
@@ -1328,7 +1328,7 @@ export class DesktopRunbookStore {
     };
   }
 
-  async create(payload: JsonObject): Promise<DesktopRunbookRecord> {
+  async create(payload: JsonInputObject): Promise<DesktopRunbookRecord> {
     const id = asString(payload.id);
     const title = asString(payload.title, "New Runbook");
     const description = asString(payload.description);
@@ -1358,7 +1358,7 @@ export class DesktopRunbookStore {
   }
 
   async updateMeta(
-    payload: JsonObject,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const id = asString(payload.id);
     const current = await this.getRunbookOrThrow(id);
@@ -1404,11 +1404,11 @@ export class DesktopRunbookStore {
   }
 
   async updateActions(
-    payload: JsonObject | DesktopRunbookActionsUpdate,
+    payload: JsonInputObject | DesktopRunbookActionsUpdate,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const current = await this.getRunbookOrThrow(runbookId);
-    let actionInputs: Array<JsonObject> = [];
+    let actionInputs: Array<JsonInputObject> = [];
     if (Array.isArray(payload.actions)) {
       actionInputs = payload.actions.map((action) => asObject(action));
     }
@@ -1481,7 +1481,7 @@ export class DesktopRunbookStore {
   }
 
   async saveAction(
-    payload: JsonObject,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const action = asObject(payload.action);
@@ -1572,7 +1572,7 @@ export class DesktopRunbookStore {
   }
 
   async deleteAction(
-    payload: JsonObject,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const actionId = asString(payload.actionId);
@@ -1608,7 +1608,7 @@ export class DesktopRunbookStore {
   }
 
   async reorderActions(
-    payload: JsonObject,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     let actionIdsInOrder: string[] = [];
@@ -1645,7 +1645,7 @@ export class DesktopRunbookStore {
     return this.bumpRevision(await this.getRunbookOrThrow(runbookId));
   }
 
-  async remove(payload: JsonObject): Promise<{ ok: true }> {
+  async remove(payload: JsonInputObject): Promise<{ ok: true }> {
     const id = asString(payload.id);
     await this.db.runbook.updateMany({
       where: { id },
@@ -1661,7 +1661,7 @@ export class DesktopRunbookStore {
    * This is intentionally separate from remove(), which is the user-facing
    * tombstone operation and must remain merge-safe.
    */
-  async purge(payload: JsonObject): Promise<{ ok: true }> {
+  async purge(payload: JsonInputObject): Promise<{ ok: true }> {
     const id = asString(payload.id);
     await this.withTransaction(async () => {
       await this.db.runbookAction.deleteMany({ where: { runbookId: id } });
@@ -1671,7 +1671,7 @@ export class DesktopRunbookStore {
   }
 
   async exportRunbooks(
-    payload: JsonObject,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookExportArtifactV1> {
     let ids: string[] = [];
     if (Array.isArray(payload.ids)) {
@@ -2241,7 +2241,7 @@ export class DesktopRunbookStore {
   }
 
   async exportContext(
-    payload: JsonObject,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookContext> {
     const id = asString(payload.id);
     const runbook = await this.getRunbookOrThrow(id);

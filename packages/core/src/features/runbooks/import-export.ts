@@ -1,4 +1,3 @@
-import type { JsonObject } from "../../shared/json";
 import type {
   RunbookImportOptions,
 } from "./export.schemas";
@@ -100,8 +99,8 @@ export function collectRunbookGlobalReferences(
   return [...references].sort((left, right) => left.localeCompare(right));
 }
 
-export function findDuplicateRunbookActionId(
-  runbook: { actions: Array<JsonObject & { id?: string }> },
+export function findDuplicateRunbookActionId<Action extends { id?: string }>(
+  runbook: { actions: readonly Action[] },
 ): string | null {
   const seenActionIds = new Set<string>();
 

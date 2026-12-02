@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 import {
   useCallback,
   useEffect,
@@ -24,7 +24,7 @@ type IpcInvoke = <T = unknown>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ) => void;
 
 function scheduleDesktopStateSync(
@@ -86,7 +86,7 @@ interface ExecutionSnapshotRecord {
     type: RunbookExecutionActionType;
     title: string;
     status: RunbookExecutionStepStatus;
-    input?: JsonObject;
+    input?: JsonInputObject;
     startedAt?: string;
     completedAt?: string;
     output?: string;
@@ -281,7 +281,7 @@ function isTerminalStatus(status: RunbookExecutionStatus): boolean {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-function dispatchRunbookTerminalAnalytics(summary: JsonObject): void {
+function dispatchRunbookTerminalAnalytics(summary: JsonInputObject): void {
   window.dispatchEvent(
     new CustomEvent("bitsentry:runbook-terminal-analytics", {
       detail: summary,

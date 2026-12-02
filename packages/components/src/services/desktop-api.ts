@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject, JsonObject } from '../json.types'
 import { z } from "zod";
 
 export const desktopUpdaterStatusSchema = z.enum([
@@ -101,7 +101,7 @@ export type DesktopBitsentryApi = {
     ) => Promise<{ ok: boolean }>;
     local?: {
       getSettings: () => Promise<DesktopLocalLlmSettings>;
-      saveSettings: (patch: JsonObject) => Promise<DesktopLocalLlmSettings>;
+      saveSettings: (patch: JsonInputObject) => Promise<DesktopLocalLlmSettings>;
       detectBinary: (
         provider: string,
         preferredBinaryPath?: string,

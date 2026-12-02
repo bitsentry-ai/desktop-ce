@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../../../shared/json";
+import type { JsonInputObject } from "../../../../shared/json";
 import {
   DiagnosisState,
   type DiagnosisStateValue,
@@ -61,7 +61,7 @@ export interface StateHistoryEntry {
   fromState: DiagnosisStateValue | null;
   toState: DiagnosisStateValue;
   transitionedAt: Date;
-  metadata?: JsonObject;
+  metadata?: JsonInputObject;
 }
 export const diagnosisOperationSchema = z.enum([
   "diagnose",
@@ -115,7 +115,7 @@ export interface StateTexts {
 interface TransitionOptions {
   operation?: DiagnosisOperation;
   text?: string;
-  metadata?: JsonObject;
+  metadata?: JsonInputObject;
 }
 
 /**
@@ -142,10 +142,10 @@ export interface DiagnosisRecordProps {
   severity: DiagnosisSeverity;
   description?: string;
   environment?: string;
-  sourceMetadata?: JsonObject;
-  normalizedData?: JsonObject;
-  verificationData?: JsonObject;
-  debugPayload?: JsonObject;
+  sourceMetadata?: JsonInputObject;
+  normalizedData?: JsonInputObject;
+  verificationData?: JsonInputObject;
+  debugPayload?: JsonInputObject;
   sourceRef: DiagnosisSourceRef;
 }
 
@@ -267,10 +267,10 @@ export class DiagnosisRecord {
     severity?: DiagnosisSeverity;
     description?: string;
     environment?: string;
-    sourceMetadata?: JsonObject;
-    normalizedData?: JsonObject;
-    verificationData?: JsonObject;
-    debugPayload?: JsonObject;
+    sourceMetadata?: JsonInputObject;
+    normalizedData?: JsonInputObject;
+    verificationData?: JsonInputObject;
+    debugPayload?: JsonInputObject;
     sourceRef?: DiagnosisSourceRef;
   }): DiagnosisRecord {
     const sourceKeyValue = DiagnosisRecord.resolvePersistenceSourceKeyValue(data);
@@ -385,19 +385,19 @@ export class DiagnosisRecord {
     return this._props.environment;
   }
 
-  get sourceMetadata(): JsonObject | undefined {
+  get sourceMetadata(): JsonInputObject | undefined {
     return this._props.sourceMetadata;
   }
 
-  get normalizedData(): JsonObject | undefined {
+  get normalizedData(): JsonInputObject | undefined {
     return this._props.normalizedData;
   }
 
-  get verificationData(): JsonObject | undefined {
+  get verificationData(): JsonInputObject | undefined {
     return this._props.verificationData;
   }
 
-  get debugPayload(): JsonObject | undefined {
+  get debugPayload(): JsonInputObject | undefined {
     return this._props.debugPayload;
   }
 
@@ -421,8 +421,8 @@ export class DiagnosisRecord {
     severity?: DiagnosisSeverity;
     description?: string;
     environment?: string;
-    sourceMetadata?: JsonObject;
-    normalizedData?: JsonObject;
+    sourceMetadata?: JsonInputObject;
+    normalizedData?: JsonInputObject;
     sourceRef?: DiagnosisSourceRef;
   }): void {
     this.applySourceClassification(input);
@@ -467,12 +467,12 @@ export class DiagnosisRecord {
   transitionTo(
     newState: DiagnosisState,
     text?: string,
-    metadata?: JsonObject,
+    metadata?: JsonInputObject,
   ): void;
   transitionTo(
     newState: DiagnosisState,
     textOrOptions?: string | TransitionOptions,
-    metadataMaybe?: JsonObject,
+    metadataMaybe?: JsonInputObject,
   ): void {
     if (!this._props.currentState.canTransitionTo(newState)) {
       throw new Error(
@@ -482,7 +482,7 @@ export class DiagnosisRecord {
 
     let operation: DiagnosisOperation | undefined;
     let text: string | undefined;
-    let metadata: JsonObject | undefined;
+    let metadata: JsonInputObject | undefined;
     if (typeof textOrOptions === "string" || textOrOptions === undefined) {
       operation = this.operationForState(newState.value());
       text = textOrOptions;

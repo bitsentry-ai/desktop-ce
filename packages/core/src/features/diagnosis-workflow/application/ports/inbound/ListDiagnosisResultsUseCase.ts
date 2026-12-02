@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../../../../shared/json";
+import type { JsonInputObject } from "../../../../../shared/json";
 import type {
   StateHistoryEntry,
   LogCategory,
@@ -43,8 +43,8 @@ export interface DiagnosisResultItem {
   severity: DiagnosisSeverity;
   description?: string;
   environment?: string;
-  sourceMetadata?: JsonObject;
-  normalizedData?: JsonObject;
+  sourceMetadata?: JsonInputObject;
+  normalizedData?: JsonInputObject;
   sourceRef: DiagnosisSourceRef;
 }
 

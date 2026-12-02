@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../json.types'
+import type { JsonInputObject } from '../../json.types'
 import {
   useCallback,
   useEffect,
@@ -43,7 +43,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ) => void;
 
 type UseRunbookCatalogFlowOptions = {
@@ -52,7 +52,7 @@ type UseRunbookCatalogFlowOptions = {
   captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
   summarizeRunbookForTelemetry: (
     runbook: RunbookRecord,
-  ) => JsonObject;
+  ) => JsonInputObject;
   navigateToRunbook: (runbookId: string) => void;
   navigateToRunbooks: () => void;
 };

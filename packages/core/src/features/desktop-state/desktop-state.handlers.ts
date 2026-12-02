@@ -1,7 +1,7 @@
 import { customerReportDisplayText } from '../plugins/customer-reports'
 import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
-import type { JsonObject } from '../../shared/json'
-import { isJsonObject } from '../../shared/json'
+import type { JsonInputObject, JsonObject } from '../../shared/json'
+import { isJsonInputObject } from '../../shared/json'
 import { logFilterConfigSchema, type LogFilterConfig } from '../runbooks'
 import {
   normalizeRunbookActionType,
@@ -70,7 +70,7 @@ type ToolCallRecord = {
   toolCallId: string
   toolName: string
   state: "running" | "done" | "failed"
-  input?: JsonObject
+  input?: JsonInputObject
   output?: string
   error?: string
 }
@@ -91,7 +91,7 @@ interface IncidentThreadRecord {
 
 // Renderer chat messages are stored verbatim in "messageJson"; the summary
 // columns are only read for rows written before that column existed.
-export type IncidentChatMessage = JsonObject & { kind: 'user' | 'agent' }
+export type IncidentChatMessage = JsonInputObject & { kind: 'user' | 'agent' }
 
 interface RunbookActionRecord {
   id: string
@@ -240,8 +240,8 @@ function safeJsonParse<T>(value: unknown, fallback: T): T {
   }
 }
 
-function asOptionalRecord(value: unknown): JsonObject | undefined {
-  if (isJsonObject(value)) {
+function asOptionalRecord(value: unknown): JsonInputObject | undefined {
+  if (isJsonInputObject(value)) {
     return value
   }
 
@@ -421,7 +421,7 @@ function asOptionalNonEmptyString(value: unknown): string | undefined {
   return value
 }
 
-function latestIterationText(value: JsonObject): string {
+function latestIterationText(value: JsonInputObject): string {
   if (!Array.isArray(value.iterations)) return ''
 
   const latestIteration = asObject(value.iterations[value.iterations.length - 1])

@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 /**
  * Shared types for the chat surface.
  * Extracted from packages/components/src/investigation/Incidents.tsx
@@ -51,7 +51,7 @@ export type ToolCallCard = {
   startedAt?: string;
   completedAt?: string;
   error?: string;
-  input?: JsonObject;
+  input?: JsonInputObject;
   output?: string;
   modelContext?: string;
   /** Latest progress line of a running tool, such as checked and remaining counts. */

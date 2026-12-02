@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../json.types'
+import type { JsonInputObject, JsonObject } from '../../json.types'
 import { getDesktopApi } from "../../services/desktop-api";
 import type { AgentSessionState, ChatMessage } from "../../chat/types";
 import {
@@ -69,7 +69,7 @@ export function getRecoveredIncidentState(
 
 export function captureIncidentException(
   error: unknown,
-  context?: JsonObject,
+  context?: JsonInputObject,
 ): void {
   // Loaded on demand to keep the Sentry SDK out of the startup bundle; a no-op until the renderer client inits.
   void import("@sentry/react")

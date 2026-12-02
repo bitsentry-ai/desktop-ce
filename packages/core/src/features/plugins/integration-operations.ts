@@ -1,5 +1,5 @@
 import { jsonObjectSchema } from "../../shared/json";
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { z } from "zod";
 import { readNamesResource } from "./integration-resources";
 import { buildPluginInputSchema } from "./desktop-plugin-registry";
@@ -25,7 +25,7 @@ export const integrationOperationSchema = z.object({
   createdAt: z.string(), updatedAt: z.string(), result: z.unknown().optional(), message: z.string().optional(),
 });
 export type IntegrationOperation = z.infer<typeof integrationOperationSchema>;
-export type IntegrationWriteRequest = { connectionId: string; actionId: string; input: JsonObject };
+export type IntegrationWriteRequest = { connectionId: string; actionId: string; input: JsonInputObject };
 export type IntegrationWriteMeta = { ticketOperation?: z.infer<typeof ticketWriteOperationSchema>; customerReportId?: string };
 type OperationPatch = Pick<IntegrationOperation, "status" | "updatedAt"> & Partial<Pick<IntegrationOperation, "result" | "message">>;
 export interface IntegrationOperationStore {

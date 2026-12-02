@@ -7,8 +7,8 @@ import { ticketDeadlineStatus } from '../plugins/ticket-deadlines'
 import type { CustomerReportIntakeStart } from '../plugins/customer-report-intake'
 import { REQUEST_CUSTOMER_REPORT_INPUT_DESCRIPTION, requestCustomerReportInput, requestCustomerReportInputSchema, type CustomerReportIntakePort } from './customer-report-intake-tool'
 import type { RunbookContext, ToolResult } from './types'
-import type { JsonObject } from '../../shared/json'
-import { isJsonObject } from '../../shared/json'
+import type { JsonInputObject, JsonObject } from '../../shared/json'
+import { isJsonInputObject } from '../../shared/json'
 import type {
   RunbookActionRecord,
   RunbookActionParameter,
@@ -328,7 +328,7 @@ export interface AgentSessionRef {
 export type HostToolEvent = {
   toolCallId: string
   toolName: HostToolName
-  args: JsonObject
+  args: JsonInputObject
   timestamp: string
 } & (
   | { type: 'started' }
@@ -1218,8 +1218,8 @@ function normalizeHostToolArgs(rawArgs: unknown): HostToolArgs {
   return normalized
 }
 
-function jsonObjectArgs(rawArgs: unknown): JsonObject {
-  if (isJsonObject(rawArgs)) {
+function jsonObjectArgs(rawArgs: unknown): JsonInputObject {
+  if (isJsonInputObject(rawArgs)) {
     return rawArgs
   }
   return {}

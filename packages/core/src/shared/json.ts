@@ -1,46 +1,62 @@
-import { z } from "zod";
+import { z } from 'zod'
+import { isRecord } from './values'
 
-export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject
-export type JsonObject = { [key: string]: JsonValue | undefined }
+type JsonPrimitive = string | number | boolean | null
+export type JsonValue = JsonPrimitive | JsonValue[] | JsonObject
+export type JsonObject = { [key: string]: JsonValue }
+export type JsonInputValue = JsonPrimitive | JsonInputValue[] | JsonInputObject
+export type JsonInputObject = { [key: string]: JsonInputValue | undefined }
 
-const jsonValueSchemaDefinition: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValueSchemaDefinition),
-    z.record(z.string(), jsonValueSchemaDefinition),
-  ]),
-)
-
-/** Any JSON-serializable value: the contract for data stored or sent as JSON text. */
-export const jsonValueSchema = jsonValueSchemaDefinition
-
-/** A JSON object: the contract for data stored or sent as a JSON object. */
-export const jsonObjectSchema: z.ZodType<JsonObject> = z.record(z.string(), jsonValueSchema)
-
-function isJsonValue(value: unknown): value is JsonValue {
-  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return true
-  }
-  if (Array.isArray(value)) {
-    return value.every(isJsonValue)
-  }
-  if (typeof value === 'object') {
-    return Object.values(value).every(isOptionalJsonObjectValue)
-  }
-  return false
+function isJsonPrimitive(value: unknown): boolean {
+  return value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)
 }
 
-function isOptionalJsonObjectValue(value: unknown): value is JsonValue | undefined {
-  return value === undefined || isJsonValue(value)
+function jsonChildren(value: unknown): readonly unknown[] | undefined {
+  if (Array.isArray(value)) return value
+  if (z.util.isPlainObject(value)) return Object.values(value)
+  return undefined
 }
 
-/** True when the value is a plain object whose values are all JSON values. */
+function isOmittedProperty(value: unknown, owner: unknown, allowed: boolean) {
+  return allowed && value === undefined && isRecord(owner)
+}
+
+function validateJson(root: unknown, allowOmittedProperties: boolean): boolean {
+  const active = new Set<object>()
+  const checked = new Set<object>()
+  const roots = [root]
+  const stack: Array<{ values: Iterator<unknown>; owner: object }> = [{ values: roots.values(), owner: roots }]
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]
+    const next = frame.values.next()
+    if (next.done) {
+      stack.pop()
+      active.delete(frame.owner)
+      checked.add(frame.owner)
+      continue
+    }
+    const value: unknown = next.value
+    if (isJsonPrimitive(value)) continue
+    if (isOmittedProperty(value, frame.owner, allowOmittedProperties)) continue
+    if (typeof value !== 'object' || value === null || active.has(value)) return false
+    if (checked.has(value)) continue
+    const children = jsonChildren(value)
+    if (children === undefined) return false
+    active.add(value)
+    stack.push({ owner: value, values: children.values() })
+  }
+  return true
+}
+
 export function isJsonObject(value: unknown): value is JsonObject {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return false
-  }
-  return Object.values(value).every(isOptionalJsonObjectValue)
+  return isRecord(value) && validateJson(value, false)
 }
+
+export function isJsonInputObject(value: unknown): value is JsonInputObject {
+  return isRecord(value) && validateJson(value, true)
+}
+
+export const jsonInputValueSchema = z.unknown().refine((value): value is JsonInputValue => validateJson(value, true))
+export const jsonValueSchema = z.unknown().refine((value): value is JsonValue => validateJson(value, false))
+export const jsonObjectSchema = z.unknown().refine(isJsonObject).meta({ type: 'object' })
+export const jsonInputObjectSchema = z.unknown().refine(isJsonInputObject).meta({ type: 'object' })

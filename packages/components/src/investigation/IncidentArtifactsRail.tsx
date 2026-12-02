@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from '../json.types'
+import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -48,7 +48,7 @@ interface IncidentArtifactsToolCall {
   toolCallId: string;
   toolName: string;
   state: IncidentArtifactsToolCallState;
-  input?: JsonObject;
+  input?: JsonInputObject;
   output?: string;
   error?: string;
 }

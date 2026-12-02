@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { getErrorMessage } from "../../shared/errors";
-import { jsonValueSchema, type JsonObject } from "../../shared/json";
+import { jsonValueSchema, type JsonInputObject, type JsonObject } from "../../shared/json";
 import { readBoundedResponseText } from "../../shared/read-bounded-response-text";
 import {
   addStepTemplateWarnings as addSharedStepTemplateWarnings,
@@ -128,7 +128,7 @@ export interface LocalAiExecutionResult {
   resumeCursor?: unknown;
   exitCode?: number;
   tokenUsage?: LocalAiTokenUsage;
-  metadata?: JsonObject;
+  metadata?: JsonInputObject;
   structuredOutput?: JsonObject;
   error?: string;
 }
@@ -136,7 +136,7 @@ export interface LocalAiExecutionResult {
 export interface RunbookExecutionToolCall {
   id: string;
   name: string;
-  args: JsonObject;
+  args: JsonInputObject;
 }
 
 export interface RunbookExecutionServiceEvent {
@@ -500,7 +500,7 @@ interface LocalAiSnapshotThrottleState {
 
 interface ExecutedStepResult {
   output: string;
-  metadata?: JsonObject;
+  metadata?: JsonInputObject;
   structuredOutput?: JsonObject;
 }
 
@@ -2357,7 +2357,7 @@ export class RunbookExecutionService {
   }
 
   private createLocalAiMetadata(
-    previousMetadata: JsonObject | undefined,
+    previousMetadata: JsonInputObject | undefined,
     providerKey: LocalAiProviderKey,
     result: LocalAiExecutionResult,
   ): JsonObject {
@@ -2457,7 +2457,7 @@ export class RunbookExecutionService {
     runbook: RunbookRecord,
     actionIndex: number,
     toolName: string,
-    args: JsonObject,
+    args: JsonInputObject,
   ): string {
     switch (toolName) {
       case "get_previous_result": {
@@ -3285,7 +3285,7 @@ export class RunbookExecutionService {
   private setStepInput(
     session: RunbookExecutionSession,
     actionIndex: number,
-    input: JsonObject,
+    input: JsonInputObject,
   ): void {
     session.snapshot.steps[actionIndex].input = session.redactor.redact(input);
   }

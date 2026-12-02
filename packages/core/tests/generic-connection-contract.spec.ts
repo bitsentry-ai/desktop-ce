@@ -1,4 +1,4 @@
-import type { JsonObject } from "../src/shared/json";
+import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import {
   describeIntegrationConnection,
@@ -180,8 +180,8 @@ describe('reading generic resources through the plugin declared action', () => {
   it('refreshes a resource with the id in the form its read action declares', async () => {
     let value: DesktopPluginStoredAuthRecord = { resources: JSON.stringify([resource]) }
     const store = new StoredIntegrationResources({ get: async () => value, set: async (_id, next) => { value = next; return next }, clear: async () => {} })
-    const reads: Array<JsonObject> = []
-    const read = async (request: { actionId: string; input: JsonObject }) => {
+    const reads: Array<JsonInputObject> = []
+    const read = async (request: { actionId: string; input: JsonInputObject }) => {
       reads.push(request.input)
       return { ok: true, status: 200, data: { resources: [{ resourceType: 'time_entry', stateVersion: 1, externalId: '42', title: 'Investigation', url: 'https://timer.example.test/42', state: { seconds: 30 } }] } }
     }

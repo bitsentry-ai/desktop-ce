@@ -1,8 +1,8 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 type DesktopPosthogClient = {
-  init: (apiKey: string, options: JsonObject) => void
-  identify: (distinctId: string, properties?: JsonObject) => void
-  capture: (event: string, properties?: JsonObject) => void
+  init: (apiKey: string, options: JsonInputObject) => void
+  identify: (distinctId: string, properties?: JsonInputObject) => void
+  capture: (event: string, properties?: JsonInputObject) => void
   captureException?: (error: unknown) => void
 }
 
@@ -19,7 +19,7 @@ export type DesktopPosthogApi = {
   syncDesktopAnalyticsUser: (user: DesktopAnalyticsUser | null) => void
   captureDesktopAnalyticsEvent: (
     event: string,
-    properties?: JsonObject,
+    properties?: JsonInputObject,
   ) => void
   captureDesktopAnalyticsException: (error: unknown) => void
   captureDesktopPageview: (path: string) => void
@@ -67,12 +67,12 @@ type DesktopAnalyticsBridge = {
 
 type PendingEvent = {
   event: string
-  properties?: JsonObject
+  properties?: JsonInputObject
 }
 
 type AnalyticsEventEnvelope = {
   event: string
-  properties?: JsonObject
+  properties?: JsonInputObject
 }
 
 const SIMPLE_BETA_EVENTS = new Map<string, string>([
@@ -150,7 +150,7 @@ export function configureDesktopPosthogRuntime({
   }
 }
 
-function logPostHog(message: string, details?: JsonObject): void {
+function logPostHog(message: string, details?: JsonInputObject): void {
   if (details !== undefined) {
     console.info('[posthog]', message, JSON.stringify(details))
     return
@@ -168,7 +168,7 @@ function isConfigured(): boolean {
 }
 
 function withDefaultProperties(
-  properties: JsonObject | undefined,
+  properties: JsonInputObject | undefined,
 ) {
   return {
     product: PRODUCT_NAME,
@@ -222,7 +222,7 @@ function readAppOpenReturnProperties() {
 
 function envelopesForEventNames(
   eventNames: string[],
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   return eventNames.map((derivedEvent) => ({
     event: derivedEvent,
@@ -231,7 +231,7 @@ function envelopesForEventNames(
 }
 
 function deriveDesktopAppOpenedEvents(
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   const events: AnalyticsEventEnvelope[] = [{ event: 'app_opened', properties }]
   if (properties?.returned_after_1_day === true) {
@@ -243,7 +243,7 @@ function deriveDesktopAppOpenedEvents(
 
 function deriveBetaAnalyticsEvents(
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   if (event === 'desktop_app_opened') {
     return deriveDesktopAppOpenedEvents(properties)
@@ -264,7 +264,7 @@ function deriveBetaAnalyticsEvents(
 }
 
 function deriveDesktopActionSuccessEvents(
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   const action = properties?.action
   if (typeof action !== 'string') {
@@ -280,7 +280,7 @@ function deriveDesktopActionSuccessEvents(
 }
 
 function deriveDesktopActionFailureEvents(
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   const action = properties?.action
   if (typeof action !== 'string') {
@@ -307,7 +307,7 @@ function deriveDesktopActionFailureEvents(
 
 function expandDesktopAnalyticsEvents(
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   return [
     { event, properties },
@@ -579,7 +579,7 @@ export function syncDesktopAnalyticsUser(user: DesktopAnalyticsUser | null): voi
 
 export function captureDesktopAnalyticsEvent(
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ): void {
   if (!isConfigured()) {
     return

@@ -1,4 +1,5 @@
-import { isJsonObject, type JsonObject } from "../../../../shared/json";import type { SettingsUseCases } from "../ports/inbound";
+import { isJsonInputObject, type JsonInputObject } from "../../../../shared/json";
+import type { SettingsUseCases } from "../ports/inbound";
 import type { SettingsRepositoryPort } from "../ports/outbound";
 import type {
   AlertRule,
@@ -304,7 +305,7 @@ interface AlertRuleFields {
   recipients: string[];
 }
 
-function alertRuleFields(value: JsonObject): AlertRuleFields | undefined {
+function alertRuleFields(value: JsonInputObject): AlertRuleFields | undefined {
   const id = stringValue(value.id);
   const name = stringValue(value.name);
   const type = alertRuleType(value.type);
@@ -337,7 +338,7 @@ function alertRuleFields(value: JsonObject): AlertRuleFields | undefined {
 }
 
 function alertRuleValue(value: unknown): AlertRule | undefined {
-  if (!isJsonObject(value)) return undefined;
+  if (!isJsonInputObject(value)) return undefined;
   const fields = alertRuleFields(value);
   if (fields === undefined) return undefined;
 

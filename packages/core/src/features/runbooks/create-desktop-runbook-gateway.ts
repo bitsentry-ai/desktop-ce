@@ -7,12 +7,12 @@ import type {
   RunbookRecord,
 } from "./desktop-runbook.types";
 import {
-  runbookExecutionEventSchema,
+  desktopRunbookExecutionEventSchema,
   runbookExecutionRequestSchema,
-  runbookExecutionResultSchema,
-  type RunbookExecutionEvent,
+  desktopRunbookExecutionResultSchema,
+  type DesktopRunbookExecutionEvent,
   type RunbookExecutionRequest,
-  type RunbookExecutionResult,
+  type DesktopRunbookExecutionResult,
   type RunbookReference,
 } from "./desktop-runbook.gateway.schemas";
 import type { RunbookGateway } from "./runbook.gateway";
@@ -79,8 +79,8 @@ function toRunbookReference(runbook: RunbookRecord): RunbookReference {
   };
 }
 
-function toExecutionEvent(event: ExecutionServiceEvent): RunbookExecutionEvent {
-  return runbookExecutionEventSchema.parse({
+function toExecutionEvent(event: ExecutionServiceEvent): DesktopRunbookExecutionEvent {
+  return desktopRunbookExecutionEventSchema.parse({
     eventId: `snapshot:${event.executionId}:${String(event.execution.snapshotVersion ?? 0)}`,
     occurredAt:
       event.execution.completedAt ??
@@ -98,8 +98,8 @@ function toExecutionResult(input: {
   execution: RunbookExecutionRecord;
   runbook: RunbookReference;
   deduplicated: boolean;
-}): RunbookExecutionResult {
-  return runbookExecutionResultSchema.parse({
+}): DesktopRunbookExecutionResult {
+  return desktopRunbookExecutionResultSchema.parse({
     executionId: input.execution.executionId,
     resultId: input.resultId,
     runbook: input.runbook,
@@ -142,11 +142,11 @@ export function createDesktopRunbookGateway(
   dependencies: DesktopRunbookGatewayDependencies,
 ): RunbookGateway {
   const { store, executionService } = dependencies;
-  const pendingStarts = new Map<string, Promise<RunbookExecutionResult>>();
+  const pendingStarts = new Map<string, Promise<DesktopRunbookExecutionResult>>();
 
   const start = async (
     rawRequest: RunbookExecutionRequest,
-  ): Promise<RunbookExecutionResult> => {
+  ): Promise<DesktopRunbookExecutionResult> => {
     const request = runbookExecutionRequestSchema.parse(rawRequest);
     const idempotencyKey = `${request.runbookId}:${request.requestKey}`;
     const pending = pendingStarts.get(idempotencyKey);

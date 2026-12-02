@@ -1,4 +1,4 @@
-import type { JsonObject } from './json.types.js'
+import type { JsonInputObject, JsonObject } from './json.types.js'
 import os from 'os'
 import { mkdtemp, rm } from 'fs/promises'
 import path from 'path'
@@ -696,7 +696,7 @@ async function startCodexTurn(
   if (options.mcpEndpoint === undefined && options.systemPrompt?.trim()) {
     prompt = [options.systemPrompt, options.prompt].join('\n\n')
   }
-  const turnStartPayload: JsonObject = {
+  const turnStartPayload: JsonInputObject = {
     threadId,
     input: [{ type: 'text', text: prompt, text_elements: [] }],
     approvalPolicy: policies.approvalPolicy,

@@ -1,4 +1,4 @@
-import type { JsonObject, ToolJsonSchema } from './json.types.js'
+import type { JsonInputObject, JsonObject, ToolJsonSchema } from './json.types.js'
 import { extractIntegrationResources } from "@bitsentry-ce/core/features/plugins";
 /**
  * Agent Runtime Service
@@ -103,7 +103,7 @@ const MAX_RESTORED_TURN_TOOL_CHARS = 8_000
 /** Loads an incident thread's persisted renderer messages, oldest first. */
 export type AgentRuntimeIncidentHistoryLoader = (
   incidentThreadId: string,
-) => Promise<ReadonlyArray<JsonObject>>
+) => Promise<ReadonlyArray<JsonInputObject>>
 
 /** Persists an incident thread's messages; the runtime owns what its agent produced. */
 export type AgentRuntimeIncidentHistorySaver = (
@@ -952,7 +952,7 @@ function readToolCallCards(value: unknown): ToolCallCard[] {
   return toolCalls
 }
 
-function restoreThreadMessage(raw: JsonObject): ThreadChatMessage | null {
+function restoreThreadMessage(raw: JsonInputObject): ThreadChatMessage | null {
   const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : randomUUID()
   if (raw.kind === 'user') {
     return { ...raw, id, kind: 'user', text: typeof raw.text === 'string' ? raw.text : '' } as ThreadChatMessage

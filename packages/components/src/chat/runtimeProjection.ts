@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 import type {
   AgentIteration,
   AgentErrorCode,
@@ -31,7 +31,7 @@ export type RuntimeProjectionEvent =
       timestamp: string;
       toolName: string;
       toolCallId: string;
-      input: JsonObject;
+      input: JsonInputObject;
     }
   | {
       type: "tool_update";

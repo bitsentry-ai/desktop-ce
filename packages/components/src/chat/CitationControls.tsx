@@ -6,7 +6,7 @@
  * goes back to its source, where the quote pulses.
  */
 
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Pencil, Quote, X } from "lucide-react";
@@ -164,6 +164,16 @@ function CitationCommentEditor({
   );
 }
 
+function subscribeToViewportChanges(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  return () => { observer.disconnect(); };
+}
+
+function serverViewport() {
+  return null;
+}
+
 /**
  * Shows Cite where a selection inside the agent's text ends: at the pointer after a drag, under the selection after a
  * double click or keyboard selection. Tab moves to it, Escape hides it, and scrolling brings it back once settled.
@@ -179,8 +189,7 @@ export function CitationSelectionToolbar({
   onCite: (citation: AssistantCitation, anchor: CitationSourceAnchor) => void;
 }) {
   const { t } = useTranslation();
-  const viewportRef = useRef<HTMLElement | null>(null);
-  const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  const viewport = useSyncExternalStore(subscribeToViewportChanges, getViewport, serverViewport);
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
     anchor: CitationSourceAnchor;
@@ -188,19 +197,6 @@ export function CitationSelectionToolbar({
   } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
-
-  // The scroll container can mount after the toolbar or be replaced when the list remounts (a thread switch, or the
-  // list appearing once messages load), so it is looked up after every render; until it exists, every frame.
-  const readViewport = useEffectEvent(getViewport);
-  useEffect(() => {
-    const found = readViewport();
-    if (found === viewportRef.current) return;
-    viewportRef.current = found;
-    const frame = requestAnimationFrame(() => {
-      setViewport(found);
-    });
-    return () => { cancelAnimationFrame(frame); };
-  });
 
   useLayoutEffect(() => {
     const button = buttonRef.current;

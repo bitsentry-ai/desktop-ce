@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject, JsonObject } from '../json.types'
 /**
  * How a tool call reads in the chat timeline: a verb, the argument that
  * matters, and an icon. Groups of settled calls summarize by kind, the way
@@ -41,7 +41,7 @@ export function toolKind(toolName: string): ToolKind {
   return "other";
 }
 
-function readString(input: JsonObject | undefined, ...keys: string[]): string | undefined {
+function readString(input: JsonInputObject | undefined, ...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = input?.[key];
     if (typeof value === "string" && value.trim().length > 0) return value.trim();

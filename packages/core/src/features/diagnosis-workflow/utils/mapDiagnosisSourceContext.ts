@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../../shared/json";
+import type { JsonInputObject } from "../../../shared/json";
 import type {
   DiagnosisLogLevel,
   DiagnosisSeverity,
@@ -39,8 +39,8 @@ export type DiagnosisSourceContextPayload = {
   sourceKind?: string;
   logLevel?: string;
   environment?: string | null;
-  normalizedData?: JsonObject;
-  sourceMetadata?: JsonObject;
+  normalizedData?: JsonInputObject;
+  sourceMetadata?: JsonInputObject;
   sourceRef?: {
     sourceTableName?: string | null;
     sourceFieldName?: string | null;
@@ -48,7 +48,7 @@ export type DiagnosisSourceContextPayload = {
   };
 }
 
-export interface DiagnosisTelemetryEntrySource extends JsonObject {
+export interface DiagnosisTelemetryEntrySource extends JsonInputObject {
   diagnosisSourceContext?: DiagnosisSourceContextPayload;
 }
 
@@ -105,7 +105,7 @@ function normalizeLogLevel(value: string | null | undefined): DiagnosisLogLevel 
 
 function inferSourceCategory(
   hint: string | undefined,
-  sourceMetadata?: JsonObject,
+  sourceMetadata?: JsonInputObject,
 ): DiagnosisSourceCategory {
   const explicit = sourceText(hint)?.toLowerCase();
   if (explicit !== undefined) return explicit;
@@ -247,8 +247,8 @@ export interface MapDiagnosisSourceContextInput {
   environment?: string | null;
   providerNativeSeverity?: SourceSeverityInput;
   providerNativeId?: string | number | null;
-  sourceMetadata?: JsonObject;
-  normalizedData?: JsonObject;
+  sourceMetadata?: JsonInputObject;
+  normalizedData?: JsonInputObject;
   sourceRef?: {
     sourceTableName?: string | null;
     sourceFieldName?: string | null;
@@ -263,8 +263,8 @@ export interface MapDiagnosisSourceContextOutput {
   severity: DiagnosisSeverity;
   description?: string;
   environment?: string;
-  sourceMetadata?: JsonObject;
-  normalizedData: JsonObject;
+  sourceMetadata?: JsonInputObject;
+  normalizedData: JsonInputObject;
   sourceRef: DiagnosisSourceRef;
 }
 

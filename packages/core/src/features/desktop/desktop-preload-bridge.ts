@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
 const ELECTRON_TRPC_CHANNEL = 'electron-trpc'
 
@@ -174,7 +174,7 @@ function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
           cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         }>
       },
-      saveSettings: (patch: JsonObject): Promise<{
+      saveSettings: (patch: JsonInputObject): Promise<{
         claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
         opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }

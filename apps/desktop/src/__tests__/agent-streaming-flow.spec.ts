@@ -1,4 +1,4 @@
-import type { JsonObject } from '@bitsentry-ce/core/shared/json'
+import type { JsonInputObject } from '@bitsentry-ce/core/shared/json'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -11,7 +11,7 @@ import type { AgentEventData } from '@bitsentry-ce/core/features/agent-runtime/t
 
 const timestamp = '2026-10-19T10:00:00.000Z'
 
-function historyMessages(count: number): JsonObject[] {
+function historyMessages(count: number): JsonInputObject[] {
   return Array.from({ length: count }, (_, index) => {
     if (index % 2 === 0) {
       return {

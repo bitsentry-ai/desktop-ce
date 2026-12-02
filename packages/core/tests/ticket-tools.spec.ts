@@ -1,4 +1,4 @@
-import type { JsonObject } from "../src/shared/json";
+import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { ticketOperation, ticketOperationToolSchema } from '../src/features/agent-runtime/ticket-tools'
 import type { HostToolContext } from '../src/features/agent-runtime/host-tools'
@@ -82,7 +82,7 @@ function remote(resources?: IntegrationResource[]) {
   return { context, received }
 }
 
-async function run(context: HostToolContext, input: JsonObject) {
+async function run(context: HostToolContext, input: JsonInputObject) {
   const result = await ticketOperation(context, ticketOperationToolSchema.parse(input))
   return {
     error: result.error === undefined ? undefined : JSON.parse(result.error) as JsonObject,

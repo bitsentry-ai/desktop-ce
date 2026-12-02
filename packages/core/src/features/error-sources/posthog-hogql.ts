@@ -1,4 +1,4 @@
-import { jsonValueSchema, type JsonObject, type JsonValue } from "../../shared/json";
+import { jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
 /**
  * Pure / framework-free helpers shared by the desktop, backend, and worker
  * PostHog adapters. These cover error-body parsing, HogQL string escaping,
@@ -229,8 +229,8 @@ export function toIsoOrNow(value: unknown): string {
 export function rowToObject(
   row: unknown[],
   columns: string[],
-): JsonObject {
-  const out: JsonObject = {};
+): JsonInputObject {
+  const out: JsonInputObject = {};
   for (let i = 0; i < columns.length; i += 1) {
     const value = row[i];
     out[columns[i]] = value === undefined ? undefined : jsonValueSchema.parse(value);

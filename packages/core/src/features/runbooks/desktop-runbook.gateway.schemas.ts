@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   executionDetailSchema,
+  executionSnapshotSchema,
   runbookExecutionAccessLevelSchema,
   runbookExecutionSourceSchema,
   runbookTriggerContextSchema,
@@ -46,6 +47,9 @@ export const runbookExecutionResultSchema = z.object({
   deduplicated: z.boolean(),
 });
 
+export const desktopRunbookExecutionEventSchema = runbookExecutionEventSchema.extend({ execution: executionSnapshotSchema });
+export const desktopRunbookExecutionResultSchema = runbookExecutionResultSchema.extend({ execution: executionSnapshotSchema });
+
 export type RunbookReference = z.infer<typeof runbookReferenceSchema>;
 export type RunbookExecutionRequest = z.infer<
   typeof runbookExecutionRequestSchema
@@ -56,3 +60,5 @@ export type RunbookExecutionEvent = z.infer<
 export type RunbookExecutionResult = z.infer<
   typeof runbookExecutionResultSchema
 >;
+export type DesktopRunbookExecutionEvent = z.infer<typeof desktopRunbookExecutionEventSchema>;
+export type DesktopRunbookExecutionResult = z.infer<typeof desktopRunbookExecutionResultSchema>;

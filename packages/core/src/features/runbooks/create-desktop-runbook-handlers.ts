@@ -11,7 +11,7 @@ import {
   type RunbookTriggerContext,
 } from "./desktop-runbook.types";
 import type { RunbookGateway } from './runbook.gateway'
-import { isJsonObject, type JsonObject } from '../../shared/json'
+import { isJsonInputObject, type JsonInputObject } from '../../shared/json'
 import type { ErrorSourceCredentialsStore } from "../error-sources/resolve-error-source-credentials";
 import {
   runbookExportArtifactV1Schema,
@@ -63,7 +63,7 @@ interface DesktopRunbookHandlerExecutionService {
 
 export interface DesktopRunbookHandlerGlobalVariablesService
   extends DesktopRunbookStoreGlobalVariablesService {
-  update(id: string, patch: JsonObject): Promise<import('./globals.schemas').GlobalVariable | null>;
+  update(id: string, patch: JsonInputObject): Promise<import('./globals.schemas').GlobalVariable | null>;
   delete(id: string): Promise<{ deleted: boolean }>;
 }
 
@@ -109,8 +109,8 @@ export interface DesktopRunbookHandlerDependencies {
   logger: DesktopRunbookHandlerLogger;
 }
 
-function asObject(value: unknown): JsonObject {
-  if (isJsonObject(value)) {
+function asObject(value: unknown): JsonInputObject {
+  if (isJsonInputObject(value)) {
     return value;
   }
 
@@ -278,7 +278,7 @@ function findRunbookActionContextForIssue(
 ): | {
           runbookTitle: string;
           actionTitle: string;
-          action: JsonObject;
+          action: JsonInputObject;
         }
       | undefined {
   const runbookPathIndex = issue.path.indexOf("runbooks");
@@ -292,7 +292,7 @@ function findRunbookActionContextForIssue(
   }
 
   const runbooks = asObject(artifact).runbooks;
-  let runbook: JsonObject = {};
+  let runbook: JsonInputObject = {};
   if (Array.isArray(runbooks)) {
     runbook = asObject(runbooks[runbookIndex]);
   }

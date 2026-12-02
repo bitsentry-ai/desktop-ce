@@ -57,7 +57,7 @@ function addIssueTag(output: JsonObject, tag: unknown): void {
 
   const record = unknownRecord(tag);
   const key = primitiveString(record?.key);
-  if (key !== null) output[key] = record?.value;
+  if (key !== null && record !== undefined) output[key] = record.value;
 }
 
 function extractTagValue(

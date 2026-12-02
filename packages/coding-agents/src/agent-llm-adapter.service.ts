@@ -489,7 +489,7 @@ function normalizeTextContent(content: string | ChatContentPart[]): string {
 
 function toOpenAiMessageContent(content: string | ChatContentPart[]): string | Array<JsonObject> {
   if (typeof content === 'string') return content
-  return content.map((part) => {
+  return content.map((part): JsonObject => {
     if (part.type === 'text') {
       return { type: 'text', text: part.text }
     }
@@ -504,7 +504,7 @@ function toOpenAiMessageContent(content: string | ChatContentPart[]): string | A
 
 function toOpenAiResponsesContent(content: string | ChatContentPart[]): string | Array<JsonObject> {
   if (typeof content === 'string') return content
-  return content.map((part) => {
+  return content.map((part): JsonObject => {
     if (part.type === 'text') {
       return { type: 'input_text', text: part.text }
     }
@@ -568,7 +568,7 @@ function toGeminiParts(content: string | ChatContentPart[]): Array<JsonObject> {
     return [{ text: content }]
   }
 
-  return content.map((part) => {
+  return content.map((part): JsonObject => {
     if (part.type === 'text') {
       return { text: part.text }
     }
@@ -1012,16 +1012,16 @@ function sanitizeGeminiSchema(
 ): JsonObject {
   const root = schema as JsonObject
   const visit = (
-    value: unknown,
+    value: JsonValue,
     resolvingReferences: Set<string>,
     preserveObjectKeys = false,
-  ): JsonValue | undefined => {
+  ): JsonValue => {
     if (Array.isArray(value)) {
       return value.map((item) => visit(item, resolvingReferences) ?? null)
     }
 
-    if (!isRecord(value)) {
-      return value as JsonValue | undefined
+    if (value === null || typeof value !== 'object') {
+      return value
     }
 
     const reference = value.$ref
@@ -1058,7 +1058,7 @@ function sanitizeGeminiSchema(
     )
   }
 
-  return visit(schema, new Set()) as JsonObject
+  return visit(root, new Set()) as JsonObject
 }
 
 function getGeminiTools(
@@ -1852,7 +1852,7 @@ export class AgentLlmAdapterService {
           if (text.length > 0) {
             parts.push({ text })
           }
-          parts.push(...m.toolCalls.map(tc => {
+          parts.push(...m.toolCalls.map((tc): JsonObject => {
             const functionCall = {
               name: tc.name,
               args: tc.args as JsonObject,

@@ -4,9 +4,9 @@ import type {
   RunbookRecord,
 } from './desktop-runbook.types'
 import type {
-  RunbookExecutionEvent,
+  DesktopRunbookExecutionEvent,
   RunbookExecutionRequest,
-  RunbookExecutionResult,
+  DesktopRunbookExecutionResult,
 } from './desktop-runbook.gateway.schemas'
 
 /**
@@ -19,7 +19,7 @@ import type {
 export interface RunbookGateway {
   listExecutable(): Promise<RunbookRecord[]>
   getRunbookContext(runbookId: string): Promise<RunbookContextV1>
-  start(request: RunbookExecutionRequest): Promise<RunbookExecutionResult>
+  start(request: RunbookExecutionRequest): Promise<DesktopRunbookExecutionResult>
   get(executionId: string): Promise<RunbookExecutionRecord | null>
   getLatestForIncidentThread(
     incidentThreadId: string,
@@ -34,7 +34,7 @@ export interface RunbookGateway {
   ): Promise<RunbookExecutionRecord | null>
   subscribe(
     incidentId: string,
-    listener: (event: RunbookExecutionEvent) => void,
+    listener: (event: DesktopRunbookExecutionEvent) => void,
   ): () => void
   cancel(executionId: string): Promise<void>
 }

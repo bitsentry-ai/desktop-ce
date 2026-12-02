@@ -108,19 +108,20 @@ describe("citation capture", () => {
     expect(range?.toString()).toBe("finding.Second");
   });
 
-  it("offers Cite for a selection that starts on a link in the answer", () => {
+  it("offers Cite on a link after a rerender before the first animation frame", () => {
     const onCite = vi.fn();
-    function Harness() {
+    function Harness({ threadId }: { threadId: string }) {
       const viewportRef = useRef<HTMLDivElement>(null);
       return (
         <div ref={viewportRef}>
           <div data-citation-source="iteration-1:text"><p>See <a href="https://example.com">the nginx runbook</a> first.</p></div>
-          <CitationSelectionToolbar getViewport={() => viewportRef.current} threadId="incident-1" onCite={onCite} />
+          <CitationSelectionToolbar getViewport={() => viewportRef.current} threadId={threadId} onCite={onCite} />
         </div>
       );
     }
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
-    render(<Harness />);
+    const view = render(<Harness threadId="incident-1" />);
+    view.rerender(<Harness threadId="incident-2" />);
     act(() => { vi.runAllTimers(); });
     const link = screen.getByText("the nginx runbook");
     const text = link.firstChild as Text;

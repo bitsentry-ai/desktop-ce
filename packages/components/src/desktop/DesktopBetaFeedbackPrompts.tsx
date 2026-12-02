@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 import { useEffect, useState } from "react";
 import { Button } from "@bitsentry-ce/components/ui/button";
 import {
@@ -24,7 +24,7 @@ const FEEDBACK_STATE_KEY = "bitsentry.analytics.betaFeedbackState";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ) => void;
 
 type PromptKind = "first_investigation" | "product_market_fit";
@@ -168,7 +168,7 @@ function readBoolean(value: unknown): boolean | undefined {
   return undefined;
 }
 
-function readRecord(value: unknown): JsonObject | undefined {
+function readRecord(value: unknown): JsonInputObject | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }

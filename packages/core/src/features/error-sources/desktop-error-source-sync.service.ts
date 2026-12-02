@@ -1,5 +1,5 @@
 import { jsonObjectSchema } from "../../shared/json";
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import log from "electron-log";
 import type { DbClient } from "../desktop/desktop-database-client";
 import { mapDiagnosisSourceContext, type MapDiagnosisSourceContextInput } from "../diagnosis-workflow";
@@ -160,7 +160,7 @@ function formatElapsedMs(startMs: number): string {
 }
 
 function optionalJson(
-  value: JsonObject | null | undefined,
+  value: JsonInputObject | null | undefined,
 ): string | null {
   if (value === null || value === undefined) {
     return null;

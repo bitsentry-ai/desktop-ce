@@ -1,4 +1,4 @@
-import { jsonObjectSchema, jsonValueSchema, type JsonObject, type JsonValue } from "../../shared/json";
+import { jsonInputObjectSchema, jsonObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
 import { hasPluginCredentials, validatePluginConnectionConfig, validatePluginResourceState } from "@bitsentry/plugin-sdk";
 import type { IntegrationConnection, IntegrationConnectionInput } from "./integration-connections";
 import { z, type ZodType } from "zod";
@@ -34,11 +34,11 @@ type PluginActionRuntime = {
   riskLevel: "read" | "write";
   fields: DesktopPluginFieldDefinition[];
   referencePath?: string;
-  inputSchema: ZodType<JsonObject>;
+  inputSchema: ZodType<JsonInputObject>;
   execute(input: {
     config?: JsonObject;
     auth: JsonObject;
-    input: JsonObject;
+    input: JsonInputObject;
     operation?: DesktopPluginOperationContext;
   }): Promise<DesktopPluginExecutionResult>;
 };
@@ -59,7 +59,7 @@ type LoadedPluginRuntimeContext = {
 
 export function buildPluginInputSchema(
   fields: DesktopPluginFieldDefinition[],
-): ZodType<JsonObject> {
+): ZodType<JsonInputObject> {
   const shape: Record<string, z.ZodType<JsonValue | undefined>> = {};
 
   for (const field of fields) {
@@ -331,7 +331,7 @@ export class DesktopPluginRuntimeService {
     throw new Error("Integration connection storage is not available in this runtime.");
   }
 
-  async executeIntegrationAction(_request: { connectionId: string; actionId: string; input: JsonObject }, _operation?: DesktopPluginOperationContext, _policy?: DesktopPluginExecutionPolicy): Promise<DesktopPluginExecutionResult> {
+  async executeIntegrationAction(_request: { connectionId: string; actionId: string; input: JsonInputObject }, _operation?: DesktopPluginOperationContext, _policy?: DesktopPluginExecutionPolicy): Promise<DesktopPluginExecutionResult> {
     throw new Error("Integration connection execution is not available in this runtime.");
   }
 
@@ -433,7 +433,7 @@ export class DesktopPluginRuntimeService {
     const request = {
       ...parsedRequest,
       auth: jsonObjectSchema.parse(parsedRequest.auth),
-      input: jsonObjectSchema.parse(parsedRequest.input),
+      input: jsonInputObjectSchema.parse(parsedRequest.input),
     };
     const plugin = this.registry.get(request.pluginId);
     if (plugin === null) {

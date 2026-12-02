@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import type { z } from "zod";
 import type {
   executionStatusSchema,
@@ -160,7 +160,7 @@ export interface RunbookExecutionStepRecord {
   type: RunbookActionType;
   title: string;
   status: RunbookExecutionStepStatus;
-  input?: JsonObject;
+  input?: JsonInputObject;
   startedAt?: string;
   completedAt?: string;
   output?: string;
@@ -172,8 +172,8 @@ export interface RunbookExecutionStepRecord {
     text: string;
     kind?: "text" | "command_output";
   }>;
-  metadata?: JsonObject;
-  structuredOutput?: JsonObject;
+  metadata?: JsonInputObject;
+  structuredOutput?: JsonInputObject;
 }
 
 export interface RunbookExecutionRecord {

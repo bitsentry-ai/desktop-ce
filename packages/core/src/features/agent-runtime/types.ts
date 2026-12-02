@@ -5,7 +5,7 @@
  * All tool execution happens in main process only - renderer never executes directly.
  */
 import { runbookActionTypeSchema } from "../runbooks/runbooks.schemas";
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject } from "../../shared/json";
 import { z } from "zod";
 
 /** Agent session state tracked in-memory (no persisted secrets). */
@@ -206,7 +206,7 @@ export type ToolCallCard = {
   startedAt?: string
   completedAt?: string
   error?: string
-  input?: JsonObject
+  input?: JsonInputObject
   output?: string
   modelContext?: string
 }
@@ -286,7 +286,7 @@ interface ToolStartEvent extends AgentEvent {
   type: 'tool_start'
   toolName: string
   toolCallId: string
-  input: JsonObject
+  input: JsonInputObject
 }
 
 /**

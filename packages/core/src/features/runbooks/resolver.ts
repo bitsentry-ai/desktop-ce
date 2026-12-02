@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "../../shared/json";
+import type { JsonInputObject, JsonValue } from "../../shared/json";
 import { jsonValueSchema } from '../../shared/json'
 import { getSecureRedactionMarker } from "./redactor";
 import { isRecord } from "../../shared/values";
@@ -21,13 +21,13 @@ export interface TemplateStepOutputRecord {
   actionId?: string;
   order: number;
   status: string;
-  input?: JsonObject;
+  input?: JsonInputObject;
   output?: string;
   error?: string;
   exitCode?: number;
   statusCode?: number;
-  metadata?: JsonObject;
-  structuredOutput?: JsonObject;
+  metadata?: JsonInputObject;
+  structuredOutput?: JsonInputObject;
 }
 
 export interface TemplateResolverContext {

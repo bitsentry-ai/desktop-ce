@@ -1,4 +1,4 @@
-import type { JsonObject } from '../json.types'
+import type { JsonInputObject } from '../json.types'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { Badge } from '@bitsentry-ce/components/ui/badge'
@@ -27,12 +27,12 @@ import { z } from "zod";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: JsonObject,
+  properties?: JsonInputObject,
 ) => void
 
 type CaptureRendererException = (
   error: unknown,
-  context?: JsonObject,
+  context?: JsonInputObject,
 ) => void
 
 type DesktopLlmApi = NonNullable<DesktopBitsentryApi['llm']> & {
