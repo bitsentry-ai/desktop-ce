@@ -11,7 +11,7 @@ import { IntegrationDeliveriesView, needsReview, type IntegrationDelivery, type 
 import { IntegrationSourcesView, type IntegrationResourcesPort } from "./IntegrationSourcesView";
 import { z } from "zod";
 
-export const integrationsRailViewSchema = z.enum([
+const integrationsRailViewSchema = z.enum([
   "sources",
   "actions",
   "deliveries",
@@ -48,7 +48,7 @@ export interface IntegrationsRailState {
 }
 
 interface RailUiState { incidentId: string | null; open: boolean; view: IntegrationsRailView; openedByUser: boolean }
-const closedRail = (incidentId: string | null): RailUiState => ({ incidentId, open: false, view: "sources", openedByUser: false });
+const closedRail = (incidentId: string | null): RailUiState => ({ incidentId, open: false, view: integrationsRailViewSchema.enum.sources, openedByUser: false });
 const forIncident = (state: RailUiState, incidentId: string | null) => (state.incidentId === incidentId ? state : closedRail(incidentId));
 
 /**

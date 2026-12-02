@@ -110,7 +110,7 @@ export function addIncidentCitation(incidentId: string, citation: AssistantCitat
 
 const NO_CITATIONS: AssistantCitation[] = [];
 
-export interface IncidentCitationEditor {
+interface IncidentCitationEditor {
   open: boolean
   sourceAnchor?: CitationSourceAnchor
   onOpenChange(next: boolean): void

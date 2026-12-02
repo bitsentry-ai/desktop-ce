@@ -12,7 +12,7 @@ interface DesktopManagedLlmListModelsConfig {
   baseUrl?: string
 }
 
-export interface DesktopManagedLlmListModelsResult {
+interface DesktopManagedLlmListModelsResult {
   providerKey: DesktopManagedLlmProviderKey
   models: string[]
   count: number

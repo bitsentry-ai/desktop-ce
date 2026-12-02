@@ -39,6 +39,7 @@
         "src/features/agent-runtime/shared/{effect-orchestration,local-process}.ts",
         "src/features/agent-runtime/{customer-report-intake-tool,host-tools,integration-tools}.ts",
         "src/features/analytics/index.ts",
+        "src/features/chat/citations.ts",
         "src/features/auth/{auth.schemas,index}.ts",
         "src/features/desktop-state/desktop-state.handlers.ts",
         "src/features/desktop/{desktop-database-client,desktop-database-seeding,desktop-edition-identity,desktop-electron-shell,desktop-ipc,desktop-llm-provider-settings,desktop-oauth-callback-bindings,desktop-preload-runtime}.ts",
@@ -48,13 +49,14 @@
         "src/features/diagnosis/application/ports/index.ts",
         "src/features/diagnosis/contracts/index.ts",
         "src/features/error-sources/{desktop-error-sources.handlers,desktop-error-sources.types,desktop-external-source-runbook-query-service,desktop-oauth-callback,desktop-oauth-manager,desktop-sqlite-error-sources.adapter,error-sources.schemas,external-source-query.schemas,index,posthog-base-url,posthog-hogql,posthog-query-format,sentry-query-format}.ts",
+        "src/features/llm/modelCatalog.ts",
         "src/features/plugins/{desktop-plugin-registry,desktop-plugin-runtime.node,index,node}.ts",
         "src/features/runbooks/shared/index.ts",
         "src/features/runbooks/{authoring,desktop-dialog.handlers,desktop-runbook-artifact-file-yaml,desktop-runbook-execution.service,desktop-runbook-handler-yaml-bindings,desktop-runbook-pro.types,desktop-runbook-result.store,desktop-runbook.store,desktop-runbook.types,desktop-trusted-runbook-paths,index}.ts",
         "src/features/settings/index.ts",
         "src/features/updater/desktop-updater-policy.ts",
         "src/kernel/{di-tokens,errors,http-contract,index,pagination,result}.ts",
-        "src/shared/host-tool-error.ts",
+        "src/shared/{host-tool-error,json}.ts",
         "src/{index,ports}.ts"
       ],
       "project": [
@@ -113,7 +115,8 @@
     },
     "packages/i18n": {
       "entry": [
-        "src/{backend,index}.ts"
+        "src/{backend,index}.ts",
+        "src/provider.tsx"
       ],
       "project": [
         "src/**/*.{ts,tsx}",
@@ -136,6 +139,7 @@
       "entry": [
         "src/index.ts",
         "src/runtime/{database-index,desktop-agent-runtime,desktop-coding-agents,desktop-menu-builder,desktop-posthog,desktop-runbook-runtime,desktop-runtime-paths,desktop-sentry,desktop-settings-services,desktop-updater,keychain-plugin-cipher,plugin-credentials-store,sqlite-integration-storage}.ts",
+        "src/testing/packaged-cli-smoke.ts",
         "src/types/desktop-runbook-runtime.ts"
       ],
       "project": [

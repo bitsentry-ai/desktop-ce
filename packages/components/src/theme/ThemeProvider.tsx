@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Theme, ThemeProviderProps } from "./theme.types";
+import { themeSchema, type Theme, type ThemeProviderProps } from "./theme.types";
 import { ThemeContext } from "./ThemeContext";
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === "undefined") return "light";
     const savedTheme = window.localStorage.getItem("theme");
-    return savedTheme === "dark" ? "dark" : "light";
+    return themeSchema.safeParse(savedTheme).data ?? themeSchema.enum.light;
   });
 
   useEffect(() => {

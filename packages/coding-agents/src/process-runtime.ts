@@ -1,7 +1,7 @@
 import { execFile, spawn, spawnSync } from 'child_process'
 import { access, readdir } from 'fs/promises'
 
-export type CodingAgentsExecFile = (
+type CodingAgentsExecFile = (
   command: string,
   args: string[],
   options: { timeout: number; env: NodeJS.ProcessEnv },

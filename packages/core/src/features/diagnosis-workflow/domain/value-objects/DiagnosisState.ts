@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const diagnosisStateValueSchema = z.enum([
+const diagnosisStateValueSchema = z.enum([
   "pending",
   "llm_assessed",
   "verification_pending",
@@ -15,15 +15,6 @@ export const diagnosisStateValueSchema = z.enum([
 export type DiagnosisStateValue =
   z.infer<typeof diagnosisStateValueSchema>;
 
-const VALID_STATES: DiagnosisStateValue[] = [
-  "pending",
-  "llm_assessed",
-  "verification_pending",
-  "verified",
-  "completed",
-  "failed",
-];
-
 const STATE_TRANSITIONS: Record<DiagnosisStateValue, DiagnosisStateValue[]> = {
   pending: ["llm_assessed", "failed"],
   llm_assessed: ["verification_pending", "verified", "failed"],
@@ -32,22 +23,6 @@ const STATE_TRANSITIONS: Record<DiagnosisStateValue, DiagnosisStateValue[]> = {
   completed: [],
   failed: [],
 };
-
-function isDiagnosisStateValue(value: string): value is DiagnosisStateValue {
-  switch (value) {
-    case "pending":
-    case "llm_assessed":
-    case "verification_pending":
-    case "verified":
-    case "completed":
-    case "failed": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-}
 
 export class DiagnosisState {
   private readonly _value: DiagnosisStateValue;
@@ -58,12 +33,13 @@ export class DiagnosisState {
 
   static create(state: string): DiagnosisState {
     const normalized = state.toLowerCase().trim();
-    if (!isDiagnosisStateValue(normalized)) {
+    const result = diagnosisStateValueSchema.safeParse(normalized);
+    if (!result.success) {
       throw new Error(
-        `Invalid diagnosis state: ${state}. Valid states are: ${VALID_STATES.join(", ")}`,
+        `Invalid diagnosis state: ${state}. Valid states are: ${diagnosisStateValueSchema.options.join(", ")}`,
       );
     }
-    return new DiagnosisState(normalized);
+    return new DiagnosisState(result.data);
   }
 
   static pending(): DiagnosisState {

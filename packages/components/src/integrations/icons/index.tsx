@@ -89,7 +89,7 @@ function GithubIcon(props: ProviderIconProps) {
     </svg>
   );
 }
-export const providerIconKindSchema = z.enum([
+const providerIconKindSchema = z.enum([
   "sentry",
   "posthog",
   "wazuh",
@@ -100,9 +100,9 @@ export const providerIconKindSchema = z.enum([
 export type ProviderIconKind = z.infer<typeof providerIconKindSchema>;
 
 export function ProviderIcon({ kind, ...props }: ProviderIconProps & { kind: ProviderIconKind }) {
-  if (kind === "sentry") return <SentryIcon {...props} />;
-  if (kind === "posthog") return <PostHogIcon {...props} />;
-  if (kind === "wazuh") return <WazuhIcon {...props} />;
-  if (kind === "github") return <GithubIcon {...props} />;
+  if (kind === providerIconKindSchema.enum.sentry) return <SentryIcon {...props} />;
+  if (kind === providerIconKindSchema.enum.posthog) return <PostHogIcon {...props} />;
+  if (kind === providerIconKindSchema.enum.wazuh) return <WazuhIcon {...props} />;
+  if (kind === providerIconKindSchema.enum.github) return <GithubIcon {...props} />;
   return <PluginIcon {...props} />;
 }

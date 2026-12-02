@@ -372,7 +372,7 @@ const HIGHLIGHT_FADE_MS = 450;
 const HIGHLIGHT_TOTAL_MS = 1.5 * PULSE_DURATION_MS + HIGHLIGHT_HOLD_MS + HIGHLIGHT_FADE_MS;
 const HIGHLIGHT_PEAK = 0.45;
 const HIGHLIGHT_OPACITY = "--bitsentry-citation-highlight-opacity";
-export const citationRevealOutcomeSchema = z.enum([
+const citationRevealOutcomeSchema = z.enum([
   "highlighted",
   "changed",
   "missing",
@@ -591,7 +591,7 @@ export function revealCitationInList({
     // A newer reveal or the list going away also stops this one's scroll.
     stopScroll();
     stopped = true;
-    settle("cancelled");
+    settle(citationRevealOutcomeSchema.enum.cancelled);
     if (frame !== null) cancelAnimationFrame(frame);
     document.removeEventListener("keydown", onKeyDown);
     document.removeEventListener("pointerdown", onNavigation, true);
@@ -656,11 +656,11 @@ export function revealCitationInList({
       source.focus({ preventScroll: true });
     }
     if (range === null) {
-      settle("changed");
+      settle(citationRevealOutcomeSchema.enum.changed);
       dispose();
       return;
     }
-    settle("highlighted");
+    settle(citationRevealOutcomeSchema.enum.highlighted);
     stopPulse = pulseCitation(source, citation, range, dispose);
   };
 
@@ -691,7 +691,7 @@ export function revealCitationInList({
         // The answer can re-render while the list scrolls; find the quote again in what is there now.
         const current = source.isConnected ? source : findSource(root);
         if (current === null) {
-          settle("missing");
+          settle(citationRevealOutcomeSchema.enum.missing);
           dispose();
           return;
         }
@@ -701,7 +701,7 @@ export function revealCitationInList({
         // A scroll cancelled on purpose rejects too; only a real failure reports the source missing.
         if (stopped || !scrolling) return;
         scrolling = false;
-        settle("missing");
+        settle(citationRevealOutcomeSchema.enum.missing);
         dispose();
       },
     );
@@ -730,7 +730,7 @@ export function revealCitationInList({
     unfoldMovedRow();
     if (attempt >= REVEAL_MOUNT_FRAMES) {
       scrolling = false;
-      settle("missing");
+      settle(citationRevealOutcomeSchema.enum.missing);
       dispose();
       return;
     }
@@ -764,7 +764,7 @@ export function revealCitationInList({
   const index = holder?.index ?? movedMessage?.index ?? null;
   if (holder === null && index !== null) movedRowId = messages[index]?.id ?? null;
   if (index === null || list === null) {
-    settle("missing");
+    settle(citationRevealOutcomeSchema.enum.missing);
     dispose();
     return dispose;
   }

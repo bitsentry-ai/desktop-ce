@@ -3,7 +3,7 @@ import { z } from "zod";
 import { jsonValueSchema, type JsonValue } from '../../shared/json'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 
-export const jobStatusSchema = z.enum([
+const jobStatusSchema = z.enum([
   "queued",
   "running",
   "completed",
@@ -243,7 +243,7 @@ export class DesktopJobRuntime {
       data: {
         id: randomUUID(),
         type: options.type,
-        status: 'queued',
+        status: jobStatusSchema.enum.queued,
         payload: serializeNullableJson(options.payload),
         result: null,
         error: null,
@@ -289,7 +289,7 @@ export class DesktopJobRuntime {
     await this.db.jobRun.updateMany({
       where: { id, status, attempt: job.attempt },
       data: {
-        status: 'queued',
+        status: jobStatusSchema.enum.queued,
         error: null,
         result: null,
         attempt: 0,
@@ -384,7 +384,7 @@ export class DesktopJobRuntime {
   async resumePending(): Promise<number> {
     const result = await this.db.jobRun.updateMany({
       where: { status: 'running' },
-      data: { status: 'queued', startedAt: null },
+      data: { status: jobStatusSchema.enum.queued, startedAt: null },
     })
     const count = result.count
     if (count > 0) {
@@ -466,7 +466,7 @@ export class DesktopJobRuntime {
 
       const candidates = await this.db.jobRun.findMany({
         where: {
-          status: 'queued',
+          status: jobStatusSchema.enum.queued,
           OR: [{ scheduledAt: null }, { scheduledAt: { lte: now } }],
         },
         orderBy: { createdAt: 'asc' },
@@ -612,7 +612,7 @@ export class DesktopJobRuntime {
   private async requeueAfterShutdown(job: ExecutableJob): Promise<void> {
     await this.db.jobRun.updateMany({
       where: { id: job.id, status: 'running', attempt: job.attempt },
-      data: { status: 'queued', attempt: job.attempt - 1, startedAt: null },
+      data: { status: jobStatusSchema.enum.queued, attempt: job.attempt - 1, startedAt: null },
     })
     this.dependencies.logger.info(`[jobs] Job ${job.id} (${job.type}) re-queued after shutdown`)
   }
@@ -623,7 +623,7 @@ export class DesktopJobRuntime {
     await this.db.jobRun.updateMany({
       where: { id: job.id, status: 'running', attempt: job.attempt },
       data: {
-        status: 'queued',
+        status: jobStatusSchema.enum.queued,
         error: errorMessage,
         scheduledAt: nextRun,
         startedAt: null,

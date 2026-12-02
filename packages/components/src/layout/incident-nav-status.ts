@@ -1,7 +1,7 @@
 import type { AgentServicePort, PluginsServicePort } from "../services";
 import { z } from "zod";
 
-export const incidentNavStatusSchema = z.enum([
+const incidentNavStatusSchema = z.enum([
   "working",
   "needs-input",
   "failed",
@@ -10,7 +10,7 @@ export const incidentNavStatusSchema = z.enum([
 
 /** What an incident row in the sidebar tells the engineer, most urgent first. */
 export type IncidentNavStatus = z.infer<typeof incidentNavStatusSchema>;
-export const incidentRunOutcomeSchema = z.enum([
+const incidentRunOutcomeSchema = z.enum([
   "completed",
   "failed",
 ]);
@@ -33,7 +33,8 @@ export function readUnseenIncidentOutcomes() {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
     const outcomes: Record<string, IncidentRunOutcome> = {};
     for (const [incidentId, outcome] of Object.entries(parsed)) {
-      if (outcome === "completed" || outcome === "failed") outcomes[incidentId] = outcome;
+      const result = incidentRunOutcomeSchema.safeParse(outcome);
+      if (result.success) outcomes[incidentId] = result.data;
     }
     return outcomes;
   } catch {
@@ -83,8 +84,8 @@ export function resolveIncidentNavStatus(input: {
   needsInput: boolean;
   unseenOutcome: IncidentRunOutcome | undefined;
 }): IncidentNavStatus | null {
-  if (input.state === "RUNNING") return "working";
-  if (input.needsInput) return "needs-input";
+  if (input.state === "RUNNING") return incidentNavStatusSchema.enum.working;
+  if (input.needsInput) return incidentNavStatusSchema.enum["needs-input"];
   return input.unseenOutcome ?? null;
 }
 

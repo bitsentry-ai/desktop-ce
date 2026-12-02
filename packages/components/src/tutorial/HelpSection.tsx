@@ -1,6 +1,6 @@
 import React, { useSyncExternalStore } from "react";
 import { Check, Play, RotateCcw } from "lucide-react";
-import { getTours, type TourDefinition, type TourId } from "./tour-definitions";
+import { getTours, tourIdSchema, type TourDefinition, type TourId } from "./tour-definitions";
 import {
   completedTourIds,
   getTourProgressSnapshot,
@@ -75,7 +75,7 @@ interface HelpSectionProps {
 // Display order is decoupled from the tours record so reordering these lists
 // doesn't require touching tour-definitions, and adding a new tour doesn't
 // silently slot it in wherever Object.keys happens to put it.
-const GETTING_STARTED: readonly TourId[] = ["main", "settings"];
+const GETTING_STARTED: readonly TourId[] = [tourIdSchema.enum.main, tourIdSchema.enum.settings];
 const INVESTIGATE_TOURS: readonly TourId[] = ["incidents", "results"];
 const AUTOMATE_TOURS: readonly TourId[] = ["runbooks", "runbookCreation", "dataSources"];
 

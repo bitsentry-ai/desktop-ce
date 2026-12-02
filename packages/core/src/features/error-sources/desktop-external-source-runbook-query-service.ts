@@ -14,6 +14,7 @@ import type {
 } from "../plugins/desktop-plugin-registry";
 import type { DesktopPluginDataSourceRecord } from "../plugins/plugins.types";
 import {
+  errorSourceProviderActionKeySchema,
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
 } from "./desktop-plugin-error-source-actions";
@@ -336,7 +337,7 @@ async function executeCustomPluginQuery(args: {
   const auth = await buildPluginAuthFromSource(refreshedSource, pluginRuntime);
   const input = buildGenericPluginQueryInput(refreshedSource, query, limit);
 
-  if (hasErrorSourceProviderAction(plugin, "queryIssues")) {
+  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.queryIssues)) {
     const request = {
       pluginId,
       actionId: resolveErrorSourceProviderActionId({
@@ -367,7 +368,7 @@ async function executeCustomPluginQuery(args: {
     });
   }
 
-  if (hasErrorSourceProviderAction(plugin, "searchAlerts")) {
+  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.searchAlerts)) {
     const request = {
       pluginId,
       actionId: resolveErrorSourceProviderActionId({

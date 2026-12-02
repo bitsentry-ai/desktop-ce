@@ -1911,7 +1911,7 @@ export function useRunbookResults({
     refreshProposals,
   };
 }
-export const runbookResultsLayoutSchema = z.enum([
+const runbookResultsLayoutSchema = z.enum([
   "fill",
   "flow",
 ]);
@@ -1932,7 +1932,7 @@ export type RunbookResultsLayout = z.infer<typeof runbookResultsLayoutSchema>;
 export function RunbookResultsView({
   results,
   onRevisionRequested,
-  layout = "fill",
+  layout = runbookResultsLayoutSchema.enum.fill,
 }: {
   results: RunbookResults;
   onRevisionRequested?: (requestedEdit: string) => void;

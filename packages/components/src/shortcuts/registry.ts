@@ -39,7 +39,7 @@ export const SHORTCUT_GROUP_LABEL_KEYS = new Map<string, string>(Object.entries(
   navigation: "common.shortcuts.groups.navigation",
   actions: "common.shortcuts.groups.actions",
 } satisfies Record<string, string>));
-export const navigationRouteNameSchema = z.enum([
+const navigationRouteNameSchema = z.enum([
   "incidents",
   "runbooks",
   "results",
@@ -80,11 +80,11 @@ interface NavigationEntry {
 }
 
 const NAVIGATION_ENTRIES: readonly NavigationEntry[] = [
-  { route: "incidents", labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: ShieldAlert },
-  { route: "runbooks", labelKey: "common.shortcuts.commands.goToRunbooks", key: "r", icon: BookOpen },
-  { route: "results", labelKey: "common.shortcuts.commands.goToResults", key: "e", icon: FileText },
-  { route: "integrations", labelKey: "common.shortcuts.commands.goToIntegrations", key: "n", icon: Plug },
-  { route: "settings", labelKey: "common.shortcuts.commands.goToSettings", key: "s", icon: Settings },
+  { route: navigationRouteNameSchema.enum.incidents, labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: ShieldAlert },
+  { route: navigationRouteNameSchema.enum.runbooks, labelKey: "common.shortcuts.commands.goToRunbooks", key: "r", icon: BookOpen },
+  { route: navigationRouteNameSchema.enum.results, labelKey: "common.shortcuts.commands.goToResults", key: "e", icon: FileText },
+  { route: navigationRouteNameSchema.enum.integrations, labelKey: "common.shortcuts.commands.goToIntegrations", key: "n", icon: Plug },
+  { route: navigationRouteNameSchema.enum.settings, labelKey: "common.shortcuts.commands.goToSettings", key: "s", icon: Settings },
 ];
 
 function actionCommands(extras: DefaultCommandExtras): ShortcutCommand[] {

@@ -5,7 +5,7 @@ import {
 import { z } from "zod";
 
 export const UPDATER_STATE_CHANNEL = 'bitsentry:updater:state'
-export const updaterStatusSchema = z.enum([
+const updaterStatusSchema = z.enum([
   "disabled",
   "idle",
   "checking",
@@ -101,7 +101,7 @@ function createInitialState(options: {
   currentVersion: string
   disabledReasonCode: AutoUpdaterDisabledReasonCode | null
 }): UpdaterState {
-  let status: UpdaterStatus = 'idle'
+  let status: UpdaterStatus = updaterStatusSchema.enum.idle
   if (options.disabledReasonCode !== null) {
     status = 'disabled'
   }
@@ -193,7 +193,7 @@ export function startDesktopAutoUpdater(
 
     options.autoUpdater.on('update-not-available', () => {
       if (stopped) return
-      let status: UpdaterStatus = 'idle'
+      let status: UpdaterStatus = updaterStatusSchema.enum.idle
       if (state.downloadedVersion !== null) {
         status = 'downloaded'
       }

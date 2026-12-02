@@ -20,7 +20,7 @@ import {
 } from "./useResultsColumnSplit";
 import { z } from "zod";
 
-export const resultsPanelIdSchema = z.enum([
+const resultsPanelIdSchema = z.enum([
   "summary",
   "steps",
   "output",
@@ -28,7 +28,7 @@ export const resultsPanelIdSchema = z.enum([
 
 export type ResultsPanelId = z.infer<typeof resultsPanelIdSchema>;
 
-const PANEL_IDS: readonly ResultsPanelId[] = ["summary", "steps", "output"];
+const PANEL_IDS: readonly ResultsPanelId[] = resultsPanelIdSchema.options;
 
 const PANEL_LABEL_KEYS: Record<ResultsPanelId, string> = {
   summary: "common.results.summary",

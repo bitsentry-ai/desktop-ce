@@ -19,7 +19,7 @@ import {
 } from "./storageHelpers";
 import { z } from "zod";
 
-export const draftReconcileModeSchema = z.enum([
+const draftReconcileModeSchema = z.enum([
   "adopt",
   "preserve-actions",
   "keep-actions",
@@ -144,7 +144,7 @@ export function useRunbookCatalogFlow({
   }, [commitRunbooks, ipcInvoke]);
 
   const replaceRunbook = useCallback(
-    (updated: RunbookRecord, draftMode: DraftReconcileMode = "adopt") => {
+    (updated: RunbookRecord, draftMode: DraftReconcileMode = draftReconcileModeSchema.enum.adopt) => {
       const current = runbooksRef.current.find(
         (runbook) => runbook.id === updated.id,
       );

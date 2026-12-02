@@ -56,7 +56,6 @@ export function isJsonInputObject(value: unknown): value is JsonInputObject {
   return isRecord(value) && validateJson(value, true)
 }
 
-export const jsonInputValueSchema = z.unknown().refine((value): value is JsonInputValue => validateJson(value, true))
 export function isJsonValue(value: unknown): value is JsonValue {
   return validateJson(value, false)
 }
