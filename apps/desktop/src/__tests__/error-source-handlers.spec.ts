@@ -1,4 +1,4 @@
-import { jsonObjectSchema, type JsonObject } from "@bitsentry-ce/core/shared/json";
+import { jsonObjectSchema, type JsonInputObject, type JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DbRow } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
@@ -38,7 +38,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
 
   override resolveErrorSourceSetup(input: {
     pluginId: string;
-    setupValues: JsonObject;
+    setupValues: JsonInputObject;
   }): Promise<DesktopPluginPersistedDataSourceSetup> {
     if (input.pluginId !== "posthog") {
       return super.resolveErrorSourceSetup(input);
@@ -50,7 +50,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   override buildErrorSourceAuth(input: {
     pluginId: string;
     source: DesktopPluginDataSourceRecord;
-  }): Promise<JsonObject> {
+  }): Promise<JsonInputObject> {
     if (input.pluginId !== "posthog") {
       return super.buildErrorSourceAuth(input);
     }
@@ -63,7 +63,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   override buildErrorSourceProbeAuth(input: {
     pluginId: string;
     persistedSetup: DesktopPluginPersistedDataSourceSetup;
-  }): Promise<JsonObject> {
+  }): Promise<JsonInputObject> {
     if (input.pluginId !== "posthog") {
       return super.buildErrorSourceProbeAuth(input);
     }
@@ -103,7 +103,7 @@ function readStringArray(value: unknown): string[] {
 }
 
 function buildPostHogPersistedSetup(
-  setupValues: JsonObject,
+  setupValues: JsonInputObject,
 ): DesktopPluginPersistedDataSourceSetup {
   const configuration: JsonObject = {};
   const baseUrl = readString(setupValues.baseUrl);
@@ -635,7 +635,7 @@ describe("desktop error source handlers", () => {
       pluginId: "posthog",
       sourceType: "posthog",
       name: "Protected PostHog",
-      setupValues: { authToken: "phx-token" },
+      setupValues: { authToken: "phx-token", baseUrl: undefined },
     });
 
     expect(credentialsStore.set).toHaveBeenCalledWith(expect.any(String), {

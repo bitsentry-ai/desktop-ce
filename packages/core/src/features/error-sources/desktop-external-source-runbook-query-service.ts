@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import {
   DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT,
 } from "./external-source-query.schemas";
@@ -122,7 +122,7 @@ function pluginSourceRecord(source: ErrorSource): DesktopPluginDataSourceRecord 
 function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<JsonObject> {
+): Promise<JsonInputObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,

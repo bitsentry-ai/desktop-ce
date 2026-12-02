@@ -1,4 +1,4 @@
-import { jsonObjectSchema } from "../../shared/json";
+import { jsonInputObjectSchema, jsonObjectSchema } from "../../shared/json";
 import { hasPluginCredentials, requirePluginPersistence, validatePluginConnectionShape } from "@bitsentry/plugin-sdk";
 import { itopTicketMappingSchema } from "./itop-ticket-mapping";
 import { z } from "zod";
@@ -17,6 +17,10 @@ export const integrationConnectionInputSchema = z.object({
   revision: z.string().max(100).optional(),
   auth: z.record(z.string(), z.string().max(16_384)),
 }).strict();
+export const desktopIntegrationConnectionInputSchema = integrationConnectionInputSchema.extend({
+  config: jsonInputObjectSchema.optional(),
+});
+export type DesktopIntegrationConnectionInput = z.infer<typeof desktopIntegrationConnectionInputSchema>;
 export type IntegrationConnectionInput = z.infer<typeof integrationConnectionInputSchema>;
 
 export const integrationConnectionSchema = integrationConnectionInputSchema.omit({ auth: true }).extend({

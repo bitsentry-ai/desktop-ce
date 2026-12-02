@@ -3,6 +3,8 @@ import { z } from 'zod'
 
 import { createDesktopIpcPayloadValidator } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
 
+import { integrationConnectionInputSchema } from '@bitsentry-ce/core/features/plugins'
+
 function createValidator() {
   const looseObjectSchema = z.looseObject({})
 
@@ -17,6 +19,41 @@ function createValidator() {
 }
 
 describe('desktop IPC payload validation', () => {
+  it('preserves an explicitly unset idle timeout when renaming a runbook', () => {
+    const patch = { id: 'runbook', title: 'New title', idleTimeout: undefined }
+    expect(createValidator()('runbooks:updateMeta', structuredClone(patch))).toStrictEqual(patch)
+  })
+
+  const settings = { providers: [{ endpoint: undefined }] }
+  const connection = {
+    id: '03f0c4d7-5b82-4692-af7d-6434ed66e793',
+    name: 'GitHub',
+    pluginId: 'github',
+    enabled: true,
+    auth: {},
+    config: settings,
+  }
+
+  it('requires wire JSON in the HTTP connection contract', () => {
+    expect(integrationConnectionInputSchema.safeParse(connection).success).toBe(false)
+    expect(integrationConnectionInputSchema.safeParse(JSON.parse(JSON.stringify(connection))).success).toBe(true)
+  })
+
+  const source = { pluginId: 'github', sourceType: 'github', setupValues: settings }
+  const configuration = { configuration: settings, additionalMetadata: settings }
+  it.each([
+    ['plugins:updateStoredAuth', { pluginId: 'github', auth: settings }],
+    ['plugins:execute', { pluginId: 'github', actionId: 'query', auth: settings, input: settings }],
+    ['plugins:saveConnection', connection],
+    ['errorSources:create', { ...source, ...configuration, name: 'GitHub' }],
+    ['errorSources:update', { id: 'source', setupValues: settings, ...configuration }],
+    ['errorSources:initiateOAuth', source],
+    ['errorSources:completeOAuth', { ...source, code: 'code', state: 'state' }],
+    ['errorSources:probeConnection', source],
+  ] as const)('preserves nested optional properties for %s', (channel, payload) => {
+    expect(createValidator()(channel, structuredClone(payload))).toStrictEqual(payload)
+  })
+
   it.each([
     [
       'agent:start',

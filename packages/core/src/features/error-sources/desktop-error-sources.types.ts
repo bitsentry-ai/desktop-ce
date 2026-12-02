@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { z } from "zod";
 import {
   errorSourceTypeSchema,
@@ -111,7 +111,7 @@ export interface CreateErrorSourceInput {
   sourceType: ErrorSourceType;
   name: string;
   logLevelThreshold?: LogLevelThreshold;
-  additionalMetadata?: JsonObject | null;
+  additionalMetadata?: JsonInputObject | null;
   accessTokenRef?: string | null;
   refreshTokenRef?: string | null;
   expiresAt?: string | null;
@@ -124,7 +124,7 @@ export interface CreateErrorSourceInput {
 export interface UpdateErrorSourceInput {
   id: string;
   name?: string;
-  additionalMetadata?: JsonObject | null;
+  additionalMetadata?: JsonInputObject | null;
   accessTokenRef?: string | null;
   refreshTokenRef?: string | null;
   expiresAt?: string | null;

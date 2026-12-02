@@ -1,6 +1,6 @@
-import { jsonInputObjectSchema, jsonObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
+import { jsonInputObjectSchema, jsonInputValueSchema, jsonObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonInputValue } from "../../shared/json";
 import { hasPluginCredentials, validatePluginConnectionConfig, validatePluginResourceState } from "@bitsentry/plugin-sdk";
-import type { IntegrationConnection, IntegrationConnectionInput } from "./integration-connections";
+import type { IntegrationConnection, DesktopIntegrationConnectionInput } from "./integration-connections";
 import { z, type ZodType } from "zod";
 
 import type {
@@ -37,7 +37,7 @@ type PluginActionRuntime = {
   inputSchema: ZodType<JsonInputObject>;
   execute(input: {
     config?: JsonObject;
-    auth: JsonObject;
+    auth: JsonInputObject;
     input: JsonInputObject;
     operation?: DesktopPluginOperationContext;
   }): Promise<DesktopPluginExecutionResult>;
@@ -60,10 +60,10 @@ type LoadedPluginRuntimeContext = {
 export function buildPluginInputSchema(
   fields: DesktopPluginFieldDefinition[],
 ): ZodType<JsonInputObject> {
-  const shape: Record<string, z.ZodType<JsonValue | undefined>> = {};
+  const shape: Record<string, z.ZodType<JsonInputValue | undefined>> = {};
 
   for (const field of fields) {
-    let schema: z.ZodType<JsonValue | undefined>;
+    let schema: z.ZodType<JsonInputValue | undefined>;
     switch (field.type) {
       case "number":
         schema = z.number();
@@ -72,7 +72,7 @@ export function buildPluginInputSchema(
         schema = z.boolean();
         break;
       case "json":
-        schema = jsonValueSchema;
+        schema = jsonInputValueSchema;
         break;
       case "string_array":
         schema = z.array(z.string());
@@ -202,16 +202,16 @@ function createPluginRuntime(
   };
 }
 
-function normalizeOptionalRecord(value: unknown): JsonObject {
+function normalizeOptionalRecord(value: unknown): JsonInputObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return {};
   }
 
-  return value as JsonObject;
+  return value as JsonInputObject;
 }
 
 function defaultResolveErrorSourceSetup(
-  setupValues: JsonObject,
+  setupValues: JsonInputObject,
 ): DesktopPluginPersistedDataSourceSetup {
   return {
     configuration: { ...setupValues },
@@ -244,7 +244,7 @@ function defaultBuildErrorSourceAuth(
 
 function defaultBuildErrorSourceProbeAuth(
   persistedSetup: DesktopPluginPersistedDataSourceSetup,
-): JsonObject {
+): JsonInputObject {
   return defaultBuildErrorSourceAuth({
     sourceType: "plugin",
     accessTokenRef: persistedSetup.accessTokenRef,
@@ -323,7 +323,7 @@ export class DesktopPluginRuntimeService {
 
   async listIntegrationConnections(): Promise<IntegrationConnection[]> { return []; }
 
-  async saveIntegrationConnection(_input: IntegrationConnectionInput): Promise<void> {
+  async saveIntegrationConnection(_input: DesktopIntegrationConnectionInput): Promise<void> {
     throw new Error("Integration connection storage is not available in this runtime.");
   }
 
@@ -345,7 +345,7 @@ export class DesktopPluginRuntimeService {
 
   async resolveErrorSourceSetup(input: {
     pluginId: string;
-    setupValues: JsonObject;
+    setupValues: JsonInputObject;
   }): Promise<DesktopPluginPersistedDataSourceSetup> {
     const errorSource = this.registry.getErrorSource(input.pluginId);
     let resolved: DesktopPluginPersistedDataSourceSetup;
@@ -369,11 +369,11 @@ export class DesktopPluginRuntimeService {
   async buildErrorSourceAuth(input: {
     pluginId: string;
     source: DesktopPluginDataSourceRecord;
-  }): Promise<JsonObject> {
+  }): Promise<JsonInputObject> {
     const source = desktopPluginDataSourceRecordSchema.parse(input.source);
     const errorSource = this.registry.getErrorSource(input.pluginId);
     if (errorSource?.buildAuth === undefined) {
-      return jsonObjectSchema.parse(defaultBuildErrorSourceAuth(source));
+      return jsonInputObjectSchema.parse(defaultBuildErrorSourceAuth(source));
     }
 
     const host = this.registry.getPluginHost(input.pluginId);
@@ -381,7 +381,7 @@ export class DesktopPluginRuntimeService {
       throw new Error(`Unknown plugin: ${input.pluginId}`);
     }
 
-    return jsonObjectSchema.parse(await errorSource.buildAuth({
+    return jsonInputObjectSchema.parse(await errorSource.buildAuth({
       pluginId: input.pluginId,
       source,
       host,
@@ -391,13 +391,13 @@ export class DesktopPluginRuntimeService {
   async buildErrorSourceProbeAuth(input: {
     pluginId: string;
     persistedSetup: DesktopPluginPersistedDataSourceSetup;
-  }): Promise<JsonObject> {
+  }): Promise<JsonInputObject> {
     const persistedSetup = desktopPluginPersistedDataSourceSetupSchema.parse(
       input.persistedSetup,
     );
     const errorSource = this.registry.getErrorSource(input.pluginId);
     if (errorSource?.buildProbeAuth === undefined) {
-      return jsonObjectSchema.parse(defaultBuildErrorSourceProbeAuth(persistedSetup));
+      return jsonInputObjectSchema.parse(defaultBuildErrorSourceProbeAuth(persistedSetup));
     }
 
     const host = this.registry.getPluginHost(input.pluginId);
@@ -405,7 +405,7 @@ export class DesktopPluginRuntimeService {
       throw new Error(`Unknown plugin: ${input.pluginId}`);
     }
 
-    return jsonObjectSchema.parse(await errorSource.buildProbeAuth({
+    return jsonInputObjectSchema.parse(await errorSource.buildProbeAuth({
       pluginId: input.pluginId,
       persistedSetup,
       host,
@@ -432,7 +432,7 @@ export class DesktopPluginRuntimeService {
     const parsedRequest = desktopPluginExecutionRequestSchema.parse(input);
     const request = {
       ...parsedRequest,
-      auth: jsonObjectSchema.parse(parsedRequest.auth),
+      auth: jsonInputObjectSchema.parse(parsedRequest.auth),
       input: jsonInputObjectSchema.parse(parsedRequest.input),
     };
     const plugin = this.registry.get(request.pluginId);

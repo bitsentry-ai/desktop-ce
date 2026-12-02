@@ -27,7 +27,7 @@ interface DesktopIpcLogger {
 interface DesktopIpcDispatcherOptions {
   logger: DesktopIpcLogger;
   captureException: (error: unknown, context: JsonObject) => void;
-  validatePayload: (channel: DesktopRpcChannel, payload: unknown) => JsonValue;
+  validatePayload: (channel: DesktopRpcChannel, payload: unknown) => object;
 }
 
 export class DesktopIpcDispatchError

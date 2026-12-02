@@ -3,7 +3,7 @@ import { userInfo } from "node:os";
 import { linkedResourceInputSchema } from "./integration-resources";
 import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema } from "./customer-report-intake";
 import { z } from "zod";
-import { integrationConnectionInputSchema } from "./integration-connections";
+import { desktopIntegrationConnectionInputSchema } from "./integration-connections";
 import { isInternalStoredAuthKey } from "./integration-store-keys";
 import type {
   DesktopPluginDescriptor,
@@ -240,7 +240,7 @@ export function createDesktopPluginHandlers(
     "plugins:dismissCustomerReportIntake": (payload: unknown) => service.getCustomerReportIntake().dismiss(customerReportIntakeDismissInputSchema.parse(payload)),
     "plugins:listConnections": () => service.listIntegrationConnections(),
     "plugins:saveConnection": async (payload: unknown) => {
-      await service.saveIntegrationConnection(integrationConnectionInputSchema.parse(payload));
+      await service.saveIntegrationConnection(desktopIntegrationConnectionInputSchema.parse(payload));
       return { ok: true };
     },
     "plugins:removeConnection": async (payload: unknown) => {

@@ -1,5 +1,5 @@
-import { jsonObjectSchema } from "../../shared/json";
-import type { JsonObject } from "../../shared/json";
+import { jsonInputObjectSchema } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { randomUUID } from "crypto";
 import log from "electron-log";
 import { z } from "zod";
@@ -36,7 +36,7 @@ import {
 
 const INTERRUPTED_SYNC_MESSAGE =
   "Previous sync was interrupted before completion.";
-const handlerPayloadSchema = jsonObjectSchema;
+const handlerPayloadSchema = jsonInputObjectSchema;
 const createErrorSourcePayloadSchema = z
   .object({
     pluginId: z.string().min(1),
@@ -129,7 +129,7 @@ type DesktopOauthManagerServiceClass = new (
 let syncScheduler: SyncSchedulerService | null = null;
 let interruptedSyncRecovery: Promise<void> | null = null;
 
-function readPayloadRecord(value: unknown): JsonObject | null {
+function readPayloadRecord(value: unknown): JsonInputObject | null {
   const parsed = handlerPayloadSchema.safeParse(value);
   if (parsed.success) {
     return parsed.data;
@@ -196,7 +196,7 @@ type OAuthConfigurationOverrides = {
 };
 
 function readOAuthConfigurationOverrides(
-  configuration: JsonObject,
+  configuration: JsonInputObject,
 ): OAuthConfigurationOverrides {
   const oauthClientId = readOptionalTrimmed(configuration.oauthClientId);
   const oauthClientSecret = readOptionalTrimmed(
@@ -225,7 +225,7 @@ function buildPluginOAuthConfiguration(input: {
   oauthRedirectUri?: string;
 }): ErrorSourceConfiguration {
   const configuration: ErrorSourceConfiguration = {
-    ...jsonObjectSchema.parse(input.persistedSetup.configuration),
+    ...jsonInputObjectSchema.parse(input.persistedSetup.configuration),
   };
   applyOptionalOAuthConfiguration(configuration, {
     oauthClientId: input.oauthClientId,
@@ -303,7 +303,7 @@ function readDelimitedStringArray(value: unknown): string[] {
 
 function readPluginSetupFieldValue(
   field: DesktopPluginDataSourceSetupField,
-  setupValues: JsonObject,
+  setupValues: JsonInputObject,
 ) {
   const rawValue = setupValues[field.key];
 
@@ -341,7 +341,7 @@ function pluginSetupFieldConfigurationKeys(
 function pluginSetupConfigurationKeysToReset(
   pluginRuntime: DesktopPluginRuntimeService,
   pluginId: string,
-  setupValues: JsonObject,
+  setupValues: JsonInputObject,
 ): string[] {
   const submittedKeys = new Set(Object.keys(setupValues));
   const keys = new Set<string>();
@@ -380,11 +380,11 @@ function hasMatchingErrorSourcePlugin(
 async function resolvePersistedPluginSetup(
   pluginRuntime: DesktopPluginRuntimeService,
   pluginId: string,
-  setupValues: JsonObject,
+  setupValues: JsonInputObject,
 ): Promise<DesktopPluginPersistedDataSourceSetup> {
   const setupFields = readPluginDataSourceSetupFields(pluginRuntime, pluginId);
   const setupFieldKeys = new Set(setupFields.map((field) => field.key));
-  const normalizedSetupValues: JsonObject = Object.fromEntries(
+  const normalizedSetupValues: JsonInputObject = Object.fromEntries(
     Object.entries(setupValues).filter(([key]) => !setupFieldKeys.has(key)),
   );
   for (const field of setupFields) {
@@ -410,10 +410,10 @@ function readSourcePluginId(source: ErrorSource): string {
 }
 
 function mergeErrorSourceAdditionalMetadata(
-  additionalMetadata: JsonObject | null | undefined,
+  additionalMetadata: JsonInputObject | null | undefined,
   pluginId: string | undefined,
-): JsonObject | null {
-  let nextMetadata: JsonObject = {};
+): JsonInputObject | null {
+  let nextMetadata: JsonInputObject = {};
   if (additionalMetadata !== null && additionalMetadata !== undefined) {
     nextMetadata = { ...additionalMetadata };
   }
@@ -570,13 +570,13 @@ function pluginSourceRecord(
 
 function buildUpdatedErrorSourceConfiguration(input: {
   existingConfiguration: ErrorSource["configuration"];
-  payloadConfiguration?: JsonObject;
-  setupValues: JsonObject | null;
+  payloadConfiguration?: JsonInputObject;
+  setupValues: JsonInputObject | null;
   pluginRuntime: DesktopPluginRuntimeService;
   pluginId: string;
   persistedSetup: DesktopPluginPersistedDataSourceSetup;
-}): JsonObject {
-  let nextConfiguration: JsonObject = {
+}): JsonInputObject {
+  let nextConfiguration: JsonInputObject = {
     ...input.existingConfiguration,
   };
   if (input.payloadConfiguration !== undefined) {
@@ -604,7 +604,7 @@ function buildUpdatedErrorSourceConfiguration(input: {
   if (Object.keys(input.persistedSetup.configuration).length > 0) {
     nextConfiguration = {
       ...nextConfiguration,
-      ...jsonObjectSchema.parse(input.persistedSetup.configuration),
+      ...jsonInputObjectSchema.parse(input.persistedSetup.configuration),
     };
   }
   return nextConfiguration;
@@ -644,7 +644,7 @@ function buildTokenMetadataUpdate(
 async function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<JsonObject> {
+): Promise<JsonInputObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,
@@ -656,7 +656,7 @@ function buildPluginProbeAuth(input: {
   pluginRuntime: DesktopPluginRuntimeService;
   pluginId: string;
   persistedSetup: DesktopPluginPersistedDataSourceSetup;
-}): Promise<JsonObject> {
+}): Promise<JsonInputObject> {
   return input.pluginRuntime.buildErrorSourceProbeAuth({
     pluginId: input.pluginId,
     persistedSetup: input.persistedSetup,
@@ -1137,9 +1137,9 @@ export function createDesktopErrorSourcesHandlers(
         setupValues,
       );
       const oauthConfigOverrides = readOAuthConfigurationOverrides(
-        jsonObjectSchema.parse(persistedSetup.configuration),
+        jsonInputObjectSchema.parse(persistedSetup.configuration),
       );
-      const baseUrl = readOptionalTrimmed(jsonObjectSchema.parse(persistedSetup.configuration).baseUrl);
+      const baseUrl = readOptionalTrimmed(jsonInputObjectSchema.parse(persistedSetup.configuration).baseUrl);
       log.info("[error-sources] initiateOAuth:start", { sourceType });
       return oauthManager.initiateOAuth(sourceType, {
         pluginId,
@@ -1169,7 +1169,7 @@ export function createDesktopErrorSourcesHandlers(
         setupValues,
       );
       const oauthConfigOverrides = readOAuthConfigurationOverrides(
-        jsonObjectSchema.parse(persistedSetup.configuration),
+        jsonInputObjectSchema.parse(persistedSetup.configuration),
       );
       const oauthBaseUrl = readOptionalTrimmed(
         persistedSetup.configuration.baseUrl,

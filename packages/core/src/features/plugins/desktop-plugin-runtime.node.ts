@@ -1,10 +1,10 @@
-import { jsonObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
+import { jsonInputObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
 import { refreshLinkedIntegrationResource, type LinkedResourceInput, StoredIntegrationResources, extractIntegrationResources } from "./integration-resources";
 import { IntegrationOperationService } from "./integration-operations";
 import { CustomerReportIntakeService } from "./customer-report-intake-service";
 import { StoredIntegrationOperations } from "./integration-operation-store";
 import { type IntegrationConnectionStorage, IntegrationConnectionStore } from "./integration-connection-store";
-import { applyIntegrationDestinationPolicy, describeIntegrationConnection, type IntegrationConnection, type IntegrationConnectionInput } from "./integration-connections";
+import { applyIntegrationDestinationPolicy, describeIntegrationConnection, type DesktopIntegrationConnectionInput, type IntegrationConnection, type IntegrationConnectionInput } from "./integration-connections";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -240,7 +240,7 @@ function resolveStoredAuth(
 
 function applyFieldDefaults(
   fields: DesktopPluginFieldDefinition[],
-  values: JsonObject,
+  values: JsonInputObject,
 ) {
   const resolved = {
     ...values,
@@ -416,7 +416,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     });
   }
 
-  override saveIntegrationConnection(input: IntegrationConnectionInput): Promise<void> {
+  override saveIntegrationConnection(input: DesktopIntegrationConnectionInput): Promise<void> {
     // The plugin's own validator decides what is stored, so a normalized value such as a URL without a trailing slash is what runs later.
     const config = input.config === undefined ? undefined : this.registry.validateConnectionConfig(input.pluginId, input.configVersion ?? 0, input.config);
     return this.connections.save({ ...input, config }, this.getPlugin(input.pluginId));
@@ -454,7 +454,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {
     const plugin = this.getPlugin(request.pluginId);
-    let auth = jsonObjectSchema.parse(request.auth ?? {});
+    let auth = jsonInputObjectSchema.parse(request.auth ?? {});
 
     if (plugin !== null) {
       const storedValues = await this.storedAuthStore.get(request.pluginId);

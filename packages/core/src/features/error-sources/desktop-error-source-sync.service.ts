@@ -348,7 +348,7 @@ function pluginSourceRecord(
 function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<JsonObject> {
+): Promise<JsonInputObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,
@@ -1052,7 +1052,7 @@ export class ErrorSourceSyncService {
   private async fetchCustomPluginIssuePage(args: {
     source: ErrorSource;
     pluginId: string;
-    auth: JsonObject;
+    auth: JsonInputObject;
     issueAction: "listIssues" | "queryIssues";
     cursor: string | undefined;
     since: string | undefined;
@@ -1271,7 +1271,7 @@ export class ErrorSourceSyncService {
   private async syncListedCustomPluginIssueEvents(args: {
     source: ErrorSource;
     pluginId: string;
-    auth: JsonObject;
+    auth: JsonInputObject;
     issueContext: CustomPluginIssueContext;
     since: string | undefined;
     until: string;
@@ -1317,7 +1317,7 @@ export class ErrorSourceSyncService {
     args: {
       source: ErrorSource;
       pluginId: string;
-      auth: JsonObject;
+      auth: JsonInputObject;
       issueContext: CustomPluginIssueContext;
       since: string | undefined;
       until: string;

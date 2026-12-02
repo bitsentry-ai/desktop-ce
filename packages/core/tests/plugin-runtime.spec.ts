@@ -100,6 +100,9 @@ describe('DesktopPluginRuntimeService', () => {
                 riskLevel: "read",
                 fields: [
                   {
+                    key: "filters", label: "Filters", type: "json",
+                  },
+                  {
                     key: "team",
                     label: "Team",
                     type: "string",
@@ -135,9 +138,11 @@ describe('DesktopPluginRuntimeService', () => {
         actionId: 'list_checks',
         auth: {
           apiToken: 'ops-secret',
+          optionalCredential: undefined,
         },
         input: {
           team: 'platform',
+          filters: { optional: undefined },
         },
       })
 

@@ -1,4 +1,4 @@
-import { jsonObjectSchema, type JsonObject } from "@bitsentry-ce/core/shared/json";
+import { jsonObjectSchema, type JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 
 import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/error-sources'
@@ -172,7 +172,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   override buildErrorSourceAuth(input: {
     pluginId: string
     source: DesktopPluginDataSourceRecord
-  }): Promise<JsonObject> {
+  }): Promise<JsonInputObject> {
     if (input.pluginId === 'sentry') {
       return Promise.resolve(buildSentryAuth(input.source))
     }

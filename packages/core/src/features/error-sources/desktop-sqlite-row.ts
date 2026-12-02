@@ -1,5 +1,5 @@
 import { jsonObjectSchema } from "../../shared/json";
-import type { JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { DbRow } from "../desktop/desktop-database-client";
 
@@ -20,7 +20,7 @@ function sqliteJsonValueText(value: unknown): string | null {
 }
 
 export function sqliteJsonText(
-  value: JsonObject | null | undefined,
+  value: JsonInputObject | null | undefined,
 ): string | null {
   return sqliteJsonValueText(value);
 }

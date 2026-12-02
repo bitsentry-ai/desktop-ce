@@ -1,14 +1,14 @@
-import { createTRPCUntypedClient } from '@trpc/client'
+import { createTRPCClient, type TRPCClient } from '@trpc/client'
+import type { DesktopTrpcRouter } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
 import { ipcLink } from 'electron-trpc/renderer'
 import { configureDesktopIpcClientRuntime } from '../services'
 import { captureDesktopAnalyticsEvent } from './DesktopPosthogRenderer'
-import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 
-let trpcClient: ReturnType<typeof createTRPCUntypedClient> | null = null
+let trpcClient: TRPCClient<DesktopTrpcRouter> | null = null
 
-function getTrpcClient(): ReturnType<typeof createTRPCUntypedClient> {
+function getTrpcClient(): TRPCClient<DesktopTrpcRouter> {
   if (trpcClient === null) {
-    trpcClient = createTRPCUntypedClient({
+    trpcClient = createTRPCClient<DesktopTrpcRouter>({
       links: [ipcLink()],
     })
   }
@@ -17,9 +17,5 @@ function getTrpcClient(): ReturnType<typeof createTRPCUntypedClient> {
 
 export const { ipcInvoke } = configureDesktopIpcClientRuntime({
   captureDesktopAnalyticsEvent,
-  invokeMutation: async (channel, payload) => {
-    const result: unknown = await getTrpcClient().mutation(channel, payload)
-    if (result === undefined) return undefined
-    return jsonValueSchema.parse(result)
-  },
+  invokeMutation: (channel, payload) => getTrpcClient()[channel].mutate(payload),
 })
