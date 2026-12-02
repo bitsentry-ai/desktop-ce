@@ -1,5 +1,5 @@
 import type { JsonObject } from '../json.types'
-import { desktopUpdaterStatusSchema } from "./desktop-api";
+import { desktopUpdaterStatusSchema, type DesktopLocalLlmSettings } from "./desktop-api";
 import type { AgentThreadSnapshot } from "../chat/types";
 import type { AgentEvent } from "./contracts";
 import { z } from "zod";
@@ -272,7 +272,7 @@ export interface DesktopBitsentryBridge<
         };
         cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
       }>;
-      saveSettings: (patch: JsonObject) => Promise<unknown>;
+      saveSettings: (patch: JsonObject) => Promise<DesktopLocalLlmSettings>;
       probe: (provider: DesktopLlmProviderKey) => Promise<{
         installed: boolean;
         version: string | null;

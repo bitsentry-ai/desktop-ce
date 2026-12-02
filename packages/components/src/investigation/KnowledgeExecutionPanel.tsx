@@ -26,7 +26,7 @@ function describeAction(action: RunbookAction): string {
   if (action.prompt) return action.prompt;
   return [action.pluginId, action.pluginActionId].filter(Boolean).join(":");
 }
-const STATUS_LABEL_KEYS: Record<string, string> = { claim_expired: "claimExpired" };
+const STATUS_LABEL_KEYS = new Map<string, string>(Object.entries({ claim_expired: "claimExpired" } satisfies Record<string, string>));
 function statusVariant(status: string): "success" | "destructive" | "info" | "secondary" {
   if (status === "completed") return "success";
   if (status === "failed" || status === "claim_expired") return "destructive";
@@ -65,7 +65,7 @@ function ExecutionResult({ execution }: { execution: RunbookExecutionRecord }) {
   return <div className="space-y-2 rounded-lg border border-border bg-card p-3">
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-sm font-medium">{execution.runbookTitle}</span>
-      <Badge variant={statusVariant(execution.status)}>{t(`common.incidentArtifactsRail.status.${STATUS_LABEL_KEYS[execution.status] ?? execution.status}`)}</Badge>
+      <Badge variant={statusVariant(execution.status)}>{t(`common.incidentArtifactsRail.status.${STATUS_LABEL_KEYS.get(execution.status) ?? execution.status}`)}</Badge>
       {took !== null && <span className="text-xs text-muted-foreground">{t("incidents.knowledge.duration", { time: took })}</span>}
     </div>
     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("incidents.knowledge.output")}</p>

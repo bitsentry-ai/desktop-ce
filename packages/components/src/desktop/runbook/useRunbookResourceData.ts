@@ -215,7 +215,7 @@ export function useRunbookResourceData({
           return;
         }
 
-        const displayNames: Record<string, string> = {
+        const displayNames = new Map<string, string>(Object.entries({
           groq: "Groq",
           kilocode: "KiloCode",
           openai: "OpenAI",
@@ -226,8 +226,8 @@ export function useRunbookResourceData({
           codex: "Codex",
           opencode: "OpenCode",
           cursor: "Cursor",
-        };
-        const providerTypes: Record<string, LLMProviderDto["providerType"]> = {
+        } satisfies Record<string, string>));
+        const providerTypes = new Map<string, LLMProviderDto["providerType"]>(Object.entries({
           groq: "third_party",
           kilocode: "third_party",
           openai: "research_lab",
@@ -238,7 +238,7 @@ export function useRunbookResourceData({
           codex: "research_lab",
           opencode: "research_lab",
           cursor: "research_lab",
-        };
+        } satisfies Record<string, LLMProviderDto["providerType"]>));
 
         setLlmProviders(
           Object.entries(providers).map(([providerKey, config]) => {
@@ -250,8 +250,8 @@ export function useRunbookResourceData({
             return {
               id: providerKey,
               providerKey: providerKey as LLMProviderDto["providerKey"],
-              displayName: displayNames[providerKey] ?? providerKey,
-              providerType: providerTypes[providerKey] ?? "third_party",
+              displayName: displayNames.get(providerKey) ?? providerKey,
+              providerType: providerTypes.get(providerKey) ?? "third_party",
               baseUrl: config.baseUrl,
               hasApiKey: config.hasApiKey,
               isConfigured: config.hasApiKey,

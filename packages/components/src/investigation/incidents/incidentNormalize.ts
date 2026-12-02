@@ -152,7 +152,7 @@ export function normalizeIncidents(parsed: unknown[]): IncidentThread[] {
 
 export function normalizeIncidentTokenUsageMap(
   input: JsonObject,
-): Record<string, AgentThreadTokenUsage> {
+){
   const normalized: Record<string, AgentThreadTokenUsage> = {};
   for (const [incidentId, value] of Object.entries(input)) {
     const usage = asRecord(value);
@@ -223,7 +223,7 @@ export function updateIncidentTokenUsage(
   tokenUsageByIncident: Record<string, AgentThreadTokenUsage>,
   incidentId: string,
   tokenUsage: AgentThreadTokenUsage,
-): Record<string, AgentThreadTokenUsage> {
+){
   const current = tokenUsageByIncident[incidentId];
   if (tokenUsage.kind === "estimate" && current !== undefined) {
     return tokenUsageByIncident;
@@ -493,7 +493,7 @@ function migrateMessageBody(record: JsonObject | null): ChatMessage {
 
 export function normalizeIncidentMessagesMap(
   input: unknown,
-): Record<string, ChatMessage[]> {
+){
   const migrated: Record<string, ChatMessage[]> = {};
   if (input === null || typeof input !== "object" || Array.isArray(input)) return migrated;
   for (const [key, msgs] of Object.entries(input)) {

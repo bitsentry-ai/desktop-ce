@@ -50,7 +50,7 @@ export async function renderDesktopRendererEntry(options: {
   DesktopStateBootstrap: ComponentType<{ children: ReactNode }>
   services: BitsentryServicePorts
   initDesktopAnalytics: () => void
-  initSentryRenderer: () => Promise<unknown>
+  initSentryRenderer: () => Promise<void>
 }): Promise<void> {
   const {
     App,

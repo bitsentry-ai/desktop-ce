@@ -27,18 +27,20 @@ export interface IntegrationDelivery {
 }
 export interface IntegrationDeliveriesPort {
   list(threadId: string): Promise<IntegrationDelivery[]>;
-  retry(threadId: string, id: string): Promise<unknown>;
-  reconcile(threadId: string, id: string, externalId: string, confirmed: boolean): Promise<unknown>;
+  retry(threadId: string, id: string): Promise<void>;
+  reconcile(threadId: string, id: string, externalId: string, confirmed: boolean): Promise<void>;
   /** Hosts that gate external ticket creation let the engineer create or dismiss a held event, always with a reason. */
-  authorize?(threadId: string, id: string, reason: string): Promise<unknown>;
-  dismiss?(threadId: string, id: string, reason: string): Promise<unknown>;
+  authorize?(threadId: string, id: string, reason: string): Promise<void>;
+  dismiss?(threadId: string, id: string, reason: string): Promise<void>;
 }
 
 const CHANGES_CHANNEL = "itop:changes";
 const CREATE_CHANNEL = "itop:create";
 const MAX_REASON_LENGTH = 300;
 type StatusVariant = "warning" | "info" | "success" | "destructive" | "secondary";
-const STATE_VARIANTS: Record<string, StatusVariant> = { processing: "info", succeeded: "success", failed: "destructive", uncertain: "warning", reconciled: "secondary", held: "warning", dismissed: "secondary" };
+const STATE_VARIANTS = new Map<string, StatusVariant>(Object.entries({
+  processing: "info", succeeded: "success", failed: "destructive", uncertain: "warning", reconciled: "secondary", held: "warning", dismissed: "secondary",
+} satisfies Record<string, StatusVariant>));
 /** An engineer's reason is saved in the audit log; the server refuses a shorter one. */
 export const MIN_OVERRIDE_REASON = 10;
 const MAX_OVERRIDE_REASON = 500;
@@ -61,7 +63,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
   const [failure, setFailure] = useState<string | null>(null);
   // Once the provider has returned a ticket ID that is the only ID that can be reconciled; an earlier typed value never outlives it.
   const externalId = row.externalId ?? typedId.trim();
-  async function perform(action: () => Promise<unknown>) {
+  async function perform(action: () => Promise<void>) {
     setBusy(true);
     setFailure(null);
     try {
@@ -91,7 +93,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
 }
 
 function HeldReview({ row, threadId, disabled, service, perform }: {
-  row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; perform(action: () => Promise<unknown>): Promise<void>;
+  row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; perform(action: () => Promise<void>): Promise<void>;
 }) {
   const { t } = useTranslation();
   const { canOperate, operatorTitle } = useActionPermissions();
@@ -147,7 +149,7 @@ export function DeliveryDecisionDetails({ row }: { row: IntegrationDelivery }) {
 export function deliveryChannelLabel(row: IntegrationDelivery, t: ReturnType<typeof useTranslation>["t"]) { return (row.channel === CREATE_CHANNEL ? t("incidents.deliveries.channel.create") : t("incidents.deliveries.channel.changes")); }
 export function DeliveryStateBadge({ row }: { row: IntegrationDelivery }) {
   const { t } = useTranslation();
-  return <Badge variant={STATE_VARIANTS[row.state] ?? "secondary"} className="shrink-0">{t(`incidents.deliveries.${row.state}`)}</Badge>;
+  return <Badge variant={STATE_VARIANTS.get(row.state) ?? "secondary"} className="shrink-0">{t(`incidents.deliveries.${row.state}`)}</Badge>;
 }
 
 function DeliveryCard({ row, threadId, disabled, service, onRefresh }: {

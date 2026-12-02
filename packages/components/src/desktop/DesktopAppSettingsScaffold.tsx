@@ -103,15 +103,15 @@ const TRAILING_SECTIONS: readonly SettingsSectionMeta[] = [
   },
 ];
 
-const EXTRA_SECTION_ICONS: Record<string, LucideIcon> = {
+const EXTRA_SECTION_ICONS = new Map<string, LucideIcon>(Object.entries({
   "llm-providers": Cpu,
   "data-policy": ShieldCheck,
-};
+} satisfies Record<string, LucideIcon>));
 
 /** Hashes that used to point inside a section on the long page. */
-const NESTED_HASH_SECTIONS: Record<string, string> = {
+const NESTED_HASH_SECTIONS = new Map<string, string>(Object.entries({
   updates: "appearance",
-};
+} satisfies Record<string, string>));
 
 function hashId(hash: string): string {
   if (hash.length === 0) return "";
@@ -123,7 +123,7 @@ function resolveActiveSectionId(
   sectionIds: readonly string[],
 ): string {
   if (sectionIds.includes(targetId)) return targetId;
-  return NESTED_HASH_SECTIONS[targetId] ?? sectionIds[0] ?? "appearance";
+  return NESTED_HASH_SECTIONS.get(targetId) ?? sectionIds[0] ?? "appearance";
 }
 
 function SectionHeader({
@@ -265,7 +265,7 @@ export function DesktopAppSettingsScaffold({
     ...(appSettingsExtraSections ?? []).map((section) => ({
       id: section.hash,
       labelKey: section.labelKey,
-      icon: EXTRA_SECTION_ICONS[section.hash] ?? SlidersHorizontal,
+      icon: EXTRA_SECTION_ICONS.get(section.hash) ?? SlidersHorizontal,
     })),
     ...TRAILING_SECTIONS,
   ];
@@ -349,7 +349,7 @@ export function DesktopAppSettingsScaffold({
     codingAgentsExtra = additionalSections;
   }
 
-  const sectionContent: Record<string, ReactNode> = {
+  const sectionContent = new Map<string, ReactNode>(Object.entries({
     appearance: (
       <section id="appearance" className="scroll-mt-24">
         <SectionHeader
@@ -439,9 +439,9 @@ export function DesktopAppSettingsScaffold({
         </div>
       </section>
     ),
-  };
+  } satisfies Record<string, ReactNode>));
   for (const id of extraSectionIds) {
-    sectionContent[id] = <div className="space-y-8">{additionalSections}</div>;
+    sectionContent.set(id, <div className="space-y-8">{additionalSections}</div>);
   }
 
   const navItems: SettingsSectionNavItem[] = sections.map((section) => ({
@@ -474,7 +474,7 @@ export function DesktopAppSettingsScaffold({
           selectLabel={t("settings.sectionNav.label")}
         />
         <div key={activeId} className="min-w-0 max-w-[760px] flex-1">
-          {sectionContent[activeId]}
+          {sectionContent.get(activeId)}
         </div>
       </div>
 

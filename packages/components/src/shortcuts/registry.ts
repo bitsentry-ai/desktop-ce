@@ -35,10 +35,10 @@ export interface ShortcutCommand {
   run: () => void;
 }
 
-export const SHORTCUT_GROUP_LABEL_KEYS: Record<string, string> = {
+export const SHORTCUT_GROUP_LABEL_KEYS = new Map<string, string>(Object.entries({
   navigation: "common.shortcuts.groups.navigation",
   actions: "common.shortcuts.groups.actions",
-};
+} satisfies Record<string, string>));
 export const navigationRouteNameSchema = z.enum([
   "incidents",
   "runbooks",

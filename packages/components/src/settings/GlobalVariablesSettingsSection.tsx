@@ -537,12 +537,7 @@ export function GlobalVariablesSettingsSection({
     }
     try {
       const description = createDraft.description.trim();
-      const createPayload: {
-        key: string;
-        description?: string;
-        secure: boolean;
-        value?: string;
-      } = {
+      const createPayload: Parameters<typeof createMutation.mutateAsync>[0] = {
         key: createDraft.key.trim(),
         secure: createDraft.secure,
       };
@@ -576,12 +571,7 @@ export function GlobalVariablesSettingsSection({
 
   const handleUpdate = async (id: string, draft: GlobalVariableDraft) => {
     const description = draft.description.trim();
-    const patch: {
-      key: string;
-      description?: string;
-      secure: boolean;
-      value?: string;
-    } = {
+    const patch: Parameters<typeof updateMutation.mutateAsync>[0]["patch"] = {
       key: draft.key.trim(),
       secure: draft.secure,
     };

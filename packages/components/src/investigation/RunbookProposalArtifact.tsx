@@ -157,7 +157,7 @@ export function RunbookProposalListItem({
 }
 
 
-const RISK_NOTE_KEYS: Readonly<Record<string, string>> = {
+const RISK_NOTE_KEYS = new Map<string, string>(Object.entries({
   shell: "common.incidentArtifactsRail.proposal.risk.shell",
   http_write: "common.incidentArtifactsRail.proposal.risk.httpWrite",
   webhook: "common.incidentArtifactsRail.proposal.risk.webhook",
@@ -165,11 +165,11 @@ const RISK_NOTE_KEYS: Readonly<Record<string, string>> = {
   secret_consuming: "common.incidentArtifactsRail.proposal.risk.secretConsuming",
   local_ai: "common.incidentArtifactsRail.proposal.risk.localAi",
   unsupported: "common.incidentArtifactsRail.proposal.risk.unsupported",
-};
+} satisfies Record<string, string>));
 
 /** What a risk label means for the reviewer, in a sentence; a label this build doesn't know reads as words. */
 function riskNote(risk: string, t: ReturnType<typeof useTranslation>["t"]): string {
-  const key = RISK_NOTE_KEYS[risk];
+  const key = RISK_NOTE_KEYS.get(risk);
   return key === undefined ? t("common.incidentArtifactsRail.proposal.risks", { risks: readableKey(risk) }) : t(key);
 }
 

@@ -6,7 +6,6 @@ import type { JsonObject } from '../../json.types'
 // i18n-ignore-file -- scripted demo content for product tour preview
 import { useState, type ReactNode } from "react";
 import { AlertCircle, Bot, Globe, History, Terminal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import Navbar from "../../layout/Navbar";
 import TopBar from "../../layout/TopBar";
 import { MarkdownContent } from "../../markdown";
@@ -64,14 +63,14 @@ const DEMO_STEPS: DemoStep[] = [
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const TYPE_ICONS: Record<string, LucideIcon> = {
+const TYPE_ICONS = {
   shell: Terminal,
   llm: Bot,
   http: Globe,
   external_source: AlertCircle,
 };
 
-const TYPE_LABELS: Record<string, string> = {
+const TYPE_LABELS = {
   shell: "Shell",
   llm: "AI",
   http: "HTTP",

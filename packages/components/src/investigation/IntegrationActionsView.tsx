@@ -18,11 +18,11 @@ import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { StructuredValue } from "../runbook/StructuredValue";
 export interface IntegrationOperationsPort {
   currentUserId?: number;
-  renew?(threadId: string, id: string): Promise<unknown>;
-  reconcile?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<unknown>;
+  renew?(threadId: string, id: string): Promise<void>;
+  reconcile?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<void>;
   list(threadId: string): Promise<IntegrationOperation[]>;
-  approve(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<unknown>;
-  cancel(threadId: string, id: string): Promise<unknown>;
+  approve(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<void>;
+  cancel(threadId: string, id: string): Promise<void>;
 }
 type StatusVariant = "warning" | "info" | "success" | "destructive" | "secondary";
 const STATUS_VARIANTS: Record<IntegrationOperation["status"], StatusVariant> = {
@@ -30,7 +30,12 @@ const STATUS_VARIANTS: Record<IntegrationOperation["status"], StatusVariant> = {
 };
 const MAX_REFUSAL_LENGTH = 300;
 /** What the remote system refused for, set when a write definitely did not apply. An unknown outcome never gets one. */
-const REFUSAL_KEYS: Record<string, string> = { credentials_rejected: "incidents.integrationRecovery.credentials", stale_resource: "incidents.integrationRecovery.stale", remote_rejected: "incidents.integrationRecovery.rejected", refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite" };
+const REFUSAL_KEYS = new Map<string, string>(Object.entries({
+  credentials_rejected: "incidents.integrationRecovery.credentials",
+  stale_resource: "incidents.integrationRecovery.stale",
+  remote_rejected: "incidents.integrationRecovery.rejected",
+  refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite",
+} satisfies Record<string, string>));
 const ITOP_FACT_KEYS = ["class", "id", "stimulus"] as const;
 const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value);
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -147,7 +152,7 @@ export function OperationBody({ row, disabled, busy, refusal, closeRequested, on
           </li>)}
         </ul>}
     </div>
-    {row.status === "failed" && row.message !== undefined && REFUSAL_KEYS[row.message] !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS[row.message])}</p>}
+    {row.status === "failed" && row.message !== undefined && REFUSAL_KEYS.get(row.message) !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS.get(row.message) ?? "")}</p>}
     {(row.status === "uncertain" || row.status === "executing") && <p className="text-sm text-muted-foreground">{row.message ?? t("incidents.integrationWrites.inspect")}</p>}
     <details className="text-xs">
       <summary className="cursor-pointer text-muted-foreground">{t("incidents.integrationWrites.details")}</summary>
@@ -278,7 +283,7 @@ function OperationRecoveryControls({ row, service, disabled, onRefresh }: { row:
   const [externalId, setExternalId] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  async function perform(action: () => Promise<unknown>) {
+  async function perform(action: () => Promise<void> | undefined) {
     setBusy(true);
     setFailure(null);
     try {

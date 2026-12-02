@@ -441,7 +441,7 @@ export type CitationRevealOutcome = z.infer<typeof citationRevealOutcomeSchema>;
 
 export interface CitationRevealList {
   /** The element that scrolls the messages. */
-  getScrollableNode: () => unknown;
+  getScrollableNode: () => HTMLElement | null;
   scrollToIndex: (params: { index: number; animated?: boolean; viewPosition?: number }) => Promise<void>;
   scrollToOffset: (params: { offset: number; animated?: boolean }) => Promise<void>;
 }

@@ -10,7 +10,7 @@ import { buttonVariants } from "../ui/button.variants";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
 import { useNow } from "../hooks/useNow";
 import { relativeTime } from "./relative-time";
-export interface IntegrationResourcesPort { refresh?(resource: IntegrationResource): Promise<unknown>; select?(resource: IntegrationResource, selected: boolean): Promise<unknown>; list(threadId: string): Promise<IntegrationResource[]>; }
+export interface IntegrationResourcesPort { refresh?(resource: IntegrationResource): Promise<void>; select?(resource: IntegrationResource, selected: boolean): Promise<void>; list(threadId: string): Promise<IntegrationResource[]>; }
 
 type BadgeVariant = "success" | "info" | "warning" | "secondary" | "destructive";
 const SOLVED = new Set(["resolved", "closed"]);
@@ -94,7 +94,9 @@ function metDeadlineVariant(late: boolean | null): BadgeVariant {
 }
 
 /** How one deadline reads on a card: a short status and the time it refers to. */
-export function deadlineSummary(status: DeadlineStatus, now: number, t: Translate): { variant: BadgeVariant; label: string; detail: string } {
+export type DeadlineSummary = { variant: BadgeVariant; label: string; detail: string };
+
+export function deadlineSummary(status: DeadlineStatus, now: number, t: Translate): DeadlineSummary {
   switch (status.kind) {
     case "pending": return { variant: "info", label: t(`${DEADLINE_KEY}.pending`, { minutes: status.minutesLeft }), detail: t(`${DEADLINE_KEY}.due`, { time: deadlineTime(status.dueAt, now) }) };
     case "overdue": return { variant: "destructive", label: t(`${DEADLINE_KEY}.overdue`, { minutes: status.minutesOverdue }), detail: t(`${DEADLINE_KEY}.due`, { time: deadlineTime(status.dueAt, now) }) };

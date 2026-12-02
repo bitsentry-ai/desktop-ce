@@ -22,7 +22,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { parseHostToolError } from "@bitsentry-ce/core/shared/host-tool-error";
+import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-error";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";

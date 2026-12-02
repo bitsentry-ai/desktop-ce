@@ -1,6 +1,9 @@
 import type { JsonObject } from '../json.types'
 import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
+type DesktopSentryClient = ReturnType<typeof import('@sentry/react').getClient>
+type DesktopSentryTracingIntegration = ReturnType<typeof import('@sentry/react').browserTracingIntegration>
+type DesktopSentryProfilingIntegration = ReturnType<typeof import('@sentry/react').browserProfilingIntegration>
 import { captureDesktopAnalyticsException } from './DesktopPosthogRenderer'
 
 let initialized = false
@@ -17,8 +20,8 @@ type DesktopSentryRuntime = {
     },
     reactInit: DesktopReactInit,
   ) => void
-  browserTracingIntegration: () => unknown
-  browserProfilingIntegration: () => unknown
+  browserTracingIntegration: () => DesktopSentryTracingIntegration
+  browserProfilingIntegration: () => DesktopSentryProfilingIntegration
   setTag: (key: string, value: string) => void
   setContext: (name: string, context: JsonObject) => void
   setUser: (user: { id: string; email?: string } | null) => void
@@ -30,7 +33,7 @@ type DesktopSentryRuntime = {
     message: string,
     options: { level: 'info' | 'warning' | 'error'; extra?: JsonObject },
   ) => void
-  getClient: () => unknown
+  getClient: () => DesktopSentryClient
   startBrowserTracingNavigationSpan: (
     client: unknown,
     span: { name: string; op: string },

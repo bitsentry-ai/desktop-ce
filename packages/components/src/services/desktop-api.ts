@@ -101,7 +101,7 @@ export type DesktopBitsentryApi = {
     ) => Promise<{ ok: boolean }>;
     local?: {
       getSettings: () => Promise<DesktopLocalLlmSettings>;
-      saveSettings: (patch: JsonObject) => Promise<unknown>;
+      saveSettings: (patch: JsonObject) => Promise<DesktopLocalLlmSettings>;
       detectBinary: (
         provider: string,
         preferredBinaryPath?: string,

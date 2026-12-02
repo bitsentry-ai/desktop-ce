@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type ModelCatalogEntry,
   type ModelCatalogProviderKey,
@@ -184,7 +184,7 @@ export function useIncidentProviderSelection(activeId: string | null) {
   // Restore provider/model/accessLevel for this incident thread on tab switch.
   // Also resets per-session transient UI state (access level).
   // An effect event, so the restore reads the latest configs but only runs on the listed changes.
-  const restoreProviderLock = useEffectEvent((incidentId: string) => {
+  function restoreProviderLock(incidentId: string): void {
     // Default access level for the new chat
     const defaultLevel: AccessLevel = "auto-accept-edits";
 
@@ -232,15 +232,30 @@ export function useIncidentProviderSelection(activeId: string | null) {
     // Restore the supported persisted access level, defaulting to Safe Tools.
     const savedLevel = lock.accessLevel ?? defaultLevel;
     setSelectedAccessLevel(savedLevel);
-  });
-  useEffect(() => {
-    if (activeId !== null) restoreProviderLock(activeId);
-  }, [
+  }
+  const [previousRestoreTarget, setPreviousRestoreTarget] = useState({
+    initialized: false,
     activeId,
-    configuredProviderKeys.length,
+    configuredProviderCount: configuredProviderKeys.length,
     discoveredModels,
     providerConfigCount,
-  ]);
+  });
+  if (
+    !previousRestoreTarget.initialized ||
+    previousRestoreTarget.activeId !== activeId ||
+    previousRestoreTarget.configuredProviderCount !== configuredProviderKeys.length ||
+    previousRestoreTarget.discoveredModels !== discoveredModels ||
+    previousRestoreTarget.providerConfigCount !== providerConfigCount
+  ) {
+    setPreviousRestoreTarget({
+      initialized: true,
+      activeId,
+      configuredProviderCount: configuredProviderKeys.length,
+      discoveredModels,
+      providerConfigCount,
+    });
+    if (activeId !== null) restoreProviderLock(activeId);
+  }
 
   return {
     providerConfigs,

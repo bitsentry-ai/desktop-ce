@@ -23,8 +23,8 @@ export interface I18nProviderProps {
   children: ReactNode;
   locale?: SupportedLocale;
   detectLocale?: boolean;
-  /** Shown while a locale that is not bundled downloads. */
   fallback?: ReactNode;
+  loadResources?: (locale: SupportedLocale) => Promise<void>;
 }
 
 function resolveInitialLocale(
@@ -71,6 +71,7 @@ export function I18nProvider({
   locale,
   detectLocale = true,
   fallback,
+  loadResources,
 }: I18nProviderProps) {
   const initialLocale = useMemo<SupportedLocale>(
     () => resolveInitialLocale(locale, detectLocale),
@@ -90,7 +91,8 @@ export function I18nProvider({
     const syncLocale = async () => {
       setReady(hasLocaleResources(initialLocale));
       // A locale chunk that fails to download leaves the app in English rather than blank.
-      const language = await ensureLocaleResources(initialLocale, instance).then(
+      const resourceLoad = loadResources?.(initialLocale) ?? ensureLocaleResources(initialLocale, instance);
+      const language = await resourceLoad.then(
         () => initialLocale,
         () => DEFAULT_LOCALE,
       );
@@ -112,7 +114,7 @@ export function I18nProvider({
     return () => {
       cancelled = true;
     };
-  }, [instance, initialLocale]);
+  }, [instance, initialLocale, loadResources]);
 
   useEffect(() => {
     if (locale === undefined || locale === previousLocaleRef.current) return;
@@ -121,7 +123,7 @@ export function I18nProvider({
 
     const syncExplicitLocale = async () => {
       setReady(hasLocaleResources(locale));
-      await ensureLocaleResources(locale, instance);
+      await (loadResources?.(locale) ?? ensureLocaleResources(locale, instance));
       if (cancelled) {
         return;
       }
@@ -145,7 +147,7 @@ export function I18nProvider({
     return () => {
       cancelled = true;
     };
-  }, [instance, locale]);
+  }, [instance, locale, loadResources]);
 
   if (!ready) {
     return fallback ?? null;

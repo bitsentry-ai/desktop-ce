@@ -117,7 +117,7 @@ function formatSummaryCountLabel(
 }
 
 function formatResultStatus(
-  status: "imported" | "skipped" | "failed",
+  status: ImportSummaryCount,
   isPreview: boolean,
   t: (key: string) => string,
 ): string {
@@ -135,7 +135,7 @@ function formatResultStatus(
   }
 }
 
-function resultStatusClass(status: "imported" | "skipped" | "failed"): string {
+function resultStatusClass(status: ImportSummaryCount): string {
   switch (status) {
     case "imported":
       return "border-primary/30 bg-[hsl(var(--success)/0.12)] text-[hsl(var(--success-text))]";
@@ -160,7 +160,228 @@ function resultDetailLines(result: {
   return lines;
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- The import preview, conflict controls, and result state share one dialog lifecycle and must remain visually consistent.
+function ImportConflictPolicyOption({
+  policy,
+  selected,
+  onSelect,
+}: {
+  policy: (typeof CONFLICT_POLICIES)[number];
+  selected: boolean;
+  onSelect: () => void;
+}): ReactNode {
+  const { t } = useTranslation();
+  let policyClassName = "border-border hover:bg-muted/40";
+  let radioClassName = "border-border text-transparent";
+  if (selected) {
+    policyClassName = "border-primary bg-primary/5";
+    radioClassName = "border-primary bg-primary text-primary-foreground";
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        "rounded-lg border px-3 py-3 text-left transition-colors",
+        policyClassName,
+      )}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">{t(policy.labelKey)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t(policy.descriptionKey)}
+          </p>
+        </div>
+        <span
+          className={cn(
+            "flex size-4 shrink-0 items-center justify-center rounded-full border",
+            radioClassName,
+          )}
+        >
+          •
+        </span>
+      </div>
+    </button>
+  );
+}
+
+function ImportConflictPolicySection({
+  artifact,
+  conflictPolicy,
+  includeGlobals,
+  importLoading,
+  onConflictPolicyChange,
+  onIncludeGlobalsChange,
+}: {
+  artifact: RunbookExportArtifactV1 | null;
+  conflictPolicy: RunbookImportConflictPolicy;
+  includeGlobals: boolean;
+  importLoading: boolean;
+  onConflictPolicyChange: (policy: RunbookImportConflictPolicy) => void;
+  onIncludeGlobalsChange: (nextValue: boolean) => void;
+}): ReactNode {
+  const { t } = useTranslation();
+  const secureGlobalsNeedingValues =
+    artifact?.globals?.filter(
+      (globalVariable) =>
+        globalVariable.secure === true && globalVariable.redacted === true,
+    ).length ?? 0;
+
+  let globalsImportContent: ReactNode = null;
+  if (artifact?.globals !== undefined && artifact.globals.length > 0) {
+    const pluralSuffix = artifact.globals.length === 1 ? "" : "s";
+    globalsImportContent = (
+      <label className="mt-4 flex items-start gap-3 rounded-lg border border-border px-3 py-3 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={includeGlobals}
+          onChange={(event) => {
+            onIncludeGlobalsChange(event.target.checked);
+          }}
+          disabled={importLoading}
+        />
+        <span>
+          {t("runbooks.runbookImportDialog.import")} {artifact.globals.length}{" "}
+          {t("runbooks.runbookImportDialog.globalVariable")}
+          {pluralSuffix} {t("runbooks.runbookImportDialog.asWell")}
+        </span>
+      </label>
+    );
+  }
+
+  let secureGlobalsWarning: ReactNode = null;
+  if (secureGlobalsNeedingValues > 0) {
+    const pluralSuffix = secureGlobalsNeedingValues === 1 ? "" : "s";
+    secureGlobalsWarning = (
+      <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs text-foreground">
+        {secureGlobalsNeedingValues}{" "}
+        {t("runbooks.runbookImportDialog.secureGlobal")}
+        {pluralSuffix}{" "}
+        {t("runbooks.runbookImportDialog.willBeImportedWithoutOriginal")}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-border p-4">
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">
+        {t("runbooks.runbookImportDialog.conflictPolicy")}
+      </p>
+      <div className="mt-3 grid gap-2">
+        {CONFLICT_POLICIES.map((policy) => (
+          <ImportConflictPolicyOption
+            key={policy.value}
+            policy={policy}
+            selected={conflictPolicy === policy.value}
+            onSelect={() => {
+              onConflictPolicyChange(policy.value);
+            }}
+          />
+        ))}
+      </div>
+      {globalsImportContent}
+      {secureGlobalsWarning}
+    </div>
+  );
+}
+
+function ImportResultRow({
+  result,
+  isPreview,
+}: {
+  result: {
+    runbookId?: string;
+    title: string;
+    status: ImportSummaryCount;
+    reason?: string;
+    warnings?: string[];
+  };
+  isPreview: boolean;
+}): ReactNode {
+  const { t } = useTranslation();
+  let statusIcon: ReactNode = null;
+  if (result.status === "imported") {
+    statusIcon = <CheckCircle size={12} />;
+  } else if (result.status === "failed") {
+    statusIcon = <AlertCircle size={12} />;
+  }
+
+  return (
+    <div
+      key={result.runbookId ?? result.title}
+      className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border px-3 py-3"
+    >
+      <div>
+        <p className="text-sm font-medium">{result.title}</p>
+        {resultDetailLines(result).map((line) => (
+          <p key={line} className="mt-1 text-xs text-muted-foreground">
+            {line}
+          </p>
+        ))}
+      </div>
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-medium",
+          resultStatusClass(result.status),
+        )}
+      >
+        {statusIcon}
+        {formatResultStatus(result.status, isPreview, t)}
+      </span>
+    </div>
+  );
+}
+
+function ImportSummarySection({
+  summary,
+  isResult,
+  previewLoading,
+  errorMessage,
+}: {
+  summary: RunbookImportSummary | null;
+  isResult: boolean;
+  previewLoading: boolean;
+  errorMessage: string | null;
+}): ReactNode {
+  const { t } = useTranslation();
+  let summaryContent: ReactNode = null;
+  if (summary !== null) {
+    summaryContent = (
+      <>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          {(["imported", "skipped", "failed"] as const).map((key) => (
+            <div
+              key={key}
+              className="rounded-lg border border-border bg-muted/20 px-3 py-3"
+            >
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                {formatSummaryCountLabel(key, !isResult, t)}
+              </p>
+              <p className="mt-1 text-2xl font-semibold">{summary[key]}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-4 grid gap-2">
+          {summary.results.map((result) => (
+            <ImportResultRow key={result.runbookId ?? result.title} result={result} isPreview={!isResult} />
+          ))}
+        </div>
+      </>
+    );
+  } else if (!previewLoading && errorMessage === null) {
+    summaryContent = (
+      <p className="mt-3 text-sm text-muted-foreground">
+        {t("runbooks.runbookImportDialog.selectAnArtifactToPreview")}
+      </p>
+    );
+  }
+
+  return summaryContent;
+}
+
 export function RunbookImportDialog({
   open,
   artifact,
@@ -179,11 +400,6 @@ export function RunbookImportDialog({
   const { t } = useTranslation();
   const summary = resultSummary ?? previewSummary;
   const isResult = resultSummary !== null;
-  const secureGlobalsNeedingValues =
-    artifact?.globals?.filter(
-      (globalVariable) =>
-        globalVariable.secure === true && globalVariable.redacted === true,
-    ).length ?? 0;
 
   let dialogTitle = t("runbooks.runbookImportDialog.importRunbooks");
   let dialogDescription = t(
@@ -198,99 +414,15 @@ export function RunbookImportDialog({
 
   let conflictPolicyContent: ReactNode = null;
   if (!isResult) {
-    let globalsImportContent: ReactNode = null;
-    if (artifact?.globals !== undefined && artifact.globals.length > 0) {
-      let pluralSuffix = "s";
-      if (artifact.globals.length === 1) {
-        pluralSuffix = "";
-      }
-
-      globalsImportContent = (
-        <label className="mt-4 flex items-start gap-3 rounded-lg border border-border px-3 py-3 text-sm">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={includeGlobals}
-            onChange={(event) => {
-              onIncludeGlobalsChange(event.target.checked);
-            }}
-            disabled={importLoading}
-          />
-          <span>
-            {t("runbooks.runbookImportDialog.import")} {artifact.globals.length}{" "}
-            {t("runbooks.runbookImportDialog.globalVariable")}
-            {pluralSuffix} {t("runbooks.runbookImportDialog.asWell")}
-          </span>
-        </label>
-      );
-    }
-
-    let secureGlobalsWarning: ReactNode = null;
-    if (secureGlobalsNeedingValues > 0) {
-      let pluralSuffix = "s";
-      if (secureGlobalsNeedingValues === 1) {
-        pluralSuffix = "";
-      }
-
-      secureGlobalsWarning = (
-        <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs text-foreground">
-          {secureGlobalsNeedingValues}{" "}
-          {t("runbooks.runbookImportDialog.secureGlobal")}
-          {pluralSuffix}{" "}
-          {t("runbooks.runbookImportDialog.willBeImportedWithoutOriginal")}
-        </div>
-      );
-    }
-
     conflictPolicyContent = (
-      <div className="rounded-lg border border-border p-4">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">
-          {t("runbooks.runbookImportDialog.conflictPolicy")}
-        </p>
-        <div className="mt-3 grid gap-2">
-          {CONFLICT_POLICIES.map((policy) => {
-            let policyClassName = "border-border hover:bg-muted/40";
-            let radioClassName = "border-border text-transparent";
-            if (conflictPolicy === policy.value) {
-              policyClassName = "border-primary bg-primary/5";
-              radioClassName = "border-primary bg-primary text-primary-foreground";
-            }
-
-            return (
-              <button
-                key={policy.value}
-                type="button"
-                onClick={() => {
-                  onConflictPolicyChange(policy.value);
-                }}
-                className={cn(
-                  "rounded-lg border px-3 py-3 text-left transition-colors",
-                  policyClassName,
-                )}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-medium">{t(policy.labelKey)}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {t(policy.descriptionKey)}
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "flex size-4 shrink-0 items-center justify-center rounded-full border",
-                      radioClassName,
-                    )}
-                  >
-                    •
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        {globalsImportContent}
-        {secureGlobalsWarning}
-      </div>
+      <ImportConflictPolicySection
+        artifact={artifact}
+        conflictPolicy={conflictPolicy}
+        includeGlobals={includeGlobals}
+        importLoading={importLoading}
+        onConflictPolicyChange={onConflictPolicyChange}
+        onIncludeGlobalsChange={onIncludeGlobalsChange}
+      />
     );
   }
 
@@ -321,71 +453,14 @@ export function RunbookImportDialog({
     );
   }
 
-  let summaryContent: ReactNode = null;
-  if (summary !== null) {
-    summaryContent = (
-      <>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          {(["imported", "skipped", "failed"] as const).map((key) => (
-            <div
-              key={key}
-              className="rounded-lg border border-border bg-muted/20 px-3 py-3"
-            >
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                {formatSummaryCountLabel(key, !isResult, t)}
-              </p>
-              <p className="mt-1 text-2xl font-semibold">{summary[key]}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-4 grid gap-2">
-          {summary.results.map((result) => {
-            let statusIcon: ReactNode = null;
-            if (result.status === "imported") {
-              statusIcon = <CheckCircle size={12} />;
-            } else if (result.status === "failed") {
-              statusIcon = <AlertCircle size={12} />;
-            }
-
-            return (
-              <div
-                key={result.runbookId ?? result.title}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border px-3 py-3"
-              >
-                <div>
-                  <p className="text-sm font-medium">{result.title}</p>
-                  {resultDetailLines(result).map((line) => (
-                    <p
-                      key={line}
-                      className="mt-1 text-xs text-muted-foreground"
-                    >
-                      {line}
-                    </p>
-                  ))}
-                </div>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-medium",
-                    resultStatusClass(result.status),
-                  )}
-                >
-                  {statusIcon}
-                  {formatResultStatus(result.status, !isResult, t)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </>
-    );
-  } else if (!previewLoading && errorMessage === null) {
-    summaryContent = (
-      <p className="mt-3 text-sm text-muted-foreground">
-        {t("runbooks.runbookImportDialog.selectAnArtifactToPreview")}
-      </p>
-    );
-  }
+  const summaryContent = (
+    <ImportSummarySection
+      summary={summary}
+      isResult={isResult}
+      previewLoading={previewLoading}
+      errorMessage={errorMessage}
+    />
+  );
 
   let closeLabel = t("runbooks.runbookImportDialog.cancel");
   if (isResult) {

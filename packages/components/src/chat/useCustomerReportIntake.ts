@@ -159,7 +159,7 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
   /** Changes when the agent may have changed the intake during its turn, so the question is ready when the turn ends. */
   refresh?: number;
   send: (text: string) => void | Promise<void>;
-}): { composer: ComposerCustomerReportIntake | undefined; chat: CustomerReportIntakeChat } {
+}){
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<Stored>({ threadId: null, intake: null, version: 0 });
   const [sent, setSent] = useState<Sent | null>(null);

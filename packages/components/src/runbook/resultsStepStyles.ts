@@ -21,13 +21,13 @@ export function resultsStepCardClass(isSelected: boolean): string {
 export const RESULTS_STEP_TITLE_CLASS =
   "line-clamp-2 min-w-0 break-words text-sm font-medium leading-5 [overflow-wrap:anywhere]";
 
-const STEP_STATUS_TEXT_CLASS: Partial<Record<string, string>> = {
+const STEP_STATUS_TEXT_CLASS = new Map<string, string>(Object.entries({
   completed: "text-[hsl(var(--success-text))]",
   failed: "text-destructive",
   running: "text-[hsl(var(--warning-text))]",
-};
+} satisfies Record<string, string>));
 
 /** Status colour for a step's status label; success green is kept for "completed". */
 export function resultsStepStatusClass(status: string): string {
-  return STEP_STATUS_TEXT_CLASS[status] ?? "text-muted-foreground";
+  return STEP_STATUS_TEXT_CLASS.get(status) ?? "text-muted-foreground";
 }

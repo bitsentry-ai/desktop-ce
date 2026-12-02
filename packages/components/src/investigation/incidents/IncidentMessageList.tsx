@@ -66,16 +66,7 @@ function LiveChatBubble({ msg, providerKey }: { msg: ChatMessage; providerKey: s
  * scroll-to-bottom). `onAtEndChange(false)` shows the scroll-to-bottom button: while following, outside the band;
  * otherwise, anywhere short of the very end.
  */
-export const IncidentMessageList = memo(function IncidentMessageList({
-  threadId,
-  messages,
-  providerKey,
-  listRef,
-  headerClassName,
-  onAtEndChange,
-  scrollToEndRef,
-  onStartReached,
-}: {
+export interface IncidentMessageListProps {
   /** The incident; citations of its answers come back to this list. */
   threadId: string;
   messages: ChatMessage[];
@@ -88,7 +79,18 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   scrollToEndRef?: RefObject<((options: { animated: boolean }) => void) | null>;
   /** Loads older history once the reader scrolls near the first row. */
   onStartReached?: () => void;
-}) {
+}
+
+export const IncidentMessageList = memo(function IncidentMessageList({
+  threadId,
+  messages,
+  providerKey,
+  listRef,
+  headerClassName,
+  onAtEndChange,
+  scrollToEndRef,
+  onStartReached,
+}: IncidentMessageListProps) {
   const { t } = useTranslation();
   const [liveFollow, setLiveFollow] = useState(true);
   // Read by scroll events that land before the render that applies `liveFollow`.

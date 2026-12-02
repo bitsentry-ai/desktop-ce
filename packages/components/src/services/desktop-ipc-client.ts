@@ -25,6 +25,8 @@ export class DesktopIpcClientError
   }
 }
 
+import type { DesktopIpcResult } from "@bitsentry-ce/core/features/desktop/desktop-ipc";
+
 interface DesktopIpcClientRuntimeOptions {
   captureDesktopAnalyticsEvent: (
     event: string,
@@ -33,7 +35,7 @@ interface DesktopIpcClientRuntimeOptions {
   invokeMutation: (
     channel: DesktopRpcChannel,
     payload: unknown,
-  ) => Promise<unknown>;
+  ) => Promise<DesktopIpcResult>;
 }
 
 export function configureDesktopIpcClientRuntime(
@@ -51,7 +53,7 @@ export function configureDesktopIpcClientRuntime(
     }
 
     try {
-      let normalizedPayload: unknown = payload;
+      let normalizedPayload = payload;
       if (normalizedPayload === undefined) {
         normalizedPayload = {};
       }

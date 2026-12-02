@@ -46,11 +46,13 @@ function StructuredValueCell({ value }: { value: unknown }) {
   );
 }
 
-function getLogFilterMetadata(metadata: JsonObject | undefined): {
+type LogFilterMetadata = {
   matchCount: number;
   groupNames: string[];
   error?: string;
-} | null {
+};
+
+function getLogFilterMetadata(metadata: JsonObject | undefined): LogFilterMetadata | null {
   const raw = metadata?.logFilter;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
@@ -77,11 +79,7 @@ function getLogFilterMetadata(metadata: JsonObject | undefined): {
     return null;
   }
 
-  const parsedMetadata: {
-    matchCount: number;
-    groupNames: string[];
-    error?: string;
-  } = {
+  const parsedMetadata: LogFilterMetadata = {
     matchCount: matchCount ?? 0,
     groupNames,
   };

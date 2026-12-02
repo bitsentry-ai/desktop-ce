@@ -16,10 +16,7 @@ const DEFAULT_IDLE_TIMEOUT_MINUTES = 30;
 const MIN_DESCRIPTION_LENGTH = 20;
 const MIN_TITLE_LENGTH = 5;
 
-export function getRunbookMetadataIssues(runbook: RunbookRecord): {
-  titleIssue: string | null;
-  descriptionIssue: string | null;
-} {
+export function getRunbookMetadataIssues(runbook: RunbookRecord){
   const title = runbook.title.trim();
   const description = runbook.description.trim();
 

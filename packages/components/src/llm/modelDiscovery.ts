@@ -6,7 +6,7 @@ import {
   type ModelCatalogProviderKey,
 } from "@bitsentry-ce/core/features/llm/modelCatalog";
 
-export type DiscoveredModelCache = Readonly<Record<string, readonly string[]>>;
+export type DiscoveredModelCache = Readonly<Partial<Record<ModelCatalogProviderKey, readonly string[]>>>;
 
 let snapshot: DiscoveredModelCache = {};
 const listeners = new Set<() => void>();

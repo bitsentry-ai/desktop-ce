@@ -48,7 +48,7 @@ const MODIFIER_TOKENS = new Set(["mod", "shift", "alt", "option", "ctrl", "contr
 const MODIFIER_EVENT_KEYS = new Set(["shift", "alt", "control", "meta", "os", "altgraph", "capslock", "fn"]);
 const IGNORED_EVENT_KEYS = new Set(["process", "dead", "unidentified"]);
 
-const KEY_ALIASES: Record<string, string> = {
+const KEY_ALIASES = new Map<string, string>(Object.entries({
   esc: "escape",
   return: "enter",
   up: "arrowup",
@@ -58,11 +58,11 @@ const KEY_ALIASES: Record<string, string> = {
   " ": "space",
   spacebar: "space",
   del: "delete",
-};
+} satisfies Record<string, string>));
 
 export function normalizeKeyName(key: string): string {
   const lower = key.toLowerCase();
-  return KEY_ALIASES[lower] ?? lower;
+  return KEY_ALIASES.get(lower) ?? lower;
 }
 
 function isLetterOrDigit(key: string): boolean {
@@ -157,7 +157,7 @@ interface ElementLike {
   tagName?: string;
   isContentEditable?: boolean;
   getAttribute?: (name: string) => string | null;
-  closest?: (selector: string) => unknown;
+  closest?: (selector: string) => Element | null;
 }
 
 const NON_TEXT_INPUT_TYPES = new Set(["button", "checkbox", "radio", "submit", "reset", "range", "color", "file", "image"]);

@@ -95,16 +95,16 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
   const [enabled, setEnabled] = useState(false)
   const [canDisable, setCanDisable] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const [loadError, setLoadError] = useState(false)
+  const [loaded, setLoaded] = useState(
+    () => getDesktopApi()?.telemetry === undefined,
+  )
+  const [loadError, setLoadError] = useState(
+    () => getDesktopApi()?.telemetry === undefined,
+  )
 
   useEffect(() => {
     const telemetry = getDesktopApi()?.telemetry
-    if (telemetry === undefined) {
-      setLoadError(true)
-      setLoaded(true)
-      return
-    }
+    if (telemetry === undefined) return
 
     telemetry.getStatus().then((status: DesktopTelemetryStatus) => {
       setEnabled(status.enabled)

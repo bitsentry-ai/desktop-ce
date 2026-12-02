@@ -5,6 +5,7 @@ import IncidentIntegrationsRail, {
 } from "../IncidentIntegrationsRail";
 import {
   type ReactNode,
+  type ComponentType,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -91,7 +92,7 @@ import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { TurnStopContext } from "../../chat/turnStop";
 import { addIncidentCitation, readComposedDraft, useIncidentDraftStore } from "./incidentDraftStore";
 import { useIncidentListStore } from "./incidentListStore";
-import { IncidentMessageList } from "./IncidentMessageList";
+import { IncidentMessageList, type IncidentMessageListProps } from "./IncidentMessageList";
 import { useIncidentAgentEvents } from "./useIncidentAgentEvents";
 import { useIncidentComposerAttachments } from "./useIncidentComposerAttachments";
 import { useIncidentPersistence } from "./useIncidentPersistence";
@@ -201,7 +202,17 @@ function syncAutoOpenedArtifacts(
   }
 }
 
-export default function IncidentsPage() {
+type IncidentLlmSelection = {
+  providerKey: ModelCatalogProviderKey;
+  model: string;
+  thinkingEnabled?: boolean;
+};
+
+export default function IncidentsPage({
+  MessageListComponent = IncidentMessageList,
+}: {
+  MessageListComponent?: ComponentType<IncidentMessageListProps>;
+}) {
   const { t } = useTranslation();
   const now = useNow();
   const agent = useAgentService();
@@ -655,11 +666,7 @@ export default function IncidentsPage() {
       ...(preview !== null && { lastMessagePreview: preview }),
     });
 
-    const llm: {
-      providerKey: ModelCatalogProviderKey;
-      model: string;
-      thinkingEnabled?: boolean;
-    } = {
+    const llm: IncidentLlmSelection = {
       providerKey: selectedProviderKey,
       model: selectedModelId,
     };
@@ -770,7 +777,7 @@ export default function IncidentsPage() {
     const outgoingImages = composerImages;
     const delivery = options?.delivery ?? "queue";
     setComposerUnlessIntake(incidentId, false, "", []);
-    const llm: { providerKey: ModelCatalogProviderKey; model: string; thinkingEnabled?: boolean } = {
+    const llm: IncidentLlmSelection = {
       providerKey: selectedProviderKey,
       model: selectedModelId,
     };
@@ -1199,7 +1206,7 @@ export default function IncidentsPage() {
                     />
                   )}
                   {activeIncident !== null && (
-                    <IncidentMessageList
+                    <MessageListComponent
                       key={activeId}
                       threadId={activeIncident.id}
                       messages={messages}

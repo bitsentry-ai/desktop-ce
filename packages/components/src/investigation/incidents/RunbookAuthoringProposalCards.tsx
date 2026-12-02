@@ -82,6 +82,16 @@ function withSavedTitle(proposalId: string, title: string) {
   return (previous: Record<string, string>) => ({ ...previous, [proposalId]: title });
 }
 
+function mergeLiveProposalDecisions(
+  previous: Record<string, RunbookAuthoringProposalReview>,
+  liveProposals: RunbookAuthoringProposalReview[],
+) {
+  return {
+    ...previous,
+    ...Object.fromEntries(liveProposals.map((proposal) => [proposal.proposalId, proposal])),
+  };
+}
+
 export function RunbookAuthoringProposalCards({
   agent,
   incidentId,
@@ -117,24 +127,16 @@ export function RunbookAuthoringProposalCards({
   const canDecideProposals = sessionId !== null || incidentId.length > 0;
   const decisionSessionId = sessionId ?? undefined;
 
-  const refreshLiveProposals = useCallback(async () => {
-    if (!canDecideProposals) return undefined;
+  const refreshLiveProposals = useCallback((): Promise<RunbookAuthoringProposalReview[] | undefined> => {
+    if (!canDecideProposals) return Promise.resolve(undefined);
 
-    try {
-      const liveProposals = await agent.listRunbookAuthoringProposals({
-        sessionId: decisionSessionId,
-        incidentThreadId: incidentId,
-      });
-      setDecisionStateByProposalId((previous) => ({
-        ...previous,
-        ...Object.fromEntries(
-          liveProposals.map((proposal) => [proposal.proposalId, proposal]),
-        ),
-      }));
+    return agent.listRunbookAuthoringProposals({
+      sessionId: decisionSessionId,
+      incidentThreadId: incidentId,
+    }).then((liveProposals) => {
+      setDecisionStateByProposalId((previous) => mergeLiveProposalDecisions(previous, liveProposals));
       return liveProposals;
-    } catch {
-      return undefined;
-    }
+    }).catch(() => undefined);
   }, [agent, canDecideProposals, decisionSessionId, incidentId]);
 
   useEffect(() => {

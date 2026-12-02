@@ -183,16 +183,15 @@ export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionPr
   const { t } = useTranslation()
   const { toast } = useToast()
   const [state, setState] = useState<UpdaterState | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(
+    () => getDesktopApi()?.updater !== undefined,
+  )
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     const updater = getDesktopApi()?.updater
-    if (updater === undefined) {
-      setLoaded(true)
-      return
-    }
+    if (updater === undefined) return
 
     void updater
       .getState()

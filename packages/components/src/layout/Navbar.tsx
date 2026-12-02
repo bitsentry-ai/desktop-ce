@@ -1,4 +1,5 @@
-import type { JsonObject } from '../json.types'
+import type { JsonObject, JsonValue } from '../json.types'
+import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -47,7 +48,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
-import { useNavbarSubNavigation } from "./useNavbarSubNavigation";
+import { useNavbarSubNavigation, type NavbarSubNavigation } from "./useNavbarSubNavigation";
 import { PaletteSearchButton } from "../shortcuts/PaletteSearchButton";
 import { BitSentryLogo } from "./BitSentryLogo";
 import {
@@ -87,6 +88,7 @@ import {
   recordUnseenIncidentOutcome,
   resolveIncidentNavStatus,
   type IncidentNavStatus,
+  type IncidentRunOutcome,
 } from "./incident-nav-status";
 
 // The state each incident was last seen in, so a run that ends while the Navbar
@@ -94,10 +96,9 @@ import {
 const observedIncidentStates = new Map<string, string | undefined>();
 
 // Module-level so the accordion state survives Navbar remounts within a window.
-const navbarAccordionState: {
-  open: Set<string>;
-  autoOpenedPath: string | null;
-} = { open: new Set(), autoOpenedPath: null };
+type NavbarAccordionState = { open: Set<string>; autoOpenedPath: string | null };
+
+const navbarAccordionState: NavbarAccordionState = { open: new Set<string>(), autoOpenedPath: null };
 
 function toggleNavbarAccordion(key: string): Set<string> {
   const next = new Set(navbarAccordionState.open);
@@ -176,6 +177,76 @@ const SHOWN_INCIDENT_LIMIT = 5;
 
 function shownIncidentNavItems(incidents: IncidentNavItem[]): IncidentNavItem[] {
   return incidents.filter((incident) => incident.archived !== true).slice(0, SHOWN_INCIDENT_LIMIT);
+}
+
+function observeNavbarIncidentOutcomes(
+  incidents: IncidentNavItem[],
+  currentIncidentId: string | null,
+) {
+  let unseenOutcomes = readUnseenIncidentOutcomes();
+  const observedStates = incidents.map((incident) => ({
+    id: incident.id,
+    state: incident.state,
+    outcome: finishedRunOutcome(observedIncidentStates.get(incident.id), incident.state),
+  }));
+  const finishedOutcomes: Array<{ incidentId: string; outcome: IncidentRunOutcome }> = [];
+  for (const incident of observedStates) {
+    if (incident.outcome !== null && incident.id !== currentIncidentId) {
+      unseenOutcomes[incident.id] = incident.outcome;
+      finishedOutcomes.push({ incidentId: incident.id, outcome: incident.outcome });
+    }
+  }
+  const clearCurrentOutcome = currentIncidentId !== null && unseenOutcomes[currentIncidentId] !== undefined;
+  if (currentIncidentId !== null && clearCurrentOutcome) {
+    unseenOutcomes = Object.fromEntries(
+      Object.entries(unseenOutcomes).filter(([incidentId]) => incidentId !== currentIncidentId),
+    );
+  }
+  return { unseenOutcomes, observedStates, finishedOutcomes, clearCurrentOutcome };
+}
+
+function persistNavbarIncidentOutcomeObservation(
+  observation: ReturnType<typeof observeNavbarIncidentOutcomes>,
+  currentIncidentId: string | null,
+): void {
+  for (const incident of observation.observedStates) {
+    observedIncidentStates.set(incident.id, incident.state);
+  }
+  for (const incident of observation.finishedOutcomes) {
+    recordUnseenIncidentOutcome(incident.incidentId, incident.outcome);
+  }
+  if (currentIncidentId !== null && observation.clearCurrentOutcome) {
+    clearUnseenIncidentOutcome(currentIncidentId);
+  }
+}
+
+function useNavbarAutoOpenAccordions(
+  currentPath: string,
+  subNavigation: NavbarSubNavigation,
+  openAccordions: Set<string>,
+  setOpenAccordions: (next: Set<string>) => void,
+): void {
+  const [autoOpenTarget, setAutoOpenTarget] = useState<string | null>(null);
+  if (autoOpenTarget !== currentPath) {
+    setAutoOpenTarget(currentPath);
+    if (
+      navbarAccordionState.autoOpenedPath !== currentPath &&
+      (ACCORDION_PAGES.includes(currentPath) || subNavigation[currentPath] !== undefined)
+    ) {
+      setOpenAccordions(new Set([...navbarAccordionState.open, currentPath]));
+    }
+  }
+
+  React.useEffect(() => {
+    if (navbarAccordionState.autoOpenedPath === currentPath) return;
+    navbarAccordionState.autoOpenedPath = currentPath;
+    if (
+      ACCORDION_PAGES.includes(currentPath) ||
+      subNavigation[currentPath] !== undefined
+    ) {
+      navbarAccordionState.open = openAccordions;
+    }
+  }, [currentPath, openAccordions, subNavigation]);
 }
 
 const INCIDENT_STATUS_LABEL_KEYS: Record<IncidentNavStatus, string> = {
@@ -469,18 +540,18 @@ function normalizeResultNavItems(items: unknown[]): ResultNavItem[] {
 /** Archives the thread in the web mode local-storage list, keeping a first archive time. */
 function archiveLocalIncident(incidentId: string, archivedAt: string): void {
   const raw = localStorage.getItem("bitsentry_incidents");
-  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-  const all: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const parsed: JsonValue = raw === null ? [] : jsonValueSchema.parse(JSON.parse(raw));
+  const all: JsonValue[] = Array.isArray(parsed) ? parsed : [];
   const updated = all.map((incident) => archiveIncidentRecord(incident, incidentId, archivedAt));
   localStorage.setItem("bitsentry_incidents", JSON.stringify(updated));
 }
 
 function archiveIncidentRecord(
-  value: unknown,
+  value: JsonValue,
   incidentId: string,
   archivedAt: string,
-): unknown {
-  if (!isRecord(value)) return value;
+): JsonValue {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   if (value.id !== incidentId) return value;
 
   let nextArchivedAt = archivedAt;
@@ -789,6 +860,7 @@ const Navbar = ({
   const [openAccordions, setOpenAccordions] = useState<Set<string>>(
     () => new Set(navbarAccordionState.open),
   );
+  useNavbarAutoOpenAccordions(currentPath, subNavigation, openAccordions, setOpenAccordions);
 
   // ── Delete Runbook Dialog ─────────────────────────────────────────────────
   const [runbookToDelete, setRunbookToDelete] = React.useState<{
@@ -867,23 +939,15 @@ const Navbar = ({
   if (currentPath.startsWith("/incidents")) {
     currentIncidentId = new URLSearchParams(location.search).get("id");
   }
-  const [unseenOutcomes, setUnseenOutcomes] = React.useState(readUnseenIncidentOutcomes);
+  const outcomeObservation = React.useMemo(
+    () => observeNavbarIncidentOutcomes(investigationIncidents, currentIncidentId),
+    [currentIncidentId, investigationIncidents],
+  );
+  const unseenOutcomes = outcomeObservation.unseenOutcomes;
 
   React.useEffect(() => {
-    let changed = false;
-    for (const incident of investigationIncidents) {
-      const outcome = finishedRunOutcome(observedIncidentStates.get(incident.id), incident.state);
-      observedIncidentStates.set(incident.id, incident.state);
-      if (outcome !== null && incident.id !== currentIncidentId) {
-        recordUnseenIncidentOutcome(incident.id, outcome);
-        changed = true;
-      }
-    }
-    if (currentIncidentId !== null && clearUnseenIncidentOutcome(currentIncidentId)) {
-      changed = true;
-    }
-    if (changed) setUnseenOutcomes(readUnseenIncidentOutcomes());
-  }, [currentIncidentId, investigationIncidents]);
+    persistNavbarIncidentOutcomeObservation(outcomeObservation, currentIncidentId);
+  }, [currentIncidentId, outcomeObservation]);
 
   const [needsInputIds, setNeedsInputIds] = React.useState<ReadonlySet<string>>(
     () => new Set(),
@@ -1047,21 +1111,6 @@ const Navbar = ({
   const toggleAccordion = (key: string) => {
     setOpenAccordions(toggleNavbarAccordion(key));
   };
-
-  React.useEffect(() => {
-    // Auto-open only when the path actually changes. A remount on the same
-    // path (for example closing an incident detail) must keep a user toggle.
-    if (navbarAccordionState.autoOpenedPath === currentPath) return;
-    navbarAccordionState.autoOpenedPath = currentPath;
-    if (
-      ACCORDION_PAGES.includes(currentPath) ||
-      subNavigation[currentPath] !== undefined
-    ) {
-      const next = new Set([...navbarAccordionState.open, currentPath]);
-      navbarAccordionState.open = next;
-      setOpenAccordions(next);
-    }
-  }, [currentPath, subNavigation]);
 
   let hiddenHrefs = webHiddenHrefs;
   if (isDesktop) {

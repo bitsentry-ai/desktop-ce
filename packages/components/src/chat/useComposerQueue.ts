@@ -52,12 +52,7 @@ export function useComposerQueue(input: {
   images: ComposerAttachment[];
   setPrompt: (prompt: string) => void;
   setImages: (images: ComposerAttachment[]) => void;
-}): {
-  composerQueue: ComposerQueue | undefined;
-  editingId: string | null;
-  saveEdit: (text: string, images: ComposerAttachment[]) => Promise<void>;
-  resume: () => Promise<void>;
-} {
+}){
   const { agent, sessionId, queue, isRunning, getPrompt, images, setPrompt, setImages } = input;
   const [editingId, setEditingId] = useState<string | null>(null);
   const stashedDraftRef = useRef<Draft | null>(null);

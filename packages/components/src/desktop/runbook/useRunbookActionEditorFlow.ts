@@ -68,6 +68,29 @@ type UseRunbookActionEditorFlowOptions = {
   onActionSaveFailed?: (error: unknown) => void;
 };
 
+type RestoredActionEditorDraft = {
+  runbook: RunbookRecord;
+  actionId: string;
+  baseline: string;
+  isNew: boolean;
+};
+
+function readRestoredActionEditorDraft(runbook: RunbookRecord): RestoredActionEditorDraft | null {
+  const stored = readStoredStepDraft(runbook.id);
+  if (stored === null) return null;
+  const restored = applyStoredStepDraft(runbook, stored);
+  if (restored === null) {
+    clearStoredStepDraft(runbook.id);
+    return null;
+  }
+  return {
+    runbook: restored,
+    actionId: stored.action.id,
+    baseline: stored.baseline,
+    isNew: stored.isNew,
+  };
+}
+
 export function useRunbookActionEditorFlow({
   activeRunbook,
   activeEditingRunbook,
@@ -114,27 +137,25 @@ export function useRunbookActionEditorFlow({
     tempActionIdsRef.current.clear();
   }, [activeRunbook?.id]);
 
-  const restoreCheckedForRef = useRef<string | null>(null);
+  const [restoredCheckedForId, setRestoredCheckedForId] = useState<string | null>(null);
+  const [restoredTemporaryActionId, setRestoredTemporaryActionId] = useState<string | null>(null);
   useEffect(() => {
-    if (activeEditingRunbook === null) {
-      restoreCheckedForRef.current = null;
-      return;
+    if (restoredTemporaryActionId !== null) tempActionIdsRef.current.add(restoredTemporaryActionId);
+  }, [restoredTemporaryActionId]);
+  if (activeEditingRunbook === null) {
+    if (restoredCheckedForId !== null) setRestoredCheckedForId(null);
+  } else if (restoredCheckedForId !== activeEditingRunbook.id) {
+    setRestoredCheckedForId(activeEditingRunbook.id);
+    setRestoredTemporaryActionId(null);
+    const restored = readRestoredActionEditorDraft(activeEditingRunbook);
+    if (restored !== null) {
+      if (restored.isNew) setRestoredTemporaryActionId(restored.actionId);
+      setEditingRunbook(restored.runbook);
+      setDraftBaseline({ id: restored.actionId, snapshot: restored.baseline });
+      setUnsavedNudge(0);
+      setExpandedId(restored.actionId);
     }
-    if (restoreCheckedForRef.current === activeEditingRunbook.id) return;
-    restoreCheckedForRef.current = activeEditingRunbook.id;
-    const stored = readStoredStepDraft(activeEditingRunbook.id);
-    if (stored === null) return;
-    const restored = applyStoredStepDraft(activeEditingRunbook, stored);
-    if (restored === null) {
-      clearStoredStepDraft(activeEditingRunbook.id);
-      return;
-    }
-    if (stored.isNew) tempActionIdsRef.current.add(stored.action.id);
-    setEditingRunbook(restored);
-    setDraftBaseline({ id: stored.action.id, snapshot: stored.baseline });
-    setUnsavedNudge(0);
-    setExpandedId(stored.action.id);
-  }, [activeEditingRunbook, setEditingRunbook]);
+  }
 
   const [previousExpandedId, setPreviousExpandedId] = useState(expandedId);
   if (previousExpandedId !== expandedId) {

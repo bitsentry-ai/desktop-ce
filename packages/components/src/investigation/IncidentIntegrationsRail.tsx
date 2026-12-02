@@ -184,8 +184,8 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
   const generationRef = useRef(0);
   const issuedRef = useRef(0);
   const shownRef = useRef(0);
-  const refresh = useCallback(async () => {
-    if (port === undefined) return;
+  const refresh = useCallback((): Promise<void> => {
+    if (port === undefined) return Promise.resolve();
     const generation = generationRef.current;
     const request = ++issuedRef.current;
     // Refreshes overlap (the timer, a decision, a recovery). An answer is shown unless a newer one is already shown, so a
@@ -195,12 +195,11 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
       shownRef.current = request;
       return true;
     };
-    try {
-      const next = await port.list(threadId);
+    return port.list(threadId).then((next) => {
       if (show()) { setRows(next); setFailed(false); }
-    } catch {
+    }).catch(() => {
       if (show()) setFailed(true);
-    }
+    });
   }, [port, threadId]);
   const [previousTarget, setPreviousTarget] = useState({ port, threadId, intervalMs });
   if (
@@ -226,7 +225,7 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
 export function useSourceActions(resources: IntegrationResourcesPort | undefined, reload: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = (action: () => Promise<unknown>) => {
+  const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     void action().then(reload).catch((failure: unknown) => { setError(integrationErrorKey(failure)); }).finally(() => { setBusy(false); });

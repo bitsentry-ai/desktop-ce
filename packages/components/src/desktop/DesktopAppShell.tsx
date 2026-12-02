@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useRef, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { loadNamespaces } from '@bitsentry-ce/i18n'
 import { Toaster } from '../ui/toaster'
@@ -56,16 +56,21 @@ export function DesktopAppShell({
   includeExtendedTourRoutes = false,
 }: DesktopAppShellProps) {
   const { start: startTour } = useTour('main')
+  const startTourRef = useRef(startTour)
+
+  useEffect(() => {
+    startTourRef.current = startTour
+  }, [startTour])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void startTour()
+      void startTourRef.current()
     }, 500)
 
     return () => {
       window.clearTimeout(timer)
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <TooltipProvider>

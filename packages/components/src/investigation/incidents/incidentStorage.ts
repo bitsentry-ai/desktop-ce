@@ -23,7 +23,7 @@ export const LLM_PROVIDERS_UPDATED_EVENT = "bitsentry:llm-providers-updated";
 export const LOCAL_SAVE_DEBOUNCE_MS = 150;
 export const LOCAL_SAVE_MAX_WAIT_MS = 1000;
 
-export function loadProviderLocks(): Record<string, ProviderLockEntry> {
+export function loadProviderLocks(){
   const parsed = readJsonRecord(localStorage.getItem(INCIDENT_PROVIDER_LOCK_KEY));
   const locks: Record<string, ProviderLockEntry> = {};
 

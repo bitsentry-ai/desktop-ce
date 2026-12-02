@@ -27,7 +27,7 @@ export function notifyIncidentAttentionChanged(): void {
 
 const UNSEEN_OUTCOMES_KEY = "bitsentry_incident_unseen_outcomes";
 
-export function readUnseenIncidentOutcomes(): Record<string, IncidentRunOutcome> {
+export function readUnseenIncidentOutcomes() {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(UNSEEN_OUTCOMES_KEY) ?? "{}");
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};

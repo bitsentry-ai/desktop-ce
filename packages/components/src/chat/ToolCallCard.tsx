@@ -1,4 +1,4 @@
-import { parseHostToolError } from "@bitsentry-ce/core/shared/host-tool-error";
+import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-error";
 import type { ToolCallCard } from "./types";
 import { cn } from "../lib/utils";
 import { useTranslation } from "@bitsentry-ce/i18n";

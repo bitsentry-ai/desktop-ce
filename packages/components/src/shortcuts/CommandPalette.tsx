@@ -63,7 +63,7 @@ function commandToItem(command: ShortcutCommand, t: Translate): CommandPaletteIt
 }
 
 function commandGroupHeading(group: string, t: Translate): string {
-  const key = SHORTCUT_GROUP_LABEL_KEYS[group];
+  const key = SHORTCUT_GROUP_LABEL_KEYS.get(group);
   return key === undefined ? group : t(key);
 }
 

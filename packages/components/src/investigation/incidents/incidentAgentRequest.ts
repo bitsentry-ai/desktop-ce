@@ -93,7 +93,7 @@ export function listConfiguredProviderKeys(
 
 export function normalizeProviderConfigs(
   input: JsonObject,
-): Record<string, SavedProviderConfig> {
+){
   const configs: Record<string, SavedProviderConfig> = {};
   for (const [key, value] of Object.entries(input)) {
     const record = asRecord(value);

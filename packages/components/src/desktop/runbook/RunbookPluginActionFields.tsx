@@ -79,7 +79,7 @@ function buildFieldTemplateJson(
   return JSON.stringify(template, null, 2);
 }
 
-function parseJsonObject(raw: string | undefined): { value: JsonObject | null; error: boolean } {
+function parseJsonObject(raw: string | undefined){
   if (raw === undefined || raw.trim().length === 0) {
     return { value: {}, error: false };
   }

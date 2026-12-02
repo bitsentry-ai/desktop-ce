@@ -1,7 +1,6 @@
 import { create } from "zustand";
-import type { CitationCommentEditorState } from "../../chat/CitationControls";
-import type { CitationSourceAnchor } from "../../chat/citationDom";
 import { joinCitations, separateCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
+import type { CitationSourceAnchor } from "../../chat/citationDom";
 
 /** The citation whose comment editor is open in an incident's composer. */
 interface OpenCitationComment {
@@ -111,13 +110,22 @@ export function addIncidentCitation(incidentId: string, citation: AssistantCitat
 
 const NO_CITATIONS: AssistantCitation[] = [];
 
+export interface IncidentCitationEditor {
+  open: boolean
+  sourceAnchor?: CitationSourceAnchor
+  onOpenChange(next: boolean): void
+  onCancel(): void
+}
+
+export interface IncidentCitationController {
+  citations: AssistantCitation[]
+  onRemoveCitation(index: number): void
+  onCitationCommentChange(index: number, comment: string | undefined): void
+  citationCommentEditor(index: number): IncidentCitationEditor
+}
+
 /** An incident's quotes and the composer callbacks that remove one, change its comment, or open its comment editor. */
-export function useIncidentCitations(incidentId: string): {
-  citations: AssistantCitation[];
-  onRemoveCitation: (index: number) => void;
-  onCitationCommentChange: (index: number, comment: string | undefined) => void;
-  citationCommentEditor: (index: number) => Omit<CitationCommentEditorState, "onSave" | "onSaveAndSend" | "restoreFocusRef">;
-} {
+export function useIncidentCitations(incidentId: string): IncidentCitationController {
   const citations = useIncidentDraftStore((state) => state.citations[incidentId] ?? NO_CITATIONS);
   const openComment = useIncidentDraftStore((state) => state.openComments[incidentId] as OpenCitationComment | undefined);
   const setCitations = useIncidentDraftStore((state) => state.setCitations);

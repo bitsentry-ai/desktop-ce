@@ -20,8 +20,8 @@ export interface IntegrationConnectionsPort {
   list(): Promise<IntegrationConnection[]>;
   /** Every plugin the host offers; only those that declare a connection contract are shown. */
   listPlugins(): Promise<PluginDescriptor[]>;
-  save(input: IntegrationConnectionInput): Promise<unknown>;
-  remove(id: string): Promise<unknown>;
+  save(input: IntegrationConnectionInput): Promise<void>;
+  remove(id: string): Promise<void>;
 }
 
 /** A save the host refuses for a reason the user can fix, such as an invalid mapping; its message is shown as is. */

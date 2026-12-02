@@ -1,4 +1,5 @@
-import type { JsonObject } from '../json.types'
+import type { JsonObject, JsonValue } from '../json.types'
+import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
@@ -183,10 +184,10 @@ function getUuid(
   return undefined;
 }
 
-function safeParseJson(input?: string): unknown {
+function safeParseJson(input?: string): JsonValue | null {
   if (input === undefined || input.length === 0) return null;
   try {
-    return JSON.parse(input);
+    return jsonValueSchema.parse(JSON.parse(input));
   } catch {
     return null;
   }
@@ -222,7 +223,7 @@ function isExecutionStatus(value: unknown): value is RunbookExecutionStatus {
 }
 
 function isRunbookExecutionRecord(
-  value: unknown,
+  value: JsonValue | RunbookExecutionRecord | undefined,
 ): value is RunbookExecutionRecord {
   const record = asRecord(value);
   return (
@@ -424,11 +425,10 @@ function sameParameterValues(left: unknown, right: RunbookParameterValues | unde
  * A step's input without the run's parameter values when it only repeats them: they already show under Execution
  * parameters, and a large one (such as findings) would otherwise fill the panel twice.
  */
-function stepInputForDisplay(input: unknown, runParameters: RunbookParameterValues | undefined): unknown {
+function stepInputForDisplay(input: JsonValue | undefined, runParameters: RunbookParameterValues | undefined): JsonValue | undefined {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
-  const record = input as JsonObject;
-  if (!("parameterValues" in record) || !sameParameterValues(record.parameterValues, runParameters)) return input;
-  return Object.fromEntries(Object.entries(record).filter(([key]) => key !== "parameterValues"));
+  if (!("parameterValues" in input) || !sameParameterValues(input.parameterValues, runParameters)) return input;
+  return Object.fromEntries(Object.entries(input).filter(([key]) => key !== "parameterValues"));
 }
 
 /** A step's output as a short preview: the prose summary, without the JSON payload that follows it. */
@@ -906,7 +906,80 @@ function artifactEmptyStateCopy(
   return t("common.incidentArtifactsRail.noSnapshotYet");
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Sequential tool-call correlation keeps the state transitions auditable in one place.
+type ArtifactToolCallIdentity = {
+  snapshot: RunbookExecutionRecord | null;
+  resultId: string | null;
+  identityExecutionId: string | null;
+  runbookId: string | undefined;
+  runbookTitle: string | undefined;
+};
+
+function readArtifactToolCallIdentity(
+  toolCall: IncidentArtifactsToolCall,
+  previousContext: LastKnownArtifactContext,
+): ArtifactToolCallIdentity {
+  const inputRecord = asRecord(toolCall.input);
+  const outputRecord = asRecord(safeParseJson(toolCall.output));
+  let snapshot: RunbookExecutionRecord | null = null;
+  if (isRunbookExecutionRecord(outputRecord)) snapshot = outputRecord;
+  const derivedResultId =
+    getUuid(outputRecord, "resultId") ?? getUuid(inputRecord, "resultId");
+  const derivedExecutionId =
+    getUuid(outputRecord, "executionId") ??
+    getUuid(inputRecord, "executionId") ??
+    snapshot?.executionId;
+  const derivedRunbookId =
+    getString(outputRecord, "runbookId") ??
+    getString(inputRecord, "runbookId") ??
+    snapshot?.runbookId;
+  const derivedRunbookTitle =
+    getString(outputRecord, "runbookTitle") ??
+    getString(inputRecord, "runbookTitle") ??
+    snapshot?.runbookTitle;
+  let resultId: string | null = derivedResultId ?? null;
+  let executionId: string | null = derivedExecutionId ?? null;
+  let runbookId: string | undefined = derivedRunbookId;
+  let runbookTitle: string | undefined = derivedRunbookTitle;
+  if (toolCall.toolName === "get_runbook_execution") {
+    resultId = derivedResultId ?? previousContext.resultId ?? null;
+    executionId = derivedExecutionId ?? previousContext.executionId ?? null;
+    runbookId = derivedRunbookId ?? previousContext.runbookId;
+    runbookTitle = derivedRunbookTitle ?? previousContext.runbookTitle;
+  }
+  return {
+    snapshot,
+    resultId,
+    identityExecutionId: executionId ?? snapshot?.executionId ?? null,
+    runbookId,
+    runbookTitle,
+  };
+}
+
+function artifactReferenceKey(
+  toolCall: IncidentArtifactsToolCall,
+  identity: ArtifactToolCallIdentity,
+): string | null {
+  if (
+    toolCall.toolName === "get_runbook_execution" &&
+    identity.resultId === null &&
+    identity.identityExecutionId === null &&
+    identity.snapshot === null
+  ) {
+    return null;
+  }
+  if (
+    toolCall.state === "failed" &&
+    identity.resultId === null &&
+    identity.identityExecutionId === null &&
+    identity.snapshot === null
+  ) {
+    return null;
+  }
+  if (identity.resultId !== null) return `result:${identity.resultId}`;
+  if (identity.identityExecutionId !== null) return `execution:${identity.identityExecutionId}`;
+  return `tool:${toolCall.toolCallId}`;
+}
+
 function collectArtifactReferences(
   messages: IncidentArtifactsMessage[],
 ): IncidentArtifactReference[] {
@@ -926,91 +999,30 @@ function collectArtifactReferences(
         continue;
       }
 
-      const inputRecord = asRecord(toolCall.input);
-      const outputRecord = asRecord(safeParseJson(toolCall.output));
-      let snapshot: RunbookExecutionRecord | null = null;
-      if (isRunbookExecutionRecord(outputRecord)) {
-        snapshot = outputRecord;
-      }
-      const derivedResultId =
-        getUuid(outputRecord, "resultId") ?? getUuid(inputRecord, "resultId");
-      const derivedExecutionId =
-        getUuid(outputRecord, "executionId") ??
-        getUuid(inputRecord, "executionId") ??
-        snapshot?.executionId;
-      const derivedRunbookId =
-        getString(outputRecord, "runbookId") ??
-        getString(inputRecord, "runbookId") ??
-        snapshot?.runbookId;
-      const derivedRunbookTitle =
-        getString(outputRecord, "runbookTitle") ??
-        getString(inputRecord, "runbookTitle") ??
-        snapshot?.runbookTitle;
-      const previousContext: Partial<LastKnownArtifactContext> =
-        lastKnownContext ?? {};
-      const previousResultId: string | null = previousContext.resultId ?? null;
-      const previousExecutionId: string | null =
-        previousContext.executionId ?? null;
-      const previousRunbookId: string | undefined = previousContext.runbookId;
-      const previousRunbookTitle: string | undefined =
-        previousContext.runbookTitle;
-      let resultId: string | null = derivedResultId ?? null;
-      let executionId: string | null = derivedExecutionId ?? null;
-      let runbookId: string | undefined = derivedRunbookId;
-      let runbookTitle: string | undefined = derivedRunbookTitle;
-      if (toolCall.toolName === "get_runbook_execution") {
-        resultId = derivedResultId ?? previousResultId;
-        executionId = derivedExecutionId ?? previousExecutionId;
-        runbookId = derivedRunbookId ?? previousRunbookId;
-        runbookTitle = derivedRunbookTitle ?? previousRunbookTitle;
-      }
-      const identityExecutionId = executionId ?? snapshot?.executionId ?? null;
-
-      if (
-        toolCall.toolName === "get_runbook_execution" &&
-        resultId === null &&
-        identityExecutionId === null &&
-        snapshot === null
-      ) {
-        continue;
-      }
-
-      if (
-        toolCall.state === "failed" &&
-        resultId === null &&
-        identityExecutionId === null &&
-        snapshot === null
-      ) {
-        continue;
-      }
-
-      let key = `tool:${toolCall.toolCallId}`;
-      if (identityExecutionId !== null) {
-        key = `execution:${identityExecutionId}`;
-      }
-      if (resultId !== null) {
-        key = `result:${resultId}`;
-      }
-
+      const identity = readArtifactToolCallIdentity(toolCall, lastKnownContext ?? {});
+      const key = artifactReferenceKey(toolCall, identity);
+      if (key === null) continue;
       const previous = refs.get(key);
+      const runbookId = identity.runbookId ?? previous?.runbookId;
+      const runbookTitle = identity.runbookTitle ?? previous?.runbookTitle;
 
       refs.set(key, {
         key,
-        resultId,
-        executionId: identityExecutionId,
+        resultId: identity.resultId,
+        executionId: identity.identityExecutionId,
         toolCallId: toolCall.toolCallId,
-        runbookId: runbookId ?? previous?.runbookId,
-        runbookTitle: runbookTitle ?? previous?.runbookTitle,
+        runbookId,
+        runbookTitle,
         toolState: toolCall.state,
-        snapshot: snapshot ?? previous?.snapshot ?? null,
+        snapshot: identity.snapshot ?? previous?.snapshot ?? null,
         order: previous?.order ?? order,
       });
 
       lastKnownContext = {
-        resultId,
-        executionId: identityExecutionId,
-        runbookId: runbookId ?? previous?.runbookId,
-        runbookTitle: runbookTitle ?? previous?.runbookTitle,
+        resultId: identity.resultId,
+        executionId: identity.identityExecutionId,
+        runbookId,
+        runbookTitle,
       };
 
       order += 1;
@@ -1640,27 +1652,26 @@ export function useRunbookResults({
     return [...ids];
   }, [incidentStoredResults, references]);
 
-  useEffect(() => {
-    const inlineExecutions = Object.fromEntries(
-      references
-        .filter(
-          (
-            reference,
-          ): reference is IncidentArtifactReference & {
-            executionId: string;
-            snapshot: RunbookExecutionRecord;
-          } => Boolean(reference.executionId && reference.snapshot),
-        )
-        .map((reference) => [reference.executionId, reference.snapshot]),
-    );
-
-    if (Object.keys(inlineExecutions).length === 0) return;
-
-    setExecutionMap((prev) => ({
-      ...prev,
-      ...inlineExecutions,
-    }));
-  }, [references]);
+  const inlineExecutionMap = useMemo<Record<string, RunbookExecutionRecord>>(
+    () =>
+      Object.fromEntries(
+        references
+          .filter(
+            (
+              reference,
+            ): reference is IncidentArtifactReference & {
+              executionId: string;
+              snapshot: RunbookExecutionRecord;
+            } => Boolean(reference.executionId && reference.snapshot),
+          )
+          .map((reference) => [reference.executionId, reference.snapshot]),
+      ),
+    [references],
+  );
+  const executionLookup = useMemo<Record<string, RunbookExecutionRecord>>(
+    () => ({ ...executionMap, ...inlineExecutionMap }),
+    [executionMap, inlineExecutionMap],
+  );
 
   useEffect(() => {
     if (!runbooks || trackedExecutionIds.length === 0) return;
@@ -1725,7 +1736,7 @@ export function useRunbookResults({
         }
         let storedExecutionById: RunbookExecutionRecord | null = null;
         if (resolvedExecutionId !== null) {
-          storedExecutionById = executionMap[resolvedExecutionId] ?? null;
+          storedExecutionById = executionLookup[resolvedExecutionId] ?? null;
         }
         let matchingStoredExecution: RunbookExecutionRecord | null = null;
         if (resolvedExecutionId !== null) {
@@ -1787,7 +1798,7 @@ export function useRunbookResults({
           hasStoredSummary: fallbackResult !== null,
         };
       }),
-    [executionMap, incidentStoredResults, references, storedTraces, t],
+    [executionLookup, incidentStoredResults, references, storedTraces, t],
   );
 
   const artifacts = useMemo(

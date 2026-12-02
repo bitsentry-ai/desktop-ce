@@ -36,8 +36,6 @@ import type {
   AgentSendRequest,
   AgentSessionStatus,
   AgentStartRequest,
-  DesktopMutationAcknowledgement,
-  IntegrationOperationWithPolicy,
 } from './contracts'
 import type {
   AllSettingsDto,
@@ -317,10 +315,7 @@ export function createDesktopLocalBitsentryServices({
     async listAvailable(
       indexUrl?: string,
     ): Promise<{ indexUrl: string; data: AvailablePlugin[] }> {
-      const payload: { indexUrl?: string } = {}
-      if (indexUrl !== undefined) {
-        payload.indexUrl = indexUrl
-      }
+      const payload = indexUrl === undefined ? {} : { indexUrl }
       const response = await ipcInvoke<{
         indexUrl: string
         data: AvailablePlugin[]
@@ -334,10 +329,7 @@ export function createDesktopLocalBitsentryServices({
       name: string,
       indexUrl?: string,
     ): Promise<PluginInstallSummary> {
-      const payload: { name: string; indexUrl?: string } = { name }
-      if (indexUrl !== undefined) {
-        payload.indexUrl = indexUrl
-      }
+      const payload = indexUrl === undefined ? { name } : { name, indexUrl }
       return ipcInvoke<PluginInstallSummary>(
         'plugins:installFromIndex',
         payload,
@@ -350,20 +342,20 @@ export function createDesktopLocalBitsentryServices({
         artifactBase64,
       })
     },
-    selectResource: (resource: import('@bitsentry-ce/core/features/plugins').IntegrationResource, selected: boolean) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:selectResource', { threadId: resource.threadId, connectionId: resource.connectionId, resourceType: resource.resourceType, externalId: resource.externalId, selected }),
-    refreshResource: (input: import('@bitsentry-ce/core/features/plugins').LinkedResourceInput) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').IntegrationResource>('plugins:refreshResource', { threadId: input.threadId, connectionId: input.connectionId, resourceType: input.resourceType, externalId: input.externalId }),
+    selectResource: (resource: import('@bitsentry-ce/core/features/plugins').IntegrationResource, selected: boolean) => ipcInvoke('plugins:selectResource', { threadId: resource.threadId, connectionId: resource.connectionId, resourceType: resource.resourceType, externalId: resource.externalId, selected }).then(() => undefined),
+    refreshResource: (input: import('@bitsentry-ce/core/features/plugins').LinkedResourceInput) => ipcInvoke('plugins:refreshResource', { threadId: input.threadId, connectionId: input.connectionId, resourceType: input.resourceType, externalId: input.externalId }).then(() => undefined),
     listResources: (threadId: string) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').IntegrationResource[]>('plugins:listResources', { threadId }),
-    renewOperation: (threadId: string, id: string) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:renewOperation', { threadId, id }),
-    reconcileOperation: (threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:reconcileOperation', { threadId, id, applied, confirmed, externalId }),
+    renewOperation: (threadId: string, id: string) => ipcInvoke('plugins:renewOperation', { threadId, id }).then(() => undefined),
+    reconcileOperation: (threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string) => ipcInvoke('plugins:reconcileOperation', { threadId, id, applied, confirmed, externalId }).then(() => undefined),
     listOperations: (threadId: string) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').IntegrationOperation[]>('plugins:listOperations', { threadId }),
-    approveOperation: (threadId: string, id: string, closeRequested: boolean) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:approveOperation', { threadId, id, closeRequested }),
-    cancelOperation: (threadId: string, id: string) => ipcInvoke<IntegrationOperationWithPolicy>('plugins:cancelOperation', { threadId, id }),
+    approveOperation: (threadId: string, id: string, closeRequested: boolean) => ipcInvoke('plugins:approveOperation', { threadId, id, closeRequested }).then(() => undefined),
+    cancelOperation: (threadId: string, id: string) => ipcInvoke('plugins:cancelOperation', { threadId, id }).then(() => undefined),
     getCustomerReportIntake: (threadId: string) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake | null>('plugins:getCustomerReportIntake', { threadId }),
     answerCustomerReportIntake: (input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeAnswerInput) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeResult>('plugins:answerCustomerReportIntake', input),
     dismissCustomerReportIntake: (input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeDismissInput) => ipcInvoke<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake>('plugins:dismissCustomerReportIntake', input),
     listConnections: () => ipcInvoke<IntegrationConnection[]>('plugins:listConnections', {}),
-    saveConnection: (input: IntegrationConnectionInput) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:saveConnection', input),
-    removeConnection: (id: string) => ipcInvoke<DesktopMutationAcknowledgement>('plugins:removeConnection', { id }),
+    saveConnection: (input: IntegrationConnectionInput) => ipcInvoke('plugins:saveConnection', input).then(() => undefined),
+    removeConnection: (id: string) => ipcInvoke('plugins:removeConnection', { id }).then(() => undefined),
     async getStoredAuth(pluginId: string): Promise<JsonObject> {
       return ipcInvoke<JsonObject>('plugins:getStoredAuth', { pluginId })
     },
@@ -436,7 +428,7 @@ export function createDesktopLocalBitsentryServices({
     llmProviders: {
       async listProviders(): Promise<LLMProviderListResponse> {
         const providers = await getDesktopBridge().llm.getProviders()
-        const displayNames: Record<string, string> = {
+        const displayNames = new Map<string, string>(Object.entries({
           groq: 'Groq',
           kilocode: 'KiloCode',
           openai: 'OpenAI',
@@ -446,8 +438,8 @@ export function createDesktopLocalBitsentryServices({
           claude_code: 'Claude Code',
           codex: 'Codex',
           opencode: 'OpenCode',
-        }
-        const providerTypes: Record<string, LLMProviderDto['providerType']> = {
+        } satisfies Record<string, string>))
+        const providerTypes = new Map<string, LLMProviderDto['providerType']>(Object.entries({
           groq: 'third_party',
           kilocode: 'third_party',
           openai: 'research_lab',
@@ -457,7 +449,7 @@ export function createDesktopLocalBitsentryServices({
           claude_code: 'research_lab',
           codex: 'research_lab',
           opencode: 'research_lab',
-        }
+        } satisfies Record<string, LLMProviderDto['providerType']>))
 
         const apiProviders = Object.entries(providers).map(([providerKey, config]) => {
           let model: string | null = null
@@ -473,8 +465,8 @@ export function createDesktopLocalBitsentryServices({
           return {
             id: providerKey,
             providerKey: providerKey as LLMProviderDto['providerKey'],
-            displayName: displayNames[providerKey] ?? providerKey,
-            providerType: providerTypes[providerKey] ?? 'third_party',
+            displayName: displayNames.get(providerKey) ?? providerKey,
+            providerType: providerTypes.get(providerKey) ?? 'third_party',
             baseUrl: config.baseUrl,
             hasApiKey: config.hasApiKey,
             isConfigured: config.hasApiKey,

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { BookOpen, Check, ChevronDown, Search } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { RunbookRecord } from "../services/contracts";
@@ -6,6 +6,8 @@ import { cn } from "../lib/utils";
 import { Input } from "../ui/input";
 
 type PickerRunbook = Pick<RunbookRecord, "id" | "title" | "revisionNumber">;
+
+type PickerMove = number | "first" | "last";
 
 const SHORT_ID_LENGTH = 8;
 const shortId = (id: string) => (id.length > SHORT_ID_LENGTH + 2 ? `${id.slice(0, SHORT_ID_LENGTH)}…` : id);
@@ -53,7 +55,7 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
   const { t } = useTranslation();
   const baseId = useId();
   const listId = `${baseId}-list`;
-  const optionId = (id: string) => `${baseId}-option-${id}`;
+  const optionId = useCallback((id: string) => `${baseId}-option-${id}`, [baseId]);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -86,13 +88,13 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
     searchRef.current?.focus({ preventScroll: true });
     containerRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [open]);
+  const activeOptionId = active?.id;
   useEffect(() => {
-    if (!open || active === null) return;
-    document.getElementById(optionId(active.id))?.scrollIntoView?.({ block: "nearest" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `optionId` only derives from `baseId`.
-  }, [active?.id, open]);
+    if (!open || activeOptionId === undefined) return;
+    document.getElementById(optionId(activeOptionId))?.scrollIntoView?.({ block: "nearest" });
+  }, [activeOptionId, open, optionId]);
 
-  function move(step: number | "first" | "last") {
+  function move(step: PickerMove) {
     if (results.length === 0) return;
     const current = active === null ? 0 : results.findIndex((row) => row.id === active.id);
     let next = current + (typeof step === "number" ? step : 0);
@@ -101,8 +103,8 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
     setActiveId(results[Math.min(Math.max(next, 0), results.length - 1)].id);
   }
   function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    const moves: Record<string, number | "first" | "last"> = { ArrowDown: 1, ArrowUp: -1, Home: "first", End: "last" };
-    const step = moves[event.key];
+    const moves = new Map<string, PickerMove>(Object.entries({ ArrowDown: 1, ArrowUp: -1, Home: "first", End: "last" } satisfies Record<string, PickerMove>));
+    const step = moves.get(event.key);
     if (step !== undefined) {
       event.preventDefault();
       move(step);

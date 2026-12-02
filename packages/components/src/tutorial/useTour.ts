@@ -208,6 +208,14 @@ async function waitForTargets(steps: DriveStep[], timeoutMs: number): Promise<vo
  * Runs a tour: navigates to its route, lets it prepare the page, then drives its steps. Steps whose targets are not
  * on the page are left out when the tour asks for it, and a tour left with no steps does not start.
  */
+let testTourDriverFactory: ((config: Config) => Driver) | undefined
+
+export function setTourDriverFactoryForTesting(
+  factory: ((config: Config) => Driver) | undefined,
+): void {
+  testTourDriverFactory = factory
+}
+
 export async function startTourDefinition(tourDef: TourDefinition, opts?: StartTourOpts): Promise<void> {
   // An automatic start never interrupts a tour that is running or that the person just opened from Help.
   if (opts?.force !== true && (isTourCompleted(tourDef.id) || activeTourDriver !== null || startingTour)) return;
@@ -272,8 +280,8 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
     };
 
     // Loaded here so the tour library stays out of the startup bundle.
-    const { driver } = await import("driver.js");
-    const instance = driver(config);
+    const driverFactory = testTourDriverFactory ?? (await import("driver.js")).driver;
+    const instance = driverFactory(config);
     activeTourDriver = instance;
     instance.drive();
   } catch (err) {
