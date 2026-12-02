@@ -8,6 +8,7 @@ import type {
   RunbookActionRecord,
   RunbookExecutionRecord,
   RunbookTriggerContext,
+  RunbookExecutionSnapshot,
 } from "../runbooks.schemas";
 
 export interface SecureParameterLike {
@@ -44,7 +45,7 @@ export interface ExecutionSessionStateLike {
   secureParameterKeys: Set<string>;
   secureGlobalKeys: Set<string>;
   redactor: SecureRedactor;
-  snapshot: RunbookExecutionRecord;
+  snapshot: RunbookExecutionSnapshot;
   idleTimeoutMs?: number;
 }
 
@@ -150,7 +151,7 @@ export function buildInitialExecutionSteps(
   }));
 }
 
-export function createInitialExecutionSnapshot(input: {
+interface InitialExecutionSnapshotInput {
   executionId: string;
   runbookId: string;
   runbookRevisionNumber: number;
@@ -162,9 +163,19 @@ export function createInitialExecutionSnapshot(input: {
   parameterValues?: Record<string, string>;
   source: RunbookExecutionRecord["source"];
   triggerContext?: RunbookTriggerContext;
-  steps: RunbookExecutionRecord["steps"];
-}): RunbookExecutionRecord {
-  const snapshot: RunbookExecutionRecord = {
+  steps: RunbookExecutionSnapshot["steps"];
+}
+
+export function createInitialExecutionSnapshot(
+  input: InitialExecutionSnapshotInput & Pick<RunbookExecutionRecord, "steps">,
+): RunbookExecutionRecord;
+export function createInitialExecutionSnapshot(
+  input: InitialExecutionSnapshotInput,
+): RunbookExecutionSnapshot;
+export function createInitialExecutionSnapshot(
+  input: InitialExecutionSnapshotInput,
+): RunbookExecutionSnapshot {
+  const snapshot: RunbookExecutionSnapshot = {
     executionId: input.executionId,
     runbookId: input.runbookId,
     runbookRevisionNumber: input.runbookRevisionNumber,

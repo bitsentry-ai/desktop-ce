@@ -789,14 +789,14 @@ export function buildPostHogEventsHogQL(input: PostHogEventQueryInput): string {
     LIMIT ${String(input.limit + 1)}`;
 }
 
-export interface PerProjectIssueResult {
+export interface PerProjectIssueResult<Issue extends JsonInputObject = JsonObject> {
   projectId: string;
   /**
    * Issues fetched in this project, tagged with their incoming `__projectId`.
    * The tag is stripped before issues are returned to the caller.
    */
   issues: Array<{
-    issue: JsonObject;
+    issue: Issue;
     cursor?: PostHogIssueCursor;
   }>;
   /** Keyset cursor this fetch started at (the value already in the cursor). */
@@ -821,8 +821,8 @@ export interface PerProjectIssueResult {
  * would either skip rows from quieter projects or replay rows from busier
  * ones.
  */
-export function mergePostHogIssuesByRecency(
-  perProjectResults: Array<PerProjectIssueResult>,
+export function mergePostHogIssuesByRecency<Issue extends JsonInputObject>(
+  perProjectResults: Array<PerProjectIssueResult<Issue>>,
   limit: number,
 ){
   const mergeState = createPostHogMergeState(perProjectResults);
@@ -871,11 +871,7 @@ export function mergePostHogIssuesByRecency(
 }
 
 function countConsumedPostHogIssuesByProject(
-  consumedSlice: Array<{
-    projectId: string;
-    issue: JsonObject;
-    cursor?: PostHogIssueCursor;
-  }>,
+  consumedSlice: Array<{ projectId: string }>,
 ): Map<string, number> {
   const consumedByProject = new Map<string, number>();
   for (const item of consumedSlice) {
@@ -887,12 +883,12 @@ function countConsumedPostHogIssuesByProject(
   return consumedByProject;
 }
 
-function createPostHogMergeState(
-  perProjectResults: Array<PerProjectIssueResult>,
+function createPostHogMergeState<Issue extends JsonInputObject>(
+  perProjectResults: Array<PerProjectIssueResult<Issue>>,
 ) {
   const tagged: Array<{
     projectId: string;
-    issue: JsonObject;
+    issue: Issue;
     cursor?: PostHogIssueCursor;
   }> = [];
   const projectHasMore = new Map<string, boolean>();
@@ -913,7 +909,7 @@ function createPostHogMergeState(
   return { tagged, projectHasMore, projectStart };
 }
 
-function issueLastSeenTimestamp(issue: JsonObject): number {
+function issueLastSeenTimestamp(issue: JsonInputObject): number {
   const value = typeof issue.windowLastSeen === "string" ? issue.windowLastSeen : issue.lastSeen;
   if (typeof value !== "string") return 0;
   const timestamp = Date.parse(value);

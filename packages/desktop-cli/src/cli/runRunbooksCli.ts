@@ -20,7 +20,7 @@ import {
 } from '@bitsentry-ce/core/features/plugins/desktop-plugin-index'
 import type { ErrorSourceType } from '@bitsentry-ce/core/features/error-sources'
 import type {
-  RunbookExecutionRecord,
+  RunbookExecutionSnapshot,
   RunbookExportArtifactV1,
   RunbookImportOptions,
   RunbookImportSummary,
@@ -80,12 +80,12 @@ export interface RunbookCliRuntime {
   executeRunbook(
     input: RunbookCliExecuteInput,
   ): Promise<{ executionId: string; resultId: string }>
-  getExecution(executionId: string): Promise<RunbookExecutionRecord | null>
+  getExecution(executionId: string): Promise<RunbookExecutionSnapshot | null>
   cancelExecution(executionId: string): Promise<void>
   waitForExecution(
     executionId: string,
     options?: { pollIntervalMs?: number; timeoutMs?: number },
-  ): Promise<RunbookExecutionRecord | null>
+  ): Promise<RunbookExecutionSnapshot | null>
 }
 
 export interface RunbookCliRuntimeOptions {

@@ -1,10 +1,7 @@
 import type { JsonInputObject } from "../../../shared/json";
 import type { SecureRedactor } from "../redactor";
 import type { TemplateStepOutputRecord } from "../resolver";
-import type {
-  RunbookExecutionRecord,
-  RunbookExecutionStepRecord,
-} from "../runbooks.schemas";
+import type { RunbookExecutionSnapshot, RunbookExecutionSnapshotStep } from "../runbooks.schemas";
 import {
   bumpExecutionSnapshotVersion,
   markExecutionInterrupted,
@@ -20,8 +17,8 @@ function recordOrUndefined<T extends JsonInputObject>(
 }
 
 function cloneExecutionStep(
-  step: RunbookExecutionStepRecord,
-): RunbookExecutionStepRecord {
+  step: RunbookExecutionSnapshotStep,
+): RunbookExecutionSnapshotStep {
   return {
     ...step,
     input: recordOrUndefined(step.input),
@@ -32,12 +29,12 @@ function cloneExecutionStep(
 }
 
 export function cloneExecutionSnapshot(snapshot: null): null;
-export function cloneExecutionSnapshot<T extends RunbookExecutionRecord>(
+export function cloneExecutionSnapshot<T extends RunbookExecutionSnapshot>(
   snapshot: T,
 ): T;
 export function cloneExecutionSnapshot(
-  snapshot: RunbookExecutionRecord | null,
-): RunbookExecutionRecord | null {
+  snapshot: RunbookExecutionSnapshot | null,
+): RunbookExecutionSnapshot | null {
   if (snapshot === null) return null;
 
   return {
@@ -49,16 +46,16 @@ export function cloneExecutionSnapshot(
 }
 
 export function createExecutionBoundarySnapshot(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   redactedParameterValues: Record<string, string>,
   redactor: ExecutionRedactorLike,
-): RunbookExecutionRecord {
+): RunbookExecutionSnapshot {
   const next = cloneExecutionSnapshot(snapshot);
   next.parameterValues = redactedParameterValues;
   return redactor.redact(next);
 }
 
-export function createClaimedRunningSnapshot<T extends RunbookExecutionRecord>(
+export function createClaimedRunningSnapshot<T extends RunbookExecutionSnapshot>(
   snapshot: T,
   claimedAt: string,
 ): T {
@@ -69,11 +66,11 @@ export function createClaimedRunningSnapshot<T extends RunbookExecutionRecord>(
   return next;
 }
 
-export function createInterruptedExecutionSnapshot<T extends RunbookExecutionRecord>(
+export function createInterruptedExecutionSnapshot<T extends RunbookExecutionSnapshot>(
   snapshot: T,
   input: {
     completedAt: string;
-    completionReason?: NonNullable<RunbookExecutionRecord["completionReason"]>;
+    completionReason?: NonNullable<RunbookExecutionSnapshot["completionReason"]>;
     errorMessage: string;
     includePendingStep?: boolean;
     status?: T["status"];
@@ -94,7 +91,7 @@ export function createInterruptedExecutionSnapshot<T extends RunbookExecutionRec
 }
 
 export function buildExecutionContextFromSnapshot(
-  snapshot: Pick<RunbookExecutionRecord, "steps">,
+  snapshot: Pick<RunbookExecutionSnapshot, "steps">,
 ): TemplateStepOutputRecord[] {
   return snapshot.steps.map((step) => ({
     actionId: step.actionId,
@@ -112,7 +109,7 @@ export function buildExecutionContextFromSnapshot(
 
 export function addStepTemplateWarnings(
   redactor: ExecutionRedactorLike,
-  step: Pick<RunbookExecutionStepRecord, "metadata">,
+  step: Pick<RunbookExecutionSnapshotStep, "metadata">,
   warnings: string[],
 ): void {
   if (warnings.length === 0) {
@@ -135,9 +132,9 @@ export function addStepTemplateWarnings(
 
 export function mergeStepMetadata(
   redactor: ExecutionRedactorLike,
-  existingMetadata: RunbookExecutionStepRecord["metadata"],
+  existingMetadata: RunbookExecutionSnapshotStep["metadata"],
   nextMetadata: unknown,
-): RunbookExecutionStepRecord["metadata"] {
+): RunbookExecutionSnapshotStep["metadata"] {
   if (
     nextMetadata === null ||
     typeof nextMetadata !== "object" ||

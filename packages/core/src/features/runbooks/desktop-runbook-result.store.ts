@@ -1,3 +1,4 @@
+import type { RunbookExecutionRecord, RunbookExecutionSnapshot } from './runbooks.schemas'
 import { z } from 'zod'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 import { isRecord } from '../../shared/values'
@@ -12,11 +13,7 @@ export const DEFAULT_RUNBOOK_EXECUTION_HEARTBEAT_GRACE_MS = 60_000
 
 export const parseExecutionSnapshot = parseSharedExecutionSnapshot
 
-type RunbookExecutionRecord = NonNullable<
-  ReturnType<typeof parseSharedExecutionSnapshot>
->
-
-function snapshotSessionWhere(resultId: string, snapshot: RunbookExecutionRecord) {
+function snapshotSessionWhere(resultId: string, snapshot: RunbookExecutionSnapshot) {
   if (isTerminalExecutionStatus(snapshot.status)) {
     return {
       id: resultId,
@@ -119,28 +116,28 @@ export interface CreateRunbookResultSessionInput {
   incidentThreadId?: string
   runbook: RunbookResultRunbook
   context: RunbookResultContext
-  snapshot: RunbookExecutionRecord
+  snapshot: RunbookExecutionSnapshot
 }
 
 export interface RunbookResultPersistence {
   createRunbookResultSession(input: CreateRunbookResultSessionInput): Promise<void>
-  saveExecutionSnapshot(resultId: string, snapshot: RunbookExecutionRecord): Promise<void>
+  saveExecutionSnapshot(resultId: string, snapshot: RunbookExecutionSnapshot): Promise<void>
   applyExecutionSnapshotEvent(
     resultId: string,
     input: ApplyExecutionSnapshotEventInput,
   ): Promise<ExecutionSnapshotEventOutcome>
-  getExecutionSnapshotByExecutionId(executionId: string): Promise<RunbookExecutionRecord | null>
-  getExecutionSnapshotByResultId(resultId: string): Promise<RunbookExecutionRecord | null>
+  getExecutionSnapshotByExecutionId(executionId: string): Promise<RunbookExecutionSnapshot | null>
+  getExecutionSnapshotByResultId(resultId: string): Promise<RunbookExecutionSnapshot | null>
   getExecutionByRequestKey(
     runbookId: string,
     requestKey: string,
-  ): Promise<{ resultId: string; execution: RunbookExecutionRecord } | null>
+  ): Promise<{ resultId: string; execution: RunbookExecutionSnapshot } | null>
   getLatestExecutionSnapshotByIncidentThreadId(
     incidentThreadId: string,
-  ): Promise<RunbookExecutionRecord | null>
+  ): Promise<RunbookExecutionSnapshot | null>
   getLatestExecutionByIncidentThreadId(
     incidentThreadId: string,
-  ): Promise<{ resultId: string; execution: RunbookExecutionRecord } | null>
+  ): Promise<{ resultId: string; execution: RunbookExecutionSnapshot } | null>
   touchExecutionHeartbeat(
     executionId: string,
     ownerId: string,
@@ -168,7 +165,7 @@ export interface RunbookResultPersistence {
 export interface ApplyExecutionSnapshotEventInput {
   eventId: string
   expectedSnapshotVersion: number
-  snapshot: RunbookExecutionRecord
+  snapshot: RunbookExecutionSnapshot
 }
 export const executionSnapshotEventOutcomeSchema = z.enum([
   "accepted",
@@ -260,7 +257,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
   async saveExecutionSnapshot(
     resultId: string,
-    snapshot: RunbookExecutionRecord,
+    snapshot: RunbookExecutionSnapshot,
   ): Promise<void> {
     await this.persistExecutionSnapshot(resultId, snapshot)
     await this.assertSessionRowMatchesSnapshot(resultId, snapshot)
@@ -268,7 +265,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
   private async persistExecutionSnapshot(
     resultId: string,
-    snapshot: RunbookExecutionRecord,
+    snapshot: RunbookExecutionSnapshot,
   ): Promise<void> {
     if (isTerminalExecutionStatus(snapshot.status) && snapshot.completedAt === undefined) {
       throw new Error(
@@ -652,7 +649,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
   private async reconcileTerminalSessionRow(
     resultId: string,
-    snapshot: RunbookExecutionRecord,
+    snapshot: RunbookExecutionSnapshot,
   ): Promise<void> {
     if (snapshot.completedAt === undefined) {
       throw new Error(
@@ -681,7 +678,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
   private async assertSessionRowMatchesSnapshot(
     resultId: string,
-    snapshot: RunbookExecutionRecord,
+    snapshot: RunbookExecutionSnapshot,
   ): Promise<void> {
     const row = await this.db.investigationSession.findUnique({
       where: { id: resultId },

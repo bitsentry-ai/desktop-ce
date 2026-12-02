@@ -1,4 +1,4 @@
-import type { JsonInputObject, JsonObject } from '../json.types'
+import type { JsonObject } from '../json.types'
 import type { IntegrationConnection, IntegrationConnectionInput } from "@bitsentry-ce/core/features/plugins";
 import type {
   AccessLevel,
@@ -1210,7 +1210,7 @@ export type AgentEvent =
       type: "tool_start";
       toolName: string;
       toolCallId: string;
-      input: JsonInputObject;
+      input: JsonObject;
       timestamp: string;
     }
   | {
