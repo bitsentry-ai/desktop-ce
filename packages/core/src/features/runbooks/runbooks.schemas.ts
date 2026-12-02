@@ -645,7 +645,7 @@ export const runbookWorkerExecutionContextResponseSchema = z.object({
 export const executionSnapshotSchema = executionDetailSchema.extend({ steps: z.array(snapshotStepSchema) });
 
 export const runbookWorkerSnapshotUpdateRequestSchema = z.object({
-  snapshot: executionSnapshotSchema,
+  snapshot: executionDetailSchema,
   runtimeId: z.string().trim().min(1),
   claimToken: z.string().trim().min(1),
 });

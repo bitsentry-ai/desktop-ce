@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { runbookWorkerSnapshotUpdateRequestSchema } from '../src/features/runbooks/runbooks.schemas'
+import { executionSnapshotSchema, runbookWorkerSnapshotUpdateRequestSchema } from '../src/features/runbooks/runbooks.schemas'
 import { jsonInputObjectSchema, jsonObjectSchema, type JsonObject, type JsonValue } from '../src/shared/json'
 
 describe('JSON object validation', () => {
@@ -30,8 +30,11 @@ describe('JSON object validation', () => {
       executionId: 'execution-1', runbookId: 'runbook-1', runbookTitle: 'Check HTTP',
       status: 'running', startedAt: '2026-01-01T00:00:00Z', source: 'manual', steps: [step],
     }
-    const parsed = runbookWorkerSnapshotUpdateRequestSchema.parse({ snapshot, runtimeId: 'worker', claimToken: 'token' })
-    expect(parsed.snapshot.steps[0].input).toBe(input)
+    expect(executionSnapshotSchema.parse(snapshot).steps[0].input).toBe(input)
+    const callback = { snapshot, runtimeId: 'worker', claimToken: 'token' }
+    expect(runbookWorkerSnapshotUpdateRequestSchema.safeParse(callback).success).toBe(false)
+    const parsed = runbookWorkerSnapshotUpdateRequestSchema.parse(JSON.parse(JSON.stringify(callback)))
+    expect(parsed.snapshot.steps[0].input).toEqual({ headers: [{}] })
     expect(jsonObjectSchema.safeParse(input).success).toBe(false)
     expect(jsonInputObjectSchema.safeParse({ headers: [undefined] }).success).toBe(false)
   })

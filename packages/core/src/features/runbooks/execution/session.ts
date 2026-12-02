@@ -45,7 +45,7 @@ export interface ExecutionSessionStateLike {
   secureParameterKeys: Set<string>;
   secureGlobalKeys: Set<string>;
   redactor: SecureRedactor;
-  snapshot: RunbookExecutionSnapshot;
+  snapshot: RunbookExecutionRecord;
   idleTimeoutMs?: number;
 }
 
