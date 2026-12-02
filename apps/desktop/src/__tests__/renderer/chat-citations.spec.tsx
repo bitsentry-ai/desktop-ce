@@ -558,8 +558,12 @@ describe("going to a citation's source in a virtualized list", () => {
       node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>web-2</td><td>down</td></tr><tr style="display: none"><td>web-9</td><td>down</td></tr></table></div></div>`;
       const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
       table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
-        table.removeAttribute("data-collapsed");
-        table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            table.removeAttribute("data-collapsed");
+            table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
+          });
+        });
       });
       const onSettled = vi.fn();
       revealCitationInList({ citation: { ...citation, text: "down", prefix: "web-9 ", suffix: "", start: 20, end: 24 }, messages: [], list, onSettled });
@@ -570,7 +574,7 @@ describe("going to a citation's source in a virtualized list", () => {
     }
   });
 
-  it("unfolds a collapsed table before marking a quote in it, so a folded twin row is not mistaken for it", async () => {
+  it("marks a quote shown with its context in a collapsed table in place, without unfolding the table for a folded twin row", async () => {
     document.body.innerHTML = "";
     Object.defineProperty(Element.prototype, "checkVisibility", {
       configurable: true,
@@ -581,15 +585,12 @@ describe("going to a citation's source in a virtualized list", () => {
       const node = list.getScrollableNode() as HTMLElement;
       node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>Restart the pool</td></tr><tr style="display: none"><td>Restart the pool</td></tr></table></div></div>`;
       const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
-      table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
-        table.removeAttribute("data-collapsed");
-        table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
-      });
       const onSettled = vi.fn();
       revealCitationInList({ citation: { ...citation, text: "pool", prefix: "Restart the ", suffix: "", start: 29, end: 33 }, messages: [], list, onSettled });
       await waitFor(() => { expect(onSettled).toHaveBeenCalled(); });
-      expect(table.hasAttribute("data-collapsed")).toBe(false);
-      expect(onSettled).toHaveBeenCalledWith("changed");
+      expect(onSettled).toHaveBeenCalledWith("highlighted");
+      expect(table.getAttribute("data-collapsed")).toBe("true");
+      expect(document.getSelection()?.anchorNode?.parentElement?.closest("tr")?.hasAttribute("style")).toBe(false);
     } finally {
       Reflect.deleteProperty(Element.prototype, "checkVisibility");
     }
