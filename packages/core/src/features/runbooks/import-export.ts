@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import type {
   RunbookImportOptions,
 } from "./export.schemas";
@@ -100,7 +101,7 @@ export function collectRunbookGlobalReferences(
 }
 
 export function findDuplicateRunbookActionId(
-  runbook: { actions: Array<{ id?: string; [key: string]: unknown }> },
+  runbook: { actions: Array<JsonObject & { id?: string }> },
 ): string | null {
   const seenActionIds = new Set<string>();
 

@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import type { z } from "zod";
 import type {
   executionStatusSchema,
@@ -20,7 +21,7 @@ export type RunbookLlmProviderKey = z.infer<
   typeof runbookLlmProviderKeyWithCliSchema
 >;
 
-export interface RunbookHttpHeader {
+export type RunbookHttpHeader = {
   key: string;
   value: string;
 }
@@ -159,7 +160,7 @@ export interface RunbookExecutionStepRecord {
   type: RunbookActionType;
   title: string;
   status: RunbookExecutionStepStatus;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   startedAt?: string;
   completedAt?: string;
   output?: string;
@@ -171,8 +172,8 @@ export interface RunbookExecutionStepRecord {
     text: string;
     kind?: "text" | "command_output";
   }>;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
 }
 
 export interface RunbookExecutionRecord {
@@ -382,9 +383,9 @@ function isRunbookTriggerSurface(
   return RUNBOOK_TRIGGER_SURFACES.has(value);
 }
 
-function asRunbookObject(value: unknown): Record<string, unknown> | undefined {
+function asRunbookObject(value: unknown): JsonObject | undefined {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+    return value as JsonObject;
   }
 
   return undefined;
@@ -406,7 +407,7 @@ function parseRunbookTriggerSurface(
 
 function addRunbookTriggerStringFields(
   context: RunbookTriggerContext,
-  input: Record<string, unknown>,
+  input: JsonObject,
 ): void {
   for (const key of RUNBOOK_TRIGGER_CONTEXT_STRING_FIELDS) {
     const value = input[key];

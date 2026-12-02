@@ -1,3 +1,4 @@
+import { jsonObjectSchema } from "../../shared/json";
 import { z } from "zod";
 import {
   errorSourceTypeSchema,
@@ -112,7 +113,7 @@ export const exportedExternalSourceV1Schema = z.object({
   pluginId: z.string().optional(),
   sourceType: errorSourceTypeSchema,
   name: z.string(),
-  configuration: z.record(z.string(), z.unknown()).optional(),
+  configuration: jsonObjectSchema.optional(),
   credentials: exportedExternalSourceCredentialsV1Schema.optional(),
   logLevelThreshold: logLevelThresholdSchema.optional(),
   syncEnabled: z.boolean().optional(),

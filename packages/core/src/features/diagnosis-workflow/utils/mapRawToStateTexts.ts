@@ -1,5 +1,6 @@
+import type { JsonObject } from "../../../shared/json";
 import type { StateTexts } from "../domain/entities/DiagnosisRecord";
-import { isRecord } from "../../../shared/values";
+import { isJsonObject } from "../../../shared/json";
 
 const getText = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
@@ -43,12 +44,12 @@ export function mapRawToStateTexts(
     return stateTextsFromString(rawStateTexts, currentState);
   }
 
-  if (!isRecord(rawStateTexts)) return {};
+  if (!isJsonObject(rawStateTexts)) return {};
 
   return stateTextsFromRecord(rawStateTexts);
 }
 
-function stateTextsFromRecord(source: Record<string, unknown>): StateTexts {
+function stateTextsFromRecord(source: JsonObject): StateTexts {
   const stateTexts: StateTexts = {};
   for (const [targetKey, sourceKeys] of STATE_TEXT_ENTRIES) {
     const text = firstText(source, sourceKeys);
@@ -65,7 +66,7 @@ function stateTextsFromString(
 ): StateTexts {
   try {
     const parsed: unknown = JSON.parse(rawStateTexts);
-    if (isRecord(parsed)) return stateTextsFromRecord(parsed);
+    if (isJsonObject(parsed)) return stateTextsFromRecord(parsed);
   } catch {
     return stateTextsFromPlainText(rawStateTexts, currentState);
   }
@@ -85,7 +86,7 @@ function stateTextsFromPlainText(textValue: string, currentState?: string): Stat
 }
 
 function firstText(
-  source: Record<string, unknown>,
+  source: JsonObject,
   sourceKeys: string[],
 ): string | undefined {
   for (const sourceKey of sourceKeys) {

@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../../shared/json";
 import type { SecureRedactor } from "../redactor";
 import type { TemplateStepOutputRecord } from "../resolver";
 import type {
@@ -11,7 +12,7 @@ import {
 
 type ExecutionRedactorLike = Pick<SecureRedactor, "redact" | "redactString">;
 
-function recordOrUndefined<T extends Record<string, unknown>>(
+function recordOrUndefined<T extends JsonObject>(
   value: T | undefined,
 ): T | undefined {
   if (value === undefined) return undefined;
@@ -159,7 +160,7 @@ export function redactExecutionString(
 }
 
 export function extractFiniteNumericMetadataValue(
-  metadata: Record<string, unknown> | undefined,
+  metadata: JsonObject | undefined,
   key: string,
 ): number | undefined {
   const value = metadata?.[key];

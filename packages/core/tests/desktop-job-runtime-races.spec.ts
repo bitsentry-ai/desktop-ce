@@ -59,12 +59,7 @@ function harness() {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     cron: { validate: () => true, schedule: () => ({ stop: () => {} }) },
   });
-  const execute = () =>
-    (
-      runtime as unknown as {
-        executeJob(row: Record<string, unknown>): Promise<void>;
-      }
-    ).executeJob({ ...row });
+  const execute = () => runtime["executeJob"]({ ...row });
   return { row, runtime, execute };
 }
 

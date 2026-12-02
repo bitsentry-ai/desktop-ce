@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { getErrorMessage } from "../../shared/errors";
-import type { JsonObject } from "../../shared/json";
-import { readBoundedResponseText } from "../../shared/bounded-response";
+import { jsonValueSchema, type JsonObject } from "../../shared/json";
+import { readBoundedResponseText } from "../../shared/read-bounded-response-text";
 import {
   addStepTemplateWarnings as addSharedStepTemplateWarnings,
   bumpExecutionSnapshotVersion,
@@ -128,8 +128,8 @@ export interface LocalAiExecutionResult {
   resumeCursor?: unknown;
   exitCode?: number;
   tokenUsage?: LocalAiTokenUsage;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
   error?: string;
 }
 
@@ -174,7 +174,7 @@ export interface ChatMessage {
 export interface LlmToolDefinition {
   name: string;
   description: string;
-  inputSchema: Record<string, unknown>;
+  inputSchema: JsonObject;
 }
 
 export interface LlmSelection {
@@ -458,7 +458,7 @@ interface ResolvedTemplate {
 }
 
 interface ResolvedJsonTemplate {
-  value: Record<string, unknown>;
+  value: JsonObject;
   warnings: string[];
 }
 
@@ -500,8 +500,8 @@ interface LocalAiSnapshotThrottleState {
 
 interface ExecutedStepResult {
   output: string;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
 }
 
 export class RunbookExecutionService {
@@ -1276,8 +1276,8 @@ export class RunbookExecutionService {
 
   private redactStructuredOutput(
     session: RunbookExecutionSession,
-    structuredOutput: Record<string, unknown> | undefined,
-  ): Record<string, unknown> | undefined {
+    structuredOutput: JsonObject | undefined,
+  ): JsonObject | undefined {
     if (structuredOutput === undefined) {
       return undefined;
     }
@@ -1726,7 +1726,7 @@ export class RunbookExecutionService {
     }
 
     return {
-      value: parsed as Record<string, unknown>,
+      value: parsed as JsonObject,
       warnings: resolved.warnings,
     };
   }
@@ -1784,12 +1784,12 @@ export class RunbookExecutionService {
 
   private structuredPluginOutput(
     data: unknown,
-  ): Record<string, unknown> | undefined {
+  ): JsonObject | undefined {
     if (data === null || typeof data !== "object" || Array.isArray(data)) {
       return undefined;
     }
 
-    return data as Record<string, unknown>;
+    return data as JsonObject;
   }
 
   private async executeAiStep(
@@ -2357,11 +2357,11 @@ export class RunbookExecutionService {
   }
 
   private createLocalAiMetadata(
-    previousMetadata: Record<string, unknown> | undefined,
+    previousMetadata: JsonObject | undefined,
     providerKey: LocalAiProviderKey,
     result: LocalAiExecutionResult,
-  ): Record<string, unknown> {
-    const metadata: Record<string, unknown> = {
+  ): JsonObject {
+    const metadata: JsonObject = {
       ...previousMetadata,
       providerKey,
     };
@@ -2379,7 +2379,7 @@ export class RunbookExecutionService {
   }
 
   private addNonEmptyLocalAiMetadata(
-    metadata: Record<string, unknown>,
+    metadata: JsonObject,
     key: "sessionId" | "threadId",
     value: string | undefined,
   ): void {
@@ -2394,7 +2394,7 @@ export class RunbookExecutionService {
   }
 
   private addDefinedLocalAiMetadata(
-    metadata: Record<string, unknown>,
+    metadata: JsonObject,
     key: "resumeCursor" | "cliExitCode",
     value: unknown,
   ): void {
@@ -2402,7 +2402,7 @@ export class RunbookExecutionService {
       return;
     }
 
-    metadata[key] = value;
+    metadata[key] = jsonValueSchema.parse(value);
   }
 
   private buildAiTools(): LlmToolDefinition[] {
@@ -2457,7 +2457,7 @@ export class RunbookExecutionService {
     runbook: RunbookRecord,
     actionIndex: number,
     toolName: string,
-    args: Record<string, unknown>,
+    args: JsonObject,
   ): string {
     switch (toolName) {
       case "get_previous_result": {
@@ -2593,7 +2593,7 @@ export class RunbookExecutionService {
     );
     const globalReferences = referencedKeys.map((key: string) => {
       const globalDefinition = globalDefinitionsByKey.get(key);
-      const reference: { key: string; secure?: true; description?: string } = {
+      const reference: NonNullable<RunbookContextV1["globalReferences"]>[number] = {
         key,
       };
 
@@ -3285,7 +3285,7 @@ export class RunbookExecutionService {
   private setStepInput(
     session: RunbookExecutionSession,
     actionIndex: number,
-    input: Record<string, unknown>,
+    input: JsonObject,
   ): void {
     session.snapshot.steps[actionIndex].input = session.redactor.redact(input);
   }

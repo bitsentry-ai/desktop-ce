@@ -1,15 +1,16 @@
+import type { JsonObject } from "../../shared/json";
 import path from 'path'
 import { mkdir, writeFile } from 'fs/promises'
 
 export interface DesktopShellWindowPort {
   readonly id: number
   webContents: {
-    send: (...args: unknown[]) => unknown
-    on: (...args: unknown[]) => unknown
-    loadFile: (...args: unknown[]) => unknown
-    loadURL: (...args: unknown[]) => unknown
+    send(...args: unknown[]): void
+    on(...args: unknown[]): void
+    loadFile(...args: unknown[]): Promise<void>
+    loadURL(...args: unknown[]): Promise<void>
     setBackgroundThrottling?: (enabled: boolean) => void
-    setWindowOpenHandler: (...args: unknown[]) => unknown
+    setWindowOpenHandler(...args: unknown[]): void
   }
   isDestroyed: () => boolean
   isMinimized: () => boolean
@@ -19,12 +20,12 @@ export interface DesktopShellWindowPort {
   show: () => void
   minimize: () => void
   removeMenu: () => void
-  on: (...args: unknown[]) => unknown
-  once: (...args: unknown[]) => unknown
-  loadURL: (...args: unknown[]) => unknown
+  on(...args: unknown[]): void
+  once(...args: unknown[]): void
+  loadURL(...args: unknown[]): Promise<void>
 }
 
-export type DesktopShellBrowserWindowFactory = new (options?: unknown) => unknown
+export type DesktopShellBrowserWindowFactory = new (options?: unknown) => DesktopShellWindowPort
 
 export interface DesktopShellAppPort {
   isPackaged: boolean
@@ -53,7 +54,7 @@ export interface DesktopElectronShell {
 
 export interface DesktopStartupDiagnosticsServices {
   jobRuntime: {
-    listSchedules: () => Promise<unknown>
+    listSchedules: () => Promise<Array<import('../jobs/desktop-job-runtime').JobScheduleRecord>>
     list: (filter: { status: 'queued' }) => Promise<unknown[]>
   }
 }
@@ -170,7 +171,7 @@ export async function createDesktopMainWindow(
     }
   }
 
-  const mainWindowOptions: Record<string, unknown> = {
+  const mainWindowOptions: JsonObject = {
     show: false,
     width: 1180,
     height: 800,
@@ -200,7 +201,7 @@ export async function createDesktopMainWindow(
 
   options.desktopShell.mainWindow = new options.browserWindow(
     mainWindowOptions,
-  ) as DesktopShellWindowPort
+  )
 
   options.setPermissionRequestHandler(createDesktopPermissionRequestHandler())
 
@@ -402,7 +403,7 @@ export function createDesktopElectronShell(
           nodeIntegration: false,
           webSecurity: true,
         },
-      }) as DesktopShellWindowPort
+      })
 
       desktopShell.splashWindow.removeMenu()
       desktopShell.splashWindow.on('closed', () => {

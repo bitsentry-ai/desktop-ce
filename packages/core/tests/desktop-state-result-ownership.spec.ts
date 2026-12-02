@@ -1,10 +1,11 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from "vitest";
 
 import { createDesktopStateHandlers } from "../src/features/desktop-state/desktop-state.handlers";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject;
 
-function matches(row: Row, where: Record<string, unknown> | undefined): boolean {
+function matches(row: Row, where: JsonObject | undefined): boolean {
   if (where === undefined) return true;
   return Object.entries(where).every(([key, value]) => row[key] === value);
 }
@@ -13,12 +14,12 @@ function table(rows: Row[]) {
   return {
     count: async () => rows.length,
     findMany: async () => rows.map((row) => ({ ...row })),
-    findUnique: async (args: { where?: Record<string, unknown> }) => {
+    findUnique: async (args: { where?: JsonObject }) => {
       const row = rows.find((candidate) => matches(candidate, args.where));
       return row === undefined ? null : { ...row };
     },
-    deleteMany: async (args: Record<string, unknown>) => {
-      const where = args.where as Record<string, unknown> | undefined;
+    deleteMany: async (args: JsonObject) => {
+      const where = args.where as JsonObject | undefined;
       for (let index = rows.length - 1; index >= 0; index -= 1) {
         if (matches(rows[index], where)) {
           rows.splice(index, 1);

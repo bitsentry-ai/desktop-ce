@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { randomUUID } from 'crypto'
 import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
 import type { ErrorIssue, ErrorIssueQuery } from './desktop-error-sources.types'
@@ -22,7 +23,7 @@ export interface UpsertErrorIssueInput {
   title: string
   culprit?: string | null
   type?: string | null
-  metadata?: Record<string, unknown> | null
+  metadata?: JsonObject | null
   projectIdentifier?: string | null
   level: string
   status: string
@@ -31,15 +32,19 @@ export interface UpsertErrorIssueInput {
   lastSeen: string
   eventCount: number
   userCount?: number | null
-  tags?: Record<string, unknown> | null
+  tags?: JsonObject | null
   environment?: string | null
   release?: string | null
   platform?: string | null
-  additionalMetadata?: Record<string, unknown> | null
+  additionalMetadata?: JsonObject | null
+}
+
+export interface ErrorIssueDatabase {
+  errorIssue: Pick<DbClient["errorIssue"], "create" | "findUnique" | "findMany" | "update" | "count">;
 }
 
 export class SqliteErrorIssuesRepositoryAdapter {
-  constructor(private readonly db: DbClient) {}
+  constructor(private readonly db: ErrorIssueDatabase) {}
 
   async upsert(input: UpsertErrorIssueInput): Promise<ErrorIssue> {
     const existing = await this.db.errorIssue.findUnique({

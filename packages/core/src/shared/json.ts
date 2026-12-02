@@ -28,9 +28,13 @@ function isJsonValue(value: unknown): value is JsonValue {
     return value.every(isJsonValue)
   }
   if (typeof value === 'object') {
-    return Object.values(value).every(isJsonValue)
+    return Object.values(value).every(isOptionalJsonObjectValue)
   }
   return false
+}
+
+function isOptionalJsonObjectValue(value: unknown): value is JsonValue | undefined {
+  return value === undefined || isJsonValue(value)
 }
 
 /** True when the value is a plain object whose values are all JSON values. */
@@ -38,5 +42,5 @@ export function isJsonObject(value: unknown): value is JsonObject {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false
   }
-  return Object.values(value).every(isJsonValue)
+  return Object.values(value).every(isOptionalJsonObjectValue)
 }

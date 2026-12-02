@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../../../../shared/json";
 import type { DiagnosisStateValue } from "../../../domain/value-objects/DiagnosisState";
 
 /**
@@ -9,7 +10,7 @@ export interface UpdateDiagnosisStateInput {
   entryId: number;
   toState: DiagnosisStateValue;
   text?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface UpdateDiagnosisStateOutput {

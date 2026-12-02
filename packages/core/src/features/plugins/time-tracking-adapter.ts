@@ -1,7 +1,9 @@
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 
 export const timerActionSchema = z.enum(["read", "start", "pause", "resume", "stop", "add_entry"]);
-export const timerRequestSchema = z.object({ connectionId: z.uuid(), ticketId: z.string().min(1).max(200), action: timerActionSchema, fields: z.record(z.string(), z.unknown()).default({}) }).strict();
+export const timerRequestSchema = z.object({ connectionId: z.uuid(), ticketId: z.string().min(1).max(200), action: timerActionSchema, fields: jsonObjectSchema.default({}) }).strict();
 export type TimerRequest = z.infer<typeof timerRequestSchema>;
 export const timerCapabilitiesSchema = z.object({
   connectionId: z.uuid(), adapterId: z.string().optional(),
@@ -17,7 +19,7 @@ export const timerResultSchema = z.discriminatedUnion("outcome", [
 export type TimerResult = z.infer<typeof timerResultSchema>;
 export type TimerPreparation =
   | { kind: "clarification"; requiredFields: string[]; message: string }
-  | { kind: "preview"; target: string; content: Record<string, unknown>; summary: string };
+  | { kind: "preview"; target: string; content: JsonObject; summary: string };
 export interface TimerExecutionContext {
   /** Durable application operation identity; the adapter must not invent a new retry identity. */
   operationId: string;

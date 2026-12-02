@@ -6,8 +6,10 @@ import {
   type DesktopRpcChannel,
 } from "./desktop-ipc-contract";
 
+import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
+
 interface DesktopIpcDispatchLike {
-  dispatch(channel: string, payload: unknown): Promise<unknown>;
+  dispatch(channel: string, payload: unknown): Promise<DesktopIpcResult>;
 }
 
 const t = initTRPC.create({ isServer: true });

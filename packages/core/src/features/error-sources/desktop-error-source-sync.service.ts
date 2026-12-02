@@ -1,7 +1,8 @@
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import log from "electron-log";
-import { z } from "zod";
 import type { DbClient } from "../desktop/desktop-database-client";
-import { mapDiagnosisSourceContext } from "../diagnosis-workflow";
+import { mapDiagnosisSourceContext, type MapDiagnosisSourceContextInput } from "../diagnosis-workflow";
 import { SqliteErrorEventsRepositoryAdapter } from "./desktop-sqlite-error-events.adapter";
 import { SqliteErrorIssuesRepositoryAdapter } from "./desktop-sqlite-error-issues.adapter";
 import { SqliteErrorSourcesRepositoryAdapter } from "./desktop-sqlite-error-sources.adapter";
@@ -27,17 +28,17 @@ import {
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
 } from "./desktop-plugin-error-source-actions";
-import { refreshSourceAccessToken } from "./desktop-oauth-token-refresher";
+import { refreshSourceAccessToken } from "./refresh-source-access-token";
 import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
-} from "./desktop-error-source-credentials";
+} from "./resolve-error-source-credentials";
 
-type ExternalPayloadRecord = Record<string, unknown>;
+type ExternalPayloadRecord = JsonObject;
 
-const externalPayloadRecordSchema = z.record(z.string(), z.unknown());
+const externalPayloadRecordSchema = jsonObjectSchema;
 
-interface ErrorSourceSyncDatabase {
+export interface ErrorSourceSyncDatabase {
   telemetryDaily: Pick<DbClient["telemetryDaily"], "upsert">;
   telemetryEntry: Pick<DbClient["telemetryEntry"], "create" | "findUnique">;
   diagnosisEntry: Pick<DbClient["diagnosisEntry"], "upsert">;
@@ -89,7 +90,7 @@ interface CustomPluginIssueContext {
   issue: ErrorIssue;
   externalIssueId: string;
   title: string;
-  tags: Record<string, unknown>;
+  tags: JsonObject;
   lastSeen: string;
 }
 
@@ -159,7 +160,7 @@ function formatElapsedMs(startMs: number): string {
 }
 
 function optionalJson(
-  value: Record<string, unknown> | null | undefined,
+  value: JsonObject | null | undefined,
 ): string | null {
   if (value === null || value === undefined) {
     return null;
@@ -168,7 +169,7 @@ function optionalJson(
   return JSON.stringify(value);
 }
 
-function addIssueTag(output: Record<string, unknown>, tag: unknown): void {
+function addIssueTag(output: JsonObject, tag: unknown): void {
   if (Array.isArray(tag) && tag.length >= 2) {
     const key = readOptionalString(tag[0]);
     if (key !== null) output[key] = tag[1];
@@ -180,7 +181,7 @@ function addIssueTag(output: Record<string, unknown>, tag: unknown): void {
   if (key !== null) output[key] = tagRecord.value;
 }
 
-function addIssueTagRecord(output: Record<string, unknown>, tags: unknown): void {
+function addIssueTagRecord(output: JsonObject, tags: unknown): void {
   const tagsRecord = readRecord(tags);
   if (tagsRecord === null) return;
   for (const [key, value] of Object.entries(tagsRecord)) {
@@ -190,7 +191,7 @@ function addIssueTagRecord(output: Record<string, unknown>, tags: unknown): void
 }
 
 function parseIssueTags(tags: unknown) {
-  const output: Record<string, unknown> = {};
+  const output: JsonObject = {};
 
   if (Array.isArray(tags)) {
     for (const tag of tags) addIssueTag(output, tag);
@@ -203,7 +204,7 @@ function parseIssueTags(tags: unknown) {
 }
 
 function extractTagValue(
-  tags: Record<string, unknown>,
+  tags: JsonObject,
   tagKey: string,
 ): string | null {
   const value = tags[tagKey];
@@ -261,7 +262,7 @@ function extractException(event: ExternalPayloadRecord) {
 
 function extractBreadcrumbs(
   event: ExternalPayloadRecord,
-): Array<Record<string, unknown>> {
+): Array<JsonObject> {
   const entries = readRecordArray(event.entries);
   const breadcrumbsEntry = entries.find(
     (entry) => entry.type === "breadcrumbs",
@@ -277,13 +278,13 @@ function extractBreadcrumbs(
 }
 
 function mergeContextsWithBreadcrumbs(
-  contexts: Record<string, unknown> | null,
-  breadcrumbs: Array<Record<string, unknown>>,
-): Record<string, unknown> | null {
+  contexts: JsonObject | null,
+  breadcrumbs: Array<JsonObject>,
+): JsonObject | null {
   if (breadcrumbs.length === 0) {
     return contexts;
   }
-  let next: Record<string, unknown> = {};
+  let next: JsonObject = {};
   if (contexts !== null) {
     next = { ...contexts };
   }
@@ -347,7 +348,7 @@ function pluginSourceRecord(
 function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<Record<string, unknown>> {
+): Promise<JsonObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,
@@ -364,7 +365,7 @@ function buildGenericPluginSyncInput(args: {
   until?: string;
 }) {
   const { source, query, limit, cursor, since, until } = args;
-  const input: Record<string, unknown> = {
+  const input: JsonObject = {
     query,
     limit,
     sourceId: source.id,
@@ -612,7 +613,7 @@ function shouldIngestByThreshold(
   return severityRank(level) >= severityRank(threshold);
 }
 
-function parseJsonObject(value: unknown): Record<string, unknown> | null {
+function parseJsonObject(value: unknown): JsonObject | null {
   if (typeof value !== "string" || value.trim().length === 0) {
     return null;
   }
@@ -844,13 +845,9 @@ export class ErrorSourceSyncService {
     let sourceKind = "telemetry_entry";
     let logLevel = "infrastructure";
     let category = "unknown";
-    let sourceMetadata: Record<string, unknown> | undefined;
-    let normalizedData: Record<string, unknown> | undefined;
-    let sourceRef: {
-      sourceTableName: string;
-      sourceFieldName: string;
-      sourceKeyValue: string | number;
-    } = {
+    let sourceMetadata: JsonObject | undefined;
+    let normalizedData: JsonObject | undefined;
+    let sourceRef: MapDiagnosisSourceContextInput["sourceRef"] = {
       sourceTableName: "TelemetryEntry",
       sourceFieldName: "id",
       sourceKeyValue: telemetryEntryId,
@@ -1055,7 +1052,7 @@ export class ErrorSourceSyncService {
   private async fetchCustomPluginIssuePage(args: {
     source: ErrorSource;
     pluginId: string;
-    auth: Record<string, unknown>;
+    auth: JsonObject;
     issueAction: "listIssues" | "queryIssues";
     cursor: string | undefined;
     since: string | undefined;
@@ -1274,7 +1271,7 @@ export class ErrorSourceSyncService {
   private async syncListedCustomPluginIssueEvents(args: {
     source: ErrorSource;
     pluginId: string;
-    auth: Record<string, unknown>;
+    auth: JsonObject;
     issueContext: CustomPluginIssueContext;
     since: string | undefined;
     until: string;
@@ -1320,7 +1317,7 @@ export class ErrorSourceSyncService {
     args: {
       source: ErrorSource;
       pluginId: string;
-      auth: Record<string, unknown>;
+      auth: JsonObject;
       issueContext: CustomPluginIssueContext;
       since: string | undefined;
       until: string;

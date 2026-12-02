@@ -1,3 +1,4 @@
+import { jsonObjectSchema } from "../../shared/json";
 import { hasPluginCredentials, requirePluginPersistence, validatePluginConnectionShape } from "@bitsentry/plugin-sdk";
 import { itopTicketMappingSchema } from "./itop-ticket-mapping";
 import { z } from "zod";
@@ -10,7 +11,7 @@ export const integrationConnectionInputSchema = z.object({
   pluginId: integrationPluginIdSchema,
   enabled: z.boolean().default(true),
   configVersion: z.number().int().positive().optional(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  config: jsonObjectSchema.optional(),
   ticketMapping: itopTicketMappingSchema.optional(),
   /** Changes on every save of a stored connection, so an approval can tell that credentials or settings were edited. */
   revision: z.string().max(100).optional(),
@@ -28,7 +29,7 @@ export type IntegrationConnection = z.infer<typeof integrationConnectionSchema>;
 
 function validateVersionedConnection(connection: IntegrationConnectionInput, plugin?: DesktopPluginDescriptor | null): IntegrationConnectionInput {
   if (!plugin || plugin.id !== connection.pluginId) throw new Error("Plugin configuration is unavailable.");
-  const config = validatePluginConnectionShape(plugin, connection.configVersion ?? 0, connection.config);
+  const config = jsonObjectSchema.parse(validatePluginConnectionShape(plugin, connection.configVersion ?? 0, connection.config));
   const contract = requirePluginPersistence(plugin);
   config[contract.destinationField] = normalizeIntegrationTarget(config[contract.destinationField]);
   const fields = new Map(plugin.auth.fields.map((field) => [field.key, field]));

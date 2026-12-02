@@ -1,3 +1,5 @@
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import { buildPluginInputSchema } from "../plugins/desktop-plugin-registry";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "../plugins/plugins.types";
@@ -12,7 +14,7 @@ import { ticketDeadlineStatus } from "../plugins/ticket-deadlines";
 export const integrationActionToolSchema = z.object({
   connectionId: z.uuid().describe("Exact named connection ID from list_integration_connections."),
   actionId: z.string().min(1).max(100).describe("Exact plugin action ID from list_plugins."),
-  input: z.record(z.string(), z.unknown()).describe("Action arguments only. Never include connection credentials."),
+  input: jsonObjectSchema.describe("Action arguments only. Never include connection credentials."),
 }).strict();
 export type IntegrationActionInput = z.infer<typeof integrationActionToolSchema>;
 /** The connection as the tool saw it; a read must run on this exact target and revision. */
@@ -78,7 +80,7 @@ function staleUpdateRefusal(connection: IntegrationConnection, request: Integrat
 }
 
 /** A retained ticket observation needs complete state; lifecycle prechecks remain partial and uncaptured. */
-function retainedReadInput(connection: IntegrationConnection, action: DesktopPluginDescriptor["actions"][number], input: Record<string, unknown>, options: IntegrationToolOptions) {
+function retainedReadInput(connection: IntegrationConnection, action: DesktopPluginDescriptor["actions"][number], input: JsonObject, options: IntegrationToolOptions) {
   const mappedTicket = connection.pluginId === "itop" && connection.ticketMapping !== undefined && input.class === connection.ticketMapping.className;
   const retainCompleteTicket = options.capture !== false && mappedTicket && action.fields.some((field) => field.key === "outputFields") &&
     (action.id === "get_object" || action.id === "list_objects");

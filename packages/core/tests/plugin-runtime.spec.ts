@@ -37,7 +37,7 @@ describe('DesktopPluginRuntimeService', () => {
   it('loads the local plugin loader from an ESM entrypoint', () => {
     const runtimeEntryPath = path.resolve(
       __dirname,
-      '../src/features/plugins/desktop-local-plugin-loader.ts',
+      '../src/features/plugins/load-desktop-local-plugins.ts',
     )
     const result = spawnSync(
       process.execPath,

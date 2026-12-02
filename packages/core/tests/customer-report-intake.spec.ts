@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import {
   CustomerReportIntakeService,
@@ -62,7 +63,7 @@ function conversation(messages: string[] = []) {
   } satisfies HostToolContext
   const tool = async (args: unknown) => {
     const result = await executeHostTool(context, 'request_customer_report_input', args)
-    return JSON.parse(result?.output ?? result?.error ?? '{}') as { status: string; intakeId?: string; question?: { field: string }; known?: Record<string, unknown>; customerReportId?: string; code?: string }
+    return JSON.parse(result?.output ?? result?.error ?? '{}') as { status: string; intakeId?: string; question?: { field: string }; known?: JsonObject; customerReportId?: string; code?: string }
   }
   const answer = async (intakeId: string, value: { field: string; value: unknown; timeZone?: string }, clientRequestId: string = crypto.randomUUID()) =>
     await service.answer({ threadId: THREAD, intakeId, clientRequestId, answer: value as never }, 'wira')

@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import {
   DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT,
 } from "./external-source-query.schemas";
@@ -16,11 +17,11 @@ import {
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
 } from "./desktop-plugin-error-source-actions";
-import { refreshSourceAccessToken } from "./desktop-oauth-token-refresher";
+import { refreshSourceAccessToken } from "./refresh-source-access-token";
 import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
-} from "./desktop-error-source-credentials";
+} from "./resolve-error-source-credentials";
 
 export interface ExternalSourceRunbookQueryInput {
   sourceId: string;
@@ -41,7 +42,7 @@ type DesktopExternalSourceSourcesRepository = {
     expiresAt?: string | null;
     grantedScopes?: string[];
     configuration?: ErrorSourceConfiguration;
-  }): Promise<unknown>;
+  }): Promise<ErrorSource | null>;
 };
 
 function readQueryInput(input: ExternalSourceRunbookQueryInput) {
@@ -120,7 +121,7 @@ function pluginSourceRecord(source: ErrorSource): DesktopPluginDataSourceRecord 
 function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<Record<string, unknown>> {
+): Promise<JsonObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,
@@ -133,7 +134,7 @@ function buildGenericPluginQueryInput(
   query: string,
   limit: number,
 ) {
-  const input: Record<string, unknown> = {
+  const input: JsonObject = {
     query,
     limit,
     sourceId: source.id,
@@ -188,7 +189,7 @@ function readPluginIssueBatch(data: unknown): {
 }
 
 function readTrimmedRecordString(
-  record: Record<string, unknown>,
+  record: JsonObject,
   key: string,
 ): string | null {
   const value = record[key];
@@ -205,7 +206,7 @@ function readTrimmedRecordString(
 }
 
 function readFirstTrimmedRecordString(
-  record: Record<string, unknown>,
+  record: JsonObject,
   keys: string[],
 ): string | null {
   for (const key of keys) {
@@ -219,7 +220,7 @@ function readFirstTrimmedRecordString(
 }
 
 function readGenericPluginIssueTitle(
-  record: Record<string, unknown>,
+  record: JsonObject,
   index: number,
 ): string {
   const title = readFirstTrimmedRecordString(record, [
@@ -239,7 +240,7 @@ function formatGenericPluginIssueLine(issue: unknown, index: number): string {
     return `${String(index + 1)}. ${JSON.stringify(issue)}`;
   }
 
-  const record = issue as Record<string, unknown>;
+  const record = issue as JsonObject;
   const fragments = [readGenericPluginIssueTitle(record, index)];
   const identifier = readFirstTrimmedRecordString(record, ["id", "issueId"]);
   if (identifier !== null) {

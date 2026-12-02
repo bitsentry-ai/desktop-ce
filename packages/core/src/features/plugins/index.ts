@@ -11,7 +11,7 @@ export * from "./customer-reports";
 export * from "./customer-report-intake";
 export * from "./customer-report-intake-service";
 export * from "./integration-store-keys";
-export * from "./itop-ticket-state";
+export * from "./read-itop-ticket-state";
 
 export * from "./integration-resources";
 

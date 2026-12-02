@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import { isIanaTimeZone, zonedLocalToIso } from "./customer-reports";
 
@@ -54,7 +55,7 @@ function scalar(value: unknown): string {
 }
 
 /** Records the deadlines of a ticket from the fields iTop returned. */
-export function observeTicketDeadlines(fields: Record<string, unknown>, status: string, config: TicketDeadlines): ObservedTicketDeadlines {
+export function observeTicketDeadlines(fields: JsonObject, status: string, config: TicketDeadlines): ObservedTicketDeadlines {
   const priority = scalar(fields[config.priorityField]) || null;
   const level = (key: DeadlineLevel) => {
     const rule = config[key];
@@ -94,7 +95,7 @@ function levelStatus(level: ObservedTicketDeadlines["l1"], priority: string | nu
 }
 
 /** Where a ticket stands against its deadlines now, or null when its connection tracks no deadlines. */
-export function ticketDeadlineStatus(state: Record<string, unknown>, now: number = Date.now()): { priority: string | null; l1: DeadlineStatus; l2: DeadlineStatus } | null {
+export function ticketDeadlineStatus(state: JsonObject, now: number = Date.now()): { priority: string | null; l1: DeadlineStatus; l2: DeadlineStatus } | null {
   const parsed = observedDeadlinesSchema.safeParse(state.deadlines);
   if (!parsed.success) return null;
   const { priority, l1, l2 } = parsed.data;

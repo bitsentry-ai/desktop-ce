@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,17 +123,17 @@ function sourceRelativeUrl(source: string, relativeUrl: string): string {
   return path.resolve(path.dirname(path.resolve(source)), relativeUrl);
 }
 
-function readIndexEntryRecord(value: unknown): Record<string, unknown> {
+function readIndexEntryRecord(value: unknown): JsonObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return {};
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function readIndexEntryName(
   fallbackName: string,
-  record: Record<string, unknown>,
+  record: JsonObject,
 ): string {
   const entryName = record.name;
   if (typeof entryName === "string" && entryName.trim().length > 0) {
@@ -148,7 +149,7 @@ function readIndexEntryName(
 }
 
 function readIndexEntryDescription(
-  record: Record<string, unknown>,
+  record: JsonObject,
 ): string | undefined {
   const description = record.description;
   if (typeof description !== "string") {

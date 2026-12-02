@@ -3,7 +3,7 @@ import type { DbRow, FindManyArgs, UpsertArgs } from '../desktop/desktop-databas
 
 interface ProposalDelegate {
   findMany(args: FindManyArgs): Promise<DbRow[]>
-  upsert(args: UpsertArgs): Promise<unknown>
+  upsert(args: UpsertArgs): Promise<DbRow>
 }
 
 export interface RunbookAuthoringProposalPersistence {

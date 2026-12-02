@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
+import type { ChildProcess } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createSshJournalQueryTool } from '../src/features/agent-runtime/capabilities/ssh-journal-query.capability'
 
-const spawnMock = vi.hoisted(() => vi.fn())
-
-vi.mock('child_process', () => ({ spawn: spawnMock }))
-
-import { sshJournalQueryTool } from '../src/features/agent-runtime/capabilities/ssh-journal-query.capability'
+const spawnMock = vi.fn()
+const sshJournalQueryTool = createSshJournalQueryTool(spawnMock)
 
 // High fake PIDs, and process.kill is always mocked: a fake PID of 1 once
 // reached process.kill(-1, 'SIGTERM') and signalled every user process.
@@ -43,7 +42,7 @@ describe('sshJournalQueryTool', () => {
 
   it('starts SSH queries detached so interactive prompts cannot attach to the desktop terminal', async () => {
     const child = createSshChild()
-    spawnMock.mockReturnValue(child)
+    spawnMock.mockReturnValue(child as ChildProcess)
     const host = `host-${randomUUID()}.example`
     const username = `user${randomUUID().replaceAll('-', '').slice(0, 12)}`
 

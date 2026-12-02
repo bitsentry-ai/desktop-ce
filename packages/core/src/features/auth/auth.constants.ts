@@ -1,29 +1,57 @@
-// Error codes for auth operations
-export const AUTH_ERROR_CODES = {
-  USER_NOT_FOUND: 'USER_NOT_FOUND',
-  INVALID_TEMP_TOKEN: 'INVALID_TEMP_TOKEN',
-  INVALID_TOKEN_TYPE: 'INVALID_TOKEN_TYPE',
-  TOKEN_EXPIRED: 'TOKEN_EXPIRED',
-  MISSING_USER_ID: 'MISSING_USER_ID',
-  INVALID_TOTP: 'INVALID_TOTP',
-  TOTP_NOT_ENABLED: 'TOTP_NOT_ENABLED',
-  INVALID_EMAIL_OTP: 'INVALID_EMAIL_OTP',
-  INVALID_2FA_METHOD: 'INVALID_2FA_METHOD',
-  WRONG_PROVIDER: 'WRONG_PROVIDER',
-  NO_PASSWORD_SET: 'NO_PASSWORD_SET', // eslint-disable-line sonarjs/no-hardcoded-passwords -- Public error-code identifier, not a credential.
-  INVALID_PASSWORD: 'INVALID_PASSWORD', // eslint-disable-line sonarjs/no-hardcoded-passwords -- Public error-code identifier, not a credential.
-  ACCOUNT_INACTIVE: 'ACCOUNT_INACTIVE',
-  EMAIL_NOT_CONFIRMED: 'EMAIL_NOT_CONFIRMED',
-} as const;
+import { z } from 'zod'
 
-// Field validation errors for API responses
+const authErrorCodeSchema = z.enum([
+  'USER_NOT_FOUND',
+  'INVALID_TEMP_TOKEN',
+  'INVALID_TOKEN_TYPE',
+  'TOKEN_EXPIRED',
+  'MISSING_USER_ID',
+  'INVALID_TOTP',
+  'TOTP_NOT_ENABLED',
+  'INVALID_EMAIL_OTP',
+  'INVALID_2FA_METHOD',
+  'WRONG_PROVIDER',
+  'NO_PASSWORD_SET',
+  'INVALID_PASSWORD',
+  'ACCOUNT_INACTIVE',
+  'EMAIL_NOT_CONFIRMED',
+])
+
+export const AUTH_ERROR_CODES = {
+  USER_NOT_FOUND: authErrorCodeSchema.enum.USER_NOT_FOUND,
+  INVALID_TEMP_TOKEN: authErrorCodeSchema.enum.INVALID_TEMP_TOKEN,
+  INVALID_TOKEN_TYPE: authErrorCodeSchema.enum.INVALID_TOKEN_TYPE,
+  TOKEN_EXPIRED: authErrorCodeSchema.enum.TOKEN_EXPIRED,
+  MISSING_USER_ID: authErrorCodeSchema.enum.MISSING_USER_ID,
+  INVALID_TOTP: authErrorCodeSchema.enum.INVALID_TOTP,
+  TOTP_NOT_ENABLED: authErrorCodeSchema.enum.TOTP_NOT_ENABLED,
+  INVALID_EMAIL_OTP: authErrorCodeSchema.enum.INVALID_EMAIL_OTP,
+  INVALID_2FA_METHOD: authErrorCodeSchema.enum.INVALID_2FA_METHOD,
+  WRONG_PROVIDER: authErrorCodeSchema.enum.WRONG_PROVIDER,
+  NO_PASSWORD_SET: authErrorCodeSchema.enum.NO_PASSWORD_SET,
+  INVALID_PASSWORD: authErrorCodeSchema.enum.INVALID_PASSWORD,
+  ACCOUNT_INACTIVE: authErrorCodeSchema.enum.ACCOUNT_INACTIVE,
+  EMAIL_NOT_CONFIRMED: authErrorCodeSchema.enum.EMAIL_NOT_CONFIRMED,
+} as const
+
+const authFieldErrorSchema = z.enum([
+  'incorrectPassword',
+  'emailNotConfirmed',
+  'accountInactive',
+  'userNotFound',
+  'notFound',
+  'noPasswordSet',
+  'invalidTotpToken',
+  'totpNotEnabled',
+])
+
 export const AUTH_FIELD_ERRORS = {
-  INCORRECT_PASSWORD: 'incorrectPassword', // eslint-disable-line sonarjs/no-hardcoded-passwords -- Public field-error identifier, not a credential.
-  EMAIL_NOT_CONFIRMED: 'emailNotConfirmed',
-  ACCOUNT_INACTIVE: 'accountInactive',
-  USER_NOT_FOUND: 'userNotFound',
-  NOT_FOUND: 'notFound',
-  NO_PASSWORD_SET: 'noPasswordSet', // eslint-disable-line sonarjs/no-hardcoded-passwords -- Public field-error identifier, not a credential.
-  INVALID_TOTP_TOKEN: 'invalidTotpToken',
-  TOTP_NOT_ENABLED: 'totpNotEnabled',
-} as const;
+  INCORRECT_PASSWORD: authFieldErrorSchema.enum.incorrectPassword,
+  EMAIL_NOT_CONFIRMED: authFieldErrorSchema.enum.emailNotConfirmed,
+  ACCOUNT_INACTIVE: authFieldErrorSchema.enum.accountInactive,
+  USER_NOT_FOUND: authFieldErrorSchema.enum.userNotFound,
+  NOT_FOUND: authFieldErrorSchema.enum.notFound,
+  NO_PASSWORD_SET: authFieldErrorSchema.enum.noPasswordSet,
+  INVALID_TOTP_TOKEN: authFieldErrorSchema.enum.invalidTotpToken,
+  TOTP_NOT_ENABLED: authFieldErrorSchema.enum.totpNotEnabled,
+} as const

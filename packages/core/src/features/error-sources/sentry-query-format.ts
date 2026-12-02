@@ -1,13 +1,14 @@
+import type { JsonObject } from "../../shared/json";
 import { DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT } from "./external-source-query.schemas";
 
-type SentryIssueRecord = Record<string, unknown>;
+type SentryIssueRecord = JsonObject;
 
-function unknownRecord(value: unknown): Record<string, unknown> | undefined {
+function unknownRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function primitiveString(value: unknown): string | null {
@@ -25,7 +26,7 @@ function primitiveString(value: unknown): string | null {
 }
 
 function parseIssueTags(tags: unknown) {
-  const output: Record<string, unknown> = {};
+  const output: JsonObject = {};
 
   if (Array.isArray(tags)) {
     for (const tag of tags) {
@@ -47,7 +48,7 @@ function parseIssueTags(tags: unknown) {
   return output;
 }
 
-function addIssueTag(output: Record<string, unknown>, tag: unknown): void {
+function addIssueTag(output: JsonObject, tag: unknown): void {
   if (Array.isArray(tag) && tag.length >= 2) {
     const key = primitiveString(tag[0]);
     if (key !== null) output[key] = tag[1];
@@ -60,7 +61,7 @@ function addIssueTag(output: Record<string, unknown>, tag: unknown): void {
 }
 
 function extractTagValue(
-  tags: Record<string, unknown>,
+  tags: JsonObject,
   tagKey: string,
 ): string | null {
   const value = tags[tagKey];

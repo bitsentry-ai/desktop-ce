@@ -1,2 +1,2 @@
 export * from './desktop-job-runtime'
-export * from './desktop-job-runtime-bindings'
+export * from './create-desktop-job-runtime-class'

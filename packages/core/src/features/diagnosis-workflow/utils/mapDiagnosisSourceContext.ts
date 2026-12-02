@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../../shared/json";
 import type {
   DiagnosisLogLevel,
   DiagnosisSeverity,
@@ -6,7 +7,7 @@ import type {
   DiagnosisSourceRef,
 } from "../domain/entities/DiagnosisRecord";
 
-const TEXT_SEVERITY: Readonly<Partial<Record<string, DiagnosisSeverity>>> = {
+const TEXT_SEVERITY = new Map<string, DiagnosisSeverity>(Object.entries({
   critical: "critical",
   debug: "info",
   error: "high",
@@ -19,29 +20,27 @@ const TEXT_SEVERITY: Readonly<Partial<Record<string, DiagnosisSeverity>>> = {
   unknown: "unknown",
   warn: "medium",
   warning: "medium",
-};
+}));
 
-const LOG_LEVEL: Readonly<Record<string, DiagnosisLogLevel | undefined>> = {
+const LOG_LEVEL = new Map<string, DiagnosisLogLevel>(Object.entries({
   application: "application",
   infrastructure: "infrastructure",
   unknown: "unknown",
-};
+}));
 
-const SOURCE_KIND_BY_CATEGORY: Readonly<
-  Partial<Record<string, DiagnosisSourceKind>>
-> = {
+const SOURCE_KIND_BY_CATEGORY = new Map<string, DiagnosisSourceKind>(Object.entries({
   telemetry: "telemetry_entry",
-};
+}));
 
 type DiagnosisSourceKeyValue = string | number | null;
 
-export interface DiagnosisSourceContextPayload {
+export type DiagnosisSourceContextPayload = {
   sourceCategory?: string;
   sourceKind?: string;
   logLevel?: string;
   environment?: string | null;
-  normalizedData?: Record<string, unknown>;
-  sourceMetadata?: Record<string, unknown>;
+  normalizedData?: JsonObject;
+  sourceMetadata?: JsonObject;
   sourceRef?: {
     sourceTableName?: string | null;
     sourceFieldName?: string | null;
@@ -49,7 +48,7 @@ export interface DiagnosisSourceContextPayload {
   };
 }
 
-export interface DiagnosisTelemetryEntrySource extends Record<string, unknown> {
+export interface DiagnosisTelemetryEntrySource extends JsonObject {
   diagnosisSourceContext?: DiagnosisSourceContextPayload;
 }
 
@@ -87,7 +86,7 @@ function mapTelemetrySeverityByRuleLevel(ruleLevel?: number): DiagnosisSeverity 
 }
 
 function mapTextSeverity(raw: string): DiagnosisSeverity {
-  const severity = TEXT_SEVERITY[raw.toLowerCase()];
+  const severity = TEXT_SEVERITY.get(raw.toLowerCase());
   if (severity !== undefined) return severity;
   return "unknown";
 }
@@ -101,12 +100,12 @@ function normalizeSeverity(value: string | number | null | undefined): Diagnosis
 function normalizeLogLevel(value: string | null | undefined): DiagnosisLogLevel | undefined {
   const text = sourceText(value)?.toLowerCase();
   if (text === undefined) return undefined;
-  return LOG_LEVEL[text];
+  return LOG_LEVEL.get(text);
 }
 
 function inferSourceCategory(
   hint: string | undefined,
-  sourceMetadata?: Record<string, unknown>,
+  sourceMetadata?: JsonObject,
 ): DiagnosisSourceCategory {
   const explicit = sourceText(hint)?.toLowerCase();
   if (explicit !== undefined) return explicit;
@@ -125,7 +124,7 @@ function inferSourceKind(
 ): DiagnosisSourceKind {
   const explicit = sourceText(hint)?.toLowerCase();
   if (explicit !== undefined) return explicit;
-  const sourceKind = SOURCE_KIND_BY_CATEGORY[sourceCategory];
+  const sourceKind = SOURCE_KIND_BY_CATEGORY.get(sourceCategory);
   if (sourceKind !== undefined) return sourceKind;
   if (sourceCategory !== "unknown") return "error_event";
   return "unknown";
@@ -248,8 +247,8 @@ export interface MapDiagnosisSourceContextInput {
   environment?: string | null;
   providerNativeSeverity?: SourceSeverityInput;
   providerNativeId?: string | number | null;
-  sourceMetadata?: Record<string, unknown>;
-  normalizedData?: Record<string, unknown>;
+  sourceMetadata?: JsonObject;
+  normalizedData?: JsonObject;
   sourceRef?: {
     sourceTableName?: string | null;
     sourceFieldName?: string | null;
@@ -264,8 +263,8 @@ export interface MapDiagnosisSourceContextOutput {
   severity: DiagnosisSeverity;
   description?: string;
   environment?: string;
-  sourceMetadata?: Record<string, unknown>;
-  normalizedData: Record<string, unknown>;
+  sourceMetadata?: JsonObject;
+  normalizedData: JsonObject;
   sourceRef: DiagnosisSourceRef;
 }
 

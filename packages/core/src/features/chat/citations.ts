@@ -124,8 +124,10 @@ export function joinCitations(citations: AssistantCitation[], prompt: string): s
   return [...citations.map(serializeCitation), prompt.trim()].filter((part) => part.length > 0).join(" ");
 }
 
+export type SeparatedCitations = { citations: AssistantCitation[]; prompt: string }
+
 /** A message back into the composer: its citations as chips, and the rest as the draft. */
-export function separateCitations(text: string): { citations: AssistantCitation[]; prompt: string } {
+export function separateCitations(text: string): SeparatedCitations {
   const segments = splitCitations(text);
   return {
     citations: segments.flatMap((segment) => (segment.kind === "citation" ? [segment.citation] : [])),

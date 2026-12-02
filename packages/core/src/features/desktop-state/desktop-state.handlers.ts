@@ -1,4 +1,5 @@
 import { customerReportDisplayText } from '../plugins/customer-reports'
+import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
 import type { JsonObject } from '../../shared/json'
 import { isJsonObject } from '../../shared/json'
 import { logFilterConfigSchema, type LogFilterConfig } from '../runbooks'
@@ -8,36 +9,31 @@ import {
 } from '../runbooks/desktop-runbook.types'
 import { parseExecutionSnapshot } from '../runbooks/desktop-runbook-result.store'
 
-type RpcHandler = (payload: unknown) => Promise<unknown>
 type RunbookExecutionRecord = NonNullable<ReturnType<typeof parseExecutionSnapshot>>
-type DesktopStateRow = Record<string, unknown>
+type DesktopStateRow = DbRow
 
 interface DesktopStateCountTable {
-  count(args: Record<string, unknown>): Promise<number>
+  count(args: CountArgs): Promise<number>
 }
 
 interface DesktopStateFindManyTable {
-  findMany(args: Record<string, unknown>): Promise<DesktopStateRow[]>
+  findMany(args: FindManyArgs): Promise<DesktopStateRow[]>
 }
 
 interface DesktopStateDeleteManyTable {
-  deleteMany(args: Record<string, unknown>): Promise<unknown>
+  deleteMany(args: DeleteManyArgs): Promise<{ count: number }>
 }
 
 interface DesktopStateCreateTable {
-  create(args: { data: Record<string, unknown> }): Promise<DesktopStateRow>
+  create(args: CreateArgs): Promise<DesktopStateRow>
 }
 
 interface DesktopStateFindUniqueTable {
-  findUnique(args: { where: Record<string, unknown> }): Promise<DesktopStateRow | null>
+  findUnique(args: FindUniqueArgs): Promise<DesktopStateRow | null>
 }
 
 interface DesktopStateUpsertTable {
-  upsert(args: {
-    where: Record<string, unknown>
-    update: Record<string, unknown>
-    create: Record<string, unknown>
-  }): Promise<DesktopStateRow>
+  upsert(args: UpsertArgs): Promise<DesktopStateRow>
 }
 
 type DesktopStateCollectionTable = DesktopStateDeleteManyTable & DesktopStateCreateTable & DesktopStateFindManyTable
@@ -62,10 +58,10 @@ export interface DesktopStateDatabase {
   investigationTraceEntry: DesktopStateCollectionTable
   investigationToolRun: DesktopStateCollectionTable
   investigationReport: DesktopStateCollectionTable
-  $queryRawUnsafe<T extends DesktopStateRow = DesktopStateRow>(query: string): Promise<T[]>
-  $executeRawUnsafe(query: string): Promise<unknown>
+  $queryRawUnsafe<T = DbRow>(query: string): Promise<T[]>
+  $executeRawUnsafe(query: string): Promise<null>
   $executeBatch(statements: BatchStatement[]): Promise<void>
-  $queryRawInWorker<T extends DesktopStateRow = DesktopStateRow>(query: string, ...parameters: (string | number)[]): Promise<T[]>
+  $queryRawInWorker<T = DbRow>(query: string, ...parameters: (string | number)[]): Promise<T[]>
 }
 
 type BatchStatement = { sql: string; parameters: (string | number | null)[] }
@@ -177,14 +173,14 @@ interface DesktopProductStateSnapshot {
 
 interface DesktopStatePayload extends Partial<DesktopProductStateSnapshot> {
   investigations?: unknown[]
-  investigationTraces?: Record<string, unknown>
+  investigationTraces?: JsonObject
 }
 
 const PHASE1_IMPORT_KEY = 'phase1.localstorage.bootstrap'
 
-function asObject(value: unknown): Record<string, unknown> {
+function asObject(value: unknown): JsonObject {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Record<string, unknown>
+    return value as JsonObject
   }
 
   return {}
@@ -382,7 +378,7 @@ function normalizeRunbookLogFilter(value: unknown): RunbookActionRecord['logFilt
 }
 
 /** The thread columns a saveThread patch sets, keyed by column name. */
-function incidentThreadPatchColumns(patch: Record<string, unknown>, now: string): Map<string, string | null> {
+function incidentThreadPatchColumns(patch: JsonObject, now: string): Map<string, string | null> {
   const has = (key: string) => Object.prototype.hasOwnProperty.call(patch, key)
   const columns = new Map<string, string | null>()
   if (has('title')) columns.set('title', asString(patch.title, 'New Incident'))
@@ -425,7 +421,7 @@ function asOptionalNonEmptyString(value: unknown): string | undefined {
   return value
 }
 
-function latestIterationText(value: Record<string, unknown>): string {
+function latestIterationText(value: JsonObject): string {
   if (!Array.isArray(value.iterations)) return ''
 
   const latestIteration = asObject(value.iterations[value.iterations.length - 1])
@@ -639,7 +635,7 @@ function payloadResults(payload: DesktopStatePayload): unknown[] {
   return []
 }
 
-function payloadResultTraces(payload: DesktopStatePayload): unknown {
+function payloadResultTraces(payload: DesktopStatePayload): DesktopStatePayload["resultTraces"] | DesktopStatePayload["investigationTraces"] {
   if (payload.resultTraces !== undefined && typeof payload.resultTraces === 'object') return payload.resultTraces
   if (payload.investigationTraces !== undefined && typeof payload.investigationTraces === 'object') {
     return payload.investigationTraces
@@ -1480,7 +1476,7 @@ export async function appendIncidentThreadMessages(
 
 export function createDesktopStateHandlers(
   db: DesktopStateDatabase,
-): Record<string, RpcHandler> {
+){
   const store = new DesktopStateStore(db)
 
   return {

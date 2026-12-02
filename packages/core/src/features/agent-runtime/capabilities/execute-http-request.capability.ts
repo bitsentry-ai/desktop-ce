@@ -11,7 +11,7 @@ import {
   OrchestrationError,
   runOrchestratedOperation,
 } from '../shared/effect-orchestration'
-import { readBoundedResponseText } from '../../../shared/bounded-response'
+import { readBoundedResponseText } from '../../../shared/read-bounded-response-text'
 
 const HTTP_TIMEOUT_MS = 30_000
 const MAX_RESPONSE_LENGTH = 50_000

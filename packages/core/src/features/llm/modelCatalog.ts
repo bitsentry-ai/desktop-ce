@@ -31,6 +31,14 @@ export const modelReasoningOptionSchema = z.enum([
   "xhigh",
 ]);
 export type ModelReasoningOption = z.infer<typeof modelReasoningOptionSchema>
+export const composerTraitKeySchema = z.enum([
+  "contextWindow",
+  "effort",
+  "fastMode",
+  "thinking",
+  "thinkingLevel",
+]);
+export type ComposerTraitKey = z.infer<typeof composerTraitKeySchema>
 export const providerTypeSchema = z.enum([
   "api",
   "cli",
@@ -94,14 +102,14 @@ export interface ComposerSelectChoice {
 }
 
 export interface ComposerSelectOption {
-  id: string
+  id: ComposerTraitKey
   label: string
   type: 'select'
   options: ComposerSelectChoice[]
 }
 
 export interface ComposerBooleanOption {
-  id: string
+  id: ComposerTraitKey
   label: string
   type: 'boolean'
   defaultValue?: boolean
@@ -660,10 +668,10 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
 
 export function getComposerDefaultTraitValues(
   model: ModelCatalogEntry | undefined,
-): Record<string, string | boolean> {
+): Partial<Record<ComposerTraitKey, string | boolean>> {
   if (model === undefined) return {}
 
-  const defaults: Record<string, string | boolean> = {}
+  const defaults: Partial<Record<ComposerTraitKey, string | boolean>> = {}
   for (const option of getEffectiveComposerOptions(model)) {
     if (option.type === 'select') {
       const defaultChoice = option.options.find((choice) => choice.isDefault === true)

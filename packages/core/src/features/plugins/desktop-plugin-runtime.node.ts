@@ -1,3 +1,4 @@
+import { jsonObjectSchema, jsonValueSchema, type JsonObject, type JsonValue } from "../../shared/json";
 import { refreshLinkedIntegrationResource, type LinkedResourceInput, StoredIntegrationResources, extractIntegrationResources } from "./integration-resources";
 import { IntegrationOperationService } from "./integration-operations";
 import { CustomerReportIntakeService } from "./customer-report-intake-service";
@@ -29,7 +30,7 @@ import {
   type DesktopPluginStoredAuthRecord,
   type DesktopPluginStoredAuthStore,
 } from "./desktop-plugin-auth-store";
-import { loadDesktopLocalPlugins } from "./desktop-local-plugin-loader";
+import { loadDesktopLocalPlugins } from "./load-desktop-local-plugins";
 import {
   DesktopPluginRegistry,
   DesktopPluginRuntimeService,
@@ -194,7 +195,7 @@ function parseStoredStringField(field: DesktopPluginFieldDefinition, rawValue: u
 function parseStoredFieldValue(
   field: DesktopPluginFieldDefinition,
   rawValue: unknown,
-): unknown {
+): JsonValue {
   let normalized: string | undefined;
   if (typeof rawValue === "string") {
     normalized = rawValue.trim();
@@ -205,10 +206,10 @@ function parseStoredFieldValue(
 
   if (field.type === "json") {
     if (typeof rawValue !== "string") {
-      return rawValue;
+      return jsonValueSchema.parse(rawValue);
     }
 
-    return JSON.parse(rawValue);
+    return jsonValueSchema.parse(JSON.parse(rawValue));
   }
 
   if (field.type === "string_array") return parseStoredStringArrayField(field, rawValue);
@@ -219,7 +220,7 @@ function resolveStoredAuth(
   fields: DesktopPluginFieldDefinition[],
   storedValues: DesktopPluginStoredAuthRecord,
 ) {
-  const resolved: Record<string, unknown> = {};
+  const resolved: JsonObject = {};
 
   for (const field of fields) {
     const rawValue = storedValues[field.key];
@@ -239,7 +240,7 @@ function resolveStoredAuth(
 
 function applyFieldDefaults(
   fields: DesktopPluginFieldDefinition[],
-  values: Record<string, unknown>,
+  values: JsonObject,
 ) {
   const resolved = {
     ...values,
@@ -250,7 +251,7 @@ function applyFieldDefaults(
       continue;
     }
 
-    resolved[field.key] = field.defaultValue;
+    resolved[field.key] = jsonValueSchema.parse(field.defaultValue);
   }
 
   return resolved;
@@ -350,7 +351,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     const connection = (await this.listIntegrationConnections()).find((row) => row.id === input.connectionId);
     const plugin = connection ? this.getPlugin(connection.pluginId) : null;
     if (!connection || !plugin) throw new Error("Connection or plugin is unavailable.");
-    const read = (request: { connectionId: string; actionId: string; input: Record<string, unknown> }) => this.executeIntegrationAction(request, { deadlineAt: Date.now() + 30_000 }, { requiredRiskLevel: "read", expectedConnection: connection });
+    const read = (request: { connectionId: string; actionId: string; input: JsonObject }) => this.executeIntegrationAction(request, { deadlineAt: Date.now() + 30_000 }, { requiredRiskLevel: "read", expectedConnection: connection });
     return refreshLinkedIntegrationResource(input, this.getIntegrationResources(), { connection, plugin, execute: read, read });
   }
   private resources?: StoredIntegrationResources;
@@ -426,7 +427,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   override async executeIntegrationAction(
-    request: { connectionId: string; actionId: string; input: Record<string, unknown> },
+    request: { connectionId: string; actionId: string; input: JsonObject },
     operation?: DesktopPluginOperationContext,
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {
@@ -453,7 +454,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {
     const plugin = this.getPlugin(request.pluginId);
-    let auth = request.auth ?? {};
+    let auth = jsonObjectSchema.parse(request.auth ?? {});
 
     if (plugin !== null) {
       const storedValues = await this.storedAuthStore.get(request.pluginId);

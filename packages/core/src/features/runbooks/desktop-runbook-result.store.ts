@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
-import { jsonObjectSchema } from '../../shared/json'
+import { isRecord } from '../../shared/values'
 import {
   createInterruptedExecutionSnapshot,
   parseExecutionSnapshot as parseSharedExecutionSnapshot,
@@ -63,16 +63,14 @@ interface InvestigationSessionTable {
 export interface DesktopRunbookResultDatabase {
   investigationSession: InvestigationSessionTable
   auditLog?: {
-    create(args: { data: DbRow }): Promise<unknown>
+    create(args: { data: DbRow }): Promise<DbRow>
   }
-  $executeRawUnsafe(query: string): Promise<unknown>
-  $queryRawUnsafe<T extends DesktopRunbookResultRow = DesktopRunbookResultRow>(
+  $executeRawUnsafe(query: string): Promise<null>
+  $queryRawUnsafe<T = DesktopRunbookResultRow>(
     query: string,
   ): Promise<T[]>
   $transaction?<T>(operation: () => Promise<T>): Promise<T>
 }
-
-const runbookSessionRowSchema = jsonObjectSchema
 
 function isTerminalExecutionStatus(
   status: RunbookExecutionRecord['status'],
@@ -106,12 +104,11 @@ function asIsoTimestamp(value: unknown): string | null {
 }
 
 function parseRowExecutionSnapshot(row: unknown): RunbookExecutionRecord | null {
-  if (row === null || row === undefined) {
+  if (!isRecord(row)) {
     return null
   }
 
-  const session = runbookSessionRowSchema.parse(row)
-  return parseExecutionSnapshot(asString(session.executionSnapshotJson))
+  return parseExecutionSnapshot(asString(row.executionSnapshotJson))
 }
 
 export interface CreateRunbookResultSessionInput {
@@ -527,16 +524,16 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     const staleHeartbeatBefore = Date.now() - heartbeatGraceMs
 
     for (const row of rows) {
-      const session = runbookSessionRowSchema.parse(row)
-      const resultId = asString(session.id)
+      if (!isRecord(row)) continue
+      const resultId = asString(row.id)
       if (resultId.length === 0) continue
-      const executionId = asString(session.executionId)
+      const executionId = asString(row.executionId)
 
       // Startup recovery must never be fatal: a row this sweep cannot reconcile
       // is exactly the kind of row it exists to clean up, so report it and keep
       // going instead of aborting the sweep (and, at startup, the whole app).
       try {
-        const persistedSnapshot = parseRowExecutionSnapshot(session)
+        const persistedSnapshot = parseRowExecutionSnapshot(row)
         if (
           persistedSnapshot !== null &&
           isTerminalExecutionStatus(persistedSnapshot.status)
@@ -559,7 +556,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         }
 
         await this.inTransaction(async () => {
-          await this.markSessionInterrupted(resultId, session, completedAt)
+          await this.markSessionInterrupted(resultId, row, completedAt)
           await this.recordStaleRecoveryAudit(resultId, executionId, completedAt)
           if (executionId.length > 0) {
             await this.completeExecutionControl(executionId, 'stale-recovery', completedAt)
@@ -617,7 +614,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
   }
 
   private interruptedSnapshotJson(
-    session: Record<string, unknown>,
+    session: DbRow,
     completedAt: string,
   ): string | null {
     const snapshot = parseExecutionSnapshot(asString(session.executionSnapshotJson))
@@ -635,7 +632,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
   private async markSessionInterrupted(
     resultId: string,
-    session: Record<string, unknown>,
+    session: DbRow,
     completedAt: string,
   ): Promise<void> {
     const startedAt = asString(session.startedAt)

@@ -494,7 +494,7 @@ export interface DeleteArgs {
   where: WhereInput
 }
 
-interface DeleteManyArgs {
+export interface DeleteManyArgs {
   where?: WhereInput
 }
 
@@ -780,6 +780,10 @@ function normalizeSqliteValue(
   return value
 }
 
+function isDbColumnFilter(value: WhereInput[string]): value is DbColumnFilter {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
+}
+
 function isPlainObject(value: unknown): value is DbRow {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
 }
@@ -855,7 +859,7 @@ export class DbClient {
   }
 
   /** Read-only query on the worker connection; it sees only committed data. */
-  async $queryRawInWorker<T extends Record<string, unknown> = Record<string, unknown>>(
+  async $queryRawInWorker<T = DbRow>(
     statement: string,
     ...parameters: (string | number | bigint | Buffer | null)[]
   ): Promise<T[]> {
@@ -868,12 +872,12 @@ export class DbClient {
     }
   }
 
-  $executeRawUnsafe(statement: string): Promise<unknown> {
+  $executeRawUnsafe(statement: string): Promise<null> {
     this.sqlite.exec(statement)
     return Promise.resolve(null)
   }
 
-  $queryRawUnsafe<T extends Record<string, unknown> = Record<string, unknown>>(
+  $queryRawUnsafe<T = DbRow>(
     statement: string,
   ): Promise<T[]> {
     const prepared = this.sqlite.prepare(statement)
@@ -882,7 +886,7 @@ export class DbClient {
   }
 
   /** Parameterized single-statement access for operational stores. */
-  $queryRaw<T extends Record<string, unknown> = Record<string, unknown>>(
+  $queryRaw<T = DbRow>(
     statement: string,
     ...parameters: (string | number | bigint | Buffer | null)[]
   ): Promise<T[]> {
@@ -1116,12 +1120,10 @@ export class DbClient {
     const rows = query.all() as Array<{ groupValue: SqliteCellValue | null; count: number }>
     const countAsObject = isPlainObject(args._count)
 
-    const grouped = rows.map((row): GroupRow => {
+    const grouped = rows.map((row) => {
       const value = this.hydrateField(model, groupField, row.groupValue ?? null)
       const countValue = row.count
-      const result: GroupRow = { _count: countAsObject ? { _all: countValue } : countValue }
-      result[groupField] = value
-      return result
+      return { _count: countAsObject ? { _all: countValue } : countValue, [groupField]: value }
     })
     return Promise.resolve(grouped)
   }
@@ -1196,7 +1198,7 @@ export class DbClient {
       return isNull(column)
     }
 
-    if (!isPlainObject(rawValue)) {
+    if (!isDbColumnFilter(rawValue)) {
       return eq(column, normalizeSqliteValue(rawValue ?? null))
     }
 
@@ -1328,7 +1330,7 @@ export class DbClient {
     return desc(column)
   }
 
-  private prepareData(model: ModelName, data: DbRow): DbRow {
+  private prepareData(model: ModelName, data: DbRow){
     const prepared: DbRow = {}
     for (const [field, value] of Object.entries(data)) {
       if (value === undefined) continue
@@ -1337,14 +1339,14 @@ export class DbClient {
     return prepared
   }
 
-  private applyCreateDefaults(model: ModelName, prepared: DbRow): DbRow {
+  private applyCreateDefaults(model: ModelName, prepared: DbRow){
     const output = { ...prepared }
     applyModelCreateDefaults(model, output)
     applyTimestampCreateDefaults(model, output)
     return output
   }
 
-  private applyUpdateDefaults(model: ModelName, prepared: DbRow): DbRow {
+  private applyUpdateDefaults(model: ModelName, prepared: DbRow){
     const output = { ...prepared }
     if (dateColumnsByModel[model].has('updatedAt') && output.updatedAt === undefined) {
       output.updatedAt = new Date().toISOString()
@@ -1361,7 +1363,7 @@ export class DbClient {
     return value
   }
 
-  private hydrateRow(model: ModelName, row: DbRow): DbRow {
+  private hydrateRow(model: ModelName, row: DbRow){
     const hydrated = { ...row }
     for (const [field, value] of Object.entries(hydrated)) {
       hydrated[field] = this.hydrateField(model, field, value)
@@ -1383,7 +1385,7 @@ export class DbClient {
     return value
   }
 
-  private applySelect(row: DbRow, select: SelectInput): DbRow {
+  private applySelect(row: DbRow, select: SelectInput){
     const selected: DbRow = {}
     for (const [field, enabled] of Object.entries(select)) {
       if (enabled) selected[field] = row[field]

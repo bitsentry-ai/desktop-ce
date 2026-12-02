@@ -2,7 +2,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import {
   createDesktopRunbookArtifactFile,
-} from "./desktop-runbook-artifact-file";
+} from "./create-desktop-runbook-artifact-file";
 
 const artifactFile = createDesktopRunbookArtifactFile({
   parseYaml,

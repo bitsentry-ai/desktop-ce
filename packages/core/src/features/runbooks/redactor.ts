@@ -58,17 +58,17 @@ export class SecureRedactor {
   }
 
   redact<T>(value: T): T {
-    return this.redactValue(value, new WeakMap()) as T;
+    return this.redactValue(value, new WeakMap());
   }
 
-  private redactValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  private redactValue<T>(value: T, seen: WeakMap<object, unknown>): T {
     if (typeof value === "string") {
-      return this.redactString(value);
+      return this.redactString(value) as T;
     }
 
     if (Array.isArray(value)) {
       if (seen.has(value)) {
-        return seen.get(value);
+        return seen.get(value) as T;
       }
 
       const redacted: unknown[] = [];
@@ -76,35 +76,37 @@ export class SecureRedactor {
       for (const item of value) {
         redacted.push(this.redactValue(item, seen));
       }
-      return redacted;
+      return redacted as T;
     }
 
-    if (!isPlainRecord(value)) {
+    if (value === null || typeof value !== "object") {
+      return value;
+    }
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
       return value;
     }
 
     if (seen.has(value)) {
-      return seen.get(value);
+      return seen.get(value) as T;
     }
 
-    const redacted: Record<string, unknown> = {};
+    const redacted = {} as T;
     seen.set(value, redacted);
 
     for (const [key, item] of Object.entries(value)) {
-      redacted[key] = this.redactValue(item, seen);
+      Object.defineProperty(redacted, key, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: this.redactValue(item, seen),
+      });
     }
 
     return redacted;
   }
 }
 
-export function createSecureRedactor(descriptors: SecureValueDescriptor[]): SecureRedactor { return new SecureRedactor(descriptors); }
-
-const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
+export function createSecureRedactor(descriptors: SecureValueDescriptor[]): SecureRedactor {
+  return new SecureRedactor(descriptors);
+}

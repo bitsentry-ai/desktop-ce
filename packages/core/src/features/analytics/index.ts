@@ -1,3 +1,3 @@
 export * from './desktop-telemetry-consent'
-export * from './desktop-sentry'
-export * from './desktop-sentry-bindings'
+export * from './create-desktop-sentry'
+export * from './create-desktop-sentry-bindings'

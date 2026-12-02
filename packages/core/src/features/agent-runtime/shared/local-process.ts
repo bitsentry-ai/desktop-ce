@@ -21,6 +21,7 @@ export interface ProcessTerminationResult {
 export interface ProcessTerminationOptions {
   graceMs?: number
   forceKillWaitMs?: number
+  spawnProcess?: typeof spawn
 }
 
 type TerminableProcess = Pick<ChildProcess, 'pid' | 'exitCode' | 'signalCode' | 'kill' | 'once' | 'removeListener'>
@@ -85,10 +86,14 @@ async function waitUntil(isGone: () => boolean, timeoutMs: number): Promise<bool
   return true
 }
 
-async function killWindowsTree(child: TerminableProcess, timeoutMs: number): Promise<void> {
+async function killWindowsTree(
+  child: TerminableProcess,
+  timeoutMs: number,
+  spawnProcess: typeof spawn,
+): Promise<void> {
   const killed = await new Promise<boolean>((resolve) => {
     try {
-      const taskkill = spawn('C:\\Windows\\System32\\taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
+      const taskkill = spawnProcess('C:\\Windows\\System32\\taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], {
         stdio: 'ignore',
         windowsHide: true,
       })
@@ -152,7 +157,7 @@ export async function terminateProcessTree(
   const forceKillWaitMs = resolveDelay(options.forceKillWaitMs, DEFAULT_PROCESS_FORCE_KILL_WAIT_MS)
   if (process.platform === 'win32') {
     if (hasExited(child)) return result('already-exited')
-    await killWindowsTree(child, forceKillWaitMs)
+    await killWindowsTree(child, forceKillWaitMs, options.spawnProcess ?? spawn)
     return result(await waitForProcessExit(child, forceKillWaitMs) ? 'forcefully-terminated' : 'termination-unconfirmed')
   }
 

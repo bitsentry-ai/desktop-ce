@@ -1,3 +1,4 @@
+import { jsonObjectSchema } from "../../shared/json";
 import { z } from "zod";
 import { defineHttpEndpointContract } from "../../kernel/http-contract";
 import { errorSourceTypeSchema } from "./error-sources.schemas";
@@ -25,7 +26,7 @@ export const externalSourceQueryResponseSchema = z.object({
   output: z.string(),
   issueCount: z.number().int().nonnegative(),
   hasMore: z.boolean(),
-  items: z.array(z.record(z.string(), z.unknown())).optional(),
+  items: z.array(jsonObjectSchema).optional(),
 });
 
 export type ExternalSourceQueryRequest = z.infer<

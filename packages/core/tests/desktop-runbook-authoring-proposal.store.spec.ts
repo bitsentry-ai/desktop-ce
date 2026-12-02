@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 import { createRunbookCreationProposal } from '../src/features/runbooks/authoring'
 import { SqliteRunbookAuthoringProposalStore } from '../src/features/runbooks/desktop-runbook-authoring-proposal.store'
@@ -23,10 +24,10 @@ describe('SqliteRunbookAuthoringProposalStore', () => {
         }],
       },
     })
-    const rows: Array<Record<string, unknown>> = []
+    const rows: Array<JsonObject> = []
     const delegate = {
       findMany: vi.fn().mockImplementation(() => Promise.resolve(rows)),
-      upsert: vi.fn().mockImplementation(({ create }: { create: Record<string, unknown> }) => {
+      upsert: vi.fn().mockImplementation(({ create }: { create: JsonObject }) => {
         rows.splice(0, rows.length, create)
         return Promise.resolve(create)
       }),

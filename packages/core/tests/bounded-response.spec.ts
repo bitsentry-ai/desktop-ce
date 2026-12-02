@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readBoundedResponseText } from "../src/shared/bounded-response";
+import { readBoundedResponseText } from "../src/shared/read-bounded-response-text";
 
 describe("readBoundedResponseText", () => {
   it("stops reading an endless body at the limit", async () => {

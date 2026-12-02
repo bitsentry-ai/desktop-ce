@@ -40,7 +40,7 @@ type DesktopUpdaterWindow = {
 type DesktopUpdaterIpcMain = {
   handle(
     channel: string,
-    listener: (_event: unknown, ...args: unknown[]) => unknown,
+    listener: (_event: unknown, ...args: unknown[]) => import('../desktop/desktop-ipc-dispatcher').DesktopIpcResult | Promise<import('../desktop/desktop-ipc-dispatcher').DesktopIpcResult>,
   ): void
   removeHandler(channel: string): void
 }
@@ -76,8 +76,8 @@ type DesktopAutoUpdaterPort = {
     listener: (info: DesktopUpdaterUpdateInfo) => void,
   ): void
   on(event: 'error', listener: (error: unknown) => void): void
-  checkForUpdates(): Promise<unknown>
-  downloadUpdate(): Promise<unknown>
+  checkForUpdates(): Promise<object | null>
+  downloadUpdate(): Promise<string[]>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
   removeAllListeners(): void
 }
@@ -128,10 +128,7 @@ function toMessage(error: unknown): string {
 
 export function startDesktopAutoUpdater(
   options: StartDesktopAutoUpdaterOptions,
-): {
-  stop: () => void
-  getState: () => UpdaterState
-} {
+){
   let state = createInitialState({
     currentVersion: options.currentVersion,
     disabledReasonCode: options.disabledReasonCode,

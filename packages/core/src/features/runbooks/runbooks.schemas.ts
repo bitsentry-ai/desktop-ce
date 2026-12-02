@@ -1,3 +1,4 @@
+import { jsonObjectSchema } from "../../shared/json";
 import { z } from "zod";
 import { errorSourceTypeSchema } from "../error-sources/error-sources.schemas";
 import { globalVariableKeySchema } from "./globals.schemas";
@@ -443,7 +444,7 @@ export const executionStepSchema = z.object({
   type: runbookActionTypeSchema,
   title: z.string(),
   status: executionStepStatusSchema,
-  input: z.record(z.string(), z.unknown()).optional(),
+  input: jsonObjectSchema.optional(),
   startedAt: z.string().optional(),
   completedAt: z.string().optional(),
   output: z.string().optional(),
@@ -459,8 +460,8 @@ export const executionStepSchema = z.object({
       }),
     )
     .optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  structuredOutput: z.record(z.string(), z.unknown()).optional(),
+  metadata: jsonObjectSchema.optional(),
+  structuredOutput: jsonObjectSchema.optional(),
 });
 
 // Execution summary schema (for list view)

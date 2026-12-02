@@ -9,7 +9,7 @@ import {
   type DesktopPluginStoredAuthRecord,
   type DesktopPluginStoredAuthStore,
 } from '../src/features/plugins'
-import { createDesktopPluginHandlers } from '../src/features/plugins/desktop-plugin.handlers'
+import { createDesktopPluginHandlers } from '../src/features/plugins/create-desktop-plugin-handlers'
 import { createDesktopNodePluginRuntimeService } from '../src/features/plugins/node'
 
 const connectionId = '11111111-1111-4111-8111-111111111111'

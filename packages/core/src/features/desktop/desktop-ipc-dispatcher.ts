@@ -11,7 +11,9 @@ export interface DesktopIpcError {
   field?: string;
 }
 
-export type DesktopIpcHandler = (payload: unknown) => Promise<unknown>;
+export type DesktopIpcResult = JsonValue | object | undefined
+
+export type DesktopIpcHandler = (payload: unknown) => Promise<DesktopIpcResult> | Promise<void>;
 
 type RateLimitBucket = { windowStart: number; count: number };
 type CoreError = Error & { code: string; field?: string };
@@ -25,7 +27,7 @@ interface DesktopIpcLogger {
 interface DesktopIpcDispatcherOptions {
   logger: DesktopIpcLogger;
   captureException: (error: unknown, context: JsonObject) => void;
-  validatePayload: (channel: DesktopRpcChannel, payload: unknown) => unknown;
+  validatePayload: (channel: DesktopRpcChannel, payload: unknown) => JsonValue;
 }
 
 export class DesktopIpcDispatchError
@@ -66,7 +68,7 @@ export class DesktopIpcDispatcher {
     this.options.logger.info(`[ipc] Registered ${entries.length} handlers (${this.handlers.size} total)`);
   }
 
-  async dispatch(channel: string, payload: unknown): Promise<unknown> {
+  async dispatch(channel: string, payload: unknown): Promise<DesktopIpcResult> {
     if (!isDesktopRpcChannel(channel)) {
       throw new DesktopIpcDispatchError({
         code: "forbidden",
@@ -86,7 +88,8 @@ export class DesktopIpcDispatcher {
 
     try {
       const validatedPayload = this.options.validatePayload(channel, payload);
-      return await handler(validatedPayload);
+      const result = await handler(validatedPayload);
+      return result as DesktopIpcResult;
     } catch (error: unknown) {
       throw this.normalizeDispatchError(error, channel, payload);
     }

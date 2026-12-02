@@ -28,7 +28,7 @@ import {
 } from "./desktop-sqlite-row";
 
 export interface ErrorSourceDatabase {
-  errorSource: DbClient['errorSource'];
+  errorSource: Pick<DbClient['errorSource'], 'create' | 'findUnique' | 'findFirst' | 'findMany' | 'count' | 'update' | 'updateMany' | 'upsert' | 'delete' | 'deleteMany' | 'groupBy'>;
 }
 
 export class SqliteErrorSourcesRepositoryAdapter {
@@ -164,9 +164,9 @@ export class SqliteErrorSourcesRepositoryAdapter {
   }
 
   private addDefinedUpdateValue(
-    data: Record<string, unknown>,
+    data: DbRow,
     key: string,
-    value: unknown,
+    value: import("../desktop/desktop-database-client").SqliteCellValue | undefined,
   ): void {
     if (value === undefined) {
       return;

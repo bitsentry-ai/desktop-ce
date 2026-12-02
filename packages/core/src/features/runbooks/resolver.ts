@@ -1,3 +1,5 @@
+import type { JsonObject, JsonValue } from "../../shared/json";
+import { jsonValueSchema } from '../../shared/json'
 import { getSecureRedactionMarker } from "./redactor";
 import { isRecord } from "../../shared/values";
 import { z } from "zod";
@@ -19,13 +21,13 @@ export interface TemplateStepOutputRecord {
   actionId?: string;
   order: number;
   status: string;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   output?: string;
   error?: string;
   exitCode?: number;
   statusCode?: number;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
 }
 
 export interface TemplateResolverContext {
@@ -399,7 +401,7 @@ function compareRunbookOrder(
   return 1;
 }
 
-const getPathValue = (value: unknown, path: string[]): unknown => {
+const getPathValue = (value: unknown, path: string[]): JsonValue | undefined => {
   let current = value;
 
   for (const segment of path) {
@@ -420,7 +422,8 @@ const getPathValue = (value: unknown, path: string[]): unknown => {
     return undefined;
   }
 
-  return current;
+  const parsed = jsonValueSchema.safeParse(current);
+  return parsed.success ? parsed.data : undefined;
 };
 
 const stringifyTemplateValue = (value: unknown): string | undefined => {

@@ -1,3 +1,5 @@
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { IntegrationConnection } from "./integration-connections";
 import type { DesktopPluginStoredAuthStore } from "./desktop-plugin-auth-store";
@@ -5,7 +7,7 @@ import { observeTicketDeadlines } from "./ticket-deadlines";
 export const integrationResourceSchema = z.object({
   threadId: z.string().min(1), connectionId: z.uuid(), connectionName: z.string(),
   resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200),
-  url: z.url(), title: z.string(), state: z.record(z.string(), z.unknown()),
+  url: z.url(), title: z.string(), state: jsonObjectSchema,
   stateVersion: z.number().int().positive().optional(),
   observedAt: z.string(), selected: z.boolean().optional(),
 });
@@ -15,11 +17,28 @@ export interface IntegrationResourceStore {
   save(resources: IntegrationResource[]): Promise<void>;
   select(threadId: string, connectionId: string, resourceType: string, externalId: string, selected: boolean): Promise<void>;
 }
-function record(value: unknown): Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
-function text(value: unknown): string { return typeof value === "string" || typeof value === "number" ? String(value) : ""; }
+function record(value: unknown): JsonObject {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    return value as JsonObject;
+  }
+  return {};
+}
+function text(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return "";
+}
 function safeUrl(value: unknown, base: string): string | undefined {
   if (!text(value)) return undefined;
-  try { const url = new URL(text(value), base); const target = new URL(base); return url.protocol === "https:" && url.origin === target.origin && !url.username && !url.password ? url.toString() : undefined; } catch { return undefined; }
+  try {
+    const url = new URL(text(value), base);
+    const target = new URL(base);
+    if (url.protocol === "https:" && url.origin === target.origin && !url.username && !url.password) {
+      return url.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }
 const DEFAULT_TICKET_STATE_KEYS = ["ref", "status", "agent_id", "team_id"];
 const MAX_STATE_TEXT = 200;
@@ -30,7 +49,10 @@ function isStateValue(value: unknown): value is string | number | boolean {
 /** A card title must be short too: a title field mapped to a long text attribute falls back to the reference. */
 /** A ticket ID that survives the number conversion the iTop read needs; anything larger would be rounded to another ticket. */
 const isTicketId = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) >= 1;
-function shortText(value: unknown): string { return isStateValue(value) ? text(value) : ""; }
+function shortText(value: unknown): string {
+  if (isStateValue(value)) return text(value);
+  return "";
+}
 /** The attributes a follow-up needs: the mapped reference and state, plus whatever the mapping requires to assign a ticket. */
 function ticketStateKeys(mapping: IntegrationConnection["ticketMapping"]): string[] {
   if (mapping === undefined) return DEFAULT_TICKET_STATE_KEYS;
@@ -138,7 +160,7 @@ export function linkedResourceRead(
   plugin: import("./plugins.types").DesktopPluginDescriptor,
   ticketMapping: IntegrationConnection["ticketMapping"],
   resource: Pick<IntegrationResource, "resourceType" | "externalId" | "state">,
-): { className: string | undefined; actionId: string; input: Record<string, unknown> } {
+){
   const ticket = plugin.id === "itop" && resource.resourceType === "ticket";
   const actionId = resourceReadAction(plugin, resource.resourceType);
   const action = plugin.actions.find((item) => item.id === actionId);

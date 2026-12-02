@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createDesktopRunbookGateway } from "../src/features/runbooks/desktop-runbook.gateway";
+import { createDesktopRunbookGateway } from "../src/features/runbooks/create-desktop-runbook-gateway";
 import type { RunbookExecutionRecord } from "../src/features/runbooks/desktop-runbook.types";
 
 const HOUR_MS = 60 * 60 * 1000;

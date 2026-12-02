@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { telemetryActionConfigWithCliSchema } from "./runbooks.schemas";
 import type {
   RunbookActionParameter,
@@ -340,15 +341,13 @@ function actionTextContainsFindingValues(
 }
 
 // Lookups of existing Wazuh records. Literal IDs only, so a template cannot name another action at run time.
-const EXISTING_RECORD_LOOKUPS: Readonly<Record<string, readonly string[]>> = {
-  wazuh: ["query_issues", "search_alerts", "summarize_vulnerabilities", "list_vulnerabilities"],
-};
+const WAZUH_EXISTING_RECORD_LOOKUPS = ["query_issues", "search_alerts", "summarize_vulnerabilities", "list_vulnerabilities"];
 
 /** A query that names a finding's CVE and package reads the existing record; it does not evaluate the finding. */
 function isExistingRecordLookup(action: RunbookActionRecord): boolean {
   return (
     action.type === "plugin" &&
-    EXISTING_RECORD_LOOKUPS[normalizeString(action.pluginId)]?.includes(normalizeString(action.pluginActionId)) === true
+    normalizeString(action.pluginId) === "wazuh" && WAZUH_EXISTING_RECORD_LOOKUPS.includes(normalizeString(action.pluginActionId))
   );
 }
 
@@ -615,7 +614,7 @@ function stableSerialize(value: unknown): string {
   }
 
   if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
+    const entries = Object.entries(value as JsonObject)
       .filter(([, entryValue]) => entryValue !== undefined)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(

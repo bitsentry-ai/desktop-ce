@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -55,7 +56,8 @@ function makeShellRunbook(): RunbookRecord {
 }
 
 function createInMemoryResultStore(
-  requestExecutionCancellation: () => Promise<boolean>,
+  requestExecutionCancellation: RunbookResultPersistence["requestExecutionCancellation"],
+  overrides: Partial<RunbookResultPersistence> = {},
 ): RunbookResultPersistence {
   const snapshots = new Map<string, RunbookExecutionRecord>()
   const resultToExecution = new Map<string, string>()
@@ -82,6 +84,7 @@ function createInMemoryResultStore(
     isExecutionCancellationRequested: async () => false,
     completeExecutionControl: async () => {},
     markStaleRunningSessionsFailed: async () => 0,
+    ...overrides,
   }
 }
 
@@ -187,12 +190,10 @@ describe('RunbookExecutionService lifecycle', () => {
 
   it('persists cancellation intent when no live session is available', async () => {
     let requestedExecutionId: string | undefined
-    const resultStore = {
-      requestExecutionCancellation: async (executionId: string) => {
-        requestedExecutionId = executionId
-        return true
-      },
-    } as unknown as RunbookResultPersistence
+    const resultStore = createInMemoryResultStore(async (executionId) => {
+      requestedExecutionId = executionId
+      return true
+    })
     const service = new RunbookExecutionService(
       {} as never,
       {} as never,
@@ -222,14 +223,13 @@ describe('RunbookExecutionService lifecycle', () => {
   it('reconciles a stale running result before declaring cancellation unavailable', async () => {
     const executionId = randomUUID()
     let reconciled = false
-    const resultStore = {
-      requestExecutionCancellation: async () => false,
+    const resultStore = createInMemoryResultStore(async () => false, {
       markStaleRunningSessionsFailed: async () => { reconciled = true; return 1 },
       getExecutionSnapshotByExecutionId: async () => {
         if (reconciled) return { executionId, status: 'failed' };
         return { executionId, status: 'running' };
       },
-    } as unknown as RunbookResultPersistence
+    })
     const service = new RunbookExecutionService(
       {} as never, {} as never, {} as never, {} as never, resultStore,
       () => null, undefined, undefined, {} as never,
@@ -312,7 +312,7 @@ describe('RunbookExecutionService plugin steps', () => {
   async function runPluginStep(step: {
     pluginId: string
     pluginActionId: string
-    pluginInput: Record<string, unknown>
+    pluginInput: JsonObject
     pluginSource: string
     storedAuth: DesktopPluginStoredAuthRecord
   }): Promise<RunbookExecutionRecord | null> {

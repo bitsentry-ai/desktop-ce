@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 import { IntegrationOperationService, type IntegrationWriteRuntime } from '../src/features/plugins/integration-operations'
 import { StoredIntegrationOperations } from '../src/features/plugins/integration-operation-store'
@@ -195,7 +196,7 @@ const fieldsOf = (...keys: string[]) => keys.map((key) => ({ key, label: key, ty
 
 function itopSetup() {
   // A fake iTop: it holds one ticket's state and records every write it receives.
-  const remote = { status: 'resolved', readable: true, writes: [] as Array<Record<string, unknown>> }
+  const remote = { status: 'resolved', readable: true, writes: [] as unknown[] }
   const mapping = itopTicketMappingSchema.parse({
     className: 'UserRequest', fields: { title: 'title' }, requiredFields: noRequiredFields,
     stimuli: { assign: { stimulus: 'ev_assign', from: ['new'] }, close: { stimulus: 'ev_close', from: ['resolved'] } },
@@ -210,7 +211,7 @@ function itopSetup() {
         { id: 'get_object', title: 'Read', description: 'Read', riskLevel: 'read', fields: fieldsOf('class', 'id', 'outputFields') },
       ],
     },
-    execute: vi.fn(async (request) => { remote.writes.push(request as unknown as Record<string, unknown>); return { ok: true, status: 200, data: { code: 0 } } }),
+    execute: vi.fn(async (request) => { remote.writes.push(request); return { ok: true, status: 200, data: { code: 0 } } }),
     read: vi.fn(async () => {
       if (remote.readable) {
         return {
@@ -226,7 +227,7 @@ function itopSetup() {
       }
       return { ok: false, status: 502 };
     }),
-  } as unknown as IntegrationWriteRuntime
+  } satisfies IntegrationWriteRuntime
   const service = new IntegrationOperationService(memoryStore(), async () => runtime)
   const proposeClose = () => service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'UserRequest', id: 12, stimulus: 'ev_close' } }, { ticketOperation: 'close' })
   return { remote, runtime, service, mapping, proposeClose }
@@ -325,7 +326,7 @@ describe('iTop write approval re-checks what may have changed since the preview'
   ])('never proposes a direct change to %s', async (_label, statusField, attribute) => {
     const { runtime, mapping, service } = itopSetup()
     runtime.connection.ticketMapping = { ...mapping, statusField }
-    const closeDirectly = (fields: Record<string, unknown>, ticketOperation: 'internal_log' | 'public_log') =>
+    const closeDirectly = (fields: JsonObject, ticketOperation: 'internal_log' | 'public_log') =>
       service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'UserRequest', id: 12, fields } }, { ticketOperation })
 
     await expect(closeDirectly({ [attribute]: 'closed' }, 'internal_log')).rejects.toThrow('configured lifecycle operation')
@@ -377,7 +378,7 @@ it('refuses to propose an Outline update that does not name the revision that wa
     { key: 'id', label: 'ID', type: 'string', required: true }, { key: 'text', label: 'Text', type: 'string', required: true },
     { key: 'lastRevision', label: 'Expected revision', type: 'number', required: false },
   ] })
-  const update = (input: Record<string, unknown>) => service.propose('thread', { connectionId: runtime.connection.id, actionId: 'update_document', input })
+  const update = (input: JsonObject) => service.propose('thread', { connectionId: runtime.connection.id, actionId: 'update_document', input })
 
   await expect(update({ id: 'doc', text: 'New text' })).rejects.toThrow('revision')
   expect(await service.list('thread')).toEqual([])

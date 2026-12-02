@@ -1,3 +1,4 @@
+import { jsonObjectSchema, jsonValueSchema, type JsonObject, type JsonValue } from "../../shared/json";
 import { hasPluginCredentials, validatePluginConnectionConfig, validatePluginResourceState } from "@bitsentry/plugin-sdk";
 import type { IntegrationConnection, IntegrationConnectionInput } from "./integration-connections";
 import { z, type ZodType } from "zod";
@@ -24,7 +25,7 @@ import {
   desktopPluginExecutionResultSchema,
   desktopPluginDescriptorSchema,
 } from "./plugins.types";
-import type { LoadedDesktopCodePlugin } from "./desktop-local-plugin-loader";
+import type { LoadedDesktopCodePlugin } from "./load-desktop-local-plugins";
 
 type PluginActionRuntime = {
   id: string;
@@ -33,11 +34,11 @@ type PluginActionRuntime = {
   riskLevel: "read" | "write";
   fields: DesktopPluginFieldDefinition[];
   referencePath?: string;
-  inputSchema: ZodType<Record<string, unknown>>;
+  inputSchema: ZodType<JsonObject>;
   execute(input: {
-    config?: Record<string, unknown>;
-    auth: Record<string, unknown>;
-    input: Record<string, unknown>;
+    config?: JsonObject;
+    auth: JsonObject;
+    input: JsonObject;
     operation?: DesktopPluginOperationContext;
   }): Promise<DesktopPluginExecutionResult>;
 };
@@ -58,11 +59,11 @@ type LoadedPluginRuntimeContext = {
 
 export function buildPluginInputSchema(
   fields: DesktopPluginFieldDefinition[],
-): ZodType<Record<string, unknown>> {
-  const shape: Record<string, z.ZodType> = {};
+): ZodType<JsonObject> {
+  const shape: Record<string, z.ZodType<JsonValue | undefined>> = {};
 
   for (const field of fields) {
-    let schema: z.ZodType;
+    let schema: z.ZodType<JsonValue | undefined>;
     switch (field.type) {
       case "number":
         schema = z.number();
@@ -71,7 +72,7 @@ export function buildPluginInputSchema(
         schema = z.boolean();
         break;
       case "json":
-        schema = z.unknown();
+        schema = jsonValueSchema;
         break;
       case "string_array":
         schema = z.array(z.string());
@@ -89,7 +90,7 @@ export function buildPluginInputSchema(
     }
 
     if (field.defaultValue !== undefined) {
-      schema = schema.default(field.defaultValue);
+      schema = schema.default(jsonValueSchema.parse(field.defaultValue));
     } else if (!field.required) {
       schema = schema.optional();
     }
@@ -111,15 +112,15 @@ function createPluginHostContext(
   };
 }
 
-function validateNormalizedResources(plugin: DesktopCodePlugin, data: unknown): unknown {
+function validateNormalizedResources<T>(plugin: DesktopCodePlugin, data: T): T {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return data;
-  const result = data as Record<string, unknown>;
+  const result = data as JsonObject;
   if (!Array.isArray(result.resources)) return data;
   const resources = result.resources.map((value: unknown) => {
     const resource = z.object({ resourceType: z.string(), stateVersion: z.number().int().positive(), state: z.unknown() }).passthrough().parse(value);
     return { ...resource, state: validatePluginResourceState(plugin, resource.resourceType, resource.stateVersion, resource.state) };
   });
-  return { ...result, resources };
+  return { ...result, resources } as T;
 }
 
 function createActionRuntime(
@@ -201,16 +202,16 @@ function createPluginRuntime(
   };
 }
 
-function normalizeOptionalRecord(value: unknown): Record<string, unknown> {
+function normalizeOptionalRecord(value: unknown): JsonObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return {};
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function defaultResolveErrorSourceSetup(
-  setupValues: Record<string, unknown>,
+  setupValues: JsonObject,
 ): DesktopPluginPersistedDataSourceSetup {
   return {
     configuration: { ...setupValues },
@@ -243,7 +244,7 @@ function defaultBuildErrorSourceAuth(
 
 function defaultBuildErrorSourceProbeAuth(
   persistedSetup: DesktopPluginPersistedDataSourceSetup,
-): Record<string, unknown> {
+): JsonObject {
   return defaultBuildErrorSourceAuth({
     sourceType: "plugin",
     accessTokenRef: persistedSetup.accessTokenRef,
@@ -283,8 +284,10 @@ export class DesktopPluginRegistry {
     return this.plugins.get(pluginId)?.descriptor ?? null;
   }
 
-  validateConnectionConfig(pluginId: string, version: number, value: unknown): Record<string, unknown> {
-    return validatePluginConnectionConfig(this.plugins.get(pluginId)?.codePlugin, version, value);
+  validateConnectionConfig(pluginId: string, version: number, value: unknown): JsonObject {
+    return jsonObjectSchema.parse(
+      validatePluginConnectionConfig(this.plugins.get(pluginId)?.codePlugin, version, value),
+    );
   }
 
   getAction(pluginId: string, actionId: string): PluginActionRuntime | null {
@@ -328,7 +331,7 @@ export class DesktopPluginRuntimeService {
     throw new Error("Integration connection storage is not available in this runtime.");
   }
 
-  async executeIntegrationAction(_request: { connectionId: string; actionId: string; input: Record<string, unknown> }, _operation?: DesktopPluginOperationContext, _policy?: DesktopPluginExecutionPolicy): Promise<DesktopPluginExecutionResult> {
+  async executeIntegrationAction(_request: { connectionId: string; actionId: string; input: JsonObject }, _operation?: DesktopPluginOperationContext, _policy?: DesktopPluginExecutionPolicy): Promise<DesktopPluginExecutionResult> {
     throw new Error("Integration connection execution is not available in this runtime.");
   }
 
@@ -342,7 +345,7 @@ export class DesktopPluginRuntimeService {
 
   async resolveErrorSourceSetup(input: {
     pluginId: string;
-    setupValues: Record<string, unknown>;
+    setupValues: JsonObject;
   }): Promise<DesktopPluginPersistedDataSourceSetup> {
     const errorSource = this.registry.getErrorSource(input.pluginId);
     let resolved: DesktopPluginPersistedDataSourceSetup;
@@ -366,11 +369,11 @@ export class DesktopPluginRuntimeService {
   async buildErrorSourceAuth(input: {
     pluginId: string;
     source: DesktopPluginDataSourceRecord;
-  }): Promise<Record<string, unknown>> {
+  }): Promise<JsonObject> {
     const source = desktopPluginDataSourceRecordSchema.parse(input.source);
     const errorSource = this.registry.getErrorSource(input.pluginId);
     if (errorSource?.buildAuth === undefined) {
-      return defaultBuildErrorSourceAuth(source);
+      return jsonObjectSchema.parse(defaultBuildErrorSourceAuth(source));
     }
 
     const host = this.registry.getPluginHost(input.pluginId);
@@ -378,23 +381,23 @@ export class DesktopPluginRuntimeService {
       throw new Error(`Unknown plugin: ${input.pluginId}`);
     }
 
-    return errorSource.buildAuth({
+    return jsonObjectSchema.parse(await errorSource.buildAuth({
       pluginId: input.pluginId,
       source,
       host,
-    });
+    }));
   }
 
   async buildErrorSourceProbeAuth(input: {
     pluginId: string;
     persistedSetup: DesktopPluginPersistedDataSourceSetup;
-  }): Promise<Record<string, unknown>> {
+  }): Promise<JsonObject> {
     const persistedSetup = desktopPluginPersistedDataSourceSetupSchema.parse(
       input.persistedSetup,
     );
     const errorSource = this.registry.getErrorSource(input.pluginId);
     if (errorSource?.buildProbeAuth === undefined) {
-      return defaultBuildErrorSourceProbeAuth(persistedSetup);
+      return jsonObjectSchema.parse(defaultBuildErrorSourceProbeAuth(persistedSetup));
     }
 
     const host = this.registry.getPluginHost(input.pluginId);
@@ -402,11 +405,11 @@ export class DesktopPluginRuntimeService {
       throw new Error(`Unknown plugin: ${input.pluginId}`);
     }
 
-    return errorSource.buildProbeAuth({
+    return jsonObjectSchema.parse(await errorSource.buildProbeAuth({
       pluginId: input.pluginId,
       persistedSetup,
       host,
-    });
+    }));
   }
 
   getErrorSourceProbeProjectIdentity(pluginId: string): "id" | "slug" {
@@ -426,7 +429,12 @@ export class DesktopPluginRuntimeService {
     operation?: DesktopPluginOperationContext,
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {
-    const request = desktopPluginExecutionRequestSchema.parse(input);
+    const parsedRequest = desktopPluginExecutionRequestSchema.parse(input);
+    const request = {
+      ...parsedRequest,
+      auth: jsonObjectSchema.parse(parsedRequest.auth),
+      input: jsonObjectSchema.parse(parsedRequest.input),
+    };
     const plugin = this.registry.get(request.pluginId);
     if (plugin === null) {
       throw new Error(`Unknown plugin: ${request.pluginId}`);

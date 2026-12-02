@@ -1,3 +1,4 @@
+import { jsonObjectSchema, jsonValueSchema, type JsonValue } from "../../shared/json";
 import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema, integrationConnectionInputSchema } from "@bitsentry-ce/core/features/plugins";
 import { z } from "zod";
 import { DESKTOP_RPC_CHANNELS, type DesktopRpcChannel } from "./desktop-ipc-contract";
@@ -52,7 +53,7 @@ export interface DesktopEditionIpcPayloadSchemaConfig
 }
 
 export interface DesktopIpcPayloadValidator {
-  (channel: DesktopRpcChannel, payload: unknown): unknown;
+  (channel: DesktopRpcChannel, payload: unknown): JsonValue;
   readonly schemas: ReadonlyMap<DesktopRpcChannel, z.ZodType>;
 }
 
@@ -302,7 +303,7 @@ export function createDesktopIpcPayloadValidator(
     }),
     "plugins:updateStoredAuth": z.object({
       pluginId: z.string().min(1),
-      auth: z.record(z.string(), z.unknown()),
+      auth: jsonObjectSchema,
     }),
     "plugins:clearStoredAuth": z.object({
       pluginId: z.string().min(1),
@@ -321,16 +322,16 @@ export function createDesktopIpcPayloadValidator(
     "plugins:execute": z.object({
       pluginId: z.string().min(1),
       actionId: z.string().min(1),
-      auth: z.record(z.string(), z.unknown()).optional(),
-      input: z.record(z.string(), z.unknown()).optional(),
+      auth: jsonObjectSchema.optional(),
+      input: jsonObjectSchema.optional(),
     }),
     "errorSources:create": z.object({
       pluginId: z.string().min(1),
       sourceType: z.string().min(1),
       name: z.string().min(1),
-      setupValues: z.record(z.string(), z.unknown()).optional(),
-      configuration: z.record(z.string(), z.unknown()).optional(),
-      additionalMetadata: z.record(z.string(), z.unknown()).optional(),
+      setupValues: jsonObjectSchema.optional(),
+      configuration: jsonObjectSchema.optional(),
+      additionalMetadata: jsonObjectSchema.optional(),
       logLevelThreshold: z
         .enum(["error", "warning", "info", "debug"])
         .optional(),
@@ -340,9 +341,9 @@ export function createDesktopIpcPayloadValidator(
     "errorSources:update": z.object({
       id: z.string().min(1),
       name: z.string().optional(),
-      setupValues: z.record(z.string(), z.unknown()).optional(),
-      configuration: z.record(z.string(), z.unknown()).optional(),
-      additionalMetadata: z.record(z.string(), z.unknown()).optional(),
+      setupValues: jsonObjectSchema.optional(),
+      configuration: jsonObjectSchema.optional(),
+      additionalMetadata: jsonObjectSchema.optional(),
       logLevelThreshold: z
         .enum(["error", "warning", "info", "debug"])
         .optional(),
@@ -353,14 +354,14 @@ export function createDesktopIpcPayloadValidator(
       .object({
         pluginId: z.string().min(1),
         sourceType: z.string().min(1),
-        setupValues: z.record(z.string(), z.unknown()).optional(),
+        setupValues: jsonObjectSchema.optional(),
         clientId: z.string().min(1).optional(),
         redirectUri: z.string().min(1).optional(),
       }),
     "errorSources:completeOAuth": z.object({
       pluginId: z.string().min(1),
       sourceType: z.string().min(1),
-      setupValues: z.record(z.string(), z.unknown()).optional(),
+      setupValues: jsonObjectSchema.optional(),
       code: z.string().min(1),
       state: z.string().min(1),
       clientId: z.string().min(1).optional(),
@@ -376,7 +377,7 @@ export function createDesktopIpcPayloadValidator(
     "errorSources:probeConnection": z.object({
       pluginId: z.string().min(1),
       sourceType: z.string().min(1),
-      setupValues: z.record(z.string(), z.unknown()).optional(),
+      setupValues: jsonObjectSchema.optional(),
     }),
     "errorSources:triggerSync": z
       .object({
@@ -660,9 +661,9 @@ export function createDesktopIpcPayloadValidator(
     );
   }
 
-  const validate = (channel: DesktopRpcChannel, payload: unknown): unknown => {
+  const validate = (channel: DesktopRpcChannel, payload: unknown): JsonValue => {
     const schema = payloadSchemaByChannel.get(channel) ?? optionalLooseObjectSchema;
-    return schema.parse(payload);
+    return jsonValueSchema.parse(schema.parse(payload));
   };
   Object.defineProperty(validate, "schemas", {
     value: payloadSchemaByChannel,

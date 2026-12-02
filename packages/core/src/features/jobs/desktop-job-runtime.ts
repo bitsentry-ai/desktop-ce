@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { z } from "zod";
+import { jsonValueSchema, type JsonValue } from '../../shared/json'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 
 export const jobStatusSchema = z.enum([
@@ -55,7 +56,7 @@ export interface UpsertScheduleOptions {
   catchUpWindowHours?: number
 }
 
-export type JobHandler = (payload: unknown, signal: AbortSignal) => Promise<unknown>
+export type JobHandler = (payload: unknown, signal: AbortSignal) => Promise<JsonValue> | Promise<void>
 
 const TICK_INTERVAL_MS = 2000
 const MAX_CONCURRENT = 2
@@ -143,13 +144,13 @@ function serializeNullableJson(value: unknown): string | null {
   return JSON.stringify(value)
 }
 
-function parseStoredJson(value: unknown): unknown {
+function parseStoredJson(value: unknown): JsonValue | undefined {
   if (typeof value !== 'string') {
     return undefined
   }
 
   try {
-    return JSON.parse(value)
+    return jsonValueSchema.parse(JSON.parse(value))
   } catch {
     return value
   }
@@ -202,7 +203,7 @@ function shouldCatchUpSchedule(
 }
 
 function shouldSkipQueuedScheduleRun(
-  existingQueued: Record<string, unknown> | null,
+  existingQueued: DbRow | null,
   lastRunAt: Date | null,
 ): boolean {
   if (existingQueued === null || lastRunAt === null) {

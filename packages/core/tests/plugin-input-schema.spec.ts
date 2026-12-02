@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { buildPluginInputSchema } from '../src/features/plugins/desktop-plugin-registry'
@@ -21,7 +22,7 @@ describe('buildPluginInputSchema', () => {
       stringField({ enumValues: ['read', 'write', 'admin'] }),
       stringField({ key: 'name', label: 'Name' }),
     ])) as {
-      properties: Record<string, Record<string, unknown>>;
+      properties: Record<string, JsonObject>;
     }
 
     expect(schema.properties.scope).toEqual({

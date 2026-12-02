@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { executeHostTool, type HostToolContext } from '../src/features/agent-runtime/host-tools'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
@@ -40,15 +41,15 @@ function context(): HostToolContext {
   }
 }
 
-async function proposeWrite(connectionId: string, actionId: string, input: Record<string, unknown>) {
+async function proposeWrite(connectionId: string, actionId: string, input: JsonObject) {
   const result = await executeHostTool(context(), 'propose_integration_write', { connectionId, actionId, input })
   return {
     error: result?.error === undefined ? undefined : JSON.parse(result.error) as { code: string },
-    preview: result?.output === undefined ? undefined : JSON.parse(result.output) as Record<string, unknown>,
+    preview: result?.output === undefined ? undefined : JSON.parse(result.output) as JsonObject,
   }
 }
 
-const ticketWrites: Array<[string, Record<string, unknown>]> = [
+const ticketWrites: Array<[string, JsonObject]> = [
   ['create_object', { class: 'UserRequest', fields: { title: 'API outage' } }],
   ['update_object', { class: 'UserRequest', id: 12, fields: { title: 'Renamed' } }],
   ['apply_stimulus', { class: 'UserRequest', id: 12, stimulus: 'ev_close' }],

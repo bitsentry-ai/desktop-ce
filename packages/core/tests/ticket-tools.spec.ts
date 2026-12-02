@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { ticketOperation, ticketOperationToolSchema } from '../src/features/agent-runtime/ticket-tools'
 import type { HostToolContext } from '../src/features/agent-runtime/host-tools'
@@ -81,11 +82,11 @@ function remote(resources?: IntegrationResource[]) {
   return { context, received }
 }
 
-async function run(context: HostToolContext, input: Record<string, unknown>) {
+async function run(context: HostToolContext, input: JsonObject) {
   const result = await ticketOperation(context, ticketOperationToolSchema.parse(input))
   return {
-    error: result.error === undefined ? undefined : JSON.parse(result.error) as Record<string, unknown>,
-    preview: result.output === undefined ? undefined : JSON.parse(result.output) as Record<string, unknown>,
+    error: result.error === undefined ? undefined : JSON.parse(result.error) as JsonObject,
+    preview: result.output === undefined ? undefined : JSON.parse(result.output) as JsonObject,
   }
 }
 
@@ -185,7 +186,7 @@ describe('ticket operations', () => {
     ]
     for (const change of existing) {
       const { preview } = await run(context, { connectionId: production, ...change })
-      const fields = (preview?.input as { fields: Record<string, unknown> }).fields
+      const fields = (preview?.input as { fields: JsonObject }).fields
       expect(fields).not.toHaveProperty('priority')
     }
   })
@@ -283,7 +284,7 @@ describe('ticket create from a customer report', () => {
     await run(context, { connectionId: production, operation: 'create', fields: { title: 'Mail outage', caller: 'Ana' }, customerReportId: report.id })
 
     expect(proposals).toHaveLength(1)
-    const fields = proposals[0].request.input.fields as Record<string, unknown>
+    const fields = proposals[0].request.input.fields as JsonObject
     expect(fields.private_log).toEqual({ add_item: { message: expect.stringContaining('Original customer text'), format: 'text' } })
     expect(fields).not.toHaveProperty('public_log')
     expect(JSON.stringify({ title: fields.title, description: fields.description })).not.toContain('Original customer text')
@@ -309,7 +310,7 @@ describe('ticket create from a customer report', () => {
     }
     await run(context, { connectionId: production, operation: 'create', fields: { title: 'Mail outage', caller: 'Ana' }, customerReportId: report.id })
     await run(context, { connectionId: staging, operation: 'create', fields: { title: 'Mail outage' }, customerReportId: report.id })
-    expect((proposals[0].request.input.fields as Record<string, unknown>).origin).toBe('mail')
+    expect((proposals[0].request.input.fields as JsonObject).origin).toBe('mail')
     expect(proposals[1].request.input.fields).not.toHaveProperty('origin')
   })
 })

@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../../shared/json";
 import { z } from "zod";
 
 export const diagnosisLogLevelSchema = z.enum([
@@ -55,7 +56,7 @@ export interface StateHistoryItem {
   fromState: string | null;
   toState: string;
   transitionedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface DiagnosisRecord {
@@ -72,8 +73,8 @@ export interface DiagnosisRecord {
   category_confidence?: number;
   description?: string;
   environment?: string;
-  source_metadata?: Record<string, unknown>;
-  normalized_data?: Record<string, unknown>;
+  source_metadata?: JsonObject;
+  normalized_data?: JsonObject;
   state_history: StateHistoryItem[];
   state_texts: string;
   created_at: string;
@@ -150,7 +151,7 @@ export interface TelemetryEntry {
   telemetry_id: number;
   entry_id: string;
   entry_index: string;
-  entry_source: Record<string, unknown>;
+  entry_source: JsonObject;
   entry_timestamp: string;
   agent_name: string;
   agent_ip: string;
@@ -224,7 +225,7 @@ export interface UpdateDiagnosisStateRequest {
   entryId: number;
   toState: DiagnosisStateValue;
   text?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface UpdateDiagnosisStateResponse {

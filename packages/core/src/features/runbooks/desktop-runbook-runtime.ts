@@ -67,7 +67,7 @@ export interface DesktopRunbookRuntimeHandlers {
   "runbooks:getExecution": (
     payload?: unknown,
   ) => Promise<RunbookExecutionRecord | null>;
-  "runbooks:cancelExecution": (payload?: unknown) => Promise<unknown>;
+  "runbooks:cancelExecution": (payload?: unknown) => Promise<void>;
 }
 
 export interface DesktopRunbookRuntimeDependencies {
@@ -82,11 +82,11 @@ export interface DesktopRunbookRuntimeDependencies {
 export interface DesktopRunbookRuntimeResultStore {
   markStaleRunningSessionsFailed(args: {
     heartbeatGraceMs: number;
-  }): Promise<unknown>;
+  }): Promise<number>;
 }
 
 export interface DesktopRunbookRuntimeLocalAiProvider {
-  loadSettings(): Promise<unknown>;
+  loadSettings(): Promise<object>;
 }
 
 export interface DesktopRunbookRuntimeAgentLlmAdapter<TLocalAiProvider> {
@@ -558,7 +558,7 @@ export class DesktopRunbookRuntimeBase {
 
   async getExecution(
     executionId: string,
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<RunbookExecutionRecord | null> {
     const execution = await this.getExecutionRecord(executionId);
     return toCliExecutionRecord(execution);
   }
@@ -574,7 +574,7 @@ export class DesktopRunbookRuntimeBase {
   async waitForExecution(
     executionId: string,
     options: WaitForExecutionOptions = {},
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<RunbookExecutionRecord | null> {
     const pollIntervalMs = Math.max(250, options.pollIntervalMs ?? 1_000);
     const deadline = resolveDeadline(options.timeoutMs);
 

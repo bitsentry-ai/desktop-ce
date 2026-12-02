@@ -21,8 +21,8 @@ export interface AgentQueuePersistence {
 
 interface QueueDelegate {
   findMany(args: FindManyArgs): Promise<DbRow[]>
-  deleteMany(args?: { where?: WhereInput }): Promise<unknown>
-  create(args: CreateArgs): Promise<unknown>
+  deleteMany(args?: { where?: WhereInput }): Promise<{ count: number }>
+  create(args: CreateArgs): Promise<DbRow>
 }
 
 function parseRow(row: DbRow): StoredQueuedMessage | null {

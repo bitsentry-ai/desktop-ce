@@ -200,6 +200,22 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+type HostToolObject = { [key: string]: HostToolArgs | undefined }
+type HostToolArgs = null | boolean | number | string | HostToolArgs[] | HostToolObject | undefined
+
+function isHostToolArgs<T>(value: T): value is T & HostToolArgs {
+  if (value === undefined || value === null) return true
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return true
+  if (Array.isArray(value)) return value.every(isHostToolArgs)
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Object.values(value).every(isHostToolArgs)
+}
+
+function isHostToolObject(value: HostToolArgs): value is HostToolObject {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Object.values(value).every(isHostToolArgs)
+}
+
 function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionRecord {
   if (!isObjectRecord(value)) return false
 
@@ -227,12 +243,17 @@ function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionR
   return true
 }
 
-function normalizeCreateRunbookActionOutputPlaceholders(input: unknown): unknown {
-  if (!isObjectRecord(input) || !isObjectRecord(input.draftRunbook)) return input
+function normalizeCreateRunbookActionOutputPlaceholders(input: HostToolArgs): HostToolArgs {
+  if (!isHostToolObject(input) || !isHostToolObject(input.draftRunbook)) return input
   const actions = input.draftRunbook.actions
-  if (!Array.isArray(actions) || !actions.every(isSafeToNormalizeRunbookAction)) return input
+  if (!Array.isArray(actions)) return input
+  const safeActions: RunbookActionRecord[] = []
+  for (const action of actions) {
+    if (!isSafeToNormalizeRunbookAction(action)) return input
+    safeActions.push(action)
+  }
 
-  const actionsWithParameterIds = actions.map((action) => ({
+  const actionsWithParameterIds = safeActions.map((action) => ({
     ...action,
     parameters: action.parameters?.map((parameter) => {
       if (parameter.id !== undefined && (
@@ -245,14 +266,15 @@ function normalizeCreateRunbookActionOutputPlaceholders(input: unknown): unknown
       return { ...parameter, id: parameterKey }
     }),
   }))
-
-  return {
+  const normalized = {
     ...input,
     draftRunbook: {
       ...input.draftRunbook,
-      actions: normalizeStepOutputPlaceholders(actionsWithParameterIds as unknown as RunbookActionRecord[]),
+      actions: normalizeStepOutputPlaceholders(actionsWithParameterIds),
     },
   }
+  if (!isHostToolArgs(normalized)) throw new Error('Runbook proposal contains unsupported values')
+  return normalized
 }
 
 export const proposeRunbookCreateHostToolSchema = runbookCreateHostToolBaseSchema
@@ -329,7 +351,7 @@ export interface HostToolContext {
     runbook: RunbookRecord,
     input: ExecuteRunbookHostToolInput,
   ) => RunbookParameterValues | undefined
-  summarizeExecution?: (execution: RunbookExecutionRecord) => Record<string, unknown>
+  summarizeExecution?: (execution: RunbookExecutionRecord) => JsonObject
   rememberExecution?: (session: AgentSessionRef, execution: RunbookExecutionRecord) => void
   listAuthorableRunbooks?: () => Promise<RunbookRecord[]>
   saveRunbookAuthoringProposal?: (
@@ -376,7 +398,7 @@ function emitHostToolEvent(
 function structuredToolError(
   code: string,
   message: string,
-  extra: Record<string, unknown> = {},
+  extra: JsonObject = {},
 ): ToolResult {
   return {
     error: JSON.stringify({ code, message, ...extra }),
@@ -1186,12 +1208,14 @@ export function isHostToolName(name: string): name is HostToolName {
   return getHostTool(name) !== undefined
 }
 
-function normalizeHostToolArgs(rawArgs: unknown): unknown {
+function normalizeHostToolArgs(rawArgs: unknown): HostToolArgs {
   // Some MCP clients serialize a zero-argument call as null or omit arguments
   // altogether. Both forms mean the same thing as an empty object; passing
   // either directly to a strict object schema turns a valid call into a
   // spurious validation rejection.
-  return rawArgs ?? {}
+  const normalized = rawArgs ?? {}
+  if (!isHostToolArgs(normalized)) throw new Error('Host tool arguments contain unsupported values')
+  return normalized
 }
 
 function jsonObjectArgs(rawArgs: unknown): JsonObject {
