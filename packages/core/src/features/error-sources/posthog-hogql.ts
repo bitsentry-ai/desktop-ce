@@ -424,9 +424,9 @@ function extractIssueTitlePartsFromExceptionList(exceptionList: unknown) {
  * fingerprint so callers that need the un-namespaced id (e.g. event lookup)
  * don't have to re-split.
  */
-export function buildPostHogIssueRecord(
-  row: JsonObject,
-): JsonObject {
+export function buildPostHogIssueRecord(row: JsonObject): JsonObject;
+export function buildPostHogIssueRecord(row: JsonInputObject): JsonInputObject;
+export function buildPostHogIssueRecord(row: JsonInputObject): JsonInputObject {
   const fingerprint = pickFirstString(row.fingerprint, row.id) ?? "";
   const exceptionListParts = extractIssueTitlePartsFromExceptionList(
     row.exception_list,
