@@ -9,7 +9,7 @@ import {
 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-runtime'
 import { DesktopGlobalVariablesService } from '@bitsentry-ce/core/features/runbooks'
 import { closeDatabase, initializeDatabase } from './database-index.js'
-import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-handler-yaml-bindings'
+import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/create-desktop-yaml-runbook-handlers'
 import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/error-sources'
 import {
   SqliteRunbookResultStore,

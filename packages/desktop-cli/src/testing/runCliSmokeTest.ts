@@ -435,7 +435,43 @@ async function startDetachedExecution(
   return getRequiredStringField(payload, 'executionId', responseContext)
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- cancellation race outcomes are asserted together to preserve the CLI smoke contract
+function assertDetachedCancellationOutcome(
+  cancellationResult: unknown,
+  cancellationError: unknown,
+  cancellableExecutionId: string,
+): void {
+  if (cancellationError === undefined) {
+    let cancellationPayload: CliJson | null = null
+    if (
+      cancellationResult !== null &&
+      typeof cancellationResult === 'object' &&
+      !Array.isArray(cancellationResult)
+    ) {
+      cancellationPayload = cancellationResult as CliJson
+    }
+    if (
+      cancellationPayload === null ||
+      cancellationPayload.executionId !== cancellableExecutionId
+    ) {
+      throw new Error('Detached cancellation response did not include the expected execution id')
+    }
+    return
+  }
+  if (
+    cancellationError instanceof Error &&
+    (cancellationError.message.includes(
+      `Cancellation was recorded for runbook execution '${cancellableExecutionId}', but no live execution session is available`,
+    ) || cancellationError.message.includes(
+      `Runbook execution '${cancellableExecutionId}' is no longer cancellable`,
+    ))
+  ) {
+    return
+  }
+  throw new Error(
+    `Detached cancellation failed unexpectedly: ${String(cancellationError)}`,
+  )
+}
+
 async function assertDetachedExecutionFlow(
   context: CliTestContext,
   userDataDir: string,
@@ -465,41 +501,7 @@ async function assertDetachedExecutionFlow(
   } catch (error) {
     cancellationError = error
   }
-  if (cancellationError === undefined) {
-    let cancellationPayload: CliJson | null = null
-    if (
-      cancellationResult !== null &&
-      typeof cancellationResult === 'object' &&
-      !Array.isArray(cancellationResult)
-    ) {
-      cancellationPayload = cancellationResult as CliJson
-    }
-    if (
-      cancellationPayload === null ||
-      cancellationPayload.executionId !== cancellableExecutionId
-    ) {
-      throw new Error('Detached cancellation response did not include the expected execution id')
-    }
-  } else if (
-    cancellationError instanceof Error &&
-    cancellationError.message.includes(
-      `Cancellation was recorded for runbook execution '${cancellableExecutionId}', but no live execution session is available`,
-    )
-  ) {
-    // Detached cancellation can persist the request from a separate process;
-    // the worker will observe it and finalize the execution asynchronously.
-  } else if (
-    cancellationError instanceof Error &&
-    cancellationError.message.includes(
-      `Runbook execution '${cancellableExecutionId}' is no longer cancellable`,
-    )
-  ) {
-    // The execution may finish between start and cancel on slower CI hosts.
-  } else {
-    throw new Error(
-      `Detached cancellation failed unexpectedly: ${String(cancellationError)}`,
-    )
-  }
+  assertDetachedCancellationOutcome(cancellationResult, cancellationError, cancellableExecutionId)
 
   const completedExecution = await context.waitForExecution(
     userDataDir,

@@ -309,7 +309,37 @@ async function waitBeforeOwnershipLockRetry(attempt: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, OWNERSHIP_LOCK_RETRY_DELAY_MS + jitterMs))
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- lock-transition control flow verified by CLI stress suite; extraction changes retry semantics
+type OwnershipLockContention = 'retry' | 'already-running' | 'reclaimed'
+
+const LOCAL_HOST_ALREADY_RUNNING_MESSAGE =
+  'A local runbook execution host is already starting or listening for this user data directory.'
+
+async function resolveOwnershipLockContention(lockPath: string): Promise<OwnershipLockContention> {
+  const rawLock = await readFile(lockPath, 'utf-8').catch(() => null)
+  if (rawLock === null) return 'retry'
+
+  const current = parseOwnershipLock(rawLock)
+  if (current !== null && isOwnershipLockLive(current)) return 'already-running'
+
+  const quarantinePath = ownershipLockSiblingPath(lockPath, 'reclaim')
+  try {
+    await rename(lockPath, quarantinePath)
+  } catch (error) {
+    if (isMissingFile(error)) return 'retry'
+    throw error
+  }
+
+  const quarantinedLock = await readFile(quarantinePath, 'utf-8').catch(() => null)
+  const quarantinedOwner = quarantinedLock === null ? null : parseOwnershipLock(quarantinedLock)
+  if (quarantinedOwner !== null && isOwnershipLockLive(quarantinedOwner)) {
+    await restoreOwnershipLock(quarantinePath, lockPath)
+    return 'already-running'
+  }
+
+  await rm(quarantinePath, { force: true })
+  return 'reclaimed'
+}
+
 async function acquireOwnershipLock(userDataPath: string, token: string): Promise<string> {
   const lockPath = ownershipLockPath(userDataPath)
   await mkdir(userDataPath, { recursive: true, mode: 0o700 })
@@ -321,40 +351,16 @@ async function acquireOwnershipLock(userDataPath: string, token: string): Promis
     } catch (error) {
       if (!isAlreadyExists(error)) throw error
 
-      const rawLock = await readFile(lockPath, 'utf-8').catch(() => null)
-      if (rawLock === null) {
+      const contention = await resolveOwnershipLockContention(lockPath)
+      if (contention === 'already-running') {
+        throw new LocalRunbookExecutionHostAlreadyRunningError(
+          LOCAL_HOST_ALREADY_RUNNING_MESSAGE,
+        )
+      }
+      if (contention === 'retry') {
         await waitBeforeOwnershipLockRetry(attempt)
         continue
       }
-
-      const current = parseOwnershipLock(rawLock)
-      if (current !== null && isOwnershipLockLive(current)) {
-        throw new LocalRunbookExecutionHostAlreadyRunningError(
-          'A local runbook execution host is already starting or listening for this user data directory.',
-        )
-      }
-
-      const quarantinePath = ownershipLockSiblingPath(lockPath, 'reclaim')
-      try {
-        await rename(lockPath, quarantinePath)
-      } catch (renameError) {
-        if (isMissingFile(renameError)) {
-          await waitBeforeOwnershipLockRetry(attempt)
-          continue
-        }
-        throw renameError
-      }
-
-      const quarantinedLock = await readFile(quarantinePath, 'utf-8').catch(() => null)
-      const quarantinedOwner = quarantinedLock === null ? null : parseOwnershipLock(quarantinedLock)
-      if (quarantinedOwner !== null && isOwnershipLockLive(quarantinedOwner)) {
-        await restoreOwnershipLock(quarantinePath, lockPath)
-        throw new LocalRunbookExecutionHostAlreadyRunningError(
-          'A local runbook execution host is already starting or listening for this user data directory.',
-        )
-      }
-
-      await rm(quarantinePath, { force: true })
       await waitBeforeOwnershipLockRetry(attempt)
     }
   }

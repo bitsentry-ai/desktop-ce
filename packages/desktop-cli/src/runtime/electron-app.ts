@@ -1,3 +1,5 @@
+import electronRuntime from 'electron'
+
 export type ElectronAppLike = {
   getPath(name: 'userData'): string
   getVersion(): string
@@ -16,10 +18,7 @@ function isElectronApp(value: unknown): value is ElectronAppLike {
 
 export function tryGetElectronApp(): ElectronAppLike | null {
   try {
-    // `require("electron")` returns the app API inside Electron, but a plain
-    // executable path string when loaded under Node. We only use the object form.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron is optional outside the desktop app.
-    const electron: unknown = require('electron')
+    const electron: unknown = electronRuntime
     if (electron === null || typeof electron !== 'object' || Array.isArray(electron)) {
       return null
     }
