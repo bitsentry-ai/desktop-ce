@@ -1,4 +1,4 @@
-import electronRuntime from 'electron'
+import { createRequire } from 'node:module'
 
 export type ElectronAppLike = {
   getPath(name: 'userData'): string
@@ -18,7 +18,8 @@ function isElectronApp(value: unknown): value is ElectronAppLike {
 
 export function tryGetElectronApp(): ElectronAppLike | null {
   try {
-    const electron: unknown = electronRuntime
+    const runtimeRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
+    const electron: unknown = runtimeRequire('electron')
     if (electron === null || typeof electron !== 'object' || Array.isArray(electron)) {
       return null
     }
