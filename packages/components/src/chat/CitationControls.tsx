@@ -208,7 +208,7 @@ export interface CitationCommentEditorState {
   /** Cancel, or Escape. A citation added a moment ago is dropped; an earlier one keeps its comment. */
   onCancel: () => void;
   onSave: (comment: string | undefined) => void;
-  /** The Composer-owned draft and its update handler; standalone chips keep a local ref fallback. */
+  /** The Composer-owned draft and its update handler; standalone chips keep a local state fallback. */
   draft?: string | null;
   onDraftChange?: (comment: string | null) => void;
   settleDraft?: () => boolean;

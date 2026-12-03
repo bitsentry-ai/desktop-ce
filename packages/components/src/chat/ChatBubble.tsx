@@ -1,5 +1,4 @@
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { useNow } from "../hooks/useNow";
 import type { JsonObject } from '../json.types'
 import {
@@ -313,21 +312,16 @@ function CopyMarkdownResponseButton({ copied, markdown, onCopied }: { copied: bo
     label = t("common.markdown.copied");
     Icon = CheckIcon;
   }
-
-
   return (
-    <span className="contents" onClick={() => {
-      void navigator.clipboard?.writeText(markdown).then(onCopied).catch(() => {});
-    }}>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button type="button" className={answerActionButtonClassName} aria-label={label}>
-          <Icon className="size-3.5" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
-    </Tooltip>
-    </span>
+    <button
+      type="button"
+      onClick={() => { void navigator.clipboard?.writeText(markdown).then(onCopied).catch(() => {}); }}
+      className={answerActionButtonClassName}
+      aria-label={label}
+      title={label}
+    >
+      <Icon className="size-3.5" />
+    </button>
   );
 }
 

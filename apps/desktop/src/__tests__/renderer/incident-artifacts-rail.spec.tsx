@@ -1013,7 +1013,6 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
     expect((await screen.findAllByText("Streamed runbook")).length).toBeGreaterThan(0);
 
-    // Later renders with the same streamed messages stay quiet.
     update(rail, turn("streaming"));
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
