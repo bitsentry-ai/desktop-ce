@@ -1,5 +1,6 @@
 import type { JsonInputObject } from '../../json.types'
-import { useActionState, useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { create } from "zustand";
 
 import { rollbackRunbookReorder } from "@bitsentry-ce/core";
 import {
@@ -91,6 +92,119 @@ function readRestoredActionEditorDraft(runbook: RunbookRecord): RestoredActionEd
   };
 }
 
+interface OpenStepEditorState {
+  expandedId: string | null;
+  draftBaseline: ActionDraftBaseline | null;
+  unsavedNudge: number;
+  modelDropdownOpen: boolean;
+}
+
+interface OpenStepCollapseContext {
+  expandedCard: HTMLDivElement | null;
+  modelDropdown: HTMLDivElement | null;
+  activeRunbook: RunbookRecord | null;
+  activeEditingRunbook: RunbookRecord | null;
+  temporaryIds: string[];
+  setEditingRunbook: Dispatch<SetStateAction<RunbookRecord | null>>;
+  setTemporaryIds: Dispatch<SetStateAction<string[]>>;
+  captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
+  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => JsonInputObject;
+  summarizeRunbookActionForTelemetry: (action: RunbookActionRecord) => JsonInputObject;
+}
+
+interface OpenStepStore {
+  editors: Record<string, OpenStepEditorState>;
+  ensure: (id: string) => void;
+  update: (id: string, patch: Partial<OpenStepEditorState>) => void;
+  nudge: (id: string) => void;
+  collapse: (id: string) => void;
+  requestCollapseFromKey: (id: string) => void;
+  requestCollapse: (id: string, target: EventTarget | null) => void;
+}
+
+const openStepCollapseContexts = new Map<string, OpenStepCollapseContext>();
+const emptyOpenStep = (): OpenStepEditorState => ({ expandedId: null, draftBaseline: null, unsavedNudge: 0, modelDropdownOpen: false });
+const useOpenStepStore = create<OpenStepStore>()((set, get) => {
+  const collapse = (id: string) => {
+    const context = openStepCollapseContexts.get(id);
+    const editor = get().editors[id];
+    if (context === undefined || editor === undefined) return;
+    const { activeEditingRunbook, activeRunbook } = context;
+    const { expandedId } = editor;
+    get().update(id, { unsavedNudge: 0 });
+    if (activeEditingRunbook !== null) clearStoredStepDraft(activeEditingRunbook.id);
+    if (activeEditingRunbook === null || expandedId === null) {
+      get().update(id, { expandedId: null, modelDropdownOpen: false });
+      return;
+    }
+    if (context.temporaryIds.includes(expandedId)) {
+      const abandonedAction = activeEditingRunbook.actions.find((action) => action.id === expandedId);
+      context.setTemporaryIds((ids) => ids.filter((item) => item !== expandedId));
+      if (abandonedAction !== undefined) {
+        context.captureDesktopAnalyticsEvent("desktop_runbook_action_draft_abandoned", {
+          ...context.summarizeRunbookForTelemetry(activeEditingRunbook),
+          ...context.summarizeRunbookActionForTelemetry(abandonedAction),
+        });
+      }
+      context.setEditingRunbook((previous) => previous === null ? previous : { ...previous, actions: previous.actions.filter((action) => action.id !== expandedId) });
+      get().update(id, { expandedId: null, modelDropdownOpen: false });
+      return;
+    }
+    const persistedAction = activeRunbook?.actions.find((action) => action.id === expandedId);
+    if (persistedAction !== undefined) {
+      context.setEditingRunbook((previous) => {
+        if (previous === null) return previous;
+        return {
+          ...previous,
+          actions: previous.actions.map((action) => action.id === expandedId ? { ...persistedAction } : action),
+        };
+      });
+    }
+    get().update(id, { expandedId: null, modelDropdownOpen: false });
+  };
+  const requestCollapseFromKey = (id: string) => {
+    const context = openStepCollapseContexts.get(id);
+    const editor = get().editors[id];
+    if (context === undefined || editor === undefined) return;
+    const editing = context.activeEditingRunbook?.actions.find((action) => action.id === editor.expandedId);
+    const saved = context.activeRunbook?.actions.find((action) => action.id === editor.expandedId);
+    if (isActionDraftDirty(editor.draftBaseline, editing, saved)) get().nudge(id);
+    else collapse(id);
+  };
+  return {
+    editors: {},
+    ensure: (id) => {
+      if (get().editors[id] !== undefined) return;
+      openStepCollapseContexts.set(id, {
+        expandedCard: null, modelDropdown: null, activeRunbook: null, activeEditingRunbook: null, temporaryIds: [],
+        setEditingRunbook: () => undefined, setTemporaryIds: () => undefined,
+        captureDesktopAnalyticsEvent: () => undefined, summarizeRunbookForTelemetry: () => ({}), summarizeRunbookActionForTelemetry: () => ({}),
+      });
+      set((state) => ({ editors: { ...state.editors, [id]: emptyOpenStep() } }));
+    },
+    update: (id, patch) => {
+      const current = get().editors[id];
+      if (current === undefined) return;
+      set((state) => ({ editors: { ...state.editors, [id]: { ...current, ...patch } } }));
+    },
+    nudge: (id) => {
+      const current = get().editors[id];
+      if (current === undefined) return;
+      get().update(id, { unsavedNudge: current.unsavedNudge + 1 });
+      openStepCollapseContexts.get(id)?.expandedCard?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    },
+    collapse,
+    requestCollapseFromKey,
+    requestCollapse: (id, target) => {
+      const context = openStepCollapseContexts.get(id);
+      const editor = get().editors[id];
+      if (context === undefined || editor === undefined || !(target instanceof Node)) return;
+      if (editor.modelDropdownOpen && context.modelDropdown?.contains(target) === false) get().update(id, { modelDropdownOpen: false });
+      if (editor.expandedId !== null && context.expandedCard?.contains(target) === false) requestCollapseFromKey(id);
+    },
+  };
+});
+
 export function useRunbookActionEditorFlow({
   activeRunbook,
   activeEditingRunbook,
@@ -105,16 +219,36 @@ export function useRunbookActionEditorFlow({
   llmModelOptions = [],
   onActionSaveFailed,
 }: UseRunbookActionEditorFlowOptions) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [draftBaseline, setDraftBaseline] =
-    useState<ActionDraftBaseline | null>(null);
-  const [unsavedNudge, setUnsavedNudge] = useState(0);
+  const openStepId = useId();
+  useOpenStepStore.getState().ensure(openStepId);
+  const expandedId = useOpenStepStore((state) => state.editors[openStepId]?.expandedId ?? null);
+  const draftBaseline = useOpenStepStore((state) => state.editors[openStepId]?.draftBaseline ?? null);
+  const unsavedNudge = useOpenStepStore((state) => state.editors[openStepId]?.unsavedNudge ?? 0);
+  const modelDropdownOpen = useOpenStepStore((state) => state.editors[openStepId]?.modelDropdownOpen ?? false);
+  const setExpandedId = useCallback((next: SetStateAction<string | null>) => {
+    const current = useOpenStepStore.getState().editors[openStepId]?.expandedId ?? null;
+    const expandedId = typeof next === "function" ? next(current) : next;
+    useOpenStepStore.getState().update(openStepId, { expandedId, modelDropdownOpen: false });
+  }, [openStepId]);
+  const setDraftBaseline = useCallback((next: SetStateAction<ActionDraftBaseline | null>) => {
+    const current = useOpenStepStore.getState().editors[openStepId]?.draftBaseline ?? null;
+    useOpenStepStore.getState().update(openStepId, { draftBaseline: typeof next === "function" ? next(current) : next });
+  }, [openStepId]);
+  const setUnsavedNudge = useCallback((next: SetStateAction<number>) => {
+    const current = useOpenStepStore.getState().editors[openStepId]?.unsavedNudge ?? 0;
+    useOpenStepStore.getState().update(openStepId, { unsavedNudge: typeof next === "function" ? next(current) : next });
+  }, [openStepId]);
+  const setModelDropdownOpen = useCallback((next: SetStateAction<boolean>) => {
+    const current = useOpenStepStore.getState().editors[openStepId]?.modelDropdownOpen ?? false;
+    useOpenStepStore.getState().update(openStepId, { modelDropdownOpen: typeof next === "function" ? next(current) : next });
+  }, [openStepId]);
   const [dragRevision, setDragRevision] = useState(0);
   const [savingActionId, setSavingActionId] = useState<string | null>(null);
-  const expandedCardRef = useRef<HTMLDivElement | null>(null);
   const [temporaryIds, setTemporaryIds] = useState<string[]>([]);
-  const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
-  const modelDropdownRef = useRef<HTMLDivElement>(null);
+  const modelDropdownRef = useCallback((node: HTMLDivElement | null) => {
+    const context = openStepCollapseContexts.get(openStepId);
+    if (context !== undefined) context.modelDropdown = node;
+  }, [openStepId]);
   const [logFilterSamples, setLogFilterSamples] = useState<
     Record<string, string>
   >({});
@@ -125,7 +259,7 @@ export function useRunbookActionEditorFlow({
     setDraftBaseline(null);
     setUnsavedNudge(0);
     setTemporaryIds([]);
-  }, []);
+  }, [setDraftBaseline, setExpandedId, setUnsavedNudge]);
 
   const [previousRunbookId, setPreviousRunbookId] = useState(activeRunbook?.id);
   if (previousRunbookId !== activeRunbook?.id) {
@@ -151,83 +285,14 @@ export function useRunbookActionEditorFlow({
     }
   }
 
-  const [previousExpandedId, setPreviousExpandedId] = useState(expandedId);
-  if (previousExpandedId !== expandedId) {
-    setPreviousExpandedId(expandedId);
-    setModelDropdownOpen(false);
+  const collapseContext = openStepCollapseContexts.get(openStepId);
+  if (collapseContext !== undefined) {
+    Object.assign(collapseContext, {
+      activeRunbook, activeEditingRunbook, temporaryIds, setEditingRunbook, setTemporaryIds,
+      captureDesktopAnalyticsEvent, summarizeRunbookForTelemetry, summarizeRunbookActionForTelemetry,
+    });
   }
-
-  const collapse = useCallback(() => {
-    setUnsavedNudge(0);
-    if (activeEditingRunbook !== null) clearStoredStepDraft(activeEditingRunbook.id);
-    if (activeEditingRunbook === null || expandedId === null) {
-      setExpandedId(null);
-      return;
-    }
-
-    if (temporaryIds.includes(expandedId)) {
-      const abandonedAction = activeEditingRunbook.actions.find(
-        (action) => action.id === expandedId,
-      );
-      setTemporaryIds((ids) => ids.filter((id) => id !== expandedId));
-      if (abandonedAction !== undefined) {
-        captureDesktopAnalyticsEvent("desktop_runbook_action_draft_abandoned", {
-          ...summarizeRunbookForTelemetry(activeEditingRunbook),
-          ...summarizeRunbookActionForTelemetry(abandonedAction),
-        });
-      }
-      setEditingRunbook((prev) => {
-        if (prev === null) {
-          return prev;
-        }
-
-        return {
-          ...prev,
-          actions: prev.actions.filter((action) => action.id !== expandedId),
-        };
-      });
-      setExpandedId(null);
-      return;
-    }
-
-    if (activeRunbook === null) {
-      setExpandedId(null);
-      return;
-    }
-
-    const persistedAction = activeRunbook.actions.find(
-      (action) => action.id === expandedId,
-    );
-    if (persistedAction !== undefined) {
-      setEditingRunbook((prev) => {
-        if (prev === null) {
-          return prev;
-        }
-
-        return {
-          ...prev,
-          actions: prev.actions.map((action) => {
-            if (action.id === expandedId) {
-              return { ...persistedAction };
-            }
-
-            return action;
-          }),
-        };
-      });
-    }
-
-    setExpandedId(null);
-  }, [
-    activeEditingRunbook,
-    activeRunbook,
-    captureDesktopAnalyticsEvent,
-    expandedId,
-    temporaryIds,
-    setEditingRunbook,
-    summarizeRunbookActionForTelemetry,
-    summarizeRunbookForTelemetry,
-  ]);
+  const collapse = useCallback(() => { useOpenStepStore.getState().collapse(openStepId); }, [openStepId]);
 
   const expandedEditingAction =
     expandedId === null ? undefined : activeEditingRunbook?.actions.find((action) => action.id === expandedId);
@@ -235,36 +300,19 @@ export function useRunbookActionEditorFlow({
     expandedId === null ? undefined : activeRunbook?.actions.find((action) => action.id === expandedId);
   const expandedDraftDirty = isActionDraftDirty(draftBaseline, expandedEditingAction, expandedSavedAction);
 
-  const nudgeUnsavedDraft = useCallback(() => {
-    setUnsavedNudge((count) => count + 1);
-    expandedCardRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-    });
-  }, []);
+  const nudgeUnsavedDraft = useCallback(() => { useOpenStepStore.getState().nudge(openStepId); }, [openStepId]);
 
   /** A click outside the open step, or Escape: closes it, unless that would throw away unsaved edits. */
-  const requestCollapse = useCallback(() => {
-    if (expandedDraftDirty) {
-      nudgeUnsavedDraft();
-      return;
-    }
-    collapse();
-  }, [collapse, expandedDraftDirty, nudgeUnsavedDraft]);
+  const requestCollapse = useCallback(() => { useOpenStepStore.getState().requestCollapseFromKey(openStepId); }, [openStepId]);
 
-  const [, dispatchOutsideMouseDown] = useActionState((_: EventTarget | null, target: EventTarget | null) => {
-    if (!(target instanceof Node)) return target;
-    if (modelDropdownOpen && modelDropdownRef.current?.contains(target) === false) setModelDropdownOpen(false);
-    if (expandedId !== null && expandedCardRef.current?.contains(target) === false) requestCollapse();
-    return target;
-  }, null);
   const attachExpandedCard = useCallback((element: HTMLDivElement | null) => {
-    expandedCardRef.current = element;
+    const context = openStepCollapseContexts.get(openStepId);
+    if (context !== undefined) context.expandedCard = element;
     if (element === null) return undefined;
-    const onMouseDown = (event: MouseEvent) => { dispatchOutsideMouseDown(event.target); };
+    const onMouseDown = (event: MouseEvent) => { useOpenStepStore.getState().requestCollapse(openStepId, event.target); };
     element.ownerDocument.addEventListener("mousedown", onMouseDown);
     return () => { element.ownerDocument.removeEventListener("mousedown", onMouseDown); };
-  }, [dispatchOutsideMouseDown]);
+  }, [openStepId]);
 
   const keepStepDraft = (action: RunbookActionRecord) => {
     if (activeEditingRunbook === null || action.id !== expandedId) return;

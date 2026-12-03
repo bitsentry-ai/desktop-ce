@@ -23,7 +23,8 @@ const saved: RunbookRecord = {
   updatedAt: "2026-11-26T00:00:00.000Z",
 };
 
-function Harness() {
+function Harness({ onRender }: { onRender?: () => void }) {
+  onRender?.();
   const [editing, setEditing] = useState<RunbookRecord | null>(saved);
   const flow = useRunbookActionEditorFlow({
     activeRunbook: saved,
@@ -88,6 +89,18 @@ afterEach(() => {
 });
 
 describe("open runbook step drafts on desktop", () => {
+  it("does not rerender for a mousedown inside the open step", () => {
+    let renders = 0;
+    render(<Harness onRender={() => { renders += 1; }} />);
+    fireEvent.click(screen.getByText("Open saved"));
+    const afterOpen = renders;
+
+    fireEvent.mouseDown(screen.getByLabelText("Title"));
+
+    expect(renders).toBe(afterOpen);
+    expect(screen.getByTestId("state").textContent).toContain("open: one");
+  });
+
   it("keeps a new step with typed details when the user clicks away", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByText("Add"));

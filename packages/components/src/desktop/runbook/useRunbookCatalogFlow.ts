@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonInputObject } from '../../json.types'
 import {
@@ -56,7 +57,7 @@ type UseRunbookCatalogFlowOptions = {
   navigateToRunbooks: () => void;
 };
 
-const catalogKey = ["bitsentry-ce", "desktop-runbook-catalog"] as const;
+const catalogKey = [CE_QUERY_KEY_PREFIX, "desktop-runbook-catalog"] as const;
 const emptyCatalog: RunbookRecord[] = [];
 
 function syncRunbooksCache(runbooks: RunbookRecord[]) {
@@ -117,10 +118,10 @@ export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (row
 }
 
 async function readCatalog(client: QueryClient, ipcInvoke: DesktopIpcInvoke, signal: AbortSignal) {
-  const version = client.getQueryState(catalogKey)?.dataUpdatedAt;
+  const version = client.getQueryState(catalogKey)?.dataUpdateCount;
   const rows = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
   if (signal.aborted) return rows;
-  const currentVersion = client.getQueryState(catalogKey)?.dataUpdatedAt;
+  const currentVersion = client.getQueryState(catalogKey)?.dataUpdateCount;
   const current = client.getQueryData<RunbookRecord[]>(catalogKey);
   if (currentVersion !== version && current !== undefined) return current;
   return rows;

@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -24,7 +25,7 @@ type DesktopIpcInvoke = <T>(
 
 const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
-export function providerModelIds(provider: LLMProviderDto): string[] {
+function providerModelIds(provider: LLMProviderDto): string[] {
   if (provider.providerKey !== "openai_compatible") {
     return mergeProviderModels(
       provider.providerKey,
@@ -99,7 +100,7 @@ export function useRunbookResourceData({
 }) {
   const { data: errorSources = [], isPending: errorSourcesLoading } = useQuery({
     ...resourceOptions,
-    queryKey: ["bitsentry-ce", "runbook-error-sources"],
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-error-sources"],
     queryFn: () => ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {}).then(
       (result) => result.data,
       (error: unknown) => { console.error("Failed to load external sources:", error); return []; },
@@ -107,7 +108,7 @@ export function useRunbookResourceData({
   });
   const { data: pluginDescriptors = [], isPending: pluginsLoading } = useQuery({
     ...resourceOptions,
-    queryKey: ["bitsentry-ce", "runbook-plugins"],
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-plugins"],
     queryFn: () => ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {}).then(
       (result) => result.data,
       (error: unknown) => { console.error("Failed to load plugins:", error); return []; },
