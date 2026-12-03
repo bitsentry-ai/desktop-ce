@@ -22,7 +22,7 @@ import {
   reconcileMessages,
   updateIncidentTokenUsage,
 } from "./incidentNormalize";
-import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, loadDesktopIncidentMessages } from "./incidentDesktopApi";
+import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, isMissingIncidentsHandlerError, loadDesktopIncidentMessages } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
 import { loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
@@ -364,8 +364,11 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       try {
         await loadDesktopIncidentList();
       } catch (error) {
-        captureIncidentException(error, { operation: "loadDesktopIncidents", incidentId });
-        return;
+        if (!isMissingIncidentsHandlerError(error)) {
+          captureIncidentException(error, { operation: "loadDesktopIncidents", incidentId });
+          return;
+        }
+        loadLocalIncidentSession();
       }
     }
     const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);

@@ -217,19 +217,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     listPlugins: () => service.listPlugins(),
   }), [service]);
   const connections = useQuery({ ...queryOptions, queryKey: ["connections", formId], queryFn: list });
-  const [loadedCatalog, setLoadedCatalog] = useState<PluginDescriptor[] | null>(null);
-  const catalog = useQuery({
-    ...queryOptions,
-    queryKey: ["plugins", formId],
-    queryFn: async () => {
-      const rows = await listPlugins();
-      setLoadedCatalog(rows);
-      return rows;
-    },
-    select: eligiblePlugins,
-  });
-  const catalogPending = loadedCatalog === null && catalog.isPending;
-  const catalogSuccess = loadedCatalog !== null || catalog.isSuccess;
+  const catalog = useQuery({ ...queryOptions, queryKey: ["plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
   const rows = connections.data ?? [];
   const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -247,7 +235,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
 
-  const plugins = eligiblePlugins(loadedCatalog ?? catalog.data ?? []);
+  const plugins = catalog.data ?? [];
   // Without an explicit choice the first eligible plugin is selected, so the form is never blank.
   const selectedPluginId = pluginId !== "" ? pluginId : (plugins[0]?.id ?? "");
   const plugin = plugins.find((item) => item.id === selectedPluginId);
@@ -377,7 +365,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   }
 
   const loadFailed = connections.isError || catalog.isError;
-  const noPlugins = catalogSuccess && plugins.length === 0;
+  const noPlugins = catalog.isSuccess && plugins.length === 0;
   const configFields = contract?.configFields ?? [];
   const advancedFields = configFields.filter(isAdvancedField);
   const errorAlert = error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>;
@@ -404,7 +392,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       formOpen={formVisible}
     />}
 
-    {catalogPending && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
+    {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
 
     {noPlugins && <div className={cardClass}>
       <EmptyState

@@ -42,13 +42,13 @@ afterEach(() => {
 });
 
 describe("runbook catalog save races", () => {
-  it("adopts an active update before the first draft has initialized", () => {
+  it("adopts an active update before the first draft has initialized", async () => {
     const { result } = renderHook(() => useRunbookCatalogFlow({ ...options, activeId: "a" }), { wrapper: Wrapper });
     expect(result.current.editingRunbook).toBeNull();
     act(() => {
       result.current.replaceRunbook({ ...first, revisionNumber: 2, title: "Loaded update" });
     });
-    expect(result.current.editingRunbook?.title).toBe("Loaded update");
+    await waitFor(() => expect(result.current.editingRunbook?.title).toBe("Loaded update"));
   });
 
   it("does not replace the newly selected draft with a previous runbook save", async () => {
@@ -63,7 +63,7 @@ describe("runbook catalog save races", () => {
       finishOldSave({ ...first, revisionNumber: 2, title: "Saved first" });
     });
     expect(result.current.editingRunbook?.id).toBe("b");
-    expect(result.current.runbooks.find((item) => item.id === "a")?.title).toBe("Saved first");
+    await waitFor(() => expect(result.current.runbooks.find((item) => item.id === "a")?.title).toBe("Saved first"));
   });
 
   it("does not initialize an unmatched route from a previous runbook save", async () => {

@@ -17,6 +17,7 @@ import { loadDesktopIncidentList } from "./incidentListPersistence";
 interface IncidentListResult {
   incidents: ReturnType<typeof loadIncidents>;
   local: boolean;
+  messagesMap?: ReturnType<typeof loadIncidentMessages>;
 }
 
 async function hydrateIncidentList(): Promise<IncidentListResult> {
@@ -30,9 +31,7 @@ async function hydrateIncidentList(): Promise<IncidentListResult> {
     }
     console.warn("Incidents desktop IPC unavailable, falling back to local storage.");
     const incidents = loadIncidents();
-    useIncidentListStore.getState().setAll(incidents, "local");
-    useIncidentSessionStore.setState({ local: true, messagesMap: loadIncidentMessages() });
-    return { incidents, local: true };
+    return { incidents, local: true, messagesMap: loadIncidentMessages() };
   }
 }
 
@@ -100,11 +99,13 @@ export function useIncidentPersistence(activeId: string | null) {
       setOlderPages((previous) => new Map(previous).set(activeId, { before, firstId }));
     }
   }
+  const hydratedMessagesMap = listQuery.data?.messagesMap;
   const messagesMap = useMemo(() => {
-    if (activeId !== null && storedMessagesMap[activeId] !== undefined) return storedMessagesMap;
-    if (activeId === null || messagesQuery.data === undefined) return storedMessagesMap;
-    return { ...storedMessagesMap, [activeId]: messagesQuery.data.messages };
-  }, [activeId, messagesQuery.data, storedMessagesMap]);
+    const base = hydratedMessagesMap === undefined ? storedMessagesMap : { ...hydratedMessagesMap, ...storedMessagesMap };
+    if (activeId !== null && base[activeId] !== undefined) return base;
+    if (activeId === null || messagesQuery.data === undefined) return base;
+    return { ...base, [activeId]: messagesQuery.data.messages };
+  }, [activeId, hydratedMessagesMap, messagesQuery.data, storedMessagesMap]);
 
   /**
    * Appends messages to a thread no live agent session owns, and saves just

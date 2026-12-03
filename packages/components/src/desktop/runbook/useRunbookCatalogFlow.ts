@@ -67,17 +67,10 @@ function syncRunbooksCache(runbooks: RunbookRecord[]) {
   }
 }
 
-let catalogDispatchDepth = 0;
-
 function notifyRunbooksUpdated(runbook?: RunbookRecord) {
-  catalogDispatchDepth += 1;
-  try {
-    window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated", {
-      detail: runbook === undefined ? undefined : { runbook },
-    }));
-  } finally {
-    catalogDispatchDepth -= 1;
-  }
+  window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated", {
+    detail: { source: "catalog", ...(runbook === undefined ? {} : { runbook }) },
+  }));
 }
 
 function isRunbookRecord(value: unknown): value is RunbookRecord {
@@ -106,7 +99,7 @@ let runbookCatalogUpdatesInstalled = false;
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
   runbookCatalogUpdatesInstalled = true;
   const handleUpdate = (event: Event) => {
-    if (catalogDispatchDepth > 0 || client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
+    if (client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
     const detail = readCatalogEvent(event);
     if (detail.source === "catalog") return;
     let rows: RunbookRecord[];
@@ -124,12 +117,13 @@ export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (row
 }
 
 async function readCatalog(client: QueryClient, ipcInvoke: DesktopIpcInvoke, signal: AbortSignal) {
-  for (;;) {
-    const version = client.getQueryState(catalogKey)?.dataUpdateCount;
-    const rows = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
-    if (signal.aborted) return rows;
-    if (version === client.getQueryState(catalogKey)?.dataUpdateCount) return rows;
-  }
+  const version = client.getQueryState(catalogKey)?.dataUpdatedAt;
+  const rows = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
+  if (signal.aborted) return rows;
+  const currentVersion = client.getQueryState(catalogKey)?.dataUpdatedAt;
+  const current = client.getQueryData<RunbookRecord[]>(catalogKey);
+  if (currentVersion !== version && current !== undefined) return current;
+  return rows;
 }
 
 export function useRunbookCatalogFlow({
@@ -142,7 +136,7 @@ export function useRunbookCatalogFlow({
 }: UseRunbookCatalogFlowOptions) {
   if (!runbookCatalogUpdatesInstalled) throw new Error("installRunbookCatalogUpdates(queryClient, onUpdate) must run at app startup before useRunbookCatalogFlow renders");
   const client = useQueryClient();
-  const { data: queriedRunbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
+  const { data: runbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
     queryKey: catalogKey,
     queryFn: ({ signal }) => readCatalog(client, ipcInvoke, signal).catch((error: unknown) => {
       console.error("Failed to load runbooks:", error);
@@ -153,9 +147,6 @@ export function useRunbookCatalogFlow({
     retry: false,
     networkMode: "always",
   });
-  const [committedCatalog, setCommittedCatalog] = useState<{ base: RunbookRecord[] | undefined; rows: RunbookRecord[] } | null>(null);
-  let runbooks = queriedRunbooks;
-  if (committedCatalog !== null && (queriedRunbooks === committedCatalog.base || queriedRunbooks === committedCatalog.rows)) runbooks = committedCatalog.rows;
   const [editingState, setEditingState] = useState<{ activeId: string | null; draft: RunbookRecord | null }>(
     () => ({ activeId, draft: null }),
   );
@@ -178,10 +169,9 @@ export function useRunbookCatalogFlow({
   );
 
   const commitRunbooks = useCallback((rows: RunbookRecord[]) => {
-    setCommittedCatalog({ base: queriedRunbooks, rows });
     client.setQueryData(catalogKey, rows);
     syncRunbooksCache(rows);
-  }, [client, queriedRunbooks]);
+  }, [client]);
 
   const refreshRunbooks = useCallback(async () => {
     const result = await refetch({ throwOnError: true });
