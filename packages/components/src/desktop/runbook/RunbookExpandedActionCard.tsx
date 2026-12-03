@@ -1,5 +1,5 @@
 import type { RunbookLogFilterPreviewResult } from "@bitsentry-ce/core/features/runbooks";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { Check, GripVertical, Loader2, Trash2 } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -75,7 +75,7 @@ export function RunbookActionTypeSelector<T extends RunbookActionType>({
 
 type RunbookExpandedActionCardProps = {
   action: RunbookActionRecord;
-  expandedCardRef: RefObject<HTMLDivElement | null>;
+  expandedCardRef: Ref<HTMLDivElement>;
   actionTypes: readonly SupportedActionType[];
   actionMeta: Record<SupportedActionType, ActionMeta>;
   titlePlaceholder: string;
@@ -90,7 +90,7 @@ type RunbookExpandedActionCardProps = {
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
   modelBorderClass: string;
   modelDropdownOpen: boolean;
-  modelDropdownRef: RefObject<HTMLDivElement | null>;
+  modelDropdownRef: Ref<HTMLDivElement>;
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourcesLoading: boolean;
@@ -129,7 +129,7 @@ type RunbookExpandedActionCardProps = {
 export type RunbookExpandedActionCardShellProps = {
   action: RunbookActionRecord;
   index: number;
-  expandedCardRef: RefObject<HTMLDivElement | null>;
+  expandedCardRef: Ref<HTMLDivElement>;
   canSaveAction: boolean;
   typeBadge: ReactNode;
   children: ReactNode;
@@ -194,12 +194,10 @@ function DraftFooterNotice({
 function SaveBlockedReason({
   action,
   canSaveAction,
-  cardRef,
   t,
 }: {
   action: Pick<RunbookActionRecord, "title">;
   canSaveAction: boolean;
-  cardRef: RefObject<HTMLDivElement | null>;
   t: (key: string) => string;
 }) {
   const reason = saveBlockedReasonKey(action, canSaveAction);
@@ -209,8 +207,8 @@ function SaveBlockedReason({
       <button
         type="button"
         data-testid="runbook-save-blocked"
-        onClick={() => {
-          const title = cardRef.current?.querySelector<HTMLInputElement>("[data-step-title]");
+        onClick={(event) => {
+          const title = event.currentTarget.closest('[data-tour="runbooks-action-card"]')?.querySelector<HTMLInputElement>("[data-step-title]");
           title?.scrollIntoView({ block: "center", behavior: "smooth" });
           title?.focus({ preventScroll: true });
         }}
@@ -347,7 +345,7 @@ export function RunbookExpandedActionCardShell({
             />
           )}
           {canWrite && (
-            <SaveBlockedReason action={action} canSaveAction={canSaveAction} cardRef={expandedCardRef} t={t} />
+            <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} />
           )}
           <DoneButton
             saving={saving}
@@ -519,7 +517,7 @@ export function RunbookExpandedActionCard({
             onDiscardDraft={onDiscardDraft}
             t={t}
           />
-          <SaveBlockedReason action={action} canSaveAction={canSaveAction} cardRef={expandedCardRef} t={t} />
+          <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} />
           <DoneButton
             saving={saving}
             disabled={!canSaveAction}

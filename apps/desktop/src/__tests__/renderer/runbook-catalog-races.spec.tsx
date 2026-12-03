@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { useRunbookCatalogFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
 import type { RunbookRecord } from "@bitsentry-ce/components/services";
@@ -21,6 +23,11 @@ const options = {
   navigateToRunbook: () => {},
   navigateToRunbooks: () => {},
 };
+function Wrapper({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient());
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -30,30 +37,24 @@ describe("runbook catalog save races", () => {
   it("does not replace the newly selected draft with a previous runbook save", async () => {
     const { result, rerender } = renderHook(
       ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),
-      { initialProps: { activeId: "a" } },
+      { wrapper: Wrapper, initialProps: { activeId: "a" } },
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() => expect(result.current.editingRunbook?.id).toBe("a"));
     const finishOldSave = result.current.replaceRunbook;
     rerender({ activeId: "b" });
     act(() => {
       finishOldSave({ ...first, revisionNumber: 2, title: "Saved first" });
     });
     expect(result.current.editingRunbook?.id).toBe("b");
-    expect(result.current.runbooks.find((item) => item.id === "a")?.title).toBe(
-      "Saved first",
-    );
+    await waitFor(() => expect(result.current.runbooks.find((item) => item.id === "a")?.title).toBe("Saved first"));
   });
 
   it("keeps the new runbook's unsaved edits when a previous save finishes", async () => {
     const { result, rerender } = renderHook(
       ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),
-      { initialProps: { activeId: "a" } },
+      { wrapper: Wrapper, initialProps: { activeId: "a" } },
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() => expect(result.current.editingRunbook?.id).toBe("a"));
     const finishOldSave = result.current.replaceRunbook;
     rerender({ activeId: "b" });
     act(() => {
@@ -70,12 +71,8 @@ describe("runbook catalog save races", () => {
   });
 
   it("ignores an older save response for the same runbook", async () => {
-    const { result } = renderHook(() =>
-      useRunbookCatalogFlow({ ...options, activeId: "a" }),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    const { result } = renderHook(() => useRunbookCatalogFlow({ ...options, activeId: "a" }), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.editingRunbook?.id).toBe("a"));
     act(() => {
       result.current.replaceRunbook({
         ...first,

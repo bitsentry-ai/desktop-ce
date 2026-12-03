@@ -1,6 +1,6 @@
 import type { JsonInputObject } from '../json.types'
 import {
-  useEffect,
+  useCallback,
   useRef,
   useState,
   type ReactNode,
@@ -224,6 +224,34 @@ async function resetDesktopDatabase({
   }
 }
 
+function scrollSettingsHeader(header: HTMLDivElement | null, targetId: string, scrollsToTarget: boolean) {
+  if (header === null || targetId.length === 0) return null;
+  if (!scrollsToTarget) {
+    header.scrollIntoView({ block: "nearest" });
+    return null;
+  }
+  const scrollToTarget = () => {
+    const element = document.getElementById(targetId);
+    if (element === null || !header.contains(element)) return false;
+    element.scrollIntoView({ behavior: "smooth", block: "start" });
+    return true;
+  };
+  if (scrollToTarget()) return null;
+  const observer = new MutationObserver(() => {
+    if (scrollToTarget()) observer.disconnect();
+  });
+  observer.observe(header, { childList: true, subtree: true, attributes: true, attributeFilter: ["id"] });
+  return observer;
+}
+
+function useSettingsHeaderRef(targetId: string, scrollsToTarget: boolean) {
+  const targetObserver = useRef<MutationObserver | null>(null);
+  return useCallback((header: HTMLDivElement | null) => {
+    targetObserver.current?.disconnect();
+    targetObserver.current = scrollSettingsHeader(header, targetId, scrollsToTarget);
+  }, [scrollsToTarget, targetId]);
+}
+
 export function DesktopAppSettingsScaffold({
   primaryAgent,
   isPrimarySelectionPending,
@@ -239,23 +267,9 @@ export function DesktopAppSettingsScaffold({
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
-  const viewedSettingsSectionRef = useRef<string | null>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [resetConfirmationText, setResetConfirmationText] = useState("");
   const [isResettingDatabase, setIsResettingDatabase] = useState(false);
-
-  useEffect(() => {
-    let section = "overview";
-    if (location.hash.length > 0) {
-      section = decodeURIComponent(location.hash.slice(1));
-    }
-    if (viewedSettingsSectionRef.current === section) return;
-    viewedSettingsSectionRef.current = section;
-    captureDesktopAnalyticsEvent("desktop_settings_section_viewed", {
-      section,
-    });
-  }, [captureDesktopAnalyticsEvent, location.hash]);
 
   const extraSectionIds = (appSettingsExtraSections ?? []).map(
     (section) => section.hash,
@@ -278,35 +292,7 @@ export function DesktopAppSettingsScaffold({
   const scrollsToTarget =
     targetId !== activeId || extraSectionIds.includes(targetId);
 
-  useEffect(() => {
-    if (targetId.length === 0) return;
-    if (!scrollsToTarget) {
-      // A section switch shows the new section from its top.
-      headerRef.current?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    let frameId: number | null = null;
-    let attempts = 0;
-
-    const scrollToHash = () => {
-      const element = document.getElementById(targetId);
-      if (element !== null) {
-        element.scrollIntoView({ behavior: "smooth", block: "start" });
-        return;
-      }
-
-      if (attempts >= 10) return;
-      attempts += 1;
-      frameId = window.requestAnimationFrame(scrollToHash);
-    };
-
-    frameId = window.requestAnimationFrame(scrollToHash);
-    return () => {
-      if (frameId !== null) {
-        window.cancelAnimationFrame(frameId);
-      }
-    };
-  }, [scrollsToTarget, targetId]);
+  const headerRef = useSettingsHeaderRef(targetId, scrollsToTarget);
 
   const handleResetDatabaseDialogChange = (open: boolean) => {
     if (open) {

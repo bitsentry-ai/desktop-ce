@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { BookOpen, Plus } from "../../icons";
 import { Button } from "../../ui/button";
@@ -67,9 +67,9 @@ type RunbookEditorViewProps = {
   DragDropProvider: DragDropProviderComponent;
   SortableItem: SortableItemComponent;
   expandedId: string | null;
-  expandedCardRef: RefObject<HTMLDivElement | null>;
+  expandedCardRef: Ref<HTMLDivElement>;
   modelDropdownOpen: boolean;
-  modelDropdownRef: RefObject<HTMLDivElement | null>;
+  modelDropdownRef: Ref<HTMLDivElement>;
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourceLabelsById: Record<string, string>;

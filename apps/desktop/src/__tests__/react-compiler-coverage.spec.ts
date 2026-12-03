@@ -28,7 +28,6 @@ const KNOWN_BAILOUTS = {
   'packages/components/src/desktop/runbook/useRunbookDeleteFlow.ts': 'try/finally',
   'packages/components/src/desktop/runbook/useRunbookImportFlow.ts': 'throw inside try; try/finally',
   'packages/components/src/desktop/runbook/useRunbookPersistenceFlow.ts': 'conditional or optional chaining inside try',
-  'packages/components/src/desktop/runbook/useRunbookResourceData.ts': 'try/finally; throw inside try',
   'packages/components/src/investigation/IntegrationActionsView.tsx': 'try/finally',
   'packages/components/src/investigation/IntegrationDeliveriesView.tsx': 'try/finally',
   'packages/components/src/investigation/KnowledgeExecutionPanel.tsx': 'try/finally',

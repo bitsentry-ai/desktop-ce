@@ -1,5 +1,5 @@
 import type { JsonInputObject } from '../json.types'
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@bitsentry-ce/components/ui/button";
 import {
   Dialog,
@@ -296,6 +296,42 @@ function readTerminalAnalyticsDetail(event: Event): RunbookTerminalAnalyticsDeta
   };
 }
 
+type Prompt = { kind: PromptKind; detail: RunbookTerminalAnalyticsDetail };
+let prompt: Prompt | null = null;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function readPrompt() { return prompt; }
+
+function publishPrompt(next: Prompt | null) {
+  prompt = next;
+  listeners.forEach((listener) => { listener(); });
+}
+
+export function installDesktopFeedbackPrompts(capture: CaptureDesktopAnalyticsEvent) {
+  const handleTerminalAnalytics = (event: Event) => {
+    const detail = readTerminalAnalyticsDetail(event);
+    if (detail === null || detail.status !== "completed") return;
+    const state = updateStateForExecution(detail);
+    if (prompt !== null) return;
+    let kind: PromptKind;
+    if (!state.firstInvestigationPromptResolved) kind = "first_investigation";
+    else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";
+    else return;
+    publishPrompt({ kind, detail });
+    capture("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
+  };
+  window.addEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
+  return () => {
+    window.removeEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
+    publishPrompt(null);
+  };
+}
+
 export interface DesktopBetaFeedbackPromptsProps {
   captureDesktopAnalyticsEvent?: CaptureDesktopAnalyticsEvent;
 }
@@ -304,56 +340,13 @@ export function DesktopBetaFeedbackPrompts({
   captureDesktopAnalyticsEvent = () => {},
 }: DesktopBetaFeedbackPromptsProps) {
   const { t } = useTranslation();
-  const [promptKind, setPromptKind] = useState<PromptKind | null>(null);
-  const [promptDetail, setPromptDetail] =
-    useState<RunbookTerminalAnalyticsDetail | null>(null);
+  const current = useSyncExternalStore(subscribe, readPrompt, readPrompt);
+  const promptKind = current?.kind ?? null;
+  const promptDetail = current?.detail ?? null;
   const [diagnosisUseCase, setDiagnosisUseCase] = useState("");
   const [outcome, setOutcome] = useState("");
   const [disappointment, setDisappointment] = useState("");
   const [missingFeedback, setMissingFeedback] = useState("");
-
-  useEffect(() => {
-    const handleTerminalAnalytics = (event: Event) => {
-      const detail = readTerminalAnalyticsDetail(event);
-      if (detail === null || detail.status !== "completed") return;
-
-      const nextState = updateStateForExecution(detail);
-      if (
-        !nextState.firstInvestigationPromptResolved &&
-        promptKind === null
-      ) {
-        setPromptKind("first_investigation");
-        setPromptDetail(detail);
-        captureDesktopAnalyticsEvent("feedback_prompt_shown", {
-          ...sharedPromptProperties("first_investigation", detail),
-        });
-        return;
-      }
-
-      if (
-        nextState.terminalRunCount >= 3 &&
-        !nextState.productMarketFitPromptResolved &&
-        promptKind === null
-      ) {
-        setPromptKind("product_market_fit");
-        setPromptDetail(detail);
-        captureDesktopAnalyticsEvent("feedback_prompt_shown", {
-          ...sharedPromptProperties("product_market_fit", detail),
-        });
-      }
-    };
-
-    window.addEventListener(
-      "bitsentry:runbook-terminal-analytics",
-      handleTerminalAnalytics,
-    );
-    return () => {
-      window.removeEventListener(
-        "bitsentry:runbook-terminal-analytics",
-        handleTerminalAnalytics,
-      );
-    };
-  }, [captureDesktopAnalyticsEvent, promptKind]);
 
   const closePrompt = (submitted: boolean) => {
     if (promptKind === null) return;
@@ -363,8 +356,7 @@ export function DesktopBetaFeedbackPrompts({
       });
     }
     markPromptResolved(promptKind);
-    setPromptKind(null);
-    setPromptDetail(null);
+    publishPrompt(null);
     setDiagnosisUseCase("");
     setOutcome("");
     setDisappointment("");

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen, ShieldAlert } from 'lucide-react'
 import { useFormatters, useTranslation } from '@bitsentry-ce/i18n'
@@ -44,21 +45,17 @@ function selectRecentIncidents(state: { incidents: IncidentThread[] }): Incident
 /** Runbooks from the navbar's local cache, refreshed from the runbooks service while the palette is open. */
 function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
   const runbooks = useRunbooksService()
-  const [fetched, setFetched] = useState<RunbookNavItem[] | null>(null)
   const cached = useMemo(() => (open ? readLocalRunbookNavItems() : []), [open])
-
-  useEffect(() => {
-    if (!open) return
-    let cancelled = false
-    void loadRunbookNavItems(runbooks).then((items) => {
-      if (!cancelled) setFetched(items)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [open, runbooks])
-
-  return fetched ?? cached
+  const { data } = useQuery({
+    queryKey: ['desktop-command-palette-runbooks'],
+    queryFn: () => loadRunbookNavItems(runbooks),
+    enabled: open,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    networkMode: 'always',
+  })
+  return data ?? cached
 }
 
 function DesktopCommandPaletteHost() {
@@ -71,10 +68,16 @@ function DesktopCommandPaletteHost() {
   const runbooks = usePaletteRunbooks(palette.open)
 
   // The incident list is shared with the navbar; load it on open if nothing has yet. No request before that.
-  useEffect(() => {
-    if (!palette.open || !hasDesktopIncidentsApi()) return
-    loadDesktopIncidentList().catch(() => {})
-  }, [palette.open])
+  useQuery({
+    queryKey: ['desktop-command-palette-incidents'],
+    queryFn: loadDesktopIncidentList,
+    enabled: palette.open && hasDesktopIncidentsApi(),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    networkMode: 'always',
+  })
 
   const go = (to: string) => {
     void navigate(to)

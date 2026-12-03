@@ -294,7 +294,7 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
 type Translate = ReturnType<typeof useTranslation>["t"];
 
 // Kept outside the hook so the React Compiler can compile useTour: it cannot lower the dynamic import() calls.
-async function startTour(tourId: TourId, t: Translate, opts?: StartTourOpts) {
+export async function startTour(tourId: TourId, t: Translate, opts?: StartTourOpts) {
   try {
     // Loaded on start, like driver.js, to keep tours out of the startup bundle.
     const { getTours } = await import("./tour-definitions");

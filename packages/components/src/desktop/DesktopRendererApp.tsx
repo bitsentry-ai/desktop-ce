@@ -1,8 +1,6 @@
 import { lazy, type ComponentType } from 'react'
 import { loadNamespaces } from '@bitsentry-ce/i18n'
 import { DesktopAppShell } from './DesktopAppShell'
-import { captureDesktopPageview } from './DesktopPosthogRenderer'
-import { DesktopRouteTracing } from './DesktopSentryRenderer'
 
 const RunbookPage = lazy(() =>
   Promise.all([import('./DesktopRunbookRoute'), loadNamespaces(['runbooks'])]).then(([page]) => page),
@@ -21,8 +19,6 @@ export function DesktopRendererApp({
     <DesktopAppShell
       AppSettingsPage={AppSettingsPage}
       RunbookPage={RunbookPage}
-      DesktopRouteTracing={DesktopRouteTracing}
-      captureDesktopPageview={captureDesktopPageview}
       includeExtendedTourRoutes={includeExtendedTourRoutes}
     />
   )

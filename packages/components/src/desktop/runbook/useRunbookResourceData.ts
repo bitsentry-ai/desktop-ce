@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useId, useMemo, useState } from "react";
 
 import {
   getCatalogModelIds,
@@ -34,16 +35,110 @@ function providerModelIds(provider: LLMProviderDto): string[] {
   return provider.model ? [provider.model] : [];
 }
 
+const resourceOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
+const providerKey = ["runbook-llm-providers"] as const;
+
+export function installRunbookProviderUpdates(client: QueryClient) {
+  const refresh = () => { void client.invalidateQueries({ queryKey: providerKey }); };
+  window.addEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
+  return () => { window.removeEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh); };
+}
+
+async function loadLlmProviders(): Promise<LLMProviderDto[]> {
+  const desktopApi = getDesktopApi();
+  if (desktopApi?.llm === undefined) {
+    throw new Error("Desktop API bridge unavailable");
+  }
+
+  const providers = await desktopApi.llm.getProviders();
+
+  const displayNames = new Map<string, string>(Object.entries({
+    groq: "Groq",
+    kilocode: "KiloCode",
+    openai: "OpenAI",
+    anthropic: "Anthropic",
+    gemini: "Gemini",
+    openrouter: "OpenRouter",
+    claude_code: "Claude Code",
+    codex: "Codex",
+    opencode: "OpenCode",
+    cursor: "Cursor",
+  } satisfies Record<string, string>));
+  const providerTypes = new Map<string, LLMProviderDto["providerType"]>(Object.entries({
+    groq: "third_party",
+    kilocode: "third_party",
+    openai: "research_lab",
+    anthropic: "research_lab",
+    gemini: "research_lab",
+    openrouter: "third_party",
+    claude_code: "research_lab",
+    codex: "research_lab",
+    opencode: "research_lab",
+    cursor: "research_lab",
+  } satisfies Record<string, LLMProviderDto["providerType"]>));
+
+  return Object.entries(providers).map(([providerKey, config]) => {
+    let model: string | null = null;
+    if (config.model.length > 0) {
+      model = config.model;
+    }
+
+    return {
+      id: providerKey,
+      providerKey: providerKey as LLMProviderDto["providerKey"],
+      displayName: displayNames.get(providerKey) ?? providerKey,
+      providerType: providerTypes.get(providerKey) ?? "third_party",
+      baseUrl: config.baseUrl,
+      hasApiKey: config.hasApiKey,
+      isConfigured: config.hasApiKey,
+      model,
+      availableModels: mergeProviderModels(
+        providerKey as ModelCatalogProviderKey,
+        config.availableModels,
+        config.model,
+      ),
+      isPrimary: config.isPrimary,
+      isSelectable: config.isSelectable,
+      lastTestedAt: null,
+      testStatus: null,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    };
+  });
+}
+
 export function useRunbookResourceData({
   ipcInvoke,
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
-  const [errorSources, setErrorSources] = useState<ErrorSourceRow[]>([]);
-  const [errorSourcesLoading, setErrorSourcesLoading] = useState(true);
-  const [llmProviders, setLlmProviders] = useState<LLMProviderDto[]>([]);
-  const [pluginDescriptors, setPluginDescriptors] = useState<PluginDescriptor[]>([]);
-  const [pluginsLoading, setPluginsLoading] = useState(true);
+  const id = useId();
+  const [source, setSource] = useState({ ipcInvoke, version: 0 });
+  if (source.ipcInvoke !== ipcInvoke) setSource({ ipcInvoke, version: source.version + 1 });
+  const { data: errorSources = [], isPending: errorSourcesLoading } = useQuery({
+    ...resourceOptions,
+    queryKey: ["runbook-error-sources", id, source.version],
+    queryFn: () => ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {}).then(
+      (result) => result.data,
+      (error: unknown) => { console.error("Failed to load external sources:", error); return []; },
+    ),
+  });
+  const { data: pluginDescriptors = [], isPending: pluginsLoading } = useQuery({
+    ...resourceOptions,
+    queryKey: ["runbook-plugins", id, source.version],
+    queryFn: () => ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {}).then(
+      (result) => result.data,
+      (error: unknown) => { console.error("Failed to load plugins:", error); return []; },
+    ),
+  });
+  const { data: llmProviders = [] } = useQuery({
+    ...resourceOptions,
+    queryKey: [...providerKey, id],
+    queryFn: () => loadLlmProviders().catch((error: unknown) => {
+      console.error("Failed to load LLM providers:", error);
+      return [];
+    }),
+  });
 
   const errorSourceNameCounts = errorSources.reduce<Record<string, number>>(
     (counts, source) => {
@@ -137,164 +232,6 @@ export function useRunbookResourceData({
       ),
     [pluginDescriptors],
   );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadErrorSources = async () => {
-      setErrorSourcesLoading(true);
-      try {
-        const response = await ipcInvoke<{ data: ErrorSourceRow[] }>(
-          "errorSources:getAll",
-          {},
-        );
-        if (!cancelled) {
-          setErrorSources(response.data);
-        }
-      } catch (error) {
-        console.error("Failed to load external sources:", error);
-        if (!cancelled) {
-          setErrorSources([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setErrorSourcesLoading(false);
-        }
-      }
-    };
-
-    void loadErrorSources();
-    return () => {
-      cancelled = true;
-    };
-  }, [ipcInvoke]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadPlugins = async () => {
-      setPluginsLoading(true);
-      try {
-        const response = await ipcInvoke<{ data: PluginDescriptor[] }>(
-          "plugins:list",
-          {},
-        );
-        if (!cancelled) {
-          setPluginDescriptors(response.data);
-        }
-      } catch (error) {
-        console.error("Failed to load plugins:", error);
-        if (!cancelled) {
-          setPluginDescriptors([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setPluginsLoading(false);
-        }
-      }
-    };
-
-    void loadPlugins();
-    return () => {
-      cancelled = true;
-    };
-  }, [ipcInvoke]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadLlmProviders = async () => {
-      try {
-        const desktopApi = getDesktopApi();
-        if (desktopApi?.llm === undefined) {
-          throw new Error("Desktop API bridge unavailable");
-        }
-
-        const providers = await desktopApi.llm.getProviders();
-        if (cancelled) {
-          return;
-        }
-
-        const displayNames = new Map<string, string>(Object.entries({
-          groq: "Groq",
-          kilocode: "KiloCode",
-          openai: "OpenAI",
-          anthropic: "Anthropic",
-          gemini: "Gemini",
-          openrouter: "OpenRouter",
-          claude_code: "Claude Code",
-          codex: "Codex",
-          opencode: "OpenCode",
-          cursor: "Cursor",
-        } satisfies Record<string, string>));
-        const providerTypes = new Map<string, LLMProviderDto["providerType"]>(Object.entries({
-          groq: "third_party",
-          kilocode: "third_party",
-          openai: "research_lab",
-          anthropic: "research_lab",
-          gemini: "research_lab",
-          openrouter: "third_party",
-          claude_code: "research_lab",
-          codex: "research_lab",
-          opencode: "research_lab",
-          cursor: "research_lab",
-        } satisfies Record<string, LLMProviderDto["providerType"]>));
-
-        setLlmProviders(
-          Object.entries(providers).map(([providerKey, config]) => {
-            let model: string | null = null;
-            if (config.model.length > 0) {
-              model = config.model;
-            }
-
-            return {
-              id: providerKey,
-              providerKey: providerKey as LLMProviderDto["providerKey"],
-              displayName: displayNames.get(providerKey) ?? providerKey,
-              providerType: providerTypes.get(providerKey) ?? "third_party",
-              baseUrl: config.baseUrl,
-              hasApiKey: config.hasApiKey,
-              isConfigured: config.hasApiKey,
-              model,
-              availableModels: mergeProviderModels(
-                providerKey as ModelCatalogProviderKey,
-                config.availableModels,
-                config.model,
-              ),
-              isPrimary: config.isPrimary,
-              isSelectable: config.isSelectable,
-              lastTestedAt: null,
-              testStatus: null,
-              createdAt: new Date(0).toISOString(),
-              updatedAt: new Date(0).toISOString(),
-            };
-          }),
-        );
-      } catch (error) {
-        console.error("Failed to load LLM providers:", error);
-        if (!cancelled) {
-          setLlmProviders([]);
-        }
-      }
-    };
-
-    const handleLlmProvidersUpdated = () => {
-      void loadLlmProviders();
-    };
-
-    void loadLlmProviders();
-    window.addEventListener(
-      LLM_PROVIDERS_UPDATED_EVENT,
-      handleLlmProvidersUpdated,
-    );
-    return () => {
-      cancelled = true;
-      window.removeEventListener(
-        LLM_PROVIDERS_UPDATED_EVENT,
-        handleLlmProvidersUpdated,
-      );
-    };
-  }, []);
 
   return {
     errorSourceOptions,

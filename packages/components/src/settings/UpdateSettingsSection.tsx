@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useDesktopUpdaterState } from '../desktop/useDesktopUpdaterState'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { RefreshCw } from '@bitsentry-ce/components/icons'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
@@ -182,44 +183,15 @@ function renderLastCheckedLabel(
 export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
-  const [state, setState] = useState<UpdaterState | null>(null)
-  const [loaded, setLoaded] = useState(
-    () => getDesktopApi()?.updater !== undefined,
-  )
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    const updater = getDesktopApi()?.updater
-    if (updater === undefined) return
-
-    void updater
-      .getState()
-      .then((initial) => {
-        if (cancelled) return
-        setState(initial)
-        setLoaded(true)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setLoaded(true)
-        toast({
-          title: t('settings.updateSettingsSection.error'),
-          description: t('settings.updateSettingsSection.failedToLoadUpdaterStatus'),
-          variant: 'destructive',
-        })
-      })
-
-    const unsubscribe = updater.onState((next) => {
-      if (cancelled) return
-      setState(next)
+  const state = useDesktopUpdaterState('settings', () => {
+    toast({
+      title: t('settings.updateSettingsSection.error'),
+      description: t('settings.updateSettingsSection.failedToLoadUpdaterStatus'),
+      variant: 'destructive',
     })
-
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [t, toast])
+  })
+  const loaded = getDesktopApi()?.updater !== undefined
+  const [busy, setBusy] = useState(false)
 
   const checkedAtLabel = useMemo(
     () => formatCheckedAt(state?.checkedAt ?? null),

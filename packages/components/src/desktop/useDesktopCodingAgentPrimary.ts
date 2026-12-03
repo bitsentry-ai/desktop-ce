@@ -1,5 +1,6 @@
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { JsonInputObject } from '../json.types'
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
@@ -240,9 +241,15 @@ export function useDesktopPrimaryAgentSelection({
   const [isPrimarySelectionPending, setIsPrimarySelectionPending] =
     useState(false);
 
-  useEffect(() => {
-    void loadSavedProvidersOnce();
-  }, [loadSavedProvidersOnce]);
+  const [client] = useState(() => new QueryClient());
+  useQuery({
+    queryKey: ["desktop-saved-llm-providers"],
+    queryFn: loadSavedProvidersOnce,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+  }, client);
 
   const beginPrimarySelection = useCallback(() => {
     if (primarySelectionPendingRef.current) return false;

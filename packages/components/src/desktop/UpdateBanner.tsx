@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useDesktopUpdaterState } from "./useDesktopUpdaterState";
 import { Button } from "@bitsentry-ce/components/ui/button";
 import { Download, RefreshCw, X } from "@bitsentry-ce/components/icons";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -173,41 +174,21 @@ function UpdateBannerContent({
 
 export default function UpdateBanner() {
   const { t } = useTranslation();
-  const [state, setState] = useState<UpdaterState | null>(null);
+  const state = useDesktopUpdaterState("banner");
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const api = getDesktopApi()?.updater;
-    if (api === undefined) {
-      return;
+  const [previous, setPrevious] = useState(state);
+  if (previous !== state) {
+    setPrevious(state);
+    if (
+      previous === null || state === null ||
+      state.status !== previous.status ||
+      state.availableVersion !== previous.availableVersion ||
+      state.downloadedVersion !== previous.downloadedVersion
+    ) {
+      setDismissed(false);
     }
-
-    void api.getState().then((initial) => {
-      if (!cancelled) setState(initial);
-    });
-
-    const unsubscribe = api.onState((next) => {
-      if (cancelled) return;
-      setState((current) => {
-        if (
-          current === null ||
-          current.status !== next.status ||
-          current.availableVersion !== next.availableVersion ||
-          current.downloadedVersion !== next.downloadedVersion
-        ) {
-          setDismissed(false);
-        }
-        return next;
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
+  }
 
   if (state === null || dismissed) return null;
 

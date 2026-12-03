@@ -2,7 +2,8 @@ import type { JsonObject, JsonValue } from '../json.types'
 import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useCallback, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
@@ -38,8 +39,6 @@ export interface IntegrationConnectionsPanelProps {
   /** Reports the connection being edited, or null, so the host can keep its URL in step. */
   onEditConnectionChange?: (id: string | null) => void;
 }
-
-type PluginState = { status: "loading" } | { status: "failed" } | { status: "ready"; plugins: PluginDescriptor[] };
 
 const invalidJson = Symbol("invalid JSON");
 
@@ -211,12 +210,16 @@ function useConnectionForm(rowCount: number, editing: boolean, startNew: boolean
 export function IntegrationConnectionsPanel({ service, emptyAction, editConnectionId = null, startNew = false, onEditConnectionChange }: IntegrationConnectionsPanelProps) {
   const { t } = useTranslation();
   const formId = useId();
-  const [rows, setRows] = useState<IntegrationConnection[]>([]);
-  const [pluginState, setPluginState] = useState<PluginState>({ status: "loading" });
-  const [listFailed, setListFailed] = useState(false);
-  const [listLoaded, setListLoaded] = useState(false);
+  const { client, list, listPlugins } = useMemo(() => ({
+    client: new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } } }),
+    list: () => service.list(),
+    listPlugins: () => service.listPlugins(),
+  }), [service]);
+  const connections = useQuery({ queryKey: ["connections"], queryFn: list }, client);
+  const catalog = useQuery({ queryKey: ["plugins"], queryFn: listPlugins, select: eligiblePlugins }, client);
+  const rows = connections.data ?? [];
+  const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pluginId, setPluginId] = useState("");
@@ -227,13 +230,14 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [connectionEnabled, setConnectionEnabled] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const { addOpen, setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
-  const listRequestVersion = useRef(0);
-  const nameInputRef = useRef<HTMLInputElement>(null);
+  const nameInputRef = useCallback((input: HTMLInputElement | null) => {
+    if (startNew || addOpen) input?.focus();
+  }, [startNew, addOpen]);
   // The deep-linked connection already loaded into the form; a later list refresh must not overwrite edits.
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
 
-  const plugins = pluginState.status === "ready" ? pluginState.plugins : [];
+  const plugins = catalog.data ?? [];
   // Without an explicit choice the first eligible plugin is selected, so the form is never blank.
   const selectedPluginId = pluginId !== "" ? pluginId : (plugins[0]?.id ?? "");
   const plugin = plugins.find((item) => item.id === selectedPluginId);
@@ -248,31 +252,9 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     return sets.length === 0 && field.defaultValue === undefined;
   });
 
-  useEffect(() => {
-    const requestVersion = ++listRequestVersion.current;
-    void service.list().then((result) => {
-      if (requestVersion === listRequestVersion.current) { setRows(result); setListFailed(false); setListLoaded(true); }
-    }, () => {
-      if (requestVersion === listRequestVersion.current) setListFailed(true);
-    });
-    return () => { listRequestVersion.current += 1; };
-  }, [service, reloadKey]);
-  // The plugin choices do not wait for the connection list: a slow list must not leave the form empty.
-  useEffect(() => {
-    let active = true;
-    void service.listPlugins().then((available) => {
-      if (active) setPluginState({ status: "ready", plugins: eligiblePlugins(available) });
-    }, () => { if (active) setPluginState({ status: "failed" }); });
-    return () => { active = false; };
-  }, [service, reloadKey]);
-
-  function refreshRows(): Promise<void> {
-    const requestVersion = ++listRequestVersion.current;
-    return service.list().then((result) => {
-      if (requestVersion === listRequestVersion.current) { setRows(result); setListFailed(false); setListLoaded(true); }
-    }, () => {
-      if (requestVersion === listRequestVersion.current) setListFailed(true);
-    });
+  async function refreshRows(): Promise<void> {
+    await client.cancelQueries({ queryKey: ["connections"] });
+    await connections.refetch();
   }
 
   function reset() { setEditingId(null); setName(""); setConfig({}); setAuth({}); setCredentialSet(0); setConnectionEnabled(true); setAdvancedOpen(false); }
@@ -297,10 +279,6 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     setSeenStartNew(startNew);
     if (startNew) reset();
   }
-  useEffect(() => {
-    if (startNew) nameInputRef.current?.focus();
-  }, [startNew]);
-
   function finishEdit() {
     reset();
     setAddOpen(false);
@@ -312,10 +290,6 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     setAddOpen(true);
     onEditConnectionChange?.(null);
   }
-  useEffect(() => {
-    if (addOpen) nameInputRef.current?.focus();
-  }, [addOpen]);
-
   function save(event: FormEvent) {
     event.preventDefault();
     if (busy || plugin === undefined || contract === undefined) return;
@@ -352,9 +326,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
   function retry() {
     setError(null);
-    setListFailed(false);
-    setPluginState({ status: "loading" });
-    setReloadKey((value) => value + 1);
+    void client.resetQueries();
   }
 
   function fieldInput(field: DesktopPluginFieldDefinition, secret: boolean, id: string) {
@@ -393,8 +365,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     onEditConnectionChange?.(row.id);
   }
 
-  const loadFailed = listFailed || pluginState.status === "failed";
-  const noPlugins = pluginState.status === "ready" && plugins.length === 0;
+  const loadFailed = connections.isError || catalog.isError;
+  const noPlugins = catalog.isSuccess && plugins.length === 0;
   const configFields = contract?.configFields ?? [];
   const advancedFields = configFields.filter(isAdvancedField);
   const errorAlert = error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>;
@@ -421,7 +393,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       formOpen={formVisible}
     />}
 
-    {pluginState.status === "loading" && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
+    {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
 
     {noPlugins && <div className={cardClass}>
       <EmptyState

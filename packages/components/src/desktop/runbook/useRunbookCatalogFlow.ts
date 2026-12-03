@@ -1,9 +1,8 @@
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonInputObject } from '../../json.types'
 import {
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -57,6 +56,51 @@ type UseRunbookCatalogFlowOptions = {
   navigateToRunbooks: () => void;
 };
 
+const catalogKey = ["desktop-runbook-catalog"] as const;
+const emptyCatalog: RunbookRecord[] = [];
+
+function syncRunbooksCache(runbooks: RunbookRecord[]) {
+  try {
+    localStorage.setItem(RUNBOOKS_KEY, JSON.stringify(runbooks));
+  } catch {
+    // Storage can be unavailable (private mode or full quota); persistence is best effort.
+  }
+}
+
+function notifyRunbooksUpdated(runbook?: RunbookRecord) {
+  window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated", {
+    detail: { source: "catalog", runbook },
+  }));
+}
+
+export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
+  const handleUpdate = (event: Event) => {
+    if (client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
+    const detail = (event as CustomEvent<{ source?: string; runbook?: RunbookRecord }>).detail;
+    if (detail?.source === "catalog") return;
+    let rows: RunbookRecord[];
+    if (detail?.runbook === undefined) rows = readStoredRunbooks();
+    else rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], detail.runbook);
+    client.setQueryData(catalogKey, rows);
+    syncRunbooksCache(rows);
+    onUpdate(rows);
+  };
+  window.addEventListener("bitsentry:runbooks-updated", handleUpdate);
+  return () => { window.removeEventListener("bitsentry:runbooks-updated", handleUpdate); };
+}
+
+async function readCatalog(client: QueryClient, ipcInvoke: DesktopIpcInvoke, signal: AbortSignal) {
+  for (;;) {
+    const version = client.getQueryState(catalogKey)?.dataUpdateCount;
+    const rows = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
+    if (signal.aborted) return rows;
+    if (version === client.getQueryState(catalogKey)?.dataUpdateCount) {
+      syncRunbooksCache(rows);
+      return rows;
+    }
+  }
+}
+
 export function useRunbookCatalogFlow({
   activeId,
   ipcInvoke,
@@ -65,11 +109,21 @@ export function useRunbookCatalogFlow({
   navigateToRunbook,
   navigateToRunbooks,
 }: UseRunbookCatalogFlowOptions) {
-  const [runbooks, setRunbooks] = useState<RunbookRecord[]>([]);
+  const client = useQueryClient();
+  const { data: runbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
+    queryKey: catalogKey,
+    queryFn: ({ signal }) => readCatalog(client, ipcInvoke, signal).catch((error: unknown) => {
+      console.error("Failed to load runbooks:", error);
+      throw error;
+    }),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    networkMode: "always",
+  });
   const [editingRunbook, setEditingRunbook] = useState<RunbookRecord | null>(
     null,
   );
-  const [loading, setLoading] = useState(true);
 
   const activeRunbook = useMemo(
     () => runbooks.find((runbook) => runbook.id === activeId) ?? null,
@@ -80,72 +134,20 @@ export function useRunbookCatalogFlow({
     [activeId, editingRunbook],
   );
 
-  // Mirrors `runbooks` so callers can derive the next list without reading stale
-  // state from an async callback, and without doing it inside a state updater.
-  const runbooksRef = useRef<RunbookRecord[]>([]);
-  // Non-zero while this hook is dispatching, so it can skip its own broadcast.
-  const selfDispatchDepthRef = useRef(0);
-  const libraryVersionRef = useRef(0);
-  const refreshSequenceRef = useRef(0);
-  const activeIdRef = useRef(activeId);
-
-  useEffect(() => {
-    activeIdRef.current = activeId;
-  }, [activeId]);
-
-  const syncRunbooksCache = useCallback((nextRunbooks: RunbookRecord[]) => {
-    try {
-      localStorage.setItem(RUNBOOKS_KEY, JSON.stringify(nextRunbooks));
-    } catch {
-      // Storage can be unavailable (private mode or full quota); persistence is best effort.
-    }
-  }, []);
-
-  const commitRunbooks = useCallback(
-    (nextRunbooks: RunbookRecord[]) => {
-      libraryVersionRef.current += 1;
-      runbooksRef.current = nextRunbooks;
-      setRunbooks(nextRunbooks);
-      syncRunbooksCache(nextRunbooks);
-    },
-    [syncRunbooksCache],
-  );
-
-  const notifyRunbooksUpdated = useCallback((runbook?: RunbookRecord) => {
-    selfDispatchDepthRef.current += 1;
-    try {
-      window.dispatchEvent(
-        new CustomEvent("bitsentry:runbooks-updated", {
-          detail: runbook === undefined ? undefined : { runbook },
-        }),
-      );
-    } finally {
-      selfDispatchDepthRef.current -= 1;
-    }
-  }, []);
+  const commitRunbooks = useCallback((rows: RunbookRecord[]) => {
+    client.setQueryData(catalogKey, rows);
+    syncRunbooksCache(rows);
+  }, [client]);
 
   const refreshRunbooks = useCallback(async () => {
-    const sequence = ++refreshSequenceRef.current;
-    setLoading(true);
-    try {
-      while (sequence === refreshSequenceRef.current) {
-        const version = libraryVersionRef.current;
-        const result = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
-        if (sequence !== refreshSequenceRef.current) return runbooksRef.current;
-        // A save or delete during the read makes that response obsolete.
-        if (version !== libraryVersionRef.current) continue;
-        commitRunbooks(result);
-        return result;
-      }
-      return runbooksRef.current;
-    } finally {
-      if (sequence === refreshSequenceRef.current) setLoading(false);
-    }
-  }, [commitRunbooks, ipcInvoke]);
+    const result = await refetch({ throwOnError: true });
+    return result.data ?? emptyCatalog;
+  }, [refetch]);
 
   const replaceRunbook = useCallback(
     (updated: RunbookRecord, draftMode: DraftReconcileMode = draftReconcileModeSchema.enum.adopt) => {
-      const current = runbooksRef.current.find(
+      const rows = client.getQueryData<RunbookRecord[]>(catalogKey) ?? emptyCatalog;
+      const current = rows.find(
         (runbook) => runbook.id === updated.id,
       );
       if (
@@ -153,20 +155,14 @@ export function useRunbookCatalogFlow({
         current.revisionNumber > updated.revisionNumber
       )
         return;
-      commitRunbooks(replaceRunbookInList(runbooksRef.current, updated));
+      commitRunbooks(replaceRunbookInList(rows, updated));
       setEditingRunbook((prev) => {
-        if (prev !== null && prev.id !== updated.id) return prev;
-        if (activeIdRef.current !== updated.id) return prev;
-        if (
-          prev !== null &&
-          prev.id === updated.id &&
-          prev.revisionNumber > updated.revisionNumber
-        )
-          return prev;
+        if (prev === null || prev.id !== updated.id) return prev;
+        if (prev.revisionNumber > updated.revisionNumber) return prev;
         if (draftMode === "preserve-actions") {
           return preserveDraftActions(prev, updated);
         }
-        if (draftMode === "keep-actions" && prev !== null && prev.id === updated.id) {
+        if (draftMode === "keep-actions") {
           return { ...updated, actions: prev.actions };
         }
 
@@ -176,7 +172,7 @@ export function useRunbookCatalogFlow({
       // re-reading and re-writing the whole library from localStorage.
       notifyRunbooksUpdated(updated);
     },
-    [commitRunbooks, notifyRunbooksUpdated],
+    [client, commitRunbooks],
   );
 
   const handleDeleteSuccess = useCallback(
@@ -200,74 +196,8 @@ export function useRunbookCatalogFlow({
       commitRunbooks,
       navigateToRunbook,
       navigateToRunbooks,
-      notifyRunbooksUpdated,
     ],
   );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadRunbooks = async () => {
-      try {
-        if (!cancelled) {
-          await refreshRunbooks();
-        }
-      } catch (error) {
-        console.error("Failed to load runbooks:", error);
-      }
-    };
-
-    void loadRunbooks();
-    return () => {
-      cancelled = true;
-      refreshSequenceRef.current += 1;
-    };
-  }, [refreshRunbooks]);
-
-  useEffect(() => {
-    const handleRunbooksUpdated = (event: Event) => {
-      // This hook already applied its own change before dispatching; re-reading
-      // the library here is what used to re-parse and re-clone on every commit.
-      if (selfDispatchDepthRef.current > 0) {
-        return;
-      }
-
-      let updatedRunbook: RunbookRecord | undefined;
-      if (
-        event instanceof CustomEvent &&
-        typeof event.detail === "object" &&
-        event.detail !== null &&
-        "runbook" in event.detail
-      ) {
-        updatedRunbook = event.detail.runbook as RunbookRecord;
-      }
-      let nextRunbooks: RunbookRecord[];
-      if (updatedRunbook === undefined) {
-        nextRunbooks = readStoredRunbooks();
-      } else {
-        nextRunbooks = replaceRunbookInList(runbooksRef.current, updatedRunbook);
-      }
-      commitRunbooks(nextRunbooks);
-
-      if (
-        activeId !== null &&
-        !nextRunbooks.some((runbook) => runbook.id === activeId)
-      ) {
-        navigateToRunbooks();
-      }
-    };
-
-    window.addEventListener(
-      "bitsentry:runbooks-updated",
-      handleRunbooksUpdated,
-    );
-    return () => {
-      window.removeEventListener(
-        "bitsentry:runbooks-updated",
-        handleRunbooksUpdated,
-      );
-    };
-  }, [activeId, commitRunbooks, navigateToRunbooks]);
 
   const [previousDraftInputs, setPreviousDraftInputs] = useState({ activeId, runbooks });
   if (previousDraftInputs.activeId !== activeId || previousDraftInputs.runbooks !== runbooks) {
@@ -288,7 +218,7 @@ export function useRunbookCatalogFlow({
         title: "New Runbook",
         description: "",
       });
-      commitRunbooks([created, ...runbooksRef.current]);
+      commitRunbooks([created, ...(client.getQueryData<RunbookRecord[]>(catalogKey) ?? emptyCatalog)]);
       setEditingRunbook(cloneRunbook(created));
       notifyRunbooksUpdated(created);
       captureDesktopAnalyticsEvent("desktop_runbook_created", {
@@ -304,7 +234,7 @@ export function useRunbookCatalogFlow({
     commitRunbooks,
     ipcInvoke,
     navigateToRunbook,
-    notifyRunbooksUpdated,
+    client,
     summarizeRunbookForTelemetry,
   ]);
 

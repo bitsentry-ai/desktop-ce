@@ -1,12 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { installI18n, I18nProvider } from '@bitsentry-ce/i18n'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { installRunbookCatalogUpdates } from './runbook/useRunbookCatalogFlow'
+import { installRunbookProviderUpdates } from './runbook/useRunbookResourceData'
+import { installDesktopUpdater } from './useDesktopUpdaterState'
 import { createRoot } from 'react-dom/client'
-import { useEffect } from 'react'
 import type { ComponentType } from 'react'
 import type { DesktopStateBootstrapProps } from './DesktopStateBootstrap'
 import { BitsentryServicesProvider } from '../services'
 import type { BitsentryServicePorts } from '../services/contracts'
+import { captureDesktopAnalyticsEvent, captureDesktopPageview } from './DesktopPosthogRenderer'
+import { traceDesktopNavigation } from './DesktopSentryRenderer'
+import { installDesktopFeedbackPrompts } from './DesktopBetaFeedbackPrompts'
+import { startTour } from '../tutorial/useTour'
 import { ThemeProvider } from '../theme'
 
 const E2E_ENABLED_STORAGE_KEY = 'bitsentry.e2e.enabled'
@@ -29,21 +35,10 @@ function readInitialRoute(): string {
   }
 }
 
-function DesktopRouteUrlSync(): null {
-  const location = useLocation()
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return
-
-    const nextPath = `${location.pathname}${location.search}${location.hash}`
-    const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
-    if (nextPath !== currentPath) {
-      window.history.replaceState(null, '', nextPath)
-    }
-  }, [location.hash, location.pathname, location.search])
-
-  return null
+function syncRouteUrl(path: string): void {
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return
+  const current = window.location.pathname + window.location.search + window.location.hash
+  if (current !== path) window.history.replaceState(null, '', path)
 }
 
 export async function renderDesktopRendererEntry(options: {
@@ -70,23 +65,70 @@ export async function renderDesktopRendererEntry(options: {
   const root = createRoot(container)
   const queryClient = new QueryClient()
 
+  const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
+  const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
+  const stopUpdater = installDesktopUpdater(queryClient)
   const workspace = options.installDesktopWorkspace()
   const localeState = installI18n()
+  const router = createMemoryRouter([{
+    path: '*',
+    element: <DesktopStateBootstrap workspace={workspace}><App /></DesktopStateBootstrap>,
+  }], { initialEntries: [readInitialRoute()] })
+  let previousPath: string | undefined
+  let previousSection: string | undefined
+  const routeChanged = () => {
+    const { pathname, search, hash } = router.state.location
+    syncRouteUrl(pathname + search + hash)
+    if (!workspace.getSnapshot() || !localeState.getSnapshot()) return
+    if (previousPath !== pathname) {
+      captureDesktopPageview(pathname)
+      if (previousPath !== undefined) traceDesktopNavigation(pathname)
+      previousPath = pathname
+    }
+    if (pathname !== '/app-settings') {
+      previousSection = undefined
+      return
+    }
+    const section = decodeURIComponent(hash.slice(1)) || 'overview'
+    if (section !== previousSection) captureDesktopAnalyticsEvent('desktop_settings_section_viewed', { section })
+    previousSection = section
+  }
+  const stopCatalog = installRunbookCatalogUpdates(queryClient, (rows) => {
+    const { pathname, search } = router.state.location
+    const id = new URLSearchParams(search).get('id')
+    if (pathname === '/runbooks' && id !== null && !rows.some(row => row.id === id)) {
+      void router.navigate('/runbooks')
+    }
+  })
+  const stopNavigation = router.subscribe(routeChanged)
+  const stopWorkspace = workspace.subscribe(routeChanged)
+  const stopLocale = localeState.subscribe(routeChanged)
+  routeChanged()
+  const tourObserver = new MutationObserver(() => {
+    if (!container.querySelector('[data-tour="nav-incidents"]')) return
+    tourObserver.disconnect()
+    void startTour('main', localeState.instance.t)
+  })
+  tourObserver.observe(container, { childList: true, subtree: true })
   window.addEventListener('unload', () => {
+    tourObserver.disconnect()
+    stopLocale()
+    stopWorkspace()
+    stopCatalog()
+    stopNavigation()
+    router.dispose()
     localeState.dispose()
     workspace.dispose()
+    stopFeedback()
+    stopUpdater?.()
+    stopProviderUpdates()
   }, { once: true })
   root.render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider localeState={localeState}>
         <ThemeProvider>
           <BitsentryServicesProvider services={services}>
-            <MemoryRouter initialEntries={[readInitialRoute()]}>
-              <DesktopRouteUrlSync />
-              <DesktopStateBootstrap workspace={workspace}>
-                <App />
-              </DesktopStateBootstrap>
-            </MemoryRouter>
+            <RouterProvider router={router} />
           </BitsentryServicesProvider>
         </ThemeProvider>
       </I18nProvider>
