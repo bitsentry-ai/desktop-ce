@@ -183,7 +183,7 @@ function renderLastCheckedLabel(
 export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
-  const state = useDesktopUpdaterState('settings')
+  const { state, error } = useDesktopUpdaterState()
   const loaded = getDesktopApi()?.updater !== undefined
   const [busy, setBusy] = useState(false)
 
@@ -230,7 +230,8 @@ export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionPr
   if (!loaded) return null
 
   const status = state?.status ?? 'error'
-  const description = formatStatusDescription(state, checkedAtLabel, t)
+  let description = formatStatusDescription(state, checkedAtLabel, t)
+  if (error !== null) description = t('settings.updateSettingsSection.failedToLoadUpdaterStatus')
   const buttonLabel = formatButtonLabel(status, t)
   const disabled = isActionDisabled(state, busy)
   const descriptionTone = status === 'error' ? 'text-destructive' : undefined

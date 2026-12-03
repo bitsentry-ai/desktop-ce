@@ -690,10 +690,10 @@ function subscribeToDebugState(notify: () => void) {
   };
 }
 
-function UpdateIslandButton({ client }: { client: QueryClient }) {
+function UpdateIslandButton() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const state = useDesktopUpdaterState("navbar", client);
+  const { state } = useDesktopUpdaterState();
   const [busy, setBusy] = useState(false);
   const debugState = useSyncExternalStore(subscribeToDebugState, readDebugUpdateIslandState, readDebugUpdateIslandState);
 
@@ -1204,7 +1204,7 @@ const Navbar = ({
 
           return (
             <React.Fragment key={item.href}>
-              {isDesktop && isAppSettingsItem && <UpdateIslandButton client={client} />}
+              {isDesktop && isAppSettingsItem && <UpdateIslandButton />}
               <Link
                 to={item.href}
                 data-tour={`nav-${bottomTourKey}`}

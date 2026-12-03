@@ -11,7 +11,6 @@ import { installI18n, I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
 import DesktopRunbookPage from "@bitsentry-ce/components/desktop/DesktopRunbookPage";
 import { installRunbookProviderUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookResourceData";
 import { installRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
-import { installDesktopUpdater } from "@bitsentry-ce/components/desktop/useDesktopUpdaterState";
 import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
 import type { SortableItemProps } from "@bitsentry-ce/components/desktop/runbook/RunbookActionList";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
@@ -131,7 +130,6 @@ function renderEditor(runbook: RunbookRecord) {
   stopUpdates = [
     installRunbookProviderUpdates(queryClient),
     installRunbookCatalogUpdates(queryClient, () => undefined),
-    installDesktopUpdater(queryClient),
     navbar.dispose,
   ];
   render(

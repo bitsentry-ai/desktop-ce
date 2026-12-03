@@ -8,7 +8,6 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { installRunbookCatalogUpdates } from './runbook/useRunbookCatalogFlow'
 import { installRunbookExecutionEvents } from '../runbook/executionEvents'
 import { installRunbookProviderUpdates } from './runbook/useRunbookResourceData'
-import { installDesktopUpdater } from './useDesktopUpdaterState'
 import { createRoot } from 'react-dom/client'
 import type { ComponentType } from 'react'
 import type { DesktopStateBootstrapProps } from './DesktopStateBootstrap'
@@ -77,7 +76,6 @@ export async function renderDesktopRendererEntry(options: {
   let editedIncident: string | null = null
   let stopSessions: (() => void) | undefined
   const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
-  const stopUpdater = installDesktopUpdater(queryClient)
   const workspace = options.installDesktopWorkspace()
   const localeState = installI18n()
   const router = createMemoryRouter([{
@@ -145,7 +143,6 @@ export async function renderDesktopRendererEntry(options: {
     localeState.dispose()
     workspace.dispose()
     stopFeedback()
-    stopUpdater?.()
     stopProviderUpdates()
     stopExecutionEvents()
   }, { once: true })

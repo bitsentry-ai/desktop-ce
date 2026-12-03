@@ -1,37 +1,46 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { getDesktopApi } from "../services/desktop-api";
+import { useSyncExternalStore } from "react";
+import { getDesktopApi, type DesktopUpdaterState } from "../services/desktop-api";
 
-const key = ["desktop-updater"] as const;
+interface UpdaterSnapshot {
+  state: DesktopUpdaterState | null;
+  error: unknown;
+}
 
-/** Keep mounted updater views in sync with the preload event stream. */
-let desktopUpdaterInstalled = false;
+let snapshot: UpdaterSnapshot = { state: null, error: null };
+const listeners = new Set<() => void>();
+let stopState: (() => void) | undefined;
 
-export function installDesktopUpdater(client: QueryClient) {
-  desktopUpdaterInstalled = true;
-  const stop = getDesktopApi()?.updater?.onState((state) => {
-    void client.cancelQueries({ queryKey: key }, { revert: false });
-    client.setQueriesData({ queryKey: key }, state);
-  });
+function publish(next: UpdaterSnapshot): void {
+  snapshot = next;
+  listeners.forEach((notify) => { notify(); });
+}
+
+function attach(): void {
+  const updater = getDesktopApi()?.updater;
+  if (updater === undefined) return;
+  stopState = updater.onState((state) => { publish({ state, error: null }); });
+  void updater.getState().then(
+    (state) => { publish({ state, error: null }); },
+    (error: unknown) => { publish({ state: null, error }); },
+  );
+}
+
+function subscribe(notify: () => void): () => void {
+  listeners.add(notify);
+  if (listeners.size === 1) attach();
   return () => {
-    desktopUpdaterInstalled = false;
-    stop?.();
+    listeners.delete(notify);
+    if (listeners.size === 0) {
+      stopState?.();
+      stopState = undefined;
+    }
   };
 }
 
-export function useDesktopUpdaterState(view: "banner" | "settings" | "navbar", client?: QueryClient) {
-  const updater = getDesktopApi()?.updater;
-  if (updater !== undefined && !desktopUpdaterInstalled) throw new Error("installDesktopUpdater(queryClient) must run at app startup before useDesktopUpdaterState renders");
-  const query = useQuery({
-    queryKey: [...key, view],
-    queryFn: () => {
-      if (updater === undefined) throw new Error("Desktop updater is unavailable.");
-      return updater.getState();
-    },
-    enabled: updater !== undefined,
-    retry: false,
-    gcTime: 0,
-    staleTime: Infinity,
-    networkMode: "always",
-  }, client);
-  return query.data ?? null;
+function getSnapshot(): UpdaterSnapshot {
+  return snapshot;
+}
+
+export function useDesktopUpdaterState(): UpdaterSnapshot {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

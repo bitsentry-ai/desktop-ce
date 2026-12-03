@@ -174,7 +174,7 @@ function UpdateBannerContent({
 
 export default function UpdateBanner() {
   const { t } = useTranslation();
-  const state = useDesktopUpdaterState("banner");
+  const { state } = useDesktopUpdaterState();
   const [dismissed, setDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [previous, setPrevious] = useState(state);

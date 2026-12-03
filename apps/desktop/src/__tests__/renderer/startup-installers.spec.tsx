@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, renderHook } from "@testing-library/react";
+import { cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,14 +45,16 @@ describe("startup installers", () => {
     }), { wrapper: Wrapper }).result.current).toThrow("installRunbookCatalogUpdates(queryClient, onUpdate) must run at app startup before useRunbookCatalogFlow renders");
   });
 
-  it("requires the desktop updater when one exists", () => {
+  it("loads the desktop updater without startup installation", async () => {
+    const state = { status: "idle", checkedAt: null };
     vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({ updater: {
-      getState: vi.fn(),
+      getState: vi.fn().mockResolvedValue(state),
       download: vi.fn(),
       install: vi.fn(),
-      onState: vi.fn(),
+      onState: vi.fn(() => () => undefined),
     } });
-    expect(() => renderHook(() => useDesktopUpdaterState("settings"), { wrapper: Wrapper }).result.current).toThrow("installDesktopUpdater(queryClient) must run at app startup before useDesktopUpdaterState renders");
+    const { result } = renderHook(() => useDesktopUpdaterState(), { wrapper: Wrapper });
+    await waitFor(() => { expect(result.current.state).toEqual(state); });
   });
 
   it("requires feedback prompt installation", () => {
