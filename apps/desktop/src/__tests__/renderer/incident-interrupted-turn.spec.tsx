@@ -49,21 +49,7 @@ function memoryStorage(): Storage {
 
 let stopSessions: (() => void) | undefined;
 
-/** Relaunches the desktop incidents page on a thread saved as `state`, with `messages` as its saved history. */
-async function relaunch(thread: { state: string; sessionId?: string }, messages: ChatMessage[]) {
-  const saveThread = vi.fn(async () => undefined);
-  const appendThreadMessages = vi.fn(async () => undefined);
-  Object.defineProperty(window, "bitsentry", {
-    configurable: true,
-    value: {
-      incidents: {
-        list: vi.fn(async () => [{ id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", lastMessagePreview: null, ...thread }]),
-        saveThread,
-        getThreadMessages: vi.fn(async () => ({ messages, before: null })),
-        appendThreadMessages,
-      },
-    },
-  });
+async function loadIncidentApp() {
   // The incident list store and its persistence keep module state, so each relaunch gets fresh modules.
   vi.resetModules();
   const freshI18n = await import("@bitsentry-ce/i18n");
@@ -80,17 +66,39 @@ async function relaunch(thread: { state: string; sessionId?: string }, messages:
   const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
   const { MemoryRouter } = await import("react-router-dom");
-  const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
-  stopSessions = installIncidentSessions(services.agent as never);
-  render(
-    <BitsentryServicesProvider services={services as never}>
-      <TooltipProvider>
-        <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
-          <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
-        </MemoryRouter>
-      </TooltipProvider>
-    </BitsentryServicesProvider>,
-  );
+  return () => {
+    const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
+    stopSessions = installIncidentSessions(services.agent as never);
+    render(
+      <BitsentryServicesProvider services={services as never}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
+            <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
+          </MemoryRouter>
+        </TooltipProvider>
+      </BitsentryServicesProvider>,
+    );
+  };
+}
+
+let mountIncidentApp = await loadIncidentApp();
+
+/** Relaunches the desktop incidents page on a thread saved as `state`, with `messages` as its saved history. */
+async function relaunch(thread: { state: string; sessionId?: string }, messages: ChatMessage[]) {
+  const saveThread = vi.fn(async () => undefined);
+  const appendThreadMessages = vi.fn(async () => undefined);
+  Object.defineProperty(window, "bitsentry", {
+    configurable: true,
+    value: {
+      incidents: {
+        list: vi.fn(async () => [{ id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", lastMessagePreview: null, ...thread }]),
+        saveThread,
+        getThreadMessages: vi.fn(async () => ({ messages, before: null })),
+        appendThreadMessages,
+      },
+    },
+  });
+  mountIncidentApp();
   await screen.findByText("Checking the largest folders");
   return { saveThread, appendThreadMessages };
 }
@@ -106,11 +114,12 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   stopSessions?.();
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
+  mountIncidentApp = await loadIncidentApp();
 });
 
 describe("a turn interrupted by closing the app", () => {

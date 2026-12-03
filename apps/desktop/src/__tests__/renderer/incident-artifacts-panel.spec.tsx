@@ -408,10 +408,10 @@ describe('opening the panel', () => {
     const button = await screen.findByRole('button', { name: /^Artifacts/ })
 
     button.focus()
-    fireEvent.click(button)
+    await act(async () => { fireEvent.click(button) })
     expect(panel().contains(document.activeElement)).toBe(true)
 
-    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    await act(async () => { fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' }) })
 
     expect(panelIsOpen()).toBe(false)
     expect(document.activeElement).toBe(button)

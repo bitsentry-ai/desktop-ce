@@ -247,10 +247,10 @@ describe('the integrations rail beside the Incident chat', () => {
     const trigger = await sourcesTrigger()
 
     trigger.focus()
-    fireEvent.click(trigger)
+    await act(async () => { fireEvent.click(trigger) })
     expect(railElement().contains(document.activeElement)).toBe(true)
 
-    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    await act(async () => { fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' }) })
 
     expect(railIsOpen()).toBe(false)
     expect(document.activeElement).toBe(trigger)

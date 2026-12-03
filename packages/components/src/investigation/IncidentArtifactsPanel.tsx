@@ -6,7 +6,8 @@ import { Badge } from "../ui/badge";
 import { cn } from "../lib/utils";
 import type { ArtifactsFilter, ArtifactsPanelState, ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { RunbookResultsView, useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { usePolledRows, useRailFocus, useSourceActions } from "./IncidentIntegrationsRail";
+import { useDomRef } from "../hooks/useDomRef";
+import { usePolledRows, observeRailFocus, useSourceActions } from "./IncidentIntegrationsRail";
 import { orderOperations, useOperationDecisions, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
@@ -164,7 +165,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
   const { summary: runbookSummary } = runbookResults;
   const { t } = useTranslation();
   const footerId = useId();
-  const asideRef = useRailFocus(isOpen, focusOnOpen);
+  const asideRef = useDomRef(observeRailFocus);
   const runbookSectionRef = useRef<HTMLElement>(null);
   const [footerOpen, setFooterOpen] = useState(false);
 
@@ -229,7 +230,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
     );
   };
 
-  return <aside ref={asideRef} tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside ref={asideRef} data-focus-on-open={focusOnOpen} tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Layers size={16} className="text-muted-foreground" aria-hidden="true" /></div>

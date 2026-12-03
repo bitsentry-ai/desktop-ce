@@ -1,4 +1,5 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useDomRef } from "../hooks/useDomRef";
 import { useNow } from "../hooks/useNow";
 import { useCallback, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
@@ -237,18 +238,22 @@ function ViewTab({ id, panelId, active, label, count, pending, attention = 0, on
  * ticket actions with their approvals in the other. Both views stay mounted, so switching keeps a half-filled review or
  * a selected operation. The host keys it by incident and decides when it is open.
  */
-export function useRailFocus(isOpen: boolean, focusOnOpen: boolean) {
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  return useCallback((aside: HTMLElement | null) => {
-    if (aside === null) return;
-    if (isOpen) {
+export function observeRailFocus(aside: HTMLElement) {
+  let returnFocus: HTMLElement | null = null;
+  const sync = () => {
+    if (aside.getAttribute("aria-hidden") === "false") {
       const active = document.activeElement;
-      if (active instanceof HTMLElement && !aside.contains(active)) returnFocusRef.current = active;
-      if (focusOnOpen) aside.focus({ preventScroll: true });
-      return;
+      if (aside.contains(active)) return;
+      if (active instanceof HTMLElement) returnFocus = active;
+      if (aside.dataset.focusOnOpen === "true") aside.focus({ preventScroll: true });
+    } else if (aside.contains(document.activeElement)) {
+      returnFocus?.focus();
     }
-    if (aside.contains(document.activeElement)) returnFocusRef.current?.focus();
-  }, [focusOnOpen, isOpen]);
+  };
+  sync();
+  const observer = new MutationObserver(sync);
+  observer.observe(aside, { attributes: true, attributeFilter: ["aria-hidden", "data-focus-on-open"] });
+  return () => { observer.disconnect(); };
 }
 
 interface IntegrationPorts {
@@ -296,7 +301,7 @@ function RailView({ isOpen, view, focusOnOpen = false, onViewChange, onClose, th
   const { sources, actions, deliveryRows, summary } = data;
   const { t } = useTranslation();
   const baseId = useId();
-  const asideRef = useRailFocus(isOpen, focusOnOpen);
+  const asideRef = useDomRef(observeRailFocus);
 
   const sourceActions = useSourceActions(resources, sources.refresh);
   const tabId = (name: IntegrationsRailView) => `${baseId}-${name}-tab`;
@@ -320,7 +325,7 @@ function RailView({ isOpen, view, focusOnOpen = false, onViewChange, onClose, th
   };
   const subtitle = subtitles[view];
 
-  return <aside ref={asideRef} tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside ref={asideRef} data-focus-on-open={focusOnOpen} tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Plug size={16} className="text-muted-foreground" aria-hidden="true" /></div>

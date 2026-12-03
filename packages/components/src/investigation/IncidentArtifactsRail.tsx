@@ -1,3 +1,4 @@
+import { useDomRef } from "../hooks/useDomRef";
 import { QueryClient, useQueries, useQuery } from "@tanstack/react-query";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
@@ -1794,7 +1795,7 @@ export function useRunbookResults({
     setShowProposalDetails(true);
   };
 
-  const summary: RunbookResultsSummary = {
+  const summary = {
     count: artifacts.length + latestProposals.length,
     failedRuns: artifacts
       .filter((artifact) => artifact.status === "failed")
@@ -1812,7 +1813,7 @@ export function useRunbookResults({
         version: proposal.artifactVersion,
         kind: proposal.kind,
       })),
-  };
+  } satisfies RunbookResultsSummary;
 
   return {
     agent,
@@ -2014,11 +2015,14 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
   const selection = useRunbookResultsSelection(bodyProps.incidentId);
   if (isOpen && slidOut) setSlidOut(false);
   const results = useRunbookResults({ ...bodyProps, selection, enabled: bodyMounted });
-  const slideRef = useCallback((aside: HTMLElement | null) => {
-    if (aside === null || isOpen) return;
-    const transitions = aside.getAnimations?.() ?? [];
-    if (transitions.length === 0) setSlidOut(true);
-  }, [isOpen]);
+  const slideRef = useDomRef(useCallback((aside: HTMLElement) => {
+    const check = () => {
+      if (aside.classList.contains("translate-x-full") && !aside.getAnimations?.().length) setSlidOut(true);
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(aside, { attributes: true, attributeFilter: ["class"] });
+    return () => { observer.disconnect(); };
+  }, []));
 
   let railTransformClass = "translate-x-full";
   if (isOpen) {
