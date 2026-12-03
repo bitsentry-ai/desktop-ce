@@ -1,5 +1,5 @@
 import { installDesktopShortcuts } from './DesktopCommandPalette'
-import { installIncidentSessions, useIncidentSessionStore } from '../investigation/incidents/useIncidentAgentEvents'
+import { installIncidentSessions, leaveIncidentSessions, openIncidentSession, useIncidentSessionStore } from '../investigation/incidents/useIncidentAgentEvents'
 import { installIncidentProviderUpdates } from '../investigation/incidents/useIncidentProviderSelection'
 import { useIncidentDraftStore } from '../investigation/incidents/incidentDraftStore'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -46,6 +46,15 @@ function syncRouteUrl(path: string): void {
   if (current !== path) window.history.replaceState(null, '', path)
 }
 
+function readIncidentRoute(search: string, previousId: string | null) {
+  const query = new URLSearchParams(search)
+  const id = query.get('id')
+  const opened = previousId !== id
+  const prompt = query.get('prompt')
+  if (id === null || prompt === null) return { id, opened, prompt: null }
+  return { id, opened, prompt: { draft: decodeURIComponent(prompt), path: `/incidents?id=${id}` } }
+}
+
 export async function renderDesktopRendererEntry(options: {
   App: ComponentType
   DesktopStateBootstrap: ComponentType<DesktopStateBootstrapProps>
@@ -70,11 +79,11 @@ export async function renderDesktopRendererEntry(options: {
   const root = createRoot(container)
   const queryClient = new QueryClient()
   const stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
+  const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 
   const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
   const stopIncidentProviderUpdates = installIncidentProviderUpdates(queryClient)
   let editedIncident: string | null = null
-  let stopSessions: (() => void) | undefined
   const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
   const workspace = options.installDesktopWorkspace()
   const localeState = installI18n()
@@ -91,20 +100,17 @@ export async function renderDesktopRendererEntry(options: {
     syncRouteUrl(pathname + search + hash)
     navbar.navigate(pathname, search)
     if (!workspace.getSnapshot() || !localeState.getSnapshot()) return
-    if (pathname === '/incidents') {
-      if (services.agent !== undefined) stopSessions ??= installIncidentSessions(services.agent, queryClient)
-      const query = new URLSearchParams(search)
-      const id = query.get('id')
-      if (editedIncident !== id) useIncidentSessionStore.getState().queueEditor.leave()
+    if (pathname.startsWith('/incidents')) {
+      const { id, opened, prompt } = readIncidentRoute(search, editedIncident)
+      if (opened) useIncidentSessionStore.getState().queueEditor.leave()
       editedIncident = id
-      const prompt = query.get('prompt')
-      if (id !== null && prompt !== null) {
-        useIncidentDraftStore.getState().setDraft(id, decodeURIComponent(prompt))
-        void router.navigate(`/incidents?id=${id}`, { replace: true })
+      if (id !== null && opened) void openIncidentSession(id)
+      if (prompt !== null) {
+        useIncidentDraftStore.getState().setDraft(id, prompt.draft)
+        void router.navigate(prompt.path, { replace: true })
       }
     } else {
-      stopSessions?.()
-      stopSessions = undefined
+      leaveIncidentSessions()
     }
     if (previousPath !== pathname) {
       captureDesktopPageview(pathname)

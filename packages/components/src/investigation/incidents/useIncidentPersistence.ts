@@ -9,10 +9,10 @@ import {
   isMissingIncidentsHandlerError,
   appendDesktopIncidentMessages,
   loadDesktopIncidentMessages,
-  loadDesktopIncidents,
 } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
-import { loadIncidents } from "./incidentStorage";
+import { loadIncidentMessages, loadIncidents } from "./incidentStorage";
+import { loadDesktopIncidentList } from "./incidentListPersistence";
 
 interface IncidentListResult {
   incidents: ReturnType<typeof loadIncidents>;
@@ -21,7 +21,7 @@ interface IncidentListResult {
 
 async function hydrateIncidentList(): Promise<IncidentListResult> {
   try {
-    return { incidents: await loadDesktopIncidents(), local: false };
+    return { incidents: await loadDesktopIncidentList(), local: false };
   } catch (error) {
     if (!isMissingIncidentsHandlerError(error)) {
       console.error("Failed to load incidents from desktop store:", error);
@@ -29,7 +29,10 @@ async function hydrateIncidentList(): Promise<IncidentListResult> {
       throw error;
     }
     console.warn("Incidents desktop IPC unavailable, falling back to local storage.");
-    return { incidents: loadIncidents(), local: true };
+    const incidents = loadIncidents();
+    useIncidentListStore.getState().setAll(incidents, "local");
+    useIncidentSessionStore.setState({ local: true, messagesMap: loadIncidentMessages() });
+    return { incidents, local: true };
   }
 }
 
@@ -66,7 +69,9 @@ export function useIncidentPersistence(activeId: string | null) {
     networkMode: "always",
     queryKey: ["incident-list"],
     enabled: local === false && hasDesktopIncidentsApi() && loadedFrom !== "desktop",
-    retry: false,
+    retry: 3,
+    retryDelay: 3000,
+    gcTime: 0,
     queryFn: hydrateIncidentList,
   });
   const localFallback = listQuery.data?.local === true;
@@ -96,6 +101,7 @@ export function useIncidentPersistence(activeId: string | null) {
     }
   }
   const messagesMap = useMemo(() => {
+    if (activeId !== null && storedMessagesMap[activeId] !== undefined) return storedMessagesMap;
     if (activeId === null || messagesQuery.data === undefined) return storedMessagesMap;
     return { ...storedMessagesMap, [activeId]: messagesQuery.data.messages };
   }, [activeId, messagesQuery.data, storedMessagesMap]);

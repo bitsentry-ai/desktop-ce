@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import type { LegendListRef } from "@legendapp/list/react";
 import { hasWaitingAgentIndicator } from "../../chat/ChatBubble";
@@ -51,8 +50,7 @@ import {
   EMPTY_SESSION_QUEUE,
   useComposerQueue,
 } from "../../chat/useComposerQueue";
-import type { IncidentThread } from "./types";
-import type { AgentMessageDelivery, AgentServicePort } from "../../services/contracts";
+import type { AgentMessageDelivery } from "../../services/contracts";
 import { CitationSelectionToolbar } from "../../chat/CitationControls";
 import {
   canSendIncidentMessage,
@@ -70,7 +68,6 @@ import {
   captureIncidentException,
   errorMessage,
   hasManagedDesktopLlmApi,
-  isMissingAgentSessionError,
 } from "./incidentDesktopApi";
 import {
   getIncidentPreviewFromMessages,
@@ -138,26 +135,6 @@ function newIncidentHeaderClass(activeId: string | null, incidentCount: number):
   return onList && incidentCount > 0 ? NEW_INCIDENT_HEADER_CLASS : NEW_INCIDENT_HEADER_QUIET_CLASS;
 }
 
-const restoredIncidentIds = new Set<string>();
-
-async function restoreIncidentQueue(agent: AgentServicePort, activeId: string | null) {
-  if (activeId === null || agent.restoreQueue === undefined || restoredIncidentIds.has(activeId)) return null;
-  restoredIncidentIds.add(activeId);
-  return agent.restoreQueue(activeId);
-}
-
-async function refreshIncidentSession(agent: AgentServicePort, incident: IncidentThread, sessionId: string) {
-  try {
-    const status = await agent.getStatus(sessionId);
-    if (status === null) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
-  } catch (error) {
-    if (isMissingAgentSessionError(error)) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
-    throw error;
-  }
-  const snapshot = await agent.getSnapshot(sessionId);
-  return { incidentId: incident.id, sessionId, snapshot, missing: false, state: incident.state };
-}
-
 function syncAutoOpenedArtifacts(
   activeId: string | null,
   artifactCount: number,
@@ -212,7 +189,6 @@ export default function IncidentsPage({
     messagesMap,
     loadOlderMessages,
     appendThreadMessages,
-    desktopHydrated,
     isDesktopIncidents,
   } = useIncidentPersistence(activeId);
 
@@ -332,28 +308,6 @@ export default function IncidentsPage({
     }
     return rawMessages;
   }, [activeIncident, activeMessagesLoaded, rawMessages]);
-
-  const sessionOptions = { retry: false, networkMode: "always", staleTime: Infinity } as const;
-  useQuery({
-    ...sessionOptions,
-    queryKey: ["incident-restore-queue", activeId],
-    enabled: activeId !== null && agent.restoreQueue !== undefined && desktopHydrated,
-    queryFn: () => restoreIncidentQueue(agent, activeId),
-  }, localClient);
-  useQueries({ queries: incidents.flatMap((incident) => {
-    const sessionId = incident.sessionId;
-    if (!sessionId) return [];
-    const active = incident.id === activeId;
-    return [{
-      ...sessionOptions,
-      staleTime: active ? 0 : Infinity,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-      queryKey: ["incident-session", incident.id, sessionId, active ? incident.state : null],
-      enabled: desktopHydrated,
-      queryFn: () => refreshIncidentSession(agent, incident, sessionId),
-    }];
-  }) }, localClient);
 
   // ── actions ──────────────────────────────────────────────────────────────
 

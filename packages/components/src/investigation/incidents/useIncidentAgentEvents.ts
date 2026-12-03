@@ -21,9 +21,9 @@ import {
   reconcileMessages,
   updateIncidentTokenUsage,
 } from "./incidentNormalize";
-import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi } from "./incidentDesktopApi";
+import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, loadDesktopIncidentMessages } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
-import { startDesktopIncidentPersistence } from "./incidentListPersistence";
+import { loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
 import type { IncidentThread, SessionMessagesCache } from "./types";
 
@@ -105,32 +105,24 @@ interface SessionRefreshResult {
 }
 
 let incidentSessionsInstalled = false;
+let flushIncidentSessionWrites: (() => void) | undefined;
+
+export function leaveIncidentSessions(): void {
+  useIncidentSessionStore.getState().queueEditor.leave();
+  flushIncidentSessionWrites?.();
+}
 
 export function requireIncidentSessions() {
   if (!incidentSessionsInstalled) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
 }
 
-function isRestoredIncident(value: unknown): value is RestoredIncident {
-  if (typeof value !== "object" || value === null) return false;
-  return "sessionId" in value && typeof value.sessionId === "string" && "snapshot" in value && typeof value.snapshot === "object" && value.snapshot !== null;
-}
+const restoredIncidentIds = new Set<string>();
+let openInstalledIncident: ((incidentId: string) => Promise<void>) | undefined;
 
-function isSessionRefreshResult(value: unknown): value is SessionRefreshResult {
-  if (typeof value !== "object" || value === null) return false;
-  return "incidentId" in value && typeof value.incidentId === "string" &&
-    "sessionId" in value && typeof value.sessionId === "string" &&
-    "snapshot" in value && "missing" in value && typeof value.missing === "boolean" &&
-    "state" in value && typeof value.state === "string";
-}
-
-function isChatMessage(value: unknown): value is ChatMessage {
-  if (typeof value !== "object" || value === null || !("kind" in value)) return false;
-  return value.kind === "user" || value.kind === "agent";
-}
-
-function isIncidentListResult(value: unknown): value is { incidents: IncidentThread[]; local: boolean } {
-  if (typeof value !== "object" || value === null) return false;
-  return "incidents" in value && Array.isArray(value.incidents) && "local" in value && typeof value.local === "boolean";
+export async function openIncidentSession(incidentId: string): Promise<void> {
+  requireIncidentSessions();
+  if (openInstalledIncident === undefined) throw new Error("Incident session opener is unavailable during startup");
+  await openInstalledIncident(incidentId);
 }
 
 function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {
@@ -153,58 +145,21 @@ function applyRestoredIncident(incidentId: string, restored: RestoredIncident) {
   useIncidentSessionStore.getState().applySnapshot(incidentId, restored.snapshot, restored.snapshot.sequence, true);
 }
 
-function applyMissingSession({ incidentId, data, missingSessions, client, applyIncidentList }: {
-  incidentId: string;
-  data: SessionRefreshResult;
-  missingSessions: Map<string, AgentSessionState>;
-  client: QueryClient;
-  applyIncidentList: (data: { incidents: IncidentThread[]; local: boolean }) => void;
-}) {
-  const recovered = getRecoveredIncidentState(data.state);
-  missingSessions.set(incidentId, recovered);
-  const listResult: unknown = client.getQueryData(["incident-list"]);
-  if (isIncidentListResult(listResult)) applyIncidentList(listResult);
-  const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
-  if (incident !== undefined) detachIncidentSession(incidentId, data.sessionId, recovered);
-}
-
-function applyQueryData({ key, incidentId, data, missingSessions, client, applyIncidentList }: {
-  key: readonly unknown[];
-  incidentId: string;
-  data: unknown;
-  missingSessions: Map<string, AgentSessionState>;
-  client: QueryClient;
-  applyIncidentList: (data: { incidents: IncidentThread[]; local: boolean }) => void;
-}) {
-  if (key[0] === "incident-list" && isIncidentListResult(data)) {
-    applyIncidentList(data);
-    for (const [missingId, state] of missingSessions) {
-      const incident = data.incidents.find((row) => row.id === missingId);
-      if (incident?.sessionId !== undefined) detachIncidentSession(missingId, incident.sessionId, state);
-    }
-    return;
+async function refreshIncidentSession(agent: AgentServicePort, incident: IncidentThread, sessionId: string): Promise<SessionRefreshResult> {
+  try {
+    const status = await agent.getStatus(sessionId);
+    if (status === null) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
+  } catch (error) {
+    if (isMissingAgentSessionError(error)) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
+    throw error;
   }
-  if (key[0] === "incident-messages" && typeof data === "object" && data !== null && "messages" in data && Array.isArray(data.messages) && data.messages.every(isChatMessage)) {
-    const messages = data.messages;
-    setMessagesMap((previous) => previous[incidentId] === undefined ? { ...previous, [incidentId]: messages } : previous);
-    return;
-  }
-  if (key[0] === "incident-restore-queue" && isRestoredIncident(data)) {
-    applyRestoredIncident(incidentId, data);
-    return;
-  }
-  if (key[0] !== "incident-session" || !isSessionRefreshResult(data)) return;
-  if (data.missing) {
-    applyMissingSession({ incidentId, data, missingSessions, client, applyIncidentList });
-    return;
-  }
-  if (data.snapshot !== null) useIncidentSessionStore.getState().applySnapshot(incidentId, data.snapshot, data.snapshot.sequence, true);
+  const snapshot = await agent.getSnapshot(sessionId);
+  return { incidentId: incident.id, sessionId, snapshot, missing: false, state: incident.state };
 }
 
 /** Connect the incident route to session events and flush its local drafts when the route closes. */
 export function installIncidentSessions(agent: AgentServicePort, client: QueryClient) {
   let open = true;
-  const missingSessions = new Map<string, AgentSessionState>();
   const queueEditor = createComposerQueueEditor();
   let pendingEvents: { sessionId: string; sequence: number; snapshot: AgentThreadSnapshot; settling: boolean }[] = [];
   const sessionMessages = new Map<string, SessionMessagesCache>();
@@ -289,6 +244,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
   });
   if (!hasDesktopIncidentsApi()) loadLocalIncidentSession();
   const writer = localIncidentWriter();
+  flushIncidentSessionWrites = writer.flush;
   const stopMessages = useIncidentSessionStore.subscribe((state, previous) => {
     if (state.messagesMap === previous.messagesMap) return;
     fillMissingPreviews(state.messagesMap);
@@ -337,42 +293,92 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       else pendingEvents.push(entry);
     }
   });
-  const applyIncidentList = (data: { incidents: IncidentThread[]; local: boolean }) => {
-    if (data.local) {
-      loadLocalIncidentSession();
-      return;
-    }
-    if (useIncidentListStore.getState().loadedFrom !== "desktop") {
-      useIncidentListStore.getState().setAll(data.incidents, "desktop");
-      startDesktopIncidentPersistence();
+  const restoreOpenedIncident = async (incident: IncidentThread) => {
+    const incidentId = incident.id;
+    if (agent.restoreQueue === undefined || restoredIncidentIds.has(incidentId)) return;
+    restoredIncidentIds.add(incidentId);
+    try {
+      const restoreQueue = agent.restoreQueue;
+      const restored = await client.fetchQuery({
+        queryKey: ["incident-restore-queue", incidentId],
+        queryFn: () => restoreQueue(incidentId),
+        retry: false,
+        networkMode: "always",
+        staleTime: Infinity,
+      });
+      if (restored !== null) applyRestoredIncident(incidentId, restored);
+    } catch (error) {
+      captureIncidentException(error, { operation: "restoreQueue", incidentId });
     }
   };
-  const stopQueryCache = client.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated") return;
-    const key = event.query.queryKey;
-    const incidentId = key[1];
-    if (typeof incidentId !== "string") return;
-    const failure = event.query.state.error;
-    if (failure !== null) {
-      if (key[0] === "incident-restore-queue") captureIncidentException(failure, { operation: "restoreQueue", incidentId });
-      else if (key[0] === "incident-session") captureIncidentException(failure, { operation: "refreshIncidentSession", incidentId });
-      return;
+  const hydrateOpenedIncident = async (incidentId: string): Promise<boolean> => {
+    if (!hasDesktopIncidentsApi() || useIncidentSessionStore.getState().messagesMap[incidentId] !== undefined) return true;
+    try {
+      const hydrated = await client.fetchQuery({
+        queryKey: ["incident-messages", incidentId],
+        queryFn: () => loadDesktopIncidentMessages(incidentId),
+        retry: false,
+        networkMode: "always",
+        staleTime: Infinity,
+      });
+      setMessagesMap((previous) => previous[incidentId] === undefined ? { ...previous, [incidentId]: hydrated.messages } : previous);
+      return true;
+    } catch (error) {
+      captureIncidentException(error, { operation: "loadDesktopIncidentMessages", incidentId });
+      return false;
     }
-    applyQueryData({ key, incidentId, data: event.query.state.data, missingSessions, client, applyIncidentList });
-  });
+  };
+  const refreshOpenedIncident = async (incident: IncidentThread) => {
+    const incidentId = incident.id;
+    const sessionId = incident.sessionId;
+    if (sessionId === undefined || !await hydrateOpenedIncident(incidentId)) return;
+    try {
+      const data = await client.fetchQuery({
+        queryKey: ["incident-session", incidentId, sessionId],
+        queryFn: () => refreshIncidentSession(agent, incident, sessionId),
+        retry: false,
+        networkMode: "always",
+        staleTime: 0,
+      });
+      if (data.missing) {
+        detachIncidentSession(incidentId, sessionId, getRecoveredIncidentState(data.state));
+      } else if (data.snapshot !== null) {
+        useIncidentSessionStore.getState().applySnapshot(incidentId, data.snapshot, data.snapshot.sequence, true);
+      }
+    } catch (error) {
+      captureIncidentException(error, { operation: "refreshIncidentSession", incidentId });
+    }
+  };
+  openInstalledIncident = async (incidentId) => {
+    if (!open) return;
+    if (hasDesktopIncidentsApi() && useIncidentListStore.getState().loadedFrom !== "desktop") {
+      try {
+        await loadDesktopIncidentList();
+      } catch (error) {
+        captureIncidentException(error, { operation: "loadDesktopIncidents", incidentId });
+        return;
+      }
+    }
+    const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
+    if (incident === undefined) return;
+    await restoreOpenedIncident(incident);
+    await refreshOpenedIncident(incident);
+  };
   incidentSessionsInstalled = true;
   return () => {
     if (!open) return;
     open = false;
+    client.removeQueries({ queryKey: ["incident-list"], exact: true });
     stopEvents();
     stopIncidents();
     stopMessages();
-    stopQueryCache();
     incidentSessionsInstalled = false;
+    openInstalledIncident = undefined;
     queueEditor.leave();
     clearLiveText();
     window.removeEventListener("pagehide", writer.flush);
     writer.flush();
+    flushIncidentSessionWrites = undefined;
     useIncidentSessionStore.setState(useIncidentSessionStore.getInitialState());
   };
 }

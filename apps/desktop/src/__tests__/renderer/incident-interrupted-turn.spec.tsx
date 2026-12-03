@@ -65,14 +65,14 @@ async function loadIncidentApp() {
   ]);
   vi.spyOn(freshNavbar, "default").mockReturnValue(<></>);
   vi.spyOn(freshTopBar, "default").mockReturnValue(<></>);
-  const { installIncidentSessions } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
+  const { installIncidentSessions, openIncidentSession } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
   const { installRunbookExecutionEvents } = await import("@bitsentry-ce/components/runbook/executionEvents");
   const { installIncidentProviderUpdates } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection");
   const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
   const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
   const { MemoryRouter } = await import("react-router-dom");
-  return () => {
+  return async () => {
     const services = { runbooks: createRunbookServices(), agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
     const queryClient = new QueryClient();
     stopSessions = installIncidentSessions(services.agent as never, queryClient);
@@ -89,6 +89,7 @@ async function loadIncidentApp() {
         </BitsentryServicesProvider>
       </QueryClientProvider>,
     );
+    await openIncidentSession("incident-1");
   };
 }
 
@@ -108,7 +109,7 @@ async function relaunch(thread: { state: string; sessionId?: string }, messages:
       },
     },
   });
-  mountIncidentApp();
+  await mountIncidentApp();
   await screen.findByText("Checking the largest folders");
   return { saveThread, appendThreadMessages };
 }

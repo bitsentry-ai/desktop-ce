@@ -50,7 +50,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
-import { useNavbarSubNavigation, type NavbarSubNavigation } from "./useNavbarSubNavigation";
+import { useNavbarSubNavigation } from "./useNavbarSubNavigation";
 import { PaletteSearchButton } from "../shortcuts/PaletteSearchButton";
 import { BitSentryLogo } from "./BitSentryLogo";
 import {
@@ -178,6 +178,7 @@ function shownIncidentNavItems(incidents: IncidentNavItem[]): IncidentNavItem[] 
 }
 
 let startMainTour: (() => void) | undefined;
+let loadNavbarIncidents: ((pathname: string) => void) | undefined;
 let navbarInstalled = false;
 
 export function installNavbar(client: QueryClient, services: NavbarServices, onIncidentsReady?: () => void) {
@@ -219,6 +220,7 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     });
   };
   window.addEventListener("bitsentry:runbooks-updated", runbooksChanged);
+  loadNavbarIncidents = loadIncidents;
   window.addEventListener("bitsentry:results-updated", runsChanged);
   window.addEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, attentionChanged);
   return {
@@ -233,6 +235,7 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     },
     dispose() {
       navbarInstalled = false;
+      loadNavbarIncidents = undefined;
       startMainTour = undefined;
       stopAgent?.();
       stopOutcomes();
@@ -245,18 +248,13 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
 
 function useNavbarAutoOpenAccordions(
   currentPath: string,
-  subNavigation: NavbarSubNavigation,
   openAccordions: Set<string>,
   setOpenAccordions: (next: Set<string>) => void,
 ): void {
   const [autoOpenTarget, setAutoOpenTarget] = useState<string | null>(null);
   if (autoOpenTarget !== currentPath) {
     setAutoOpenTarget(currentPath);
-    if (navbarAccordionState.autoOpenedPath !== currentPath && (ACCORDION_PAGES.includes(currentPath) || subNavigation[currentPath] !== undefined)) {
-      setOpenAccordions(new Set([...navbarAccordionState.open, currentPath]));
-    } else if (navbarAccordionState.autoOpenedPath === currentPath && openAccordions !== navbarAccordionState.open) {
-      setOpenAccordions(navbarAccordionState.open);
-    }
+    if (openAccordions !== navbarAccordionState.open) setOpenAccordions(navbarAccordionState.open);
   }
 }
 
@@ -853,7 +851,7 @@ const Navbar = ({
   const [openAccordions, setOpenAccordions] = useState<Set<string>>(
     () => new Set(navbarAccordionState.open),
   );
-  useNavbarAutoOpenAccordions(currentPath, subNavigation, openAccordions, setOpenAccordions);
+  useNavbarAutoOpenAccordions(currentPath, openAccordions, setOpenAccordions);
 
   // ── Delete Runbook Dialog ─────────────────────────────────────────────────
   const [runbookToDelete, setRunbookToDelete] = React.useState<{
@@ -978,7 +976,9 @@ const Navbar = ({
 
   // ── Accordion helpers ─────────────────────────────────────────────────────
   const toggleAccordion = (key: string) => {
+    const opening = !openAccordions.has(key);
     setOpenAccordions(toggleNavbarAccordion(key, openAccordions, currentPath));
+    if (opening) loadNavbarIncidents?.(currentPath);
   };
 
   let hiddenHrefs = webHiddenHrefs;
