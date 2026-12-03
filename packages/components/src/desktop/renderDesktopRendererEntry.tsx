@@ -1,3 +1,6 @@
+import { installIncidentSessions } from '../investigation/incidents/useIncidentAgentEvents'
+import { installIncidentProviderUpdates } from '../investigation/incidents/useIncidentProviderSelection'
+import { useIncidentDraftStore } from '../investigation/incidents/incidentDraftStore'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { installI18n, I18nProvider } from '@bitsentry-ce/i18n'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -67,6 +70,8 @@ export async function renderDesktopRendererEntry(options: {
   const queryClient = new QueryClient()
 
   const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
+  const stopIncidentProviderUpdates = installIncidentProviderUpdates(queryClient)
+  let stopSessions: (() => void) | undefined
   const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
   const stopUpdater = installDesktopUpdater(queryClient)
   const workspace = options.installDesktopWorkspace()
@@ -83,6 +88,19 @@ export async function renderDesktopRendererEntry(options: {
     syncRouteUrl(pathname + search + hash)
     navbar.navigate(pathname, search)
     if (!workspace.getSnapshot() || !localeState.getSnapshot()) return
+    if (pathname === '/incidents') {
+      if (services.agent !== undefined) stopSessions ??= installIncidentSessions(services.agent)
+      const query = new URLSearchParams(search)
+      const id = query.get('id')
+      const prompt = query.get('prompt')
+      if (id !== null && prompt !== null) {
+        useIncidentDraftStore.getState().setDraft(id, decodeURIComponent(prompt))
+        void router.navigate(`/incidents?id=${id}`, { replace: true })
+      }
+    } else {
+      stopSessions?.()
+      stopSessions = undefined
+    }
     if (previousPath !== pathname) {
       captureDesktopPageview(pathname)
       if (previousPath !== undefined) traceDesktopNavigation(pathname)
@@ -117,6 +135,8 @@ export async function renderDesktopRendererEntry(options: {
     tourObserver.disconnect()
     stopLocale()
     stopWorkspace()
+    stopSessions?.()
+    stopIncidentProviderUpdates()
     navbar.dispose()
     stopCatalog()
     stopNavigation()

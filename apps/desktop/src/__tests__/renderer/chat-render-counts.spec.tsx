@@ -6,12 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
-import type { AgentEventPayload, AgentThreadTokenUsage, ChatMessage } from "@bitsentry-ce/components/chat/types";
+import type { AgentEventPayload, ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { MarkdownContent } from "@bitsentry-ce/components/markdown";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
-import type { SessionQueueState } from "@bitsentry-ce/components/chat/useComposerQueue";
-import { useIncidentAgentEvents } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useLiveMessage } from "@bitsentry-ce/components/investigation/incidents/liveMessageStore";
@@ -100,19 +99,19 @@ function StreamedRow({ msg }: { msg: ChatMessage }) {
 }
 
 /** The incidents page's agent event path, without the rest of the page; its renders count as "streamed-page". */
-function StreamedIncident({ agent }: { agent: never }) {
+function StreamedIncident() {
   commits.set("streamed-page", (commits.get("streamed-page") ?? 0) + 1);
-  const [messagesMap, setMessagesMap] = useState<Record<string, ChatMessage[]>>({});
-  const [, setTokenUsageByIncident] = useState<Record<string, AgentThreadTokenUsage>>({});
-  const [, setSessionTokenUsage] = useState<AgentThreadTokenUsage | undefined>();
-  const [, setQueueByIncident] = useState<Record<string, SessionQueueState>>({});
-  useIncidentAgentEvents({ agent, activeId: "incident-1", setMessagesMap, setTokenUsageByIncident, setSessionTokenUsage, setQueueByIncident });
+  const messagesMap = useIncidentSessionStore((state) => state.messagesMap);
   const last = messagesMap["incident-1"]?.at(-1);
   return last === undefined ? null : <StreamedRow msg={last} />;
 }
 
+let stopSessions: (() => void) | undefined;
+
 afterEach(() => {
   cleanup();
+  stopSessions?.();
+  stopSessions = undefined;
   commits.clear();
   useIncidentListStore.setState({ incidents: [], loaded: false, loadedFrom: null });
   Reflect.deleteProperty(window, "bitsentry");
@@ -175,8 +174,9 @@ describe("chat render counts", () => {
     const listeners: Array<(payload: AgentEventPayload) => void> = [];
     const emit = (payload: AgentEventPayload) => { for (const listener of listeners) listener(payload); };
     const agent = { onEvent: (listener: (payload: AgentEventPayload) => void) => { listeners.push(listener); return () => undefined; }, getSnapshot: vi.fn(async () => null) } as never;
+    stopSessions = installIncidentSessions(agent);
     useIncidentListStore.getState().setAll([incidentRow("incident-1", "Disk alert", { sessionId: "session-1", state: "RUNNING", lastMessagePreview: "disk full?" })]);
-    render(<StreamedIncident agent={agent} />);
+    render(<StreamedIncident />);
     await renderNavbar();
 
     const user: ChatMessage = { id: "u1", kind: "user", text: "disk full?" };
@@ -220,9 +220,9 @@ describe("chat render counts", () => {
       configurable: true,
       value: { incidents: { list, saveThread: vi.fn(async () => undefined), getThreadMessages: vi.fn(async () => ({ messages: [], before: null })), appendThreadMessages: vi.fn(async () => undefined) } },
     });
-    const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } } as never;
+    const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
     const page = () => (
-      <BitsentryServicesProvider services={services}>
+      <BitsentryServicesProvider services={services as never}>
         <TooltipProvider>
           <MemoryRouter initialEntries={["/incidents?view=history"]}>
             <IncidentsPage />
@@ -231,10 +231,13 @@ describe("chat render counts", () => {
       </BitsentryServicesProvider>
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stopSessions = installIncidentSessions(services.agent as never);
     const first = render(page());
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     first.unmount();
+    stopSessions();
+    stopSessions = installIncidentSessions(services.agent as never);
 
     render(page());
 

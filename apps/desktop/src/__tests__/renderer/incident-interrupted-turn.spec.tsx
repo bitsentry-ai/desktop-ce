@@ -47,6 +47,8 @@ function memoryStorage(): Storage {
   };
 }
 
+let stopSessions: (() => void) | undefined;
+
 /** Relaunches the desktop incidents page on a thread saved as `state`, with `messages` as its saved history. */
 async function relaunch(thread: { state: string; sessionId?: string }, messages: ChatMessage[]) {
   const saveThread = vi.fn(async () => undefined);
@@ -73,13 +75,15 @@ async function relaunch(thread: { state: string; sessionId?: string }, messages:
   ]);
   vi.spyOn(freshNavbar, "default").mockReturnValue(<></>);
   vi.spyOn(freshTopBar, "default").mockReturnValue(<></>);
+  const { installIncidentSessions } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
   const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
   const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
   const { MemoryRouter } = await import("react-router-dom");
-  const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } } as never;
+  const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
+  stopSessions = installIncidentSessions(services.agent as never);
   render(
-    <BitsentryServicesProvider services={services}>
+    <BitsentryServicesProvider services={services as never}>
       <TooltipProvider>
         <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
           <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
@@ -104,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stopSessions?.();
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
 });

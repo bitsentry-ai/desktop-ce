@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import {
   type ModelCatalogEntry,
   type ModelCatalogProviderKey,
@@ -83,13 +84,40 @@ function syncProviderSelectionState(
 }
 
 /** Provider, model, thinking and access-level selection, restored per incident from its provider lock. */
-export function useIncidentProviderSelection(activeId: string | null) {
-  const [providerConfigs, setProviderConfigs] = useState<
-    Record<string, SavedProviderConfig>
-  >({});
-  const [providerConfigsLoaded, setProviderConfigsLoaded] = useState(
-    () => !hasDesktopLlmApi(),
-  );
+const EMPTY_CONFIGS: Record<string, SavedProviderConfig> = {};
+const providerQueryKey = ["incident-provider-configs"];
+
+export function installIncidentProviderUpdates(client: QueryClient) {
+  const refresh = () => { void client.invalidateQueries({ queryKey: providerQueryKey }); };
+  window.addEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
+  window.addEventListener("focus", refresh);
+  return () => {
+    window.removeEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
+    window.removeEventListener("focus", refresh);
+  };
+}
+
+async function loadIncidentProviders() {
+  try {
+    const llm = getDesktopApi()?.llm;
+    return llm === undefined ? EMPTY_CONFIGS : normalizeProviderConfigs(await llm.getProviders());
+  } catch (error) {
+    captureIncidentException(error, { operation: "getProviders", source: "incidents" });
+    throw error;
+  }
+}
+
+export function useIncidentProviderSelection(activeId: string | null, client: QueryClient) {
+  const available = hasDesktopLlmApi();
+  const { data: providerConfigs = EMPTY_CONFIGS, isFetched } = useQuery({
+    queryKey: providerQueryKey,
+    enabled: available,
+    queryFn: loadIncidentProviders,
+    retry: false,
+    gcTime: 0,
+    networkMode: "always",
+  }, client);
+  const providerConfigsLoaded = !available || isFetched;
   const [selectedProviderKey, setSelectedProviderKey] =
     useState<ModelCatalogProviderKey | null>(null);
   const [selectedModelId, setSelectedModelId] = useState("");
@@ -111,53 +139,6 @@ export function useIncidentProviderSelection(activeId: string | null) {
     },
     [selectedModelId, selectedProviderKey],
   );
-
-  useEffect(() => {
-    if (!hasDesktopLlmApi()) return;
-
-    let cancelled = false;
-    const loadProviderConfigs = async () => {
-      const llmApi = getDesktopApi()?.llm;
-      if (llmApi === undefined) return;
-
-      try {
-        const saved = await llmApi.getProviders();
-        if (!cancelled) {
-          setProviderConfigs(normalizeProviderConfigs(saved));
-        }
-      } catch (error: unknown) {
-        if (!cancelled) {
-          captureIncidentException(error, {
-            operation: "getProviders",
-            source: "incidents",
-          });
-        }
-      }
-      // No finally: the compiler can't lower one, and nothing above can throw past the catch.
-      if (!cancelled) {
-        setProviderConfigsLoaded(true);
-      }
-    };
-    const refreshProviderConfigs = () => {
-      void loadProviderConfigs();
-    };
-
-    refreshProviderConfigs();
-    window.addEventListener(
-      LLM_PROVIDERS_UPDATED_EVENT,
-      refreshProviderConfigs,
-    );
-    window.addEventListener("focus", refreshProviderConfigs);
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener(
-        LLM_PROVIDERS_UPDATED_EVENT,
-        refreshProviderConfigs,
-      );
-      window.removeEventListener("focus", refreshProviderConfigs);
-    };
-  }, []);
 
   syncProviderSelectionState(
     configuredProviderKeys,
@@ -183,7 +164,6 @@ export function useIncidentProviderSelection(activeId: string | null) {
 
   // Restore provider/model/accessLevel for this incident thread on tab switch.
   // Also resets per-session transient UI state (access level).
-  // An effect event, so the restore reads the latest configs but only runs on the listed changes.
   function restoreProviderLock(incidentId: string): void {
     // Default access level for the new chat
     const defaultLevel: AccessLevel = "auto-accept-edits";

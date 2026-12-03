@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
@@ -57,6 +58,8 @@ function createStorage() {
   };
 }
 
+let stopSessions: (() => void) | undefined;
+
 function renderIncidents(path: string) {
   const services = {
     agent: {
@@ -66,10 +69,11 @@ function renderIncidents(path: string) {
       getStatus: vi.fn(async () => null),
       onEvent: vi.fn(() => () => undefined),
     },
-  } as never;
+  };
+  stopSessions = installIncidentSessions(services.agent as never);
 
   return render(
-    <BitsentryServicesProvider services={services}>
+    <BitsentryServicesProvider services={services as never}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[path]}>
           <IncidentsPage />
@@ -102,6 +106,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stopSessions?.();
   window.localStorage.clear();
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
@@ -146,7 +151,7 @@ describe("incident chat availability", () => {
         ).disabled,
       ).toBe(true);
     });
-    expect(screen.getByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
+    expect(await screen.findByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
     // The composer states the failure once, with the way to fix it.
     expect(
       screen.getByRole("button", { name: "common.incidents.openSettings" }),
