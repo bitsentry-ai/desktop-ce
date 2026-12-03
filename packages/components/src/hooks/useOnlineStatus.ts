@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
-let snapshot = typeof navigator === "undefined" ? true : navigator.onLine;
+
+function browserOnline(): boolean {
+  return typeof navigator === "undefined" ? true : navigator.onLine;
+}
 
 function update() {
-  const next = navigator.onLine;
-  if (snapshot === next) return;
-  snapshot = next;
   listeners.forEach((notify) => { notify(); });
 }
 
@@ -26,6 +26,6 @@ function subscribe(notify: () => void) {
   };
 }
 
-export function useOnlineStatus(): boolean {
-  return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+export function useOnlineStatus(getStatus: () => boolean = browserOnline): boolean {
+  return useSyncExternalStore(subscribe, getStatus, getStatus);
 }

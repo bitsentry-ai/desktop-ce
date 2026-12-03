@@ -6,9 +6,9 @@ export interface OfflineIndicatorProps {
   getDesktopConnectionStatus: () => boolean;
 }
 
-export default function OfflineIndicator(_props: OfflineIndicatorProps) {
+export default function OfflineIndicator({ getDesktopConnectionStatus }: OfflineIndicatorProps) {
   const { t } = useTranslation();
-  const isOnline = useOnlineStatus();
+  const isOnline = useOnlineStatus(getDesktopConnectionStatus);
   if (isOnline) return null;
   return (
     <Alert

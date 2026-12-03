@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
@@ -188,7 +189,9 @@ export function useAuthSession() {
 }
 
 export function useConnectionStatus() {
-  return useOnlineStatus();
+  const { runtime } = useBitsentryServices();
+  const getStatus = useCallback(() => runtime?.getConnectionStatus() ?? true, [runtime]);
+  return useOnlineStatus(getStatus);
 }
 
 export function useAppLogout() {
