@@ -281,13 +281,16 @@ export function useRunbookActionEditorFlow({
     openStepStore.getState().collapse(openStepId);
   };
 
+  const [runbookAtOpen, setRunbookAtOpen] = useState(activeRunbook);
+  if (runbookAtOpen?.id !== activeRunbook?.id) setRunbookAtOpen(activeRunbook);
+
   const actionEditorRootRef = useCallback((node: HTMLDivElement | null) => {
     if (node === null) {
       openStepStore.getState().dispose(openStepId);
       return;
     }
-    if (activeRunbook === null) return () => { openStepStore.getState().dispose(openStepId); };
-    const restored = readRestoredActionEditorDraft(activeRunbook);
+    if (runbookAtOpen === null) return () => { openStepStore.getState().dispose(openStepId); };
+    const restored = readRestoredActionEditorDraft(runbookAtOpen);
     if (restored !== null) {
       const temporary = restored.isNew ? [restored.actionId] : [];
       setTemporaryIds(temporary);
@@ -297,7 +300,7 @@ export function useRunbookActionEditorFlow({
       setExpandedId(restored.actionId);
     }
     return () => { openStepStore.getState().dispose(openStepId); };
-  }, [activeRunbook, openStepId, setDraftBaseline, setEditingRunbook, setExpandedId, setUnsavedNudge]);
+  }, [runbookAtOpen, openStepId, setDraftBaseline, setEditingRunbook, setExpandedId, setUnsavedNudge]);
 
   const expandedEditingAction =
     expandedId === null ? undefined : activeEditingRunbook?.actions.find((action) => action.id === expandedId);
