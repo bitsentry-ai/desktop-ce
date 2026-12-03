@@ -183,10 +183,12 @@ describe("CVE remediation in the composer", () => {
     render(<><Page steps={[connectionStep]} /><Page steps={[connectionStep]} /></>);
     const regions = screen.getAllByRole("region", { name: /common.incidents.remediation.title:/ });
 
-    fireEvent.keyDown(regions[0]!, { key: "2" });
+    const [first, second] = regions;
+    if (first === undefined || second === undefined) throw new Error("Both remediation regions must be mounted");
+    fireEvent.keyDown(first, { key: "2" });
 
-    expect(within(regions[0]!).queryAllByRole("button", { pressed: true })).toHaveLength(1);
-    expect(within(regions[1]!).queryAllByRole("button", { pressed: true })).toHaveLength(0);
+    expect(within(first).queryAllByRole("button", { pressed: true })).toHaveLength(1);
+    expect(within(second).queryAllByRole("button", { pressed: true })).toHaveLength(0);
   });
 
   it("number keys pick an option and Enter goes to the next step", () => {
