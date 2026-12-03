@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
 import type { JsonObject, JsonValue } from '../json.types'
@@ -201,9 +202,9 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     const incident = store.incidents.find((item) => item.sessionId === payload.sessionId);
     if (incident !== undefined) store.patch(incident.id, { state: threadState });
   });
-  const runsChanged = () => { client.setQueriesData({ queryKey: ["bitsentry-ce", "navbar-results"] }, readLocalResultNavItems()); };
-  const runbooksChanged = () => { client.setQueriesData({ queryKey: ["bitsentry-ce", "navbar-runbooks"] }, readLocalRunbookNavItems()); };
-  const attentionChanged = () => { void client.invalidateQueries({ queryKey: ["bitsentry-ce", "navbar-attention"] }); };
+  const runsChanged = () => { client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-results"] }, readLocalResultNavItems()); };
+  const runbooksChanged = () => { client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, readLocalRunbookNavItems()); };
+  const attentionChanged = () => { void client.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-attention"] }); };
   let loadGeneration = 0;
   const loadIncidents = (pathname: string) => {
     loadGeneration += 1;
@@ -799,15 +800,12 @@ function navbarHeaderClass(): string {
 }
 
 function useRailEscapeRef(setRailOpenFor: (path: string | null) => void) {
-  const stopRailKeys = React.useRef<(() => void) | null>(null);
-  return useCallback((nav: HTMLElement | null) => {
-    stopRailKeys.current?.();
-    stopRailKeys.current = null;
-    if (nav === null) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && nav.dataset.expanded === "true") setRailOpenFor(null); };
-    const ownerWindow = nav.ownerDocument.defaultView;
+  return useCallback((rail: HTMLElement | null) => {
+    if (rail === null) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setRailOpenFor(null); };
+    const ownerWindow = rail.ownerDocument.defaultView;
     ownerWindow?.addEventListener("keydown", closeOnEscape);
-    stopRailKeys.current = () => { ownerWindow?.removeEventListener("keydown", closeOnEscape); };
+    return () => { ownerWindow?.removeEventListener("keydown", closeOnEscape); };
   }, [setRailOpenFor]);
 }
 
@@ -864,7 +862,7 @@ const Navbar = ({
   const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
   const { data: runbookItems = [] } = useQuery({
     ...queryOptions,
-    queryKey: ["bitsentry-ce", "navbar-runbooks", currentPath, user?.id, user?.email],
+    queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks", currentPath, user?.id, user?.email],
     queryFn: () => loadRunbookNavItems(runbooks).catch((error: unknown) => {
       console.error("Failed to load runbooks for navbar:", error);
       throw error;
@@ -882,7 +880,7 @@ const Navbar = ({
       const nextRunbooks = await runbooks.list();
 
       writeLocalRunbookNavItems(nextRunbooks);
-      client.setQueriesData({ queryKey: ["bitsentry-ce", "navbar-runbooks"] }, nextRunbooks);
+      client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, nextRunbooks);
 
       const currentId = new URLSearchParams(location.search).get("id");
       if (currentId === runbookToDelete.id) {
@@ -922,7 +920,7 @@ const Navbar = ({
 
   const { data: needsInput } = useQuery({
     ...queryOptions,
-    queryKey: ["bitsentry-ce", "navbar-attention", settledIncidentIds, shownIncidentStates, user?.id],
+    queryKey: [CE_QUERY_KEY_PREFIX, "navbar-attention", settledIncidentIds, shownIncidentStates, user?.id],
     queryFn: async () => Array.from(await findIncidentsNeedingInput(settledIncidentIds.split(","), services)),
     enabled: incidentsOpen && settledIncidentIds.length > 0,
   });
@@ -958,7 +956,7 @@ const Navbar = ({
 
   const { data: resultItems = [] } = useQuery({
     ...queryOptions,
-    queryKey: ["bitsentry-ce", "navbar-results", currentPath, user?.id],
+    queryKey: [CE_QUERY_KEY_PREFIX, "navbar-results", currentPath, user?.id],
     enabled: openAccordions.has("/results"),
     queryFn: () => {
       if (isDesktop || currentPath.startsWith("/results")) return readLocalResultNavItems();
@@ -994,10 +992,10 @@ const Navbar = ({
 
   return (
     <nav
-      ref={navRef}
       className="bs-sidebar nav-rail h-screen w-[17rem] shrink-0 flex flex-col"
       data-expanded={railExpanded ? "true" : undefined}
     >
+      {railExpanded && <span ref={navRef} hidden aria-hidden="true" />}
       <div className={navbarHeaderClass()}>
         <Link
           to="/"

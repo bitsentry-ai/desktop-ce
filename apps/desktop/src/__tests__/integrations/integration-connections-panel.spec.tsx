@@ -416,6 +416,20 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', '')
   })
 
+  it('focuses the reused name input when adding from an existing connection editor', async () => {
+    const { rows, service } = createConnectionService()
+    rows.push({ ...storedConnection, enabled: true })
+    render(<IntegrationConnectionsPanel service={service} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
+    const input = screen.getByLabelText('settings.integrationConnections.name')
+    expect(input).toHaveProperty('value', 'Disabled')
+    fireEvent.click(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' }))
+
+    expect(input).toHaveProperty('value', '')
+    expect(document.activeElement).toBe(input)
+  });
+
   it('opens the add form from the Connections heading once connections exist, and cancels it', async () => {
     const { rows, service } = createConnectionService()
     rows.push({ ...storedConnection, enabled: true })

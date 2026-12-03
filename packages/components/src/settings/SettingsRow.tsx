@@ -54,14 +54,15 @@ const controlLayoutClass: Record<SettingsRowControlLayout, string> = {
   switch: "flex shrink-0 items-center",
 };
 
-/**
- * One settings row: label and description on the left, control on the right. Below the `sm` breakpoint the control
- * moves under the text so the description keeps a readable line length.
- */
+/** Scrolls a newly selected settings section into view. */
 export function scrollSettingsTarget(target: HTMLDivElement | null): void {
   target?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+/**
+ * One settings row: label and description on the left, control on the right. Below the `sm` breakpoint the control
+ * moves under the text so the description keeps a readable line length.
+ */
 export function SettingsRow({
   label,
   description,

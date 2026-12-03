@@ -102,7 +102,7 @@ function validationIssue<T>(validate: Options<T>["validate"], value: T): string 
   }
 }
 
-/** Schedule edits from their handlers. A pending save finishes with the options from its last schedule call, including after unmount. */
+/** Schedule edits from their handlers. A pending save finishes with the options from its last schedule call, including after unmount. The returned `error` is the latest validation or save failure; `saveError` excludes validation failures. */
 export function useDebouncedAutoSave<T>({
   value, onSave, delay = 600, enabled = true, validate,
   isEqual = equalDrafts,

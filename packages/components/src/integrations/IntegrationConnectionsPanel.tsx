@@ -1,9 +1,11 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import type { JsonObject, JsonValue } from '../json.types'
 import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
@@ -216,8 +218,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     list: () => service.list(),
     listPlugins: () => service.listPlugins(),
   }), [service]);
-  const connections = useQuery({ ...queryOptions, queryKey: ["bitsentry-ce", "connections", formId], queryFn: list });
-  const catalog = useQuery({ ...queryOptions, queryKey: ["bitsentry-ce", "plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
+  const connections = useQuery({ ...queryOptions, queryKey: [CE_QUERY_KEY_PREFIX, "connections", formId], queryFn: list });
+  const catalog = useQuery({ ...queryOptions, queryKey: [CE_QUERY_KEY_PREFIX, "plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
   const rows = connections.data ?? [];
   const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -225,6 +227,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [error, setError] = useState<string | null>(null);
   const [pluginId, setPluginId] = useState("");
   const [name, setName] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [config, setConfig] = useState<Record<string, string>>({});
   const [auth, setAuth] = useState<Record<string, string>>({});
   const [credentialSet, setCredentialSet] = useState(0);
@@ -251,7 +254,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   });
 
   async function refreshRows(): Promise<void> {
-    await client.cancelQueries({ queryKey: ["bitsentry-ce", "connections", formId] });
+    await client.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "connections", formId] });
     await connections.refetch();
   }
 
@@ -284,9 +287,12 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   }
 
   function openAdd() {
-    reset();
-    setAddOpen(true);
-    onEditConnectionChange?.(null);
+    flushSync(() => {
+      reset();
+      setAddOpen(true);
+      onEditConnectionChange?.(null);
+    });
+    nameInputRef.current?.focus();
   }
   function save(event: FormEvent) {
     event.preventDefault();
@@ -324,8 +330,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
   function retry() {
     setError(null);
-    void client.resetQueries({ queryKey: ["bitsentry-ce", "connections", formId] });
-    void client.resetQueries({ queryKey: ["bitsentry-ce", "plugins", formId] });
+    void client.resetQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "connections", formId] });
+    void client.resetQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "plugins", formId] });
   }
 
   function fieldInput(field: DesktopPluginFieldDefinition, secret: boolean, id: string) {
@@ -389,7 +395,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       onEdit={editRow}
       onRemove={remove}
       onAdd={openAdd}
-      formOpen={formVisible}
+      formOpen={formVisible && editingId === null}
     />}
 
     {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
@@ -429,7 +435,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
         <div className="space-y-2">
           <Label htmlFor={`${formId}-name`}>{t("settings.integrationConnections.name")}</Label>
-          <Input id={`${formId}-name`} autoFocus={startNew || addOpen} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
+          <Input ref={nameInputRef} id={`${formId}-name`} autoFocus={startNew || addOpen} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
         </div>
         {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
         {authFields.map((field) => <div key={field.key} className="space-y-2">

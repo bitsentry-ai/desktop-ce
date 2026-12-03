@@ -46,12 +46,14 @@ function LocationProbe() {
   return createElement('div', null,
     createElement('output', { 'data-testid': 'location' }, `${location.pathname}${location.hash}`),
     createElement('button', { type: 'button', onClick: () => { void navigate('/app-settings#updates') } }, 'Nested updates'),
+    createElement('button', { type: 'button', onClick: () => { void navigate(-1) } }, 'Router back'),
+    createElement('button', { type: 'button', onClick: () => { void navigate(1) } }, 'Router forward'),
   )
 }
 
-function renderSettings(initialEntry: string, props: { withExtras?: boolean } = {}) {
+function renderSettings(initialEntry: string | string[], props: { withExtras?: boolean; initialIndex?: number } = {}) {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <MemoryRouter initialEntries={Array.isArray(initialEntry) ? initialEntry : [initialEntry]} initialIndex={props.initialIndex}>
       <DesktopAppSettingsScaffold
         primaryAgent={null}
         isPrimarySelectionPending={false}
@@ -107,6 +109,24 @@ describe('DesktopAppSettingsScaffold sections', () => {
     expect(screen.getByTestId('location').textContent).toBe('/app-settings#danger-zone')
     expect(screen.getByRole('button', { name: 'settings.appSettings.resetDatabase' })).toBeTruthy()
   })
+
+  it('scrolls the target section on router back and forward between top-level sections', async () => {
+    const scrolled: Element[] = []
+    vi.mocked(Element.prototype.scrollIntoView).mockReset().mockImplementation(function (this: Element) { scrolled.push(this) })
+    renderSettings(['/app-settings#plugins', '/app-settings#global-variables'], { initialIndex: 1 })
+    await waitFor(() => { expect(scrolled.length).toBeGreaterThan(0) })
+    scrolled.length = 0
+
+    fireEvent.click(screen.getByRole('button', { name: 'Router back' }))
+
+    await waitFor(() => { expect(screen.getByTestId('location').textContent).toBe('/app-settings#plugins') })
+    await waitFor(() => { expect(scrolled.at(-1)?.textContent).toContain('plugins') })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Router forward' }))
+
+    await waitFor(() => { expect(screen.getByTestId('location').textContent).toBe('/app-settings#global-variables') })
+    await waitFor(() => { expect(scrolled.at(-1)?.textContent).toContain('global-variables') })
+  });
 
   it('keeps edited settings mounted when only the nested hash target changes', () => {
     vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('input', { 'aria-label': 'Unsaved settings input', defaultValue: '' }))
