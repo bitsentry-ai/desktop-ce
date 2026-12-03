@@ -1,8 +1,8 @@
-import { memo, useCallback, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useContext, useRef, useState, type RefObject } from "react";
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
-import type { CitationReveal } from "../../chat/CitationControls";
+import { CitationRevealContext, type CitationReveal } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
@@ -97,6 +97,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
 }: IncidentMessageListProps) {
   const { t } = useTranslation();
   const [liveFollow, setLiveFollow] = useState(true);
+  const outerReveal = useContext(CitationRevealContext);
   // Read by scroll events that land before the render that applies `liveFollow`.
   const liveFollowRef = useRef(true);
   const inBandRef = useRef(true);
@@ -210,6 +211,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     };
   }, [citationRevealRef, listRef, reveal, scrollToEndRef]);
   return (
+    <CitationRevealContext.Provider value={outerReveal ?? reveal}>
     <div className="contents">
       <LegendList<ChatMessage>
         ref={attachList}
@@ -260,5 +262,6 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         ListFooterComponent={<div className="h-6" />}
       />
     </div>
+    </CitationRevealContext.Provider>
   );
 });

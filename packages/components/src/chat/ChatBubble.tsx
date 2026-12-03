@@ -304,7 +304,7 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
-function CopyMarkdownResponseButton({ copied, onCopy }: { copied: boolean; onCopy: () => void }) {
+function CopyMarkdownResponseButton({ copied, markdown, onCopied }: { copied: boolean; markdown: string; onCopied: () => void }) {
   const { t } = useTranslation();
 
   let label = t("common.markdown.copyResponseMarkdown");
@@ -316,14 +316,18 @@ function CopyMarkdownResponseButton({ copied, onCopy }: { copied: boolean; onCop
 
 
   return (
+    <span className="contents" onClick={() => {
+      void navigator.clipboard?.writeText(markdown).then(onCopied).catch(() => {});
+    }}>
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" onClick={onCopy} className={answerActionButtonClassName} aria-label={label}>
+        <button type="button" className={answerActionButtonClassName} aria-label={label}>
           <Icon className="size-3.5" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
     </Tooltip>
+    </span>
   );
 }
 
@@ -395,9 +399,7 @@ export const ChatBubble = memo(function ChatBubble({
 
   let copyResponseButton: ReactNode = null;
   if (copyableMarkdown.length > 0) {
-    copyResponseButton = <CopyMarkdownResponseButton copied={copied} onCopy={() => {
-      void navigator.clipboard?.writeText(copyableMarkdown).then(confirmCopy).catch(() => {});
-    }} />;
+    copyResponseButton = <CopyMarkdownResponseButton copied={copied} markdown={copyableMarkdown} onCopied={confirmCopy} />;
   }
 
   let errorStatusContent: ReactNode = null;

@@ -40,12 +40,12 @@ const unavailableCitationReveal: CitationReveal = (citation, onSettled) => {
 };
 
 /** The page's message-list reveal implementation, shared with citation cards and the composer. */
-export const CitationRevealContext = createContext<CitationReveal>(unavailableCitationReveal);
+export const CitationRevealContext = createContext<CitationReveal | null>(null);
 
 /** Goes to a citation's source, and says so when the quote changed or its answer is not on screen. */
 function useRevealCitation(): (citation: AssistantCitation) => void {
   const { t } = useTranslation();
-  const reveal = useContext(CitationRevealContext);
+  const reveal = useContext(CitationRevealContext) ?? unavailableCitationReveal;
   return (citation) => {
     const onSettled = (outcome: CitationRevealOutcome) => {
       if (outcome === "changed") {
