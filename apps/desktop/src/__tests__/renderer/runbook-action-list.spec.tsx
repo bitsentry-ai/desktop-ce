@@ -233,7 +233,7 @@ describe("RunbookActionList render outcomes", () => {
           </div>
         )}
         onAddActionAt={() => undefined}
-        t={(key) => translations[key as keyof typeof translations] ?? key}
+        t={(key) => Object.entries(translations).find(([name]) => name === key)?.[1] ?? key}
       />,
     );
 

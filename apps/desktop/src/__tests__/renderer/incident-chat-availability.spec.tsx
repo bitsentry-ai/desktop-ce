@@ -15,6 +15,7 @@ import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
@@ -66,21 +67,21 @@ let stopExecutionEvents: (() => void) | undefined;
 function renderIncidents(path: string) {
   const services = {
     runbooks: createRunbookServices(),
-    agent: {
+    agent: createAgentServicePort({
       start: vi.fn(async () => ({ sessionId: "session-1" })),
       send: vi.fn(async () => ({ sessionId: "session-1" })),
       cancel: vi.fn(async () => undefined),
       getStatus: vi.fn(async () => null),
       onEvent: vi.fn(() => () => undefined),
-    },
+    }),
   };
   const queryClient = new QueryClient();
-  stopSessions = installIncidentSessions(services.agent as never, queryClient);
+  stopSessions = installIncidentSessions(services.agent, queryClient);
   stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <BitsentryServicesProvider services={services as never}>
+      <BitsentryServicesProvider services={services}>
         <TooltipProvider>
           <MemoryRouter initialEntries={[path]}>
             <IncidentsPage />

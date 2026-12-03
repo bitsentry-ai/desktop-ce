@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { AgentEventPayload, ChatMessage } from "@bitsentry-ce/components/chat/types";
+import type { AgentEvent } from "@bitsentry-ce/components/services/contracts";
 import { MarkdownContent } from "@bitsentry-ce/components/markdown";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
@@ -19,6 +20,8 @@ import { useLiveMessage } from "@bitsentry-ce/components/investigation/incidents
 import type { IncidentThread } from "@bitsentry-ce/components/investigation/incidents/types";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
 
@@ -77,13 +80,13 @@ async function renderNavbar() {
   const { default: Navbar } = await vi.importActual<typeof import("@bitsentry-ce/components/layout/Navbar")>("@bitsentry-ce/components/layout/Navbar");
   const services = {
     runtime: {
-      getAuthSession: () => ({ user: { id: 1, email: "qa@example.com" }, isAuthenticated: true, isLoading: false }),
+      getAuthSession: () => ({ user: { id: 1, email: "qa@example.com", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, isAuthenticated: true, isLoading: false }),
       logout: vi.fn(),
       navigate: vi.fn(),
       getConnectionStatus: () => true,
     },
-    runbooks: {},
-  } as never;
+    runbooks: createRunbookServices(),
+  };
   const queryClient = new QueryClient();
   const navbar = installNavbar(queryClient, services);
   stopNavbar = navbar.dispose;
@@ -181,9 +184,9 @@ describe("chat render counts", () => {
   });
 
   it("leaves the navbar alone while a reply streams and updates the row when the turn settles", async () => {
-    const listeners: Array<(payload: AgentEventPayload) => void> = [];
-    const emit = (payload: AgentEventPayload) => { for (const listener of listeners) listener(payload); };
-    const agent = { onEvent: (listener: (payload: AgentEventPayload) => void) => { listeners.push(listener); return () => undefined; }, getSnapshot: vi.fn(async () => null) } as never;
+    const listeners: Array<(payload: AgentEventPayload<AgentEvent>) => void> = [];
+    const emit = (payload: AgentEventPayload<AgentEvent>) => { for (const listener of listeners) listener(payload); };
+    const agent = createAgentServicePort({ onEvent: (listener) => { listeners.push(listener); return () => undefined; }, getSnapshot: vi.fn(async () => null) });
     stopSessions = installIncidentSessions(agent, new QueryClient());
     useIncidentListStore.getState().setAll([incidentRow("incident-1", "Disk alert", { sessionId: "session-1", state: "RUNNING", lastMessagePreview: "disk full?" })]);
     render(<StreamedIncident />);
@@ -191,14 +194,14 @@ describe("chat render counts", () => {
 
     const user: ChatMessage = { id: "u1", kind: "user", text: "disk full?" };
     const reply = (text: string, status: "streaming" | "done"): ChatMessage => ({ id: "a1", kind: "agent", iterations: [], activeIterationId: null, toolCalls: [], finalText: text, status });
-    const snapshot = (sequence: number, threadState: "RUNNING" | "COMPLETED", text: string, event: unknown): AgentEventPayload => ({
+    const snapshot = (sequence: number, threadState: "RUNNING" | "COMPLETED", text: string, event: AgentEvent): AgentEventPayload<AgentEvent> => ({
       sessionId: "session-1",
       kind: "snapshot",
       sequence,
       event,
       snapshot: { sessionId: "session-1", startedAt: "2026-09-28T00:00:00.000Z", runtimeState: threadState, threadState, currentToolCallId: null, messages: [user, reply(text, threadState === "RUNNING" ? "streaming" : "done")] },
     });
-    act(() => { emit(snapshot(1, "RUNNING", "", { type: "tool_start" })); });
+    act(() => { emit(snapshot(1, "RUNNING", "", { type: "tool_start", toolName: "check_disk", toolCallId: "tool-1", input: {}, timestamp: "2026-09-28T00:00:00.000Z" })); });
     commits.delete("streamed-page");
     for (let step = 1; step <= 20; step += 1) {
       act(() => {
@@ -215,7 +218,7 @@ describe("chat render counts", () => {
     expect(nav.getByText("Disk alert")).not.toBeNull();
     expect(nav.getByRole("img", { name: "navigation.navbar.incidentStatus.working" })).not.toBeNull();
 
-    act(() => { emit(snapshot(22, "COMPLETED", "The disk is full.", { type: "final" })); });
+    act(() => { emit(snapshot(22, "COMPLETED", "The disk is full.", { type: "final", response: "The disk is full.", timestamp: "2026-09-28T00:00:01.000Z" })); });
     expect(commits.get("navbar")).toBe(1);
     expect(nav.queryByRole("img", { name: "navigation.navbar.incidentStatus.working" })).toBeNull();
   });
@@ -230,11 +233,11 @@ describe("chat render counts", () => {
       configurable: true,
       value: { incidents: { list, saveThread: vi.fn(async () => undefined), getThreadMessages: vi.fn(async () => ({ messages: [], before: null })), appendThreadMessages: vi.fn(async () => undefined) } },
     });
-    const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
+    const services = { runbooks: createRunbookServices(), agent: createAgentServicePort({ cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) }) };
     const queryClient = new QueryClient();
     const page = () => (
       <QueryClientProvider client={queryClient}>
-        <BitsentryServicesProvider services={services as never}>
+        <BitsentryServicesProvider services={services}>
           <TooltipProvider>
             <MemoryRouter initialEntries={["/incidents?view=history"]}>
               <IncidentsPage />
@@ -244,13 +247,13 @@ describe("chat render counts", () => {
       </QueryClientProvider>
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    stopSessions = installIncidentSessions(services.agent as never, queryClient);
+    stopSessions = installIncidentSessions(services.agent, queryClient);
     const first = render(page());
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     first.unmount();
     stopSessions();
-    stopSessions = installIncidentSessions(services.agent as never, queryClient);
+    stopSessions = installIncidentSessions(services.agent, queryClient);
 
     render(page());
 
@@ -273,7 +276,7 @@ describe("chat render counts", () => {
     const { MemoryRouter: Router } = await import("react-router-dom");
     const services = {
       runtime: {
-        getAuthSession: () => ({ user: { id: 1, email: "qa@example.com" }, isAuthenticated: true, isLoading: false }),
+        getAuthSession: () => ({ user: { id: 1, email: "qa@example.com", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, isAuthenticated: true, isLoading: false }),
         logout: vi.fn(),
         navigate: vi.fn(),
         getConnectionStatus: () => true,

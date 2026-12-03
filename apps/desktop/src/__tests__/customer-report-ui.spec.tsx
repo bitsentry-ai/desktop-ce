@@ -132,8 +132,10 @@ interface Frame { question: string | null; rows: number; reply: string | null; b
  * The Dashboard's Incident page: the sent message and the busy composer show in one render, the agent's turn starts
  * later, its reply streams, and the turn ends with the final reply and the idle composer in one render.
  */
+interface PageAgentState { reply: string | null; busy: boolean; toolCalls: number }
+
 function createPageAgent(queryClient: QueryClient) {
-  let state = { reply: null as string | null, busy: false, toolCalls: 0 };
+  let state: PageAgentState = { reply: null, busy: false, toolCalls: 0 };
   const listeners = new Set<() => void>();
   function update(patch: Partial<typeof state>) {
     state = { ...state, ...patch };

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GlobalVariablesSettingsSection } from "@bitsentry-ce/components/settings/GlobalVariablesSettingsSection";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type { GlobalVariable } from "@bitsentry-ce/components/services";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
@@ -25,6 +26,7 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
     if (deleteFailure) throw new Error("delete refused");
     const index = globals.findIndex((row) => row.id === id);
     if (index >= 0) globals.splice(index, 1);
+    return { deleted: true };
   });
   const queryClient = new QueryClient();
   const create = vi.fn(async (input: { key: string; value?: string; description?: string; secure: boolean }) => {
@@ -33,6 +35,7 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
     return row;
   });
   const services = {
+    runbooks: createRunbookServices(),
     globalVariables: {
       list: vi.fn(async () => [...globals]),
       create,
@@ -42,7 +45,7 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
   };
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <BitsentryServicesProvider services={services as never}>
+      <BitsentryServicesProvider services={services}>
         <GlobalVariablesSettingsSection />
       </BitsentryServicesProvider>
     </QueryClientProvider>,

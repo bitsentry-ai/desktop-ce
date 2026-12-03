@@ -4,6 +4,7 @@ import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
@@ -71,13 +72,13 @@ async function loadIncidentApp() {
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
   const { MemoryRouter } = await import("react-router-dom");
   return async () => {
-    const services = { runbooks: createRunbookServices(), agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
+    const services = { runbooks: createRunbookServices(), agent: createAgentServicePort({ cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) }) };
     const queryClient = new QueryClient();
-    stopSessions = installIncidentSessions(services.agent as never, queryClient);
+    stopSessions = installIncidentSessions(services.agent, queryClient);
     stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
     render(
       <QueryClientProvider client={queryClient}>
-        <BitsentryServicesProvider services={services as never}>
+        <BitsentryServicesProvider services={services}>
           <TooltipProvider>
             <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
               <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
