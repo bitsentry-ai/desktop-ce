@@ -311,29 +311,45 @@ describe("a citation's comment in the composer", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("saves a typed comment when the chip is hidden for a question", () => {
+  it("keeps a typed comment unsaved while the chip is hidden for a question and restores it when shown", () => {
     const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
     const { rerender } = render(chip(false));
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+
     rerender(chip(true));
-    expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
-    expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
+
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
+
+    rerender(chip(false));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toHaveProperty("value", "Which host?");
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("keeps an over-limit draft mounted when the chip is hidden", () => {
+  it("keeps an over-limit draft while the chip is hidden and restores it for editing", () => {
     const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
     const { rerender } = render(chip(false));
     const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
-    fireEvent.change(input, { target: { value: "x".repeat(CITATION_MAX_COMMENT_LENGTH + 1) } });
+    const draft = "x".repeat(CITATION_MAX_COMMENT_LENGTH + 1);
+    fireEvent.change(input, { target: { value: draft } });
 
     rerender(chip(true));
 
-    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toBe(input);
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
+
+    rerender(chip(false));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toHaveProperty("value", draft);
     expect(screen.getByText("common.chat.citations.commentTooLong")).toBeTruthy();
     expect(commentEditor.onSave).not.toHaveBeenCalled();
-    expect(commentEditor.onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
   });
 
   it("does not update a stateful parent while rendering a hidden chip", () => {
@@ -356,27 +372,36 @@ describe("a citation's comment in the composer", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show question" }));
 
       expect(errors.some((message) => message.includes("Cannot update a component while rendering a different component"))).toBe(false);
-      expect(onSave).toHaveBeenCalledWith("Which host?");
+      expect(onSave).not.toHaveBeenCalled();
       expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
     } finally {
       consoleError.mockRestore();
     }
   });
 
-  it("keeps an editor under the quote open while the chips are hidden, and closes one that would sit by a hidden chip", () => {
+  it("hides editors under the quote and by the chip without closing them, then restores the chip editor", () => {
     document.body.innerHTML = `<div data-citation-source="iteration-1:text"><p>The cause: nginx is out of workers.</p></div>`;
     const source = document.querySelector<HTMLElement>("[data-citation-source]")!;
     const range = resolveCitationRange(source, citation)!;
     const underQuote = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn(), sourceAnchor: { source, range, viewport: document.body } };
     const { unmount } = render(<CitationChip citation={citation} onRemove={vi.fn()} commentEditor={underQuote} hidden />);
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
     expect(underQuote.onOpenChange).not.toHaveBeenCalled();
     unmount();
+
     const byChip = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
-    render(<CitationChip citation={citation} onRemove={vi.fn()} commentEditor={byChip} hidden />);
-    expect(byChip.onOpenChange).toHaveBeenCalledWith(false);
+    const chip = (hidden: boolean) => <CitationChip citation={citation} onRemove={vi.fn()} commentEditor={byChip} hidden={hidden} />;
+    const { rerender } = render(chip(true));
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(byChip.onOpenChange).not.toHaveBeenCalled();
+
+    rerender(chip(false));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeTruthy();
+    expect(byChip.onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("saves and closes an open comment when a step's buttons take the composer's place", () => {
+  it("keeps an open comment unsaved while step buttons replace the composer, then commits it on Continue", () => {
     const onCitationCommentChange = vi.fn();
     const onOpenChange = vi.fn();
     const onSend = vi.fn();
@@ -394,7 +419,15 @@ describe("a citation's comment in the composer", () => {
     );
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+
     rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
+
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(onCitationCommentChange).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
     expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onSend).not.toHaveBeenCalled();

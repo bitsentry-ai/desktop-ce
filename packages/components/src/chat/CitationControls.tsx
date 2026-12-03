@@ -255,7 +255,6 @@ function commentEditorAnchor(
 function CitationCommentPopover({
   citation,
   commentEditor,
-  hidden,
   sourceAnchor,
   pencilRef,
   draftRef,
@@ -267,7 +266,6 @@ function CitationCommentPopover({
 }: {
   citation: AssistantCitation;
   commentEditor: CitationCommentEditorState;
-  hidden: boolean;
   sourceAnchor: CitationSourceAnchor | undefined;
   pencilRef: RefObject<HTMLButtonElement | null>;
   draftRef: RefObject<string | null>;
@@ -332,9 +330,7 @@ function CitationCommentPopover({
               onUnavailable: () => { if (sourceAnchor !== undefined) close(); },
             });
           }
-          if (hidden && sourceAnchor === undefined) {
-            if (settleDraft()) commentEditor.onOpenChange(false);
-          } else focusCommentInput(contentRef.current);
+          focusCommentInput(contentRef.current);
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -366,7 +362,7 @@ function CitationCommentPopover({
         className="z-50 w-[min(26rem,calc(100vw-1rem))] rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none"
       >
         <CitationCommentEditor
-          initialComment={citation.comment}
+          initialComment={commentEditor.draft ?? citation.comment}
           onDraftChange={(comment) => { draftRef.current = comment; onDraftChange(comment); }}
           onCancel={() => { draftRef.current = null; onDraftChange(null); commentEditor.onCancel(); }}
           onSave={(comment) => {
@@ -394,10 +390,7 @@ export function CitationChip({
   citation: AssistantCitation;
   onRemove?: () => void;
   commentEditor?: CitationCommentEditorState;
-  /**
-   * Set while the chips are hidden: a question, step, card or notice takes their place. An editor that would sit by the
-   * chip saves its comment and closes; one under the quoted text stays open.
-   */
+  /** Hides the editor without changing its draft or the host's open state; submit handlers settle valid drafts. */
   hidden?: boolean;
 }) {
   const { t } = useTranslation();
@@ -407,12 +400,9 @@ export function CitationChip({
   // The fresh-Cite anchor whose quoted text left the screen; the editor then sits by the chip.
   const [lostAnchor, setLostAnchor] = useState<CitationSourceAnchor | null>(null);
   const [standaloneDraft, setStandaloneDraft] = useState<string | null>(null);
-  const [hiddenSettlement, setHiddenSettlement] = useState<{ draft: string | null; settled: boolean } | null>(null);
   const sourceAnchor = commentEditor?.sourceAnchor === lostAnchor ? undefined : commentEditor?.sourceAnchor;
   const draft = commentEditor?.draft === undefined ? standaloneDraft : commentEditor.draft;
-  if (!hidden && hiddenSettlement !== null) setHiddenSettlement(null);
-  const tooLong = draft !== null && draft.length > CITATION_MAX_COMMENT_LENGTH;
-  const open = commentEditor?.open === true && !(hidden && sourceAnchor === undefined && !tooLong);
+  const open = commentEditor?.open === true && !hidden;
   // The editor's only anchor; a Radix trigger would register a second one and strand the editor in a corner.
   const chipId = useId();
   const pencilRef = useRef<HTMLButtonElement>(null);
@@ -440,17 +430,6 @@ export function CitationChip({
   };
 
   const stopHighlightRef = useRef<(() => void) | null>(null);
-  const hiddenChipRef = (node: HTMLSpanElement | null) => {
-    if (node === null || !hidden || commentEditor?.open !== true || sourceAnchor !== undefined) return;
-    if (hiddenSettlement?.settled === true || hiddenSettlement?.draft === draft) return;
-    const settled = settleDraft();
-    setHiddenSettlement({ draft, settled });
-    if (settled) {
-      stopHighlightRef.current?.();
-      stopHighlightRef.current = null;
-      commentEditor.onOpenChange(false);
-    }
-  };
 
   let commentLabel = t("common.chat.citations.editComment");
   if (citation.comment === undefined) {
@@ -476,7 +455,6 @@ export function CitationChip({
       <PopoverPrimitive.Anchor virtualRef={virtualAnchor} />
       {/* Like T3 Code's citation chip: brand ink, the label underlined on hover, small actions beside it. */}
       <span
-        ref={hiddenChipRef}
         data-citation-chip="true"
         hidden={hidden}
         data-citation-chip-id={chipId}
@@ -533,8 +511,7 @@ export function CitationChip({
       {commentEditor !== undefined && (
         <CitationCommentPopover
           citation={citation}
-          commentEditor={commentEditor}
-          hidden={hidden}
+          commentEditor={{ ...commentEditor, draft }}
           sourceAnchor={sourceAnchor}
           pencilRef={pencilRef}
           draftRef={draftRef}
