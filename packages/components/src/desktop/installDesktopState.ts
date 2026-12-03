@@ -1,5 +1,7 @@
 import type { JsonInputObject } from '../json.types'
 import type { RefObject } from "react";
+import { publishRunbookTerminalAnalytics } from "./DesktopBetaFeedbackPrompts";
+import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbook/runbookCatalogUpdates";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
 const RESULTS_KEY = "bitsentry_results";
@@ -271,11 +273,7 @@ function isTerminalStatus(status: RunbookExecutionStatus): boolean {
 }
 
 function dispatchRunbookTerminalAnalytics(summary: JsonInputObject): void {
-  window.dispatchEvent(
-    new CustomEvent("bitsentry:runbook-terminal-analytics", {
-      detail: summary,
-    }),
-  );
+  publishRunbookTerminalAnalytics(summary);
 }
 
 function commandCategoryFromStep(
@@ -573,11 +571,10 @@ export function installDesktopState({
   function watchWorkspace() {
     let refreshSequence = 0;
 
-    const handleRunbooksUpdated = (event: Event) => {
-      // Runbooks refreshed from main are already persisted there.
-      if ((event as CustomEvent<{ source?: string }>).detail?.source === "main-refresh") return;
+    const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates((update) => {
+      if (update.source === "main-refresh") return;
       scheduleDesktopStateSync(runbookTimerRef, syncFns.syncRunbooks);
-    };
+    });
     const handleResultsUpdated = (event: Event) => {
       const { detail } = event as CustomEvent<{ source?: string }>;
       const source = detail?.source;
@@ -587,10 +584,6 @@ export function installDesktopState({
       scheduleDesktopStateSync(resultTimerRef, syncFns.syncResults);
     };
 
-    window.addEventListener(
-      "bitsentry:runbooks-updated",
-      handleRunbooksUpdated,
-    );
     window.addEventListener("bitsentry:results-updated", handleResultsUpdated);
     const unsubscribeRunbookExecutions = subscribeToRunbookExecutionEvents(
       (event) => {
@@ -612,11 +605,7 @@ export function installDesktopState({
           if (!active || sequence !== refreshSequence) return;
 
           saveJson(RUNBOOKS_KEY, runbooks);
-          window.dispatchEvent(
-            new CustomEvent("bitsentry:runbooks-updated", {
-              detail: { source: "main-refresh" },
-            }),
-          );
+          publishRunbookCatalogUpdate({ source: "main-refresh" });
         } catch (error) {
           console.error("[desktop-state] runbook refresh failed:", error);
         }
@@ -625,10 +614,7 @@ export function installDesktopState({
 
     return () => {
       active = false;
-      window.removeEventListener(
-        "bitsentry:runbooks-updated",
-        handleRunbooksUpdated,
-      );
+      stopRunbookCatalogUpdates();
       window.removeEventListener(
         "bitsentry:results-updated",
         handleResultsUpdated,

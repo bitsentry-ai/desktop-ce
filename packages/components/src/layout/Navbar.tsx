@@ -76,6 +76,7 @@ import { normalizeIncidents } from "../investigation/incidents/incidentNormalize
 import { useNow } from "../hooks/useNow";
 import { loadIncidents } from "../investigation/incidents/incidentStorage";
 import type { IncidentThread } from "../investigation/incidents/types";
+import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "../desktop/runbook/runbookCatalogUpdates";
 import {
   loadRunbookNavItems,
   readLocalRunbookNavItems,
@@ -220,7 +221,7 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
       console.error("Failed to load incidents for navbar:", error);
     });
   };
-  window.addEventListener("bitsentry:runbooks-updated", runbooksChanged);
+  const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates(runbooksChanged);
   loadNavbarIncidents = loadIncidents;
   window.addEventListener("bitsentry:results-updated", runsChanged);
   window.addEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, attentionChanged);
@@ -240,7 +241,7 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
       startMainTour = undefined;
       stopAgent?.();
       stopOutcomes();
-      window.removeEventListener("bitsentry:runbooks-updated", runbooksChanged);
+      stopRunbookCatalogUpdates();
       window.removeEventListener("bitsentry:results-updated", runsChanged);
       window.removeEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, attentionChanged);
     },
@@ -887,7 +888,7 @@ const Navbar = ({
         void navigate("/runbooks");
       }
 
-      window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated"));
+      publishRunbookCatalogUpdate({});
       setRunbookToDelete(null);
       setDeleteConfirmText("");
     } catch (error) {

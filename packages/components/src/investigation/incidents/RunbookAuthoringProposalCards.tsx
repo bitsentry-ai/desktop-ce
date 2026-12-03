@@ -11,6 +11,7 @@ import type {
 } from "../../services/contracts";
 import { errorMessage } from "./incidentDesktopApi";
 import { notifyIncidentAttentionChanged } from "../../layout/incident-nav-status";
+import { publishRunbookCatalogUpdate } from "../../desktop/runbook/runbookCatalogUpdates";
 
 function parseRunbookAuthoringProposal(
   toolCall: ToolCallCard,
@@ -216,11 +217,7 @@ export function RunbookAuthoringProposalCards({
             setDecisionProposal(result.proposal);
             if (result.savedRunbook !== undefined) {
               setSavedTitleByProposalId(withSavedTitle(proposal.proposalId, result.savedRunbook.title));
-              window.dispatchEvent(
-                new CustomEvent("bitsentry:runbooks-updated", {
-                  detail: { runbook: result.savedRunbook },
-                }),
-              );
+              publishRunbookCatalogUpdate({ runbook: result.savedRunbook });
             }
             await refreshLiveProposals();
           };

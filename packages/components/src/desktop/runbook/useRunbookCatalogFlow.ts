@@ -17,6 +17,7 @@ import {
   replaceRunbookInList,
   RUNBOOKS_KEY,
 } from "./storageHelpers";
+import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbookCatalogUpdates";
 import { z } from "zod";
 
 const draftReconcileModeSchema = z.enum([
@@ -69,51 +70,26 @@ function syncRunbooksCache(runbooks: RunbookRecord[]) {
 }
 
 function notifyRunbooksUpdated(runbook?: RunbookRecord) {
-  window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated", {
-    detail: { source: "catalog", ...(runbook === undefined ? {} : { runbook }) },
-  }));
-}
-
-function isRunbookRecord(value: unknown): value is RunbookRecord {
-  if (typeof value !== "object" || value === null) return false;
-  return "id" in value && typeof value.id === "string" &&
-    "title" in value && typeof value.title === "string" &&
-    "description" in value && typeof value.description === "string" &&
-    "revisionNumber" in value && typeof value.revisionNumber === "number" &&
-    "actions" in value && Array.isArray(value.actions) &&
-    "createdAt" in value && typeof value.createdAt === "string" &&
-    "updatedAt" in value && typeof value.updatedAt === "string";
-}
-
-function readCatalogEvent(event: Event) {
-  if (!(event instanceof CustomEvent)) return {};
-  const detail: unknown = event.detail;
-  if (typeof detail !== "object" || detail === null) return {};
-  return {
-    source: "source" in detail && typeof detail.source === "string" ? detail.source : undefined,
-    runbook: "runbook" in detail && isRunbookRecord(detail.runbook) ? detail.runbook : undefined,
-  };
+  publishRunbookCatalogUpdate({ source: "catalog", ...(runbook === undefined ? {} : { runbook }) });
 }
 
 let runbookCatalogUpdatesInstalled = false;
 
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
   runbookCatalogUpdatesInstalled = true;
-  const handleUpdate = (event: Event) => {
+  const stopUpdates = subscribeToRunbookCatalogUpdates((update) => {
     if (client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
-    const detail = readCatalogEvent(event);
-    if (detail.source === "catalog") return;
+    if (update.source === "catalog") return;
     let rows: RunbookRecord[];
-    if (detail.runbook === undefined) rows = readStoredRunbooks();
-    else rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], detail.runbook);
+    if (update.runbook === undefined) rows = readStoredRunbooks();
+    else rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], update.runbook);
     client.setQueryData(catalogKey, rows);
     syncRunbooksCache(rows);
     onUpdate(rows);
-  };
-  window.addEventListener("bitsentry:runbooks-updated", handleUpdate);
+  });
   return () => {
     runbookCatalogUpdatesInstalled = false;
-    window.removeEventListener("bitsentry:runbooks-updated", handleUpdate);
+    stopUpdates();
   };
 }
 

@@ -7,6 +7,7 @@ import { installDesktopWorkspace } from "@bitsentry-ce/components/desktop/deskto
 import { DesktopStateBootstrapView as DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapView";
 import * as DesktopIpcRuntime from "@bitsentry-ce/components/desktop/DesktopIpcRuntime";
 import * as DesktopPosthogRenderer from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
+import { publishRunbookCatalogUpdate } from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 spyOnTranslation((key) => key);
@@ -123,7 +124,7 @@ describe("DesktopStateBootstrap", () => {
 
     vi.useFakeTimers();
     await act(async () => {
-      window.dispatchEvent(new Event("bitsentry:runbooks-updated"));
+      publishRunbookCatalogUpdate({});
       vi.advanceTimersByTime(200);
       await Promise.resolve();
     });

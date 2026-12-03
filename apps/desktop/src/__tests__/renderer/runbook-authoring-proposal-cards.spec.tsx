@@ -11,6 +11,7 @@ import type {
   AgentServicePort,
   RunbookAuthoringProposalReview,
 } from "@bitsentry-ce/components/services/contracts";
+import { subscribeToRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 const translations = new Map<string, string>(Object.entries({
@@ -229,7 +230,7 @@ describe("RunbookAuthoringProposalCards", () => {
       actions: [],
     };
     const onRunbooksUpdated = vi.fn();
-    window.addEventListener("bitsentry:runbooks-updated", onRunbooksUpdated);
+    const stopRunbooksUpdated = subscribeToRunbookCatalogUpdates(onRunbooksUpdated);
     const agent = makeAgent({
       listRunbookAuthoringProposals: vi
         .fn()
@@ -247,9 +248,9 @@ describe("RunbookAuthoringProposalCards", () => {
 
     expect(await screen.findByText("Saved as Saved service status")).toBeTruthy();
     expect(onRunbooksUpdated).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: { runbook: savedRunbook } }),
+      expect.objectContaining({ runbook: savedRunbook }),
     );
-    window.removeEventListener("bitsentry:runbooks-updated", onRunbooksUpdated);
+    stopRunbooksUpdated();
   });
 
   it("sends create-kind revision guidance back to the chat", async () => {

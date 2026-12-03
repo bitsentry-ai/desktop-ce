@@ -8,7 +8,7 @@ import { useRunbookResourceData } from "@bitsentry-ce/components/desktop/runbook
 import { useIncidentProviderSelection } from "@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection";
 import { useRunbookCatalogFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
 import { useDesktopUpdaterState } from "@bitsentry-ce/components/desktop/useDesktopUpdaterState";
-import { DesktopBetaFeedbackPrompts } from "@bitsentry-ce/components/desktop/DesktopBetaFeedbackPrompts";
+import { DesktopBetaFeedbackPrompts, publishRunbookTerminalAnalytics } from "@bitsentry-ce/components/desktop/DesktopBetaFeedbackPrompts";
 import * as desktopApiModule from "@bitsentry-ce/components/services/desktop-api";
 import type { DesktopUpdaterState } from "@bitsentry-ce/components/services/desktop-api";
 
@@ -88,10 +88,10 @@ describe("startup installers", () => {
     render(<DesktopBetaFeedbackPrompts captureDesktopAnalyticsEvent={capture} />);
 
     act(() => {
-      window.dispatchEvent(new CustomEvent("bitsentry:runbook-terminal-analytics", { detail: {
+      publishRunbookTerminalAnalytics({
         execution_id: "execution-1", runbook_id: "runbook-1", status: "completed", runbook_action_count: 1,
         has_shell_step: true, has_ai_step: false, has_http_step: false, has_plugin_step: false, has_external_source_step: false, run_duration_ms: 100,
-      } }));
+      });
     });
 
     expect(capture).toHaveBeenCalledWith("feedback_prompt_shown", expect.objectContaining({ execution_id: "execution-1" }));

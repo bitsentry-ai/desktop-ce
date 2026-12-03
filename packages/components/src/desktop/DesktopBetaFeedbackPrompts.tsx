@@ -278,9 +278,8 @@ function sharedPromptProperties(
   return properties;
 }
 
-function readTerminalAnalyticsDetail(event: Event): RunbookTerminalAnalyticsDetail | null {
-  if (!(event instanceof CustomEvent)) return null;
-  const detail = readRecord(event.detail);
+function readTerminalAnalyticsDetail(input: unknown): RunbookTerminalAnalyticsDetail | null {
+  const detail = readRecord(input);
   if (detail === undefined) return null;
   return {
     execution_id: readString(detail.execution_id),
@@ -302,11 +301,7 @@ const listeners = new Map<() => void, CaptureDesktopAnalyticsEvent>();
 
 function subscribe(listener: () => void, capture: CaptureDesktopAnalyticsEvent) {
   listeners.set(listener, capture);
-  if (listeners.size === 1) window.addEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
-  };
+  return () => { listeners.delete(listener); };
 }
 
 function readPrompt() { return prompt; }
@@ -316,8 +311,8 @@ function publishPrompt(next: Prompt | null) {
   listeners.forEach((_, notify) => { notify(); });
 }
 
-function handleTerminalAnalytics(event: Event): void {
-  const detail = readTerminalAnalyticsDetail(event);
+function handleTerminalAnalytics(input: unknown): void {
+  const detail = readTerminalAnalyticsDetail(input);
   if (detail === null || detail.status !== "completed") return;
   const state = updateStateForExecution(detail);
   if (prompt !== null) return;
@@ -328,6 +323,11 @@ function handleTerminalAnalytics(event: Event): void {
   publishPrompt({ kind, detail });
   const capture = listeners.values().next().value;
   if (capture !== undefined) capture("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
+}
+
+/** Delivers terminal-run analytics directly to the installed beta-feedback store. */
+export function publishRunbookTerminalAnalytics(summary: JsonInputObject): void {
+  handleTerminalAnalytics(summary);
 }
 
 export interface DesktopBetaFeedbackPromptsProps {
