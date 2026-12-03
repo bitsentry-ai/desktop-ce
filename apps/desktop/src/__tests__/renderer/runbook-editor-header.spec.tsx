@@ -48,7 +48,7 @@ function makeRunbook(actionCount: number): RunbookRecord {
   };
 }
 
-function renderHeader(
+function renderHeaderView(
   overrides: Partial<React.ComponentProps<typeof RunbookEditorHeader>> = {},
 ) {
   const props: React.ComponentProps<typeof RunbookEditorHeader> = {
@@ -70,12 +70,16 @@ function renderHeader(
     t,
     ...overrides,
   };
-  render(
+  const view = render(
     <TooltipProvider>
       <RunbookEditorHeader {...props} />
     </TooltipProvider>,
   );
-  return props;
+  return { props, view };
+}
+
+function renderHeader(overrides: Partial<React.ComponentProps<typeof RunbookEditorHeader>> = {}) {
+  return renderHeaderView(overrides).props;
 }
 
 function openOverflowMenu() {
@@ -262,6 +266,20 @@ describe("RunbookEditorHeader", () => {
       scrollHeight.mockRestore();
       clientHeight.mockRestore();
     }
+  });
+
+  it("resizes from external values without remounting the preview or setting inline height", () => {
+    const { props, view } = renderHeaderView();
+    const preview = screen.getByText("Load and memory", { selector: "p" });
+    const title = screen.getByRole("textbox", { name: "Runbook title" });
+    expect(title.style.height).toBe("");
+    const runbook = { ...makeRunbook(2), title: "Externally loaded title", description: "Externally loaded description" };
+
+    view.rerender(<TooltipProvider><RunbookEditorHeader {...props} runbook={runbook} /></TooltipProvider>);
+
+    expect(screen.getByRole("textbox", { name: "Runbook title" })).toBe(title);
+    expect(screen.getByText("Externally loaded description", { selector: "p" })).toBe(preview);
+    expect(title.style.height).toBe("");
   });
 
   it("keeps the runbook title on one logical line", () => {
