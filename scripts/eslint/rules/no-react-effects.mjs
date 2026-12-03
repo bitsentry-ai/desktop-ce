@@ -64,6 +64,7 @@ function isPrototypeExpression(sourceCode, node, seen = new Set()) {
 }
 
 function isObjectExpression(sourceCode, node, seen = new Set()) {
+  if (node.type === "MemberExpression" && memberName(node) === "Object" && node.object.type === "Identifier" && (node.object.name === "globalThis" || node.object.name === "window")) return true;
   if (node.type !== "Identifier") return false;
   const binding = bindingOf(sourceCode, node);
   if (node.name === "Object" && (binding === undefined || binding.defs.length === 0)) return true;
@@ -75,6 +76,7 @@ function isObjectExpression(sourceCode, node, seen = new Set()) {
 }
 
 function isReflectExpression(sourceCode, node, seen = new Set()) {
+  if (node.type === "MemberExpression" && memberName(node) === "Reflect" && node.object.type === "Identifier" && (node.object.name === "globalThis" || node.object.name === "window")) return true;
   if (node.type !== "Identifier") return false;
   const binding = bindingOf(sourceCode, node);
   if (node.name === "Reflect" && (binding === undefined || binding.defs.length === 0)) return true;
@@ -86,6 +88,7 @@ function isReflectExpression(sourceCode, node, seen = new Set()) {
 }
 
 function resolveBuiltinMethod(sourceCode, node, seen = new Set()) {
+  if (node.type === "SequenceExpression") return resolveBuiltinMethod(sourceCode, node.expressions[node.expressions.length - 1], seen);
   if (node.type === "MemberExpression") {
     const owner = isObjectExpression(sourceCode, node.object) ? "Object" : isReflectExpression(sourceCode, node.object) ? "Reflect" : undefined;
     const method = memberName(node);
@@ -156,6 +159,15 @@ function containingDerivedClass(node) {
     if (current.type === "ClassDeclaration" || current.type === "ClassExpression") return current.superClass === null || current.superClass === undefined ? null : current;
   }
   return null;
+}
+
+function isThisAlias(sourceCode, node, seen = new Set()) {
+  if (node.type === "ThisExpression") return true;
+  if (node.type !== "Identifier" || seen.has(node.name)) return false;
+  seen.add(node.name);
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
+  return isThisAlias(sourceCode, definition.node.init, seen);
 }
 
 function isBannedClassLifecycle(name) {
@@ -276,10 +288,10 @@ export const noReactEffectsRule = {
     };
     const checkObjectMutation = (node, args, method) => {
       const target = args[0];
-      const componentTarget = target?.type === "ThisExpression" && containingDerivedClass(node) !== null;
+      const componentTarget = target !== undefined && isThisAlias(sourceCode, target) && containingDerivedClass(node) !== null;
       if (componentTarget) report(target);
       const prototypeTarget = target !== undefined && isPrototypeExpression(sourceCode, target);
-      if (method === "assign" && prototypeTarget && args.slice(1).some((source) => source.type !== "ObjectExpression")) report(target);
+      if ((method === "assign" || method === "defineProperties") && prototypeTarget && args.slice(1).some((source) => source.type !== "ObjectExpression")) report(target);
       if (method === "defineProperty") {
         const key = args[1];
         if (key === undefined) return;
@@ -289,6 +301,10 @@ export const noReactEffectsRule = {
       for (const source of args.slice(1)) {
         if (source.type !== "ObjectExpression") continue;
         for (const property of source.properties) {
+          if (property.type === "SpreadElement") {
+            if (prototypeTarget && (method === "assign" || method === "defineProperties")) report(property);
+            continue;
+          }
           if (property.type !== "Property") continue;
           if (isBannedClassLifecycle(staticName(property.key)) || (prototypeTarget && property.computed)) report(property.key);
         }
@@ -301,11 +317,12 @@ export const noReactEffectsRule = {
         if (call !== undefined) {
           const target = call.args[0];
           if (call.owner === "Reflect" && target !== undefined) {
-            const componentTarget = target.type === "ThisExpression" && containingDerivedClass(node) !== null;
+            const componentTarget = isThisAlias(sourceCode, target) && containingDerivedClass(node) !== null;
             if (componentTarget || isPrototypeExpression(sourceCode, target)) report(target);
           }
           if (call.owner === "Object") {
             if (call.method === "setPrototypeOf" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
+            if (call.method === "create" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
             if (call.method === "assign" || call.method === "defineProperty" || call.method === "defineProperties") checkObjectMutation(node, call.args, call.method);
           }
           return;
@@ -316,7 +333,8 @@ export const noReactEffectsRule = {
       },
       AssignmentExpression(node) {
         if (node.left.type !== "MemberExpression") return;
-        const componentTarget = node.left.object.type === "ThisExpression" && containingDerivedClass(node) !== null;
+        if (isPrototypeTarget(node.left)) report(node.left.property);
+        const componentTarget = (node.left.object.type === "Super" || isThisAlias(sourceCode, node.left.object)) && containingDerivedClass(node) !== null;
         if (isBannedClassLifecycle(memberName(node.left)) || (hasDynamicMemberKey(node.left) && (componentTarget || isPrototypeExpression(sourceCode, node.left.object)))) report(node.left.property);
       },
       ImportDeclaration(node) {
@@ -348,7 +366,13 @@ export const noReactEffectsRule = {
       VariableDeclarator(node) {
         patternIdentifiers(node.id, (identifier) => { checkName(identifier, node.id.type === "Identifier"); });
       },
+      ArrayExpression(node) {
+        for (const element of node.elements) {
+          if (element !== null && isPrototypeExpression(sourceCode, element)) report(element);
+        }
+      },
       Property(node) {
+        if (isPrototypeExpression(sourceCode, node.value)) report(node.value);
         const name = staticName(node.key);
         if (node.parent.type === "ObjectExpression" && isBannedClassLifecycle(name)) report(node.key);
         if (node.parent.type === "ObjectPattern" && (hooks.has(name) || importedHookDeclaration.test(name ?? "") || name === "useOnValueChange")) report(node.key);
