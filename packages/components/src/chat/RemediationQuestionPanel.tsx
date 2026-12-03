@@ -50,6 +50,7 @@ export interface RemediationKeyControls {
   options: HTMLDivElement | null;
   dismiss: HTMLButtonElement | null;
   primary: HTMLButtonElement | null;
+  compact: boolean;
 }
 
 /** What the composer needs to show one CVE remediation step. The host owns the steps; the card only shows them. */
@@ -360,7 +361,6 @@ function moveRemediationOption(step: HTMLDivElement, options: HTMLButtonElement[
   const option = options[next];
   if (option === undefined || option.disabled) return;
   event.preventDefault();
-  option.focus();
   option.click();
   option.scrollIntoView({ block: "nearest" });
 }
@@ -388,16 +388,18 @@ export function handleRemediationKeyDown(step: HTMLDivElement, controls: Remedia
     return;
   }
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    if (!controls.compact) return;
     moveRemediationOption(step, options, event);
     return;
   }
   pickRemediationOption(options, event);
 }
 
-export function RemediationQuestionPanel({ flow, panelRef, optionsRef, dismissRef }: { flow: ComposerRemediationFlow; panelRef: Ref<HTMLDivElement>; optionsRef: Ref<HTMLDivElement>; dismissRef: Ref<HTMLButtonElement> }) {
+export function RemediationQuestionPanel({ flow, panelRef, optionsRef, compactOptionsRef, dismissRef }: { flow: ComposerRemediationFlow; panelRef: Ref<HTMLDivElement>; optionsRef: Ref<HTMLDivElement>; compactOptionsRef: Ref<HTMLDivElement>; dismissRef: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation();
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";
+  const recordedOptionsRef = compact ? compactOptionsRef : optionsRef;
   const keyed = keyedOptions(flow);
   let step = <StatusBadge status={flow.status} />;
   if (flow.step !== undefined) {
@@ -435,10 +437,10 @@ export function RemediationQuestionPanel({ flow, panelRef, optionsRef, dismissRe
       <div ref={panelRef} role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
         {flow.question !== undefined && <p className="text-sm text-foreground/90">{flow.question}</p>}
         {flow.context.length > 0 && <ContextLine context={flow.context} />}
-        {compact && <CompactOptions flow={flow} label={flow.question ?? title} optionsRef={optionsRef} />}
+        {compact && <CompactOptions flow={flow} label={flow.question ?? title} optionsRef={recordedOptionsRef} />}
         {!compact && flow.options.length > 0 && (
           <div className="mt-2.5 grid gap-1.5">
-            {keyed.length > 0 && <div ref={optionsRef} role="group" aria-label={flow.question ?? title} className="grid gap-1.5">
+            {keyed.length > 0 && <div ref={recordedOptionsRef} role="group" aria-label={flow.question ?? title} className="grid gap-1.5">
               {keyed.map((index, keyIndex) => renderOption(index, keyIndex))}
             </div>}
             {pinned.length > 0 && <div className="grid gap-1.5">{pinned.map((index) => renderOption(index, -1))}</div>}

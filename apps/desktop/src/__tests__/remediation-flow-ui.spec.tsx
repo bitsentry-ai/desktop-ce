@@ -179,6 +179,33 @@ describe("CVE remediation in the composer", () => {
     expect(line?.getAttribute("title")).toBe(line?.textContent);
   });
 
+  it("leaves a non-compact step's pick alone on body arrow keys", () => {
+    render(<Page steps={[connectionStep]} />);
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+
+  it("picks an option from a focused button outside every composer", () => {
+    render(<><button type="button">Elsewhere</button><Page steps={[connectionStep]} /></>);
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    fireEvent.keyDown(elsewhere, { key: "2" });
+
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(1);
+  });
+
+  it("closes the card on Escape from a focused button outside every composer", () => {
+    render(<><button type="button">Elsewhere</button><Page steps={[connectionStep]} /></>);
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+
+    fireEvent.keyDown(elsewhere, { key: "Escape" });
+
+    expect(screen.queryByRole("region", { name: /common.incidents.remediation.title:/ })).toBeNull();
+  });
+
   it("keeps document keys scoped to the composer that owns the event target", () => {
     render(<><Page steps={[connectionStep]} /><Page steps={[connectionStep]} /></>);
     const regions = screen.getAllByRole("region", { name: /common.incidents.remediation.title:/ });

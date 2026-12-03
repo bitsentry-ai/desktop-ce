@@ -389,8 +389,15 @@ export function Composer({
   }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
-  const remediationControlsRef = useRef<RemediationKeyControls>({ options: null, dismiss: null, primary: null });
-  const remediationOptionsRef = useCallback((node: HTMLDivElement | null) => { remediationControlsRef.current.options = node; }, []);
+  const remediationControlsRef = useRef<RemediationKeyControls>({ options: null, dismiss: null, primary: null, compact: false });
+  const remediationOptionsRef = useCallback((node: HTMLDivElement | null) => {
+    remediationControlsRef.current.options = node;
+    remediationControlsRef.current.compact = false;
+  }, []);
+  const remediationCompactOptionsRef = useCallback((node: HTMLDivElement | null) => {
+    remediationControlsRef.current.options = node;
+    remediationControlsRef.current.compact = true;
+  }, []);
   const remediationDismissRef = useCallback((node: HTMLButtonElement | null) => { remediationControlsRef.current.dismiss = node; }, []);
   const remediationPrimaryRef = useCallback((node: HTMLButtonElement | null) => { remediationControlsRef.current.primary = node; }, []);
   const remediationPanelRef = useCallback((node: HTMLDivElement | null) => {
@@ -632,7 +639,7 @@ export function Composer({
       >
         {notice}
         {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={() => { commitHiddenCitationDrafts(); focusTextarea(); }} rootRef={questionPanelRef} />}
-        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} optionsRef={remediationOptionsRef} dismissRef={remediationDismissRef} />}
+        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} optionsRef={remediationOptionsRef} compactOptionsRef={remediationCompactOptionsRef} dismissRef={remediationDismissRef} />}
         {host.card}
         {/* Textarea area with optional attach button */}
         <div className="relative px-3 pb-2 pt-3.5 sm:px-4 sm:pt-4" hidden={hidesText}>
