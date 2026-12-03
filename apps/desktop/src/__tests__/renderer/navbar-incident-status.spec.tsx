@@ -3,9 +3,10 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
-import Navbar from "@bitsentry-ce/components/layout/Navbar";
-import { notifyIncidentAttentionChanged } from "@bitsentry-ce/components/layout/incident-nav-status";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import Navbar, { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
+import { notifyIncidentAttentionChanged, readUnseenIncidentOutcomes } from "@bitsentry-ce/components/layout/incident-nav-status";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import type { IncidentThread } from "@bitsentry-ce/components/investigation/incidents/types";
@@ -53,13 +54,20 @@ function createServices(listProposals: () => Promise<unknown[]>) {
   return { services, emit };
 }
 
+let stopNavbar: (() => void) | undefined;
+
 function renderNavbar(path: string, services: never) {
+  const client = new QueryClient();
+  const navbar = installNavbar(client, services);
+  const router = createMemoryRouter([{ path: "*", element: <Navbar /> }], { initialEntries: [path] });
+  const updateRoute = () => { navbar.navigate(router.state.location.pathname, router.state.location.search); };
+  updateRoute();
+  const unsubscribe = router.subscribe(updateRoute);
+  stopNavbar = () => { unsubscribe(); router.dispose(); navbar.dispose(); };
   return render(
-    <BitsentryServicesProvider services={services}>
-      <MemoryRouter initialEntries={[path]}>
-        <Navbar />
-      </MemoryRouter>
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={client}>
+      <BitsentryServicesProvider services={services}><RouterProvider router={router} /></BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -71,6 +79,7 @@ function storeIncidents(incidents: Array<Pick<IncidentThread, "id" | "title" | "
 
 afterEach(() => {
   cleanup();
+  stopNavbar?.();
   localStorage.clear();
   useIncidentListStore.setState({ incidents: [], loaded: false, loadedFrom: null });
 });
@@ -89,8 +98,10 @@ describe("Navbar incident status", () => {
     emit("session-disk", "COMPLETED");
     expect(await screen.findByRole("img", { name: "Completed" })).toBeTruthy();
 
+    expect(readUnseenIncidentOutcomes().disk).toBe("completed");
     fireEvent.click(screen.getByText("Disk full"));
     await waitFor(() => expect(screen.queryByRole("img", { name: "Completed" })).toBeNull());
+    expect(readUnseenIncidentOutcomes().disk).toBeUndefined();
   });
 
   it("asks for input while a runbook draft waits for approval", async () => {

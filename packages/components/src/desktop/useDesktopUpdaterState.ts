@@ -11,7 +11,7 @@ export function installDesktopUpdater(client: QueryClient) {
   });
 }
 
-export function useDesktopUpdaterState(view: "banner" | "settings" | "navbar", onError?: () => void) {
+export function useDesktopUpdaterState(view: "banner" | "settings" | "navbar", onError?: () => void, client?: QueryClient) {
   const updater = getDesktopApi()?.updater;
   const query = useQuery({
     queryKey: [...key, view],
@@ -29,6 +29,6 @@ export function useDesktopUpdaterState(view: "banner" | "settings" | "navbar", o
     gcTime: 0,
     staleTime: Infinity,
     networkMode: "always",
-  });
+  }, client);
   return query.data ?? null;
 }

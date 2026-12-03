@@ -13,6 +13,7 @@ import { captureDesktopAnalyticsEvent, captureDesktopPageview } from './DesktopP
 import { traceDesktopNavigation } from './DesktopSentryRenderer'
 import { installDesktopFeedbackPrompts } from './DesktopBetaFeedbackPrompts'
 import { startTour } from '../tutorial/useTour'
+import { installNavbar } from '../layout/Navbar'
 import { ThemeProvider } from '../theme'
 
 const E2E_ENABLED_STORAGE_KEY = 'bitsentry.e2e.enabled'
@@ -74,11 +75,13 @@ export async function renderDesktopRendererEntry(options: {
     path: '*',
     element: <DesktopStateBootstrap workspace={workspace}><App /></DesktopStateBootstrap>,
   }], { initialEntries: [readInitialRoute()] })
+  const navbar = installNavbar(queryClient, services)
   let previousPath: string | undefined
   let previousSection: string | undefined
   const routeChanged = () => {
     const { pathname, search, hash } = router.state.location
     syncRouteUrl(pathname + search + hash)
+    navbar.navigate(pathname, search)
     if (!workspace.getSnapshot() || !localeState.getSnapshot()) return
     if (previousPath !== pathname) {
       captureDesktopPageview(pathname)
@@ -114,6 +117,7 @@ export async function renderDesktopRendererEntry(options: {
     tourObserver.disconnect()
     stopLocale()
     stopWorkspace()
+    navbar.dispose()
     stopCatalog()
     stopNavigation()
     router.dispose()

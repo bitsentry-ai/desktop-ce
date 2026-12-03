@@ -1,5 +1,6 @@
 import type { AgentServicePort, PluginsServicePort } from "../services";
 import { z } from "zod";
+import { useSyncExternalStore } from "react";
 
 const incidentNavStatusSchema = z.enum([
   "working",
@@ -27,9 +28,28 @@ export function notifyIncidentAttentionChanged(): void {
 
 const UNSEEN_OUTCOMES_KEY = "bitsentry_incident_unseen_outcomes";
 
-export function readUnseenIncidentOutcomes() {
+const outcomeListeners = new Set<() => void>();
+
+function subscribeOutcomes(listener: () => void) {
+  outcomeListeners.add(listener);
+  return () => { outcomeListeners.delete(listener); };
+}
+
+function readOutcomeStorage() {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(UNSEEN_OUTCOMES_KEY) ?? "{}");
+    return localStorage.getItem(UNSEEN_OUTCOMES_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function useUnseenIncidentOutcomes() {
+  return readUnseenIncidentOutcomes(useSyncExternalStore(subscribeOutcomes, readOutcomeStorage, () => null));
+}
+
+export function readUnseenIncidentOutcomes(value = readOutcomeStorage()) {
+  try {
+    const parsed: unknown = JSON.parse(value ?? "{}");
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
     const outcomes: Record<string, IncidentRunOutcome> = {};
     for (const [incidentId, outcome] of Object.entries(parsed)) {
@@ -45,6 +65,7 @@ export function readUnseenIncidentOutcomes() {
 function writeUnseenIncidentOutcomes(outcomes: Record<string, IncidentRunOutcome>): void {
   try {
     localStorage.setItem(UNSEEN_OUTCOMES_KEY, JSON.stringify(outcomes));
+    outcomeListeners.forEach((listener) => listener());
   } catch {
     // Storage can be unavailable (private mode or full quota); persistence is best effort.
   }
