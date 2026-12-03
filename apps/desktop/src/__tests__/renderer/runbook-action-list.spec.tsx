@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { useState } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   RunbookActionList,
@@ -179,27 +179,29 @@ afterEach(() => {
 });
 
 describe("RunbookActionList render outcomes", () => {
-  it("restores logical order after a sortable root is moved without an action reorder", () => {
+  it("restores logical order after a sortable root is moved without an action reorder", async () => {
     const registry = new Map<string, HTMLElement>();
     const actions = [makeAction("a"), makeAction("b"), makeAction("c")];
     const { rerender } = renderList(actions, registry);
 
     moveActionAfter(registry, "a", "c");
-    rerender(
-      <RunbookActionList
-        actions={[...actions]}
-        SortableItem={makeSortableItem(registry)}
-        isExpanded={() => false}
-        renderExpandedCard={() => null}
-        renderCollapsedCard={(action) => (
-          <div data-action-id={action.id} data-testid={`action-${action.id}`}>
-            {action.title}
-          </div>
-        )}
-        onAddActionAt={() => undefined}
-        t={(key) => translations[key as keyof typeof translations] ?? key}
-      />,
-    );
+    await act(async () => {
+      rerender(
+        <RunbookActionList
+          actions={[...actions]}
+          SortableItem={makeSortableItem(registry)}
+          isExpanded={() => false}
+          renderExpandedCard={() => null}
+          renderCollapsedCard={(action) => (
+            <div data-action-id={action.id} data-testid={`action-${action.id}`}>
+              {action.title}
+            </div>
+          )}
+          onAddActionAt={() => undefined}
+          t={(key) => translations[key as keyof typeof translations] ?? key}
+        />,
+      );
+    });
 
     expect(actionOrder()).toEqual(["a", "b", "c"]);
     expect(connectorCountFor("a")).toBe(1);
@@ -232,10 +234,10 @@ describe("RunbookActionList render outcomes", () => {
     expect(addActionButton.parentElement?.parentElement).toBe(registry.get("a"));
   });
 
-  it("restores committed order after a drag ends without a commit", () => {
+  it("restores committed order after a drag ends without a commit", async () => {
     render(<DesktopDragRevalidationHarness />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Revalidate drag" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Revalidate drag" })); });
 
     expect(actionOrder()).toEqual(["a", "b", "c"]);
     expect(connectorCountFor("c")).toBe(0);

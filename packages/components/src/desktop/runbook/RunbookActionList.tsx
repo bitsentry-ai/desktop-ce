@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 import { ArrowDown, Plus } from "../../icons";
+import { useDomRef } from "../../hooks/useDomRef";
 import { cn } from "../../lib/utils";
 import type { RunbookActionRecord } from "../../services";
 import { useRunbookPermissions } from "../../services/context";
@@ -73,6 +74,8 @@ function SortableActionWrapper({
           <div
             ref={ref}
             data-runbook-action-id={id}
+            data-action-index={index}
+            data-dragging={isDragging || isDragSource || undefined}
             className={cn(
               "transition-[padding,margin] duration-150 ease-out",
               showDropGap && "py-5",
@@ -131,29 +134,18 @@ export function RunbookActionList({
 }: RunbookActionListProps) {
   // Without write permission the steps can be read but not added or reordered.
   const { canWrite } = useRunbookPermissions();
-  const validatedActionsRef = useRef(actions);
   const [renderRevision, setRenderRevision] = useState(0);
-
-  const actionsListRef = useCallback((actionsList: HTMLDivElement | null) => {
-    if (actionsList === null) return;
-    if (validatedActionsRef.current === actions) {
-      return;
-    }
-
-    validatedActionsRef.current = actions;
-
-    const renderedActionIds = Array.from(actionsList.children)
-      .map((child) => child.getAttribute("data-runbook-action-id"))
-      .filter((id): id is string => id !== null);
-    const expectedActionIds = actions.map((action) => action.id);
-    const isActionOrderStale =
-      renderedActionIds.length !== expectedActionIds.length ||
-      renderedActionIds.some((id, index) => id !== expectedActionIds[index]);
-
-    if (isActionOrderStale) {
-      setRenderRevision((revision) => revision + 1);
-    }
-  }, [actions]);
+  const actionsListRef = useDomRef(useCallback((list: HTMLDivElement) => {
+    const observer = new MutationObserver(() => {
+      if (list.querySelector('[data-dragging="true"]')) return;
+      const items = list.querySelectorAll<HTMLElement>(":scope > [data-action-index]");
+      if (Array.from(items).some((item, index) => Number(item.dataset.actionIndex) !== index)) {
+        setRenderRevision((revision) => revision + 1);
+      }
+    });
+    observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-action-index", "data-dragging"] });
+    return () => { observer.disconnect(); };
+  }, []));
 
   return (
     <div

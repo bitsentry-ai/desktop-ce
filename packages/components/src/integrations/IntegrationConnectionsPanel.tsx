@@ -3,7 +3,7 @@ import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { useCallback, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
@@ -230,9 +230,6 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [connectionEnabled, setConnectionEnabled] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const { addOpen, setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
-  const nameInputRef = useCallback((input: HTMLInputElement | null) => {
-    if (startNew || addOpen) input?.focus();
-  }, [startNew, addOpen]);
   // The deep-linked connection already loaded into the form; a later list refresh must not overwrite edits.
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
@@ -430,7 +427,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
         <div className="space-y-2">
           <Label htmlFor={`${formId}-name`}>{t("settings.integrationConnections.name")}</Label>
-          <Input id={`${formId}-name`} ref={nameInputRef} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
+          <Input id={`${formId}-name`} key={startNew || addOpen ? "new" : "existing"} autoFocus={startNew || addOpen} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
         </div>
         {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
         {authFields.map((field) => <div key={field.key} className="space-y-2">

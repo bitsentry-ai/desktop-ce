@@ -1,7 +1,5 @@
 import type { JsonInputObject } from '../json.types'
 import {
-  useCallback,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -41,6 +39,7 @@ import {
   type SettingsSectionNavItem,
 } from "../settings/SettingsSectionNav";
 import { HelpSection } from "../tutorial/HelpSection";
+import { useDomRef } from "../hooks/useDomRef";
 import { useToast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import type { SettingsSectionLink } from "../layout/Navbar";
@@ -224,32 +223,25 @@ async function resetDesktopDatabase({
   }
 }
 
-function scrollSettingsHeader(header: HTMLDivElement | null, targetId: string, scrollsToTarget: boolean) {
-  if (header === null || targetId.length === 0) return null;
-  if (!scrollsToTarget) {
-    header.scrollIntoView({ block: "nearest" });
-    return null;
-  }
-  const scrollToTarget = () => {
-    const element = document.getElementById(targetId);
-    if (element === null || !header.contains(element)) return false;
-    element.scrollIntoView({ behavior: "smooth", block: "start" });
-    return true;
+function observeSettingsTarget(header: HTMLDivElement) {
+  let scrolled: string | undefined;
+  const scroll = () => {
+    const targetId = header.dataset.settingsTarget ?? "";
+    if (!targetId) { scrolled = undefined; return; }
+    if (scrolled === targetId) return;
+    if (header.dataset.scrollToSection === "true") {
+      const element = document.getElementById(targetId);
+      if (element === null || !header.contains(element)) return;
+      element.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      header.scrollIntoView({ block: "nearest" });
+    }
+    scrolled = targetId;
   };
-  if (scrollToTarget()) return null;
-  const observer = new MutationObserver(() => {
-    if (scrollToTarget()) observer.disconnect();
-  });
-  observer.observe(header, { childList: true, subtree: true, attributes: true, attributeFilter: ["id"] });
-  return observer;
-}
-
-function useSettingsHeaderRef(targetId: string, scrollsToTarget: boolean) {
-  const targetObserver = useRef<MutationObserver | null>(null);
-  return useCallback((header: HTMLDivElement | null) => {
-    targetObserver.current?.disconnect();
-    targetObserver.current = scrollSettingsHeader(header, targetId, scrollsToTarget);
-  }, [scrollsToTarget, targetId]);
+  scroll();
+  const observer = new MutationObserver(scroll);
+  observer.observe(header, { childList: true, subtree: true, attributes: true, attributeFilter: ["id", "data-settings-target", "data-scroll-to-section"] });
+  return () => { observer.disconnect(); };
 }
 
 export function DesktopAppSettingsScaffold({
@@ -292,7 +284,7 @@ export function DesktopAppSettingsScaffold({
   const scrollsToTarget =
     targetId !== activeId || extraSectionIds.includes(targetId);
 
-  const headerRef = useSettingsHeaderRef(targetId, scrollsToTarget);
+  const headerRef = useDomRef(observeSettingsTarget);
 
   const handleResetDatabaseDialogChange = (open: boolean) => {
     if (open) {
@@ -449,6 +441,8 @@ export function DesktopAppSettingsScaffold({
       */}
       <div
         ref={headerRef}
+        data-settings-target={targetId}
+        data-scroll-to-section={scrollsToTarget}
         className="flex scroll-mt-3 flex-col gap-6 min-[900px]:flex-row min-[900px]:gap-8"
       >
         <SettingsSectionNav

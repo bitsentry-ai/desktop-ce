@@ -19,6 +19,7 @@ import {
   Trash2,
   Upload,
 } from "../../icons";
+import { useDomRef } from "../../hooks/useDomRef";
 import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
 import {
@@ -82,47 +83,6 @@ function preventLineBreak(event: KeyboardEvent<HTMLTextAreaElement>) {
   if (event.key === "Enter" && !event.nativeEvent.isComposing) {
     event.preventDefault();
   }
-}
-
-/**
- * Grows a one-line textarea with its content so a long title or description
- * wraps instead of being cut off; CSS max-height caps it at two lines.
- */
-function useAutoHeight(value: string) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  const observerRef = useRef<ResizeObserver | null>(null);
-  const attach = useCallback((element: HTMLTextAreaElement | null) => {
-    observerRef.current?.disconnect();
-    observerRef.current = null;
-    ref.current = element;
-    if (element === null) {
-      return;
-    }
-
-    const resize = () => {
-      element.style.height = "auto";
-      if (value.length === 0) return;
-      element.style.height = `${String(element.scrollHeight)}px`;
-    };
-    resize();
-
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
-
-    let lastWidth = element.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth !== lastWidth) {
-        lastWidth = element.clientWidth;
-        resize();
-      }
-    });
-    observerRef.current = observer;
-    observer.observe(element);
-  }, [value]);
-
-  return { ref, attach };
 }
 
 function MetadataWarning({
@@ -394,26 +354,21 @@ function DescriptionField({
   readOnly?: boolean;
   t: TranslationFn;
 }) {
-  const { ref, attach } = useAutoHeight(value);
-  const previewObserver = useRef<ResizeObserver | null>(null);
+  const ref = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const showPreview = !editing && value.length > 0;
 
-  const previewRef = useCallback((preview: HTMLParagraphElement | null) => {
-    previewObserver.current?.disconnect();
-    previewObserver.current = null;
-    if (preview === null || expanded || value.length === 0) return;
-    const measure = () => {
-      setClamped(preview.scrollHeight > preview.clientHeight + 1);
-    };
+  const previewRef = useDomRef(useCallback((preview: HTMLParagraphElement) => {
+    const measure = () => { setClamped(preview.scrollHeight > preview.clientHeight + 1); };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    previewObserver.current = observer;
-    observer.observe(preview);
-  }, [value, expanded]);
+    const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    size?.observe(preview);
+    const text = new MutationObserver(measure);
+    text.observe(preview, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+    return () => { size?.disconnect(); text.disconnect(); };
+  }, []));
 
   return (
     <div className="relative mt-0.5">
@@ -460,7 +415,7 @@ function DescriptionField({
         </button>
       )}
       <textarea
-        ref={attach}
+        ref={ref}
         rows={1}
         value={value}
         onChange={(event) => {
@@ -477,7 +432,7 @@ function DescriptionField({
         }}
         aria-label={t("runbooks.runbook.addADescription")}
         className={cn(
-          "block max-h-10 w-full max-w-[48rem] resize-none overflow-hidden break-words bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto",
+          "block max-h-10 w-full max-w-[48rem] resize-none overflow-hidden break-words bg-transparent [field-sizing:content] text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto",
           showPreview && "sr-only",
         )}
         placeholder={t("runbooks.runbook.addADescription")}
@@ -515,7 +470,6 @@ export function RunbookEditorHeader({
   const readOnly = !runbookPermissions.canWrite;
   const hasMetaIssue =
     metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
-  const { attach: titleRef } = useAutoHeight(runbook.title);
 
   return (
     <div
@@ -531,7 +485,6 @@ export function RunbookEditorHeader({
         <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <textarea
-              ref={titleRef}
               rows={1}
               value={runbook.title}
               onChange={(event) => {
@@ -542,7 +495,7 @@ export function RunbookEditorHeader({
               readOnly={readOnly}
               title={writeDisabledTitle}
               aria-label={t("runbooks.runbook.runbookTitle")}
-              className="block max-h-[48px] w-full resize-none overflow-hidden break-words bg-transparent text-lg font-semibold leading-6 tracking-[-0.015em] text-foreground outline-none placeholder:text-muted-foreground focus:overflow-y-auto"
+              className="block max-h-[48px] w-full resize-none overflow-hidden break-words bg-transparent [field-sizing:content] text-lg font-semibold leading-6 tracking-[-0.015em] text-foreground outline-none placeholder:text-muted-foreground focus:overflow-y-auto"
               placeholder={t("runbooks.runbook.runbookTitle")}
             />
             <DescriptionField
