@@ -52,6 +52,10 @@ function isPrototypeTarget(node) {
 
 function isPrototypeExpression(sourceCode, node, seen = new Set()) {
   if (isPrototypeTarget(node)) return true;
+  if (node.type === "CallExpression") {
+    const call = resolveBuiltinCall(sourceCode, node);
+    return call?.method === "getPrototypeOf";
+  }
   if (node.type !== "Identifier" || seen.has(node.name)) return false;
   seen.add(node.name);
   const definition = bindingOf(sourceCode, node)?.defs[0];
@@ -68,6 +72,62 @@ function isObjectExpression(sourceCode, node, seen = new Set()) {
   const definition = bindingOf(sourceCode, node)?.defs[0];
   if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
   return isObjectExpression(sourceCode, definition.node.init, seen);
+}
+
+function isReflectExpression(sourceCode, node, seen = new Set()) {
+  if (node.type !== "Identifier") return false;
+  const binding = bindingOf(sourceCode, node);
+  if (node.name === "Reflect" && (binding === undefined || binding.defs.length === 0)) return true;
+  if (seen.has(node.name)) return false;
+  seen.add(node.name);
+  const definition = binding?.defs[0];
+  if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
+  return isReflectExpression(sourceCode, definition.node.init, seen);
+}
+
+function resolveBuiltinMethod(sourceCode, node, seen = new Set()) {
+  if (node.type === "MemberExpression") {
+    const owner = isObjectExpression(sourceCode, node.object) ? "Object" : isReflectExpression(sourceCode, node.object) ? "Reflect" : undefined;
+    const method = memberName(node);
+    if (owner === undefined || method === undefined) return undefined;
+    return { owner, method, reportNode: node.property };
+  }
+  if (node.type !== "Identifier" || seen.has(node.name)) return undefined;
+  seen.add(node.name);
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return undefined;
+  if (definition.node.init.type === "MemberExpression") return resolveBuiltinMethod(sourceCode, definition.node.init, seen);
+  if (definition.node.id.type !== "ObjectPattern") return undefined;
+  const owner = isObjectExpression(sourceCode, definition.node.init) ? "Object" : isReflectExpression(sourceCode, definition.node.init) ? "Reflect" : undefined;
+  if (owner === undefined) return undefined;
+  for (const property of definition.node.id.properties) {
+    if (property.type !== "Property" || property.value.type !== "Identifier" || property.value.name !== node.name) continue;
+    const method = staticName(property.key);
+    if (method !== undefined) return { owner, method, reportNode: property.value };
+  }
+  return undefined;
+}
+
+function resolveBuiltinCall(sourceCode, node) {
+  if (node.callee.type === "MemberExpression" && (memberName(node.callee) === "call" || memberName(node.callee) === "apply")) {
+    const method = resolveBuiltinMethod(sourceCode, node.callee.object);
+    if (method !== undefined) {
+      if (memberName(node.callee) === "call") return { ...method, args: node.arguments.slice(1) };
+      const args = node.arguments[1];
+      if (args?.type === "ArrayExpression") return { ...method, args: args.elements.filter((argument) => argument !== null) };
+    }
+  }
+  const method = resolveBuiltinMethod(sourceCode, node.callee);
+  if (method === undefined) return undefined;
+  if (method.owner === "Reflect" && method.method === "apply") {
+    const applied = node.arguments[0];
+    const args = node.arguments[2];
+    if (applied !== undefined && args?.type === "ArrayExpression") {
+      const targetMethod = resolveBuiltinMethod(sourceCode, applied);
+      if (targetMethod !== undefined) return { ...targetMethod, args: args.elements.filter((argument) => argument !== null) };
+    }
+  }
+  return { ...method, args: node.arguments };
 }
 
 function hasDynamicMemberKey(node) {
@@ -214,18 +274,19 @@ export const noReactEffectsRule = {
       const name = staticName(node.key);
       if (classLifecycles.has(name) || (component !== null && isBannedClassLifecycle(name))) report(node.key);
     };
-    const checkObjectMutation = (node, method) => {
-      const target = node.arguments[0];
-      const componentTarget = target?.type === "ThisExpression" && containingComponentClass(node) !== null;
-      if (componentTarget) report(node.callee.property);
+    const checkObjectMutation = (node, args, method) => {
+      const target = args[0];
+      const componentTarget = target?.type === "ThisExpression" && containingDerivedClass(node) !== null;
+      if (componentTarget) report(target);
       const prototypeTarget = target !== undefined && isPrototypeExpression(sourceCode, target);
+      if (method === "assign" && prototypeTarget && args.slice(1).some((source) => source.type !== "ObjectExpression")) report(target);
       if (method === "defineProperty") {
-        const key = node.arguments[1];
+        const key = args[1];
         if (key === undefined) return;
         if (isBannedClassLifecycle(staticName(key)) || (prototypeTarget && (key.type === "Identifier" || staticName(key) === undefined))) report(key);
         return;
       }
-      for (const source of node.arguments.slice(1)) {
+      for (const source of args.slice(1)) {
         if (source.type !== "ObjectExpression") continue;
         for (const property of source.properties) {
           if (property.type !== "Property") continue;
@@ -236,20 +297,26 @@ export const noReactEffectsRule = {
     return {
       CallExpression(node) {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
-        if (node.callee.type !== "MemberExpression") return;
-        const target = node.arguments[0];
-        if (node.callee.object.type === "Identifier" && node.callee.object.name === "Reflect" && target !== undefined) {
-          const componentTarget = target.type === "ThisExpression" && containingComponentClass(node) !== null;
-          if (componentTarget || isPrototypeExpression(sourceCode, target)) report(target);
+        const call = resolveBuiltinCall(sourceCode, node);
+        if (call !== undefined) {
+          const target = call.args[0];
+          if (call.owner === "Reflect" && target !== undefined) {
+            const componentTarget = target.type === "ThisExpression" && containingDerivedClass(node) !== null;
+            if (componentTarget || isPrototypeExpression(sourceCode, target)) report(target);
+          }
+          if (call.owner === "Object") {
+            if (call.method === "setPrototypeOf" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
+            if (call.method === "assign" || call.method === "defineProperty" || call.method === "defineProperties") checkObjectMutation(node, call.args, call.method);
+          }
+          return;
         }
-        if (!isObjectExpression(sourceCode, node.callee.object)) return;
-        const method = memberName(node.callee);
-        if (method === "setPrototypeOf" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
-        if (method === "assign" || method === "defineProperty" || method === "defineProperties") checkObjectMutation(node, method);
+        for (const argument of node.arguments) {
+          if (isPrototypeExpression(sourceCode, argument)) report(argument);
+        }
       },
       AssignmentExpression(node) {
         if (node.left.type !== "MemberExpression") return;
-        const componentTarget = node.left.object.type === "ThisExpression" && containingComponentClass(node) !== null;
+        const componentTarget = node.left.object.type === "ThisExpression" && containingDerivedClass(node) !== null;
         if (isBannedClassLifecycle(memberName(node.left)) || (hasDynamicMemberKey(node.left) && (componentTarget || isPrototypeExpression(sourceCode, node.left.object)))) report(node.left.property);
       },
       ImportDeclaration(node) {

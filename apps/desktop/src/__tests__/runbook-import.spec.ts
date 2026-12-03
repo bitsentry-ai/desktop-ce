@@ -9,6 +9,8 @@ import {
 } from "@bitsentry-ce/core/features/runbooks/desktop-runbook.store";
 import type { DesktopRunbookHandlersDatabase } from "@bitsentry-ce/core/features/runbooks/create-desktop-runbook-handlers";
 
+const originalGetRunbookOrThrow = Object.getOwnPropertyDescriptor(RunbookStore.prototype, "getRunbookOrThrow");
+
 type MockedDesktopRunbookDatabase = {
   [K in keyof DesktopRunbookHandlersDatabase]: DesktopRunbookHandlersDatabase[K] extends (
     ...args: never[]
@@ -877,13 +879,20 @@ describe("Runbook import handlers", () => {
   });
 
   describe("a revision-checked run without a runbook gateway", () => {
-    afterEach(() => { vi.restoreAllMocks(); });
+    afterEach(() => {
+      if (originalGetRunbookOrThrow !== undefined) Object.defineProperty(RunbookStore.prototype, "getRunbookOrThrow", originalGetRunbookOrThrow);
+      vi.restoreAllMocks();
+    });
 
     const setup = (storedRevision: number) => {
-      vi.spyOn(RunbookStore.prototype, "getRunbookOrThrow").mockResolvedValue({
-        id: "rb-gui", title: "Reviewed", description: "", revisionNumber: storedRevision, actions: [],
-        createdAt: "2026-09-30T00:00:00.000Z", updatedAt: "2026-09-30T00:00:00.000Z",
-      } as never);
+      Object.defineProperty(RunbookStore.prototype, "getRunbookOrThrow", {
+        configurable: true,
+        writable: true,
+        value: async () => ({
+          id: "rb-gui", title: "Reviewed", description: "", revisionNumber: storedRevision, actions: [],
+          createdAt: "2026-09-30T00:00:00.000Z", updatedAt: "2026-09-30T00:00:00.000Z",
+        } as never),
+      });
       const executionService = { start: vi.fn(async () => ({ executionId: "exec-1", resultId: "result-1" })), get: vi.fn(), cancel: vi.fn() };
       const handlers = createRunbookHandlers(
         createDb({ auditLog: { create: vi.fn(async () => ({})) } }) as never,
