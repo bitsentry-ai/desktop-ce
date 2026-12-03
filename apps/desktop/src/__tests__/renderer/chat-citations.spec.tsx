@@ -68,6 +68,13 @@ const citation: AssistantCitation = {
   suffix: ".",
 };
 
+function freshViewportLookup(ref: React.RefObject<HTMLDivElement | null>, revision: number): () => HTMLDivElement | null {
+  return () => {
+    if (revision < 0) return null;
+    return ref.current;
+  };
+}
+
 function selectText(node: Node, start: number, endNode: Node, end: number) {
   const range = document.createRange();
   range.setStart(node, start);
@@ -142,6 +149,29 @@ describe("citation capture", () => {
       window.dispatchEvent(new MouseEvent("mouseup", { detail: 2, button: 0 }));
       vi.runAllTimers();
     });
+    expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
+  });
+
+  it("keeps Cite visible when an inline viewport lookup causes a rerender", () => {
+    function Harness({ revision }: { revision: number }) {
+      const viewportRef = useRef<HTMLDivElement>(null);
+      return <div ref={viewportRef} data-revision={revision}>
+        <div data-citation-source="iteration-1:text"><p>nginx is out of workers</p></div>
+        <CitationSelectionToolbar getViewport={freshViewportLookup(viewportRef, revision)} threadId="incident-1" onCite={vi.fn()} />
+      </div>;
+    }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    const view = render(<Harness revision={0} />);
+    const text = screen.getByText("nginx is out of workers").firstChild as Text;
+    selectText(text, 0, text, 5);
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mouseup", { detail: 1, button: 0 }));
+      vi.runAllTimers();
+    });
+    expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
+
+    view.rerender(<Harness revision={1} />);
+
     expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
   });
 

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import {
   captureSelectionCitation,
@@ -115,7 +115,8 @@ function createSelectionStore() {
 const selectionStore = createSelectionStore();
 
 export function useCitationSelection(getViewport: GetViewport, threadId: string) {
-  const subscribe = useCallback((notify: () => void) => selectionStore.subscribe(notify, getViewport, threadId), [getViewport, threadId]);
+  const [stableGetViewport] = useState(() => getViewport);
+  const subscribe = useCallback((notify: () => void) => selectionStore.subscribe(notify, stableGetViewport, threadId), [stableGetViewport, threadId]);
   const selection = useSyncExternalStore(subscribe, selectionStore.getSnapshot, selectionStore.getSnapshot);
   const attach = useCallback((button: HTMLButtonElement) => selectionStore.attach(button), []);
   const dismiss = useCallback(() => { selectionStore.dismiss(); }, []);
