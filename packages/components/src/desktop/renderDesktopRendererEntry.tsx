@@ -1,5 +1,4 @@
 import { installDesktopShortcuts } from './DesktopCommandPalette'
-import { installDocumentKeyboardShortcuts } from '../shortcuts/documentKeyboardShortcuts'
 import { installIncidentSessions, leaveIncidentSessions } from '../investigation/incidents/useIncidentAgentEvents'
 import { openIncidentRoute } from '../investigation/incidents/openIncidentRoute'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -66,7 +65,6 @@ export async function renderDesktopRendererEntry(options: {
   const container = document.getElementById('root') as HTMLElement
   const root = createRoot(container)
   const queryClient = new QueryClient()
-  const stopDocumentKeyboardShortcuts = installDocumentKeyboardShortcuts(document)
   const stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 
@@ -106,7 +104,6 @@ export async function renderDesktopRendererEntry(options: {
   routeChanged()
   window.addEventListener('unload', () => {
     stopLocale()
-    stopDocumentKeyboardShortcuts()
     stopWorkspace()
     stopSessions?.()
     stopShortcuts()

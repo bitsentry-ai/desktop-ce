@@ -50,6 +50,7 @@ import {
   RemediationQuestionPanel,
   moveRemediationSelection,
   RemediationResumeChip,
+  handleRemediationKeyDown,
   type ComposerRemediationFlow,
 } from "./RemediationQuestionPanel";
 import { ModelPicker } from "./ModelPicker";
@@ -365,6 +366,7 @@ export function Composer({
   // ── Derived ────────────────────────────────────────────────────────────────
   const composerSupportsPhotos = Boolean(selectedModelCapability?.supportsImageInput);
   const question = isBlocked ? undefined : customerReportIntake;
+  const remediationPanelRef = useRef<HTMLDivElement>(null);
   const focusTextarea = useCallback(() => { textareaRef.current?.focus({ preventScroll: true }); }, []);
   const questionPanelRef = useCallback((panel: HTMLElement | null) => {
     if (panel !== null) focusTextarea();
@@ -551,6 +553,9 @@ export function Composer({
       {queue !== undefined && question === undefined && remediation === undefined && <QueuedMessagesPanel queue={queue} />}
       <div
         data-tour="incidents-composer"
+        onKeyDown={(event) => {
+          if (remediation !== undefined) handleRemediationKeyDown(remediation, event, remediationPanelRef.current);
+        }}
         className={cn(
           "group relative z-10 rounded-[20px] border bg-card transition-[border-color,box-shadow] duration-200",
           !isBlocked && !highlighted && "focus-within:border-ring/45",
@@ -559,7 +564,7 @@ export function Composer({
       >
         {notice}
         {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={focusTextarea} rootRef={questionPanelRef} />}
-        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} />}
+        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} />}
         {host.card}
         {/* Textarea area with optional attach button */}
         <div className="relative px-3 pb-2 pt-3.5 sm:px-4 sm:pt-4" hidden={hidesText}>

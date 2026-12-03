@@ -184,9 +184,9 @@ describe("CVE remediation in the composer", () => {
 
     expect(within(card()).getByText("1/3")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.keyDown(document.body, { key: "2" });
+    fireEvent.keyDown(screen.getByRole("region", { name: /common.incidents.remediation.title:/ }), { key: "2" });
     expect(pressed()).toEqual(["Sandbox Workerdev@129.212.227.169"]);
-    fireEvent.keyDown(document.body, { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("region", { name: /common.incidents.remediation.title:/ }), { key: "Enter" });
 
     expect(screen.getByText("Which hostname must the server report before the fix runs?")).toBeTruthy();
     expect(within(card()).getByText("2/3")).toBeTruthy();
@@ -197,9 +197,9 @@ describe("CVE remediation in the composer", () => {
 
     expect(within(card()).getByText(`${K}.savedCount`)).toBeTruthy();
     expect(option(/^New SSH connection/).textContent).toBe("New SSH connection");
-    fireEvent.keyDown(document.body, { key: "9" });
+    fireEvent.keyDown(screen.getByRole("region", { name: /common.incidents.remediation.title:/ }), { key: "9" });
     expect(pressed()).toEqual([]);
-    fireEvent.keyDown(document.body, { key: "8" });
+    fireEvent.keyDown(screen.getByRole("region", { name: /common.incidents.remediation.title:/ }), { key: "8" });
     expect(pressed()).toEqual(["Edge proxy 01ubuntu@10.20.4.11"]);
   });
 
@@ -286,9 +286,9 @@ describe("CVE remediation in the composer", () => {
 
   it("Escape closes the card and Resume opens it again at the same step", () => {
     render(<Page steps={[connectionStep]} />);
-    fireEvent.keyDown(document.body, { key: "2" });
+    fireEvent.keyDown(screen.getByRole("region", { name: /common.incidents.remediation.title:/ }), { key: "2" });
 
-    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("region", { name: /common.incidents.remediation.title:/ }), { key: "Escape" });
     expect(screen.queryByRole("region", { name: `${K}.title` })).toBeNull();
     expect(screen.getByPlaceholderText("common.incidents.describeTheSecurityIssueTo")).toBeTruthy();
 

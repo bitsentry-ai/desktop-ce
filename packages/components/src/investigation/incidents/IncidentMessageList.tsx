@@ -6,7 +6,6 @@ import { useCitationRevealerRef } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
-import { registerDocumentKeyboardShortcut } from "../../shortcuts/documentKeyboardShortcuts";
 import { useIncidentSessionStore } from "./useIncidentAgentEvents";
 
 // Same pinning as T3 Code's timeline: follow the newest output on every trigger, without animating.
@@ -195,14 +194,15 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     node.addEventListener("pointerdown", onPointerDown, { passive: true });
     node.addEventListener("touchstart", markActive, { passive: true });
     node.addEventListener("focusin", markActive);
-    const unregisterKeyboardShortcut = registerDocumentKeyboardShortcut(node, onKeyDown);
+    const owner = node.ownerDocument;
+    owner.addEventListener("keydown", onKeyDown);
     detachScrollListeners.current = () => {
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("touchmove", onTouchMove);
       node.removeEventListener("pointerdown", onPointerDown);
       node.removeEventListener("touchstart", markActive);
       node.removeEventListener("focusin", markActive);
-      unregisterKeyboardShortcut();
+      owner.removeEventListener("keydown", onKeyDown);
       if (activeListNode === node) activeListNode = null;
     };
   }, [listRef, scrollToEndRef]);

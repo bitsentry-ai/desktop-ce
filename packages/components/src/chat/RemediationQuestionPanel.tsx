@@ -1,7 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { CheckIcon, ChevronRight, Loader2, Minus, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import { registerDocumentKeyboardShortcut } from "../shortcuts/documentKeyboardShortcuts";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { ComposerQuestionCard, QuestionOption, QuestionPrimaryButton } from "./ComposerQuestionCard";
@@ -313,47 +312,41 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
   return <X size={16} aria-hidden="true" />;
 }
 
-export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFlow }) {
-  const { t } = useTranslation();
-  const stepRef = useCallback((step: HTMLDivElement) => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target;
-      // A dialog over the page, such as the new SSH connection form, keeps its own keys.
-      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
-      const current = flow;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        current.close();
-        return;
-      }
-      if (isTextField(target) || current.submitting) return;
-      if (event.key === "Enter") {
-        // A focused button other than an option runs itself.
-        if (target instanceof HTMLButtonElement && !target.hasAttribute("aria-pressed")) return;
-        if (current.primary === undefined || current.primary.disabled === true) return;
-        event.preventDefault();
-        current.primary.run();
-        return;
-      }
-      if (moveRemediationSelection(current, event.key, (index) => {
-        const optionIndex = keyedOptions(current).indexOf(index);
-        step.querySelectorAll("[aria-pressed]")[optionIndex]?.scrollIntoView({ block: "nearest" });
-      })) {
-        event.preventDefault();
-        return;
-      }
-      const keyed = keyedOptions(current);
-      const digit = Number.parseInt(event.key, 10);
-      if (Number.isNaN(digit) || digit < 1 || digit > Math.min(keyed.length, 9)) return;
-      event.preventDefault();
-      const selected = keyed[digit - 1];
-      current.select(selected);
-      step.querySelectorAll("[aria-pressed]")[digit - 1]?.scrollIntoView({ block: "nearest" });
-    };
-    return registerDocumentKeyboardShortcut(step, onKeyDown);
-  }, [flow]);
+export function handleRemediationKeyDown(flow: ComposerRemediationFlow, event: ReactKeyboardEvent<HTMLDivElement>, step: HTMLDivElement | null): void {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  const target = event.target;
+  if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    flow.close();
+    return;
+  }
+  if (isTextField(target) || flow.submitting) return;
+  if (event.key === "Enter") {
+    if (target instanceof HTMLButtonElement && !target.hasAttribute("aria-pressed")) return;
+    if (flow.primary === undefined || flow.primary.disabled === true) return;
+    event.preventDefault();
+    flow.primary.run();
+    return;
+  }
+  if (moveRemediationSelection(flow, event.key, (index) => {
+    const optionIndex = keyedOptions(flow).indexOf(index);
+    step?.querySelectorAll("[aria-pressed]")[optionIndex]?.scrollIntoView({ block: "nearest" });
+  })) {
+    event.preventDefault();
+    return;
+  }
+  const keyed = keyedOptions(flow);
+  const digit = Number.parseInt(event.key, 10);
+  if (Number.isNaN(digit) || digit < 1 || digit > Math.min(keyed.length, 9)) return;
+  event.preventDefault();
+  const selected = keyed[digit - 1];
+  flow.select(selected);
+  step?.querySelectorAll("[aria-pressed]")[digit - 1]?.scrollIntoView({ block: "nearest" });
+}
 
+export function RemediationQuestionPanel({ flow, panelRef }: { flow: ComposerRemediationFlow; panelRef: RefObject<HTMLDivElement | null> }) {
+  const { t } = useTranslation();
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";
   const keyed = keyedOptions(flow);
@@ -375,7 +368,7 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
   return (
     <ComposerQuestionCard label={title} aside={aside} close={{ label: t("common.incidents.remediation.close"), run: flow.close }} divided={flow.input !== undefined}>
       {/* One bounded scroll for the whole step, so the card never pushes the composer and its buttons off screen. */}
-      <div ref={stepRef} role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
+      <div ref={panelRef} role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
         {flow.question !== undefined && <p className="text-sm text-foreground/90">{flow.question}</p>}
         {flow.context.length > 0 && <ContextLine context={flow.context} />}
         {compact && <CompactOptions flow={flow} label={flow.question ?? title} />}
