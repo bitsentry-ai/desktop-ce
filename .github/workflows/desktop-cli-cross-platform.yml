@@ -2,13 +2,8 @@ name: Desktop CLI Cross Platform
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/desktop-cli-cross-platform.yml'
-      - 'apps/desktop/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
+    # No paths filter: CLI smoke is a required check, so it must report on every pull request. The changes job
+    # skips the smoke runs when none of their inputs changed.
   push:
     branches:
       - main
@@ -26,7 +21,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    name: CLI inputs changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      smoke: ${{ steps.changes.outputs.smoke }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: |
+          inputs='^(\.github/workflows/desktop-cli-cross-platform\.yml|apps/desktop/.*|packages/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+          if git diff --name-only HEAD^1 HEAD | grep -qE "$inputs"; then
+            echo "smoke=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "smoke=false" >> "$GITHUB_OUTPUT"
+          fi
+
   cli-smoke:
+    needs: changes
+    # Runs when the changes job could not decide, so a failure there never skips the smoke runs.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.smoke != 'false') }}
     name: CLI Smoke (${{ matrix.label }})
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: 30
@@ -159,4 +177,27 @@ jobs:
             xvfb-run -a pnpm --dir apps/desktop run test:smoke:runbook:packaged
           else
             pnpm --dir apps/desktop run test:smoke:runbook:packaged
+          fi
+
+  # The required check. A skipped matrix job reports under its unexpanded name, so the per-platform names cannot be
+  # required; this job passes when every platform passed, or when the smoke runs were skipped because nothing changed.
+  cli-smoke-result:
+    needs: [changes, cli-smoke]
+    if: ${{ !cancelled() }}
+    name: CLI smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          SMOKE: ${{ needs.cli-smoke.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ] && [ "$CHANGES" != success ]; then
+            echo "Could not decide whether the CLI inputs changed (changes job: $CHANGES)."
+            exit 1
+          fi
+          if [ "$SMOKE" != success ] && [ "$SMOKE" != skipped ]; then
+            echo "CLI smoke failed on at least one platform (result: $SMOKE)."
+            exit 1
           fi
