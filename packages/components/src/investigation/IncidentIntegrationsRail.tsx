@@ -169,28 +169,48 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
   </>;
 }
 
+class RowRequestTimeoutError extends Error {}
+
+async function listRowsWithDeadline<T>(port: { list(threadId: string): Promise<T[]> }, threadId: string, signal: AbortSignal, intervalMs: number): Promise<T[]> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let rejectAbort: (reason: unknown) => void = (_reason: unknown) => undefined;
+  const onAbort = () => { rejectAbort(new DOMException("The row request was aborted.", "AbortError")); };
+  const aborted = new Promise<never>((_, reject) => {
+    rejectAbort = reject;
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  const timedOut = new Promise<never>((_, reject) => {
+    deadline = setTimeout(() => { reject(new RowRequestTimeoutError("The row request timed out.")); }, Math.max(1, intervalMs - 100));
+  });
+  try {
+    return await Promise.race([port.list(threadId), aborted, timedOut]);
+  } finally {
+    clearTimeout(deadline);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 export function usePolledRows<T>(threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number, kind: string) {
   const emptyRows = useMemo<T[]>(() => [], []);
-  const [actionFailed, setActionFailed] = useState(false);
   const client = useQueryClient();
   const query = useQuery({
     queryKey: ["rail-rows", threadId, kind],
-    queryFn: () => port?.list(threadId) ?? Promise.resolve([]),
+    queryFn: ({ signal }) => port === undefined ? Promise.resolve([]) : listRowsWithDeadline(port, threadId, signal, intervalMs),
     enabled: port !== undefined,
     refetchInterval: intervalMs,
     refetchIntervalInBackground: true,
-    retry: false,
+    retry: (failureCount, error) => error instanceof RowRequestTimeoutError && failureCount < 1,
+    retryDelay: 0,
     networkMode: "always",
   });
   return {
     rows: query.data ?? emptyRows,
-    failed: query.isError || actionFailed,
+    failed: query.isError,
     refresh: async () => {
-      setActionFailed(false);
       await client.cancelQueries({ queryKey: ["rail-rows", threadId, kind], exact: true });
       await query.refetch({ cancelRefetch: true });
     },
-    fail: () => { setActionFailed(true); },
   };
 }
 
