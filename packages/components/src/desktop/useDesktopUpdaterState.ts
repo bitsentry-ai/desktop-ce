@@ -9,6 +9,7 @@ interface UpdaterSnapshot {
 let snapshot: UpdaterSnapshot = { state: null, error: null };
 const listeners = new Set<() => void>();
 let stopState: (() => void) | undefined;
+let eventVersion = 0;
 
 function publish(next: UpdaterSnapshot): void {
   snapshot = next;
@@ -18,10 +19,14 @@ function publish(next: UpdaterSnapshot): void {
 function attach(): void {
   const updater = getDesktopApi()?.updater;
   if (updater === undefined) return;
-  stopState = updater.onState((state) => { publish({ state, error: null }); });
+  stopState = updater.onState((state) => {
+    eventVersion += 1;
+    publish({ state, error: null });
+  });
+  const requestedVersion = eventVersion;
   void updater.getState().then(
-    (state) => { publish({ state, error: null }); },
-    (error: unknown) => { publish({ state: null, error }); },
+    (state) => { if (eventVersion === requestedVersion) publish({ state, error: null }); },
+    (error: unknown) => { if (eventVersion === requestedVersion) publish({ state: null, error }); },
   );
 }
 

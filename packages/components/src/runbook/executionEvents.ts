@@ -27,13 +27,6 @@ interface ResultHistorySnapshot {
   traceMap: Record<string, ResultTraceMemory>;
 }
 
-interface RunbookExecutionEvent {
-  resultId: string;
-  executionId: string;
-  incidentThreadId?: string | null;
-  execution: RunbookExecutionRecord;
-}
-
 const RESULTS_KEY = "bitsentry_results";
 const LEGACY_RESULTS_KEY = "bitsentry_investigations";
 const RESULT_TRACES_KEY = "bitsentry_result_traces";
@@ -139,38 +132,6 @@ function subscribe(notify: () => void) {
   };
 }
 
-function mergeExecutionEventIntoResults(previous: StoredRunResult[], event: RunbookExecutionEvent): StoredRunResult[] {
-  const { resultId, executionId, incidentThreadId, execution } = event;
-  const existing = previous.find((item) => item.id === resultId);
-  if (existing === undefined) {
-    return [{
-      id: resultId,
-      executionId,
-      incidentThreadId: incidentThreadId ?? undefined,
-      runbookId: execution.runbookId,
-      runbookTitle: execution.runbookTitle,
-      status: execution.status,
-      startedAt: execution.startedAt,
-      completedAt: execution.completedAt,
-      completionReason: execution.completionReason,
-    }, ...previous];
-  }
-  return previous.map((result) => {
-    if (result.id !== resultId) return result;
-    return {
-      ...result,
-      executionId,
-      incidentThreadId: incidentThreadId ?? result.incidentThreadId,
-      runbookId: execution.runbookId,
-      runbookTitle: execution.runbookTitle,
-      status: execution.status,
-      startedAt: result.startedAt.length === 0 ? execution.startedAt : result.startedAt,
-      completedAt: execution.completedAt ?? result.completedAt,
-      completionReason: execution.completionReason ?? result.completionReason,
-    };
-  });
-}
-
 function requireInstaller() {
   if (!installed) throw new Error("installRunbookExecutionEvents(runbooks, queryClient) must run at app startup before ResultsPage or useRunbookResults renders");
 }
@@ -178,12 +139,11 @@ function requireInstaller() {
 export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, client: QueryClient) {
   installed = true;
   const stop = runbooks.onExecutionEvent((event) => {
-    client.setQueryData(["rail-runbook-execution", event.executionId], event.execution);
+    client.setQueryData(["bitsentry-ce", "rail-runbook-execution", event.executionId], event.execution);
     const current = getRunbookResultHistory();
-    resultsRaw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
     tracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
     snapshot = {
-      results: mergeExecutionEventIntoResults(current.results, event),
+      results: current.results,
       traceMap: { ...current.traceMap, [event.resultId]: { execution: event.execution } },
     };
     listeners.forEach((notify) => { notify(); });
@@ -197,8 +157,4 @@ export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, cli
 export function useRunbookResultHistory(): ResultHistorySnapshot {
   requireInstaller();
   return useSyncExternalStore(subscribe, getRunbookResultHistory, getRunbookResultHistory);
-}
-
-export function requireRunbookExecutionEvents() {
-  requireInstaller();
 }

@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { getRunbookResultHistory, requireRunbookExecutionEvents, useRunbookResultHistory } from "../runbook/executionEvents";
+import { getRunbookResultHistory, useRunbookResultHistory } from "../runbook/executionEvents";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
@@ -1427,7 +1427,6 @@ export function useRunbookResults({
   selection: RunbookResultsSelection;
   enabled?: boolean;
 }) {
-  requireRunbookExecutionEvents();
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
   const { results: storedResults, traceMap: storedTraces } = useRunbookResultHistory();

@@ -113,6 +113,7 @@ export function ModelPicker({
   const [search, setSearch] = useState("");
   const [modelsUnavailable, setModelsUnavailable] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const discoveryRequestRef = useRef(0);
   const discoveredModels = useDiscoveredModels();
   // Which provider's models are shown in the right panel
   const [activePanel, setActivePanel] = useState<ModelCatalogProviderKey | null>(null);
@@ -124,7 +125,6 @@ export function ModelPicker({
       setSearch("");
     }
   }
-  const ref = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setOpen(false); }), []);
 
   // Lock provider once a conversation is active. 'idle', 'blocked_no_runbook', and 'ready'
   // mean no messages sent yet — picker stays fully open. Any other status means at least one
@@ -152,7 +152,11 @@ export function ModelPicker({
   const discover = (providerKey: ModelCatalogProviderKey | null) => {
     setModelsUnavailable(false);
     if (providerKey === null) return;
-    void refreshDiscoveredModels(providerKey, providerConfigs).catch(() => { setModelsUnavailable(true); });
+    discoveryRequestRef.current += 1;
+    const request = discoveryRequestRef.current;
+    void refreshDiscoveredModels(providerKey, providerConfigs).catch(() => {
+      if (discoveryRequestRef.current === request) setModelsUnavailable(true);
+    });
   };
 
   const handleProviderClick = (providerKey: ModelCatalogProviderKey) => {
@@ -198,7 +202,11 @@ export function ModelPicker({
       button.click();
     };
     panel.ownerDocument.addEventListener("keydown", onKeyDown);
-    return () => { panel.ownerDocument.removeEventListener("keydown", onKeyDown); };
+    const stopOutside = listenForOutsideMouseDown(panel, () => { setOpen(false); });
+    return () => {
+      stopOutside();
+      panel.ownerDocument.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon } =
@@ -307,7 +315,6 @@ export function ModelPicker({
 
   return (
     <div
-      ref={ref}
       data-tour="incidents-model-picker"
       className="relative z-50 shrink-0"
     >

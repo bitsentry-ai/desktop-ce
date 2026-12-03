@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DesktopCommandPalette } from "@bitsentry-ce/components/desktop/DesktopCommandPalette";
+import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 import {
   createCommandPalette,
   installGlobalShortcuts,
@@ -70,14 +72,14 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("combobox")).toBeTruthy();
   });
 
-  it("requires desktop shortcut installation at startup", () => {
+  it("renders the desktop palette without desktop shortcut installation", () => {
     expect(() => render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
+        <BitsentryServicesProvider services={{ runbooks: createRunbookServices() }}><MemoryRouter>
           <DesktopCommandPalette />
-        </MemoryRouter>
+        </MemoryRouter></BitsentryServicesProvider>
       </QueryClientProvider>,
-    )).toThrow("installDesktopShortcuts(navigate) must run at app startup before DesktopCommandPalette renders");
+    )).not.toThrow();
   });
 
   it("opens with mod+k, filters, moves with arrows and runs with Enter", () => {

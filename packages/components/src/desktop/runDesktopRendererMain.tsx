@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { DesktopStateBootstrap } from './DesktopStateBootstrapRuntime'
+import { DesktopStateBootstrapView as DesktopStateBootstrap } from './DesktopStateBootstrapView'
 import {
   configureDesktopPosthogRendererRuntime,
   initDesktopAnalytics,

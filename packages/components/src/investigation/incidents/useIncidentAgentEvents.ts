@@ -114,16 +114,15 @@ export function leaveIncidentSessions(): void {
 }
 
 export function requireIncidentSessions() {
-  if (!incidentSessionsInstalled) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
+  if (!incidentSessionsInstalled || openInstalledIncident === undefined) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
+  return openInstalledIncident;
 }
 
 const restoredIncidentIds = new Set<string>();
 let openInstalledIncident: ((incidentId: string) => Promise<void>) | undefined;
 
 export async function openIncidentSession(incidentId: string): Promise<void> {
-  requireIncidentSessions();
-  if (openInstalledIncident === undefined) throw new Error("Incident session opener is unavailable during startup");
-  await openInstalledIncident(incidentId);
+  await requireIncidentSessions()(incidentId);
 }
 
 function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {

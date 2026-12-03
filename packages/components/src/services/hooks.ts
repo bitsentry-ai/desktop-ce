@@ -191,7 +191,7 @@ export function useAuthSession() {
 
 export function useConnectionStatus() {
   const { runtime } = useBitsentryServices();
-  const getStatus = useCallback(() => runtime?.getConnectionStatus() ?? true, [runtime]);
+  const getStatus = useCallback(() => runtime?.getConnectionStatus() ?? (typeof navigator === "undefined" || navigator.onLine), [runtime]);
   return useOnlineStatus(getStatus);
 }
 

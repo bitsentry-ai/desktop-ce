@@ -10,6 +10,11 @@ import { useRunbookCatalogFlow } from "@bitsentry-ce/components/desktop/runbook/
 import { useDesktopUpdaterState } from "@bitsentry-ce/components/desktop/useDesktopUpdaterState";
 import { DesktopBetaFeedbackPrompts } from "@bitsentry-ce/components/desktop/DesktopBetaFeedbackPrompts";
 import * as desktopApiModule from "@bitsentry-ce/components/services/desktop-api";
+import type { DesktopUpdaterState } from "@bitsentry-ce/components/services/desktop-api";
+
+function updaterState(status: DesktopUpdaterState["status"]): DesktopUpdaterState {
+  return { status, availableVersion: null, downloadedVersion: null, checkedAt: null };
+}
 
 function Wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
@@ -54,6 +59,24 @@ describe("startup installers", () => {
     } });
     const { result } = renderHook(() => useDesktopUpdaterState(), { wrapper: Wrapper });
     await waitFor(() => { expect(result.current.state).toEqual(state); });
+  });
+
+  it("does not let an old updater read overwrite a newer event", async () => {
+    let resolveRead: ((state: DesktopUpdaterState) => void) | undefined;
+    let publish: ((state: DesktopUpdaterState) => void) | undefined;
+    const getState = vi.fn(() => new Promise<DesktopUpdaterState>((resolve) => { resolveRead = resolve; }));
+    vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({ updater: {
+      getState,
+      download: vi.fn(), install: vi.fn(),
+      onState: vi.fn((callback: (state: DesktopUpdaterState) => void) => { publish = callback; return () => undefined; }),
+    } });
+    const { result } = renderHook(() => useDesktopUpdaterState(), { wrapper: Wrapper });
+    await waitFor(() => { expect(getState).toHaveBeenCalled(); });
+
+    act(() => { publish?.(updaterState("downloaded")); });
+    await act(async () => { resolveRead?.(updaterState("idle")); });
+
+    expect(result.current.state?.status).toBe("downloaded");
   });
 
   it("renders feedback prompts without startup installation", () => {

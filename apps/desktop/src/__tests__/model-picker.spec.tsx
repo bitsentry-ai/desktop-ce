@@ -198,6 +198,25 @@ describe('ModelPicker live API models', () => {
     })
   })
 
+  it("ignores a late rejection after switching providers", async () => {
+    let rejectFirst!: (error: Error) => void;
+    const first = new Promise<never>((_, reject) => { rejectFirst = reject; });
+    listModels.mockImplementation((providerKey: string) => providerKey === 'anthropic' ? first : Promise.resolve({ providerKey, models: ['gpt-5.6-terra'], count: 1, fetchedAt: '2026-08-10T00:00:00.000Z' }));
+    installDesktopApi();
+    render(withQueryClient(<ModelPicker
+      selectedProviderKey="anthropic" selectedModelId="claude-opus-4-7" onSelectProvider={vi.fn()} onSelectModel={vi.fn()}
+      configuredProviderKeys={["anthropic", "openai"]}
+      providerConfigs={{ anthropic: createProviderConfig(), openai: createProviderConfig({ baseUrl: 'https://api.openai.com', model: 'gpt-5.6-terra' }) }}
+    />));
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }));
+    fireEvent.click(screen.getByTitle('OpenAI'));
+    await waitFor(() => { expect(listModels).toHaveBeenCalledWith('openai', expect.anything()); });
+
+    rejectFirst(new Error('late'));
+    await waitFor(() => { expect(screen.queryByText('Unable to load models')).toBeNull(); });
+    expect(screen.getByText('OpenAI')).toBeTruthy();
+  });
+
   it('shows the provider lock reason and refuses another provider during an active conversation', () => {
     const onSelectProvider = vi.fn()
     const onSelectModel = vi.fn()

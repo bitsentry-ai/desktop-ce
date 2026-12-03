@@ -60,7 +60,6 @@ function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
 }
 
 const desktopPalette = createCommandPalette()
-let desktopShortcutsInstalled = false
 
 function desktopCommands(go: (path: string) => void) {
   const palette = desktopPalette.getSnapshot()
@@ -74,12 +73,7 @@ function desktopCommands(go: (path: string) => void) {
 }
 
 export function installDesktopShortcuts(go: (path: string) => void) {
-  desktopShortcutsInstalled = true
-  const stop = installGlobalShortcuts(() => desktopCommands(go))
-  return () => {
-    desktopShortcutsInstalled = false
-    stop()
-  }
+  return installGlobalShortcuts(() => desktopCommands(go))
 }
 
 function DesktopCommandPaletteHost() {
@@ -147,7 +141,6 @@ function DesktopCommandPaletteHost() {
 
 /** The desktop command palette (⌘K) and keyboard shortcuts. Wrap the shell so a navbar can open the palette. */
 export function DesktopCommandPalette({ children }: { children?: ReactNode }) {
-  if (!desktopShortcutsInstalled) throw new Error("installDesktopShortcuts(navigate) must run at app startup before DesktopCommandPalette renders")
   return (
     <CommandPaletteProvider palette={desktopPalette}>
       {children}

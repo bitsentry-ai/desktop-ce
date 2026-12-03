@@ -137,6 +137,10 @@ const noNeedsYou = () => screen.queryByRole('region', { name: 'Needs you' })
 const runbookResults = () => screen.getByRole('region', { name: 'Runbook results' })
 const names = (container: HTMLElement) => within(container).getAllByRole('article').map((article) => article.getAttribute('aria-label')).sort()
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const settleProposals = () => act(async () => {
+  await queryClient.cancelQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", INCIDENT] })
+  await queryClient.invalidateQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", INCIDENT] })
+})
 const scrolled: Element[] = []
 
 /** One of each kind that waits for the engineer, and one of each that does not. */
@@ -359,6 +363,7 @@ describe('opening the panel', () => {
 
     // The draft shows up when an agent turn finishes: that is when the list is asked for again.
     proposals.current = [draft()]
+    await settleProposals()
     view.rerender(<Host messages={[{ kind: 'user' }, { kind: 'agent', status: 'done' }]} />)
     await waitFor(() => { expect(panelIsOpen()).toBe(true) })
     expect(names(needsYou())).toEqual(['Sandbox: Logon failure triage'])
@@ -411,6 +416,16 @@ describe('opening the panel', () => {
 
     await user.keyboard('{Escape}')
     expect(panelIsOpen()).toBe(false)
+  })
+
+  it('does not poll artifact ports without an incident id', async () => {
+    const resources = resourcesPort({ current: [ticket()] })
+    const list = vi.spyOn(resources, 'list')
+    render(<Host threadId="" resources={resources} />)
+
+    await tick(100)
+
+    expect(list).not.toHaveBeenCalled()
   })
 
   it('closes on Escape and returns focus to the button that opened it', async () => {
@@ -613,6 +628,7 @@ describe('the Artifacts panel while a reply streams', () => {
       for (let delta = 0; delta < 200; delta += 1) view.rerender(<Host messages={turn('streaming')} />)
       await act(async () => { await Promise.resolve() })
       expect(spy).toHaveBeenCalledTimes(1)
+      await settleProposals()
       view.rerender(<Host messages={turn('done')} />)
       await waitFor(() => { expect(spy).toHaveBeenCalledTimes(2) })
     } finally {

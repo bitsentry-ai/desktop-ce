@@ -151,7 +151,7 @@ function useCustomerReportFormReset(
   setAnswerText(startText);
 }
 
-export function customerReportIntakeQueryKey(threadId: string | null) {
+function customerReportIntakeQueryKey(threadId: string | null) {
   return ["bitsentry-ce", "customer-report-intake", threadId] as const;
 }
 

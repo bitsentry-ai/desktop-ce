@@ -9,7 +9,7 @@ export function openIncidentRoute(search: string, previousId: string | null, nav
   if (id !== null && opened) void openIncidentSession(id);
   const prompt = query.get("prompt");
   if (id !== null && prompt !== null) {
-    useIncidentDraftStore.getState().setDraft(id, decodeURIComponent(prompt));
+    useIncidentDraftStore.getState().setDraft(id, prompt);
     navigate(`/incidents?id=${id}`);
   }
   return id;

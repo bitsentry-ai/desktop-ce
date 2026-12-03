@@ -4,7 +4,7 @@ import React, { act } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDesktopWorkspace } from "@bitsentry-ce/components/desktop/desktop-state/installDesktopWorkspace";
-import { DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapRuntime";
+import { DesktopStateBootstrapView as DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapView";
 import * as DesktopIpcRuntime from "@bitsentry-ce/components/desktop/DesktopIpcRuntime";
 import * as DesktopPosthogRenderer from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";

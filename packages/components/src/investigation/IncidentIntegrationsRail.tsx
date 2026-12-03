@@ -197,7 +197,7 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
   const query = useQuery({
     queryKey: ["bitsentry-ce", "rail-rows", threadId, kind],
     queryFn: ({ signal }) => port === undefined ? Promise.resolve([]) : listRowsWithDeadline(port, threadId, signal, intervalMs),
-    enabled: port !== undefined,
+    enabled: port !== undefined && threadId.trim().length > 0,
     refetchInterval: intervalMs,
     refetchIntervalInBackground: true,
     retry: (failureCount, error) => error instanceof RowRequestTimeoutError && failureCount < 1,
