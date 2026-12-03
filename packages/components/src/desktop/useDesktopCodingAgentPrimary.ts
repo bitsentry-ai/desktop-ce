@@ -111,13 +111,15 @@ export function useDesktopSavedLlmProviders() {
 
   const loadSavedProvidersOnce = useCallback(async (): Promise<DesktopSavedLlmProviders | null> => {
     try {
-      return await queryClient.fetchQuery({
+      const saved = await queryClient.fetchQuery({
         queryKey: savedProvidersKey,
         queryFn: loadSavedProviders,
         staleTime: Infinity,
         retry: false,
         networkMode: "always",
       });
+      setPrimaryAgent(getPrimaryCodingAgentFromSavedProviders(saved));
+      return saved;
     } catch {
       return null;
     }
@@ -138,8 +140,13 @@ export function useDesktopSavedLlmProviders() {
 
   const restoreCachedSavedProviders = useCallback(
     (previous: DesktopSavedLlmProviders | null) => {
-      const restored = previous === null ? {} : cloneSavedProviders(previous);
+      if (previous === null) {
+        void queryClient.resetQueries({ queryKey: savedProvidersKey });
+        setPrimaryAgent(undefined);
+        return;
+      }
       void queryClient.cancelQueries({ queryKey: savedProvidersKey });
+      const restored = cloneSavedProviders(previous);
       queryClient.setQueryData(savedProvidersKey, restored);
       setPrimaryAgent(getPrimaryCodingAgentFromSavedProviders(restored));
     },

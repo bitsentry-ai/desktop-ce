@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   useDesktopPrimaryAgentSelection,
   withPrimarySavedProvider,
+  type DesktopSavedLlmProviders,
 } from "@bitsentry-ce/components/desktop/useDesktopCodingAgentPrimary";
 import * as desktopApiModule from "@bitsentry-ce/components/services/desktop-api";
 import type { DesktopBitsentryApi } from "@bitsentry-ce/components/services/desktop-api";
@@ -141,7 +142,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
         isPrimary: true,
       },
     });
-    await waitFor(() => { expect(result.current.primaryAgent).toBe("codex"); });
+    expect(result.current.primaryAgent).toBe("codex");
     expect(getProviders).toHaveBeenCalledTimes(1);
   });
 
@@ -217,5 +218,35 @@ describe("useDesktopPrimaryAgentSelection", () => {
     });
 
     expect(result.current.primaryAgent).toBe("cursor");
+  });
+
+  it("reloads the saved primary when the first optimistic save fails", async () => {
+    const initial = createDeferredPromise<DesktopSavedLlmProviders>();
+    const saved: DesktopSavedLlmProviders = {
+      codex: {
+        hasApiKey: true,
+        baseUrl: "",
+        model: "gpt-5.4",
+        availableModels: ["gpt-5.4"],
+        isSelectable: true,
+        isPrimary: true,
+      },
+    };
+    const getProviders = vi.fn().mockReturnValueOnce(initial.promise).mockResolvedValue(saved);
+    const saveProvider = vi.fn().mockRejectedValue(new Error("save failed"));
+    vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({ llm: { getProviders, saveProvider } });
+    const { result } = renderHook(() => useDesktopPrimaryAgentSelection({ captureDesktopAnalyticsEvent: () => {} }), { wrapper: queryWrapper() });
+    await waitFor(() => { expect(getProviders).toHaveBeenCalledTimes(1); });
+
+    act(() => { result.current.handleSetPrimaryAgent("cursor"); });
+    await waitFor(() => { expect(saveProvider).toHaveBeenCalled(); });
+    await waitFor(() => { expect(getProviders).toHaveBeenCalledTimes(2); });
+    await act(async () => {
+      initial.resolve(saved);
+      await initial.promise;
+    });
+
+    await waitFor(() => { expect(result.current.primaryAgent).toBe("codex"); });
+    expect(getProviders).toHaveBeenCalledTimes(2);
   });
 });
