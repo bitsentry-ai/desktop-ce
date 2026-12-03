@@ -11,7 +11,7 @@ const tester = new RuleTester({ languageOptions: { parser: tseslint.parser } });
 const hooks = ["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent"].map((suffix) => `use${suffix}`);
 
 const invalid = (code, errors = 1) => ({ code, errors: Array.from({ length: errors }, () => ({ messageId: "banned" })) });
-const requireSource = (source) => `requ${""}ire("${source}")`;
+const requireSource = (source) => `require("${source}")`;
 
 tester.run("no-react-effects", noReactEffectsRule, {
   valid: [
@@ -98,6 +98,17 @@ tester.run("no-react-effects", noReactEffectsRule, {
     invalid("import React from 'react'; React.useImperativeHandle(ref, () => ({}));"),
     invalid("import { useIsomorphicLayoutEffect } from '@dnd-kit/react/hooks';"),
     invalid("import { useOnValueChange } from '@dnd-kit/react/hooks';"),
+    invalid("const m = import('@dnd-kit/react/hooks'); const { useIsomorphicLayoutEffect: run } = use(m);", 2),
+    invalid("const { useCustomerEffectEvent: run } = hooks;"),
+    invalid("const { useOnValueChange: run } = hooks;"),
+    invalid("Probe.prototype.componentDidMount = fn;"),
+    invalid("class Probe { static { this.prototype.componentDidMount = fn; } }"),
+    invalid("Object.defineProperty(Probe.prototype, 'componentDidMount', {});"),
+    invalid("Object.defineProperty(Probe.prototype, key, {});"),
+    invalid("Object.defineProperties(Probe.prototype, { componentDidMount: {} });"),
+    invalid("Object.assign(Probe.prototype, { componentWillUnmount() {} });"),
+    invalid("Probe.prototype[key] = fn;"),
+    invalid("Object.assign(Probe.prototype, { [key]: fn });"),
     invalid("import * as dnd from '@dnd-kit/react/hooks'; Object.entries(dnd);"),
     invalid("import * as hooks from 'other'; hooks.useIsomorphicLayoutEffect();"),
     invalid("import * as hooks from 'other'; hooks['useOnValueChange']();"),
@@ -124,7 +135,7 @@ tester.run("no-react-effects", noReactEffectsRule, {
 
 it("enforces the ban across React source and test files", async () => {
   const eslint = new ESLint();
-  for (const path of ["packages/components/src/Widget.tsx", "packages/i18n/src/sample.ts", "apps/desktop/src/__tests__/sample.spec.tsx"]) {
+  for (const path of ["packages/components/src/Widget.jsx", "packages/components/src/Widget.tsx", "packages/i18n/src/sample.ts", "apps/desktop/src/__tests__/sample.spec.tsx"]) {
     const [result] = await eslint.lintText('import { useEffect as x } from "react"; x(() => {});', { filePath: path });
     assert.ok(result.messages.some(({ ruleId, severity }) => ruleId === "local/no-react-effects" && severity === 2), path);
   }

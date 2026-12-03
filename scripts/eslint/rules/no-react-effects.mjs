@@ -46,6 +46,10 @@ function isNamespaceBinding(sourceCode, node) {
   return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
 }
 
+function isPrototypeTarget(node) {
+  return node.type === "MemberExpression" && memberName(node) === "prototype";
+}
+
 function isReactComponentClass(node) {
   if (node.superClass === null || node.superClass === undefined) return false;
   if (node.superClass.type === "Identifier") return node.superClass.name === "Component" || node.superClass.name === "PureComponent";
@@ -174,16 +178,36 @@ export const noReactEffectsRule = {
       const name = staticName(node.key);
       if (classLifecycles.has(name) || (component !== null && isBannedClassLifecycle(name))) report(node.key);
     };
+    const checkObjectMutation = (node, method) => {
+      const target = node.arguments[0];
+      const componentTarget = target?.type === "ThisExpression" && containingComponentClass(node) !== null;
+      if (componentTarget) report(node.callee.property);
+      const prototypeTarget = target !== undefined && isPrototypeTarget(target);
+      if (method === "defineProperty") {
+        const key = node.arguments[1];
+        if (key === undefined) return;
+        if (isBannedClassLifecycle(staticName(key)) || (prototypeTarget && (key.type === "Identifier" || staticName(key) === undefined))) report(key);
+        return;
+      }
+      for (const source of node.arguments.slice(1)) {
+        if (source.type !== "ObjectExpression") continue;
+        for (const property of source.properties) {
+          if (property.type !== "Property") continue;
+          if (isBannedClassLifecycle(staticName(property.key)) || (prototypeTarget && property.computed)) report(property.key);
+        }
+      }
+    };
     return {
       CallExpression(node) {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
-        if (node.callee.type !== "MemberExpression" || node.arguments[0]?.type !== "ThisExpression" || containingComponentClass(node) === null) return;
-        if (node.callee.object.type !== "Identifier" || node.callee.object.name !== "Object") return;
-        if (["assign", "defineProperty", "defineProperties"].includes(String(memberName(node.callee)))) report(node.callee.property);
+        if (node.callee.type !== "MemberExpression" || node.callee.object.type !== "Identifier" || node.callee.object.name !== "Object") return;
+        const method = memberName(node.callee);
+        if (method === "assign" || method === "defineProperty" || method === "defineProperties") checkObjectMutation(node, method);
       },
       AssignmentExpression(node) {
-        if (node.left.type !== "MemberExpression" || node.left.object.type !== "ThisExpression" || containingComponentClass(node) === null) return;
-        if (node.left.computed || isBannedClassLifecycle(memberName(node.left))) report(node.left.property);
+        if (node.left.type !== "MemberExpression") return;
+        const componentTarget = node.left.object.type === "ThisExpression" && containingComponentClass(node) !== null;
+        if (isBannedClassLifecycle(memberName(node.left)) || (node.left.computed && (componentTarget || isPrototypeTarget(node.left.object)))) report(node.left.property);
       },
       ImportDeclaration(node) {
         if (node.source.value === "@dnd-kit/react/hooks") report(node.source);
@@ -205,7 +229,7 @@ export const noReactEffectsRule = {
       },
       ImportExpression(node) {
         const source = staticImportSource(sourceCode, node.source);
-        if (source === undefined || source === "react" || source.startsWith("react/")) report(node.source);
+        if (source === undefined || source === "react" || source.startsWith("react/") || source === "@dnd-kit/react/hooks") report(node.source);
       },
       FunctionDeclaration: checkFunction,
       FunctionExpression: checkFunction,
@@ -215,7 +239,8 @@ export const noReactEffectsRule = {
         patternIdentifiers(node.id, (identifier) => { checkName(identifier, node.id.type === "Identifier"); });
       },
       Property(node) {
-        if (node.parent.type === "ObjectPattern" && hooks.has(staticName(node.key))) report(node.key);
+        const name = staticName(node.key);
+        if (node.parent.type === "ObjectPattern" && (hooks.has(name) || importedHookDeclaration.test(name ?? "") || name === "useOnValueChange")) report(node.key);
         if (node.parent.type === "ObjectExpression" && (node.method || node.value.type === "FunctionExpression" || node.value.type === "ArrowFunctionExpression")) checkName(node.key, true);
       },
       MethodDefinition: checkClassMember,
