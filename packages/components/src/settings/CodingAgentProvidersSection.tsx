@@ -1,4 +1,4 @@
-import { useQuery, QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, QueryClient } from '@tanstack/react-query'
 import type { JsonInputObject } from '../json.types'
 import { useState, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
@@ -303,6 +303,7 @@ function createSettingsPatch(provider: ProviderId, state: CodingAgentProviderSta
 }
 
 interface ProviderPanelProps {
+  client: QueryClient
   meta: ProviderMeta
   state: CodingAgentProviderState
   setState: React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
@@ -710,6 +711,7 @@ function ProviderPanelBody({
 }
 
 function ProviderPanel({
+  client,
   meta,
   state,
   setState,
@@ -761,15 +763,16 @@ function ProviderPanel({
     }
   }
 
-  async function handleDetectAndProbe(): Promise<void> {
-    const detectedPath = await onDetect()
-    if (detectedPath !== null && detectedPath.length > 0) {
-      await onProbe({ ...state, enabled: true, binaryPath: detectedPath })
-      return
-    }
-
-    await onProbe(state)
-  }
+  const detection = useMutation({
+    mutationFn: onDetect,
+    networkMode: 'always',
+    onSuccess: async (detectedPath) => {
+      if (!detectedPath) { await onProbe(state); return }
+      const next = { ...state, enabled: true, binaryPath: detectedPath }
+      editProvider(next)
+      await onProbe(next)
+    },
+  }, client)
 
   async function handleSyncClick(): Promise<void> {
     setSyncState('syncing')
@@ -826,7 +829,7 @@ function ProviderPanel({
           isPrimary={isPrimary}
           isPrimarySelectionPending={isPrimarySelectionPending}
           onSetPrimary={onSetPrimary}
-          onDetectAndProbe={handleDetectAndProbe}
+          onDetectAndProbe={async () => { await detection.mutateAsync() }}
           onSyncClick={handleSyncClick}
           onModelChange={onModelChange}
           onExtraArgsChange={handleExtraArgsChange}
@@ -996,16 +999,6 @@ export function CodingAgentProvidersSection({
         preferredBinaryPath,
       )
       if (result !== null && result.length > 0) {
-        // Auto-enable when the binary is detected — no need to make the user
-        // tick the checkbox manually.
-        const setter = getProviderSetter(provider)
-        setter((prev) => {
-          if (prev.binaryPath === result && prev.enabled) {
-            return prev
-          }
-
-          return { ...prev, binaryPath: result, enabled: true }
-        })
         captureDesktopAnalyticsEvent('desktop_coding_agent_detected', {
           provider,
           binary_path_present: true,
@@ -1040,7 +1033,6 @@ export function CodingAgentProvidersSection({
     [
       captureDesktopAnalyticsEvent,
       captureRendererException,
-      getProviderSetter,
       t,
       toast,
     ],
@@ -1190,6 +1182,7 @@ export function CodingAgentProvidersSection({
       </div>
       <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
         <ProviderPanel
+          client={settingsClient}
           meta={PROVIDER_META.codex}
           state={{
             ...codex,
@@ -1208,6 +1201,7 @@ export function CodingAgentProvidersSection({
           autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
+          client={settingsClient}
           meta={PROVIDER_META.cursor}
           state={{
             ...cursor,
@@ -1226,6 +1220,7 @@ export function CodingAgentProvidersSection({
           autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
+          client={settingsClient}
           meta={PROVIDER_META.claude_code}
           state={{
             ...claudeCode,
@@ -1244,6 +1239,7 @@ export function CodingAgentProvidersSection({
           autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
+          client={settingsClient}
           meta={PROVIDER_META.opencode}
           state={{
             ...opencode,

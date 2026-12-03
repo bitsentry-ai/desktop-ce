@@ -9,6 +9,8 @@ import { spyOnTranslation } from '../helpers/spyOnTranslation'
 spyOnTranslation((key) => key)
 
 const mocks = {
+  detectBinary: vi.fn(),
+  probe: vi.fn(),
   getProviders: vi.fn(),
   getSettings: vi.fn(),
   listModels: vi.fn(),
@@ -23,8 +25,8 @@ vi.spyOn(desktopApiModule, 'getDesktopApi').mockReturnValue({
     local: {
       getSettings: mocks.getSettings,
       saveSettings: mocks.saveSettings,
-      detectBinary: vi.fn(),
-      probe: vi.fn(),
+      detectBinary: mocks.detectBinary,
+      probe: mocks.probe,
       listModels: mocks.listModels,
     },
   },
@@ -74,6 +76,30 @@ describe('CodingAgentProvidersSection', () => {
       await act(async () => { finish(); await vi.advanceTimersByTimeAsync(600) })
       expect(input).toHaveProperty('value', 'opencode')
       expect(mocks.saveSettings).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the detected binary and edits made while detection was running', async () => {
+    let finishDetection = (_path: string) => {}
+    mocks.detectBinary.mockImplementationOnce(() => new Promise<string>((resolve) => { finishDetection = resolve }))
+    mocks.probe.mockResolvedValue({ status: 'ready', installed: true, version: '1', auth: { status: 'ready' } })
+    render(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
+    await waitFor(() => { expect(screen.getByRole('combobox')).toHaveProperty('value', 'opencode/big-pickle-v2') })
+    vi.useFakeTimers()
+    mocks.saveSettings.mockClear()
+    try {
+      fireEvent.change(screen.getByPlaceholderText('opencode'), { target: { value: 'typed-path' } })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'settings.localCliProviders.detectAndTest' })) })
+      fireEvent.change(screen.getByPlaceholderText('--pure'), { target: { value: '--new-arg' } })
+      await act(async () => { finishDetection('/detected/opencode') })
+      await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+      const patch = { opencode: { enabled: true, binaryPath: '/detected/opencode', opencodeArgs: ['--new-arg'] } }
+      expect(mocks.saveSettings).toHaveBeenCalled()
+      for (const [saved] of mocks.saveSettings.mock.calls) expect(saved).toEqual(patch)
+      expect(screen.getByPlaceholderText('opencode')).toHaveProperty('value', '/detected/opencode')
     } finally {
       vi.useRealTimers()
     }
