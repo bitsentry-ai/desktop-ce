@@ -4,8 +4,9 @@ import { useNow } from "../hooks/useNow";
 import type { JsonObject } from '../json.types'
 import {
   memo,
-  useCallback,
+  useRef,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type { ChatMessage, AgentIteration } from "./types";
 import { TurnTimeline } from "./TurnTimeline";
@@ -305,27 +306,12 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
-const latestCopyMarkdown = new WeakMap<() => void, string>();
-
-const CopyMarkdownResponseButton = memo(function CopyMarkdownResponseButton({ copied, markdown, onCopied }: { copied: boolean; markdown: string; onCopied: () => void }) {
-  const { t } = useTranslation();
-  latestCopyMarkdown.set(onCopied, markdown);
-  const onCopy = useCallback(() => {
-    const current = latestCopyMarkdown.get(onCopied);
-    if (current === undefined) return;
-    void navigator.clipboard?.writeText(current).then(onCopied).catch(() => {});
-  }, [onCopied]);
-
-  let label = t("common.markdown.copyResponseMarkdown");
-  let Icon = CopyIcon;
-  if (copied) {
-    label = t("common.markdown.copied");
-    Icon = CheckIcon;
-  }
+const CopyResponseTooltip = memo(function CopyResponseTooltip({ label, copied, buttonRef }: { label: string; copied: boolean; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" onClick={onCopy} className={answerActionButtonClassName} aria-label={label}>
+        <button ref={buttonRef} type="button" aria-label={label} className={answerActionButtonClassName}>
           <Icon className="size-3.5" />
         </button>
       </TooltipTrigger>
@@ -393,6 +379,7 @@ export const ChatBubble = memo(function ChatBubble({
       msg.iterations.some((iter) => iter.status === "thinking"));
   const nowMs = useNow(shouldTickElapsed ? 1000 : null);
   const { copied, confirmCopy } = useCopyFeedback(1200);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
 
   if (msg.kind === "user") {
     return <UserChatBubble msg={msg} />;
@@ -402,7 +389,7 @@ export const ChatBubble = memo(function ChatBubble({
 
   let copyResponseButton: ReactNode = null;
   if (copyableMarkdown.length > 0) {
-    copyResponseButton = <CopyMarkdownResponseButton copied={copied} markdown={copyableMarkdown} onCopied={confirmCopy} />;
+    copyResponseButton = <CopyResponseTooltip label={t(copied ? "common.markdown.copied" : "common.markdown.copyResponseMarkdown")} copied={copied} buttonRef={copyButtonRef} />;
   }
 
   let errorStatusContent: ReactNode = null;
@@ -432,7 +419,11 @@ export const ChatBubble = memo(function ChatBubble({
           {errorStatusContent}
 
           {(copyResponseButton !== null || actions !== undefined) && (
-            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5">
+            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5" onClick={(event) => {
+              const button = copyButtonRef.current;
+              if (button === null || !(event.target instanceof Node) || !button.contains(event.target)) return;
+              void navigator.clipboard?.writeText(copyableMarkdown).then(confirmCopy).catch(() => {});
+            }}>
               {copyResponseButton}
               {actions}
             </div>
