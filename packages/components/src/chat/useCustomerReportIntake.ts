@@ -1,5 +1,6 @@
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { JsonObject } from '../json.types'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
   formatCustomerReportDismissMessage,
@@ -54,8 +55,13 @@ export function useCustomerReportIntakeChat(): CustomerReportIntakeChat | null {
 type Mode = { kind: "asked" } | { kind: "edit"; field: EditableIntakeField } | { kind: "choose" };
 /** The intake as last read or saved; a higher version is newer. */
 interface Stored { threadId: string | null; intake: CustomerReportIntake | null; version: number }
-/** An answer sent to the agent: the intake it answered, the intake it saved, and whether the agent's turn started. */
-interface Sent { threadId: string; asked: CustomerReportIntake; next: CustomerReportIntake; version: number; turn: boolean }
+/** An answer sent to the agent: the intake it answered, the intake it saved, and the save version. */
+interface Sent { threadId: string; asked: CustomerReportIntake; next: CustomerReportIntake; version: number }
+function applySent(current: Stored, sent: Sent): Stored {
+  if (current.threadId !== sent.threadId || current.version >= sent.version) return current;
+  return { threadId: sent.threadId, intake: sent.next, version: sent.version };
+}
+
 type Translate = (key: string, values?: JsonObject) => string;
 const K = "common.incidents.customerReport";
 
@@ -109,6 +115,12 @@ function typedReceivedTime(iso: string, timeZone: string, now: Date = new Date()
   const yesterday = nowInTimeZone(timeZone, new Date(now.getTime() - 24 * 60 * 60_000)).slice(0, 10);
   if (local.startsWith(today)) return local.slice(11);
   return local.startsWith(yesterday) ? `yesterday ${local.slice(11)}` : "";
+}
+
+function questionKey(mode: Mode, intake: CustomerReportIntake | null): IntakeQuestionKey | null {
+  if (mode.kind === "edit") return mode.field;
+  if (mode.kind === "choose") return "fix";
+  return intake?.status === "open" ? intake.question : null;
 }
 
 function useCustomerReportModeReset(
@@ -171,55 +183,41 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
   const request = useRef<{ key: string; id: string } | null>(null);
   // Each read and save takes the next version; a read that ends after a newer read or save is dropped.
   const version = useRef(0);
-  const sentRef = useRef<Sent | null>(null);
-  const hold = useCallback((next: Sent | null) => { sentRef.current = next; setSent(next); }, []);
+  const [turn, setTurn] = useState({ busy, finished: 0 });
+  if (busy !== turn.busy) setTurn({ busy, finished: turn.finished + Number(!busy) });
+  if (busy && sent !== null) {
+    setState((current) => applySent(current, sent));
+    setSent(null);
+  }
   const stored = state.threadId === threadId ? state : null;
   const pending = sent?.threadId === threadId ? sent : null;
   // The answered question stays until the agent's turn starts. The saved intake opens in the render that ends that
   // turn, so it shows with the agent's reply; a read made after the save replaces it.
-  let intake = stored?.intake ?? null;
-  if (pending !== null && !pending.turn) intake = pending.asked;
-  else if (pending !== null && pending.version > (stored?.version ?? 0)) intake = pending.next;
+  const intake = pending?.asked ?? stored?.intake ?? null;
 
-  const load = useCallback(async () => {
-    if (client === undefined || threadId === null) return;
-    const current = ++version.current;
-    try {
+  const [previousClient, setPreviousClient] = useState({ port: client, generation: 0 });
+  if (client !== previousClient.port) setPreviousClient({ port: client, generation: previousClient.generation + 1 });
+  const [queryClient] = useState(() => new QueryClient());
+  useQuery({
+    queryKey: ["customer-report-intake", previousClient.generation, threadId, turn.finished, refresh ?? 0],
+    enabled: client !== undefined && threadId !== null,
+    queryFn: async ({ signal }) => {
+      if (client === undefined || threadId === null) return null;
+      const generation = ++version.current;
       const latest = await client.latest(threadId);
-      if (current === version.current) setState({ threadId, intake: latest, version: current });
-    } catch {
-      // The panel stays closed until the next load; chat itself keeps working.
-    }
-  }, [client, threadId]);
+      if (!signal.aborted && generation === version.current) setState({ threadId, intake: latest, version: generation });
+      return latest;
+    },
+    networkMode: "always", retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  }, queryClient);
   /** The sent answer is done with: its saved intake is kept unless a newer one was read. */
   const settle = useCallback((done: Sent) => {
-    setState((current) => (current.threadId === done.threadId && done.version > current.version ? { threadId: done.threadId, intake: done.next, version: done.version } : current));
-    if (sentRef.current?.version === done.version) hold(null);
-  }, [hold]);
+    setState((current) => applySent(current, done));
+    setSent((current) => current?.version === done.version ? null : current);
+  }, []);
 
   useCustomerReportModeReset(client, threadId, setMode);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  // The agent opens questions during its turn; read the intake again once the turn ends.
-  const wasBusy = useRef(busy);
-  useEffect(() => {
-    if (busy && sentRef.current !== null && !sentRef.current.turn) hold({ ...sentRef.current, turn: true });
-    if (wasBusy.current && !busy) {
-      const done = sentRef.current;
-      if (done?.turn === true) settle(done);
-      void load();
-    }
-    wasBusy.current = busy;
-  }, [busy, hold, load, settle]);
-  useEffect(() => {
-    if (refresh !== undefined && refresh > 0) void load();
-  }, [refresh, load]);
-
-  let key: IntakeQuestionKey | null = null;
-  if (mode.kind === "edit") key = mode.field;
-  else if (mode.kind === "choose") key = "fix";
-  else if (intake?.status === "open") key = intake.question;
+  const key = questionKey(mode, intake);
   const view = useMemo(() => (intake === null || key === null ? null : intakeQuestionView(t, key, intake, new Date(), i18n?.language)), [intake, key, t, i18n?.language]);
 
   // A new question starts empty; changing an answer starts from the current value.
@@ -233,10 +231,6 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
     setSelected,
     setAnswerText,
   );
-  useEffect(() => {
-    request.current = null;
-  }, [viewKey]);
-
   const submitAnswer = useCallback(async (index: number | undefined, typed: string) => {
     if (client === undefined || intake === null || view === null || threadId === null || submitting) return;
     if (view.key === "fix") {
@@ -253,7 +247,7 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
     if (resolved === null) return;
     if ("error" in resolved) { setError(resolved.error); return; }
     const editing = mode.kind === "edit";
-    const requestKey = JSON.stringify(resolved.answer);
+    const requestKey = JSON.stringify([threadId, viewKey, resolved.answer]);
     if (request.current?.key !== requestKey) request.current = { key: requestKey, id: crypto.randomUUID() };
     setSubmitting(true);
     setError(null);
@@ -261,13 +255,13 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
       const result = await client.answer({ threadId, intakeId: intake.id, clientRequestId: request.current.id, answer: resolved.answer });
       request.current = null;
       const shown = intakeAnswerText(t, resolved.answer.field, resolved.answer.value, intake.timeZone, i18n?.language);
-      const done: Sent = { threadId, asked: intake, next: result.intake, version: ++version.current, turn: false };
-      hold(done);
+      const done: Sent = { threadId, asked: intake, next: result.intake, version: ++version.current };
+      setSent(done);
       try {
         await send(customerReportAnswerMessage(result, resolved.answer.field, shown, editing));
       } finally {
         // A page that started no turn for the answer opens the saved intake now.
-        if (sentRef.current?.version === done.version && !sentRef.current.turn) settle(done);
+        settle(done);
         setMode({ kind: "asked" });
       }
     } catch (cause) {
@@ -275,7 +269,7 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
     } finally {
       setSubmitting(false);
     }
-  }, [client, hold, i18n?.language, intake, mode.kind, send, settle, submitting, t, threadId, view]);
+  }, [client, i18n?.language, intake, mode.kind, send, settle, submitting, t, threadId, view, viewKey]);
 
   const dismiss = useCallback(async () => {
     if (mode.kind !== "asked") { setMode({ kind: "asked" }); return; }
@@ -283,21 +277,21 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
     setSubmitting(true);
     try {
       const closed = await client.dismiss({ threadId, intakeId: intake.id });
-      const done: Sent = { threadId, asked: intake, next: closed, version: ++version.current, turn: false };
+      const done: Sent = { threadId, asked: intake, next: closed, version: ++version.current };
       // A closed correction keeps the saved report; only a new report that is closed tells the agent.
       if (closed.status !== "dismissed") { settle(done); return; }
-      hold(done);
+      setSent(done);
       try {
         await send(formatCustomerReportDismissMessage(closed.id));
       } finally {
-        if (sentRef.current?.version === done.version && !sentRef.current.turn) settle(done);
+        settle(done);
       }
     } catch (cause) {
       setError(errorMessage(t, cause));
     } finally {
       setSubmitting(false);
     }
-  }, [client, hold, intake, mode.kind, send, settle, submitting, t, threadId]);
+  }, [client, intake, mode.kind, send, settle, submitting, t, threadId]);
 
   const select = useCallback((index: number) => {
     setSelected(index);

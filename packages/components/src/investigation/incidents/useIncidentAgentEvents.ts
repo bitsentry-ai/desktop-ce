@@ -10,7 +10,7 @@ import type {
   ChatMessage,
 } from "../../chat/types";
 import type { AgentServicePort } from "../../services/contracts";
-import { sameSessionQueue, sessionQueueFromSnapshot, type SessionQueueState } from "../../chat/useComposerQueue";
+import { createComposerQueueEditor, sameSessionQueue, sessionQueueFromSnapshot, type SessionQueueState } from "../../chat/useComposerQueue";
 import {
   applyMessageUpdate,
   getIncidentPreviewFromMessages,
@@ -41,12 +41,13 @@ interface IncidentSessionState {
   messagesMap: MessageMap;
   tokenUsage: Record<string, AgentThreadTokenUsage>;
   queues: Record<string, SessionQueueState>;
+  queueEditor: ReturnType<typeof createComposerQueueEditor>;
   local: boolean;
   applySnapshot: ApplySnapshot;
 }
 
 export const useIncidentSessionStore = create<IncidentSessionState>()(() => ({
-  messagesMap: {}, tokenUsage: {}, queues: {}, local: false, applySnapshot: () => undefined,
+  messagesMap: {}, tokenUsage: {}, queues: {}, queueEditor: createComposerQueueEditor(), local: false, applySnapshot: () => undefined,
 }));
 
 export function setMessagesMap(update: (current: MessageMap) => MessageMap) {
@@ -92,6 +93,7 @@ function localIncidentWriter() {
 /** Connect the incident route to session events and flush its local drafts when the route closes. */
 export function installIncidentSessions(agent: AgentServicePort) {
   let open = true;
+  const queueEditor = createComposerQueueEditor();
   let pendingEvents: { sessionId: string; sequence: number; snapshot: AgentThreadSnapshot; settling: boolean }[] = [];
   const sessionMessages = new Map<string, SessionMessagesCache>();
   const pageMessages = new Map<string, ChatMessage[]>();
@@ -150,6 +152,7 @@ export function installIncidentSessions(agent: AgentServicePort) {
     const settled = settlingEvent || snapshot.threadState !== "RUNNING";
     applySessionMessages(incidentId, snapshot.sessionId, next, snapshot.threadState, snapshot.tokenUsage, settled);
     const queue = sessionQueueFromSnapshot(snapshot);
+    queueEditor.receive(snapshot.sessionId, queue);
     const queues = useIncidentSessionStore.getState().queues;
     if (!sameSessionQueue(queues[incidentId], queue)) useIncidentSessionStore.setState({ queues: { ...queues, [incidentId]: queue } });
     lastAppliedSequence.set(snapshot.sessionId, sequence);
@@ -172,7 +175,7 @@ export function installIncidentSessions(agent: AgentServicePort) {
   };
 
   useIncidentSessionStore.setState({
-    messagesMap: {}, tokenUsage: loadIncidentTokenUsage(), queues: {}, local: false, applySnapshot: applySnapshotToIncident,
+    messagesMap: {}, tokenUsage: loadIncidentTokenUsage(), queues: {}, queueEditor, local: false, applySnapshot: applySnapshotToIncident,
   });
   if (!hasDesktopIncidentsApi()) loadLocalIncidentSession();
   const writer = localIncidentWriter();
@@ -231,6 +234,7 @@ export function installIncidentSessions(agent: AgentServicePort) {
     stopEvents();
     stopIncidents();
     stopMessages();
+    queueEditor.leave();
     clearLiveText();
     window.removeEventListener("pagehide", writer.flush);
     writer.flush();

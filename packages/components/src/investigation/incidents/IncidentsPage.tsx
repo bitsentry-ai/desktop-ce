@@ -327,6 +327,7 @@ export default function IncidentsPage({
     handleRemoveComposerImage,
   } = useIncidentComposerAttachments(selectedModelCapability, composerSupportsFiles);
 
+  const queueEditor = useIncidentSessionStore((state) => state.queueEditor);
   const queue = useIncidentSessionStore((state) => activeId === null ? undefined : state.queues[activeId]);
   // The composer's whole message: its citations, then the draft.
   const setActiveDraft = (text: string) => {
@@ -342,6 +343,7 @@ export default function IncidentsPage({
     resume: resumeQueue,
   } = useComposerQueue({
     agent,
+    editor: queueEditor,
     sessionId: activeSessionId,
     queue: queue ?? EMPTY_SESSION_QUEUE,
     isRunning: activeIncident?.state === "RUNNING",

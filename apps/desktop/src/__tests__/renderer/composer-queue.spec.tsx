@@ -4,6 +4,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
+import { createComposerQueueEditor, EMPTY_SESSION_QUEUE } from "@bitsentry-ce/components/chat/useComposerQueue";
 import type { ComposerQueue } from "@bitsentry-ce/components/chat/QueuedMessagesPanel";
 import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import { initI18nForTests } from "../helpers/initI18nForTests";
@@ -162,5 +163,36 @@ describe("Composer message length", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a queued message being edited when the agent consumes it", () => {
+  it("restores the original draft only for the session that consumed the edit", () => {
+    const editor = createComposerQueueEditor();
+    const original = { prompt: "Check disk usage next.", images: [] };
+    const restore = vi.fn();
+    editor.start("q-1", "one", original, restore);
+    editor.receive("two", EMPTY_SESSION_QUEUE);
+    expect(restore).not.toHaveBeenCalled();
+    editor.receive("one", EMPTY_SESSION_QUEUE);
+    expect(restore).toHaveBeenCalledWith(original);
+    expect(editor.getSnapshot()).toBeNull();
+    editor.start("q-2", "one", { prompt: "", images: [] }, restore);
+    editor.receive("one", EMPTY_SESSION_QUEUE);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(editor.getSnapshot()).toBeNull();
+  });
+
+  it("keeps each session's own draft when switching edits", () => {
+    const editor = createComposerQueueEditor();
+    const first = { prompt: "First draft", images: [] };
+    const second = { prompt: "Second draft", images: [] };
+    const restoreFirst = vi.fn();
+    const restoreSecond = vi.fn();
+    editor.start("q-1", "one", first, restoreFirst);
+    editor.start("q-2", "two", second, restoreSecond);
+    editor.cancel();
+    expect(restoreFirst).toHaveBeenCalledWith(first);
+    expect(restoreSecond).toHaveBeenCalledWith(second);
   });
 });

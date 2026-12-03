@@ -1,6 +1,6 @@
 import { installDesktopShortcuts } from './DesktopCommandPalette'
 import { installComposerModifiers } from '../chat/composerDispatch'
-import { installIncidentSessions } from '../investigation/incidents/useIncidentAgentEvents'
+import { installIncidentSessions, useIncidentSessionStore } from '../investigation/incidents/useIncidentAgentEvents'
 import { installIncidentProviderUpdates } from '../investigation/incidents/useIncidentProviderSelection'
 import { useIncidentDraftStore } from '../investigation/incidents/incidentDraftStore'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -74,6 +74,7 @@ export async function renderDesktopRendererEntry(options: {
 
   const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
   const stopIncidentProviderUpdates = installIncidentProviderUpdates(queryClient)
+  let editedIncident: string | null = null
   let stopSessions: (() => void) | undefined
   const stopModifiers = installComposerModifiers()
   const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
@@ -97,6 +98,8 @@ export async function renderDesktopRendererEntry(options: {
       if (services.agent !== undefined) stopSessions ??= installIncidentSessions(services.agent)
       const query = new URLSearchParams(search)
       const id = query.get('id')
+      if (editedIncident !== id) useIncidentSessionStore.getState().queueEditor.leave()
+      editedIncident = id
       const prompt = query.get('prompt')
       if (id !== null && prompt !== null) {
         useIncidentDraftStore.getState().setDraft(id, decodeURIComponent(prompt))
