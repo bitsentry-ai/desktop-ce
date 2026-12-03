@@ -1,6 +1,7 @@
 import type { JsonInputObject } from '../../json.types'
 import { useCallback, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { create } from "zustand";
+import { useStore } from "zustand/react";
 
 import { rollbackRunbookReorder } from "@bitsentry-ce/core";
 import {
@@ -124,7 +125,7 @@ interface OpenStepStore {
 
 const openStepCollapseContexts = new Map<string, OpenStepCollapseContext>();
 const emptyOpenStep = (): OpenStepEditorState => ({ expandedId: null, draftBaseline: null, unsavedNudge: 0, modelDropdownOpen: false });
-const useOpenStepStore = create<OpenStepStore>()((set, get) => {
+const openStepStore = create<OpenStepStore>()((set, get) => {
   const collapse = (id: string) => {
     const context = openStepCollapseContexts.get(id);
     const editor = get().editors[id];
@@ -220,27 +221,27 @@ export function useRunbookActionEditorFlow({
   onActionSaveFailed,
 }: UseRunbookActionEditorFlowOptions) {
   const openStepId = useId();
-  useOpenStepStore.getState().ensure(openStepId);
-  const expandedId = useOpenStepStore((state) => state.editors[openStepId]?.expandedId ?? null);
-  const draftBaseline = useOpenStepStore((state) => state.editors[openStepId]?.draftBaseline ?? null);
-  const unsavedNudge = useOpenStepStore((state) => state.editors[openStepId]?.unsavedNudge ?? 0);
-  const modelDropdownOpen = useOpenStepStore((state) => state.editors[openStepId]?.modelDropdownOpen ?? false);
+  openStepStore.getState().ensure(openStepId);
+  const expandedId = useStore(openStepStore, (state) => state.editors[openStepId]?.expandedId ?? null);
+  const draftBaseline = useStore(openStepStore, (state) => state.editors[openStepId]?.draftBaseline ?? null);
+  const unsavedNudge = useStore(openStepStore, (state) => state.editors[openStepId]?.unsavedNudge ?? 0);
+  const modelDropdownOpen = useStore(openStepStore, (state) => state.editors[openStepId]?.modelDropdownOpen ?? false);
   const setExpandedId = useCallback((next: SetStateAction<string | null>) => {
-    const current = useOpenStepStore.getState().editors[openStepId]?.expandedId ?? null;
+    const current = openStepStore.getState().editors[openStepId]?.expandedId ?? null;
     const expandedId = typeof next === "function" ? next(current) : next;
-    useOpenStepStore.getState().update(openStepId, { expandedId, modelDropdownOpen: false });
+    openStepStore.getState().update(openStepId, { expandedId, modelDropdownOpen: false });
   }, [openStepId]);
   const setDraftBaseline = useCallback((next: SetStateAction<ActionDraftBaseline | null>) => {
-    const current = useOpenStepStore.getState().editors[openStepId]?.draftBaseline ?? null;
-    useOpenStepStore.getState().update(openStepId, { draftBaseline: typeof next === "function" ? next(current) : next });
+    const current = openStepStore.getState().editors[openStepId]?.draftBaseline ?? null;
+    openStepStore.getState().update(openStepId, { draftBaseline: typeof next === "function" ? next(current) : next });
   }, [openStepId]);
   const setUnsavedNudge = useCallback((next: SetStateAction<number>) => {
-    const current = useOpenStepStore.getState().editors[openStepId]?.unsavedNudge ?? 0;
-    useOpenStepStore.getState().update(openStepId, { unsavedNudge: typeof next === "function" ? next(current) : next });
+    const current = openStepStore.getState().editors[openStepId]?.unsavedNudge ?? 0;
+    openStepStore.getState().update(openStepId, { unsavedNudge: typeof next === "function" ? next(current) : next });
   }, [openStepId]);
   const setModelDropdownOpen = useCallback((next: SetStateAction<boolean>) => {
-    const current = useOpenStepStore.getState().editors[openStepId]?.modelDropdownOpen ?? false;
-    useOpenStepStore.getState().update(openStepId, { modelDropdownOpen: typeof next === "function" ? next(current) : next });
+    const current = openStepStore.getState().editors[openStepId]?.modelDropdownOpen ?? false;
+    openStepStore.getState().update(openStepId, { modelDropdownOpen: typeof next === "function" ? next(current) : next });
   }, [openStepId]);
   const [dragRevision, setDragRevision] = useState(0);
   const [savingActionId, setSavingActionId] = useState<string | null>(null);
@@ -292,7 +293,7 @@ export function useRunbookActionEditorFlow({
       captureDesktopAnalyticsEvent, summarizeRunbookForTelemetry, summarizeRunbookActionForTelemetry,
     });
   }
-  const collapse = useCallback(() => { useOpenStepStore.getState().collapse(openStepId); }, [openStepId]);
+  const collapse = useCallback(() => { openStepStore.getState().collapse(openStepId); }, [openStepId]);
 
   const expandedEditingAction =
     expandedId === null ? undefined : activeEditingRunbook?.actions.find((action) => action.id === expandedId);
@@ -300,16 +301,16 @@ export function useRunbookActionEditorFlow({
     expandedId === null ? undefined : activeRunbook?.actions.find((action) => action.id === expandedId);
   const expandedDraftDirty = isActionDraftDirty(draftBaseline, expandedEditingAction, expandedSavedAction);
 
-  const nudgeUnsavedDraft = useCallback(() => { useOpenStepStore.getState().nudge(openStepId); }, [openStepId]);
+  const nudgeUnsavedDraft = useCallback(() => { openStepStore.getState().nudge(openStepId); }, [openStepId]);
 
   /** A click outside the open step, or Escape: closes it, unless that would throw away unsaved edits. */
-  const requestCollapse = useCallback(() => { useOpenStepStore.getState().requestCollapseFromKey(openStepId); }, [openStepId]);
+  const requestCollapse = useCallback(() => { openStepStore.getState().requestCollapseFromKey(openStepId); }, [openStepId]);
 
   const attachExpandedCard = useCallback((element: HTMLDivElement | null) => {
     const context = openStepCollapseContexts.get(openStepId);
     if (context !== undefined) context.expandedCard = element;
     if (element === null) return undefined;
-    const onMouseDown = (event: MouseEvent) => { useOpenStepStore.getState().requestCollapse(openStepId, event.target); };
+    const onMouseDown = (event: MouseEvent) => { openStepStore.getState().requestCollapse(openStepId, event.target); };
     element.ownerDocument.addEventListener("mousedown", onMouseDown);
     return () => { element.ownerDocument.removeEventListener("mousedown", onMouseDown); };
   }, [openStepId]);

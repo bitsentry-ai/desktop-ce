@@ -23,7 +23,7 @@ import {
   reconcileMessages,
   updateIncidentTokenUsage,
 } from "./incidentNormalize";
-import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, isMissingIncidentsHandlerError } from "./incidentDesktopApi";
+import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, isMissingIncidentsHandlerError, loadDesktopIncidentMessages } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
 import { loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
@@ -175,6 +175,7 @@ async function refreshIncidentSession(agent: AgentServicePort, incident: Inciden
 /** Connect the incident route to session events and flush its local drafts when the route closes. */
 export function installIncidentSessions(agent: AgentServicePort, client: QueryClient) {
   let open = true;
+  let listReconciliation: Promise<void> = Promise.resolve();
   const queueEditor = createComposerQueueEditor();
   let pendingEvents: { sessionId: string; sequence: number; snapshot: AgentThreadSnapshot; settling: boolean }[] = [];
   const sessionMessages = new Map<string, SessionMessagesCache>();
@@ -330,6 +331,31 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       captureIncidentException(error, { operation: "restoreQueue", incidentId });
     }
   };
+  const hydrateOpenedIncident = async (incidentId: string): Promise<void> => {
+    if (!hasDesktopIncidentsApi() || useIncidentSessionStore.getState().messagesMap[incidentId] !== undefined) return;
+    try {
+      const hydrated = await client.fetchQuery({
+        queryKey: [CE_QUERY_KEY_PREFIX, "incident-messages", incidentId],
+        queryFn: () => loadDesktopIncidentMessages(incidentId),
+        retry: false,
+        networkMode: "always",
+        staleTime: Infinity,
+      });
+      setMessagesMap((previous) => previous[incidentId] === undefined ? { ...previous, [incidentId]: hydrated.messages } : previous);
+    } catch (error) {
+      captureIncidentException(error, { operation: "loadDesktopIncidentMessages", incidentId });
+    }
+  };
+  const settleOpenedIncidentIfSessionMissing = (incidentId: string) => {
+    const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
+    if (incident?.sessionId !== undefined) return;
+    setMessagesMap((previous) => {
+      const messages = previous[incidentId];
+      if (messages === undefined) return previous;
+      const settled = settleInterruptedAgentTurn(messages, new Date().toISOString());
+      return settled === messages ? previous : { ...previous, [incidentId]: settled };
+    });
+  };
   const refreshReconciledIncident = async (incident: IncidentThread) => {
     const incidentId = incident.id;
     const sessionId = incident.sessionId;
@@ -356,7 +382,8 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
   };
   loadInstalledIncidentList = async () => {
     const incidents = await loadDesktopIncidentList();
-    await reconcileLoadedSessions(incidents);
+    listReconciliation = reconcileLoadedSessions(incidents);
+    await listReconciliation;
     return incidents;
   };
   openInstalledIncident = async (incidentId) => {
@@ -370,14 +397,20 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
           return;
         }
         loadLocalIncidentSession();
-        await reconcileLoadedSessions(useIncidentListStore.getState().incidents);
+        listReconciliation = reconcileLoadedSessions(useIncidentListStore.getState().incidents);
+        await listReconciliation;
       }
     }
+    await listReconciliation;
     const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
-    if (incident !== undefined) await restoreOpenedIncident(incident);
+    if (incident !== undefined) {
+      await restoreOpenedIncident(incident);
+      await hydrateOpenedIncident(incidentId);
+      settleOpenedIncidentIfSessionMissing(incidentId);
+    }
   };
   incidentSessionsInstalled = true;
-  if (!hasDesktopIncidentsApi()) void reconcileLoadedSessions(useIncidentListStore.getState().incidents);
+  if (!hasDesktopIncidentsApi()) listReconciliation = reconcileLoadedSessions(useIncidentListStore.getState().incidents);
   return () => {
     if (!open) return;
     open = false;
