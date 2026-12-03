@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { webcrypto } from 'node:crypto'
 import {
@@ -20,6 +20,7 @@ spyOnIncidentTranslation()
 import IncidentIntegrationsRail, {
   IntegrationsRailTriggers,
   useIntegrationsRailState,
+  usePolledResourceRows,
 } from '@bitsentry-ce/components/investigation/IncidentIntegrationsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
 import type { IntegrationDelivery, IntegrationDeliveriesPort } from '@bitsentry-ce/components/investigation/IntegrationDeliveriesView'
@@ -392,6 +393,27 @@ describe('webhook deliveries in the rail', () => {
     await tick(2000)
 
     expect(screen.getByRole('article', { name: ticket().title })).toBeTruthy()
+  })
+
+  it('notifies listeners once when two polls return structurally equal rows', async () => {
+    vi.useFakeTimers()
+    const port = resourcesPort({ current: [] })
+    vi.mocked(port.list).mockImplementation(async () => [ticket()])
+    let renders = 0
+    const view = renderHook(() => {
+      renders += 1
+      return usePolledResourceRows('incident-equal-rows', port, 2500)
+    })
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(port.list).toHaveBeenCalledTimes(1)
+    expect(view.result.current.rows).toHaveLength(1)
+    const afterFirstNotification = renders
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500) })
+
+    expect(port.list).toHaveBeenCalledTimes(2)
+    expect(renders).toBe(afterFirstNotification)
   })
 
   it('shows the list when every answer takes longer than the polling interval', async () => {

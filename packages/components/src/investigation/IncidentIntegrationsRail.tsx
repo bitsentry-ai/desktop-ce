@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
 import { useCallback, useId, useMemo, useState, useSyncExternalStore, type ElementType, type FocusEvent, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
@@ -227,7 +228,9 @@ class PolledRowsStore<T> {
   };
 
   private publish(snapshot: PolledRowsSnapshot<T>) {
-    this.snapshot = snapshot;
+    const rows = replaceEqualDeep(this.snapshot.rows, snapshot.rows);
+    if (rows === this.snapshot.rows && this.snapshot.failed === snapshot.failed) return;
+    this.snapshot = { rows, failed: snapshot.failed };
     this.listeners.forEach((listener) => { listener(); });
   }
 }
