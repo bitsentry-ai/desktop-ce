@@ -50,6 +50,30 @@ function isPrototypeTarget(node) {
   return node.type === "MemberExpression" && memberName(node) === "prototype";
 }
 
+function isPrototypeExpression(sourceCode, node, seen = new Set()) {
+  if (isPrototypeTarget(node)) return true;
+  if (node.type !== "Identifier" || seen.has(node.name)) return false;
+  seen.add(node.name);
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
+  return isPrototypeExpression(sourceCode, definition.node.init, seen);
+}
+
+function isObjectExpression(sourceCode, node, seen = new Set()) {
+  if (node.type !== "Identifier") return false;
+  const binding = bindingOf(sourceCode, node);
+  if (node.name === "Object" && (binding === undefined || binding.defs.length === 0)) return true;
+  if (seen.has(node.name)) return false;
+  seen.add(node.name);
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
+  return isObjectExpression(sourceCode, definition.node.init, seen);
+}
+
+function hasDynamicMemberKey(node) {
+  return node.computed && !(node.property.type === "Literal" || (node.property.type === "TemplateLiteral" && node.property.expressions.length === 0));
+}
+
 function isReactComponentClass(node) {
   if (node.superClass === null || node.superClass === undefined) return false;
   if (node.superClass.type === "Identifier") return node.superClass.name === "Component" || node.superClass.name === "PureComponent";
@@ -64,7 +88,8 @@ function containingComponentClass(node) {
 }
 
 function isBannedClassLifecycle(name) {
-  return classLifecycles.has(name) || name?.startsWith("componentWill") === true || name?.startsWith("UNSAFE_") === true;
+  if (typeof name !== "string") return false;
+  return classLifecycles.has(name) || name.startsWith("componentWill") || name.startsWith("UNSAFE_");
 }
 
 function isReactNamespaceBinding(sourceCode, node) {
@@ -182,7 +207,7 @@ export const noReactEffectsRule = {
       const target = node.arguments[0];
       const componentTarget = target?.type === "ThisExpression" && containingComponentClass(node) !== null;
       if (componentTarget) report(node.callee.property);
-      const prototypeTarget = target !== undefined && isPrototypeTarget(target);
+      const prototypeTarget = target !== undefined && isPrototypeExpression(sourceCode, target);
       if (method === "defineProperty") {
         const key = node.arguments[1];
         if (key === undefined) return;
@@ -200,14 +225,18 @@ export const noReactEffectsRule = {
     return {
       CallExpression(node) {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
-        if (node.callee.type !== "MemberExpression" || node.callee.object.type !== "Identifier" || node.callee.object.name !== "Object") return;
+        if (node.callee.type !== "MemberExpression") return;
+        const target = node.arguments[0];
+        if (node.callee.object.type === "Identifier" && node.callee.object.name === "Reflect" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
+        if (!isObjectExpression(sourceCode, node.callee.object)) return;
         const method = memberName(node.callee);
+        if (method === "setPrototypeOf" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
         if (method === "assign" || method === "defineProperty" || method === "defineProperties") checkObjectMutation(node, method);
       },
       AssignmentExpression(node) {
         if (node.left.type !== "MemberExpression") return;
         const componentTarget = node.left.object.type === "ThisExpression" && containingComponentClass(node) !== null;
-        if (isBannedClassLifecycle(memberName(node.left)) || (node.left.computed && (componentTarget || isPrototypeTarget(node.left.object)))) report(node.left.property);
+        if (isBannedClassLifecycle(memberName(node.left)) || (hasDynamicMemberKey(node.left) && (componentTarget || isPrototypeExpression(sourceCode, node.left.object)))) report(node.left.property);
       },
       ImportDeclaration(node) {
         if (node.source.value === "@dnd-kit/react/hooks") report(node.source);
@@ -240,6 +269,7 @@ export const noReactEffectsRule = {
       },
       Property(node) {
         const name = staticName(node.key);
+        if (node.parent.type === "ObjectExpression" && isBannedClassLifecycle(name)) report(node.key);
         if (node.parent.type === "ObjectPattern" && (hooks.has(name) || importedHookDeclaration.test(name ?? "") || name === "useOnValueChange")) report(node.key);
         if (node.parent.type === "ObjectExpression" && (node.method || node.value.type === "FunctionExpression" || node.value.type === "ArrowFunctionExpression")) checkName(node.key, true);
       },
@@ -248,14 +278,14 @@ export const noReactEffectsRule = {
       TSAbstractMethodDefinition: checkClassMember,
       TSAbstractPropertyDefinition: checkClassMember,
       Literal(node) {
-        if (hooks.has(node.value) && node.parent.type !== "TSLiteralType") report(node);
+        if ((hooks.has(node.value) || isBannedClassLifecycle(node.value)) && node.parent.type !== "TSLiteralType") report(node);
       },
       TemplateLiteral(node) {
-        if (node.expressions.length === 0 && hooks.has(node.quasis[0]?.value.cooked) && node.parent.type !== "TSLiteralType") report(node);
+        if (node.expressions.length === 0 && (hooks.has(node.quasis[0]?.value.cooked) || isBannedClassLifecycle(node.quasis[0]?.value.cooked)) && node.parent.type !== "TSLiteralType") report(node);
       },
       MemberExpression(node) {
         const name = memberName(node);
-        if (hooks.has(name)) report(node.property);
+        if (hooks.has(name) || isBannedClassLifecycle(name)) report(node.property);
         if ((importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") && isNamespaceBinding(sourceCode, node.object)) report(node.property);
         const reactObject = isReactNamespaceExpression(sourceCode, node.object);
         if (name === undefined && reactObject) report(node);
