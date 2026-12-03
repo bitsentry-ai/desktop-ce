@@ -152,7 +152,7 @@ function useCustomerReportFormReset(
 }
 
 export function customerReportIntakeQueryKey(threadId: string | null) {
-  return ["customer-report-intake", threadId] as const;
+  return ["bitsentry-ce", "customer-report-intake", threadId] as const;
 }
 
 export function invalidateCustomerReportIntake(client: QueryClient, threadId: string): Promise<void> {
@@ -186,7 +186,7 @@ export function useCustomerReportIntake({ client, threadId, busy, send }: {
     enabled: client !== undefined && threadId !== null,
     queryFn: () => client === undefined || threadId === null ? Promise.resolve(null) : client.latest(threadId),
     networkMode: "always", retry: false, gcTime: 0,
-    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === threadId ? previous : undefined,
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === threadId ? previous : undefined,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   if (busy && sent !== null) setSent(null);

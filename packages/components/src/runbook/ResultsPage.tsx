@@ -757,7 +757,7 @@ export default function ResultsPage() {
   const activeResult =
     sortedResults.find((result) => result.id === activeId) ?? null;
   const executionQuery = useQuery({
-    queryKey: ["rail-runbook-execution", activeResult?.executionId],
+    queryKey: ["bitsentry-ce", "rail-runbook-execution", activeResult?.executionId],
     enabled: isUuid(activeResult?.executionId),
     queryFn: () => {
       const executionId = activeResult?.executionId;

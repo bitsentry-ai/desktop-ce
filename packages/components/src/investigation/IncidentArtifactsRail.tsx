@@ -1451,11 +1451,11 @@ export function useRunbookResults({
   if (keyedProposals.key !== proposalKey) setKeyedProposals({ key: proposalKey, proposals: collectedProposals });
   const messageProposals = keyedProposals.key === proposalKey ? keyedProposals.proposals : collectedProposals;
   const proposalsQuery = useQuery({
-    queryKey: ["runbook-proposals", incidentId, sessionId, proposalKey],
+    queryKey: ["bitsentry-ce", "runbook-proposals", incidentId, sessionId, proposalKey],
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === incidentId ? previous : undefined,
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === incidentId ? previous : undefined,
     enabled: enabled && agent !== undefined && Boolean(incidentId),
     queryFn: () => agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined }) ?? Promise.resolve([]),
   });
@@ -1519,7 +1519,7 @@ export function useRunbookResults({
   );
   const executionMap = useQueries({
     queries: trackedExecutionIds.map((id) => ({
-      queryKey: ["rail-runbook-execution", id],
+      queryKey: ["bitsentry-ce", "rail-runbook-execution", id],
       queryFn: () => runbooks.getExecution(id),
       enabled: enabled && Boolean(runbooks),
     })),

@@ -223,7 +223,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     const next = reconcileMessages(sessionMessages.get(incidentId), snapshot.messages);
     const settled = settlingEvent || snapshot.threadState !== "RUNNING";
     if (settled) {
-      void client.cancelQueries({ queryKey: ["runbook-proposals", incidentId] }).then(() => client.invalidateQueries({ queryKey: ["runbook-proposals", incidentId] }));
+      void client.cancelQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }).then(() => client.invalidateQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }));
       void invalidateCustomerReportIntake(client, incidentId);
     }
     applySessionMessages(incidentId, snapshot.sessionId, next, snapshot.threadState, snapshot.tokenUsage, settled);
@@ -311,7 +311,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     try {
       const restoreQueue = agent.restoreQueue;
       const restored = await client.fetchQuery({
-        queryKey: ["incident-restore-queue", incidentId],
+        queryKey: ["bitsentry-ce", "incident-restore-queue", incidentId],
         queryFn: () => restoreQueue(incidentId),
         retry: false,
         networkMode: "always",
@@ -326,7 +326,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     if (!hasDesktopIncidentsApi() || useIncidentSessionStore.getState().messagesMap[incidentId] !== undefined) return true;
     try {
       const hydrated = await client.fetchQuery({
-        queryKey: ["incident-messages", incidentId],
+        queryKey: ["bitsentry-ce", "incident-messages", incidentId],
         queryFn: () => loadDesktopIncidentMessages(incidentId),
         retry: false,
         networkMode: "always",
@@ -345,7 +345,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     if (sessionId === undefined || (hydrate && !await hydrateOpenedIncident(incidentId))) return;
     try {
       const data = await client.fetchQuery({
-        queryKey: ["incident-session", incidentId, sessionId],
+        queryKey: ["bitsentry-ce", "incident-session", incidentId, sessionId],
         queryFn: () => refreshIncidentSession(agent, incident, sessionId),
         retry: false,
         networkMode: "always",
@@ -381,7 +381,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
   return () => {
     if (!open) return;
     open = false;
-    client.removeQueries({ queryKey: ["incident-list"], exact: true });
+    client.removeQueries({ queryKey: ["bitsentry-ce", "incident-list"], exact: true });
     stopEvents();
     stopIncidents();
     stopMessages();

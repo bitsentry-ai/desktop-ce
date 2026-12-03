@@ -48,7 +48,7 @@ function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
   const runbooks = useRunbooksService()
   const cached = useMemo(() => (open ? readLocalRunbookNavItems() : []), [open])
   const { data } = useQuery({
-    queryKey: ['desktop-command-palette-runbooks'],
+    queryKey: ['bitsentry-ce', 'desktop-command-palette-runbooks'],
     queryFn: () => loadRunbookNavItems(runbooks),
     enabled: open,
     gcTime: 0,
@@ -91,7 +91,7 @@ function DesktopCommandPaletteHost() {
   const runbooks = usePaletteRunbooks(palette.open)
 
   const { data: loadedIncidents } = useQuery({
-    queryKey: ['desktop-command-palette-incidents'],
+    queryKey: ['bitsentry-ce', 'desktop-command-palette-incidents'],
     queryFn: loadDesktopIncidents,
     enabled: palette.open && hasDesktopIncidentsApi(),
     retry: false,

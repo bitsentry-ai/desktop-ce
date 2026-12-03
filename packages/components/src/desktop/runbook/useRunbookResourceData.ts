@@ -99,7 +99,7 @@ export function useRunbookResourceData({
 }) {
   const { data: errorSources = [], isPending: errorSourcesLoading } = useQuery({
     ...resourceOptions,
-    queryKey: ["runbook-error-sources"],
+    queryKey: ["bitsentry-ce", "runbook-error-sources"],
     queryFn: () => ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {}).then(
       (result) => result.data,
       (error: unknown) => { console.error("Failed to load external sources:", error); return []; },
@@ -107,7 +107,7 @@ export function useRunbookResourceData({
   });
   const { data: pluginDescriptors = [], isPending: pluginsLoading } = useQuery({
     ...resourceOptions,
-    queryKey: ["runbook-plugins"],
+    queryKey: ["bitsentry-ce", "runbook-plugins"],
     queryFn: () => ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {}).then(
       (result) => result.data,
       (error: unknown) => { console.error("Failed to load plugins:", error); return []; },

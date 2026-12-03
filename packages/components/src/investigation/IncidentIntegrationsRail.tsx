@@ -195,7 +195,7 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
   const emptyRows = useMemo<T[]>(() => [], []);
   const client = useQueryClient();
   const query = useQuery({
-    queryKey: ["rail-rows", threadId, kind],
+    queryKey: ["bitsentry-ce", "rail-rows", threadId, kind],
     queryFn: ({ signal }) => port === undefined ? Promise.resolve([]) : listRowsWithDeadline(port, threadId, signal, intervalMs),
     enabled: port !== undefined,
     refetchInterval: intervalMs,
@@ -208,7 +208,7 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
     rows: query.data ?? emptyRows,
     failed: query.isError,
     refresh: async () => {
-      await client.cancelQueries({ queryKey: ["rail-rows", threadId, kind], exact: true });
+      await client.cancelQueries({ queryKey: ["bitsentry-ce", "rail-rows", threadId, kind], exact: true });
       await query.refetch({ cancelRefetch: true });
     },
   };

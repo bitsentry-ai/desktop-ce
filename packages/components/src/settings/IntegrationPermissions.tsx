@@ -22,10 +22,10 @@ export function IntegrationPermissions({ connectionId, service }: { connectionId
 function PermissionsTable({ connectionId, service }: { connectionId: string; service: IntegrationActionPoliciesPort }) {
   const { t } = useTranslation();
   const queryOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
-  const policies = useQuery({ ...queryOptions, queryKey: ["policies", connectionId], queryFn: () => service.list(connectionId) });
+  const policies = useQuery({ ...queryOptions, queryKey: ["bitsentry-ce", "policies", connectionId], queryFn: () => service.list(connectionId) });
   const directory = useQuery({
     ...queryOptions,
-    queryKey: ["users", connectionId],
+    queryKey: ["bitsentry-ce", "users", connectionId],
     queryFn: () => service.listUsers?.() ?? Promise.resolve([]),
     enabled: service.canEdit && service.listUsers !== undefined,
   });

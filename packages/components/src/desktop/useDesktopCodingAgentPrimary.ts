@@ -11,7 +11,7 @@ import { useToast } from "../hooks/use-toast";
 import type { ProviderId as CodingAgentId } from "../settings/CodingAgentProvidersSection";
 import { CODING_AGENT_PRIORITY } from "./codingAgentPriority";
 
-const savedProvidersKey = ["desktop-saved-llm-providers"] as const;
+const savedProvidersKey = ["bitsentry-ce", "desktop-saved-llm-providers"] as const;
 
 export type DesktopSavedLlmProviders = Partial<
   Record<string, DesktopSavedLlmProviderConfig>

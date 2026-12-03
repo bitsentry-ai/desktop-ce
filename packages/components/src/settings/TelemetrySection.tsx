@@ -97,7 +97,7 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
   const client = useQueryClient()
   const telemetry = getDesktopApi()?.telemetry
   const status = useQuery({
-    queryKey: ['desktop-telemetry-status'],
+    queryKey: ['bitsentry-ce', 'desktop-telemetry-status'],
     queryFn: () => {
       if (telemetry === undefined) throw new Error('Desktop telemetry API is unavailable.')
       return telemetry.getStatus()

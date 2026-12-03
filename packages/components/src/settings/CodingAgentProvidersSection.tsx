@@ -923,7 +923,7 @@ export function CodingAgentProvidersSection({
 
   const queryClient = useQueryClient()
   const { data: settingsResult } = useQuery({
-    queryKey: ['coding-agent-settings'],
+    queryKey: ['bitsentry-ce', 'coding-agent-settings'],
     queryFn: async () => {
       const llmApi = getDesktopLlmApi()
       return Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)

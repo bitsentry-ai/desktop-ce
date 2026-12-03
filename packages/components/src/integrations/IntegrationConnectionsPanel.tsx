@@ -216,8 +216,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     list: () => service.list(),
     listPlugins: () => service.listPlugins(),
   }), [service]);
-  const connections = useQuery({ ...queryOptions, queryKey: ["connections", formId], queryFn: list });
-  const catalog = useQuery({ ...queryOptions, queryKey: ["plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
+  const connections = useQuery({ ...queryOptions, queryKey: ["bitsentry-ce", "connections", formId], queryFn: list });
+  const catalog = useQuery({ ...queryOptions, queryKey: ["bitsentry-ce", "plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
   const rows = connections.data ?? [];
   const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -251,7 +251,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   });
 
   async function refreshRows(): Promise<void> {
-    await client.cancelQueries({ queryKey: ["connections", formId] });
+    await client.cancelQueries({ queryKey: ["bitsentry-ce", "connections", formId] });
     await connections.refetch();
   }
 
@@ -324,8 +324,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
   function retry() {
     setError(null);
-    void client.resetQueries({ queryKey: ["connections", formId] });
-    void client.resetQueries({ queryKey: ["plugins", formId] });
+    void client.resetQueries({ queryKey: ["bitsentry-ce", "connections", formId] });
+    void client.resetQueries({ queryKey: ["bitsentry-ce", "plugins", formId] });
   }
 
   function fieldInput(field: DesktopPluginFieldDefinition, secret: boolean, id: string) {

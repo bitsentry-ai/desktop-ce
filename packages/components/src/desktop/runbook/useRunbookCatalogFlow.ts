@@ -56,7 +56,7 @@ type UseRunbookCatalogFlowOptions = {
   navigateToRunbooks: () => void;
 };
 
-const catalogKey = ["desktop-runbook-catalog"] as const;
+const catalogKey = ["bitsentry-ce", "desktop-runbook-catalog"] as const;
 const emptyCatalog: RunbookRecord[] = [];
 
 function syncRunbooksCache(runbooks: RunbookRecord[]) {

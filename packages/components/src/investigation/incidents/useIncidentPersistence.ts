@@ -66,7 +66,7 @@ export function useIncidentPersistence(activeId: string | null) {
   const listQuery = useQuery({
     staleTime: 0,
     networkMode: "always",
-    queryKey: ["incident-list"],
+    queryKey: ["bitsentry-ce", "incident-list"],
     enabled: local === false && hasDesktopIncidentsApi() && loadedFrom !== "desktop",
     retry: true,
     retryDelay: 3000,
@@ -82,7 +82,7 @@ export function useIncidentPersistence(activeId: string | null) {
   const messagesQuery = useQuery({
     staleTime: Infinity,
     networkMode: "always",
-    queryKey: ["incident-messages", activeId],
+    queryKey: ["bitsentry-ce", "incident-messages", activeId],
     enabled: isDesktopIncidents && desktopHydrated && activeId !== null,
     retry: false,
     queryFn: () => hydrateIncidentMessages(activeId).catch((error: unknown) => {

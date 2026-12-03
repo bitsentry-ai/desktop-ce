@@ -88,7 +88,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const queryOptions = { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } as const;
   const catalogQuery = useQuery({
     ...queryOptions,
-    queryKey: ["knowledge-runbooks", threadId],
+    queryKey: ["bitsentry-ce", "knowledge-runbooks", threadId],
     queryFn: () => runbooks.list(),
     enabled: active,
     refetchInterval: active ? 5000 : false,
@@ -106,7 +106,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const [executionId, setExecutionId] = useState<string | null>(null);
   const executionQuery = useQuery({
     ...queryOptions,
-    queryKey: ["knowledge-execution", executionId],
+    queryKey: ["bitsentry-ce", "knowledge-execution", executionId],
     enabled: executionId !== null,
     queryFn: () => executionId === null ? null : runbooks.getExecution(executionId),
     refetchInterval: 2000,

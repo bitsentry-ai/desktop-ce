@@ -959,7 +959,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     if (!settled) settledRails.delete(rail);
     if (settled && !settledRails.has(rail)) {
       settledRails.add(rail);
-      void rail.queryClient.cancelQueries({ queryKey: ["runbook-proposals", incidentId] }).then(() => rail.queryClient.invalidateQueries({ queryKey: ["runbook-proposals", incidentId] }));
+      void rail.queryClient.cancelQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }).then(() => rail.queryClient.invalidateQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }));
     }
     rail.rerender(
       <QueryClientProvider client={rail.queryClient}>

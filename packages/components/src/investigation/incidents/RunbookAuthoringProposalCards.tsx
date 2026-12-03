@@ -119,7 +119,7 @@ export function RunbookAuthoringProposalCards({
   const decisionSessionId = sessionId ?? undefined;
 
   const proposalsQuery = useQuery({
-    queryKey: ["runbook-proposal-cards", incidentId, sessionId],
+    queryKey: ["bitsentry-ce", "runbook-proposal-cards", incidentId, sessionId],
     queryFn: () => agent.listRunbookAuthoringProposals({
       sessionId: decisionSessionId,
       incidentThreadId: incidentId,

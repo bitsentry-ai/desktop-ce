@@ -4,7 +4,7 @@ import { captureIncidentException } from "../investigation/incidents/incidentDes
 
 export type DesktopProviderConfigMap = Record<string, DesktopSavedLlmProviderConfig>;
 
-const providerConfigsKey = ["desktop-provider-configs"] as const;
+const providerConfigsKey = ["bitsentry-ce", "desktop-provider-configs"] as const;
 
 async function loadProviders(): Promise<DesktopProviderConfigMap> {
   const llm = getDesktopApi()?.llm;

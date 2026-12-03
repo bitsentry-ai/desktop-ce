@@ -201,9 +201,9 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     const incident = store.incidents.find((item) => item.sessionId === payload.sessionId);
     if (incident !== undefined) store.patch(incident.id, { state: threadState });
   });
-  const runsChanged = () => { client.setQueriesData({ queryKey: ["navbar-results"] }, readLocalResultNavItems()); };
-  const runbooksChanged = () => { client.setQueriesData({ queryKey: ["navbar-runbooks"] }, readLocalRunbookNavItems()); };
-  const attentionChanged = () => { void client.invalidateQueries({ queryKey: ["navbar-attention"] }); };
+  const runsChanged = () => { client.setQueriesData({ queryKey: ["bitsentry-ce", "navbar-results"] }, readLocalResultNavItems()); };
+  const runbooksChanged = () => { client.setQueriesData({ queryKey: ["bitsentry-ce", "navbar-runbooks"] }, readLocalRunbookNavItems()); };
+  const attentionChanged = () => { void client.invalidateQueries({ queryKey: ["bitsentry-ce", "navbar-attention"] }); };
   let loadGeneration = 0;
   const loadIncidents = (pathname: string) => {
     loadGeneration += 1;
@@ -864,7 +864,7 @@ const Navbar = ({
   const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
   const { data: runbookItems = [] } = useQuery({
     ...queryOptions,
-    queryKey: ["navbar-runbooks", currentPath, user?.id, user?.email],
+    queryKey: ["bitsentry-ce", "navbar-runbooks", currentPath, user?.id, user?.email],
     queryFn: () => loadRunbookNavItems(runbooks).catch((error: unknown) => {
       console.error("Failed to load runbooks for navbar:", error);
       throw error;
@@ -882,7 +882,7 @@ const Navbar = ({
       const nextRunbooks = await runbooks.list();
 
       writeLocalRunbookNavItems(nextRunbooks);
-      client.setQueriesData({ queryKey: ["navbar-runbooks"] }, nextRunbooks);
+      client.setQueriesData({ queryKey: ["bitsentry-ce", "navbar-runbooks"] }, nextRunbooks);
 
       const currentId = new URLSearchParams(location.search).get("id");
       if (currentId === runbookToDelete.id) {
@@ -922,7 +922,7 @@ const Navbar = ({
 
   const { data: needsInput } = useQuery({
     ...queryOptions,
-    queryKey: ["navbar-attention", settledIncidentIds, shownIncidentStates, user?.id],
+    queryKey: ["bitsentry-ce", "navbar-attention", settledIncidentIds, shownIncidentStates, user?.id],
     queryFn: async () => Array.from(await findIncidentsNeedingInput(settledIncidentIds.split(","), services)),
     enabled: incidentsOpen && settledIncidentIds.length > 0,
   });
@@ -958,7 +958,7 @@ const Navbar = ({
 
   const { data: resultItems = [] } = useQuery({
     ...queryOptions,
-    queryKey: ["navbar-results", currentPath, user?.id],
+    queryKey: ["bitsentry-ce", "navbar-results", currentPath, user?.id],
     enabled: openAccordions.has("/results"),
     queryFn: () => {
       if (isDesktop || currentPath.startsWith("/results")) return readLocalResultNavItems();
