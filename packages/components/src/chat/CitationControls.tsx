@@ -1,3 +1,4 @@
+import { useDomRef } from "../hooks/useDomRef";
 /**
  * Citing the agent's earlier answers, adapted from T3 Code
  * (https://github.com/pingdotgg/t3code, MIT): select text in an answer and
@@ -6,7 +7,7 @@
  * goes back to its source, where the quote pulses.
  */
 
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Pencil, Quote, X } from "lucide-react";
@@ -37,22 +38,30 @@ function lastRect(rects: DOMRectList): DOMRect | undefined {
 
 type CitationReveal = (citation: AssistantCitation, onSettled: (outcome: CitationRevealOutcome) => void) => void;
 
-// The message list of each thread registers how to go to a quote in it, so a chip anywhere on the page can.
-const revealers = new Map<string, CitationReveal>();
+class RevealQuoteEvent extends Event {
+  readonly citation: AssistantCitation;
+  readonly onSettled: (outcome: CitationRevealOutcome) => void;
 
-/** Registers how to go to a quote in this thread's message list, for as long as the list is mounted. */
-export function useCitationRevealer(threadId: string, reveal: CitationReveal): void {
-  const revealRef = useRef(reveal);
-  useLayoutEffect(() => {
-    revealRef.current = reveal;
-  });
-  useEffect(() => {
-    const registered: CitationReveal = (citation, onSettled) => { revealRef.current(citation, onSettled); };
-    revealers.set(threadId, registered);
-    return () => {
-      if (revealers.get(threadId) === registered) revealers.delete(threadId);
+  constructor(citation: AssistantCitation, onSettled: (outcome: CitationRevealOutcome) => void) {
+    super("bitsentry:reveal-quote");
+    this.citation = citation;
+    this.onSettled = onSettled;
+  }
+}
+
+/** Attach to a message list to let citation cards scroll that list to the quoted answer. */
+export function useCitationRevealerRef(threadId: string, reveal: CitationReveal) {
+  return useDomRef(useCallback((list: HTMLElement) => {
+    list.dataset.citationThread = threadId;
+    const onReveal = (event: Event) => {
+      if (event instanceof RevealQuoteEvent) reveal(event.citation, event.onSettled);
     };
-  }, [threadId]);
+    list.addEventListener("bitsentry:reveal-quote", onReveal);
+    return () => {
+      delete list.dataset.citationThread;
+      list.removeEventListener("bitsentry:reveal-quote", onReveal);
+    };
+  }, [reveal, threadId]));
 }
 
 /** Goes to a citation's source, and says so when the quote changed or its answer is not on screen. */
@@ -66,10 +75,18 @@ function useRevealCitation(): (citation: AssistantCitation) => void {
         toast({ title: t("common.chat.citations.sourceUnavailable"), description: t("common.chat.citations.sourceUnavailableDescription") });
       }
     };
-    const reveal = revealers.get(citation.threadId);
-    if (reveal !== undefined) reveal(citation, onSettled);
+    const list = Array.from(document.querySelectorAll<HTMLElement>("[data-citation-thread]")).find((node) => node.dataset.citationThread === citation.threadId);
+    if (list !== undefined) list.dispatchEvent(new RevealQuoteEvent(citation, onSettled));
     else revealCitationInList({ citation, messages: [], list: null, onSettled });
   };
+}
+
+function focusCommentInput(popover: HTMLElement | null) {
+  const input = popover?.querySelector("textarea");
+  if (!input) return;
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.scrollTop = input.scrollHeight;
 }
 
 /** Writes a citation's comment. Enter saves, Command/Ctrl+Enter saves and sends, Shift+Enter adds a line, Escape cancels. */
@@ -88,16 +105,7 @@ function CitationCommentEditor({
 }) {
   const { t } = useTranslation();
   const [comment, setComment] = useState(initialComment ?? "");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const tooLong = comment.length > CITATION_MAX_COMMENT_LENGTH;
-  useEffect(() => {
-    const input = textareaRef.current;
-    if (input === null) return;
-    input.focus({ preventScroll: true });
-    input.setSelectionRange(input.value.length, input.value.length);
-    // Moving the caret doesn't scroll a long comment to it.
-    input.scrollTop = input.scrollHeight;
-  }, []);
 
   return (
     <div
@@ -113,7 +121,6 @@ function CitationCommentEditor({
       }}
     >
       <textarea
-        ref={textareaRef}
         value={comment}
         rows={2}
         aria-label={t("common.chat.citations.commentLabel")}
@@ -195,18 +202,8 @@ export function CitationSelectionToolbar({
     anchor: CitationSourceAnchor;
     position: SelectionActionPoint;
   } | null>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
-
-  useLayoutEffect(() => {
-    const button = buttonRef.current;
-    if (button === null || selection === null) return;
-    const rect = button.getBoundingClientRect();
-    button.style.left = `${String(Math.max(8, Math.min(selection.position.x, window.innerWidth - rect.width - 8)))}px`;
-    button.style.top = `${String(Math.max(8, Math.min(selection.position.y, window.innerHeight - rect.height - 8)))}px`;
-  }, [selection]);
-
-  useEffect(() => {
+  const buttonRef = useDomRef(useCallback((button: HTMLButtonElement) => {
     if (viewport === null) return;
     const clear = () => { setSelection(null); };
     const update = (pointer: SelectionActionPoint | null) => {
@@ -218,29 +215,30 @@ export function CitationSelectionToolbar({
       const rects = captured.anchor.range.getClientRects();
       const pointerOnText = pointer !== null && Array.from(rects).some((line) =>
         pointer.x >= line.left - 8 && pointer.x <= line.right + 8 && pointer.y >= line.top - 8 && pointer.y <= line.bottom + 8);
-      setSelection({
-        ...captured,
-        position: resolveSelectionActionPosition({
-          bounds: viewport.getBoundingClientRect(),
-          selectionRect: lastRect(rects) ?? captured.anchor.range.getBoundingClientRect(),
-          pointer: pointerOnText ? pointer : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-        }),
+      const position = resolveSelectionActionPosition({
+        bounds: viewport.getBoundingClientRect(),
+        selectionRect: lastRect(rects) ?? captured.anchor.range.getBoundingClientRect(),
+        pointer: pointerOnText ? pointer : null,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
       });
+      button.hidden = false;
+      const rect = button.getBoundingClientRect();
+      button.style.left = `${String(Math.max(8, Math.min(position.x, window.innerWidth - rect.width - 8)))}px`;
+      button.style.top = `${String(Math.max(8, Math.min(position.y, window.innerHeight - rect.height - 8)))}px`;
+      setSelection({ ...captured, position });
     };
     const actions = observeSelectionActions({
       element: viewport,
-      getActionElement: () => buttonRef.current,
+      getActionElement: () => button.hidden ? null : button,
       onSelection: update,
       onDismiss: clear,
     });
     actionsRef.current = actions;
     // Tab from the selection goes to Cite.
     const focusAction = (event: KeyboardEvent) => {
-      const button = buttonRef.current;
       if (
         event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing
-        || event.defaultPrevented || button === null || button.disabled
+        || event.defaultPrevented || button.hidden || button.disabled
         || (event.target instanceof Node && button.contains(event.target))
       ) return;
       event.preventDefault();
@@ -254,24 +252,22 @@ export function CitationSelectionToolbar({
       document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
       actionsRef.current = null;
-      // A pill for the previous thread's selection must not outlive it.
-      setSelection(null);
     };
-  }, [threadId, viewport]);
-
-  if (selection === null) return null;
-  const tooLong = selection.citation.text.length > CITATION_MAX_TEXT_LENGTH;
+  }, [threadId, viewport]));
+  const current = selection?.citation.threadId === threadId && selection.anchor.viewport === viewport ? selection : null;
+  const tooLong = current !== null && current.citation.text.length > CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
     setSelection(null);
   };
   const cite = () => {
-    if (tooLong) return;
-    onCite(selection.citation, selection.anchor);
+    if (tooLong || current === null) return;
+    onCite(current.citation, current.anchor);
     document.getSelection()?.removeAllRanges();
     dismiss();
   };
 
+  if (typeof document === "undefined") return null;
   return createPortal(
     <button
       ref={buttonRef}
@@ -280,7 +276,7 @@ export function CitationSelectionToolbar({
       aria-label={tooLong ? t("common.chat.citations.selectionTooLong") : t("common.chat.citations.citeSelection")}
       // Like T3 Code's glass button: a frosted pill that floats over the answer.
       className="fixed z-50 inline-flex h-7 max-w-[calc(100vw-1rem)] items-center gap-1 rounded-full border border-border/60 bg-background/75 px-2 text-sm font-medium text-foreground shadow-sm backdrop-blur-md backdrop-saturate-150 transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 disabled:cursor-not-allowed disabled:opacity-60 sm:h-6 sm:text-xs"
-      style={{ left: selection.position.x, top: selection.position.y }}
+      hidden={current === null}
       onPointerDown={(event) => { event.preventDefault(); }}
       onClick={cite}
       onKeyDown={(event) => {
@@ -396,47 +392,43 @@ export function CitationChip({
   const interactedOutsideRef = useRef(false);
   const virtualAnchor = useMemo(() => commentEditorAnchor(chipId, sourceAnchor), [chipId, sourceAnchor]);
 
-  // A fresh editor starts from the saved comment.
-  useEffect(() => {
-    if (!open) draftRef.current = null;
-  }, [open]);
-
   // Closing by clicking away keeps a changed comment, unless it is too long to keep.
-  const settleDraft = (): boolean => {
+  const settleDraft = useCallback((): boolean => {
     const draft = draftRef.current;
     if (draft === null || draft.trim() === (citation.comment ?? "").trim()) return true;
     if (draft.length > CITATION_MAX_COMMENT_LENGTH) return false;
     commentEditor?.onSave(trimmedComment(draft));
     return true;
-  };
+  }, [citation.comment, commentEditor]);
 
-  const closeByHiddenChip = useEffectEvent(() => {
-    if (settleDraft()) commentEditor?.onOpenChange(false);
-  });
-  useEffect(() => {
-    if (hidden && open && sourceAnchor === undefined) closeByHiddenChip();
-  }, [hidden, open, sourceAnchor]);
-
-  // The quoted text is marked while its comment is written.
-  const currentCitation = useEffectEvent(() => citation);
-  // Only an editor under the quote depends on it; one opened from the pencil sits by the chip.
-  const onSourceUnavailable = useEffectEvent(() => {
-    if (sourceAnchor === undefined) return;
-    if (settleDraft()) commentEditor?.onOpenChange(false);
-    else setLostAnchor(sourceAnchor);
-  });
-  useEffect(() => {
-    if (!open) return;
-    const cited = currentCitation();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const chipRef = useDomRef(useCallback((chip: HTMLSpanElement) => {
+    const visibility = new MutationObserver(() => {
+      const pencil = pencilRef.current;
+      if (chip.hidden && pencil?.dataset.anchor === "chip" && pencil.getAttribute("aria-expanded") === "true") pencil.click();
+    });
+    visibility.observe(chip, { attributes: true, attributeFilter: ["hidden"] });
+    return () => { visibility.disconnect(); };
+  }, []));
+  const popoverRef = useDomRef(useCallback((popover: HTMLDivElement) => {
+    contentRef.current = popover;
+    const owner = popover.ownerDocument;
     let anchor = sourceAnchor;
     if (anchor === undefined) {
-      const source = findCitationSource(document, cited);
-      const range = source === null ? null : resolveCitationRange(source, cited);
-      if (source === null || range === null) return;
-      anchor = { source, range, viewport: document.body };
+      const source = findCitationSource(owner, citation);
+      const range = source === null ? null : resolveCitationRange(source, citation);
+      if (source !== null && range !== null) anchor = { source, range, viewport: owner.body };
     }
-    return observeCitationCommentSource({ anchor, citation: cited, onUnavailable: onSourceUnavailable });
-  }, [open, sourceAnchor]);
+    const close = () => {
+      if (settleDraft()) commentEditor?.onOpenChange(false);
+      else if (sourceAnchor !== undefined) setLostAnchor(sourceAnchor);
+    };
+    let stopHighlight: (() => void) | undefined;
+    if (anchor !== undefined) {
+      stopHighlight = observeCitationCommentSource({ anchor, citation, onUnavailable: () => { if (sourceAnchor !== undefined) close(); } });
+    }
+    return () => { contentRef.current = null; stopHighlight?.(); };
+  }, [citation, commentEditor, settleDraft, sourceAnchor]));
 
   let commentLabel = t("common.chat.citations.editComment");
   if (citation.comment === undefined) {
@@ -456,6 +448,8 @@ export function CitationChip({
       {/* Like T3 Code's citation chip: brand ink, the label underlined on hover, small actions beside it. */}
       <span
         data-citation-chip="true"
+        hidden={hidden}
+        ref={chipRef}
         data-citation-chip-id={chipId}
         className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-[hsl(var(--brand-emphasis-border))] bg-[hsl(var(--brand-emphasis-surface))] py-0.5 pl-1.5 pr-0.5 align-middle text-xs font-medium leading-normal text-[hsl(var(--brand-emphasis))]"
       >
@@ -474,6 +468,7 @@ export function CitationChip({
           // A plain button, not a Radix trigger: a trigger would register itself as a second anchor.
           <button
             ref={pencilRef}
+            data-anchor={sourceAnchor === undefined ? "chip" : "quote"}
             type="button"
             aria-label={commentLabel}
             aria-haspopup="dialog"
@@ -502,6 +497,7 @@ export function CitationChip({
       {commentEditor !== undefined && (
         <PopoverPrimitive.Portal>
           <PopoverPrimitive.Content
+            ref={popoverRef}
             side={sourceAnchor === undefined ? "top" : "bottom"}
             align="end"
             sideOffset={6}
@@ -510,6 +506,9 @@ export function CitationChip({
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               interactedOutsideRef.current = false;
+              draftRef.current = null;
+              if (hidden && sourceAnchor === undefined) commentEditor.onOpenChange(false);
+              else focusCommentInput(contentRef.current);
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();

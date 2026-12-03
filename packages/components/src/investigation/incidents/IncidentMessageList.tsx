@@ -2,7 +2,7 @@ import { memo, useCallback, useImperativeHandle, useRef, useState, type RefObjec
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
-import { useCitationRevealer } from "../../chat/CitationControls";
+import { useCitationRevealerRef } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
@@ -113,7 +113,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   const stopRevealRef = useRef<(() => void) | null>(null);
   const revealingRef = useRef(0);
   const revealCountRef = useRef(0);
-  useCitationRevealer(threadId, (citation, onSettled) => {
+  const revealRef = useCitationRevealerRef(threadId, (citation, onSettled) => {
     const reveal = revealCountRef.current + 1;
     revealCountRef.current = reveal;
     revealingRef.current = reveal;
@@ -202,7 +202,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     };
   }, [listRef]);
   return (
-    <>
+    <div ref={revealRef} className="contents">
       <LegendList<ChatMessage>
         ref={attachList}
         data={messages}
@@ -251,6 +251,6 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         // 24px under the last message so it never sits against the composer, even before the list settles at the end.
         ListFooterComponent={<div className="h-6" />}
       />
-    </>
+    </div>
   );
 });

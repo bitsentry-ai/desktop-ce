@@ -9,8 +9,10 @@ import { hasDesktopIncidentsApi } from '../investigation/incidents/incidentDeskt
 import type { IncidentThread } from '../investigation/incidents/types'
 import { loadRunbookNavItems, readLocalRunbookNavItems, type RunbookNavItem } from '../layout/runbook-nav'
 import { useRunbooksService } from '../services/hooks'
-import { useOptionalTheme } from '../theme'
+import { toggleTheme } from '../theme'
 import {
+  createCommandPalette,
+  installGlobalShortcuts,
   CommandPaletteHost,
   CommandPaletteProvider,
   defaultNavigationCommands,
@@ -58,12 +60,29 @@ function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
   return data ?? cached
 }
 
+const desktopPalette = createCommandPalette()
+
+function desktopCommands(go: (path: string) => void) {
+  const palette = desktopPalette.getSnapshot()
+  if (!palette.open) return []
+  return defaultNavigationCommands(go, {
+    routes: { settings: '/app-settings' },
+    togglePalette: palette.togglePalette,
+    showShortcuts: palette.openShortcuts,
+    newIncident: () => { void startNewDesktopIncident(go) },
+    toggleTheme,
+  })
+}
+
+export function installDesktopShortcuts(go: (path: string) => void) {
+  return installGlobalShortcuts(() => desktopCommands(go))
+}
+
 function DesktopCommandPaletteHost() {
   const { t } = useTranslation()
   const formatters = useFormatters()
   const navigate = useNavigate()
   const palette = useCommandPalette()
-  const theme = useOptionalTheme()
   const incidents = useIncidentListStore(selectRecentIncidents)
   const runbooks = usePaletteRunbooks(palette.open)
 
@@ -86,15 +105,7 @@ function DesktopCommandPaletteHost() {
   let commands: ShortcutCommand[] = [];
   let groups: CommandPaletteGroup[] = [];
   if (palette.open) {
-    commands = defaultNavigationCommands(go, {
-      routes: { settings: '/app-settings' },
-      togglePalette: palette.togglePalette,
-      showShortcuts: palette.openShortcuts,
-      newIncident: () => {
-        void startNewDesktopIncident(go)
-      },
-      toggleTheme: theme?.toggleTheme,
-    });
+    commands = desktopCommands(go)
     groups = [
       {
         id: 'recent-incidents',
@@ -134,7 +145,7 @@ function DesktopCommandPaletteHost() {
 /** The desktop command palette (⌘K) and keyboard shortcuts. Wrap the shell so a navbar can open the palette. */
 export function DesktopCommandPalette({ children }: { children?: ReactNode }) {
   return (
-    <CommandPaletteProvider>
+    <CommandPaletteProvider palette={desktopPalette}>
       {children}
       <DesktopCommandPaletteHost />
     </CommandPaletteProvider>

@@ -1,3 +1,4 @@
+import { installDesktopShortcuts } from './DesktopCommandPalette'
 import { installComposerModifiers } from '../chat/composerDispatch'
 import { installIncidentSessions } from '../investigation/incidents/useIncidentAgentEvents'
 import { installIncidentProviderUpdates } from '../investigation/incidents/useIncidentProviderSelection'
@@ -18,7 +19,7 @@ import { traceDesktopNavigation } from './DesktopSentryRenderer'
 import { installDesktopFeedbackPrompts } from './DesktopBetaFeedbackPrompts'
 import { startTour } from '../tutorial/useTour'
 import { installNavbar } from '../layout/Navbar'
-import { ThemeProvider } from '../theme'
+import { installTheme, ThemeProvider } from '../theme'
 
 const E2E_ENABLED_STORAGE_KEY = 'bitsentry.e2e.enabled'
 const E2E_INITIAL_ROUTE_STORAGE_KEY = 'bitsentry.e2e.initialRoute'
@@ -68,6 +69,7 @@ export async function renderDesktopRendererEntry(options: {
 
   const container = document.getElementById('root') as HTMLElement
   const root = createRoot(container)
+  installTheme()
   const queryClient = new QueryClient()
 
   const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
@@ -82,6 +84,7 @@ export async function renderDesktopRendererEntry(options: {
     path: '*',
     element: <DesktopStateBootstrap workspace={workspace}><App /></DesktopStateBootstrap>,
   }], { initialEntries: [readInitialRoute()] })
+  const stopShortcuts = installDesktopShortcuts((path) => { void router.navigate(path) })
   const navbar = installNavbar(queryClient, services)
   let previousPath: string | undefined
   let previousSection: string | undefined
@@ -139,6 +142,7 @@ export async function renderDesktopRendererEntry(options: {
     stopWorkspace()
     stopSessions?.()
     stopIncidentProviderUpdates()
+    stopShortcuts()
     navbar.dispose()
     stopCatalog()
     stopNavigation()

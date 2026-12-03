@@ -1,7 +1,8 @@
+import { useQuery, QueryClient } from "@tanstack/react-query";
 import { useActionPermissions } from "../services/context";
 import {
-  useCallback,
-  useEffect,
+  useMemo,
+  useSyncExternalStore,
   useState,
   type ReactNode,
 } from "react";
@@ -798,6 +799,43 @@ function ResultsList({
   );
 }
 
+function resultHistory(runbooks: ReturnType<typeof useRunbooksService>) {
+  let snapshot = { results: loadResults(), traceMap: loadResultTraces() };
+  const listeners = new Set<() => void>();
+  const publish = (results: StoredRunResult[], id: string, execution: RunbookExecutionRecord) => {
+    snapshot = { results, traceMap: { ...snapshot.traceMap, [id]: { execution } } };
+    listeners.forEach((notify) => notify());
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      const stop = runbooks.onExecutionEvent((event) => {
+        publish(mergeExecutionEventIntoResults(snapshot.results, event), event.resultId, event.execution);
+      });
+      return () => { listeners.delete(notify); stop(); };
+    },
+    async load(result: StoredRunResult, signal: AbortSignal) {
+      if (!isUuid(result.executionId)) return null;
+      const cached = snapshot.traceMap[result.id]?.execution;
+      if (cached?.executionId === result.executionId) return cached;
+      const execution = await runbooks.getExecution(result.executionId);
+      if (signal.aborted || execution === null || snapshot.traceMap[result.id]?.execution !== cached) return execution;
+      const results = snapshot.results.map((item) => {
+        if (item.id !== result.id) return item;
+        return {
+          ...item,
+          status: execution.status,
+          completedAt: execution.completedAt ?? item.completedAt,
+          completionReason: execution.completionReason ?? item.completionReason,
+        };
+      });
+      publish(results, result.id, execution);
+      return execution;
+    },
+  };
+}
+
 export default function ResultsPage() {
   const { t } = useTranslation();
   const runbooks = useRunbooksService();
@@ -807,9 +845,9 @@ export default function ResultsPage() {
   const activeId = searchParams.get("id");
   const runbookFilter = searchParams.get("runbook");
   const viewMode = searchParams.get("view");
-  const [results, setResults] = useState<StoredRunResult[]>(loadResults);
-  const [traceMap, setTraceMap] =
-    useState<Record<string, ResultTraceMemory>>(loadResultTraces);
+  const history = useMemo(() => resultHistory(runbooks), [runbooks]);
+  const { results, traceMap } = useSyncExternalStore(history.subscribe, history.getSnapshot, history.getSnapshot);
+  const [client] = useState(() => new QueryClient());
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
   const { canOperate, operatorTitle } = useActionPermissions();
   // Which panel shows below lg; at lg+ all three are visible side by side.
@@ -851,69 +889,14 @@ export default function ResultsPage() {
     activeExecution = traceMap[activeId]?.execution ?? null;
   }
 
-  const syncExecution = useCallback(
-    (resultId: string, execution: RunbookExecutionRecord) => {
-      setTraceMap((prev) => ({
-        ...prev,
-        [resultId]: { execution },
-      }));
-      setResults((prev) =>
-        prev.map((result) => {
-          if (result.id !== resultId) {
-            return result;
-          }
-
-          return {
-            ...result,
-            status: execution.status,
-            completedAt: execution.completedAt ?? result.completedAt,
-            completionReason:
-              execution.completionReason ?? result.completionReason,
-          };
-        }),
-      );
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!isUuid(activeResult?.executionId)) return;
-    const cachedExecution = traceMap[activeResult.id]?.execution;
-    if (cachedExecution?.executionId === activeResult.executionId) return;
-
-    let cancelled = false;
-
-    void runbooks.getExecution(activeResult.executionId).then((execution) => {
-      if (!cancelled && execution !== null) {
-        syncExecution(activeResult.id, execution);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    activeResult?.executionId,
-    activeResult?.id,
-    runbooks,
-    syncExecution,
-    traceMap,
-  ]);
-
-  useEffect(() => {
-    return runbooks.onExecutionEvent(
-      ({ resultId, executionId, incidentThreadId, execution }) => {
-        setTraceMap((prev) => ({
-          ...prev,
-          [resultId]: { execution },
-        }));
-
-        setResults((previous) => mergeExecutionEventIntoResults(previous, {
-          resultId, executionId, incidentThreadId, execution,
-        }));
-      },
-    );
-  }, [runbooks]);
+  useQuery({
+    queryKey: ["result-execution", activeId, activeResult?.executionId],
+    enabled: isUuid(activeResult?.executionId),
+    queryFn: ({ signal }) => activeResult === null ? null : history.load(activeResult, signal),
+    networkMode: "always",
+    retry: false,
+    refetchOnWindowFocus: false,
+  }, client);
 
   const [previousActiveExecution, setPreviousActiveExecution] = useState(activeExecution);
   if (previousActiveExecution !== activeExecution) {

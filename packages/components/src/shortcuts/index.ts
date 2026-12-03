@@ -28,9 +28,10 @@ export {
   type ShortcutIcon,
 } from "./registry";
 export { filterByQuery, scoreItem, scoreText } from "./filter";
-export { readShortcutContext, useGlobalShortcuts } from "./useGlobalShortcuts";
+export { readShortcutContext, installGlobalShortcuts } from "./useGlobalShortcuts";
 export { Kbd, Keycap, keyGlyph, type KbdProps } from "./Kbd";
 export {
+  createCommandPalette,
   CommandPaletteProvider,
   useCommandPalette,
   type CommandPaletteState,

@@ -21,7 +21,7 @@ import {
   useIncidentCitations,
   useIncidentDraftStore,
 } from "@bitsentry-ce/components/investigation/incidents/incidentDraftStore";
-import { CitationChip, CitationSelectionToolbar, useCitationRevealer } from "@bitsentry-ce/components/chat/CitationControls";
+import { CitationChip, CitationSelectionToolbar, useCitationRevealerRef } from "@bitsentry-ce/components/chat/CitationControls";
 import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
@@ -248,12 +248,12 @@ describe("a citation's comment in the composer", () => {
     expect(editor.onCancel).toHaveBeenCalled();
   });
 
-  it("saves a typed comment when the chip is hidden for a question", () => {
+  it("saves a typed comment when the chip is hidden for a question", async () => {
     const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
     const { rerender } = render(chip(false));
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
-    rerender(chip(true));
+    await act(async () => { rerender(chip(true)); });
     expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
     expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -271,7 +271,7 @@ describe("a citation's comment in the composer", () => {
     expect(byChip.onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("saves and closes an open comment when a step's buttons take the composer's place", () => {
+  it("saves and closes an open comment when a step's buttons take the composer's place", async () => {
     const onCitationCommentChange = vi.fn();
     const onOpenChange = vi.fn();
     const onSend = vi.fn();
@@ -289,7 +289,7 @@ describe("a citation's comment in the composer", () => {
     );
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
-    rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
+    await act(async () => { rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } })); });
     expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onSend).not.toHaveBeenCalled();
@@ -331,8 +331,8 @@ describe("a sent message with a citation", () => {
   it("shows the quote as a card in its context, with the comment, and goes to the source", () => {
     const reveal = vi.fn();
     function Thread() {
-      useCitationRevealer("incident-1", reveal);
-      return <ChatBubble msg={{ kind: "user", text: joinCitations([citation], "Should we?") }} />;
+      const listRef = useCitationRevealerRef("incident-1", reveal);
+      return <div ref={listRef}><ChatBubble msg={{ kind: "user", text: joinCitations([citation], "Should we?") }} /></div>;
     }
     render(<Thread />);
 

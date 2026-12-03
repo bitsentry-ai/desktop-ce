@@ -4,10 +4,12 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createCommandPalette,
+  installGlobalShortcuts,
   CommandPaletteHost,
   CommandPaletteProvider,
   defaultNavigationCommands,
-  useCommandPalette,
+  type ShortcutCommand,
   type CommandPaletteGroup,
 } from "@bitsentry-ce/components/shortcuts";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
@@ -23,21 +25,20 @@ spyOnTranslation((key) =>
   })[key] ?? key,
 );
 
-function Harness({ navigate, groups }: { navigate: (to: string) => void; groups?: CommandPaletteGroup[] }) {
-  const palette = useCommandPalette();
-  const commands = defaultNavigationCommands(navigate, {
-    togglePalette: palette.togglePalette,
-    showShortcuts: palette.openShortcuts,
-    newIncident: () => navigate("new"),
-  });
-  return <CommandPaletteHost commands={commands} groups={groups} />;
-}
+let stopShortcuts: (() => void) | undefined;
 
 function renderPalette(groups?: CommandPaletteGroup[]) {
   const navigate = vi.fn();
+  const palette = createCommandPalette();
+  const commands: ShortcutCommand[] = defaultNavigationCommands(navigate, {
+    togglePalette: palette.getSnapshot().togglePalette,
+    showShortcuts: palette.getSnapshot().openShortcuts,
+    newIncident: () => navigate("new"),
+  });
+  stopShortcuts = installGlobalShortcuts(() => commands);
   render(
-    <CommandPaletteProvider>
-      <Harness navigate={navigate} groups={groups} />
+    <CommandPaletteProvider palette={palette}>
+      <CommandPaletteHost commands={commands} groups={groups} />
     </CommandPaletteProvider>,
   );
   return navigate;
@@ -51,6 +52,7 @@ function press(key: string, init: KeyboardEventInit = {}) {
 
 afterEach(() => {
   cleanup();
+  stopShortcuts?.();
 });
 
 describe("CommandPalette", () => {

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
+import { useNow } from '../hooks/useNow';
 
 import type {
   ActivityTimelineQuery,
@@ -187,41 +188,22 @@ export function useAuthSession() {
   return runtime.getAuthSession();
 }
 
+function subscribeConnection(notify: () => void) {
+  window.addEventListener("online", notify);
+  window.addEventListener("offline", notify);
+  window.addEventListener("bitsentry:connection-status", notify);
+  return () => {
+    window.removeEventListener("online", notify);
+    window.removeEventListener("offline", notify);
+    window.removeEventListener("bitsentry:connection-status", notify);
+  };
+}
+
 export function useConnectionStatus() {
   const { runtime } = useBitsentryServices();
-  const [connected, setConnected] = useState<boolean>(() => {
-    if (runtime !== undefined) {
-      return runtime.getConnectionStatus();
-    }
-
-    return navigator.onLine;
-  });
-
-  useEffect(() => {
-    const update = () => {
-      if (runtime !== undefined) {
-        setConnected(runtime.getConnectionStatus());
-        return;
-      }
-
-      setConnected(navigator.onLine);
-    };
-
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    window.addEventListener("bitsentry:connection-status", update);
-    const timer = window.setInterval(update, 10000);
-
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-      window.removeEventListener("bitsentry:connection-status", update);
-      window.clearInterval(timer);
-    };
-  }, [runtime]);
-
-  return connected;
+  useNow(10_000);
+  const read = () => runtime?.getConnectionStatus() ?? navigator.onLine;
+  return useSyncExternalStore(subscribeConnection, read, read);
 }
 
 export function useAppLogout() {
