@@ -88,6 +88,7 @@ export async function renderDesktopRendererEntry(options: {
     if (pathname.startsWith('/incidents')) {
       editedIncident = openIncidentRoute(search, editedIncident, (path) => { void router.navigate(path, { replace: true }) })
     } else {
+      editedIncident = null
       leaveIncidentSessions()
     }
     trackRoute(pathname, hash)

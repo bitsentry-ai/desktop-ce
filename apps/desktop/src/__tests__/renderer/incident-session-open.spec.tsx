@@ -29,4 +29,18 @@ describe("opening an incident session", () => {
     expect(getStatus).toHaveBeenCalledTimes(2);
     expect(getStatus).toHaveBeenCalledWith("session-1");
   });
+
+  it("reconciles every persisted session after the list loads", async () => {
+    localStorage.setItem("bitsentry_incidents", JSON.stringify([
+      { id: "incident-1", title: "First", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-1" },
+      { id: "incident-2", title: "Second", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-2" },
+    ]));
+    const getStatus = vi.fn(async () => null);
+    const agent = createAgentServicePort({ getStatus });
+    stop = installIncidentSessions(agent, new QueryClient());
+
+    await openIncidentSession("incident-1");
+
+    expect(getStatus).toHaveBeenCalledWith("session-2");
+  });
 });

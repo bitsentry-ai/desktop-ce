@@ -112,7 +112,7 @@ export function useIncidentPersistence(activeId: string | null) {
    * loaded is never dropped.
    */
   const appendThreadMessages = (incidentId: string, added: ChatMessage[]) => {
-    setMessagesMap((prev) => ({ ...prev, [incidentId]: [...(prev[incidentId] ?? []), ...added] }));
+    setMessagesMap((prev) => ({ ...prev, [incidentId]: [...(prev[incidentId] ?? messagesMap[incidentId] ?? []), ...added] }));
     if (!isDesktopIncidents) return;
     void appendDesktopIncidentMessages(incidentId, added).catch((error: unknown) => {
       console.error("Failed to save incident messages to desktop store:", error);

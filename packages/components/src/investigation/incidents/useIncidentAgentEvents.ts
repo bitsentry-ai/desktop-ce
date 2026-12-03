@@ -336,10 +336,10 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       return false;
     }
   };
-  const refreshOpenedIncident = async (incident: IncidentThread) => {
+  const refreshOpenedIncident = async (incident: IncidentThread, hydrate = true) => {
     const incidentId = incident.id;
     const sessionId = incident.sessionId;
-    if (sessionId === undefined || !await hydrateOpenedIncident(incidentId)) return;
+    if (sessionId === undefined || (hydrate && !await hydrateOpenedIncident(incidentId))) return;
     try {
       const data = await client.fetchQuery({
         queryKey: ["incident-session", incidentId, sessionId],
@@ -368,7 +368,8 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
     if (incident === undefined) return;
     await restoreOpenedIncident(incident);
-    await refreshOpenedIncident(incident);
+    const incidents = useIncidentListStore.getState().incidents;
+    await Promise.all(incidents.map((row) => refreshOpenedIncident(row, row.id === incidentId)));
   };
   incidentSessionsInstalled = true;
   return () => {
