@@ -41,7 +41,7 @@ function tick() {
 }
 
 /** Updates relative times at the requested interval and immediately after a deadline. */
-export function useNow(intervalMs = 60_000, refreshAt?: number | null): number {
+export function useNow(intervalMs: number | null = 60_000, refreshAt?: number | null): number {
   const [clock] = useState(() => {
     let snapshot = Date.now();
     return {
@@ -53,6 +53,7 @@ export function useNow(intervalMs = 60_000, refreshAt?: number | null): number {
   });
   const subscribe = useCallback(
     (notify: () => void) => {
+      if (intervalMs === null) return () => {};
       const listener: ClockListener = {
         interval: intervalMs,
         nextTick: Date.now() + intervalMs,

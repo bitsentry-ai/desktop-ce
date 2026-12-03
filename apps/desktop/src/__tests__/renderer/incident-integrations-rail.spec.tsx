@@ -76,7 +76,7 @@ function Host({ resources, operations, deliveries, threadId = 'incident-1', runb
 }) {
   const [runbookOpen, setRunbookOpen] = useState(runbookOpenAtStart)
   const closeRunbookRail = useCallback(() => { setRunbookOpen(false) }, [])
-  const rail = useIntegrationsRailState({ incidentId: threadId, runbookRailOpen: runbookOpen, closeRunbookRail })
+  const rail = useIntegrationsRailState({ incidentId: threadId, runbookRailOpen: runbookOpen, closeRunbookRail, resources, operations, deliveries })
   return (
     <BitsentryServicesProvider services={services}>
       <button type="button" aria-pressed={runbookOpen} onClick={() => { setRunbookOpen((open) => !open) }}>Runbook Results</button>
@@ -84,7 +84,7 @@ function Host({ resources, operations, deliveries, threadId = 'incident-1', runb
       <textarea aria-label="Message" />
       <IncidentIntegrationsRail
         threadId={threadId} disabled={disabled} isOpen={rail.open} view={rail.view} focusOnOpen={rail.openedByUser}
-        onViewChange={rail.setView} onClose={rail.close} resources={resources} operations={operations} deliveries={deliveries} onSummaryChange={rail.reportSummary}
+        onViewChange={rail.setView} onClose={rail.close} resources={resources} operations={operations} deliveries={deliveries} data={rail.data}
       />
     </BitsentryServicesProvider>
   )

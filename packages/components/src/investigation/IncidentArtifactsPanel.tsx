@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { AlertTriangle, BookOpen, ChevronDown, Clock, FileText, Layers, Link2, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { DEADLINE_LEVELS, needsAction, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationOperation, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -6,7 +6,7 @@ import { Badge } from "../ui/badge";
 import { cn } from "../lib/utils";
 import type { ArtifactsFilter, ArtifactsPanelState, ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { RunbookResultsView, useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { usePolledRows, useSourceActions } from "./IncidentIntegrationsRail";
+import { usePolledRows, useRailFocus, useSourceActions } from "./IncidentIntegrationsRail";
 import { orderOperations, useOperationDecisions, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
@@ -109,44 +109,21 @@ function earliestDeadlineAt(rows: IntegrationResource[]): number | null {
   return dueTimes.length === 0 ? null : Math.min(...dueTimes);
 }
 
-/**
- * Every artifact of one Incident in a single panel beside the chat: the sources the agent read, the runbook results, the
- * ticket actions and the webhook deliveries. What waits for the engineer is on top, and the filters narrow it to one kind.
- * The host decides when it is open and keys it by incident; its data, its polling and its approvals are those of the
- * rails it replaces.
- */
-export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = false, onFilterChange, onClose, threadId, disabled, messages, sessionId, onRevisionRequested, resources, operations, deliveries, onSummaryChange }: {
-  isOpen: boolean;
-  filter: ArtifactsFilter;
-  focusOnOpen?: boolean;
-  onFilterChange(filter: ArtifactsFilter): void;
-  onClose(): void;
+interface ArtifactSources {
   threadId: string;
-  disabled: boolean;
   messages: IncidentArtifactsMessage[];
   sessionId?: string | null;
-  onRevisionRequested?(requestedEdit: string): void;
   resources?: IntegrationResourcesPort;
   operations?: IntegrationOperationsPort;
   deliveries?: IntegrationDeliveriesPort;
-  onSummaryChange?(summary: ArtifactsPanelSummary): void;
-}) {
-  const { t } = useTranslation();
-  const footerId = useId();
-  const asideRef = useRef<HTMLElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const runbookSectionRef = useRef<HTMLElement>(null);
-  const [footerOpen, setFooterOpen] = useState(false);
+}
 
+export function useIncidentArtifactsData({ threadId, messages, sessionId, resources, operations, deliveries }: ArtifactSources) {
   const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000);
   const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500);
   const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000);
   const runbookSelection = useRunbookResultsSelection(threadId);
   const runbookResults = useRunbookResults({ messages, incidentId: threadId, sessionId, selection: runbookSelection });
-  const sourceActions = useSourceActions(resources, sources.refresh);
-  const decisions = useOperationDecisions({ threadId, service: operations, onRefresh: actions.refresh });
-  const execution = useExecutionPanelState(sources.rows);
-  const cards = useOpenCards();
   const { summary: runbookSummary } = runbookResults;
 
   const operationRows = useMemo(() => orderOperations(actions.rows), [actions.rows]);
@@ -163,30 +140,46 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
     [pendingOperations, runbookSummary.pendingDrafts],
   );
   const summary = useMemo<ArtifactsPanelSummary>(() => ({ total, needYou, runbookCount: runbookSummary.count, pendingIds }), [needYou, pendingIds, runbookSummary.count, total]);
-  useEffect(() => { onSummaryChange?.(summary); }, [onSummaryChange, summary]);
+  return { sources, actions, deliveryRows, runbookResults, operationRows, deliveryList, pendingOperations, reviewDeliveries, dueTickets, now, summary, resources, operations, deliveries };
+}
 
-  // A request that just arrived is opened, so the exact change is in front of the engineer before anything is approved.
-  const knownOperationsRef = useRef(new Set<string>());
-  const { show: showCard } = cards;
-  useEffect(() => {
-    const known = knownOperationsRef.current;
-    const arrived = operationRows.filter((row) => !known.has(row.id));
-    arrived.forEach((row) => known.add(row.id));
+/**
+ * Every artifact of one Incident in a single panel beside the chat: the sources the agent read, the runbook results, the
+ * ticket actions and the webhook deliveries. What waits for the engineer is on top, and the filters narrow it to one kind.
+ * The host decides when it is open and keys it by incident; its data, its polling and its approvals are those of the
+ * rails it replaces.
+ */
+export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = false, onFilterChange, onClose, threadId, disabled, onRevisionRequested, data }: {
+  isOpen: boolean;
+  filter: ArtifactsFilter;
+  focusOnOpen?: boolean;
+  onFilterChange(filter: ArtifactsFilter): void;
+  onClose(): void;
+  threadId: string;
+  disabled: boolean;
+  onRevisionRequested?(requestedEdit: string): void;
+  data: ReturnType<typeof useIncidentArtifactsData>;
+}) {
+  const { sources, actions, deliveryRows, runbookResults, operationRows, deliveryList, pendingOperations, reviewDeliveries, dueTickets, now, summary: { total, needYou }, resources, operations, deliveries } = data;
+  const { summary: runbookSummary } = runbookResults;
+  const { t } = useTranslation();
+  const footerId = useId();
+  const asideRef = useRailFocus(isOpen, focusOnOpen);
+  const runbookSectionRef = useRef<HTMLElement>(null);
+  const [footerOpen, setFooterOpen] = useState(false);
+
+  const sourceActions = useSourceActions(resources, sources.refresh);
+  const decisions = useOperationDecisions({ threadId, service: operations, onRefresh: actions.refresh });
+  const execution = useExecutionPanelState(sources.rows);
+  const cards = useOpenCards();
+  const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set());
+  const arrived = operationRows.filter((row) => !known.has(row.id));
+  if (arrived.length > 0) {
+    setKnown(new Set([...known, ...arrived.map((row) => row.id)]));
     const awaiting = arrived.find((row) => row.status === "proposed");
-    if (awaiting !== undefined) showCard(operationCardId(awaiting.id));
-  }, [operationRows, showCard]);
+    if (awaiting !== undefined) cards.show(operationCardId(awaiting.id));
+  }
 
-  useEffect(() => {
-    const aside = asideRef.current;
-    if (aside === null) return;
-    if (isOpen) {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && !aside.contains(active)) returnFocusRef.current = active;
-      if (focusOnOpen) aside.focus({ preventScroll: true });
-      return;
-    }
-    if (aside.contains(document.activeElement)) returnFocusRef.current?.focus();
-  }, [focusOnOpen, isOpen]);
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); }
   };

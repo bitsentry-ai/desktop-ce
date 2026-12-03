@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { z } from "zod";
 
 export const artifactsFilterSchema = z.enum([
@@ -23,7 +23,6 @@ export interface ArtifactsPanelSummary {
   pendingIds: string[];
 }
 export const EMPTY_ARTIFACTS_SUMMARY: ArtifactsPanelSummary = { total: 0, needYou: 0, runbookCount: 0, pendingIds: [] };
-const summaryKey = (summary: ArtifactsPanelSummary) => [summary.total, summary.needYou, summary.runbookCount, summary.pendingIds.join(",")].join("|");
 
 export interface ArtifactsPanelState {
   open: boolean;
@@ -34,7 +33,6 @@ export interface ArtifactsPanelState {
   toggle(): void;
   close(): void;
   setFilter(filter: ArtifactsFilter): void;
-  reportSummary(summary: ArtifactsPanelSummary): void;
 }
 
 interface PanelUiState { incidentId: string | null; open: boolean; openedByUser: boolean; filter: ArtifactsFilter }
@@ -47,19 +45,13 @@ const forIncident = (state: PanelUiState, incidentId: string | null) => (state.i
  * draft arrives that was not seen before. Polling the same item again, or a panel the engineer dismissed, never
  * reopens it. A panel that opens by itself shows everything, so what needs the engineer is at the top.
  */
-export function useArtifactsPanelState({ incidentId }: { incidentId: string | null }): ArtifactsPanelState {
+export function useArtifactsPanelState({ incidentId, summary }: { incidentId: string | null; summary: ArtifactsPanelSummary }): ArtifactsPanelState {
   const [ui, setUi] = useState<PanelUiState>(() => closedPanel(incidentId));
-  const [summaryState, setSummaryState] = useState<{ incidentId: string | null; summary: ArtifactsPanelSummary }>({ incidentId, summary: EMPTY_ARTIFACTS_SUMMARY });
-  const seenPendingRef = useRef<{ incidentId: string | null; ids: Set<string> }>({ incidentId, ids: new Set() });
-  const resultsOpenedRef = useRef<string | null>(null);
+  const [seen, setSeen] = useState({ incidentId, ids: new Set<string>(), openedResults: false });
   const current = forIncident(ui, incidentId);
-  const summary = summaryState.incidentId === incidentId ? summaryState.summary : EMPTY_ARTIFACTS_SUMMARY;
 
   const update = useCallback((patch: Partial<Omit<PanelUiState, "incidentId">>) => {
     setUi((previous) => ({ ...forIncident(previous, incidentId), ...patch }));
-  }, [incidentId]);
-  const reportSummary = useCallback((next: ArtifactsPanelSummary) => {
-    setSummaryState((previous) => (previous.incidentId === incidentId && summaryKey(previous.summary) === summaryKey(next) ? previous : { incidentId, summary: next }));
   }, [incidentId]);
   const toggle = () => {
     setUi((previous) => {
@@ -70,16 +62,13 @@ export function useArtifactsPanelState({ incidentId }: { incidentId: string | nu
   const close = () => { update({ open: false }); };
   const setFilter = (filter: ArtifactsFilter) => { update({ filter }); };
 
-  useEffect(() => {
-    if (seenPendingRef.current.incidentId !== incidentId) seenPendingRef.current = { incidentId, ids: new Set() };
-    const seen = seenPendingRef.current.ids;
-    const arrived = summary.pendingIds.filter((id) => !seen.has(id));
-    arrived.forEach((id) => seen.add(id));
-    const firstResults = summary.runbookCount > 0 && resultsOpenedRef.current !== incidentId;
-    if (firstResults) resultsOpenedRef.current = incidentId;
-    if ((arrived.length === 0 && !firstResults) || current.open) return;
-    update({ open: true, openedByUser: false, filter: "all" });
-  }, [current.open, incidentId, summary.pendingIds, summary.runbookCount, update]);
+  const previous = seen.incidentId === incidentId ? seen : { incidentId, ids: new Set<string>(), openedResults: false };
+  const arrived = summary.pendingIds.filter((id) => !previous.ids.has(id));
+  const firstResults = summary.runbookCount > 0 && !previous.openedResults;
+  if (firstResults || arrived.length > 0) {
+    setSeen({ incidentId, ids: new Set([...previous.ids, ...arrived]), openedResults: previous.openedResults || firstResults });
+    if (!current.open) update({ open: true, openedByUser: false, filter: "all" });
+  } else if (seen.incidentId !== incidentId) setSeen(previous);
 
-  return { open: current.open, openedByUser: current.openedByUser, filter: current.filter, summary, toggle, close, setFilter, reportSummary };
+  return { open: current.open, openedByUser: current.openedByUser, filter: current.filter, summary, toggle, close, setFilter };
 }

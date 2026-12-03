@@ -1,5 +1,6 @@
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../services/context";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { RunbookRecord, RunbookExecutionRecord } from "../services/contracts";
@@ -84,28 +85,37 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const { runbooks } = useBitsentryServices();
   const { t } = useTranslation();
   const parametersId = useId();
-  const [catalog, setCatalog] = useState<RunbookRecord[]>([]);
-  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } },
+  }));
+  const catalogQuery = useQuery({
+    queryKey: ["knowledge-runbooks", threadId],
+    queryFn: () => runbooks.list(),
+    enabled: active,
+    refetchInterval: active ? 5000 : false,
+    refetchIntervalInBackground: true,
+  }, client);
+  const catalog = catalogQuery.data ?? [];
+  const catalogLoaded = catalogQuery.isFetched;
   const [selected, setSelected] = useState<RunbookRecord | null>(null);
   const [parameters, setParameters] = useState("{}");
   const [approved, setApproved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loadError, setLoadError] = useState(false);
   const [executeError, setExecuteError] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
   const [executionId, setExecutionId] = useState<string | null>(null);
-  const [execution, setExecution] = useState<RunbookExecutionRecord | null>(null);
-  const currentExecution = execution?.executionId === executionId ? execution : null;
+  const executionQuery = useQuery({
+    queryKey: ["knowledge-execution", executionId],
+    enabled: executionId !== null,
+    queryFn: () => executionId === null ? null : runbooks.getExecution(executionId),
+    refetchInterval: 2000,
+    refetchIntervalInBackground: true,
+  }, client);
+  const currentExecution = executionQuery.data;
+  const loadError = catalogQuery.isError || executionQuery.isError;
   // One explicit Run click owns one key: it is kept only while that same click is retried, and dropped once it is accepted.
   const attempt = useRef<{ canonical: string; nonce: string } | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    let alive = true;
-    const refresh = async () => { try { const rows = await runbooks.list(); if (alive) { setCatalog(rows); setCatalogLoaded(true); setLoadError(false); } } catch { if (alive) { setCatalogLoaded(true); setLoadError(true); } } };
-    void refresh(); const timer = setInterval(() => { void refresh(); }, 5000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [runbooks, active]);
   // The approval covers exactly the steps that were shown. When they change, or the runbook disappears, it no longer applies.
   if (selected) {
     const fresh = catalog.find((row) => row.id === selected.id);
@@ -115,13 +125,6 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
       setChanged(true);
     }
   }
-  useEffect(() => {
-    if (!executionId) return;
-    let alive = true;
-    const refresh = async () => { try { const value = await runbooks.getExecution(executionId); if (alive) { setExecution(value); setLoadError(false); } } catch { if (alive) setLoadError(true); } };
-    void refresh(); const timer = setInterval(() => { void refresh(); }, 2000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [executionId, runbooks]);
   async function execute() {
     if (!selected || !approved || disabled || busy) return;
     setBusy(true); setExecuteError(false); setRefusal(null);

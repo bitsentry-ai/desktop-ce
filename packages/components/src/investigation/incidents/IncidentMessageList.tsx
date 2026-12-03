@@ -1,4 +1,4 @@
-import { memo, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
@@ -138,11 +138,16 @@ export const IncidentMessageList = memo(function IncidentMessageList({
       },
     });
   });
-  // A reveal still waiting for its row belongs to this list, so it stops with it.
-  useEffect(() => () => { stopRevealRef.current?.(); }, []);
-
-  useEffect(() => {
-    const node = listRef.current?.getScrollableNode();
+  const detachScrollListeners = useRef<(() => void) | null>(null);
+  const attachList = useCallback((list: LegendListRef | null) => {
+    detachScrollListeners.current?.();
+    detachScrollListeners.current = null;
+    listRef.current = list;
+    if (list === null) {
+      stopRevealRef.current?.();
+      return;
+    }
+    const node = list.getScrollableNode();
     if (node === undefined) return;
     const stopFollowing = () => {
       if (!liveFollowRef.current) return;
@@ -186,7 +191,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     node.addEventListener("touchstart", markActive, { passive: true });
     node.addEventListener("focusin", markActive);
     document.addEventListener("keydown", onKeyDown);
-    return () => {
+    detachScrollListeners.current = () => {
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("touchmove", onTouchMove);
       node.removeEventListener("pointerdown", onPointerDown);
@@ -199,7 +204,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   return (
     <>
       <LegendList<ChatMessage>
-        ref={listRef}
+        ref={attachList}
         data={messages}
         extraData={providerKey}
         keyExtractor={keyExtractor}

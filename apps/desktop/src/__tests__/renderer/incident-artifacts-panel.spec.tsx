@@ -15,7 +15,7 @@ import { spyOnEnglishTranslation } from '../helpers/spyOnEnglishTranslation'
 
 spyOnEnglishTranslation()
 
-import IncidentArtifactsPanel, { ArtifactsPanelTrigger } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
+import IncidentArtifactsPanel, { ArtifactsPanelTrigger, useIncidentArtifactsData } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
 import { useArtifactsPanelState } from '@bitsentry-ce/components/investigation/artifacts-panel-state'
 import type { IncidentArtifactsMessage } from '@bitsentry-ce/components/investigation/IncidentArtifactsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
@@ -103,18 +103,23 @@ const deliveriesPort = (rows: { current: IntegrationDelivery[] }): IntegrationDe
 
 interface Ports { resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; deliveries?: IntegrationDeliveriesPort }
 /** The Incident host: the header button, the chat composer and the panel, with the one open state between them. */
-function Host({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, ...ports }: Ports & { threadId?: string; messages?: IncidentArtifactsMessage[]; disabled?: boolean }) {
-  const state = useArtifactsPanelState({ incidentId: threadId })
+function Panel({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, ...ports }: Ports & { threadId?: string; messages?: IncidentArtifactsMessage[]; disabled?: boolean }) {
+  const data = useIncidentArtifactsData({ threadId, messages, ...ports })
+  const state = useArtifactsPanelState({ incidentId: threadId, summary: data.summary })
   return (
-    <BitsentryServicesProvider services={services}>
+    <>
       <ArtifactsPanelTrigger state={state} />
       <textarea aria-label="Message" />
       <IncidentArtifactsPanel
-        key={threadId} threadId={threadId} disabled={disabled} messages={messages} isOpen={state.open} filter={state.filter} focusOnOpen={state.openedByUser}
-        onFilterChange={state.setFilter} onClose={state.close} onSummaryChange={state.reportSummary} {...ports}
+        key={threadId} threadId={threadId} disabled={disabled} isOpen={state.open} filter={state.filter} focusOnOpen={state.openedByUser}
+        onFilterChange={state.setFilter} onClose={state.close} data={data}
       />
-    </BitsentryServicesProvider>
+    </>
   )
+}
+
+function Host(props: Parameters<typeof Panel>[0]) {
+  return <BitsentryServicesProvider services={services}><Panel {...props} /></BitsentryServicesProvider>
 }
 
 const panel = () => document.querySelector('aside') as HTMLElement

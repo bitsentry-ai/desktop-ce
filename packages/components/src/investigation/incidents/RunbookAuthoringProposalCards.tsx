@@ -1,5 +1,6 @@
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Ban, Check, RefreshCw } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { ChatMessage, ToolCallCard } from "../../chat/types";
@@ -139,9 +140,15 @@ export function RunbookAuthoringProposalCards({
     }).catch(() => undefined);
   }, [agent, canDecideProposals, decisionSessionId, incidentId]);
 
-  useEffect(() => {
-    void refreshLiveProposals();
-  }, [refreshLiveProposals]);
+  const [client] = useState(() => new QueryClient());
+  useQuery({
+    queryKey: ["runbook-proposal-cards", incidentId, sessionId],
+    queryFn: async () => await refreshLiveProposals() ?? [],
+    enabled: canDecideProposals,
+    gcTime: 0,
+    staleTime: Infinity,
+    networkMode: "always",
+  }, client);
 
   const { canOperate, operatorTitle } = useActionPermissions();
   const runbookPermissions = useRunbookPermissions();

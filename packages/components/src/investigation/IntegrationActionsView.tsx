@@ -1,6 +1,6 @@
 import type { JsonObject } from '../json.types'
 import { useActionPermissions } from "../services/context";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AlertCircle, FileText, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -248,16 +248,17 @@ export function IntegrationActionsView({ threadId, rows, failed, disabled, servi
   const ordered = useMemo(() => orderOperations(rows), [rows]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const decisions = useOperationDecisions({ threadId, service, onRefresh });
-  const knownIdsRef = useRef(new Set<string>());
-  useEffect(() => {
-    const known = knownIdsRef.current;
-    const arrived = ordered.filter((row) => !known.has(row.id));
-    arrived.forEach((row) => known.add(row.id));
+  const [knownIds, setKnownIds] = useState<ReadonlySet<string>>(() => new Set());
+  const arrived = ordered.filter((row) => !knownIds.has(row.id));
+  if (arrived.length > 0) {
+    setKnownIds(new Set([...knownIds, ...arrived.map((row) => row.id)]));
     const awaiting = arrived.find((row) => row.status === "proposed");
-    if (awaiting !== undefined) { setSelectedId(awaiting.id); return; }
-    if (ordered.some((row) => row.id === selectedId)) return;
-    setSelectedId(preferredOperation(ordered)?.id ?? null);
-  }, [ordered, selectedId]);
+    if (awaiting !== undefined) setSelectedId(awaiting.id);
+  }
+  if (arrived.every((row) => row.status !== "proposed") && !ordered.some((row) => row.id === selectedId)) {
+    const preferredId = preferredOperation(ordered)?.id ?? null;
+    if (selectedId !== preferredId) setSelectedId(preferredId);
+  }
   const selected = ordered.find((row) => row.id === selectedId) ?? null;
   return <div className="flex min-h-0 flex-1 flex-col">
     {(failed || decisions.failed) && <p role="alert" className="mx-4 mt-4 shrink-0 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t("incidents.integrationWrites.error")}</p>}

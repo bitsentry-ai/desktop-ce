@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { BookOpen, Check, ChevronDown, Search } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { RunbookRecord } from "../services/contracts";
@@ -40,6 +40,10 @@ function RunbookContext({ runbook }: { runbook: PickerRunbook }) {
   </span>;
 }
 
+function scrollActiveOption(row: HTMLLIElement | null) {
+  row?.scrollIntoView?.({ block: "nearest" });
+}
+
 /**
  * An inline searchable chooser for a saved runbook. It opens in the flow of the rail, never over the chat, keeps its
  * results to a bounded scroll area, and only reports the choice: reviewing and running stay with the caller.
@@ -58,7 +62,7 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
   const optionId = useCallback((id: string) => `${baseId}-option-${id}`, [baseId]);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
+
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -83,16 +87,11 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
     onSelect(id);
     closePicker(true);
   }
-  useEffect(() => {
-    if (!open) return;
-    searchRef.current?.focus({ preventScroll: true });
-    containerRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [open]);
-  const activeOptionId = active?.id;
-  useEffect(() => {
-    if (!open || activeOptionId === undefined) return;
-    document.getElementById(optionId(activeOptionId))?.scrollIntoView?.({ block: "nearest" });
-  }, [activeOptionId, open, optionId]);
+  const focusSearch = useCallback((input: HTMLInputElement | null) => {
+    if (input === null) return;
+    input.focus({ preventScroll: true });
+    input.closest('[data-runbook-picker]')?.scrollIntoView?.({ block: "nearest" });
+  }, []);
 
   function move(step: PickerMove) {
     if (results.length === 0) return;
@@ -124,7 +123,7 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
 
   const empty = !loading && !loadFailed && runbooks.length === 0;
   const noMatch = !loading && runbooks.length > 0 && results.length === 0;
-  return <div ref={containerRef} className="space-y-2" onBlur={(event) => { if (open && !containerRef.current?.contains(event.relatedTarget)) closePicker(false); }}>
+  return <div ref={containerRef} data-runbook-picker="" className="space-y-2" onBlur={(event) => { if (open && !containerRef.current?.contains(event.relatedTarget)) closePicker(false); }}>
     <button ref={triggerRef} type="button" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} disabled={disabled}
       onClick={() => { if (open) closePicker(false); else openPicker(); }}
       className={cn("flex w-full items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
@@ -145,7 +144,7 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
     {open && <div className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex items-center gap-2 border-b border-border px-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/40">
         <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <Input ref={searchRef} role="combobox" aria-label={t("incidents.knowledge.picker.searchLabel")} aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
+        <Input ref={focusSearch} role="combobox" aria-label={t("incidents.knowledge.picker.searchLabel")} aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={active === null ? undefined : optionId(active.id)} autoComplete="off" spellCheck={false}
           placeholder={t("incidents.knowledge.picker.searchPlaceholder")} value={query}
           onChange={(event) => { setQuery(event.target.value); }} onKeyDown={handleSearchKeyDown}
@@ -157,7 +156,7 @@ export function RunbookPicker({ runbooks, selectedId, loading, loadFailed, disab
         {results.map((row) => {
           const isSelected = row.id === selected?.id;
           const isActive = row.id === active?.id;
-          return <li key={row.id} id={optionId(row.id)} role="option" aria-selected={isSelected} onClick={() => { choose(row.id); }} onMouseMove={() => { if (!isActive) setActiveId(row.id); }}
+          return <li key={row.id} ref={isActive ? scrollActiveOption : undefined} id={optionId(row.id)} role="option" aria-selected={isSelected} onClick={() => { choose(row.id); }} onMouseMove={() => { if (!isActive) setActiveId(row.id); }}
             className={cn("flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2", isActive && "bg-muted", isSelected && "bg-primary/5")}>
             <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-primary">{isSelected && <Check size={14} aria-hidden="true" />}</span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">

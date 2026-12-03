@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent } from "react";
+import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useNow } from "../hooks/useNow";
+import { useCallback, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -31,10 +33,6 @@ export interface IntegrationsRailSummary {
   /** Operations awaiting approval, sorted; the host notices a new proposal by an ID it has not seen for this incident. */
   pendingIds: string[];
 }
-const EMPTY_INTEGRATIONS_SUMMARY: IntegrationsRailSummary = { resourceCount: 0, selectedCount: 0, operationCount: 0, pendingCount: 0, deliveryCount: 0, attentionCount: 0, pendingIds: [] };
-const summaryKey = (summary: IntegrationsRailSummary) =>
-  [summary.resourceCount, summary.selectedCount, summary.operationCount, summary.pendingCount, summary.deliveryCount, summary.attentionCount, summary.pendingIds.join(",")].join("|");
-
 export interface IntegrationsRailState {
   open: boolean;
   view: IntegrationsRailView;
@@ -44,7 +42,7 @@ export interface IntegrationsRailState {
   toggle(view: IntegrationsRailView): void;
   close(): void;
   setView(view: IntegrationsRailView): void;
-  reportSummary(summary: IntegrationsRailSummary): void;
+  data: ReturnType<typeof useIntegrationsRailData>;
 }
 
 interface RailUiState { incidentId: string | null; open: boolean; view: IntegrationsRailView; openedByUser: boolean }
@@ -56,16 +54,16 @@ const forIncident = (state: RailUiState, incidentId: string | null) => (state.in
  * switching incidents starts closed, and a proposal that was not seen before opens Ticket actions once, only while no
  * rail is open. Polling the same proposal again, or a rail the engineer dismissed, never reopens it.
  */
-export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRunbookRail }: {
+export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRunbookRail, resources, operations, deliveries }: {
   incidentId: string | null;
   runbookRailOpen: boolean;
   closeRunbookRail(): void;
-}): IntegrationsRailState {
+} & IntegrationPorts): IntegrationsRailState {
   const [ui, setUi] = useState<RailUiState>(() => closedRail(incidentId));
-  const [summaryState, setSummaryState] = useState<{ incidentId: string | null; summary: IntegrationsRailSummary }>({ incidentId, summary: EMPTY_INTEGRATIONS_SUMMARY });
+  const data = useIntegrationsRailData(incidentId, { resources, operations, deliveries });
+  const { summary } = data;
   const [seenPendingState, setSeenPendingState] = useState<{ incidentId: string | null; ids: Set<string> }>({ incidentId, ids: new Set() });
   const current = forIncident(ui, incidentId);
-  const summary = summaryState.incidentId === incidentId ? summaryState.summary : EMPTY_INTEGRATIONS_SUMMARY;
 
   if (seenPendingState.incidentId !== incidentId) {
     setSeenPendingState({ incidentId, ids: new Set() });
@@ -73,9 +71,6 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
 
   const update = useCallback((patch: Partial<Omit<RailUiState, "incidentId">>) => {
     setUi((previous) => ({ ...forIncident(previous, incidentId), ...patch }));
-  }, [incidentId]);
-  const reportSummary = useCallback((next: IntegrationsRailSummary) => {
-    setSummaryState((previous) => (previous.incidentId === incidentId && summaryKey(previous.summary) === summaryKey(next) ? previous : { incidentId, summary: next }));
   }, [incidentId]);
   const toggle = (view: IntegrationsRailView) => {
     setUi((previous) => {
@@ -106,7 +101,7 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
     }
   }
 
-  return { open: current.open, view: current.view, openedByUser: current.openedByUser, summary, toggle, close, setView, reportSummary };
+  return { open: current.open, view: current.view, openedByUser: current.openedByUser, summary, toggle, close, setView, data };
 }
 
 type DesktopIntegrationPluginServices = ReturnType<typeof useBitsentryServices>["plugins"];
@@ -158,7 +153,7 @@ function RailTrigger({ active, icon: Icon, label, title, count, pending, attenti
 }
 
 /** The header entry points: Sources and Ticket actions, each with its count, styled like the Runbook Results button. */
-export function IntegrationsRailTriggers({ state }: { state: IntegrationsRailState }) {
+export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRailState, "open" | "view" | "toggle"> & { summary: IntegrationsRailSummary } }) {
   const { t } = useTranslation();
   const { summary } = state;
   const sourcesActive = state.open && state.view === "sources";
@@ -178,47 +173,36 @@ export function IntegrationsRailTriggers({ state }: { state: IntegrationsRailSta
 }
 
 export function usePolledRows<T>(threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
-  const [rows, setRows] = useState<T[]>([]);
-  const [failed, setFailed] = useState(false);
-  // Answers of an earlier conversation or an unmounted list are never shown: each one belongs to a generation.
-  const generationRef = useRef(0);
-  const issuedRef = useRef(0);
-  const shownRef = useRef(0);
-  const refresh = useCallback((): Promise<void> => {
-    if (port === undefined) return Promise.resolve();
-    const generation = generationRef.current;
-    const request = ++issuedRef.current;
-    // Refreshes overlap (the timer, a decision, a recovery). An answer is shown unless a newer one is already shown, so a
-    // slow older answer cannot bring back a status that has moved on, and a list that is slower than the timer still shows.
-    const show = () => {
-      if (generation !== generationRef.current || request <= shownRef.current) return false;
-      shownRef.current = request;
-      return true;
-    };
-    return port.list(threadId).then((next) => {
-      if (show()) { setRows(next); setFailed(false); }
-    }).catch(() => {
-      if (show()) setFailed(true);
-    });
-  }, [port, threadId]);
-  const [previousTarget, setPreviousTarget] = useState({ port, threadId, intervalMs });
-  if (
-    previousTarget.port !== port ||
-    previousTarget.threadId !== threadId ||
-    previousTarget.intervalMs !== intervalMs
-  ) {
-    setPreviousTarget({ port, threadId, intervalMs });
-    setRows([]);
-    setFailed(false);
+  const [client] = useState(() => new QueryClient());
+  const scope = useMemo(() => ({ threadId, port, intervalMs }), [threadId, port, intervalMs]);
+  const [view, setView] = useState({ scope, generation: 0, rows: [] as T[], failed: false, shown: 0 });
+  let current = view;
+  if (view.scope !== scope) {
+    current = { scope, generation: view.generation + 1, rows: [], failed: false, shown: 0 };
+    setView(current);
   }
-  useEffect(() => {
-    generationRef.current += 1;
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, intervalMs);
-    return () => { generationRef.current += 1; clearInterval(timer); };
-  }, [intervalMs, refresh]);
-  const fail = () => { setFailed(true); };
-  return { rows, failed, refresh, fail };
+  const issued = useRef(0);
+  const tick = useNow(port === undefined ? null : intervalMs);
+  const refresh = useCallback(async () => {
+    if (scope.port === undefined) return [];
+    const sequence = ++issued.current;
+    return scope.port.list(scope.threadId).then((rows) => {
+      setView((prev) => prev.scope === scope && prev.shown < sequence ? { ...prev, rows, failed: false, shown: sequence } : prev);
+      return rows;
+    }, () => {
+      setView((prev) => prev.scope === scope && prev.shown < sequence ? { ...prev, failed: true, shown: sequence } : prev);
+      return [];
+    });
+  }, [scope]);
+  useQuery({
+    queryKey: ["rail-rows", current.generation, tick],
+    queryFn: refresh,
+    enabled: port !== undefined,
+    staleTime: Infinity,
+    gcTime: 0,
+    networkMode: "always",
+  }, client);
+  return { rows: current.rows, failed: current.failed, refresh: async () => { await refresh(); }, fail: () => { setView((prev) => ({ ...prev, failed: true })); } };
 }
 
 /** One source action at a time: a select or a refresh. A failure becomes the recovery message for its cause; the next attempt clears it. */
@@ -253,37 +237,9 @@ function ViewTab({ id, panelId, active, label, count, pending, attention = 0, on
  * ticket actions with their approvals in the other. Both views stay mounted, so switching keeps a half-filled review or
  * a selected operation. The host keys it by incident and decides when it is open.
  */
-export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = false, onViewChange, onClose, threadId, disabled, resources, operations, deliveries, onSummaryChange }: {
-  isOpen: boolean;
-  view: IntegrationsRailView;
-  focusOnOpen?: boolean;
-  onViewChange(view: IntegrationsRailView): void;
-  onClose(): void;
-  threadId: string;
-  disabled: boolean;
-  resources?: IntegrationResourcesPort;
-  operations?: IntegrationOperationsPort;
-  deliveries?: IntegrationDeliveriesPort;
-  onSummaryChange?(summary: IntegrationsRailSummary): void;
-}) {
-  const { t } = useTranslation();
-  const baseId = useId();
-  const asideRef = useRef<HTMLElement>(null);
+export function useRailFocus(isOpen: boolean, focusOnOpen: boolean) {
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000);
-  const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500);
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000);
-  const selectedCount = sources.rows.filter((row) => row.selected === true).length;
-  const pendingIds = useMemo(() => actions.rows.filter((row) => row.status === "proposed").map((row) => row.id).sort(), [actions.rows]);
-  const attentionCount = deliveryRows.rows.filter(needsReview).length;
-  const summary = useMemo<IntegrationsRailSummary>(() => ({
-    resourceCount: sources.rows.length, selectedCount, operationCount: actions.rows.length, pendingCount: pendingIds.length,
-    deliveryCount: deliveryRows.rows.length, attentionCount, pendingIds,
-  }), [actions.rows.length, attentionCount, deliveryRows.rows.length, pendingIds, selectedCount, sources.rows.length]);
-  useEffect(() => { onSummaryChange?.(summary); }, [onSummaryChange, summary]);
-
-  useEffect(() => {
-    const aside = asideRef.current;
+  return useCallback((aside: HTMLElement | null) => {
     if (aside === null) return;
     if (isOpen) {
       const active = document.activeElement;
@@ -293,6 +249,54 @@ export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = f
     }
     if (aside.contains(document.activeElement)) returnFocusRef.current?.focus();
   }, [focusOnOpen, isOpen]);
+}
+
+interface IntegrationPorts {
+  resources?: IntegrationResourcesPort;
+  operations?: IntegrationOperationsPort;
+  deliveries?: IntegrationDeliveriesPort;
+}
+
+function useIntegrationsRailData(threadId: string | null, { resources, operations, deliveries }: IntegrationPorts) {
+  const sources = usePolledRows<IntegrationResource>(threadId ?? "", threadId === null ? undefined : resources, 5000);
+  const actions = usePolledRows<IntegrationOperation>(threadId ?? "", threadId === null ? undefined : operations, 2500);
+  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId ?? "", threadId === null ? undefined : deliveries, 5000);
+  const selectedCount = sources.rows.filter((row) => row.selected === true).length;
+  const pendingIds = useMemo(() => actions.rows.filter((row) => row.status === "proposed").map((row) => row.id).sort(), [actions.rows]);
+  const attentionCount = deliveryRows.rows.filter(needsReview).length;
+  const summary = useMemo<IntegrationsRailSummary>(() => ({
+    resourceCount: sources.rows.length, selectedCount, operationCount: actions.rows.length, pendingCount: pendingIds.length,
+    deliveryCount: deliveryRows.rows.length, attentionCount, pendingIds,
+  }), [actions.rows.length, attentionCount, deliveryRows.rows.length, pendingIds, selectedCount, sources.rows.length]);
+  return { sources, actions, deliveryRows, summary };
+}
+
+type RailProps = Parameters<typeof IncidentIntegrationsRail>[0];
+
+export default function IncidentIntegrationsRail(props: {
+  isOpen: boolean;
+  view: IntegrationsRailView;
+  focusOnOpen?: boolean;
+  onViewChange(view: IntegrationsRailView): void;
+  onClose(): void;
+  threadId: string;
+  disabled: boolean;
+  data?: ReturnType<typeof useIntegrationsRailData>;
+} & IntegrationPorts) {
+  if (props.data === undefined) return <StandaloneRail {...props} />;
+  return <RailView {...props} data={props.data} />;
+}
+
+function StandaloneRail(props: RailProps) {
+  const data = useIntegrationsRailData(props.threadId, props);
+  return <RailView {...props} data={data} />;
+}
+
+function RailView({ isOpen, view, focusOnOpen = false, onViewChange, onClose, threadId, disabled, resources, operations, deliveries, data }: RailProps & { data: ReturnType<typeof useIntegrationsRailData> }) {
+  const { sources, actions, deliveryRows, summary } = data;
+  const { t } = useTranslation();
+  const baseId = useId();
+  const asideRef = useRailFocus(isOpen, focusOnOpen);
 
   const sourceActions = useSourceActions(resources, sources.refresh);
   const tabId = (name: IntegrationsRailView) => `${baseId}-${name}-tab`;

@@ -265,6 +265,7 @@ export default function IncidentsPage({
     incidentId: activeId,
     runbookRailOpen: artifactsOpen,
     closeRunbookRail,
+    ...integrationPorts,
   });
   const [autoOpenedThreadId, setAutoOpenedThreadId] = useState<string | null>(
     null,
@@ -1317,7 +1318,7 @@ export default function IncidentsPage({
               onClose={integrationsRail.close}
               resources={integrationPorts.resources}
               operations={integrationPorts.operations}
-              onSummaryChange={integrationsRail.reportSummary}
+              data={integrationsRail.data}
             />
           )}
         </div>

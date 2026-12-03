@@ -1,6 +1,7 @@
+import { QueryClient, useQueries, useQuery } from "@tanstack/react-query";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -544,13 +545,23 @@ function normalizeStoredRunResult(value: unknown): StoredRunResult | null {
   return result;
 }
 
-function loadStoredResults(): StoredRunResult[] {
+function storedValue(key: string, legacy: string): string | null {
+  try { return window.localStorage.getItem(key) ?? window.localStorage.getItem(legacy); }
+  catch { return null; }
+}
+
+function subscribeToStoredResults(notify: () => void) {
+  window.addEventListener("bitsentry:results-updated", notify);
+  return () => { window.removeEventListener("bitsentry:results-updated", notify); };
+}
+
+const readResults = () => storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
+const readTraces = () => storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
+
+function loadStoredResults(raw = readResults()): StoredRunResult[] {
   if (typeof window === "undefined") return [];
 
   try {
-    const raw =
-      window.localStorage.getItem(RESULTS_KEY) ??
-      window.localStorage.getItem(LEGACY_RESULTS_KEY);
     if (raw === null || raw.length === 0) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -714,13 +725,10 @@ function collapseArtifactsByRunbook(
   });
 }
 
-function loadStoredResultTraces() {
+function loadStoredResultTraces(raw = readTraces()) {
   if (typeof window === "undefined") return {};
 
   try {
-    const raw =
-      window.localStorage.getItem(RESULT_TRACES_KEY) ??
-      window.localStorage.getItem(LEGACY_RESULT_TRACES_KEY);
     if (raw === null || raw.length === 0) return {};
     const parsed = asRecord(JSON.parse(raw));
     if (parsed === null) return {};
@@ -1457,9 +1465,9 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
   const [liveProposals, setLiveProposals] = useState<RunbookAuthoringProposalReview[]>([]);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [showProposalDetails, setShowProposalDetails] = useState(true);
-  const previousArtifactKeysRef = useRef<string>("");
-  const previousProposalCountRef = useRef(0);
-  const viewingProposalHistoryRef = useRef(false);
+  const [artifactKeys, setArtifactKeys] = useState("");
+  const [proposalCount, setProposalCount] = useState(0);
+  const [viewingHistory, setViewingHistory] = useState(false);
 
   const [previousIncidentId, setPreviousIncidentId] = useState(incidentId);
   if (previousIncidentId !== incidentId) {
@@ -1467,11 +1475,9 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
     setLiveProposals([]);
     setSelectedProposalId(null);
     setShowProposalDetails(false);
+    setProposalCount(0);
+    setViewingHistory(false);
   }
-  useEffect(() => {
-    previousProposalCountRef.current = 0;
-    viewingProposalHistoryRef.current = false;
-  }, [incidentId]);
 
   return {
     selectedKey,
@@ -1482,13 +1488,58 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
     setSelectedProposalId,
     showProposalDetails,
     setShowProposalDetails,
-    previousArtifactKeysRef,
-    previousProposalCountRef,
-    viewingProposalHistoryRef,
+    artifactKeys, setArtifactKeys, proposalCount, setProposalCount, viewingHistory, setViewingHistory,
   };
 }
 
 type RunbookResultsSelection = ReturnType<typeof useRunbookResultsSelection>;
+
+function reconcileRunSelection(artifacts: IncidentArtifactEntry[], { selectedKey, setSelectedKey, artifactKeys, setArtifactKeys }: RunbookResultsSelection) {
+  const keys = artifacts.map((artifact) => artifact.key).join("\n");
+  if (keys !== artifactKeys) setArtifactKeys(keys);
+  const current = artifacts.find((artifact) => artifact.key === selectedKey);
+  const isActiveRun = (row: IncidentArtifactEntry) => row.status === "queued" || row.status === "running" || row.status === "pending";
+  const preferred = artifacts.find(isActiveRun) ?? artifacts[0];
+  if (current === undefined || (keys !== artifactKeys && !isActiveRun(current))) {
+    const nextKey = preferred?.key ?? null;
+    if (selectedKey !== nextKey) setSelectedKey(nextKey);
+  }
+}
+
+function reconcileProposalSelection(proposals: RunbookAuthoringProposalReview[], selection: RunbookResultsSelection) {
+  const { proposalCount, setProposalCount, viewingHistory, setViewingHistory, showProposalDetails, setShowProposalDetails, selectedProposalId, setSelectedProposalId } = selection;
+  const increased = proposals.length > proposalCount;
+  if (proposalCount !== proposals.length) setProposalCount(proposals.length);
+  if (proposals.length === 0) {
+    if (selectedProposalId !== null) setSelectedProposalId(null);
+    if (viewingHistory) setViewingHistory(false);
+    if (showProposalDetails) setShowProposalDetails(false);
+    return;
+  }
+  if (!increased && !showProposalDetails) return;
+  if (!showProposalDetails) setShowProposalDetails(true);
+  const selected = proposals.find((proposal) => proposal.proposalId === selectedProposalId);
+  if (selected !== undefined && viewingHistory) return;
+  const latest = proposals.find((proposal) => proposal.isLatest && (selected === undefined || proposal.artifactId === selected.artifactId)) ?? selected ?? proposals[0];
+  if (latest.proposalId !== selectedProposalId) setSelectedProposalId(latest.proposalId);
+  if (viewingHistory) setViewingHistory(false);
+}
+
+function executionEvents(runbooks: ReturnType<typeof useBitsentryServices>["runbooks"], executionIds: string, enabled: boolean) {
+  const ids = new Set(executionIds.split(","));
+  let snapshot = Object.fromEntries<RunbookExecutionRecord>([]);
+  return {
+    subscribe: (notify: () => void) => {
+      if (!enabled || !runbooks || executionIds.length === 0) return () => {};
+      return runbooks.onExecutionEvent(({ executionId, execution }) => {
+        if (!ids.has(executionId)) return;
+        snapshot = { ...snapshot, [executionId]: execution };
+        notify();
+      });
+    },
+    getSnapshot: () => snapshot,
+  };
+}
 
 /**
  * The data and the selection of Runbook results: the runs and drafts of one incident, which one is open, and the
@@ -1499,20 +1550,23 @@ export function useRunbookResults({
   incidentId,
   sessionId,
   selection,
+  enabled = true,
 }: {
   messages: IncidentArtifactsMessage[];
   incidentId?: string | null;
   sessionId?: string | null;
   selection: RunbookResultsSelection;
+  enabled?: boolean;
 }) {
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
-  const [executionMap, setExecutionMap] = useState<
-    Record<string, RunbookExecutionRecord>
-  >({});
-  // Read on first render, so a reopened rail finds a run kept only in storage before selection runs.
-  const [storedResults, setStoredResults] = useState(loadStoredResults);
-  const [storedTraces, setStoredTraces] = useState(loadStoredResultTraces);
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } },
+  }));
+  const rawResults = useSyncExternalStore(subscribeToStoredResults, readResults, readResults);
+  const rawTraces = useSyncExternalStore(subscribeToStoredResults, readTraces, readTraces);
+  const storedResults = useMemo(() => loadStoredResults(rawResults), [rawResults]);
+  const storedTraces = useMemo(() => loadStoredResultTraces(rawTraces), [rawTraces]);
   const {
     selectedKey,
     setSelectedKey,
@@ -1522,12 +1576,8 @@ export function useRunbookResults({
     setSelectedProposalId,
     showProposalDetails,
     setShowProposalDetails,
-    previousArtifactKeysRef,
-    previousProposalCountRef,
-    viewingProposalHistoryRef,
+    setViewingHistory,
   } = selection;
-  const proposalRefreshRequestRef = useRef(0);
-  const currentIncidentIdRef = useRef(incidentId);
 
   const collectedProposals = useMemo(
     () => collectRunbookProposalArtifacts(messages),
@@ -1547,81 +1597,27 @@ export function useRunbookResults({
     [liveProposals, messageProposals],
   );
 
-  const refreshProposals = useCallback(async () => {
-    if (agent === undefined || incidentId === undefined || incidentId === null || incidentId.length === 0) return;
-    const requestId = proposalRefreshRequestRef.current + 1;
-    proposalRefreshRequestRef.current = requestId;
-    const requestedIncidentId = incidentId;
-    const request = { sessionId: sessionId ?? undefined, incidentThreadId: incidentId };
-    try {
-      const nextProposals = await agent.listRunbookAuthoringProposals(request);
-      // Separate ifs: the React Compiler can't lower `||` inside a try.
-      if (proposalRefreshRequestRef.current !== requestId) return;
-      if (currentIncidentIdRef.current !== requestedIncidentId) return;
-      setLiveProposals(nextProposals);
-    } catch {
-      // Message summaries still keep the artifact view available while a
-      // just-finished agent session is settling.
-    }
-  }, [agent, incidentId, sessionId, setLiveProposals]);
-
-  useEffect(() => {
-    currentIncidentIdRef.current = incidentId;
-    proposalRefreshRequestRef.current += 1;
-  }, [incidentId]);
-
   // What can change the proposal list, as values that stay the same while a reply streams: the proposals the messages
   // already carry, and how many agent turns have finished. A request per streamed update would flood the IPC channel
   // (240 requests a minute are allowed). Actions on a proposal refresh through `refreshProposals` directly.
   const finishedAgentTurns = messages.filter(
     (message) => message.kind === "agent" && !isAgentMessageInProgress(message),
   ).length;
-  useEffect(() => {
-    void refreshProposals();
-  }, [refreshProposals, proposalKey, finishedAgentTurns]);
+  const proposalsQuery = useQuery({
+    queryKey: ["runbook-proposals", incidentId, sessionId, proposalKey, finishedAgentTurns],
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    enabled: enabled && agent !== undefined && Boolean(incidentId),
+    queryFn: async ({ signal }) => {
+      const rows = await agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined });
+      if (!signal.aborted && rows !== undefined) setLiveProposals(rows);
+      return rows ?? [];
+    },
+  }, client);
+  const refreshProposals = async () => { await proposalsQuery.refetch(); };
 
-  useEffect(() => {
-    const proposalCountIncreased = proposals.length > previousProposalCountRef.current;
-    previousProposalCountRef.current = proposals.length;
-    if (proposals.length === 0) {
-      setSelectedProposalId(null);
-      viewingProposalHistoryRef.current = false;
-      setShowProposalDetails(false);
-      return;
-    }
-    if (proposalCountIncreased) setShowProposalDetails(true);
-    if (!showProposalDetails && !proposalCountIncreased) return;
-    const selected = proposals.find((proposal) => proposal.proposalId === selectedProposalId);
-    if (selected === undefined || !viewingProposalHistoryRef.current) {
-      let latest = proposals.find((proposal) => proposal.isLatest) ?? proposals[0];
-      if (selected !== undefined) {
-        latest = proposals.find(
-          (proposal) => proposal.artifactId === selected.artifactId && proposal.isLatest,
-        ) ?? selected;
-      }
-      setSelectedProposalId(latest.proposalId);
-      viewingProposalHistoryRef.current = false;
-    }
-  }, [proposals, selectedProposalId, showProposalDetails, setSelectedProposalId, setShowProposalDetails, previousProposalCountRef, viewingProposalHistoryRef]);
-
-  useEffect(() => {
-    const refreshStoredRunbookArtifacts = () => {
-      setStoredResults(loadStoredResults());
-      setStoredTraces(loadStoredResultTraces());
-    };
-
-    window.addEventListener(
-      "bitsentry:results-updated",
-      refreshStoredRunbookArtifacts,
-    );
-
-    return () => {
-      window.removeEventListener(
-        "bitsentry:results-updated",
-        refreshStoredRunbookArtifacts,
-      );
-    };
-  }, []);
+  if (enabled) reconcileProposalSelection(proposals, selection);
 
   const incidentStoredResults = useMemo(
     () => filterStoredResultsForIncident(storedResults, incidentId),
@@ -1668,57 +1664,21 @@ export function useRunbookResults({
       ),
     [references],
   );
+  const executionIds = trackedExecutionIds.join(",");
+  const live = useMemo(() => executionEvents(runbooks, executionIds, enabled), [enabled, executionIds, runbooks]);
+  const liveExecutions = useSyncExternalStore(live.subscribe, live.getSnapshot, live.getSnapshot);
+  const executionMap = useQueries({
+    queries: trackedExecutionIds.map((id) => ({
+      queryKey: ["rail-runbook-execution", id],
+      queryFn: () => runbooks.getExecution(id),
+      enabled: enabled && Boolean(runbooks),
+    })),
+    combine: (results) => Object.fromEntries(results.flatMap(({ data }) => data ? [[data.executionId, data]] : [])),
+  }, client);
   const executionLookup = useMemo<Record<string, RunbookExecutionRecord>>(
-    () => ({ ...executionMap, ...inlineExecutionMap }),
-    [executionMap, inlineExecutionMap],
+    () => ({ ...executionMap, ...liveExecutions, ...inlineExecutionMap }),
+    [executionMap, liveExecutions, inlineExecutionMap],
   );
-
-  useEffect(() => {
-    if (!runbooks || trackedExecutionIds.length === 0) return;
-
-    let cancelled = false;
-    const executionIdsToFetch = trackedExecutionIds.filter(isUuid);
-
-    if (executionIdsToFetch.length === 0) return;
-
-    void Promise.all(
-      executionIdsToFetch.map(async (executionId) => [
-        executionId,
-        await runbooks.getExecution(executionId).catch(() => null),
-      ]),
-    ).then((results) => {
-      if (cancelled) return;
-
-      const nextEntries = results.filter(
-        (entry): entry is [string, RunbookExecutionRecord] => Boolean(entry[1]),
-      );
-
-      if (nextEntries.length === 0) return;
-
-      setExecutionMap((prev) => ({
-        ...prev,
-        ...Object.fromEntries(nextEntries),
-      }));
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [runbooks, trackedExecutionIds]);
-
-  useEffect(() => {
-    if (!runbooks || trackedExecutionIds.length === 0) return;
-
-    const trackedSet = new Set(trackedExecutionIds);
-    return runbooks.onExecutionEvent(({ executionId, execution }) => {
-      if (!trackedSet.has(executionId)) return;
-
-      setExecutionMap((prev) => ({
-        ...prev,
-        [executionId]: execution,
-      }));
-    });
-  }, [runbooks, trackedExecutionIds]);
 
   const rawArtifacts = useMemo<IncidentArtifactEntry[]>(
     () =>
@@ -1806,46 +1766,7 @@ export function useRunbookResults({
     [rawArtifacts],
   );
 
-  useEffect(() => {
-    if (artifacts.length === 0) {
-      setSelectedKey(null);
-      return;
-    }
-
-    const selectedStillExists = artifacts.some(
-      (artifact) => artifact.key === selectedKey,
-    );
-    const artifactKeys = artifacts.map((artifact) => artifact.key).join("\n");
-    const artifactKeysChanged = artifactKeys !== previousArtifactKeysRef.current;
-    previousArtifactKeysRef.current = artifactKeys;
-
-    const preferred =
-      artifacts.find(
-        (artifact) =>
-          artifact.status === "queued" ||
-          artifact.status === "running" ||
-          artifact.status === "pending",
-      ) ?? artifacts[0];
-
-    if (selectedStillExists) {
-      const selectedArtifact = artifacts.find(
-        (artifact) => artifact.key === selectedKey,
-      );
-      if (
-        artifactKeysChanged &&
-        selectedArtifact !== undefined &&
-        preferred.key !== selectedArtifact.key &&
-        selectedArtifact.status !== "queued" &&
-        selectedArtifact.status !== "running" &&
-        selectedArtifact.status !== "pending"
-      ) {
-        setSelectedKey(preferred.key);
-      }
-      return;
-    }
-
-    setSelectedKey(preferred.key);
-  }, [artifacts, selectedKey, setSelectedKey, previousArtifactKeysRef]);
+  if (enabled) reconcileRunSelection(artifacts, selection);
 
   const selectedArtifact =
     artifacts.find((artifact) => artifact.key === selectedKey) ?? null;
@@ -1856,20 +1777,20 @@ export function useRunbookResults({
   const selectRun = (key: string) => {
     setSelectedKey(key);
     setSelectedProposalId(null);
-    viewingProposalHistoryRef.current = false;
+    setViewingHistory(false);
     setShowProposalDetails(false);
   };
   /** Opens the newest version of a draft, the way picking it in the list does. */
   const selectDraft = (proposalId: string) => {
     setSelectedProposalId(proposalId);
-    viewingProposalHistoryRef.current = false;
+    setViewingHistory(false);
     setShowProposalDetails(true);
   };
   /** Opens one version from the version picker; an older version is kept while the list refreshes. */
   const selectDraftVersion = (proposalId: string) => {
     const proposal = proposals.find((candidate) => candidate.proposalId === proposalId);
     setSelectedProposalId(proposalId);
-    viewingProposalHistoryRef.current = proposal?.isLatest === false;
+    setViewingHistory(proposal?.isLatest === false);
     setShowProposalDetails(true);
   };
 
@@ -2049,16 +1970,8 @@ type RailProps = {
   onRevisionRequested?: (requestedEdit: string) => void;
 };
 
-function IncidentArtifactsRailBody({
-  onClose,
-  messages,
-  incidentId,
-  sessionId,
-  onRevisionRequested,
-  selection,
-}: Omit<RailProps, "isOpen"> & { selection: RunbookResultsSelection }) {
+function IncidentArtifactsRailBody({ onClose, onRevisionRequested, results }: Pick<RailProps, "onClose" | "onRevisionRequested"> & { results: RunbookResults }) {
   const { t } = useTranslation();
-  const results = useRunbookResults({ messages, incidentId, sessionId, selection });
 
   return (
     <>
@@ -2099,13 +2012,12 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
   const [slidOut, setSlidOut] = useState(!isOpen);
   const bodyMounted = isOpen || !slidOut;
   const selection = useRunbookResultsSelection(bodyProps.incidentId);
-  useEffect(() => {
-    if (isOpen) return undefined;
-    const timer = window.setTimeout(() => setSlidOut(true), 300);
-    return () => {
-      window.clearTimeout(timer);
-      setSlidOut(false);
-    };
+  if (isOpen && slidOut) setSlidOut(false);
+  const results = useRunbookResults({ ...bodyProps, selection, enabled: bodyMounted });
+  const slideRef = useCallback((aside: HTMLElement | null) => {
+    if (aside === null || isOpen) return;
+    const transitions = aside.getAnimations?.() ?? [];
+    if (transitions.length === 0) setSlidOut(true);
   }, [isOpen]);
 
   let railTransformClass = "translate-x-full";
@@ -2115,6 +2027,8 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
 
   return (
     <aside
+      ref={slideRef}
+      onTransitionEnd={(event) => { if (!isOpen && event.target === event.currentTarget) setSlidOut(true); }}
       data-tour="incidents-artifacts-rail"
       className={cn(
         "absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl transition-transform duration-300",
@@ -2122,7 +2036,7 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
         railTransformClass,
       )}
     >
-      {bodyMounted && <IncidentArtifactsRailBody {...bodyProps} selection={selection} />}
+      {bodyMounted && <IncidentArtifactsRailBody {...bodyProps} results={results} />}
     </aside>
   );
 }
