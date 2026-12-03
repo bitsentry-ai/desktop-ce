@@ -27,10 +27,15 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
     if (index >= 0) globals.splice(index, 1);
   });
   const queryClient = new QueryClient();
+  const create = vi.fn(async (input: { key: string; value?: string; description?: string; secure: boolean }) => {
+    const row = { ...variable("c", input.key), value: input.value ?? "value", description: input.description ?? "", secure: input.secure };
+    globals.push(row);
+    return row;
+  });
   const services = {
     globalVariables: {
       list: vi.fn(async () => [...globals]),
-      create: vi.fn(),
+      create,
       update,
       delete: remove,
     },
@@ -70,6 +75,24 @@ describe("GlobalVariablesSettingsSection", () => {
     expect(update).toHaveBeenCalledWith("b", expect.objectContaining({ key: "renamed" }));
     await advance(600);
     expect(update).toHaveBeenCalledWith("a", expect.objectContaining({ key: "beta" }));
+  });
+
+  it("validates drafts against variables created after the last edit", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { update } = renderSettings([variable("a", "alpha"), variable("b", "beta")]);
+    fireEvent.click(await screen.findByRole("button", { name: "alpha" }));
+    fireEvent.change(screen.getByDisplayValue("alpha"), { target: { value: "renamed" } });
+    await advance(600);
+
+    fireEvent.click(screen.getByRole("button", { name: "common.globalVariablesSettingsSection.addVariable" }));
+    fireEvent.change(screen.getByPlaceholderText("environment"), { target: { value: "C" } });
+    fireEvent.click(screen.getByRole("button", { name: "common.globalVariablesSettingsSection.create" }));
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: "beta" }));
+    fireEvent.change(screen.getByDisplayValue("beta"), { target: { value: "C" } });
+    await advance(600);
+
+    expect(update).not.toHaveBeenCalledWith("b", expect.objectContaining({ key: "C" }));
   });
 
   it("keeps a pending edit when deletion fails", async () => {
