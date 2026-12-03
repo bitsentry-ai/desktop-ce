@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   buildCitation,
+  CITATION_MAX_COMMENT_LENGTH,
   expandCitationsForModel,
   findCitationRange,
   joinCitations,
@@ -245,7 +246,7 @@ describe("a citation's comment in the composer", () => {
     expect(editor.onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("saves and sends on Command+Enter, keeps Shift+Enter for a new line, and cancels on Escape", async () => {
+  it("saves and sends on Command+Enter, keeps Shift+Enter for a new line, and cancels on Escape", () => {
     const editor = renderChip();
     const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
     fireEvent.change(input, { target: { value: "Which host?" } });
@@ -254,12 +255,12 @@ describe("a citation's comment in the composer", () => {
     fireEvent.keyDown(input, { key: "Enter", metaKey: true });
     expect(editor.onSaveAndSend).toHaveBeenCalledWith("Which host?");
 
-    await act(async () => { fireEvent.keyDown(input, { key: "Escape" }); });
+    fireEvent.keyDown(input, { key: "Escape" });
     expect(editor.onCancel).toHaveBeenCalled();
     expect(editor.onSave).not.toHaveBeenCalled();
   });
 
-  it("does not save a changed comment when Escape cancels it", async () => {
+  it("does not save a changed comment when Escape cancels it", () => {
     const onSave = vi.fn();
     function Harness() {
       const [open, setOpen] = React.useState(true);
@@ -269,18 +270,33 @@ describe("a citation's comment in the composer", () => {
     const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
     fireEvent.change(input, { target: { value: "abc" } });
     fireEvent.keyDown(input, { key: "Escape" });
-    await waitFor(() => { expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull(); });
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("saves a typed comment when the chip is hidden for a question", async () => {
+  it("saves a typed comment when the chip is hidden for a question", () => {
     const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
     const { rerender } = render(chip(false));
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
-    await act(async () => { rerender(chip(true)); });
+    rerender(chip(true));
     expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
     expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps an over-limit draft mounted when the chip is hidden", () => {
+    const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
+    const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
+    const { rerender } = render(chip(false));
+    const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
+    fireEvent.change(input, { target: { value: "x".repeat(CITATION_MAX_COMMENT_LENGTH + 1) } });
+
+    rerender(chip(true));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toBe(input);
+    expect(screen.getByText("common.chat.citations.commentTooLong")).toBeTruthy();
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
   it("keeps an editor under the quote open while the chips are hidden, and closes one that would sit by a hidden chip", () => {
@@ -296,7 +312,7 @@ describe("a citation's comment in the composer", () => {
     expect(byChip.onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("saves and closes an open comment when a step's buttons take the composer's place", async () => {
+  it("saves and closes an open comment when a step's buttons take the composer's place", () => {
     const onCitationCommentChange = vi.fn();
     const onOpenChange = vi.fn();
     const onSend = vi.fn();
@@ -316,7 +332,7 @@ describe("a citation's comment in the composer", () => {
     );
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
-    await act(async () => { rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } })); });
+    rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
     expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onSend).not.toHaveBeenCalled();

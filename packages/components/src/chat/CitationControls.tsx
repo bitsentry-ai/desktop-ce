@@ -441,6 +441,13 @@ export function CitationChip({
   }, [citation.comment, commentEditor]);
 
   const stopHighlightRef = useRef<(() => void) | null>(null);
+  const chipRef = useCallback((chip: HTMLSpanElement | null) => {
+    if (chip === null || !hidden || !open || sourceAnchor !== undefined) return;
+    if (!settleDraft()) return;
+    stopHighlightRef.current?.();
+    stopHighlightRef.current = null;
+    commentEditor?.onOpenChange(false);
+  }, [commentEditor, hidden, open, settleDraft, sourceAnchor]);
 
   let commentLabel = t("common.chat.citations.editComment");
   if (citation.comment === undefined) {
@@ -465,6 +472,7 @@ export function CitationChip({
       <PopoverPrimitive.Anchor virtualRef={virtualAnchor} />
       {/* Like T3 Code's citation chip: brand ink, the label underlined on hover, small actions beside it. */}
       <span
+        ref={chipRef}
         data-citation-chip="true"
         hidden={hidden}
         data-citation-chip-id={chipId}
@@ -519,7 +527,6 @@ export function CitationChip({
       </span>
       {commentEditor !== undefined && (
         <CitationCommentPopover
-          key={hidden && sourceAnchor === undefined ? "hidden-chip" : "visible-chip"}
           citation={citation}
           commentEditor={commentEditor}
           hidden={hidden}
