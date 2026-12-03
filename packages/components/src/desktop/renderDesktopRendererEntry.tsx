@@ -8,7 +8,8 @@ import { installRunbookCatalogUpdates } from './runbook/useRunbookCatalogFlow'
 import { installRunbookExecutionEvents } from '../runbook/executionEvents'
 import { createRoot } from 'react-dom/client'
 import type { ComponentType } from 'react'
-import type { DesktopStateBootstrapProps } from './DesktopStateBootstrap'
+import type { DesktopStateBootstrapProps } from './DesktopStateBootstrapView'
+import { installDesktopWorkspace } from './desktop-state/DesktopStateBootstrap'
 import { BitsentryServicesProvider } from '../services'
 import type { BitsentryServicePorts } from '../services/contracts'
 import { captureDesktopAnalyticsEvent, captureDesktopPageview } from './DesktopPosthogRenderer'
@@ -55,7 +56,6 @@ function readIncidentRoute(search: string, previousId: string | null) {
 export async function renderDesktopRendererEntry(options: {
   App: ComponentType
   DesktopStateBootstrap: ComponentType<DesktopStateBootstrapProps>
-  installDesktopWorkspace: () => NonNullable<DesktopStateBootstrapProps['workspace']>
   services: BitsentryServicePorts
   initDesktopAnalytics: () => void
   initSentryRenderer: () => Promise<void>
@@ -79,7 +79,7 @@ export async function renderDesktopRendererEntry(options: {
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 
   let editedIncident: string | null = null
-  const workspace = options.installDesktopWorkspace()
+  const workspace = installDesktopWorkspace()
   const localeState = installI18n()
   const router = createMemoryRouter([{
     path: '*',

@@ -1,6 +1,5 @@
 import type { JsonInputObject } from '../json.types'
 import type { RefObject } from "react";
-export { DesktopStateBootstrapView as DesktopStateBootstrap, type DesktopStateBootstrapProps } from "./DesktopStateBootstrapView";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
 const RESULTS_KEY = "bitsentry_results";

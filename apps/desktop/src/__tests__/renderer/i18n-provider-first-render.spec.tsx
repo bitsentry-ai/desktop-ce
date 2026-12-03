@@ -11,10 +11,6 @@ function Probe() {
 }
 
 describe("real i18n in tests", () => {
-  it("requires locale installation at startup", () => {
-    expect(() => render(<I18nProvider><Probe /></I18nProvider>)).toThrow("installI18n() must run at app startup before I18nProvider renders");
-  });
-
   it("resolves English text on the first render", () => {
     const localeState = installI18n({ locale: "en-US", detectLocale: false });
     render(

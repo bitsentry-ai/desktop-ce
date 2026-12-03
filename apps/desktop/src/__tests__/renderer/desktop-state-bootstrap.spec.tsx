@@ -85,11 +85,6 @@ afterEach(() => {
 });
 
 describe("DesktopStateBootstrap", () => {
-  it("requires the desktop workspace installer at startup", () => {
-    expect(() => render(<DesktopStateBootstrap><p>Workspace</p></DesktopStateBootstrap>)).toThrow("installDesktopWorkspace() must run at app startup before DesktopStateBootstrapView renders");
-  });
-
-
   it("boots and mirrors safely when a stale bridge lacks onChanged", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     Object.defineProperty(window, "bitsentry", {

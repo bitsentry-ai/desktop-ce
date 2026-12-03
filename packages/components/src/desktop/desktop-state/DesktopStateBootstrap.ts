@@ -1,5 +1,5 @@
-export { DesktopStateBootstrap } from '../DesktopStateBootstrap'
-import { installDesktopState, type DesktopStateOptions } from '../DesktopStateBootstrap'
+export { DesktopStateBootstrapView as DesktopStateBootstrap } from '../DesktopStateBootstrapView'
+import { installDesktopState, type DesktopStateOptions } from '../installDesktopState'
 import { ipcInvoke } from '../DesktopIpcRuntime'
 import { subscribeToFullExecutions } from '../../services/subscribeToFullExecutions'
 import { captureDesktopAnalyticsEvent } from '../DesktopPosthogRenderer'

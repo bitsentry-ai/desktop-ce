@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
 import { DesktopStateBootstrap } from './DesktopStateBootstrapRuntime'
-import { installDesktopWorkspace } from './desktop-state/DesktopStateBootstrap'
 import {
   configureDesktopPosthogRendererRuntime,
   initDesktopAnalytics,
@@ -28,7 +27,6 @@ export async function runDesktopRendererMain({
   await renderDesktopRendererEntry({
     App,
     DesktopStateBootstrap,
-    installDesktopWorkspace,
     services: localBitsentryServices,
     initDesktopAnalytics: () => {
       void initDesktopAnalytics()

@@ -5,11 +5,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { renderDesktopRendererEntry } from "@bitsentry-ce/components/desktop/renderDesktopRendererEntry";
 import { requireIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
-import type { DesktopStateBootstrapProps } from "@bitsentry-ce/components/desktop/DesktopStateBootstrap";
+import type { DesktopStateBootstrapProps } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapView";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
 import * as posthog from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
 import * as sentry from "@bitsentry-ce/components/desktop/DesktopSentryRenderer";
+import * as workspace from "@bitsentry-ce/components/desktop/desktop-state/DesktopStateBootstrap";
 
 vi.spyOn(posthog, "captureDesktopPageview").mockImplementation(() => undefined);
 vi.spyOn(posthog, "captureDesktopAnalyticsEvent").mockImplementation(() => undefined);
@@ -32,14 +33,14 @@ describe("desktop renderer incident sessions", () => {
     localStorage.setItem("bitsentry.e2e.enabled", "true");
     localStorage.setItem("bitsentry.e2e.initialRoute", "/incidents");
     const agent = createAgentServicePort();
+    vi.spyOn(workspace, "installDesktopWorkspace").mockReturnValue({
+      getSnapshot: () => true,
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    });
     await renderDesktopRendererEntry({
       App: RouteProbe,
       DesktopStateBootstrap: Bootstrap,
-      installDesktopWorkspace: () => ({
-        getSnapshot: () => true,
-        subscribe: () => () => undefined,
-        dispose: () => undefined,
-      }),
       services: { agent, runbooks: createRunbookServices() },
       initDesktopAnalytics: () => undefined,
       initSentryRenderer: async () => undefined,
