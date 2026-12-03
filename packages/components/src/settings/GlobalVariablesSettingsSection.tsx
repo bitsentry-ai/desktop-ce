@@ -151,17 +151,11 @@ function VariablePanel({
     });
   }
 
-  const { status, error, schedule, cancel, formRef } = useDebouncedAutoSave(
-    draft,
-    async (value) => {
-      await onUpdate(globalVariable.id, value);
-    },
-    {
-      enabled: expanded,
-      validate: (value) => validateDraft(value, globals, globalVariable.id, t),
-      validationKey: globals,
-    },
-  );
+  const { status, error, schedule, cancel, ref } = useDebouncedAutoSave({
+    value: draft,
+    onSave: (value) => onUpdate(globalVariable.id, value),
+    validate: (value) => validateDraft(value, globals, globalVariable.id, t),
+  });
 
   function editDraft(update: (current: GlobalVariableDraft) => GlobalVariableDraft) {
     const next = update(draft);
@@ -201,7 +195,7 @@ function VariablePanel({
   }
 
   return (
-    <div ref={formRef} className="border border-border rounded-lg bg-card overflow-hidden">
+    <div ref={ref} className="border border-border rounded-lg bg-card overflow-hidden">
       <button
         type="button"
         onClick={() => {

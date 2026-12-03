@@ -744,9 +744,9 @@ function ProviderPanel({
     }),
     [binaryPath, codexArgs, enabled, opencodeArgs],
   )
-  const { schedule, formRef } = useDebouncedAutoSave(persistable, async () => {
-    await onSave(state)
-  }, {
+  const { schedule, ref } = useDebouncedAutoSave({
+    value: persistable,
+    onSave: (next) => onSave({ ...state, ...next }),
     baselineKey: autosaveBaselineKey,
   })
 
@@ -803,7 +803,7 @@ function ProviderPanel({
   }
 
   return (
-    <div ref={formRef}>
+    <div ref={ref}>
       <ProviderPanelHeader
         meta={meta}
         expanded={expanded}
