@@ -24,7 +24,7 @@ type DesktopIpcInvoke = <T>(
 
 const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
-function providerModelIds(provider: LLMProviderDto): string[] {
+export function providerModelIds(provider: LLMProviderDto): string[] {
   if (provider.providerKey !== "openai_compatible") {
     return mergeProviderModels(
       provider.providerKey,
@@ -32,7 +32,7 @@ function providerModelIds(provider: LLMProviderDto): string[] {
       provider.model,
     );
   }
-  return provider.availableModels;
+  return provider.model === null ? [] : [provider.model];
 }
 
 function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
