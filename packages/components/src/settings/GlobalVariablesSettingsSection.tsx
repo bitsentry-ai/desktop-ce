@@ -139,7 +139,7 @@ function VariablePanel({
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
-  const { status, error, schedule, cancel } = useDebouncedAutoSave({
+  const { status, saveError, schedule, cancel } = useDebouncedAutoSave({
     value: draft,
     onSave: (value) => onUpdate(globalVariable.id, value),
     enabled: expanded,
@@ -178,10 +178,10 @@ function VariablePanel({
     );
   }
 
+  const validationError = validateDraft(draft, globals, globalVariable.id, t);
   let autoSaveError: ReactNode = null;
-  if (status === "error" && error !== null) {
-    autoSaveError = <p className="text-xs text-destructive">{error}</p>;
-  }
+  if (validationError !== null) autoSaveError = <p className="text-xs text-destructive">{validationError}</p>;
+  else if (saveError !== null) autoSaveError = <p className="text-xs text-destructive">{saveError}</p>;
 
   return (
     <div className="border border-border rounded-lg bg-card overflow-hidden">

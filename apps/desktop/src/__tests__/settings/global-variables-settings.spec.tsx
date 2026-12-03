@@ -70,6 +70,7 @@ describe("GlobalVariablesSettingsSection", () => {
     fireEvent.change(screen.getByDisplayValue("alpha"), { target: { value: "beta" } });
     await advance(600);
     expect(update).not.toHaveBeenCalled();
+    expect(screen.getByText("common.globalVariablesSettingsSection.variableAlreadyExists:beta")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "beta" }));
     fireEvent.change(screen.getAllByDisplayValue("beta")[1], { target: { value: "renamed" } });
@@ -78,6 +79,7 @@ describe("GlobalVariablesSettingsSection", () => {
     expect(update).toHaveBeenCalledWith("b", expect.objectContaining({ key: "renamed" }));
     await advance(600);
     expect(update).toHaveBeenCalledWith("a", expect.objectContaining({ key: "beta" }));
+    expect(screen.queryByText("common.globalVariablesSettingsSection.variableAlreadyExists:beta")).toBeNull();
   });
 
   it("validates drafts against variables created after the last edit", async () => {

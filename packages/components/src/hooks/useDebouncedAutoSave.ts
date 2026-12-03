@@ -109,6 +109,11 @@ export function useDebouncedAutoSave<T>({
 }: Options<T>) {
   const [status, setStatus] = useState<AutoSaveStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<"validation" | "save" | null>(null);
+  const setErrorState = useCallback((next: string | null, kind: "validation" | "save" = "save") => {
+    setError(next);
+    setErrorKind(next === null ? null : kind);
+  }, []);
   const controller = useRef<SaveController<T>>({
     baselineValue: value,
     resetBaseline: false,
@@ -125,9 +130,9 @@ export function useDebouncedAutoSave<T>({
     current.pending = null;
     if (current.active !== null) current.active.cancelled = true;
     current.resetBaseline = true;
-    setError(null);
+    setErrorState(null);
     setStatus("idle");
-  }, []);
+  }, [setErrorState]);
 
   const schedule = useCallback((next: T) => {
     const current = controller.current;
@@ -139,20 +144,21 @@ export function useDebouncedAutoSave<T>({
       current.resetBaseline = false;
     }
     if (!enabled) {
-      setError(null);
+      setErrorState(null);
       setStatus("idle");
       return;
     }
     const issue = validationIssue(validate, next);
-    setError(issue);
+    setErrorState(issue, "validation");
     if (issue !== null) {
       setStatus("error");
       return;
     }
     setStatus("pending");
     current.pending = { value: next, baseline: current.baselineValue, onSave, enabled, isEqual, cancelled: false };
-    current.timer = setTimeout(() => { void drain(current, setError, setStatus); }, delay);
-  }, [delay, enabled, isEqual, onSave, validate, value]);
+    current.timer = setTimeout(() => { void drain(current, setErrorState, setStatus); }, delay);
+  }, [delay, enabled, isEqual, onSave, setErrorState, validate, value]);
 
-  return { status, error, schedule, cancel };
+  const saveError = errorKind === "save" ? error : null;
+  return { status, error, saveError, schedule, cancel };
 }
