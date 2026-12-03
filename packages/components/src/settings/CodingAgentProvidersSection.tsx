@@ -1,5 +1,6 @@
+import { useQuery, QueryClient } from '@tanstack/react-query'
 import type { JsonInputObject } from '../json.types'
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { Badge } from '@bitsentry-ce/components/ui/badge'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
@@ -743,11 +744,19 @@ function ProviderPanel({
     }),
     [binaryPath, codexArgs, enabled, opencodeArgs],
   )
-  useDebouncedAutoSave(persistable, async () => {
+  const { schedule, formRef } = useDebouncedAutoSave(persistable, async () => {
     await onSave(state)
   }, {
     baselineKey: autosaveBaselineKey,
   })
+
+  const editProvider: ProviderStateSetter = (action) => {
+    const next = typeof action === 'function' ? action(state) : action
+    setState(next)
+    if (next.binaryPath !== binaryPath || next.enabled !== enabled || next.codexArgs !== codexArgs || next.opencodeArgs !== opencodeArgs) {
+      schedule({ enabled: next.enabled, binaryPath: next.binaryPath, codexArgs: next.codexArgs, opencodeArgs: next.opencodeArgs })
+    }
+  }
 
   async function handleDetectAndProbe(): Promise<void> {
     const detectedPath = await onDetect()
@@ -776,7 +785,7 @@ function ProviderPanel({
 
   function handleExtraArgsChange(value: string): void {
     const parsedArgs = parseCliArgsInput(value)
-    setState((prev) => {
+    editProvider((prev) => {
       if (meta.id === 'codex') {
         if (areStringArraysEqual(prev.codexArgs, parsedArgs)) {
           return prev
@@ -794,7 +803,7 @@ function ProviderPanel({
   }
 
   return (
-    <div>
+    <div ref={formRef}>
       <ProviderPanelHeader
         meta={meta}
         expanded={expanded}
@@ -808,7 +817,7 @@ function ProviderPanel({
         <ProviderPanelBody
           meta={meta}
           state={state}
-          setState={setState}
+          setState={editProvider}
           syncState={syncState}
           syncMessage={syncMessage}
           isPrimary={isPrimary}
@@ -898,65 +907,68 @@ export function CodingAgentProvidersSection({
     }
   }, [claudeCode.model, codex.model, cursor.model, opencode.model])
 
-  useEffect(() => {
-    const llmApi = getDesktopLlmApi()
+  const [settingsClient] = useState(() => new QueryClient())
+  const { data: settingsResult } = useQuery({
+    queryKey: ['coding-agent-settings'],
+    queryFn: () => {
+      const llmApi = getDesktopLlmApi()
+      return Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)
+    },
+    networkMode: 'always',
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  }, settingsClient)
+  const [appliedSettings, setAppliedSettings] = useState<typeof settingsResult>()
+  if (settingsResult !== undefined && settingsResult !== appliedSettings) {
+    setAppliedSettings(settingsResult)
+    const localSettings = settingsResult[0]
+    if (localSettings.status === 'fulfilled') {
+      const settings: DesktopLocalLlmSettings = localSettings.value
+      setClaudeCode((prev) => ({
+        ...prev,
+        enabled: settings.claudeCode.enabled,
+        binaryPath: settings.claudeCode.binaryPath,
+        probe: settings.claudeCode.lastProbe as DesktopCliProbeResult | undefined,
+      }))
+      setCodex((prev) => ({
+        ...prev,
+        enabled: settings.codex.enabled,
+        binaryPath: settings.codex.binaryPath,
+        codexArgs: settings.codex.codexArgs,
+        probe: settings.codex.lastProbe as DesktopCliProbeResult | undefined,
+      }))
+      setOpenCode((prev) => ({
+        ...prev,
+        enabled: settings.opencode.enabled,
+        binaryPath: settings.opencode.binaryPath,
+        opencodeArgs: settings.opencode.opencodeArgs,
+        probe: settings.opencode.lastProbe as DesktopCliProbeResult | undefined,
+      }))
+      setCursor((prev) => ({
+        ...prev,
+        enabled: settings.cursor.enabled,
+        binaryPath: settings.cursor.binaryPath,
+        probe: settings.cursor.lastProbe as DesktopCliProbeResult | undefined,
+      }))
+    }
 
-    void (async () => {
-      const settingsResult = await Promise.allSettled([
-        llmApi.local.getSettings(),
-        llmApi.getProviders(),
-      ] as const)
+    const providerSettingsResult = settingsResult[1]
+    if (providerSettingsResult.status === 'fulfilled') {
+      const providerSettings = providerSettingsResult.value as ProviderSettingsRecord
+      applySavedModel(setClaudeCode, 'claude_code', providerSettings.claude_code?.model ?? '')
+      applySavedModel(setCodex, 'codex', providerSettings.codex?.model ?? '')
+      applySavedModel(setOpenCode, 'opencode', providerSettings.opencode?.model ?? '')
+      applySavedModel(setCursor, 'cursor', providerSettings.cursor?.model ?? '')
+    }
 
-      const localSettings = settingsResult[0]
-      if (localSettings.status === 'fulfilled') {
-        const settings: DesktopLocalLlmSettings = localSettings.value
-        setClaudeCode((prev) => ({
-          ...prev,
-          enabled: settings.claudeCode.enabled,
-          binaryPath: settings.claudeCode.binaryPath,
-          probe: settings.claudeCode.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-        setCodex((prev) => ({
-          ...prev,
-          enabled: settings.codex.enabled,
-          binaryPath: settings.codex.binaryPath,
-          codexArgs: settings.codex.codexArgs,
-          probe: settings.codex.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-        setOpenCode((prev) => ({
-          ...prev,
-          enabled: settings.opencode.enabled,
-          binaryPath: settings.opencode.binaryPath,
-          opencodeArgs: settings.opencode.opencodeArgs,
-          probe: settings.opencode.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-        setCursor((prev) => ({
-          ...prev,
-          enabled: settings.cursor.enabled,
-          binaryPath: settings.cursor.binaryPath,
-          probe: settings.cursor.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-      }
-
-      const providerSettingsResult = settingsResult[1]
-      if (providerSettingsResult.status === 'fulfilled') {
-        const providerSettings = providerSettingsResult.value as ProviderSettingsRecord
-        applySavedModel(setClaudeCode, 'claude_code', providerSettings.claude_code?.model ?? '')
-        applySavedModel(setCodex, 'codex', providerSettings.codex?.model ?? '')
-        applySavedModel(setOpenCode, 'opencode', providerSettings.opencode?.model ?? '')
-        applySavedModel(setCursor, 'cursor', providerSettings.cursor?.model ?? '')
-      }
-
-      if (
-        localSettings.status === 'fulfilled' ||
-        providerSettingsResult.status === 'fulfilled'
-      ) {
-        setAutosaveBaselineRevision((current) => current + 1)
-      }
-    })().catch(() => {
-        // Settings not available yet
-      })
-  }, [])
+    if (
+      localSettings.status === 'fulfilled' ||
+      providerSettingsResult.status === 'fulfilled'
+    ) {
+      setAutosaveBaselineRevision((current) => current + 1)
+    }
+  }
 
   const handleSave = useCallback(
     async (provider: ProviderId, state: CodingAgentProviderState) => {

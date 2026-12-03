@@ -1,6 +1,6 @@
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
 import {
-  useLayoutEffect,
+  useCallback,
   useRef,
   useState,
   type KeyboardEvent,
@@ -91,14 +91,18 @@ function preventLineBreak(event: KeyboardEvent<HTMLTextAreaElement>) {
 function useAutoHeight(value: string) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
-  useLayoutEffect(() => {
-    const element = ref.current;
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const attach = useCallback((element: HTMLTextAreaElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    ref.current = element;
     if (element === null) {
       return;
     }
 
     const resize = () => {
       element.style.height = "auto";
+      if (value.length === 0) return;
       element.style.height = `${String(element.scrollHeight)}px`;
     };
     resize();
@@ -114,13 +118,11 @@ function useAutoHeight(value: string) {
         resize();
       }
     });
+    observerRef.current = observer;
     observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
   }, [value]);
 
-  return ref;
+  return { ref, attach };
 }
 
 function MetadataWarning({
@@ -392,27 +394,26 @@ function DescriptionField({
   readOnly?: boolean;
   t: TranslationFn;
 }) {
-  const ref = useAutoHeight(value);
-  const previewRef = useRef<HTMLParagraphElement>(null);
+  const { ref, attach } = useAutoHeight(value);
+  const previewObserver = useRef<ResizeObserver | null>(null);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const showPreview = !editing && value.length > 0;
 
-  useLayoutEffect(() => {
-    const preview = previewRef.current;
-    if (preview === null || expanded) return;
+  const previewRef = useCallback((preview: HTMLParagraphElement | null) => {
+    previewObserver.current?.disconnect();
+    previewObserver.current = null;
+    if (preview === null || expanded || value.length === 0) return;
     const measure = () => {
       setClamped(preview.scrollHeight > preview.clientHeight + 1);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
+    previewObserver.current = observer;
     observer.observe(preview);
-    return () => {
-      observer.disconnect();
-    };
-  }, [value, expanded, showPreview]);
+  }, [value, expanded]);
 
   return (
     <div className="relative mt-0.5">
@@ -459,7 +460,7 @@ function DescriptionField({
         </button>
       )}
       <textarea
-        ref={ref}
+        ref={attach}
         rows={1}
         value={value}
         onChange={(event) => {
@@ -514,7 +515,7 @@ export function RunbookEditorHeader({
   const readOnly = !runbookPermissions.canWrite;
   const hasMetaIssue =
     metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
-  const titleRef = useAutoHeight(runbook.title);
+  const { attach: titleRef } = useAutoHeight(runbook.title);
 
   return (
     <div

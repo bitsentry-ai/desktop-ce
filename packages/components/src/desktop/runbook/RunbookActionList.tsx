@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 
 import { ArrowDown, Plus } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -131,20 +131,16 @@ export function RunbookActionList({
 }: RunbookActionListProps) {
   // Without write permission the steps can be read but not added or reordered.
   const { canWrite } = useRunbookPermissions();
-  const actionsListRef = useRef<HTMLDivElement>(null);
   const validatedActionsRef = useRef(actions);
   const [renderRevision, setRenderRevision] = useState(0);
 
-  useLayoutEffect(() => {
+  const actionsListRef = useCallback((actionsList: HTMLDivElement | null) => {
+    if (actionsList === null) return;
     if (validatedActionsRef.current === actions) {
       return;
     }
 
     validatedActionsRef.current = actions;
-    const actionsList = actionsListRef.current;
-    if (actionsList === null) {
-      return;
-    }
 
     const renderedActionIds = Array.from(actionsList.children)
       .map((child) => child.getAttribute("data-runbook-action-id"))

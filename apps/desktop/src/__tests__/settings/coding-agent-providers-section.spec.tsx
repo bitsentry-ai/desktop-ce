@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import * as desktopApiModule from '@bitsentry-ce/components/services/desktop-api'
-import * as autoSaveModule from '@bitsentry-ce/components/hooks/useDebouncedAutoSave'
 import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
 spyOnTranslation((key) => key)
@@ -30,7 +29,6 @@ vi.spyOn(desktopApiModule, 'getDesktopApi').mockReturnValue({
     },
   },
 })
-vi.spyOn(autoSaveModule, 'useDebouncedAutoSave').mockReturnValue({ status: 'idle', error: null })
 
 import {
   CodingAgentProvidersSection,

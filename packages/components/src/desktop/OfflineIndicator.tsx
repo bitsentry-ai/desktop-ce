@@ -1,8 +1,21 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Alert, AlertDescription } from "@bitsentry-ce/components/ui/alert";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
+import { useNow } from "../hooks/useNow";
+
 const CONNECTION_EVENT_NAME = "bitsentry:connection-status";
+
+function subscribe(listener: () => void) {
+  window.addEventListener("online", listener);
+  window.addEventListener("offline", listener);
+  window.addEventListener(CONNECTION_EVENT_NAME, listener);
+  return () => {
+    window.removeEventListener("online", listener);
+    window.removeEventListener("offline", listener);
+    window.removeEventListener(CONNECTION_EVENT_NAME, listener);
+  };
+}
 
 export interface OfflineIndicatorProps {
   getDesktopConnectionStatus: () => boolean;
@@ -12,28 +25,12 @@ export default function OfflineIndicator({
   getDesktopConnectionStatus,
 }: OfflineIndicatorProps) {
   const { t } = useTranslation();
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    getDesktopConnectionStatus(),
+  useNow(10_000);
+  const isOnline = useSyncExternalStore(
+    subscribe,
+    getDesktopConnectionStatus,
+    getDesktopConnectionStatus,
   );
-
-  useEffect(() => {
-    const update = () => {
-      setIsOnline(getDesktopConnectionStatus());
-    };
-
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    window.addEventListener(CONNECTION_EVENT_NAME, update);
-
-    const timer = window.setInterval(update, 10_000);
-
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-      window.removeEventListener(CONNECTION_EVENT_NAME, update);
-      window.clearInterval(timer);
-    };
-  }, [getDesktopConnectionStatus]);
 
   if (isOnline) {
     return null;

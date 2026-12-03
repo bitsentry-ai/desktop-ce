@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, useCallback, type ReactNode } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useTranslation } from '@bitsentry-ce/i18n'
@@ -92,30 +93,26 @@ function renderLoadError(loadError: boolean, t: Translate): ReactNode {
 export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
-  const [enabled, setEnabled] = useState(false)
-  const [canDisable, setCanDisable] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [loaded, setLoaded] = useState(
-    () => getDesktopApi()?.telemetry === undefined,
-  )
-  const [loadError, setLoadError] = useState(
-    () => getDesktopApi()?.telemetry === undefined,
-  )
-
-  useEffect(() => {
-    const telemetry = getDesktopApi()?.telemetry
-    if (telemetry === undefined) return
-
-    telemetry.getStatus().then((status: DesktopTelemetryStatus) => {
-      setEnabled(status.enabled)
-      setCanDisable(status.canDisable)
-      setLoadError(false)
-      setLoaded(true)
-    }).catch(() => {
-      setLoadError(true)
-      setLoaded(true)
-    })
-  }, [])
+  const client = useQueryClient()
+  const telemetry = getDesktopApi()?.telemetry
+  const status = useQuery({
+    queryKey: ['desktop-telemetry-status'],
+    queryFn: () => {
+      if (telemetry === undefined) throw new Error('Desktop telemetry API is unavailable.')
+      return telemetry.getStatus()
+    },
+    enabled: telemetry !== undefined,
+    retry: false,
+    gcTime: 0,
+    networkMode: 'always',
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  })
+  const enabled = status.data?.enabled ?? false
+  const canDisable = status.data?.canDisable ?? true
+  const loadError = telemetry === undefined || status.isError
+  const loaded = loadError || !status.isPending
 
   const handleToggle = useCallback(async () => {
     const next = !enabled
@@ -126,7 +123,7 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
         throw new Error('Desktop telemetry API is unavailable.')
       }
       await telemetry.setEnabled(next)
-      setEnabled(next)
+      client.setQueryData<DesktopTelemetryStatus>(['desktop-telemetry-status'], (current) => current && ({ ...current, enabled: next }))
       toast({
         title: getToggleTitle(next, t),
         description: t('settings.telemetrySection.changesTakeEffectAfterRestarting'),
@@ -140,7 +137,7 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
     } finally {
       setSaving(false)
     }
-  }, [enabled, t, toast])
+  }, [client, enabled, t, toast])
 
   const handleToggleClick = useCallback(() => {
     void handleToggle()

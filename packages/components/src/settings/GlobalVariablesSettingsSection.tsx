@@ -151,7 +151,7 @@ function VariablePanel({
     });
   }
 
-  const { status, error } = useDebouncedAutoSave(
+  const { status, error, schedule, cancel, formRef } = useDebouncedAutoSave(
     draft,
     async (value) => {
       await onUpdate(globalVariable.id, value);
@@ -162,6 +162,12 @@ function VariablePanel({
       validationKey: globals,
     },
   );
+
+  function editDraft(update: (current: GlobalVariableDraft) => GlobalVariableDraft) {
+    const next = update(draft);
+    setDraft(next);
+    schedule(next);
+  }
 
   let secureBadge: ReactNode = null;
   if (globalVariable.secure === true) {
@@ -195,10 +201,14 @@ function VariablePanel({
   }
 
   return (
-    <div className="border border-border rounded-lg bg-card overflow-hidden">
+    <div ref={formRef} className="border border-border rounded-lg bg-card overflow-hidden">
       <button
         type="button"
-        onClick={() => { setExpanded((prev) => !prev); }}
+        onClick={() => {
+          if (expanded) cancel();
+          else schedule(draft);
+          setExpanded(!expanded);
+        }}
         className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/50 transition-colors"
       >
         <span className="text-sm font-medium text-foreground truncate font-mono">
@@ -227,7 +237,7 @@ function VariablePanel({
               <input
                 value={draft.key}
                 onChange={(event) =>
-                  { setDraft((current) => ({ ...current, key: event.target.value })); }
+                  { editDraft((current) => ({ ...current, key: event.target.value })); }
                 }
                 className={`${inputCls} w-full`}
               />
@@ -240,13 +250,13 @@ function VariablePanel({
                 type={valueInputType}
                 value={draft.value ?? ""}
                 onChange={(event) =>
-                  { setDraft((current) => ({ ...current, value: event.target.value })); }
+                  { editDraft((current) => ({ ...current, value: event.target.value })); }
                 }
                 onFocus={() => {
                   const changesSecureMode =
                     (globalVariable.secure === true) !== draft.secure;
                   if (!changesSecureMode || draft.value !== undefined) return;
-                  setDraft((current) => ({ ...current, value: "" }));
+                  editDraft((current) => ({ ...current, value: "" }));
                 }}
                 placeholder={valuePlaceholder}
                 className={`${inputCls} w-full`}
@@ -259,7 +269,7 @@ function VariablePanel({
               <input
                 value={draft.description}
                 onChange={(event) =>
-                  { setDraft((current) => ({
+                  { editDraft((current) => ({
                     ...current,
                     description: event.target.value,
                   })); }
@@ -277,7 +287,7 @@ function VariablePanel({
               type="checkbox"
               checked={draft.secure}
               onChange={(event) =>
-                { setDraft((current) => {
+                { editDraft((current) => {
                   let nextValue = current.value;
                   if (globalVariable.secure === true && !event.target.checked) {
                     nextValue = undefined;

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { QueryClient, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 
 export const autoSaveStatusSchema = z.enum([
@@ -28,138 +29,95 @@ interface Options<T> {
   baselineKey?: unknown;
 }
 
-/**
- * Auto-saves `value` via `onSave` when it changes, with a debounce.
- *
- * Why: debounce avoids one save per keystroke. Equality check avoids re-saving
- * when the value resets to what was just persisted. Validation gating prevents
- * saving partially-typed input that would error out server-side anyway.
- */
+function createDraft<T>(baselineKey: unknown, saved: T) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let revision = 0;
+  const cancel = () => {
+    clearTimeout(timer);
+    revision += 1;
+  };
+  return {
+    baselineKey,
+    getSaved: () => saved,
+    markSaved: (next: T) => {
+      saved = next;
+    },
+    cancel,
+    schedule(delay: number, fire: (isCurrent: () => boolean) => void) {
+      cancel();
+      const queued = revision;
+      timer = setTimeout(() => fire(() => queued === revision), delay);
+    },
+  };
+}
+
+/** Call schedule from edit handlers and attach formRef to cancel pending edits on unmount. */
 export function useDebouncedAutoSave<T>(
   value: T,
   onSave: (value: T) => Promise<void> | void,
   options: Options<T> = {},
 ) {
-  const {
-    delay = 600,
-    enabled = true,
-    isEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b),
-    validate,
-    validationKey,
-    baselineKey,
-  } = options;
+  const { delay = 600, enabled = true, validate, baselineKey } = options;
+  const isEqual =
+    options.isEqual ??
+    ((a: T, b: T) => JSON.stringify(a) === JSON.stringify(b));
+  const [client] = useState(() => new QueryClient());
+  const [draft, setDraft] = useState(() => createDraft(baselineKey, value));
+  if (!Object.is(draft.baselineKey, baselineKey))
+    setDraft(createDraft(baselineKey, value));
 
   const [status, setStatus] = useState<AutoSaveStatus>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const lastSavedRef = useRef<T>(value);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightRef = useRef(false);
-  const valueRef = useRef(value);
-  const onSaveRef = useRef(onSave);
-  const validateRef = useRef(validate);
-  const isEqualRef = useRef(isEqual);
-  const delayRef = useRef(delay);
-  const baselineKeyRef = useRef(baselineKey);
-
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
-
-  useEffect(() => {
-    onSaveRef.current = onSave;
-  }, [onSave]);
-
-  useEffect(() => {
-    validateRef.current = validate;
-  }, [validate]);
-
-  useEffect(() => {
-    isEqualRef.current = isEqual;
-  }, [isEqual]);
-
-  useEffect(() => {
-    delayRef.current = delay;
-  }, [delay]);
-
-  useEffect(() => {
-    const clearPendingSave = () => {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-
-    if (!enabled) {
-      clearPendingSave();
-      return;
-    }
-
-    if (!Object.is(baselineKeyRef.current, baselineKey)) {
-      clearPendingSave();
-      baselineKeyRef.current = baselineKey;
-      lastSavedRef.current = value;
-      setErrorMessage(null);
-      setStatus("idle");
-      return;
-    }
-
-    const validationError = validateRef.current?.(value) ?? null;
-    if (validationError !== null && validationError.length > 0) {
-      clearPendingSave();
-      setErrorMessage(validationError);
-      setStatus("error");
-      return;
-    }
-
-    if (isEqualRef.current(value, lastSavedRef.current)) {
-      setErrorMessage(null);
-      setStatus((current) => {
-        if (current === "error") {
-          return "saved";
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const { mutate } = useMutation(
+    {
+      scope: { id: "autosave" },
+      gcTime: 0,
+      networkMode: "always",
+      retry: false,
+      mutationFn: async (request: { next: T; isCurrent: () => boolean }) => {
+        if (
+          !enabled ||
+          !request.isCurrent() ||
+          validate?.(request.next) ||
+          isEqual(request.next, draft.getSaved())
+        )
+          return;
+        setStatus("saving");
+        try {
+          await onSave(request.next);
+          draft.markSaved(request.next);
+          setStatus("saved");
+        } catch (err) {
+          setSaveError(err instanceof Error ? err.message : String(err));
+          setStatus("error");
         }
-
-        return current;
-      });
-      return;
-    }
-
-    setErrorMessage(null);
-
-    clearPendingSave();
-
-    timerRef.current = setTimeout(() => {
-      if (inFlightRef.current) {
-        // Re-arm: a save is already running; we'll save again after it lands.
-        timerRef.current = setTimeout(() => {
-          void run();
-        }, delayRef.current);
-        return;
-      }
-      void run();
-    }, delayRef.current);
-
-    async function run() {
-      const nextValue = valueRef.current;
-      inFlightRef.current = true;
-      setStatus("saving");
-      try {
-        await onSaveRef.current(nextValue);
-        lastSavedRef.current = nextValue;
-        setStatus("saved");
-      } catch (err) {
-        let message = String(err);
-        if (err instanceof Error) {
-          message = err.message;
-        }
-        setErrorMessage(message);
-        setStatus("error");
-      } finally {
-        inFlightRef.current = false;
-      }
-    }
-
-    return clearPendingSave;
-  }, [value, enabled, validationKey, baselineKey]);
-
-  return { status, error: errorMessage } as const;
+      },
+    },
+    client,
+  );
+  const schedule = (next: T) => {
+    setSaveError(null);
+    draft.schedule(delay, (isCurrent) => {
+      mutate({ next, isCurrent });
+    });
+  };
+  const formRef = useCallback(
+    (node: HTMLElement | null) => {
+      if (node === null) draft.cancel();
+    },
+    [draft],
+  );
+  let validationError: string | null = null;
+  if (enabled) validationError = validate?.(value) || null;
+  const error = validationError ?? saveError;
+  let visibleStatus = status;
+  if (error !== null) visibleStatus = "error";
+  else if (status === "error") visibleStatus = "saved";
+  return {
+    status: visibleStatus,
+    error,
+    schedule,
+    cancel: draft.cancel,
+    formRef,
+  } as const;
 }
