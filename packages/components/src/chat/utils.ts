@@ -29,10 +29,14 @@ export function getProviderModelOptions(
     discoveredModels = saved.availableModels;
   }
 
-  // A non-empty CLI discovery result is an account capability snapshot. Do
-  // not merge stale static/saved selections back into that authoritative list.
+  // A non-empty CLI discovery result is an account capability snapshot, and a
+  // non-empty OpenRouter list is the host's curated list (for example the
+  // Dashboard Worker's). Do not merge stale static catalog or saved
+  // selections back into either authoritative list.
   const hasCapabilitySnapshot =
-    (providerKey === "codex" || providerKey === "claude_code") &&
+    (providerKey === "codex" ||
+      providerKey === "claude_code" ||
+      providerKey === "openrouter") &&
     discoveredModels.length > 0;
   const merged = hasCapabilitySnapshot
     ? discoveredModels
