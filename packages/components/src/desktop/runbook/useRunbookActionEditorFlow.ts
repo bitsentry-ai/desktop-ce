@@ -1,6 +1,5 @@
-import { useOutsideMouseDownRef } from "../../hooks/useOutsideMouseDownRef";
 import type { JsonInputObject } from '../../json.types'
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, useState, type Dispatch, type MouseEvent, type SetStateAction } from "react";
 
 import { rollbackRunbookReorder } from "@bitsentry-ce/core";
 import {
@@ -115,8 +114,7 @@ export function useRunbookActionEditorFlow({
   const expandedCardRef = useRef<HTMLDivElement | null>(null);
   const [temporaryIds, setTemporaryIds] = useState<string[]>([]);
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
-  const closeModelDropdown = useCallback(() => { setModelDropdownOpen(false); }, []);
-  const modelDropdownRef = useOutsideMouseDownRef<HTMLDivElement>(modelDropdownOpen ? closeModelDropdown : null);
+  const modelDropdownRef = useRef<HTMLDivElement>(null);
   const [logFilterSamples, setLogFilterSamples] = useState<
     Record<string, string>
   >({});
@@ -254,7 +252,11 @@ export function useRunbookActionEditorFlow({
     collapse();
   }, [collapse, expandedDraftDirty, nudgeUnsavedDraft]);
 
-  const attachExpandedCard = useOutsideMouseDownRef(expandedId === null ? null : requestCollapse, expandedCardRef);
+  const handleEditorMouseDownCapture = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Node)) return;
+    if (modelDropdownOpen && modelDropdownRef.current?.contains(event.target) === false) setModelDropdownOpen(false);
+    if (expandedId !== null && expandedCardRef.current?.contains(event.target) === false) requestCollapse();
+  };
 
   const keepStepDraft = (action: RunbookActionRecord) => {
     if (activeEditingRunbook === null || action.id !== expandedId) return;
@@ -534,9 +536,10 @@ export function useRunbookActionEditorFlow({
   return {
     expandedId,
     dragRevision,
-    expandedCardRef: attachExpandedCard,
+    expandedCardRef,
     modelDropdownOpen,
     modelDropdownRef,
+    handleEditorMouseDownCapture,
     logFilterSamples,
     handleActionDragEnd,
     handleActionDragStart,

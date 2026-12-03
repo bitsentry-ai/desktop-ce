@@ -6,7 +6,7 @@
  * Hidden entirely if the model has no composerOptions.
  */
 
-import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
 import { useState, useCallback } from "react";
 import { cn } from "../lib/utils";
 import { Check, ChevronDown } from "lucide-react";
@@ -106,7 +106,7 @@ export function TraitsDropdown({
 }: TraitsDropdownProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const ref = useOutsideMouseDownRef<HTMLDivElement>(useCallback(() => { setOpen(false); }, []));
+  const ref = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setOpen(false); }), []);
 
   if (options.length === 0) return null;
 

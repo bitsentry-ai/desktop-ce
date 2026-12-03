@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { useState } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
 import { saveBlockedReasonKey } from "@bitsentry-ce/components/desktop/runbook/actionDraftGuard";
@@ -41,7 +41,7 @@ function Harness() {
     (action) => action.id === flow.expandedId,
   );
   return (
-    <>
+    <div onMouseDownCapture={flow.handleEditorMouseDownCapture}>
       <div data-testid="outside">outside</div>
       <button type="button" onClick={() => flow.handleAddActionAt(1)}>
         Add
@@ -69,14 +69,11 @@ function Harness() {
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
 async function clickOutside() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 60));
-  });
   fireEvent.mouseDown(screen.getByTestId("outside"));
 }
 

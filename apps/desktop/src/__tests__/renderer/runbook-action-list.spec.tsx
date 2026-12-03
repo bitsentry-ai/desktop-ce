@@ -155,6 +155,7 @@ function DesktopDragRevalidationHarness() {
     expandedCardRef={flow.expandedCardRef}
     modelDropdownOpen={flow.modelDropdownOpen}
     modelDropdownRef={flow.modelDropdownRef}
+    onMouseDownCapture={flow.handleEditorMouseDownCapture}
     onModelDropdownOpenChange={flow.setModelDropdownOpen}
     errorSourceOptions={[]}
     errorSourceLabelsById={{}}

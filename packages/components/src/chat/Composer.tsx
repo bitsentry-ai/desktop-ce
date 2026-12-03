@@ -10,7 +10,7 @@
  * Attachments: plus icon left of textarea for images/files.
  */
 
-import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
 import {
   useCallback,
   useRef,
@@ -350,7 +350,7 @@ export function Composer({
 
   // ── Local state ────────────────────────────────────────────────────────────
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  const attachMenuRef = useOutsideMouseDownRef<HTMLDivElement>(useCallback(() => { setAttachMenuOpen(false); }, [setAttachMenuOpen]));
+  const attachMenuRef = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setAttachMenuOpen(false); }), [setAttachMenuOpen]);
 
   // Access level: use controlled prop when provided, otherwise internal state.
   const [accessLevelInternal, setAccessLevelInternal] = useState<AccessLevel>(DEFAULT_ACCESS_LEVEL);

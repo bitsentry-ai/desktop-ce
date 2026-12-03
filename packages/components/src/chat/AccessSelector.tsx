@@ -3,7 +3,7 @@
  * Always visible in the toolbar. Defaults to Safe Tools on new sessions.
  */
 
-import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
 import { useState, useCallback } from "react";
 import { cn } from "../lib/utils";
 import { ChevronDown, Shield, Unlock } from "lucide-react";
@@ -40,7 +40,7 @@ export function AccessSelector({
 }: AccessSelectorProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const ref = useOutsideMouseDownRef<HTMLDivElement>(useCallback(() => { setOpen(false); }, []));
+  const ref = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setOpen(false); }), []);
 
   const Icon = ACCESS_ICONS[value];
 

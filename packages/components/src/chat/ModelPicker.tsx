@@ -1,4 +1,4 @@
-import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
 import type { JsonObject } from '../json.types'
 /**
  * ModelPicker — T3Code-style two-panel provider/model picker.
@@ -124,7 +124,7 @@ export function ModelPicker({
       setSearch("");
     }
   }
-  const ref = useOutsideMouseDownRef<HTMLDivElement>(useCallback(() => { setOpen(false); }, []));
+  const ref = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setOpen(false); }), []);
 
   // Lock provider once a conversation is active. 'idle', 'blocked_no_runbook', and 'ready'
   // mean no messages sent yet — picker stays fully open. Any other status means at least one

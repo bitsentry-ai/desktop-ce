@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { MouseEvent, ReactNode, Ref } from "react";
 
 import { BookOpen, Plus } from "../../icons";
 import { Button } from "../../ui/button";
@@ -71,6 +71,7 @@ type RunbookEditorViewProps = {
   expandedCardRef: Ref<HTMLDivElement>;
   modelDropdownOpen: boolean;
   modelDropdownRef: Ref<HTMLDivElement>;
+  onMouseDownCapture: (event: MouseEvent<HTMLDivElement>) => void;
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourceLabelsById: Record<string, string>;
@@ -132,6 +133,7 @@ export function RunbookEditorView({
   expandedCardRef,
   modelDropdownOpen,
   modelDropdownRef,
+  onMouseDownCapture,
   onModelDropdownOpenChange,
   errorSourceOptions,
   errorSourceLabelsById,
@@ -177,7 +179,7 @@ export function RunbookEditorView({
       ?.label ?? `${String(currentTimeoutMinutes)}m`;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="flex flex-1 flex-col overflow-hidden" onMouseDownCapture={onMouseDownCapture}>
       <RunbookEditorHeader
         runbook={runbook}
         metaIssues={getRunbookMetadataIssues(runbook)}
