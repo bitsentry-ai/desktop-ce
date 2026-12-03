@@ -5,7 +5,7 @@ import { RefreshCw } from '@bitsentry-ce/components/icons'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useTranslation } from '@bitsentry-ce/i18n'
 import { getDesktopApi, type DesktopUpdaterState } from '../services/desktop-api'
-import { SettingsRow, settingsLabelClass, settingsSectionTitleClass } from './SettingsRow'
+import { SettingsRow, scrollSettingsTarget, settingsLabelClass, settingsSectionTitleClass } from './SettingsRow'
 
 type UpdaterState = DesktopUpdaterState
 type Translate = ReturnType<typeof useTranslation>['t']
@@ -13,13 +13,6 @@ type Translate = ReturnType<typeof useTranslation>['t']
 interface UpdateSettingsSectionProps {
   mode?: 'card' | 'row'
   scrollOnMount?: boolean
-}
-
-function SettingsTargetRow({ children, ...props }: ComponentProps<typeof SettingsRow>) {
-  const targetRef = useCallback((row: HTMLDivElement | null) => {
-    row?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [])
-  return <SettingsRow {...props} rowRef={targetRef}>{children}</SettingsRow>
 }
 
 function formatCheckedAt(checkedAt: string | null): string | null {
@@ -270,8 +263,7 @@ export function UpdateSettingsSection({ mode = 'card', scrollOnMount = false }: 
       <RefreshCw className="mr-1.5" size={12} />
       {buttonLabel}
     </Button>
-    if (scrollOnMount) return <SettingsTargetRow {...rowProps}>{control}</SettingsTargetRow>
-    return <SettingsRow {...rowProps}>{control}</SettingsRow>
+    return <SettingsRow {...rowProps} rowRef={scrollOnMount ? scrollSettingsTarget : undefined}>{control}</SettingsRow>
   }
 
   return (

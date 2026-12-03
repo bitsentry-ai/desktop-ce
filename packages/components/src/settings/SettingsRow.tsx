@@ -58,6 +58,10 @@ const controlLayoutClass: Record<SettingsRowControlLayout, string> = {
  * One settings row: label and description on the left, control on the right. Below the `sm` breakpoint the control
  * moves under the text so the description keeps a readable line length.
  */
+export function scrollSettingsTarget(target: HTMLDivElement | null): void {
+  target?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 export function SettingsRow({
   label,
   description,

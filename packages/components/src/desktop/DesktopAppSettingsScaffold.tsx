@@ -1,7 +1,6 @@
 import type { JsonInputObject } from '../json.types'
-import { flushSync } from "react-dom";
+import { scrollSettingsTarget } from "../settings/SettingsRow";
 import {
-  useCallback,
   useState,
   type ReactNode,
 } from "react";
@@ -224,15 +223,9 @@ async function resetDesktopDatabase({
   }
 }
 
-function SettingsSectionFrame({ targetId, children }: { targetId: string; children: ReactNode }) {
-  const frameRef = useCallback((frame: HTMLDivElement | null) => {
-    if (frame === null) return;
-    const targetId = decodeURIComponent(frame.id.replace(/^settings-frame-/, ""));
-    if (targetId.length === 0) return;
-    const target = document.getElementById(targetId);
-    if (target !== null && frame.contains(target)) target.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-  return <div id={`settings-frame-${encodeURIComponent(targetId)}`} className="min-w-0 max-w-[760px] flex-1" ref={frameRef}>{children}</div>;
+function SettingsSectionFrame({ targetId, activeId, children }: { targetId: string; activeId: string; children: ReactNode }) {
+  const targeted = targetId.length > 0 && targetId === activeId;
+  return <div className="min-w-0 max-w-[760px] flex-1" ref={targeted ? scrollSettingsTarget : undefined}>{children}</div>;
 }
 
 export function DesktopAppSettingsScaffold({
@@ -272,9 +265,7 @@ export function DesktopAppSettingsScaffold({
     sections.map((section) => section.id),
   );
   const selectSection = (id: string) => {
-    flushSync(() => {
-      void navigate({ pathname: location.pathname, hash: `#${id}` });
-    });
+    void navigate({ pathname: location.pathname, hash: `#${id}` });
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
@@ -443,7 +434,7 @@ export function DesktopAppSettingsScaffold({
           selectLabel={t("settings.sectionNav.label")}
           onSelect={selectSection}
         />
-        <SettingsSectionFrame key={activeId} targetId={targetId}>
+        <SettingsSectionFrame targetId={targetId} activeId={activeId}>
           {sectionContent.get(activeId)}
         </SettingsSectionFrame>
       </div>
