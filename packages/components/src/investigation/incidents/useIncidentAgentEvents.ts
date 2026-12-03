@@ -112,8 +112,7 @@ let loadInstalledIncidentList: (() => Promise<IncidentThread[]>) | undefined;
 const reconciledSessionIds = new Set<string>();
 let incidentListFailureCaptured = false;
 
-/** Clears the once-per-install reconciliation guard for teardown and isolated tests. */
-export function resetReconciledSessionIds(): void {
+function resetReconciledSessionIds(): void {
   reconciledSessionIds.clear();
 }
 
