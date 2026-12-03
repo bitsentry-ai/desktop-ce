@@ -14,12 +14,13 @@ beforeEach(() => {
 });
 
 type FormProps = Parameters<typeof useDebouncedAutoSave<string>>[0];
-function Form({ onReset, ...props }: FormProps & { onReset?: () => void }) {
+function Form({ onReset, onDisable, ...props }: FormProps & { onReset?: () => void; onDisable?: () => void }) {
   const { cancel, schedule, status, error } = useDebouncedAutoSave(props);
   return (
     <div>
       <input aria-label="draft" defaultValue={props.value} onInput={(event) => schedule(event.currentTarget.value)} />
       {onReset && <button type="button" onClick={() => { cancel(); onReset(); }}>Reset</button>}
+      {onDisable && <button type="button" onClick={() => { cancel(); onDisable(); }}>Disable autosave</button>}
       <button type="button" onClick={cancel}>Cancel save</button>
       <output>{status}</output>
       <span>{error}</span>
@@ -66,8 +67,9 @@ describe("useDebouncedAutoSave", () => {
     edit(view, "last edit");
     await advance(400);
     view.rerender(<Form value="last edit" onSave={laterSave} />);
+    edit(view, "last edit");
     view.unmount();
-    await advance(199);
+    await advance(599);
     expect(onSave).not.toHaveBeenCalled();
     await advance(1);
     expect(onSave).not.toHaveBeenCalled();
@@ -84,26 +86,30 @@ describe("useDebouncedAutoSave", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("uses the latest save callback without restarting the pending timer", async () => {
+  it("uses the options from the last schedule call", async () => {
     const firstSave = vi.fn();
     const secondSave = vi.fn();
     const view = render(<Form value="initial" onSave={firstSave} delay={100} />);
     edit(view, "changed");
     await advance(40);
     view.rerender(<Form value="changed" onSave={secondSave} delay={100} />);
-    await advance(60);
+    edit(view, "changed again");
+    await advance(99);
+    expect(firstSave).not.toHaveBeenCalled();
+    expect(secondSave).not.toHaveBeenCalled();
+    await advance(1);
     expect(firstSave).not.toHaveBeenCalled();
     expect(secondSave).toHaveBeenCalledTimes(1);
-    expect(secondSave).toHaveBeenCalledWith("changed");
+    expect(secondSave).toHaveBeenCalledWith("changed again");
   });
 
-  it("uses the latest enabled and equality settings when the timer fires", async () => {
+  it("keeps the enabled and equality settings from the schedule call", async () => {
     const onSave = vi.fn();
     const view = render(<Form value="initial" onSave={onSave} delay={100} enabled />);
     edit(view, "changed");
     view.rerender(<Form value="changed" onSave={onSave} delay={100} enabled={false} />);
     await advance(100);
-    expect(onSave).not.toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith("changed");
     view.unmount();
 
     const enabledSave = vi.fn();
@@ -111,7 +117,7 @@ describe("useDebouncedAutoSave", () => {
     edit(equalView, "changed");
     equalView.rerender(<Form value="changed" onSave={enabledSave} delay={100} isEqual={() => true} />);
     await advance(100);
-    expect(enabledSave).not.toHaveBeenCalled();
+    expect(enabledSave).toHaveBeenCalledWith("changed");
   });
 
   it("saves only the latest pending edit after an in-flight save", async () => {
@@ -141,8 +147,8 @@ describe("useDebouncedAutoSave", () => {
 
   it("cancels an obsolete edit on reset and treats the new baseline as saved", async () => {
     const onSave = vi.fn();
-    const reset = () => view.rerender(<Form value="hydrated" baselineKey={1} onSave={onSave} delay={25} />);
-    const view = render(<Form value="initial" baselineKey={0} onSave={onSave} delay={25} onReset={reset} />);
+    const reset = () => view.rerender(<Form value="hydrated" onSave={onSave} delay={25} />);
+    const view = render(<Form value="initial" onSave={onSave} delay={25} onReset={reset} />);
     edit(view, "obsolete");
     fireEvent.click(view.getByRole("button", { name: "Reset" }));
     await advance(25);
@@ -156,11 +162,12 @@ describe("useDebouncedAutoSave", () => {
     expect(onSave).toHaveBeenCalledWith("edited");
   });
 
-  it("cancels a pending edit when the baseline changes without cancel", async () => {
+  it("cancel from the disable handler stops a pending save", async () => {
     const onSave = vi.fn();
-    const view = render(<Form value="initial" baselineKey={0} onSave={onSave} delay={25} />);
-    edit(view, "obsolete");
-    view.rerender(<Form value="hydrated" baselineKey={1} onSave={onSave} delay={25} />);
+    const disable = () => view.rerender(<Form value="changed" onSave={onSave} delay={25} enabled={false} />);
+    const view = render(<Form value="initial" onSave={onSave} delay={25} onDisable={disable} />);
+    edit(view, "changed");
+    fireEvent.click(view.getByRole("button", { name: "Disable autosave" }));
     expect(view.getByRole("status").textContent).toBe("idle");
     await advance(25);
     expect(onSave).not.toHaveBeenCalled();

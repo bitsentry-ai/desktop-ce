@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState } from "react";
 import { z } from "zod";
 
 export const autoSaveStatusSchema = z.enum([
@@ -18,29 +18,24 @@ interface Options<T> {
   enabled?: boolean;
   isEqual?: (a: T, b: T) => boolean;
   validate?: (value: T) => string | null;
-  baselineKey?: unknown;
 }
 
 interface PendingSave<T> {
   value: T;
-  baselineKey: unknown;
-  generation: number;
-}
-
-interface SaveController<T> {
-  baselineKey: unknown;
-  baselineValue: T;
-  lastSavedKey: unknown;
-  lastSavedValue: T;
+  baseline: T;
   onSave: Options<T>["onSave"];
   enabled: boolean;
   isEqual: (a: T, b: T) => boolean;
-  validate: Options<T>["validate"];
-  delay: number;
+  cancelled: boolean;
+}
+
+interface SaveController<T> {
+  baselineValue: T;
+  resetBaseline: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   pending: PendingSave<T> | null;
+  active: PendingSave<T> | null;
   saving: boolean;
-  generation: number;
 }
 
 function equalDrafts<T>(a: T, b: T) {
@@ -51,48 +46,34 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
-function validationIssue<T>(controller: SaveController<T>, value: T) {
-  try {
-    const validate = controller.validate;
-    if (validate === undefined) return null;
-    return validate(value);
-  } catch (reason) {
-    return errorMessage(reason);
-  }
-}
-
 async function saveRequest<T>(controller: SaveController<T>, request: PendingSave<T>, setError: (error: string | null) => void, setStatus: (status: AutoSaveStatus) => void) {
-  if (controller.generation !== request.generation) return;
-  if (!controller.enabled) {
+  if (request.cancelled) return;
+  if (!request.enabled) {
     setStatus("idle");
     return;
   }
-  let saved = controller.baselineValue;
-  if (Object.is(controller.lastSavedKey, request.baselineKey)) saved = controller.lastSavedValue;
   let equal = false;
   let failure: string | null = null;
   try {
-    equal = controller.isEqual(request.value, saved);
+    equal = request.isEqual(request.value, request.baseline);
   } catch (reason) {
     failure = errorMessage(reason);
   }
   if (failure === null && equal) {
+    setError(null);
     setStatus("saved");
     return;
   }
   if (failure === null) {
     setStatus("saving");
     try {
-      await controller.onSave(request.value);
-      if (Object.is(controller.baselineKey, request.baselineKey)) {
-        controller.lastSavedKey = request.baselineKey;
-        controller.lastSavedValue = request.value;
-      }
+      await request.onSave(request.value);
     } catch (reason) {
       failure = errorMessage(reason);
     }
   }
-  if (controller.generation !== request.generation) return;
+  if (request.cancelled) return;
+  if (failure === null) controller.baselineValue = request.value;
   setError(failure);
   setStatus(failure === null ? "saved" : "error");
 }
@@ -104,89 +85,71 @@ async function drain<T>(controller: SaveController<T>, setError: (error: string 
     while (controller.pending !== null) {
       const request = controller.pending;
       controller.pending = null;
+      controller.active = request;
       await saveRequest(controller, request, setError, setStatus);
     }
   } finally {
+    controller.active = null;
     controller.saving = false;
   }
 }
 
-/** Schedule edits from their handlers. A pending save finishes with the latest options, including after unmount. */
+/** Schedule edits from their handlers. A pending save finishes with the options from its last schedule call, including after unmount. */
 export function useDebouncedAutoSave<T>({
-  value, onSave, delay = 600, enabled = true, validate, baselineKey,
+  value, onSave, delay = 600, enabled = true, validate,
   isEqual = equalDrafts,
 }: Options<T>) {
-  const [baseline, setBaseline] = useState({ key: baselineKey, value });
   const [status, setStatus] = useState<AutoSaveStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<SaveController<T>>({
-    baselineKey,
     baselineValue: value,
-    lastSavedKey: baselineKey,
-    lastSavedValue: value,
-    onSave,
-    enabled,
-    isEqual,
-    validate,
-    delay,
+    resetBaseline: false,
     timer: undefined,
     pending: null,
+    active: null,
     saving: false,
-    generation: 0,
   });
-  useSyncExternalStore(useCallback(() => {
-    if (!Object.is(controller.current.baselineKey, baselineKey)) {
-      controller.current.generation += 1;
-      clearTimeout(controller.current.timer);
-      controller.current.timer = undefined;
-      controller.current.pending = null;
-      controller.current.baselineKey = baselineKey;
-      controller.current.baselineValue = value;
-      controller.current.lastSavedKey = baselineKey;
-      controller.current.lastSavedValue = value;
-    }
-    controller.current.onSave = onSave;
-    controller.current.enabled = enabled;
-    controller.current.isEqual = isEqual;
-    controller.current.validate = validate;
-    controller.current.delay = delay;
-    return () => {};
-  }, [baselineKey, controller, delay, enabled, isEqual, onSave, validate, value]), () => null, () => null);
 
   const cancel = useCallback(() => {
-    controller.current.generation += 1;
-    clearTimeout(controller.current.timer);
-    controller.current.timer = undefined;
-    controller.current.pending = null;
+    const current = controller.current;
+    clearTimeout(current.timer);
+    current.timer = undefined;
+    current.pending = null;
+    if (current.active !== null) current.active.cancelled = true;
+    current.resetBaseline = true;
     setError(null);
     setStatus("idle");
-  }, [controller]);
-
-  if (!Object.is(baseline.key, baselineKey)) {
-    setBaseline({ key: baselineKey, value });
-    setError(null);
-    setStatus("idle");
-  }
+  }, []);
 
   const schedule = useCallback((next: T) => {
-    clearTimeout(controller.current.timer);
-    controller.current.timer = undefined;
-    controller.current.pending = null;
-    if (!controller.current.enabled) {
+    const current = controller.current;
+    clearTimeout(current.timer);
+    current.timer = undefined;
+    current.pending = null;
+    if (current.resetBaseline) {
+      current.baselineValue = value;
+      current.resetBaseline = false;
+    }
+    if (!enabled) {
       setError(null);
       setStatus("idle");
       return;
     }
-    const issue = validationIssue(controller.current, next);
+    let issue: string | null;
+    try {
+      issue = validate?.(next) ?? null;
+    } catch (reason) {
+      issue = errorMessage(reason);
+    }
     setError(issue);
     if (issue !== null) {
       setStatus("error");
       return;
     }
     setStatus("pending");
-    controller.current.pending = { value: next, baselineKey: controller.current.baselineKey, generation: controller.current.generation };
-    controller.current.timer = setTimeout(() => { void drain(controller.current, setError, setStatus); }, controller.current.delay);
-  }, [controller]);
+    current.pending = { value: next, baseline: current.baselineValue, onSave, enabled, isEqual, cancelled: false };
+    current.timer = setTimeout(() => { void drain(current, setError, setStatus); }, delay);
+  }, [delay, enabled, isEqual, onSave, validate, value]);
 
-  return { status, error, schedule, cancel } as const;
+  return { status, error, schedule, cancel };
 }
