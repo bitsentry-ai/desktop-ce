@@ -59,6 +59,10 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it("requires global shortcut installation at startup", () => {
+    expect(() => render(<CommandPaletteHost commands={[]} />)).toThrow("installGlobalShortcuts(readCommands) must run at app startup before CommandPaletteHost renders");
+  });
+
   it("requires desktop shortcut installation at startup", () => {
     expect(() => render(
       <QueryClientProvider client={new QueryClient()}>
