@@ -1,5 +1,5 @@
 import type { JsonInputObject } from '../json.types'
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { Button } from "@bitsentry-ce/components/ui/button";
 import {
   Dialog,
@@ -19,7 +19,6 @@ import {
 import { Label } from "@bitsentry-ce/components/ui/label";
 import { Textarea } from "@bitsentry-ce/components/ui/textarea";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import { captureDesktopAnalyticsEvent } from "./DesktopPosthogRenderer";
 
 const FEEDBACK_STATE_KEY = "bitsentry.analytics.betaFeedbackState";
 
@@ -299,10 +298,10 @@ function readTerminalAnalyticsDetail(event: Event): RunbookTerminalAnalyticsDeta
 
 type Prompt = { kind: PromptKind; detail: RunbookTerminalAnalyticsDetail };
 let prompt: Prompt | null = null;
-const listeners = new Set<() => void>();
+const listeners = new Map<() => void, CaptureDesktopAnalyticsEvent>();
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
+function subscribe(listener: () => void, capture: CaptureDesktopAnalyticsEvent) {
+  listeners.set(listener, capture);
   if (listeners.size === 1) window.addEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
   return () => {
     listeners.delete(listener);
@@ -314,7 +313,7 @@ function readPrompt() { return prompt; }
 
 function publishPrompt(next: Prompt | null) {
   prompt = next;
-  listeners.forEach((listener) => { listener(); });
+  listeners.forEach((_, notify) => { notify(); });
 }
 
 function handleTerminalAnalytics(event: Event): void {
@@ -327,18 +326,22 @@ function handleTerminalAnalytics(event: Event): void {
   else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";
   else return;
   publishPrompt({ kind, detail });
-  captureDesktopAnalyticsEvent("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
+  const capture = listeners.values().next().value;
+  if (capture !== undefined) capture("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
 }
 
 export interface DesktopBetaFeedbackPromptsProps {
   captureDesktopAnalyticsEvent?: CaptureDesktopAnalyticsEvent;
 }
 
+const ignoreAnalytics: CaptureDesktopAnalyticsEvent = () => {};
+
 export function DesktopBetaFeedbackPrompts({
-  captureDesktopAnalyticsEvent = () => {},
+  captureDesktopAnalyticsEvent = ignoreAnalytics,
 }: DesktopBetaFeedbackPromptsProps) {
   const { t } = useTranslation();
-  const current = useSyncExternalStore(subscribe, readPrompt, readPrompt);
+  const subscribeWithCapture = useCallback((notify: () => void) => subscribe(notify, captureDesktopAnalyticsEvent), [captureDesktopAnalyticsEvent]);
+  const current = useSyncExternalStore(subscribeWithCapture, readPrompt, readPrompt);
   const promptKind = current?.kind ?? null;
   const promptDetail = current?.detail ?? null;
   const [diagnosisUseCase, setDiagnosisUseCase] = useState("");

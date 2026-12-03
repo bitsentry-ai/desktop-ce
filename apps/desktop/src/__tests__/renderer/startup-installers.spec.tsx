@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,5 +58,19 @@ describe("startup installers", () => {
 
   it("renders feedback prompts without startup installation", () => {
     expect(() => render(<DesktopBetaFeedbackPrompts />)).not.toThrow();
+  });
+
+  it("routes feedback prompt impressions through the component analytics prop", () => {
+    const capture = vi.fn();
+    render(<DesktopBetaFeedbackPrompts captureDesktopAnalyticsEvent={capture} />);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("bitsentry:runbook-terminal-analytics", { detail: {
+        execution_id: "execution-1", runbook_id: "runbook-1", status: "completed", runbook_action_count: 1,
+        has_shell_step: true, has_ai_step: false, has_http_step: false, has_plugin_step: false, has_external_source_step: false, run_duration_ms: 100,
+      } }));
+    });
+
+    expect(capture).toHaveBeenCalledWith("feedback_prompt_shown", expect.objectContaining({ execution_id: "execution-1" }));
   });
 });
