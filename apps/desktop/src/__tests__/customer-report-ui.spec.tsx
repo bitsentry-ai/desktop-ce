@@ -18,9 +18,12 @@ import {
 } from "@bitsentry-ce/core/features/plugins";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
-import { CustomerReportIntakeChatContext, invalidateCustomerReportIntake, useCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
+import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
 import { formatReceivedAt } from "@bitsentry-ce/components/chat/customerReport";
-import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
+import type { AgentThreadSnapshot, ChatMessage } from "@bitsentry-ce/components/chat/types";
+import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
+import { createAgentServicePort } from "./helpers/createAgentServicePort";
 import { OperationBody } from "@bitsentry-ce/components/investigation/IntegrationActionsView";
 import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
@@ -32,8 +35,13 @@ const THREAD = "thread-1";
 process.env.TZ = "Asia/Jakarta";
 const NOW = new Date("2026-10-17T02:00:00.000Z");
 
+const pageAgentStops: Array<() => void> = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  for (const stop of pageAgentStops.splice(0)) stop();
+  vi.useRealTimers();
+});
 
 /** The stores a host keeps; the service is the same one Desktop and the Dashboard use. */
 function intakeService() {
@@ -135,6 +143,14 @@ interface Frame { question: string | null; rows: number; reply: string | null; b
 interface PageAgentState { reply: string | null; busy: boolean; toolCalls: number }
 
 function createPageAgent(queryClient: QueryClient) {
+  pageAgentStops.push(installIncidentSessions(createAgentServicePort(), queryClient));
+  useIncidentListStore.getState().setAll([{ id: THREAD, title: "Customer report", createdAt: NOW.toISOString(), prompt: "", state: "IDLE", sessionId: "session-1" }], "local");
+  let sequence = 0;
+  const publishSnapshot = (threadState: "RUNNING" | "COMPLETED", settling: boolean) => {
+    sequence += 1;
+    const snapshot: AgentThreadSnapshot = { sessionId: "session-1", startedAt: NOW.toISOString(), runtimeState: threadState, threadState, currentToolCallId: null, messages: [] };
+    useIncidentSessionStore.getState().applySnapshot(THREAD, snapshot, sequence, false, settling);
+  };
   let state: PageAgentState = { reply: null, busy: false, toolCalls: 0 };
   const listeners = new Set<() => void>();
   function update(patch: Partial<typeof state>) {
@@ -150,13 +166,13 @@ function createPageAgent(queryClient: QueryClient) {
     },
     start: () => { update({ busy: true, reply: null, toolCalls: 0 }); },
     reply: (reply: string) => { update({ reply }); },
-    toolDone: async () => {
-      await invalidateCustomerReportIntake(queryClient, THREAD);
+    toolDone: () => {
       update({ toolCalls: state.toolCalls + 1 });
+      publishSnapshot("RUNNING", false);
     },
     finish: (reply: string) => {
       update({ reply, busy: false });
-      void invalidateCustomerReportIntake(queryClient, THREAD);
+      publishSnapshot("COMPLETED", true);
     },
   };
   return agent;
@@ -319,7 +335,7 @@ describe("customer report question in the composer", () => {
     expect(frames.slice(first).filter((frame) => frame.question !== "subject" || frame.panel !== opened)).toEqual([]);
   });
 
-  it("opens the first question with the agent's reply that asks it", async () => {
+  it("opens the first question only after the settled agent snapshot", async () => {
     const { service, agentAsks } = intakeService();
     const agent = createPageAgent(new QueryClient());
     const latest = vi.spyOn(service, "latest");
@@ -333,10 +349,11 @@ describe("customer report question in the composer", () => {
     // During its turn, the agent opens the intake with its tool, then writes the question.
     const busyFrames = frames.length;
     await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["We just got a customer report by email: the service desk keeps loading."]);
-    await act(async () => { await agent.toolDone(); });
-    expect(latest).toHaveBeenCalledTimes(2);
-    // The agent writes its reply after the tool; the intake read ends in that time.
+    act(() => { agent.toolDone(); agent.toolDone(); agent.toolDone(); });
+    expect(latest).toHaveBeenCalledTimes(1);
     act(() => { agent.finish("I'll record the customer report first. Who sent it?"); });
+    expect(await asked(`${K}.questions.sender`)).toBeTruthy();
+    expect(latest).toHaveBeenCalledTimes(2);
     expect(frames.at(-1)).toMatchObject({ question: "sender", reply: "I'll record the customer report first. Who sent it?" });
     expect(frames.slice(busyFrames).filter((frame) => frame.question !== null && frame.reply !== "I'll record the customer report first. Who sent it?")).toEqual([]);
   });
