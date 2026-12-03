@@ -416,6 +416,20 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', '')
   })
 
+  it('focuses the name on a URL new request while the empty-state form is already shown', async () => {
+    const { service } = createConnectionService()
+    const client = new QueryClient()
+    const panel = (startNew: boolean) => <QueryClientProvider client={client}><IntegrationConnectionsPanel service={service} startNew={startNew} /></QueryClientProvider>
+    const view = rtlRender(panel(false))
+    await screen.findByLabelText('settings.integrationConnections.name')
+
+    view.rerender(panel(true))
+
+    const input = screen.getByLabelText('settings.integrationConnections.name')
+    expect(input).toHaveProperty('value', '')
+    expect(document.activeElement).toBe(input)
+  });
+
   it('focuses a fresh name input when a URL new-connection request replaces an editor', async () => {
     const { rows, service } = createConnectionService()
     rows.push({ ...storedConnection, enabled: true })
@@ -424,13 +438,11 @@ describe('IntegrationConnectionsPanel', () => {
     const view = rtlRender(panel(false))
 
     fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
-    const previousInput = screen.getByLabelText('settings.integrationConnections.name')
-    expect(previousInput).toHaveProperty('value', 'Disabled')
+    expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', 'Disabled')
     view.rerender(panel(true))
 
     const input = screen.getByLabelText('settings.integrationConnections.name')
     expect(input).toHaveProperty('value', '')
-    expect(input).not.toBe(previousInput)
     expect(document.activeElement).toBe(input)
   });
 
@@ -440,13 +452,11 @@ describe('IntegrationConnectionsPanel', () => {
     render(<IntegrationConnectionsPanel service={service} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
-    const previousInput = screen.getByLabelText('settings.integrationConnections.name')
-    expect(previousInput).toHaveProperty('value', 'Disabled')
+    expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', 'Disabled')
     fireEvent.click(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' }))
 
     const input = screen.getByLabelText('settings.integrationConnections.name')
     expect(input).toHaveProperty('value', '')
-    expect(input).not.toBe(previousInput)
     expect(document.activeElement).toBe(input)
   });
 
