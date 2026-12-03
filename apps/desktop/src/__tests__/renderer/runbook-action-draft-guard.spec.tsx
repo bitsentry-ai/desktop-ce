@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
 import { saveBlockedReasonKey } from "@bitsentry-ce/components/desktop/runbook/actionDraftGuard";
 import type {
@@ -25,10 +25,10 @@ const saved: RunbookRecord = {
 
 function Harness({ onRender }: { onRender?: () => void }) {
   onRender?.();
-  const [editing, setEditing] = useState<RunbookRecord | null>(saved);
+  const [catalogEditing, setEditing] = useState<RunbookRecord | null>(saved);
   const flow = useRunbookActionEditorFlow({
     activeRunbook: saved,
-    activeEditingRunbook: editing,
+    activeEditingRunbook: catalogEditing,
     setEditingRunbook: setEditing,
     ipcInvoke: async <T,>() => saved as T,
     captureDesktopAnalyticsEvent: () => undefined,
@@ -39,11 +39,12 @@ function Harness({ onRender }: { onRender?: () => void }) {
     validPluginActionIdsByPluginId: new Map(),
   });
   const { expandedCardRef, actionEditorRootRef, collapse } = flow;
+  const editing = flow.editingRunbook ?? catalogEditing;
   const expanded: RunbookActionRecord | undefined = editing?.actions.find(
     (action) => action.id === flow.expandedId,
   );
   return (
-    <div ref={actionEditorRootRef}>
+    <div ref={actionEditorRootRef} onMouseDownCapture={flow.prepareActionEditor}>
       <nav data-testid="navbar-outside">Navbar outside</nav>
       {createPortal(<div data-testid="portal-outside">Portal outside</div>, document.body)}
       <div>
@@ -99,6 +100,34 @@ describe("open runbook step drafts on desktop", () => {
 
     expect(renders).toBe(afterOpen);
     expect(screen.getByTestId("state").textContent).toContain("open: one");
+  });
+
+  it("does not add document mousedown listeners when an open step rerenders", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Open saved"));
+    const addEventListener = vi.spyOn(document, "addEventListener");
+    try {
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Check disks" } });
+
+      expect(addEventListener.mock.calls.filter(([type]) => type === "mousedown")).toHaveLength(0);
+    } finally {
+      addEventListener.mockRestore();
+    }
+  });
+
+  it("adds no document mousedown listeners across closed-step rerenders", () => {
+    const addEventListener = vi.spyOn(document, "addEventListener");
+    try {
+      const view = render(<Harness />);
+      view.rerender(<Harness />);
+      view.rerender(<Harness />);
+
+      fireEvent.mouseDown(screen.getByTestId("outside"));
+
+      expect(addEventListener.mock.calls.filter(([type]) => type === "mousedown")).toHaveLength(0);
+    } finally {
+      addEventListener.mockRestore();
+    }
   });
 
   it("keeps a new step with typed details when the user clicks away", async () => {

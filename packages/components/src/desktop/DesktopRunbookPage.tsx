@@ -128,7 +128,6 @@ export default function DesktopRunbookPage({
   const {
     activeEditingRunbook,
     activeRunbook,
-    editingRunbook,
     handleDeleteSuccess,
     handleNew,
     loading,
@@ -146,10 +145,12 @@ export default function DesktopRunbookPage({
   });
 
   const {
+    editingRunbook: actionEditingRunbook,
     expandedId,
     dragRevision,
     expandedCardRef,
     actionEditorRootRef,
+    prepareActionEditor,
     modelDropdownOpen,
     modelDropdownRef,
     logFilterSamples,
@@ -223,7 +224,7 @@ export default function DesktopRunbookPage({
     handleToggleSecureParameterVisibility,
     handleCancelRunDialog,
   } = useRunbookExecutionFlow({
-    editingRunbook,
+    editingRunbook: actionEditingRunbook,
     ipcInvoke,
     captureDesktopAnalyticsEvent,
     summarizeRunbookForTelemetry,
@@ -241,7 +242,7 @@ export default function DesktopRunbookPage({
     handleDeleteDialogCancel,
     handleDeleteDialogOpenChange,
   } = useRunbookDeleteFlow({
-    activeEditingRunbook,
+    activeEditingRunbook: actionEditingRunbook,
     runbooks,
     ipcInvoke,
     captureDesktopAnalyticsEvent,
@@ -254,7 +255,7 @@ export default function DesktopRunbookPage({
     handleIdleTimeoutChange,
   } = useRunbookPersistenceFlow({
     activeRunbook,
-    editingRunbook,
+    editingRunbook: actionEditingRunbook,
     runbooks,
     setEditingRunbook,
     replaceRunbook,
@@ -270,13 +271,13 @@ export default function DesktopRunbookPage({
     handleTitleChange,
     unresolvedGlobalKeys,
   } = useRunbookMetadataFlow({
-    activeEditingRunbook,
+    activeEditingRunbook: actionEditingRunbook,
     globalVariables,
     setEditingRunbook,
     commitMeta,
   });
 
-  if (activeEditingRunbook === null) {
+  if (actionEditingRunbook === null) {
     return (
       <RunbookLibraryScreen
         libraryProps={{
@@ -321,7 +322,7 @@ export default function DesktopRunbookPage({
       loading={loading}
       loadingLabel={t("runbooks.runbook.loadingRunbooks_2")}
       editorProps={{
-        runbook: activeEditingRunbook,
+        runbook: actionEditingRunbook,
         unresolvedGlobalKeys,
         idleTimeoutPresets: IDLE_TIMEOUT_PRESETS,
         onTitleChange: handleTitleChange,
@@ -344,6 +345,7 @@ export default function DesktopRunbookPage({
         actionOrderRevision: dragRevision,
         expandedCardRef,
         actionEditorRootRef,
+        onActionEditorMouseDown: prepareActionEditor,
         modelDropdownOpen,
         modelDropdownRef,
         onModelDropdownOpenChange: setModelDropdownOpen,
@@ -395,7 +397,7 @@ export default function DesktopRunbookPage({
       }}
       deleteDialogProps={{
         open: deleteDialogOpen,
-        runbookTitle: activeEditingRunbook.title,
+        runbookTitle: actionEditingRunbook.title,
         confirmText: deleteConfirmText,
         isDeleting: isDeletingRunbook,
         onConfirmTextChange: setDeleteConfirmText,
