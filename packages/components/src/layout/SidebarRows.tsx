@@ -137,6 +137,7 @@ export function SidebarRow({
   meta,
   hoverAction,
   live,
+  onNavigate,
 }: {
   to: string;
   title: string;
@@ -150,6 +151,8 @@ export function SidebarRow({
   hoverAction?: ReactNode;
   /** Set when `trailing` is a status chip that carries its own color. */
   live?: boolean;
+  /** Runs from the row's navigation click, for hosts that close or refocus a drawer. */
+  onNavigate?: () => void;
 }) {
   return (
     <div className="group/row relative">
@@ -157,6 +160,7 @@ export function SidebarRow({
         to={to}
         title={title}
         aria-current={active ? "page" : undefined}
+        onClick={onNavigate}
         className={cn(
           "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm leading-5 text-muted-foreground transition-colors",
           "hover:bg-[hsl(var(--accent)/0.7)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -213,10 +217,11 @@ export function SidebarHoverButton({ label, onClick, children, tone = "neutral" 
   );
 }
 
-export function SidebarMoreLink({ to, label }: { to: string; label: string }) {
+export function SidebarMoreLink({ to, label, onNavigate }: { to: string; label: string; /** Runs from the link's navigation click, for hosts that close or refocus a drawer. */ onNavigate?: () => void }) {
   return (
     <Link
       to={to}
+      onClick={onNavigate}
       className="group/more flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-[hsl(var(--accent)/0.7)] hover:text-foreground"
     >
       <span>{label}</span>
