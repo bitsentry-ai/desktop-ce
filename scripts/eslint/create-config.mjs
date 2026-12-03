@@ -12,6 +12,7 @@ import { noExportedFunctionExpressionsRule } from "./rules/no-exported-function-
 import { noExportedStringUnionsRule } from "./rules/no-exported-string-unions.mjs";
 import { noModuleMockingRule } from "./rules/no-module-mocking.mjs";
 import { noMultilineTernaryRule } from "./rules/no-multiline-ternary.mjs";
+import { noReactEffectsRule } from "./rules/no-react-effects.mjs";
 import { staticLogMessageRule } from "./rules/static-log-message.mjs";
 
 const sharedIgnores = [
@@ -44,6 +45,7 @@ const localPlugin = {
     "no-exported-string-unions": noExportedStringUnionsRule,
     "no-module-mocking": noModuleMockingRule,
     "no-multiline-ternary": noMultilineTernaryRule,
+    "no-react-effects": noReactEffectsRule,
     "static-log-message": staticLogMessageRule,
   },
 };
@@ -265,6 +267,12 @@ export function createPackageConfig({
         ...reactRules,
         ...extraRules,
       },
+    },
+    {
+      files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+      plugins: { local: localPlugin },
+      rules: { "local/no-react-effects": "error" },
     },
     testStyleRuleOverrides,
     scriptRequireOverride,

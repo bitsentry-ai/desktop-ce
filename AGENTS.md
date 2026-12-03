@@ -23,7 +23,7 @@ BitSentry Desktop Community Edition (Apache-2.0): an Electron app for on-call en
 
 Use Node from `.nvmrc`, init submodules, then `pnpm run setup`. Follow `.github/workflows/desktop-quality.yml` for the exact commands and prerequisites; `pnpm knip` runs separately. Traps:
 
-- Lint with `pnpm run lint:ts6`; per-package `lint` scripts are no-ops.
+- Lint with `pnpm run lint:ts6`, which bans React effect hooks. Per-package `lint` scripts are no-ops.
 - Run Node tests before `pnpm --dir apps/desktop run prepare:native-deps`, which rebuilds `better-sqlite3` for Electron so Vitest can no longer load it.
 - Typecheck needs `electron-trpc` built first; browser tests need Playwright Chromium.
 - Fix lint violations in the code instead of silencing them: every rule is on, lint runs with `--max-warnings 0`, and suppression files, ESLint suppression flags and inline ESLint directives are forbidden.
