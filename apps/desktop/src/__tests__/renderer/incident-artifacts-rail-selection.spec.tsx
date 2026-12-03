@@ -202,6 +202,7 @@ afterEach(() => {
   for (const stop of stopExecutionEvents) stop();
   stopExecutionEvents = [];
   globalThis.localStorage?.clear?.();
+  vi.restoreAllMocks();
 });
 
 describe("IncidentArtifactsRail step selection", () => {
@@ -235,6 +236,21 @@ describe("IncidentArtifactsRail step selection", () => {
     rerender(rail(true));
 
     await waitFor(() => { expect(runButton(unselected)?.getAttribute("aria-current")).toBe("true"); });
+  });
+
+  it("unmounts a closed rail immediately when no transition runs", async () => {
+    localStorage.setItem("bitsentry_results", JSON.stringify([{ id: "result-1", incidentThreadId: "incident-1", runbookId: "runbook-1", runbookTitle: "Check backend logs", status: "completed", startedAt: "2026-05-26T01:00:00.000Z", completedAt: "2026-05-26T01:00:00.000Z" }]));
+    const style = window.getComputedStyle(document.createElement("div"));
+    Object.defineProperty(style, "transitionDuration", { value: "0s" });
+    vi.spyOn(window, "getComputedStyle").mockReturnValue(style);
+    const host = createRailHost(createRailServices(vi.fn()));
+    const rail = (isOpen: boolean) => host(<IncidentArtifactsRail isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />);
+    const { rerender } = render(rail(true));
+    await waitFor(() => { expect(screen.getAllByText("Check backend logs").length).toBeGreaterThan(0); });
+
+    rerender(rail(false));
+
+    expect(screen.queryAllByText("Check backend logs")).toHaveLength(0);
   });
 
   it("selects only the clicked step when execution steps share an action id", async () => {

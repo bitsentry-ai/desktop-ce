@@ -152,10 +152,16 @@ async function refreshIncidentSession(agent: AgentServicePort, incident: Inciden
     if (status === null) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
   } catch (error) {
     if (isMissingAgentSessionError(error)) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
+    captureIncidentException(error, { operation: "getStatus", source: "active-session-refresh", incidentId: incident.id, sessionId });
     throw error;
   }
-  const snapshot = await agent.getSnapshot(sessionId);
-  return { incidentId: incident.id, sessionId, snapshot, missing: false, state: incident.state };
+  try {
+    const snapshot = await agent.getSnapshot(sessionId);
+    return { incidentId: incident.id, sessionId, snapshot, missing: false, state: incident.state };
+  } catch (error) {
+    captureIncidentException(error, { operation: "getSnapshot", source: "active-session-refresh", incidentId: incident.id, sessionId });
+    throw error;
+  }
 }
 
 /** Connect the incident route to session events and flush its local drafts when the route closes. */
@@ -347,9 +353,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       } else if (data.snapshot !== null) {
         useIncidentSessionStore.getState().applySnapshot(incidentId, data.snapshot, data.snapshot.sequence, true);
       }
-    } catch (error) {
-      captureIncidentException(error, { operation: "refreshIncidentSession", incidentId });
-    }
+    } catch { return null; }
   };
   openInstalledIncident = async (incidentId) => {
     if (!open) return;
