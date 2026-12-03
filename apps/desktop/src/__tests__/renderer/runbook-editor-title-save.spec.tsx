@@ -26,6 +26,9 @@ vi.hoisted(() => {
       disconnect() {}
     } });
   }
+  if (globalThis.PointerEvent === undefined) {
+    Object.defineProperty(globalThis, "PointerEvent", { configurable: true, writable: true, value: MouseEvent });
+  }
   Element.prototype.scrollIntoView ??= () => {};
   // The preload bridge: nothing pushes events, and other calls have no data.
   const unsubscribe = () => {};
@@ -62,12 +65,15 @@ const dragDropRuntime = {
 beforeAll(() => loadNamespaces(["runbooks"]));
 
 let stopUpdates: Array<() => void> = [];
+let failMeta = false;
 
 afterEach(() => {
   cleanup();
   for (const stop of stopUpdates) stop();
   stopUpdates = [];
+  failMeta = false;
   localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 /**
@@ -84,6 +90,7 @@ function createMainProcess(initial: RunbookRecord) {
       case "runbooks:get":
         return structuredClone(stored) as T;
       case "runbooks:updateMeta":
+        if (failMeta) throw new Error("disk full");
         return new Promise<T>((resolve) => {
           pending.push(() => {
             // Like the real store: the details change, the revision does not.
@@ -179,5 +186,26 @@ describe("runbook editor", () => {
     expect(screen.getByPlaceholderText("./scripts/fetch-logs.sh --since 1h")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add first action" })).toBeNull();
     expect(screen.getByPlaceholderText<HTMLInputElement>("Runbook title").value).toBe("Renamed");
+  });
+
+  it.each([false, true])("reverts the title when the metadata save fails (step opened first: %s)", async (openStep) => {
+    failMeta = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderEditor({
+      id: "rb-1", title: "Original", description: "", revisionNumber: 1,
+      createdAt: "2026-11-17T00:00:00.000Z", updatedAt: "2026-11-17T00:00:00.000Z",
+      actions: [{ id: "a", type: "shell", title: "Check disk", command: "df -h" }],
+    });
+    const title = await screen.findByPlaceholderText("Runbook title");
+    if (openStep) {
+      await user.click(screen.getByText("Check disk"));
+      await screen.findByDisplayValue("df -h");
+    }
+    await user.tripleClick(title);
+    await user.keyboard("Renamed");
+    await user.click(document.body);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByPlaceholderText<HTMLInputElement>("Runbook title").value).toBe("Original");
   });
 });
