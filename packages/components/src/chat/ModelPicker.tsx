@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
 import type { JsonObject } from '../json.types'
 /**
@@ -18,6 +17,7 @@ import type { JsonObject } from '../json.types'
 import {
   useCallback,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -33,9 +33,9 @@ import type { SavedProviderConfig, ThreadStatus } from "./types";
 import { getProviderLogo } from "./ProviderLogos";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { useFavoriteModels } from "../hooks/useFavoriteModels";
-import { getDesktopApi } from "../services/desktop-api";
 import {
   mergeDiscoveredModelIds,
+  refreshDiscoveredModels,
   useDiscoveredModels,
 } from "../llm/modelDiscovery";
 import { Check, ChevronDown, Cpu, Lock, Search, Star } from "lucide-react";
@@ -53,31 +53,6 @@ interface ModelPickerProps {
   providerConfigs: Record<string, SavedProviderConfig>;
   threadStatus?: ThreadStatus;
   disabled?: boolean;
-}
-
-function resolveModelListRequest(
-  panelProvider: ModelCatalogProviderKey,
-  providerConfigs: Record<string, SavedProviderConfig>,
-): Promise<string[]> | null {
-  const desktopApi = getDesktopApi();
-  if (isCliProvider(panelProvider)) {
-    if (panelProvider !== "opencode") return null;
-    const localListModels = desktopApi?.llm?.local?.listModels;
-    return localListModels === undefined ? null : localListModels(panelProvider);
-  }
-
-  const apiListModels = desktopApi?.llm?.listModels;
-  if (apiListModels === undefined) return null;
-  const config = providerConfigs[panelProvider];
-  return apiListModels(panelProvider, {
-    apiKey: config?.apiKey,
-    baseUrl: config?.baseUrl,
-  }).then((result) => result.models);
-}
-
-function isMissingApiKeyError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /api key is required/i.test(message);
 }
 
 function buildTriggerPresentation({
@@ -121,28 +96,6 @@ function buildTriggerPresentation({
   return { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon };
 }
 
-async function loadPanelModels(panelProvider: ModelCatalogProviderKey | null, providerConfigs: Record<string, SavedProviderConfig>) {
-  if (panelProvider === null) return null;
-  try {
-    return await resolveModelListRequest(panelProvider, providerConfigs);
-  } catch (error) {
-    if (!isMissingApiKeyError(error)) throw error;
-    return null;
-  }
-}
-
-function useModelDiscovery(panelProvider: ModelCatalogProviderKey | null, providerConfigs: Record<string, SavedProviderConfig>) {
-  const [config, setConfig] = useState({ value: providerConfigs, version: 0 });
-  if (config.value !== providerConfigs) setConfig({ value: providerConfigs, version: config.version + 1 });
-  const { data, isError } = useQuery({
-    queryKey: ["model-discovery", panelProvider, config.version],
-    enabled: panelProvider !== null,
-    queryFn: () => loadPanelModels(panelProvider, providerConfigs),
-    gcTime: 0, retry: false, networkMode: "always", refetchOnWindowFocus: false,
-  });
-  return { models: data ?? [], isError };
-}
-
 export function ModelPicker({
   selectedProviderKey,
   selectedModelId,
@@ -158,6 +111,8 @@ export function ModelPicker({
   const { isFavorite, toggleFavorite } = useFavoriteModels();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [modelsUnavailable, setModelsUnavailable] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const discoveredModels = useDiscoveredModels();
   // Which provider's models are shown in the right panel
   const [activePanel, setActivePanel] = useState<ModelCatalogProviderKey | null>(null);
@@ -194,23 +149,28 @@ export function ModelPicker({
     [onSelectModelSelection, onSelectProvider, onSelectModel],
   );
 
+  const discover = (providerKey: ModelCatalogProviderKey | null) => {
+    setModelsUnavailable(false);
+    if (providerKey === null) return;
+    void refreshDiscoveredModels(providerKey, providerConfigs).catch(() => { setModelsUnavailable(true); });
+  };
+
   const handleProviderClick = (providerKey: ModelCatalogProviderKey) => {
     if (isProviderLocked && providerKey !== selectedProviderKey) return;
     setActivePanel(providerKey);
     setSearch("");
+    searchInputRef.current?.focus();
+    discover(providerKey);
   };
 
   const panelProvider = activePanel ?? selectedProviderKey ?? configuredProviderKeys[0] ?? null;
-
-  const discovery = useModelDiscovery(open ? panelProvider : null, providerConfigs);
-  const modelsUnavailable = discovery.isError;
 
   const panelModels = useMemo(() => {
     if (panelProvider === null) return [];
     const all = mergeDiscoveredModelIds(
       panelProvider,
       getProviderModelOptions(panelProvider, providerConfigs),
-      { ...discoveredModels, [panelProvider]: discovery.models },
+      discoveredModels,
     );
     const searchTerm = search.trim().toLowerCase();
     let filtered = all;
@@ -225,7 +185,7 @@ export function ModelPicker({
     const starred = filtered.filter((id) => isFavorite(panelProvider, id));
     const rest = filtered.filter((id) => !isFavorite(panelProvider, id));
     return [...starred, ...rest];
-  }, [discoveredModels, discovery.models, panelProvider, providerConfigs, search, isFavorite]);
+  }, [discoveredModels, panelProvider, providerConfigs, search, isFavorite]);
 
   // Escape to close, Cmd+1–5 to pick Nth model when open
   const panelRef = useCallback((panel: HTMLDivElement) => {
@@ -360,6 +320,7 @@ export function ModelPicker({
           if (nextOpen) {
             setActivePanel(selectedProviderKey);
             setSearch("");
+            discover(selectedProviderKey);
           }
         }}
         disabled={disabled === true || configuredProviderKeys.length === 0}
@@ -436,7 +397,7 @@ export function ModelPicker({
             <div className="relative px-3 pt-2 pb-1">
               <Search size={12} className="absolute left-5 top-1/2 -translate-y-1/2 mt-0.5 text-muted-foreground" />
               <input
-                key={selectedProviderKey}
+                ref={searchInputRef}
                 autoFocus
                 type="text"
                 value={search}

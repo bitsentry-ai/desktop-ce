@@ -103,14 +103,15 @@ describe('ModelPicker live API models', () => {
   it('renders a live Anthropic model that is absent from the catalog', async () => {
     listModels.mockResolvedValue({
       providerKey: 'anthropic',
-      models: ['claude-opus-4-8'],
+      models: ['claude-opus-4-9'],
       count: 1,
       fetchedAt: '2026-08-10T00:00:00.000Z',
     })
 
-    renderPicker()
+    renderPicker(createProviderConfig())
 
-    expect(await screen.findByText('Claude Opus 4.8')).toBeTruthy()
+    expect(await screen.findByText('Claude Opus 4.9')).toBeTruthy()
+    expect(getProviderModelOptionsWithDiscovery('anthropic', { anthropic: createProviderConfig() })).toContain('claude-opus-4-9')
     expect(screen.getAllByText('Claude Opus 4.7')).toHaveLength(2)
   })
 
