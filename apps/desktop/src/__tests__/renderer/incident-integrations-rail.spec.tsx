@@ -83,6 +83,7 @@ function RailHost({ resources, operations, deliveries, threadId = 'incident-1', 
   return (
       <BitsentryServicesProvider services={services}>
       <button type="button" aria-pressed={runbookOpen} onClick={() => { setRunbookOpen((open) => !open) }}>Runbook Results</button>
+      <button type="button" onClick={() => { void rail.data.deliveryRows.refresh() }}>Refresh deliveries</button>
       <IntegrationsRailTriggers state={rail} />
       <textarea aria-label="Message" />
       <IncidentIntegrationsRail
@@ -119,6 +120,16 @@ afterEach(() => {
 })
 
 describe('the integrations rail beside the Incident chat', () => {
+  it('keeps one polling query over time', async () => {
+    const port = resourcesPort({ current: [ticket()] })
+    render(<Host resources={port} />)
+    await waitFor(() => { expect(port.list).toHaveBeenCalledTimes(1) })
+
+    await tick(20_000)
+
+    expect(port.list).toHaveBeenCalledTimes(5)
+  })
+
   it('stays closed until the engineer opens Sources, then stacks the linked resources with the saved-runbook review', async () => {
     render(<Host resources={resourcesPort({ current: [ticket({ selected: true }), document_()] })} />)
 
@@ -343,6 +354,8 @@ describe('webhook deliveries in the rail', () => {
     vi.mocked(port.list).mockImplementation(() => new Promise<IntegrationDelivery[]>((resolve) => { answers.push(resolve) }))
     render(<Host deliveries={port} />)
     await tick(5200)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh deliveries' }))
+    await tick(0)
     expect(answers).toHaveLength(2)
 
     await act(async () => { answers[1]!([delivery({ state: 'succeeded' })]) })

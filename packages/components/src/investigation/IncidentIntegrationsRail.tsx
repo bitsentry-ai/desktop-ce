@@ -1,6 +1,5 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useMemo, useState, type ElementType, type KeyboardEvent } from "react";
-import { useNow } from "../hooks/useNow";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -176,27 +175,22 @@ export function usePolledRows<T>(threadId: string, port: { list(threadId: string
   const emptyRows = useMemo<T[]>(() => [], []);
   const [actionFailed, setActionFailed] = useState(false);
   const client = useQueryClient();
-  const tick = useNow(port === undefined ? null : intervalMs);
-  const [poll, setPoll] = useState({ tick, generation: 0 });
-  if (poll.tick !== tick) setPoll({ tick, generation: poll.generation + 1 });
-  const queries = useQueries({
-    queries: Array.from({ length: poll.generation + 1 }, (_, generation) => ({
-      queryKey: ["rail-rows", threadId, kind, generation],
-      queryFn: () => port?.list(threadId) ?? Promise.resolve([]),
-      enabled: port !== undefined,
-      refetchInterval: intervalMs,
-      refetchIntervalInBackground: true,
-      retry: false,
-      networkMode: "always",
-    })),
+  const query = useQuery({
+    queryKey: ["rail-rows", threadId, kind],
+    queryFn: () => port?.list(threadId) ?? Promise.resolve([]),
+    enabled: port !== undefined,
+    refetchInterval: intervalMs,
+    refetchIntervalInBackground: true,
+    retry: false,
+    networkMode: "always",
   });
-  const latestSuccess = [...queries].reverse().find((query) => query.data !== undefined);
   return {
-    rows: latestSuccess?.data ?? emptyRows,
-    failed: queries[queries.length - 1]?.isError === true || actionFailed,
+    rows: query.data ?? emptyRows,
+    failed: query.isError || actionFailed,
     refresh: async () => {
       setActionFailed(false);
-      await client.refetchQueries({ queryKey: ["rail-rows", threadId, kind] });
+      await client.cancelQueries({ queryKey: ["rail-rows", threadId, kind], exact: true });
+      await query.refetch({ cancelRefetch: true });
     },
     fail: () => { setActionFailed(true); },
   };
