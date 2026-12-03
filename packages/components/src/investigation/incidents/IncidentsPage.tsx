@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useCallback,
 } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import type { LegendListRef } from "@legendapp/list/react";
@@ -51,7 +52,8 @@ import {
   useComposerQueue,
 } from "../../chat/useComposerQueue";
 import type { AgentMessageDelivery } from "../../services/contracts";
-import { CitationSelectionToolbar } from "../../chat/CitationControls";
+import { CitationRevealContext, CitationSelectionToolbar, type CitationReveal } from "../../chat/CitationControls";
+import { revealCitationInList } from "../../chat/citationDom";
 import {
   canSendIncidentMessage,
   resolveIncidentTitle,
@@ -226,6 +228,7 @@ export default function IncidentsPage({
   // The id of the incident whose reader has scrolled up from the newest message, if any.
   const [scrolledUpIncidentId, setScrolledUpIncidentId] = useState<string | null>(null);
   const messageListRef = useRef<LegendListRef>(null);
+  const citationRevealRef = useRef<CitationReveal | null>(null);
   /** Resumes following the newest output and scrolls to it. */
   const scrollMessagesToEndRef = useRef<((options: { animated: boolean }) => void) | null>(null);
 
@@ -263,6 +266,11 @@ export default function IncidentsPage({
   };
   const getActiveDraft = () => (activeId === null ? "" : readComposedDraft(activeId));
   const getMessageViewport = () => messageListRef.current?.getScrollableNode() ?? null;
+  const revealCitation = useCallback<CitationReveal>((citation, onSettled) => {
+    const reveal = citation.threadId === activeId ? citationRevealRef.current : null;
+    if (reveal !== null) reveal(citation, onSettled);
+    else revealCitationInList({ citation, messages: [], list: null, onSettled });
+  }, [activeId]);
   const {
     composerQueue,
     editingId: queueEditingId,
@@ -863,6 +871,7 @@ export default function IncidentsPage({
     scrolledUpIncidentId !== null && scrolledUpIncidentId === activeId && rawMessages.length > 0;
 
   return (
+    <CitationRevealContext.Provider value={revealCitation}>
     <PageShell>
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Top bar */}
@@ -943,6 +952,7 @@ export default function IncidentsPage({
                         setScrolledUpIncidentId(atEnd ? null : activeId);
                       }}
                       scrollToEndRef={scrollMessagesToEndRef}
+                      citationRevealRef={citationRevealRef}
                       onStartReached={() => { loadOlderMessages(activeIncident.id); }}
                     />
                   )}
@@ -1048,5 +1058,6 @@ export default function IncidentsPage({
         </div>
       </div>
     </PageShell>
+    </CitationRevealContext.Provider>
   );
 }

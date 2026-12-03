@@ -6,7 +6,7 @@
  * goes back to its source, where the quote pulses.
  */
 
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Pencil, Quote, X } from "lucide-react";
@@ -33,38 +33,19 @@ function lastRect(rects: DOMRectList): DOMRect | undefined {
   return rects.length > 0 ? Array.from(rects)[rects.length - 1] : undefined;
 }
 
-type CitationReveal = (citation: AssistantCitation, onSettled: (outcome: CitationRevealOutcome) => void) => void;
+export type CitationReveal = (citation: AssistantCitation, onSettled: (outcome: CitationRevealOutcome) => void) => void;
 
-class RevealQuoteEvent extends Event {
-  readonly citation: AssistantCitation;
-  readonly onSettled: (outcome: CitationRevealOutcome) => void;
+const unavailableCitationReveal: CitationReveal = (citation, onSettled) => {
+  revealCitationInList({ citation, messages: [], list: null, onSettled });
+};
 
-  constructor(citation: AssistantCitation, onSettled: (outcome: CitationRevealOutcome) => void) {
-    super("bitsentry:reveal-quote");
-    this.citation = citation;
-    this.onSettled = onSettled;
-  }
-}
-
-/** Attach to a message list to let citation cards scroll that list to the quoted answer. */
-export function useCitationRevealerRef(threadId: string, reveal: CitationReveal) {
-  return useCallback((list: HTMLElement | null) => {
-    if (list === null) return;
-    list.dataset.citationThread = threadId;
-    const onReveal = (event: Event) => {
-      if (event instanceof RevealQuoteEvent) reveal(event.citation, event.onSettled);
-    };
-    list.addEventListener("bitsentry:reveal-quote", onReveal);
-    return () => {
-      delete list.dataset.citationThread;
-      list.removeEventListener("bitsentry:reveal-quote", onReveal);
-    };
-  }, [reveal, threadId]);
-}
+/** The page's message-list reveal implementation, shared with citation cards and the composer. */
+export const CitationRevealContext = createContext<CitationReveal>(unavailableCitationReveal);
 
 /** Goes to a citation's source, and says so when the quote changed or its answer is not on screen. */
 function useRevealCitation(): (citation: AssistantCitation) => void {
   const { t } = useTranslation();
+  const reveal = useContext(CitationRevealContext);
   return (citation) => {
     const onSettled = (outcome: CitationRevealOutcome) => {
       if (outcome === "changed") {
@@ -73,9 +54,7 @@ function useRevealCitation(): (citation: AssistantCitation) => void {
         toast({ title: t("common.chat.citations.sourceUnavailable"), description: t("common.chat.citations.sourceUnavailableDescription") });
       }
     };
-    const list = Array.from(document.querySelectorAll<HTMLElement>("[data-citation-thread]")).find((node) => node.dataset.citationThread === citation.threadId);
-    if (list !== undefined) list.dispatchEvent(new RevealQuoteEvent(citation, onSettled));
-    else revealCitationInList({ citation, messages: [], list: null, onSettled });
+    reveal(citation, onSettled);
   };
 }
 
@@ -229,6 +208,10 @@ export interface CitationCommentEditorState {
   /** Cancel, or Escape. A citation added a moment ago is dropped; an earlier one keeps its comment. */
   onCancel: () => void;
   onSave: (comment: string | undefined) => void;
+  /** The Composer-owned draft and its update handler; standalone chips keep a local ref fallback. */
+  draft?: string | null;
+  onDraftChange?: (comment: string | null) => void;
+  settleDraft?: () => boolean;
   /** Saves and sends; false when the message cannot be sent, which keeps the editor open. */
   onSaveAndSend?: (comment: string | undefined) => boolean;
   /** Where the focus goes once the editor closes. */
@@ -288,7 +271,7 @@ function CitationCommentPopover({
   sourceAnchor: CitationSourceAnchor | undefined;
   pencilRef: RefObject<HTMLButtonElement | null>;
   draftRef: RefObject<string | null>;
-  onDraftChange: (comment: string) => void;
+  onDraftChange: (comment: string | null) => void;
   interactedOutsideRef: RefObject<boolean>;
   stopHighlightRef: RefObject<(() => void) | null>;
   settleDraft: () => boolean;
@@ -311,6 +294,7 @@ function CitationCommentPopover({
     saveAndSendComment = (comment) => {
       if (saveAndSend(trimmedComment(comment)) === true) {
         draftRef.current = null;
+        onDraftChange(null);
         commentEditor.onOpenChange(false);
       }
     };
@@ -370,6 +354,7 @@ function CitationCommentPopover({
           stopHighlightRef.current?.();
           stopHighlightRef.current = null;
           draftRef.current = null;
+          onDraftChange(null);
           commentEditor.onCancel();
         }}
         onInteractOutside={(event) => {
@@ -383,9 +368,10 @@ function CitationCommentPopover({
         <CitationCommentEditor
           initialComment={citation.comment}
           onDraftChange={(comment) => { draftRef.current = comment; onDraftChange(comment); }}
-          onCancel={() => { draftRef.current = null; commentEditor.onCancel(); }}
+          onCancel={() => { draftRef.current = null; onDraftChange(null); commentEditor.onCancel(); }}
           onSave={(comment) => {
             draftRef.current = null;
+            onDraftChange(null);
             commentEditor.onSave(trimmedComment(comment));
             stopHighlightRef.current?.();
             stopHighlightRef.current = null;
@@ -418,11 +404,13 @@ export function CitationChip({
   const reveal = useRevealCitation();
   const label = citationLabel(citation);
   const draftRef = useRef<string | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
   // The fresh-Cite anchor whose quoted text left the screen; the editor then sits by the chip.
   const [lostAnchor, setLostAnchor] = useState<CitationSourceAnchor | null>(null);
-  const open = commentEditor?.open === true;
+  const [standaloneDraft, setStandaloneDraft] = useState<string | null>(null);
   const sourceAnchor = commentEditor?.sourceAnchor === lostAnchor ? undefined : commentEditor?.sourceAnchor;
+  const draft = commentEditor?.draft === undefined ? standaloneDraft : commentEditor.draft;
+  const tooLong = draft !== null && draft.length > CITATION_MAX_COMMENT_LENGTH;
+  const open = commentEditor?.open === true && !(hidden && sourceAnchor === undefined && !tooLong);
   // The editor's only anchor; a Radix trigger would register a second one and strand the editor in a corner.
   const chipId = useId();
   const pencilRef = useRef<HTMLButtonElement>(null);
@@ -430,31 +418,26 @@ export function CitationChip({
   const interactedOutsideRef = useRef(false);
   const virtualAnchor = useMemo(() => commentEditorAnchor(chipId, sourceAnchor), [chipId, sourceAnchor]);
 
+  const updateDraft = (next: string | null) => {
+    draftRef.current = next;
+    setStandaloneDraft(next);
+    commentEditor?.onDraftChange?.(next);
+  };
+
   // Closing by clicking away keeps a changed comment, unless it is too long to keep.
-  const settleDraft = useCallback((): boolean => {
-    const draft = draftRef.current;
+  const settleDraft = (): boolean => {
+    if (commentEditor?.settleDraft !== undefined) return commentEditor.settleDraft();
     if (draft === null || draft.trim() === (citation.comment ?? "").trim()) {
-      draftRef.current = null;
+      updateDraft(null);
       return true;
     }
     if (draft.length > CITATION_MAX_COMMENT_LENGTH) return false;
     commentEditor?.onSave(trimmedComment(draft));
-    draftRef.current = null;
+    updateDraft(null);
     return true;
-  }, [citation.comment, commentEditor]);
+  };
 
   const stopHighlightRef = useRef<(() => void) | null>(null);
-  const [previousHidden, setPreviousHidden] = useState(hidden);
-  if (previousHidden !== hidden) {
-    setPreviousHidden(hidden);
-    const tooLong = draft !== null && draft.length > CITATION_MAX_COMMENT_LENGTH;
-    if (hidden && open && sourceAnchor === undefined && !tooLong) {
-      if (draft !== null && draft.trim() !== (citation.comment ?? "").trim()) commentEditor?.onSave(trimmedComment(draft));
-      setDraft(null);
-      commentEditor?.onOpenChange(false);
-    }
-  }
-
   let commentLabel = t("common.chat.citations.editComment");
   if (citation.comment === undefined) {
     commentLabel = t("common.chat.citations.addComment");
@@ -467,7 +450,7 @@ export function CitationChip({
         // Closing by clicking away or on the pencil again keeps a changed comment.
         if (next) {
           draftRef.current = null;
-          setDraft(null);
+          updateDraft(null);
           commentEditor?.onOpenChange(true);
         } else if (settleDraft()) {
           stopHighlightRef.current?.();
@@ -508,7 +491,7 @@ export function CitationChip({
             onClick={() => {
               if (!open) {
                 draftRef.current = null;
-                setDraft(null);
+                updateDraft(null);
                 commentEditor.onOpenChange(true);
               } else if (settleDraft()) {
                 stopHighlightRef.current?.();
@@ -540,7 +523,7 @@ export function CitationChip({
           sourceAnchor={sourceAnchor}
           pencilRef={pencilRef}
           draftRef={draftRef}
-          onDraftChange={setDraft}
+          onDraftChange={(comment) => { updateDraft(comment); }}
           interactedOutsideRef={interactedOutsideRef}
           stopHighlightRef={stopHighlightRef}
           settleDraft={settleDraft}

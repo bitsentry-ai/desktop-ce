@@ -11,6 +11,7 @@
  */
 
 import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
+import { create } from "zustand";
 import {
   useCallback,
   useRef,
@@ -64,7 +65,7 @@ import { ContextIndicator } from "./ContextIndicator";
 import { QueuedMessagesPanel, type ComposerQueue } from "./QueuedMessagesPanel";
 import { resolveComposerDispatchMode } from "./composerDispatch";
 import { CitationChip, type CitationCommentEditorState } from "./CitationControls";
-import { CHAT_MESSAGE_MAX_LENGTH, joinCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
+import { CHAT_MESSAGE_MAX_LENGTH, CITATION_MAX_COMMENT_LENGTH, joinCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import type { AgentMessageDelivery } from "../services/contracts";
 
 /** A stable key per citation: where it quotes from, and which repeat of the same quote it is. */
@@ -163,6 +164,8 @@ export interface ComposerHostPanel {
   buttons?: { back?: ComposerHostButton; primary: ComposerHostButton };
 }
 
+const remediationKeyboardStore = create<{ current: ComposerRemediationFlow | undefined }>(() => ({ current: undefined }));
+
 /** The host card shows while no question or step is open and the composer is idle; otherwise its chip shows. */
 function hostPanelParts(
   hostPanel: ComposerHostPanel | undefined,
@@ -172,19 +175,19 @@ function hostPanelParts(
   return !busy && hostPanel.card !== undefined ? { card: hostPanel.card, buttons: hostPanel.buttons } : { chip: hostPanel.chip };
 }
 
-function HostPanelButtons({ buttons }: { buttons: NonNullable<ComposerHostPanel["buttons"]> }) {
+function HostPanelButtons({ buttons, beforeRun }: { buttons: NonNullable<ComposerHostPanel["buttons"]>; beforeRun: () => void }) {
   return (
     <div className="flex items-center gap-1.5">
       {buttons.back !== undefined && (
         <button
           type="button"
-          onClick={buttons.back.run}
+          onClick={() => { beforeRun(); buttons.back?.run(); }}
           className="h-8 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           {buttons.back.label}
         </button>
       )}
-      <QuestionPrimaryButton label={buttons.primary.label} run={buttons.primary.run} disabled={false} submitting={false} />
+      <QuestionPrimaryButton label={buttons.primary.label} run={() => { beforeRun(); buttons.primary.run(); }} disabled={false} submitting={false} />
     </div>
   );
 }
@@ -366,13 +369,26 @@ export function Composer({
   // ── Derived ────────────────────────────────────────────────────────────────
   const composerSupportsPhotos = Boolean(selectedModelCapability?.supportsImageInput);
   const question = isBlocked ? undefined : customerReportIntake;
-  const remediationPanelRef = useRef<HTMLDivElement>(null);
   const focusTextarea = useCallback(() => { textareaRef.current?.focus({ preventScroll: true }); }, []);
   const questionPanelRef = useCallback((panel: HTMLElement | null) => {
     if (panel !== null) focusTextarea();
   }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
+  remediationKeyboardStore.setState({ current: remediation });
+  const remediationPanelRef = useCallback((node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const owner = node.ownerDocument;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const flow = remediationKeyboardStore.getState().current;
+      if (flow !== undefined) handleRemediationKeyDown(flow, event, node);
+    };
+    owner.addEventListener("keydown", onKeyDown);
+    return () => {
+      owner.removeEventListener("keydown", onKeyDown);
+      remediationKeyboardStore.setState({ current: undefined });
+    };
+  }, []);
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
   const asking = question !== undefined;
   const host = hostPanelParts(hostPanel, { open: question ?? remediation, busy: isBlocked || isProcessing });
@@ -402,6 +418,7 @@ export function Composer({
   const isEditingQueuedMessage = queue?.editingId != null;
   const canSteer = queue?.canSteer === true;
   const submit = (alternate: boolean) => {
+    if (chipsHidden) commitHiddenCitationDrafts();
     let delivery: AgentMessageDelivery | undefined;
     if (isProcessing && !isEditingQueuedMessage) {
       const mode = resolveComposerDispatchMode({ running: true, canSteer, alternateModifier: alternate });
@@ -414,8 +431,17 @@ export function Composer({
   const citationKeys = citationChipKeys(citations);
   // Without a host that tracks it, the composer keeps which citation's comment editor is open.
   const [openCommentIndex, setOpenCommentIndex] = useState<number | null>(null);
+  const [citationDrafts, setCitationDrafts] = useState<Array<string | null>>([]);
+  const setCitationDraft = (index: number, draft: string | null) => {
+    setCitationDrafts((current) => {
+      const next = [...current];
+      next[index] = draft;
+      return next;
+    });
+  };
   const removeCitation = (index: number) => {
     onRemoveCitation?.(index);
+    setCitationDrafts((current) => current.filter((_, position) => position !== index));
     setOpenCommentIndex((current) => {
       if (current === null || current === index) return null;
       return current > index ? current - 1 : current;
@@ -429,8 +455,22 @@ export function Composer({
       onOpenChange: (open: boolean) => { if (open) setOpenCommentIndex(index); else closeLocal(); },
       onCancel: closeLocal,
     };
+    const draft = citationDrafts[index] ?? null;
     return {
       ...hosted,
+      draft,
+      onDraftChange: (comment) => { setCitationDraft(index, comment); },
+      settleDraft: () => {
+        if (draft === null || draft.trim() === (citations[index]?.comment ?? "").trim()) {
+          setCitationDraft(index, null);
+          return true;
+        }
+        if (draft.length > CITATION_MAX_COMMENT_LENGTH) return false;
+        const trimmed = draft.trim();
+        onCitationCommentChange(index, trimmed.length > 0 ? trimmed : undefined);
+        setCitationDraft(index, null);
+        return true;
+      },
       restoreFocusRef: textareaRef,
       onSave: (comment) => { onCitationCommentChange(index, comment); },
       // Command/Ctrl+Enter in the comment saves it and sends the message, when the message could be sent.
@@ -445,6 +485,13 @@ export function Composer({
         return true;
       },
     };
+  };
+  const commitHiddenCitationDrafts = () => {
+    citations.forEach((_, index) => {
+      const editor = commentEditorFor(index);
+      if (editor?.open !== true || editor.sourceAnchor !== undefined) return;
+      if (editor.settleDraft?.() === true) editor.onOpenChange(false);
+    });
   };
 
   // ── Keyboard: Enter sends, Shift+Enter newline ─────────────────────────────
@@ -461,6 +508,7 @@ export function Composer({
     if (question !== undefined) {
       e.preventDefault();
       if (question.canSubmit) {
+        commitHiddenCitationDrafts();
         question.submit();
         focusTextarea();
       }
@@ -468,7 +516,10 @@ export function Composer({
     }
     if (remediation !== undefined) {
       e.preventDefault();
-      if (remediation.primary !== undefined && remediation.primary.disabled !== true && !remediation.submitting) remediation.primary.run();
+      if (remediation.primary !== undefined && remediation.primary.disabled !== true && !remediation.submitting) {
+        commitHiddenCitationDrafts();
+        remediation.primary.run();
+      }
       return;
     }
     if (canSend) {
@@ -553,9 +604,6 @@ export function Composer({
       {queue !== undefined && question === undefined && remediation === undefined && <QueuedMessagesPanel queue={queue} />}
       <div
         data-tour="incidents-composer"
-        onKeyDown={(event) => {
-          if (remediation !== undefined) handleRemediationKeyDown(remediation, event, remediationPanelRef.current);
-        }}
         className={cn(
           "group relative z-10 rounded-[20px] border bg-card transition-[border-color,box-shadow] duration-200",
           !isBlocked && !highlighted && "focus-within:border-ring/45",
@@ -563,7 +611,7 @@ export function Composer({
         )}
       >
         {notice}
-        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={focusTextarea} rootRef={questionPanelRef} />}
+        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={() => { commitHiddenCitationDrafts(); focusTextarea(); }} rootRef={questionPanelRef} />}
         {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} />}
         {host.card}
         {/* Textarea area with optional attach button */}
@@ -766,7 +814,7 @@ export function Composer({
             {contextIndicator}
             {question !== undefined && <QuestionSubmitButton question={question} onSubmit={() => { question.submit(); focusTextarea(); }} />}
             {remediation !== undefined && <RemediationFlowButtons flow={remediation} />}
-            {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} />}
+            {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} beforeRun={commitHiddenCitationDrafts} />}
             {question === undefined && remediation === undefined && host.buttons === undefined && (
               <SendButton
                 isRunning={isProcessing}

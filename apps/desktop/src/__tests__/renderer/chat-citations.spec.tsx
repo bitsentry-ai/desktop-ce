@@ -23,7 +23,7 @@ import {
   useIncidentCitations,
   useIncidentDraftStore,
 } from "@bitsentry-ce/components/investigation/incidents/incidentDraftStore";
-import { CitationChip, CitationSelectionToolbar, useCitationRevealerRef } from "@bitsentry-ce/components/chat/CitationControls";
+import { CitationChip, CitationRevealContext, CitationSelectionToolbar } from "@bitsentry-ce/components/chat/CitationControls";
 import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
@@ -308,13 +308,27 @@ describe("a citation's comment in the composer", () => {
   });
 
   it("saves a typed comment when the chip is hidden for a question", () => {
-    const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
-    const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
-    const { rerender } = render(chip(false));
+    const onOpenChange = vi.fn();
+    const onSave = vi.fn();
+    const composer = (hostPanel?: React.ComponentProps<typeof Composer>["hostPanel"]) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <Composer
+          prompt="" onPromptChange={vi.fn()} onSend={vi.fn()} onCancel={vi.fn()} isProcessing={false} isBlocked={false} isArchived={false}
+          composerImages={[]} onRemoveImage={vi.fn()} onPickImages={vi.fn()} onPickFiles={vi.fn()} onImageFilesSelected={vi.fn()} onPaste={vi.fn()}
+          imageInputRef={React.createRef<HTMLInputElement>()} fileInputRef={React.createRef<HTMLInputElement>()}
+          selectedProviderKey={null} selectedModelId="" onSelectProvider={vi.fn()} onSelectModel={vi.fn()} configuredProviderKeys={[]} providerConfigs={{}}
+          selectedModelCapability={undefined} thinkingEnabled={false} onThinkingToggle={vi.fn()}
+          citations={[{ ...citation, comment: undefined }]} onRemoveCitation={vi.fn()} onCitationCommentChange={onSave}
+          citationCommentEditor={() => ({ open: true, onOpenChange, onCancel: vi.fn() })} hostPanel={hostPanel}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
-    rerender(chip(true));
-    expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
-    expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
+    rerender(composer({ card: <p>Question</p>, buttons: { primary: { label: "Answer", run: vi.fn() } } }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    expect(onSave).toHaveBeenCalledWith(0, "Which host?");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("keeps an over-limit draft mounted when the chip is hidden", () => {
@@ -332,6 +346,33 @@ describe("a citation's comment in the composer", () => {
     expect(commentEditor.onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
+  it("does not update a stateful parent while rendering a hidden chip", () => {
+    const onSave = vi.fn();
+    const errors: string[] = [];
+    const consoleError = vi.spyOn(console, "error").mockImplementation((message: unknown) => {
+      errors.push(String(message));
+    });
+    try {
+      function Harness() {
+        const [hidden, setHidden] = React.useState(false);
+        const [open, setOpen] = React.useState(true);
+        return <>
+          <button type="button" onClick={() => { setHidden(true); }}>Show question</button>
+          <CitationChip citation={{ ...citation, comment: undefined }} hidden={hidden} commentEditor={{ open, onOpenChange: setOpen, onCancel: () => { setOpen(false); }, onSave }} />
+        </>;
+      }
+      render(<Harness />);
+      fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+      fireEvent.click(screen.getByRole("button", { name: "Show question" }));
+
+      expect(errors.some((message) => message.includes("Cannot update a component while rendering a different component"))).toBe(false);
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("keeps an editor under the quote open while the chips are hidden, and closes one that would sit by a hidden chip", () => {
     document.body.innerHTML = `<div data-citation-source="iteration-1:text"><p>The cause: nginx is out of workers.</p></div>`;
     const source = document.querySelector<HTMLElement>("[data-citation-source]")!;
@@ -342,7 +383,8 @@ describe("a citation's comment in the composer", () => {
     unmount();
     const byChip = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     render(<CitationChip citation={citation} onRemove={vi.fn()} commentEditor={byChip} hidden />);
-    expect(byChip.onOpenChange).toHaveBeenCalledWith(false);
+    expect(byChip.onOpenChange).not.toHaveBeenCalled();
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
   });
 
   it("saves and closes an open comment when a step's buttons take the composer's place", () => {
@@ -366,6 +408,7 @@ describe("a citation's comment in the composer", () => {
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
     rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onSend).not.toHaveBeenCalled();
@@ -407,8 +450,7 @@ describe("a sent message with a citation", () => {
   it("shows the quote as a card in its context, with the comment, and goes to the source", () => {
     const reveal = vi.fn();
     function Thread() {
-      const listRef = useCitationRevealerRef("incident-1", reveal);
-      return <div ref={listRef}><ChatBubble msg={{ kind: "user", text: joinCitations([citation], "Should we?") }} /></div>;
+      return <CitationRevealContext.Provider value={reveal}><div><ChatBubble msg={{ kind: "user", text: joinCitations([citation], "Should we?") }} /></div></CitationRevealContext.Provider>;
     }
     render(<Thread />);
 

@@ -114,6 +114,7 @@ function createSelectionStore() {
 
 const selectionStore = createSelectionStore();
 
+/** Uses the first `getViewport` for this subscription's lifetime; pass a stable lookup when the viewport can change. */
 export function useCitationSelection(getViewport: GetViewport, threadId: string) {
   const [stableGetViewport] = useState(() => getViewport);
   const subscribe = useCallback((notify: () => void) => selectionStore.subscribe(notify, stableGetViewport, threadId), [stableGetViewport, threadId]);

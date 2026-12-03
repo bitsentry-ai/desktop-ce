@@ -304,7 +304,7 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
-function CopyMarkdownResponseButton({ copied }: { copied: boolean }) {
+function CopyMarkdownResponseButton({ copied, onCopy }: { copied: boolean; onCopy: () => void }) {
   const { t } = useTranslation();
 
   let label = t("common.markdown.copyResponseMarkdown");
@@ -318,7 +318,7 @@ function CopyMarkdownResponseButton({ copied }: { copied: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" data-copy-response className={answerActionButtonClassName} aria-label={label}>
+        <button type="button" onClick={onCopy} className={answerActionButtonClassName} aria-label={label}>
           <Icon className="size-3.5" />
         </button>
       </TooltipTrigger>
@@ -395,7 +395,9 @@ export const ChatBubble = memo(function ChatBubble({
 
   let copyResponseButton: ReactNode = null;
   if (copyableMarkdown.length > 0) {
-    copyResponseButton = <CopyMarkdownResponseButton copied={copied} />;
+    copyResponseButton = <CopyMarkdownResponseButton copied={copied} onCopy={() => {
+      void navigator.clipboard?.writeText(copyableMarkdown).then(confirmCopy).catch(() => {});
+    }} />;
   }
 
   let errorStatusContent: ReactNode = null;
@@ -425,11 +427,7 @@ export const ChatBubble = memo(function ChatBubble({
           {errorStatusContent}
 
           {(copyResponseButton !== null || actions !== undefined) && (
-            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5" onClick={(event) => {
-              const target = event.target;
-              if (!(target instanceof Element) || target.closest("[data-copy-response]") === null) return;
-              void navigator.clipboard?.writeText(copyableMarkdown).then(confirmCopy).catch(() => {});
-            }}>
+            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5">
               {copyResponseButton}
               {actions}
             </div>

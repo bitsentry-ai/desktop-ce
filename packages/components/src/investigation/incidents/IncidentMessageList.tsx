@@ -2,7 +2,7 @@ import { memo, useCallback, useRef, useState, type RefObject } from "react";
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
-import { useCitationRevealerRef } from "../../chat/CitationControls";
+import type { CitationReveal } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
@@ -78,6 +78,8 @@ export interface IncidentMessageListProps {
   onAtEndChange: (atEnd: boolean) => void;
   /** Set to a function that resumes following and scrolls to the end. */
   scrollToEndRef?: RefObject<((options: { animated: boolean }) => void) | null>;
+  /** Receives the list's reveal implementation for the page-level citation context. */
+  citationRevealRef?: RefObject<CitationReveal | null>;
   /** Loads older history once the reader scrolls near the first row. */
   onStartReached?: () => void;
 }
@@ -90,6 +92,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   headerClassName,
   onAtEndChange,
   scrollToEndRef,
+  citationRevealRef,
   onStartReached,
 }: IncidentMessageListProps) {
   const { t } = useTranslation();
@@ -107,7 +110,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   const stopRevealRef = useRef<(() => void) | null>(null);
   const revealingRef = useRef(0);
   const revealCountRef = useRef(0);
-  const reveal = useCallback<Parameters<typeof useCitationRevealerRef>[1]>((citation, onSettled) => {
+  const reveal = useCallback<CitationReveal>((citation, onSettled) => {
     const reveal = revealCountRef.current + 1;
     revealCountRef.current = reveal;
     revealingRef.current = reveal;
@@ -132,12 +135,12 @@ export const IncidentMessageList = memo(function IncidentMessageList({
       },
     });
   }, [listRef, threadId]);
-  const revealRef = useCitationRevealerRef(threadId, reveal);
   const detachScrollListeners = useRef<(() => void) | null>(null);
   const attachList = useCallback((list: LegendListRef | null) => {
     detachScrollListeners.current?.();
     detachScrollListeners.current = null;
     listRef.current = list;
+    if (citationRevealRef !== undefined) citationRevealRef.current = list === null ? null : reveal;
     if (scrollToEndRef !== undefined) {
       if (list === null) scrollToEndRef.current = null;
       else scrollToEndRef.current = ({ animated }: { animated: boolean }) => {
@@ -205,9 +208,9 @@ export const IncidentMessageList = memo(function IncidentMessageList({
       owner.removeEventListener("keydown", onKeyDown);
       if (activeListNode === node) activeListNode = null;
     };
-  }, [listRef, scrollToEndRef]);
+  }, [citationRevealRef, listRef, reveal, scrollToEndRef]);
   return (
-    <div ref={revealRef} className="contents">
+    <div className="contents">
       <LegendList<ChatMessage>
         ref={attachList}
         data={messages}

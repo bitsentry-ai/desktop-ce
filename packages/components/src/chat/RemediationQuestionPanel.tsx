@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { useCallback, useRef, useState, type Ref } from "react";
 import { CheckIcon, ChevronRight, Loader2, Minus, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
@@ -312,7 +312,7 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
   return <X size={16} aria-hidden="true" />;
 }
 
-export function handleRemediationKeyDown(flow: ComposerRemediationFlow, event: ReactKeyboardEvent<HTMLDivElement>, step: HTMLDivElement | null): void {
+export function handleRemediationKeyDown(flow: ComposerRemediationFlow, event: KeyboardEvent, step: HTMLDivElement | null): void {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
   const target = event.target;
   if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
@@ -345,7 +345,7 @@ export function handleRemediationKeyDown(flow: ComposerRemediationFlow, event: R
   step?.querySelectorAll("[aria-pressed]")[digit - 1]?.scrollIntoView({ block: "nearest" });
 }
 
-export function RemediationQuestionPanel({ flow, panelRef }: { flow: ComposerRemediationFlow; panelRef: RefObject<HTMLDivElement | null> }) {
+export function RemediationQuestionPanel({ flow, panelRef }: { flow: ComposerRemediationFlow; panelRef: Ref<HTMLDivElement> }) {
   const { t } = useTranslation();
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";
