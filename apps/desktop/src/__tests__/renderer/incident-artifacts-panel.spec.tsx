@@ -113,7 +113,7 @@ function Panel({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, 
       <ArtifactsPanelTrigger state={state} />
       <textarea aria-label="Message" />
       <IncidentArtifactsPanel
-        key={threadId} threadId={threadId} disabled={disabled} isOpen={state.open} filter={state.filter} focusOnOpen={state.openedByUser}
+        key={threadId} threadId={threadId} disabled={disabled} isOpen={state.open} filter={state.filter}
         onFilterChange={state.setFilter} onClose={state.close} data={data}
       />
     </>
@@ -418,7 +418,7 @@ describe('opening the panel', () => {
     const button = await screen.findByRole('button', { name: /^Artifacts/ })
 
     button.focus()
-    await act(async () => { fireEvent.click(button) })
+    fireEvent.click(button)
     expect(panel().contains(document.activeElement)).toBe(true)
 
     const active = document.activeElement

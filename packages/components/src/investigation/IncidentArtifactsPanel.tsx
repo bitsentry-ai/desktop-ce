@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { AlertTriangle, BookOpen, ChevronDown, Clock, FileText, Layers, Link2, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { DEADLINE_LEVELS, needsAction, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationOperation, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -6,7 +7,7 @@ import { Badge } from "../ui/badge";
 import { cn } from "../lib/utils";
 import type { ArtifactsFilter, ArtifactsPanelState, ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { RunbookResultsView, useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { focusIncidentRail, usePolledRows, useSourceActions } from "./IncidentIntegrationsRail";
+import { focusIncidentRail, rememberIncidentRailFocus, usePolledRows, useSourceActions } from "./IncidentIntegrationsRail";
 import { orderOperations, useOperationDecisions, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
@@ -24,7 +25,7 @@ export function ArtifactsPanelTrigger({ state }: { state: ArtifactsPanelState })
   const { t } = useTranslation();
   const { summary } = state;
   if (summary.total === 0 && !state.open) return null;
-  return <button type="button" aria-pressed={state.open} onClick={() => { state.toggle(); focusIncidentRail('[data-tour="incidents-artifacts-rail"]', !state.open, true); }}
+  return <button type="button" aria-pressed={state.open} onClick={() => { flushSync(() => { state.toggle(); }); focusIncidentRail('[data-tour="incidents-artifacts-rail"]', !state.open, true); }}
     className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-[13px] max-sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", state.open ? "bg-muted text-foreground" : "hover:bg-muted")}>
     <Layers size={12} aria-hidden="true" />
     {t("incidents.artifactsPanel.title")}
@@ -152,7 +153,6 @@ export function useIncidentArtifactsData({ threadId, messages, sessionId, resour
 export default function IncidentArtifactsPanel({ isOpen, filter, onFilterChange, onClose, threadId, disabled, onRevisionRequested, data }: {
   isOpen: boolean;
   filter: ArtifactsFilter;
-  focusOnOpen?: boolean;
   onFilterChange(filter: ArtifactsFilter): void;
   onClose(): void;
   threadId: string;
@@ -232,7 +232,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, onFilterChange,
     );
   };
 
-  return <aside tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onFocus={rememberIncidentRailFocus} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Layers size={16} className="text-muted-foreground" aria-hidden="true" /></div>

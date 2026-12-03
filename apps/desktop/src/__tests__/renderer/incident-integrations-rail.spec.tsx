@@ -87,7 +87,7 @@ function RailHost({ resources, operations, deliveries, threadId = 'incident-1', 
       <IntegrationsRailTriggers state={rail} />
       <textarea aria-label="Message" />
       <IncidentIntegrationsRail
-        threadId={threadId} disabled={disabled} isOpen={rail.open} view={rail.view} focusOnOpen={rail.openedByUser}
+        threadId={threadId} disabled={disabled} isOpen={rail.open} view={rail.view}
         onViewChange={rail.setView} onClose={rail.close} resources={resources} operations={operations} deliveries={deliveries} data={rail.data}
       />
       </BitsentryServicesProvider>

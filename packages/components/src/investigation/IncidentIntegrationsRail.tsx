@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useId, useMemo, useState, type ElementType, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
+import { useCallback, useId, useMemo, useState, type ElementType, type FocusEvent, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -35,8 +36,6 @@ export interface IntegrationsRailSummary {
 export interface IntegrationsRailState {
   open: boolean;
   view: IntegrationsRailView;
-  /** True when the engineer opened the rail; an automatic opening must not move focus away from the chat. */
-  openedByUser: boolean;
   summary: IntegrationsRailSummary;
   toggle(view: IntegrationsRailView): void;
   close(): void;
@@ -44,8 +43,8 @@ export interface IntegrationsRailState {
   data: ReturnType<typeof useIntegrationsRailData>;
 }
 
-interface RailUiState { incidentId: string | null; open: boolean; view: IntegrationsRailView; openedByUser: boolean }
-const closedRail = (incidentId: string | null): RailUiState => ({ incidentId, open: false, view: integrationsRailViewSchema.enum.sources, openedByUser: false });
+interface RailUiState { incidentId: string | null; open: boolean; view: IntegrationsRailView }
+const closedRail = (incidentId: string | null): RailUiState => ({ incidentId, open: false, view: integrationsRailViewSchema.enum.sources });
 const forIncident = (state: RailUiState, incidentId: string | null) => (state.incidentId === incidentId ? state : closedRail(incidentId));
 
 /**
@@ -75,7 +74,7 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
     setUi((previous) => {
       const state = forIncident(previous, incidentId);
       if (state.open && state.view === view) return { ...state, open: false };
-      return { ...state, open: true, view, openedByUser: true };
+      return { ...state, open: true, view };
     });
     closeRunbookRail();
   };
@@ -95,12 +94,11 @@ export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRun
         ...forIncident(previous, incidentId),
         open: true,
         view: "actions",
-        openedByUser: false,
       }));
     }
   }
 
-  return { open: current.open, view: current.view, openedByUser: current.openedByUser, summary, toggle, close, setView, data };
+  return { open: current.open, view: current.view, summary, toggle, close, setView, data };
 }
 
 type DesktopIntegrationPluginServices = ReturnType<typeof useBitsentryServices>["plugins"];
@@ -161,13 +159,13 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
   return <>
     {(summary.resourceCount > 0 || sourcesActive) && <RailTrigger active={sourcesActive} icon={Link2} label={t("incidents.integrationRail.sources")}
       title={t("incidents.integrationRail.sourcesSubtitle", { linked: summary.resourceCount, selected: summary.selectedCount })}
-      count={summary.resourceCount} pending={0} onClick={() => { state.toggle("sources"); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !sourcesActive, true); }} />}
+      count={summary.resourceCount} pending={0} onClick={() => { flushSync(() => { state.toggle("sources"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !sourcesActive, true); }} />}
     {(summary.operationCount > 0 || actionsActive) && <RailTrigger active={actionsActive} icon={Ticket} label={t("incidents.integrationRail.ticketActions")}
       title={t("incidents.integrationRail.actionsSubtitle", { total: summary.operationCount, pending: summary.pendingCount })}
-      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { state.toggle("actions"); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !actionsActive, true); }} />}
+      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { flushSync(() => { state.toggle("actions"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !actionsActive, true); }} />}
     {(summary.deliveryCount > 0 || deliveriesActive) && <RailTrigger active={deliveriesActive} icon={Webhook} label={t("incidents.integrationRail.deliveries")}
       title={t("incidents.integrationRail.deliveriesSubtitle", { total: summary.deliveryCount, attention: summary.attentionCount })}
-      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { state.toggle("deliveries"); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !deliveriesActive, true); }} />}
+      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { flushSync(() => { state.toggle("deliveries"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !deliveriesActive, true); }} />}
   </>;
 }
 
@@ -223,17 +221,22 @@ function ViewTab({ id, panelId, active, label, count, pending, attention = 0, on
   </button>;
 }
 
-let railReturnFocus: HTMLElement | null = null;
+const railReturnFocus = new WeakMap<HTMLElement, HTMLElement>();
+
+export function rememberIncidentRailFocus(event: FocusEvent<HTMLElement>): void {
+  const related = event.relatedTarget;
+  if (related instanceof HTMLElement && !event.currentTarget.contains(related)) railReturnFocus.set(event.currentTarget, related);
+}
 
 export function focusIncidentRail(selector: string, open: boolean, moveFocus: boolean) {
   const aside = document.querySelector<HTMLElement>(selector);
   if (open) {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && !aside?.contains(active)) railReturnFocus = active;
     if (moveFocus) aside?.focus({ preventScroll: true });
     return;
   }
-  if (aside?.contains(document.activeElement)) railReturnFocus?.focus();
+  if (aside === null) return;
+  const returnTo = railReturnFocus.get(aside);
+  if (aside.contains(document.activeElement)) returnTo?.focus();
 }
 
 interface IntegrationPorts {
@@ -261,7 +264,6 @@ type RailProps = Parameters<typeof IncidentIntegrationsRail>[0];
 export default function IncidentIntegrationsRail(props: {
   isOpen: boolean;
   view: IntegrationsRailView;
-  focusOnOpen?: boolean;
   onViewChange(view: IntegrationsRailView): void;
   onClose(): void;
   threadId: string;
@@ -308,7 +310,7 @@ function RailView({ isOpen, view, onViewChange, onClose, threadId, disabled, res
   };
   const subtitle = subtitles[view];
 
-  return <aside tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onFocus={rememberIncidentRailFocus} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Plug size={16} className="text-muted-foreground" aria-hidden="true" /></div>

@@ -1038,7 +1038,6 @@ export default function IncidentsPage({
               disabled={isArchivedIncident}
               isOpen={integrationsRail.open}
               view={integrationsRail.view}
-              focusOnOpen={integrationsRail.openedByUser}
               onViewChange={integrationsRail.setView}
               onClose={integrationsRail.close}
               resources={integrationPorts.resources}

@@ -26,8 +26,6 @@ export const EMPTY_ARTIFACTS_SUMMARY: ArtifactsPanelSummary = { total: 0, needYo
 
 export interface ArtifactsPanelState {
   open: boolean;
-  /** True when the engineer opened the panel; an automatic opening must not move focus away from the chat. */
-  openedByUser: boolean;
   filter: ArtifactsFilter;
   summary: ArtifactsPanelSummary;
   toggle(): void;
@@ -35,8 +33,8 @@ export interface ArtifactsPanelState {
   setFilter(filter: ArtifactsFilter): void;
 }
 
-interface PanelUiState { incidentId: string | null; open: boolean; openedByUser: boolean; filter: ArtifactsFilter }
-const closedPanel = (incidentId: string | null): PanelUiState => ({ incidentId, open: false, openedByUser: false, filter: "all" });
+interface PanelUiState { incidentId: string | null; open: boolean; filter: ArtifactsFilter }
+const closedPanel = (incidentId: string | null): PanelUiState => ({ incidentId, open: false, filter: "all" });
 const forIncident = (state: PanelUiState, incidentId: string | null) => (state.incidentId === incidentId ? state : closedPanel(incidentId));
 
 /**
@@ -56,7 +54,7 @@ export function useArtifactsPanelState({ incidentId, summary }: { incidentId: st
   const toggle = () => {
     setUi((previous) => {
       const state = forIncident(previous, incidentId);
-      return state.open ? { ...state, open: false } : { ...state, open: true, openedByUser: true };
+      return state.open ? { ...state, open: false } : { ...state, open: true };
     });
   };
   const close = () => { update({ open: false }); };
@@ -67,8 +65,8 @@ export function useArtifactsPanelState({ incidentId, summary }: { incidentId: st
   const firstResults = summary.runbookCount > 0 && !previous.openedResults;
   if (firstResults || arrived.length > 0) {
     setSeen({ incidentId, ids: new Set([...previous.ids, ...arrived]), openedResults: previous.openedResults || firstResults });
-    if (!current.open) update({ open: true, openedByUser: false, filter: "all" });
+    if (!current.open) update({ open: true, filter: "all" });
   } else if (seen.incidentId !== incidentId) setSeen(previous);
 
-  return { open: current.open, openedByUser: current.openedByUser, filter: current.filter, summary, toggle, close, setFilter };
+  return { open: current.open, filter: current.filter, summary, toggle, close, setFilter };
 }
