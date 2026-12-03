@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 
 import { ArrowDown, Plus } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -116,6 +116,7 @@ type RunbookActionListProps = {
   ) => ReactNode;
   onAddActionAt: (index: number) => void;
   className?: string;
+  orderRevision?: number;
   t: TranslationFn;
 };
 
@@ -127,13 +128,26 @@ export function RunbookActionList({
   renderCollapsedCard,
   onAddActionAt,
   className,
+  orderRevision = 0,
   t,
 }: RunbookActionListProps) {
   // Without write permission the steps can be read but not added or reordered.
   const { canWrite } = useRunbookPermissions();
+  const listRef = useCallback((list: HTMLDivElement | null) => {
+    if (list === null) return;
+    const children = new Map(Array.from(list.children).map((child) => [child.getAttribute("data-runbook-action-id"), child]));
+    const renderedIds = Array.from(children.keys());
+    const stale = renderedIds.length !== actions.length || actions.some((action, index) => renderedIds[index] !== action.id);
+    if (!stale && orderRevision === 0) return;
+    for (const action of actions) {
+      const child = children.get(action.id);
+      if (child !== undefined) list.appendChild(child);
+    }
+  }, [actions, orderRevision]);
 
   return (
     <div
+      ref={listRef}
       data-tour="runbooks-actions-list"
       className={cn("max-w-2xl", className)}
     >

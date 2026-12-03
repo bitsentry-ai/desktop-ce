@@ -26,7 +26,7 @@ spyOnTranslation((key) =>
 
 type AgentEventHandler = (data: { sessionId: string; kind: "snapshot"; sequence: number; event: unknown; snapshot?: { threadState: string } }) => void;
 
-function createServices(listProposals: () => Promise<unknown[]>) {
+function createServices(listProposals: () => Promise<unknown[]>, listThreads?: () => Promise<{ threads: never[] }>) {
   const handlers: AgentEventHandler[] = [];
   const services = {
     runtime: {
@@ -40,6 +40,7 @@ function createServices(listProposals: () => Promise<unknown[]>) {
       getConnectionStatus: () => true,
     },
     runbooks: {} as never,
+    incidents: listThreads === undefined ? undefined : { listThreads },
     agent: {
       listRunbookAuthoringProposals: vi.fn(listProposals),
       onEvent: (handler: AgentEventHandler) => {
@@ -125,5 +126,15 @@ describe("Navbar incident status", () => {
     proposals = [{ isLatest: true, status: "approved" }];
     act(() => notifyIncidentAttentionChanged());
     await waitFor(() => expect(screen.queryByText("Needs your input")).toBeNull());
+  });
+
+  it("loads incidents when the accordion opens on the runbooks route", async () => {
+    const listThreads = vi.fn(async () => ({ threads: [] }));
+    const { services } = createServices(async () => [], listThreads);
+    renderNavbar("/runbooks", services);
+
+    fireEvent.click(screen.getByText("Incidents"));
+
+    await waitFor(() => { expect(listThreads).toHaveBeenCalledWith({ limit: 100, includeArchived: true }); });
   });
 });

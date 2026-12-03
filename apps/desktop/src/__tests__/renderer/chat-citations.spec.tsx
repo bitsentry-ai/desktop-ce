@@ -291,6 +291,7 @@ describe("a citation's comment in the composer", () => {
   });
 
   it("does not save a changed comment when Escape cancels it", () => {
+    vi.useFakeTimers();
     const onSave = vi.fn();
     function Harness() {
       const [open, setOpen] = React.useState(true);
@@ -300,6 +301,7 @@ describe("a citation's comment in the composer", () => {
     const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
     fireEvent.change(input, { target: { value: "abc" } });
     fireEvent.keyDown(input, { key: "Escape" });
+    act(() => { vi.runAllTimers(); });
     expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
   });

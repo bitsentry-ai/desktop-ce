@@ -235,7 +235,7 @@ export function RunbookEditorView({
             onDragEnd={onActionDragEnd}
           >
             <RunbookActionList
-              key={actionOrderRevision}
+              orderRevision={actionOrderRevision}
               className="max-w-[960px]"
               actions={runbook.actions}
               SortableItem={SortableItem}

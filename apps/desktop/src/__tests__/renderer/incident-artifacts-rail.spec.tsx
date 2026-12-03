@@ -607,7 +607,7 @@ describe("IncidentArtifactsRail", () => {
 
     renderRail({ agent });
 
-    await waitFor(() => expect(detailPane().textContent).toContain("Warning runbook"));
+    expect(await within(detailPane()).findByText("Warning runbook")).toBeTruthy();
     expect(await screen.findByText(warning)).toBeTruthy();
     expect(screen.getByText("Runs shell commands on a host.")).toBeTruthy();
   });
@@ -688,7 +688,7 @@ describe("IncidentArtifactsRail", () => {
     });
 
     resolveSecond?.([beta]);
-    await waitFor(() => expect(detailPane().textContent).toContain("Beta incident runbook"));
+    expect(await within(detailPane()).findByText("Beta incident runbook")).toBeTruthy();
     resolveFirst?.([alpha]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText("Alpha incident runbook")).toBeNull();

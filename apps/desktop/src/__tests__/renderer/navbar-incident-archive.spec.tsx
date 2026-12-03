@@ -77,10 +77,10 @@ function renderNavbar(path: string) {
   const services = createServices();
   const queryClient = new QueryClient();
   const navbar = installNavbar(queryClient, services);
-  const router = createMemoryRouter([{ path: "*", element: <Navbar /> }], { initialEntries: [path] });
+  const router = createMemoryRouter([{ path: "*", element: <Navbar /> }], { initialEntries: ["/"] });
   const updateRoute = () => { navbar.navigate(router.state.location.pathname, router.state.location.search); };
-  updateRoute();
   const unsubscribe = router.subscribe(updateRoute);
+  void router.navigate(path);
   stopNavbar = () => { unsubscribe(); router.dispose(); navbar.dispose(); };
   return render(
     <QueryClientProvider client={queryClient}>

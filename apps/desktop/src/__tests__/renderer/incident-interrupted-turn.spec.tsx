@@ -65,7 +65,8 @@ async function loadIncidentApp() {
   ]);
   vi.spyOn(freshNavbar, "default").mockReturnValue(<></>);
   vi.spyOn(freshTopBar, "default").mockReturnValue(<></>);
-  const { installIncidentSessions, openIncidentSession } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
+  const { installIncidentSessions } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
+  const { openIncidentRoute } = await import("@bitsentry-ce/components/investigation/incidents/openIncidentRoute");
   const { installRunbookExecutionEvents } = await import("@bitsentry-ce/components/runbook/executionEvents");
   const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
   const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
@@ -87,7 +88,7 @@ async function loadIncidentApp() {
         </BitsentryServicesProvider>
       </QueryClientProvider>,
     );
-    await openIncidentSession("incident-1");
+    openIncidentRoute("?id=incident-1", null, () => undefined);
   };
 }
 

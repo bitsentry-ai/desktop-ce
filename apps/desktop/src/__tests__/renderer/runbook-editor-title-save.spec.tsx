@@ -2,7 +2,7 @@
 import React, { type ComponentProps } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
@@ -125,10 +125,16 @@ function renderEditor(runbook: RunbookRecord) {
   const queryClient = new QueryClient();
   const services = createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke });
   const navbar = installNavbar(queryClient, services);
-  navbar.navigate("/runbooks", `?id=${runbook.id}`);
+  const router = createMemoryRouter([{
+    path: "*",
+    element: <DesktopRunbookPage ipcInvoke={main.ipcInvoke} captureDesktopAnalyticsEvent={() => {}} dragDropRuntime={dragDropRuntime} />,
+  }], { initialEntries: ["/"] });
+  router.subscribe(() => { navbar.navigate(router.state.location.pathname, router.state.location.search); });
+  void router.navigate(`/runbooks?id=${runbook.id}`);
   stopUpdates = [
     installRunbookCatalogUpdates(queryClient, () => undefined),
     navbar.dispose,
+    () => { router.dispose(); },
   ];
   render(
     <QueryClientProvider client={queryClient}>
@@ -137,13 +143,7 @@ function renderEditor(runbook: RunbookRecord) {
       >
         <I18nProvider localeState={localeState}>
           <TooltipProvider>
-            <MemoryRouter initialEntries={[`/runbooks?id=${runbook.id}`]}>
-              <DesktopRunbookPage
-                ipcInvoke={main.ipcInvoke}
-                captureDesktopAnalyticsEvent={() => {}}
-                dragDropRuntime={dragDropRuntime}
-              />
-            </MemoryRouter>
+            <RouterProvider router={router} />
           </TooltipProvider>
         </I18nProvider>
       </BitsentryServicesProvider>
