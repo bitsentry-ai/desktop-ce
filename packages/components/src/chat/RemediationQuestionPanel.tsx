@@ -247,7 +247,6 @@ function CompactOptions({ flow, label, optionsRef }: { flow: ComposerRemediation
   const scroll = useCallback((element: HTMLDivElement) => {
     scrollElementRef.current = element;
     const check = () => { setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4); };
-    check();
     element.addEventListener("scroll", check);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(check);
     observer?.observe(element);
