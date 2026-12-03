@@ -297,13 +297,15 @@ export function useInstallPluginFromArtifact() {
   });
 }
 
-export function useErrorSources() {
+export function useErrorSources(refetchInterval: number | false = false) {
   const { errorSources } = useBitsentryServices();
   const port = requirePort(errorSources, 'errorSources');
 
   return useQuery({
     queryKey: queryKeys.errorSourcesList(),
     queryFn: () => port.getAll(),
+    refetchInterval,
+    refetchIntervalInBackground: true,
     staleTime: 1000 * 30,
     gcTime: 1000 * 60 * 5,
   });

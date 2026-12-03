@@ -5,11 +5,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { StructuredValue } from "@bitsentry-ce/components/runbook/StructuredValue";
 import { renderJsonEvidence } from "@bitsentry-ce/components/chat/renderJsonEvidence";
-import { I18nProvider } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 function renderWithLocale(ui: React.ReactElement) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
   return render(
-    <I18nProvider locale="en-US" detectLocale={false}>
+    <I18nProvider localeState={localeState}>
       {ui}
     </I18nProvider>,
   );

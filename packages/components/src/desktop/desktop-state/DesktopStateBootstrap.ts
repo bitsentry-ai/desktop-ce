@@ -1,16 +1,13 @@
-import type { ReactNode } from 'react'
-import {
-  DesktopStateBootstrap as SharedDesktopStateBootstrap,
-  type DesktopStateBootstrapProps,
-} from '../DesktopStateBootstrap'
+export { DesktopStateBootstrap } from '../DesktopStateBootstrap'
+import { installDesktopState, type DesktopStateOptions } from '../DesktopStateBootstrap'
 import { ipcInvoke } from '../DesktopIpcRuntime'
 import { subscribeToFullExecutions } from '../../services/subscribeToFullExecutions'
 import { captureDesktopAnalyticsEvent } from '../DesktopPosthogRenderer'
 
 type DesktopRunbookBridge = {
   runbooks: {
-    onExecutionEvent: DesktopStateBootstrapProps['subscribeToRunbookExecutionEvents']
-    onChanged?: DesktopStateBootstrapProps['subscribeToRunbookChangeEvents']
+    onExecutionEvent: DesktopStateOptions['subscribeToRunbookExecutionEvents']
+    onChanged?: DesktopStateOptions['subscribeToRunbookChangeEvents']
   }
 }
 
@@ -18,14 +15,14 @@ type DesktopRunbookWindow = Window & {
   bitsentry?: DesktopRunbookBridge
 }
 
-const sharedIpcInvoke: DesktopStateBootstrapProps['ipcInvoke'] = (
+const sharedIpcInvoke: DesktopStateOptions['ipcInvoke'] = (
   channel,
   ...args
 ) => ipcInvoke(channel as Parameters<typeof ipcInvoke>[0], ...args)
 
 function subscribeToRunbookExecutionEvents(
   callback: Parameters<
-    DesktopStateBootstrapProps['subscribeToRunbookExecutionEvents']
+    DesktopStateOptions['subscribeToRunbookExecutionEvents']
   >[0],
 ) {
   const desktopWindow: DesktopRunbookWindow = window
@@ -43,7 +40,7 @@ function subscribeToRunbookExecutionEvents(
 
 function subscribeToRunbookChangeEvents(
   callback: Parameters<
-    DesktopStateBootstrapProps['subscribeToRunbookChangeEvents']
+    DesktopStateOptions['subscribeToRunbookChangeEvents']
   >[0],
 ) {
   const desktopWindow: DesktopRunbookWindow = window
@@ -58,15 +55,11 @@ function subscribeToRunbookChangeEvents(
   return onChanged(callback)
 }
 
-export function DesktopStateBootstrap({ children }: { children: ReactNode }) {
-  return (
-    <SharedDesktopStateBootstrap
-      ipcInvoke={sharedIpcInvoke}
-      captureDesktopAnalyticsEvent={captureDesktopAnalyticsEvent}
-      subscribeToRunbookExecutionEvents={subscribeToRunbookExecutionEvents}
-      subscribeToRunbookChangeEvents={subscribeToRunbookChangeEvents}
-    >
-      {children}
-    </SharedDesktopStateBootstrap>
-  )
+export function installDesktopWorkspace() {
+  return installDesktopState({
+    ipcInvoke: sharedIpcInvoke,
+    captureDesktopAnalyticsEvent,
+    subscribeToRunbookExecutionEvents,
+    subscribeToRunbookChangeEvents,
+  })
 }

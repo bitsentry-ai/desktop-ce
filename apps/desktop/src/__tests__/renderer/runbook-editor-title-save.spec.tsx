@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
 import DesktopRunbookPage from "@bitsentry-ce/components/desktop/DesktopRunbookPage";
 import type { SortableItemProps } from "@bitsentry-ce/components/desktop/runbook/RunbookActionList";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
@@ -115,12 +115,13 @@ function createMainProcess(initial: RunbookRecord) {
 
 function renderEditor(runbook: RunbookRecord) {
   const main = createMainProcess(runbook);
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <BitsentryServicesProvider
         services={createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke })}
       >
-        <I18nProvider locale="en-US" detectLocale={false}>
+        <I18nProvider localeState={localeState}>
           <TooltipProvider>
             <MemoryRouter initialEntries={[`/runbooks?id=${runbook.id}`]}>
               <DesktopRunbookPage

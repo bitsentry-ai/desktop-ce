@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { I18nProvider } from '@bitsentry-ce/i18n'
+import { installI18n, I18nProvider } from '@bitsentry-ce/i18n'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { createRoot } from 'react-dom/client'
 import { useEffect } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentType } from 'react'
+import type { DesktopStateBootstrapProps } from './DesktopStateBootstrap'
 import { BitsentryServicesProvider } from '../services'
 import type { BitsentryServicePorts } from '../services/contracts'
 import { ThemeProvider } from '../theme'
@@ -47,7 +48,8 @@ function DesktopRouteUrlSync(): null {
 
 export async function renderDesktopRendererEntry(options: {
   App: ComponentType
-  DesktopStateBootstrap: ComponentType<{ children: ReactNode }>
+  DesktopStateBootstrap: ComponentType<DesktopStateBootstrapProps>
+  installDesktopWorkspace: () => DesktopStateBootstrapProps['workspace']
   services: BitsentryServicePorts
   initDesktopAnalytics: () => void
   initSentryRenderer: () => Promise<void>
@@ -68,14 +70,20 @@ export async function renderDesktopRendererEntry(options: {
   const root = createRoot(container)
   const queryClient = new QueryClient()
 
+  const workspace = options.installDesktopWorkspace()
+  const localeState = installI18n()
+  window.addEventListener('unload', () => {
+    localeState.dispose()
+    workspace.dispose()
+  }, { once: true })
   root.render(
     <QueryClientProvider client={queryClient}>
-      <I18nProvider>
+      <I18nProvider localeState={localeState}>
         <ThemeProvider>
           <BitsentryServicesProvider services={services}>
             <MemoryRouter initialEntries={[readInitialRoute()]}>
               <DesktopRouteUrlSync />
-              <DesktopStateBootstrap>
+              <DesktopStateBootstrap workspace={workspace}>
                 <App />
               </DesktopStateBootstrap>
             </MemoryRouter>

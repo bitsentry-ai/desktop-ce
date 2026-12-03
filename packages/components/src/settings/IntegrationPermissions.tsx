@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationActionMode, IntegrationActionPoliciesPort, IntegrationActionPolicy } from "../services/contracts";
 import { Badge } from "../ui/badge";
@@ -20,21 +21,22 @@ export function IntegrationPermissions({ connectionId, service }: { connectionId
 
 function PermissionsTable({ connectionId, service }: { connectionId: string; service: IntegrationActionPoliciesPort }) {
   const { t } = useTranslation();
-  const [rows, setRows] = useState<IntegrationActionPolicy[] | null>(null);
-  const [users, setUsers] = useState<Approver[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void service.list(connectionId).then((result) => { if (active) setRows(result); }, (caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-    });
-    if (service.canEdit && service.listUsers) {
-      void service.listUsers().then((result) => { if (active) setUsers(result); }, (caught: unknown) => {
-        if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-      });
-    }
-    return () => { active = false; };
-  }, [connectionId, service, t]);
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } },
+  }));
+  const [scope, setScope] = useState({ service, version: 0 });
+  if (scope.service !== service) setScope({ service, version: scope.version + 1 });
+  const policies = useQuery({ queryKey: ["policies", scope.version, connectionId], queryFn: () => service.list(connectionId) }, client);
+  const directory = useQuery({
+    queryKey: ["users", scope.version],
+    queryFn: () => service.listUsers?.() ?? Promise.resolve([]),
+    enabled: service.canEdit && service.listUsers !== undefined,
+  }, client);
+  const rows = policies.data ?? null;
+  const users = directory.data ?? [];
+  const failure = policies.error ?? directory.error;
+  let error: string | null = null;
+  if (policies.isError || directory.isError) error = failure instanceof Error ? failure.message : t(key("loadFailed"));
   const loading = error === null && rows === null;
   return <div className="space-y-3 pb-2">
     <p className="text-muted-foreground">{t(key("help"))}</p>

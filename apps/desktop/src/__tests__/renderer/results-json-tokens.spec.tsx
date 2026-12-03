@@ -7,11 +7,12 @@ import { tokenizeJson } from "@bitsentry-ce/components/runbook/jsonTokens";
 import { HighlightedJson } from "@bitsentry-ce/components/runbook/HighlightedJson";
 import { RunOutputBlock } from "@bitsentry-ce/components/runbook/RunOutputBlock";
 import { FinalOutputPreview } from "@bitsentry-ce/components/runbook/FinalOutputPreview";
-import { I18nProvider } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 function renderWithLocale(ui: React.ReactElement) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
   return render(
-    <I18nProvider locale="en-US" detectLocale={false}>
+    <I18nProvider localeState={localeState}>
       {ui}
     </I18nProvider>,
   );

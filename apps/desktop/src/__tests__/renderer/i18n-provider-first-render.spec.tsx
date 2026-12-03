@@ -3,7 +3,7 @@
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { I18nProvider, useTranslation } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider, useTranslation } from "@bitsentry-ce/i18n";
 
 function Probe() {
   const { t } = useTranslation();
@@ -12,8 +12,9 @@ function Probe() {
 
 describe("real i18n in tests", () => {
   it("resolves English text on the first render", () => {
+    const localeState = installI18n({ locale: "en-US", detectLocale: false });
     render(
-      <I18nProvider locale="en-US" detectLocale={false}>
+      <I18nProvider localeState={localeState}>
         <Probe />
       </I18nProvider>,
     );

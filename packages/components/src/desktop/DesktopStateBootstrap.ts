@@ -1,14 +1,6 @@
 import type { JsonInputObject } from '../json.types'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-  type ReactNode,
-} from "react";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import type { RefObject } from "react";
+export { DesktopStateBootstrapView as DesktopStateBootstrap, type DesktopStateBootstrapProps } from "./DesktopStateBootstrapView";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
 const RESULTS_KEY = "bitsentry_results";
@@ -29,10 +21,8 @@ type CaptureDesktopAnalyticsEvent = (
 
 function scheduleDesktopStateSync(
   timerRef: RefObject<number | null>,
-  hydrateInProgressRef: RefObject<boolean>,
   action: () => Promise<void>,
 ): void {
-  if (hydrateInProgressRef.current) return;
   if (timerRef.current !== null) {
     window.clearTimeout(timerRef.current);
   }
@@ -507,8 +497,7 @@ function mirrorExecutionEvent(input: {
   );
 }
 
-export interface DesktopStateBootstrapProps {
-  children: ReactNode;
+export interface DesktopStateOptions {
   ipcInvoke: IpcInvoke;
   captureDesktopAnalyticsEvent?: CaptureDesktopAnalyticsEvent;
   subscribeToRunbookExecutionEvents: SubscribeToRunbookExecutionEvents;
@@ -522,93 +511,73 @@ function clearScheduledTimer(timerRef: RefObject<number | null>): void {
   }
 }
 
-export function DesktopStateBootstrap({
-  children,
+export function installDesktopState({
   ipcInvoke,
   captureDesktopAnalyticsEvent = () => {},
   subscribeToRunbookExecutionEvents,
   subscribeToRunbookChangeEvents,
-}: DesktopStateBootstrapProps) {
-  const { t } = useTranslation();
-  const [ready, setReady] = useState(false);
-  const hydrateInProgressRef = useRef(true);
-  const runbookTimerRef = useRef<number | null>(null);
-  const resultTimerRef = useRef<number | null>(null);
-  const trackedExecutionTerminalRef = useRef(new Set<string>());
-  const trackedStepStatusRef = useRef(new Set<string>());
+}: DesktopStateOptions) {
+  const listeners = new Set<() => void>();
+  let ready = false;
+  let active = true;
+  let unsubscribe: (() => void) | undefined;
+  const runbookTimerRef: RefObject<number | null> = { current: null };
+  const resultTimerRef: RefObject<number | null> = { current: null };
+  const trackedExecutionTerminal = new Set<string>();
+  const trackedStepStatus = new Set<string>();
 
-  const trackExecutionAnalytics = useCallback((execution: ExecutionSnapshotRecord) => {
+  function trackExecutionAnalytics(execution: ExecutionSnapshotRecord) {
     for (const step of execution.steps) {
       trackStepAnalytics(
         execution,
         step,
-        trackedStepStatusRef.current,
+        trackedStepStatus,
         captureDesktopAnalyticsEvent,
       );
     }
     trackTerminalExecutionAnalytics(
       execution,
-      trackedExecutionTerminalRef.current,
+      trackedExecutionTerminal,
       captureDesktopAnalyticsEvent,
     );
-  }, [captureDesktopAnalyticsEvent]);
+  }
 
-  const syncFns = useMemo(
-    () => ({
-      syncRunbooks: async () => {
-        const snapshot = readLocalSnapshot();
-        await ipcInvoke("desktopState:syncRunbooks", {
-          runbooks: snapshot.runbooks,
-        });
-      },
-      syncResults: async () => {
-        const snapshot = readLocalSnapshot();
-        await ipcInvoke("desktopState:syncResults", {
-          results: snapshot.results,
-          resultTraces: snapshot.resultTraces,
-        });
-      },
-    }),
-    [ipcInvoke],
-  );
+  const syncFns = {
+    syncRunbooks: async () => {
+      const snapshot = readLocalSnapshot();
+      await ipcInvoke("desktopState:syncRunbooks", {
+        runbooks: snapshot.runbooks,
+      });
+    },
+    syncResults: async () => {
+      const snapshot = readLocalSnapshot();
+      await ipcInvoke("desktopState:syncResults", {
+        results: snapshot.results,
+        resultTraces: snapshot.resultTraces,
+      });
+    },
+  };
 
-  useEffect(() => {
-    let cancelled = false;
+  async function bootstrap() {
+    try {
+      const snapshot = await ipcInvoke<DesktopProductStateSnapshot>("desktopState:bootstrap", readLocalSnapshot());
+      if (active) writeLocalSnapshot(snapshot);
+    } catch (error) {
+      console.error("[desktop-state] bootstrap failed:", error);
+    }
+    if (!active) return;
+    unsubscribe = watchWorkspace();
+    ready = true;
+    listeners.forEach((notify) => { notify(); });
+  }
 
-    const bootstrap = async () => {
-      try {
-        const snapshot = await ipcInvoke<DesktopProductStateSnapshot>(
-          "desktopState:bootstrap",
-          readLocalSnapshot(),
-        );
-        if (cancelled) return;
-        writeLocalSnapshot(snapshot);
-      } catch (error) {
-        console.error("[desktop-state] bootstrap failed:", error);
-      } finally {
-        hydrateInProgressRef.current = false;
-        if (!cancelled) {
-          setReady(true);
-        }
-      }
-    };
-
-    void bootstrap();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [ipcInvoke]);
-
-  useEffect(() => {
-    if (!ready) return;
-    let active = true;
+  function watchWorkspace() {
     let refreshSequence = 0;
 
     const handleRunbooksUpdated = (event: Event) => {
       // Runbooks refreshed from main are already persisted there.
       if ((event as CustomEvent<{ source?: string }>).detail?.source === "main-refresh") return;
-      scheduleDesktopStateSync(runbookTimerRef, hydrateInProgressRef, syncFns.syncRunbooks);
+      scheduleDesktopStateSync(runbookTimerRef, syncFns.syncRunbooks);
     };
     const handleResultsUpdated = (event: Event) => {
       const { detail } = event as CustomEvent<{ source?: string }>;
@@ -616,7 +585,7 @@ export function DesktopStateBootstrap({
       if (source === "execution-mirror") {
         return;
       }
-      scheduleDesktopStateSync(resultTimerRef, hydrateInProgressRef, syncFns.syncResults);
+      scheduleDesktopStateSync(resultTimerRef, syncFns.syncResults);
     };
 
     window.addEventListener(
@@ -641,7 +610,7 @@ export function DesktopStateBootstrap({
       void (async () => {
         try {
           const runbooks = await ipcInvoke<unknown[]>("runbooks:list", {});
-          if (!active || sequence !== refreshSequence || hydrateInProgressRef.current) return;
+          if (!active || sequence !== refreshSequence) return;
 
           saveJson(RUNBOOKS_KEY, runbooks);
           window.dispatchEvent(
@@ -671,22 +640,18 @@ export function DesktopStateBootstrap({
       clearScheduledTimer(runbookTimerRef);
       clearScheduledTimer(resultTimerRef);
     };
-  }, [
-    ready,
-    ipcInvoke,
-    subscribeToRunbookExecutionEvents,
-    subscribeToRunbookChangeEvents,
-    syncFns,
-    trackExecutionAnalytics,
-  ]);
-
-  if (!ready) {
-    return (
-      <div className="auth-loading">
-        <p>{t("common.desktopStateBootstrap.loadingWorkspace")}</p>
-      </div>
-    );
   }
 
-  return <>{children}</>;
+  void bootstrap();
+  return {
+    getSnapshot: () => ready,
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => { listeners.delete(notify); };
+    },
+    dispose: () => {
+      active = false;
+      unsubscribe?.();
+    },
+  };
 }

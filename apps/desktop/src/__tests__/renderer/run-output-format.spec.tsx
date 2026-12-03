@@ -15,11 +15,12 @@ import {
   RunOutputBlock,
 } from "@bitsentry-ce/components/runbook/RunOutputBlock";
 import { ResultsDetailPanels } from "@bitsentry-ce/components/runbook/ResultsDetailPanels";
-import { I18nProvider } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 function renderWithLocale(ui: React.ReactElement) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
   return render(
-    <I18nProvider locale="en-US" detectLocale={false}>
+    <I18nProvider localeState={localeState}>
       {ui}
     </I18nProvider>,
   );

@@ -4,7 +4,7 @@ import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RemediationResumeChip, type ComposerRemediationFlow } from "@bitsentry-ce/components/chat/RemediationQuestionPanel";
-import { I18nProvider } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 afterEach(() => {
   cleanup();
@@ -26,8 +26,9 @@ function flow(): ComposerRemediationFlow {
 }
 
 function renderChip(flow_: ComposerRemediationFlow, disabled: boolean) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
   return render(
-    <I18nProvider locale="en-US" detectLocale={false}>
+    <I18nProvider localeState={localeState}>
       <RemediationResumeChip flow={flow_} disabled={disabled} />
     </I18nProvider>,
   );

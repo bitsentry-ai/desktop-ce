@@ -3,6 +3,7 @@
 import React, { act } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installDesktopWorkspace } from "@bitsentry-ce/components/desktop/desktop-state/DesktopStateBootstrap";
 import { DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapRuntime";
 import * as DesktopIpcRuntime from "@bitsentry-ce/components/desktop/DesktopIpcRuntime";
 import * as DesktopPosthogRenderer from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
@@ -47,6 +48,8 @@ let executionCallback:
   | undefined;
 let runbookChangeCallback: (() => void) | undefined;
 
+let workspace: ReturnType<typeof installDesktopWorkspace> | undefined;
+
 beforeEach(() => {
   mockIpcInvoke.mockReset();
   executionCallback = undefined;
@@ -75,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  workspace?.dispose();
   vi.useRealTimers();
   localStorage.clear();
   Reflect.deleteProperty(window, "bitsentry");
@@ -104,8 +108,9 @@ describe("DesktopStateBootstrap", () => {
       throw new Error(`Unexpected channel: ${channel}`);
     });
 
+    workspace = installDesktopWorkspace();
     render(
-      <DesktopStateBootstrap>
+      <DesktopStateBootstrap workspace={workspace}>
         <div>workspace-ready</div>
       </DesktopStateBootstrap>,
     );
@@ -148,8 +153,9 @@ describe("DesktopStateBootstrap", () => {
       throw new Error(`Unexpected channel: ${channel}`);
     });
 
+    workspace = installDesktopWorkspace();
     render(
-      <DesktopStateBootstrap>
+      <DesktopStateBootstrap workspace={workspace}>
         <div>workspace-ready</div>
       </DesktopStateBootstrap>,
     );
@@ -202,8 +208,9 @@ describe("DesktopStateBootstrap", () => {
       throw new Error(`Unexpected channel: ${channel}`);
     });
 
+    workspace = installDesktopWorkspace();
     render(
-      <DesktopStateBootstrap>
+      <DesktopStateBootstrap workspace={workspace}>
         <div>workspace-ready</div>
       </DesktopStateBootstrap>,
     );

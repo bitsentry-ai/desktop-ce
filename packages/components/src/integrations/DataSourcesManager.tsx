@@ -1,6 +1,6 @@
 import type { JsonObject } from '../json.types'
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
@@ -572,7 +572,7 @@ export default function DataSourcesManager({
     data: sources = [],
     isLoading,
     refetch: refetchSources,
-  } = useErrorSources();
+  } = useErrorSources(Object.keys(pendingSyncs).length > 0 ? 2_000 : false);
   const {
     data: plugins = [],
     isError: pluginsError,
@@ -639,19 +639,6 @@ export default function DataSourcesManager({
     null;
   const selectedSetupFields = selectedPlugin?.metadata?.dataSource?.setupFields ?? [];
   const editDialogPlugin = findEditDialogPlugin(plugins, editDialogSource);
-
-  useEffect(() => {
-    if (pendingSyncIds.size === 0) return;
-
-    void refetchSources();
-    const intervalId = window.setInterval(() => {
-      void refetchSources();
-    }, 2_000);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [pendingSyncIds, refetchSources]);
 
   syncProviderSelection(
     providerCards,
@@ -928,6 +915,7 @@ export default function DataSourcesManager({
       [source.id]: { name: source.name },
     }));
 
+    void refetchSources();
     syncMutation.mutate(
       {
         id: source.id,

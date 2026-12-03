@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import React, { Profiler, useMemo, useState, useSyncExternalStore } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -116,7 +116,6 @@ interface PageSteps {
   runStarted?: Promise<void>;
   latest?: () => Promise<void>;
 }
-interface PageAgent { start: () => void; reply: (text: string) => void; toolDone: () => void; finish: (text: string) => void }
 /** What one committed render shows. */
 interface Frame { question: string | null; rows: number; reply: string | null; busy: boolean; panel: HTMLElement | null }
 
@@ -124,27 +123,34 @@ interface Frame { question: string | null; rows: number; reply: string | null; b
  * The Dashboard's Incident page: the sent message and the busy composer show in one render, the agent's turn starts
  * later, its reply streams, and the turn ends with the final reply and the idle composer in one render.
  */
-type PageAgentRef = { current: PageAgent | null };
+function createPageAgent() {
+  let state = { reply: null as string | null, busy: false, toolCalls: 0 };
+  const listeners = new Set<() => void>();
+  function update(patch: Partial<typeof state>) {
+    state = { ...state, ...patch };
+    listeners.forEach((listener) => { listener(); });
+  }
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    start: () => { update({ busy: true, reply: null, toolCalls: 0 }); },
+    reply: (reply: string) => { update({ reply }); },
+    toolDone: () => { update({ toolCalls: state.toolCalls + 1 }); },
+    finish: (reply: string) => { update({ reply, busy: false }); },
+  };
+}
 
-function Page({ service, steps, registerAgent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; registerAgent: (agent: PageAgent | null) => void; frames: Frame[] }) {
+function Page({ service, steps, agent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; agent: ReturnType<typeof createPageAgent>; frames: Frame[] }) {
   const client = useMemo(() => ({
     latest: async (threadId: string) => { const latest = await service.latest(threadId); await steps.latest?.(); return latest; },
     answer: async (input: Parameters<CustomerReportIntakeService["answer"]>[0]) => { const result = await service.answer(input, "wira"); await steps.answer; return result; },
     dismiss: (input: Parameters<CustomerReportIntakeService["dismiss"]>[0]) => service.dismiss(input),
   }), [service, steps]);
   const [rows, setRows] = useState<string[]>([]);
-  const [reply, setReply] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [toolCalls, setToolCalls] = useState(0);
-  useEffect(() => {
-    registerAgent({
-      start: () => { setBusy(true); },
-      reply: setReply,
-      toolDone: () => { setToolCalls((count) => count + 1); },
-      finish: (text) => { setReply(text); setBusy(false); },
-    });
-    return () => { registerAgent(null); };
-  }, [registerAgent]);
+  const { reply, busy, toolCalls } = useSyncExternalStore(agent.subscribe, agent.getSnapshot);
   const intake = useCustomerReportIntake({
     client,
     threadId: THREAD,
@@ -153,19 +159,17 @@ function Page({ service, steps, registerAgent, frames }: { service: CustomerRepo
     send: async (text) => {
       await steps.messageSaved;
       setRows((previous) => [...previous, text]);
-      setReply(null);
-      setToolCalls(0);
-      setBusy(true);
+      agent.start();
       await steps.runStarted;
     },
   });
-  useLayoutEffect(() => {
+  function recordFrame() {
     const shown = panel();
     const question = shown === null ? null : (["sender", "subject", "receivedAt"].find((key) => within(shown).queryByText(`${K}.questions.${key}`) !== null) ?? "other");
     frames.push({ question, rows: rows.length, reply, busy, panel: shown });
-  });
+  }
   return (
-    <CustomerReportIntakeChatContext.Provider value={intake.chat}>
+    <Profiler id="report" onRender={recordFrame}><CustomerReportIntakeChatContext.Provider value={intake.chat}>
       {rows.map((text, index) => <ChatBubble key={index} msg={{ kind: "user", text } as ChatMessage} providerKey="openai" />)}
       {reply !== null && <p>{reply}</p>}
       <Composer
@@ -195,7 +199,7 @@ function Page({ service, steps, registerAgent, frames }: { service: CustomerRepo
         onThinkingToggle={vi.fn()}
         customerReportIntake={intake.composer}
       />
-    </CustomerReportIntakeChatContext.Provider>
+    </CustomerReportIntakeChatContext.Provider></Profiler>
   );
 }
 
@@ -235,10 +239,9 @@ describe("customer report question in the composer", () => {
     const refreshed = gate();
     let slowRefresh = false;
     const steps: PageSteps = { answer: answer.done, messageSaved: messageSaved.done, runStarted: runStarted.done, latest: () => (slowRefresh ? refreshed.done : Promise.resolve()) };
-    const agent: PageAgentRef = { current: null };
-    const registerAgent = (next: PageAgent | null) => { agent.current = next; };
+    const agent = createPageAgent();
     const frames: Frame[] = [];
-    render(<Page service={service} steps={steps} registerAgent={registerAgent} frames={frames} />);
+    render(<Page service={service} steps={steps} agent={agent} frames={frames} />);
     expect(await asked(`${K}.questions.sender`)).toBeTruthy();
     fireEvent.click(option(`${K}.options.notSure`));
 
@@ -253,9 +256,9 @@ describe("customer report question in the composer", () => {
     await waitFor(() => { expect(frames.at(-1)).toMatchObject({ rows: 1, busy: true, question: null }); });
     // The agent's turn starts late, its reply streams, and the turn ends while the intake is read again slowly.
     runStarted.open();
-    act(() => { agent.current?.reply("Noted, Wira"); });
+    act(() => { agent.reply("Noted, Wira"); });
     slowRefresh = true;
-    act(() => { agent.current?.finish("Noted. What was the email's subject line?"); });
+    act(() => { agent.finish("Noted. What was the email's subject line?"); });
     expect(frames.at(-1)).toMatchObject({ question: "subject", busy: false, reply: "Noted. What was the email's subject line?" });
     const opened = frames.at(-1)?.panel;
     refreshed.open();
@@ -271,21 +274,19 @@ describe("customer report question in the composer", () => {
 
   it("opens the first question with the agent's reply that asks it", async () => {
     const { service, agentAsks } = intakeService();
-    const agent: PageAgentRef = { current: null };
-    const registerAgent = (next: PageAgent | null) => { agent.current = next; };
+    const agent = createPageAgent();
     const frames: Frame[] = [];
-    render(<Page service={service} steps={{}} registerAgent={registerAgent} frames={frames} />);
+    render(<Page service={service} steps={{}} agent={agent} frames={frames} />);
     // The engineer's first message is sent by the page itself; the agent works.
-    act(() => { agent.current?.start(); });
+    act(() => { agent.start(); });
     expect(panel()).toBeNull();
 
     // During its turn, the agent opens the intake with its tool, then writes the question.
     const busyFrames = frames.length;
     await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["We just got a customer report by email: the service desk keeps loading."]);
-    act(() => { agent.current?.toolDone(); });
+    await act(async () => { agent.toolDone(); });
     // The agent writes its reply after the tool; the intake read ends in that time.
-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    act(() => { agent.current?.finish("I'll record the customer report first. Who sent it?"); });
+    act(() => { agent.finish("I'll record the customer report first. Who sent it?"); });
     expect(frames.at(-1)).toMatchObject({ question: "sender", reply: "I'll record the customer report first. Who sent it?" });
     expect(frames.slice(busyFrames).filter((frame) => frame.question !== null && frame.reply !== "I'll record the customer report first. Who sent it?")).toEqual([]);
   });
