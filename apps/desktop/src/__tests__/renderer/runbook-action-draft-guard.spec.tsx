@@ -38,12 +38,12 @@ function Harness({ onRender }: { onRender?: () => void }) {
     validErrorSourceIds: new Set(),
     validPluginActionIdsByPluginId: new Map(),
   });
-  const { expandedCardRef, collapse } = flow;
+  const { expandedCardRef, actionEditorRootRef, collapse } = flow;
   const expanded: RunbookActionRecord | undefined = editing?.actions.find(
     (action) => action.id === flow.expandedId,
   );
   return (
-    <>
+    <div ref={actionEditorRootRef}>
       <nav data-testid="navbar-outside">Navbar outside</nav>
       {createPortal(<div data-testid="portal-outside">Portal outside</div>, document.body)}
       <div>
@@ -75,7 +75,7 @@ function Harness({ onRender }: { onRender?: () => void }) {
         </div>
       )}
       </div>
-    </>
+    </div>
   );
 }
 

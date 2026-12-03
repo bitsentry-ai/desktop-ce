@@ -69,6 +69,7 @@ type RunbookEditorViewProps = {
   expandedId: string | null;
   actionOrderRevision: number;
   expandedCardRef: Ref<HTMLDivElement>;
+  actionEditorRootRef?: Ref<HTMLDivElement>;
   modelDropdownOpen: boolean;
   modelDropdownRef: Ref<HTMLDivElement>;
   onModelDropdownOpenChange: (open: boolean) => void;
@@ -130,6 +131,7 @@ export function RunbookEditorView({
   expandedId,
   actionOrderRevision,
   expandedCardRef,
+  actionEditorRootRef,
   modelDropdownOpen,
   modelDropdownRef,
   onModelDropdownOpenChange,
@@ -177,7 +179,7 @@ export function RunbookEditorView({
       ?.label ?? `${String(currentTimeoutMinutes)}m`;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div ref={actionEditorRootRef} className="flex flex-1 flex-col overflow-hidden">
       <RunbookEditorHeader
         runbook={runbook}
         metaIssues={getRunbookMetadataIssues(runbook)}
