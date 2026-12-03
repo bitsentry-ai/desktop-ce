@@ -222,7 +222,10 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     if (last !== undefined && (allowEqualSequence ? sequence < last : sequence <= last)) return;
     const next = reconcileMessages(sessionMessages.get(incidentId), snapshot.messages);
     const settled = settlingEvent || snapshot.threadState !== "RUNNING";
-    void invalidateCustomerReportIntake(client, incidentId);
+    if (settled) {
+      void client.cancelQueries({ queryKey: ["runbook-proposals", incidentId] }).then(() => client.invalidateQueries({ queryKey: ["runbook-proposals", incidentId] }));
+      void invalidateCustomerReportIntake(client, incidentId);
+    }
     applySessionMessages(incidentId, snapshot.sessionId, next, snapshot.threadState, snapshot.tokenUsage, settled);
     const queue = sessionQueueFromSnapshot(snapshot);
     queueEditor.receive(snapshot.sessionId, queue);

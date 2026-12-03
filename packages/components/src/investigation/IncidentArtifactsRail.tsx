@@ -1,4 +1,4 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRunbookResultHistory, requireRunbookExecutionEvents, useRunbookResultHistory } from "../runbook/executionEvents";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
@@ -60,11 +60,6 @@ export interface IncidentArtifactsMessage {
   toolCalls?: IncidentArtifactsToolCall[];
   /** An agent message's progress: "thinking" and "streaming" mean it is still being produced. */
   status?: string;
-}
-
-/** An agent message still being produced. Its host gets a new message list on every streamed update. */
-function isAgentMessageInProgress(message: IncidentArtifactsMessage): boolean {
-  return message.kind === "agent" && (message.status === "thinking" || message.status === "streaming");
 }
 
 function collectRunbookProposalArtifacts(
@@ -1434,7 +1429,6 @@ export function useRunbookResults({
   requireRunbookExecutionEvents();
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
-  const client = useQueryClient();
   const { results: storedResults, traceMap: storedTraces } = useRunbookResultHistory();
   const {
     selectedKey,
@@ -1455,21 +1449,15 @@ export function useRunbookResults({
   const [keyedProposals, setKeyedProposals] = useState({ key: proposalKey, proposals: collectedProposals });
   if (keyedProposals.key !== proposalKey) setKeyedProposals({ key: proposalKey, proposals: collectedProposals });
   const messageProposals = keyedProposals.key === proposalKey ? keyedProposals.proposals : collectedProposals;
-  // What can change the proposal list, as values that stay the same while a reply streams: the proposals the messages
-  // already carry, and how many agent turns have finished. A request per streamed update would flood the IPC channel
-  // (240 requests a minute are allowed). Actions on a proposal refresh through `refreshProposals` directly.
-  const finishedAgentTurns = messages.filter(
-    (message) => message.kind === "agent" && !isAgentMessageInProgress(message),
-  ).length;
   const proposalsQuery = useQuery({
-    queryKey: ["runbook-proposals", incidentId, sessionId, proposalKey, finishedAgentTurns],
+    queryKey: ["runbook-proposals", incidentId, sessionId, proposalKey],
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === incidentId ? previous : undefined,
     enabled: enabled && agent !== undefined && Boolean(incidentId),
     queryFn: () => agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined }) ?? Promise.resolve([]),
-  }, client);
+  });
   const fetchedProposals = useMemo(() => proposalsQuery.data ?? [], [proposalsQuery.data]);
   const proposals = useMemo(
     () => markLatestRunbookProposalArtifacts([
@@ -1535,7 +1523,7 @@ export function useRunbookResults({
       enabled: enabled && Boolean(runbooks),
     })),
     combine: (results) => Object.fromEntries(results.flatMap(({ data }) => data ? [[data.executionId, data]] : [])),
-  }, client);
+  });
   const executionLookup = useMemo<Record<string, RunbookExecutionRecord>>(
     () => ({ ...executionMap, ...inlineExecutionMap }),
     [executionMap, inlineExecutionMap],

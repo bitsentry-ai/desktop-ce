@@ -953,7 +953,14 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     { kind: "agent", status, toolCalls: [...toolCalls] },
   ];
 
+  const settledRails = new WeakSet<Rail>();
   function update(rail: Rail, messages: Messages, incidentId = INCIDENT_ID, isOpen = true) {
+    const settled = messages.some((message) => message.kind === "agent" && message.status === "done");
+    if (!settled) settledRails.delete(rail);
+    if (settled && !settledRails.has(rail)) {
+      settledRails.add(rail);
+      void rail.queryClient.cancelQueries({ queryKey: ["runbook-proposals", incidentId] }).then(() => rail.queryClient.invalidateQueries({ queryKey: ["runbook-proposals", incidentId] }));
+    }
     rail.rerender(
       <QueryClientProvider client={rail.queryClient}>
         <BitsentryServicesProvider services={rail.services}>
