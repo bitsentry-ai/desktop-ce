@@ -395,7 +395,7 @@ describe('IntegrationConnectionsPanel', () => {
     expect(advanced.contains(screen.getByLabelText('Service URL'))).toBe(false)
 
     fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
-    expect(advanced.open).toBe(true)
+    expect(screen.getByText('settings.integrationConnections.advanced').closest('details')).toHaveProperty('open', true)
     expect(screen.getByRole('region', { name: 'settings.integrationConnections.editHeading' })).toBeTruthy()
     expect(screen.getByText('settings.integrationConnections.targetImmutable')).toBeTruthy()
   })
@@ -416,17 +416,37 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', '')
   })
 
-  it('focuses the reused name input when adding from an existing connection editor', async () => {
+  it('focuses a fresh name input when a URL new-connection request replaces an editor', async () => {
+    const { rows, service } = createConnectionService()
+    rows.push({ ...storedConnection, enabled: true })
+    const client = new QueryClient()
+    const panel = (startNew: boolean) => <QueryClientProvider client={client}><IntegrationConnectionsPanel service={service} startNew={startNew} /></QueryClientProvider>
+    const view = rtlRender(panel(false))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
+    const previousInput = screen.getByLabelText('settings.integrationConnections.name')
+    expect(previousInput).toHaveProperty('value', 'Disabled')
+    view.rerender(panel(true))
+
+    const input = screen.getByLabelText('settings.integrationConnections.name')
+    expect(input).toHaveProperty('value', '')
+    expect(input).not.toBe(previousInput)
+    expect(document.activeElement).toBe(input)
+  });
+
+  it('focuses the name input when adding from an existing connection editor', async () => {
     const { rows, service } = createConnectionService()
     rows.push({ ...storedConnection, enabled: true })
     render(<IntegrationConnectionsPanel service={service} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
-    const input = screen.getByLabelText('settings.integrationConnections.name')
-    expect(input).toHaveProperty('value', 'Disabled')
+    const previousInput = screen.getByLabelText('settings.integrationConnections.name')
+    expect(previousInput).toHaveProperty('value', 'Disabled')
     fireEvent.click(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' }))
 
+    const input = screen.getByLabelText('settings.integrationConnections.name')
     expect(input).toHaveProperty('value', '')
+    expect(input).not.toBe(previousInput)
     expect(document.activeElement).toBe(input)
   });
 
