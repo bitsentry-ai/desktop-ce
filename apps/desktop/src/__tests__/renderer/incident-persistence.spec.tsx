@@ -67,7 +67,7 @@ describe("incident message persistence", () => {
     expect(result.current.incidents[0]?.title).toBe("Live update");
   });
 
-  it("retries transient list failures every three seconds until one succeeds", async () => {
+  it("backs off transient list failures from three seconds to a minute until one succeeds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const capture = vi.fn(() => null);
     Sentry.init({ dsn: "https://public@example.com/1", defaultIntegrations: false, beforeSend: capture });
@@ -78,7 +78,7 @@ describe("incident message persistence", () => {
     stopSessions = installIncidentSessions(createAgentServicePort(), client);
     const { result } = renderHook(() => useIncidentPersistence(null), { wrapper });
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(13000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(46000); });
 
     expect(list).toHaveBeenCalledTimes(5);
     await waitFor(() => { expect(result.current.incidents[0]?.title).toBe("Recovered"); });

@@ -90,6 +90,11 @@ function readRestoredActionEditorDraft(runbook: RunbookRecord): RestoredActionEd
   };
 }
 
+function clearInvalidRestoredActionEditorDraft(runbook: RunbookRecord): void {
+  const stored = readStoredStepDraft(runbook.id);
+  if (stored !== null && applyStoredStepDraft(runbook, stored) === null) clearStoredStepDraft(runbook.id);
+}
+
 function mergeDraftWithCatalog(catalog: RunbookRecord | null, draft: RunbookRecord | null): RunbookRecord | null {
   if (draft === null) return catalog;
   if (catalog === null || catalog.id !== draft.id) return draft;
@@ -310,6 +315,7 @@ export function useRunbookActionEditorFlow({
     };
   }, [openStepId]);
   const prepareActionEditor = () => {
+    if (runbookAtOpen !== null) clearInvalidRestoredActionEditorDraft(runbookAtOpen);
     if (restored !== null && !hasEditor) {
       setEditingRunbook(activeEditingRunbook);
       updateEditor({});

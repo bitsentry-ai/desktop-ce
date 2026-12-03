@@ -208,7 +208,7 @@ function useConnectionForm(rowCount: number, editing: boolean, startNew: boolean
   return { addOpen, setAddOpen, formVisible, showCancel };
 }
 
-function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBusy, showCancel, focusName, onFinish, onSaved }: {
+function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBusy, showCancel, focusName, initialPluginId, onPluginChange, onFinish, onSaved }: {
   connection: IntegrationConnection | undefined;
   plugins: PluginDescriptor[];
   service: IntegrationConnectionsPort;
@@ -217,11 +217,13 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
   setBusy: Dispatch<SetStateAction<boolean>>;
   showCancel: boolean;
   focusName: boolean;
+  initialPluginId: string;
+  onPluginChange: (pluginId: string) => void;
   onFinish: () => void;
   onSaved: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [pluginId, setPluginId] = useState(connection?.pluginId ?? "");
+  const [pluginId, setPluginId] = useState(connection?.pluginId ?? initialPluginId);
   const [name, setName] = useState(connection?.name ?? "");
   const [config, setConfig] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(connection?.config ?? {}).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value, null, 2)])));
   const [auth, setAuth] = useState<Record<string, string>>({});
@@ -274,6 +276,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
       auth: Object.fromEntries(Object.entries(auth).filter(([key, value]) => value !== "" && authFields.some((field) => field.key === key))),
     };
     void service.save(input).then(() => {
+      if (connection === undefined) onPluginChange(plugin.id);
       onFinish();
       return onSaved();
     }, (reason: unknown) => {
@@ -320,7 +323,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${formId}-plugin`}>{t("settings.integrationConnections.plugin")}</Label>
-          <Select value={selectedPluginId} disabled={busy || connection !== undefined} onValueChange={(value) => { setPluginId(value); resetFields(); }}>
+          <Select value={selectedPluginId} disabled={busy || connection !== undefined} onValueChange={(value) => { setPluginId(value); onPluginChange(value); resetFields(); }}>
             <SelectTrigger id={`${formId}-plugin`}><SelectValue /></SelectTrigger>
             <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
           </Select>
@@ -372,15 +375,16 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const listLoaded = connections.data !== undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ id: number; connectionId: string | null }>({ id: 0, connectionId: null });
+  const [draftPluginId, setDraftPluginId] = useState("");
+  const [draft, setDraft] = useState<{ id: number; connectionId: string | null; focusName: boolean }>({ id: 0, connectionId: null, focusName: false });
   const editingId = draft.connectionId;
-  const { addOpen, setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
+  const { setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
   const plugins = catalog.data ?? [];
 
-  const startDraft = (connectionId: string | null) => {
-    setDraft((current) => ({ id: current.id + 1, connectionId }));
+  const startDraft = (connectionId: string | null, focusName = false) => {
+    setDraft((current) => ({ id: current.id + 1, connectionId, focusName }));
   };
 
   async function refreshRows(): Promise<void> {
@@ -399,7 +403,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   }
   if (startNew !== seenStartNew) {
     setSeenStartNew(startNew);
-    if (startNew) startDraft(null);
+    if (startNew) startDraft(null, true);
   }
 
   function finishEdit() {
@@ -409,7 +413,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   }
 
   function openAdd() {
-    startDraft(null);
+    startDraft(null, true);
     setAddOpen(true);
     onEditConnectionChange?.(null);
   }
@@ -471,7 +475,9 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       busy={busy}
       setBusy={setBusy}
       showCancel={showCancel}
-      focusName={startNew || addOpen}
+      focusName={draft.focusName || (listLoaded && rows.length === 0 && editingId === null)}
+      initialPluginId={draftPluginId}
+      onPluginChange={setDraftPluginId}
       onFinish={finishEdit}
       onSaved={refreshRows}
     />}

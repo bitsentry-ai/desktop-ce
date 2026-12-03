@@ -240,15 +240,16 @@ function ContextLine({ context }: { context: string[] }) {
  */
 function CompactOptions({ flow, label, optionsRef }: { flow: ComposerRemediationFlow; label: string; optionsRef: Ref<HTMLDivElement> }) {
   const { t } = useTranslation();
-  const [more, setMore] = useState(false);
+  const [measurement, setMeasurement] = useState({ count: 0, more: false });
   const keyed = keyedOptions(flow);
+  const more = keyed.length > 4 || (measurement.count === keyed.length && measurement.more);
   const pinned = flow.options.flatMap((option, index) => (option.pinned === true ? [index] : []));
   const searching = flow.input !== undefined && flow.input.value.trim() !== "";
 
   const scrollElementRef = useRef<HTMLDivElement | null>(null);
   const scroll = useCallback((element: HTMLDivElement) => {
     scrollElementRef.current = element;
-    const check = () => { setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4); };
+    const check = () => { setMeasurement({ count: element.childElementCount, more: element.scrollHeight - element.scrollTop - element.clientHeight > 4 }); };
     element.addEventListener("scroll", check);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(check);
     observer?.observe(element);
@@ -438,8 +439,8 @@ export function RemediationQuestionPanel({ flow, panelRef, optionsRef, compactOp
         {flow.context.length > 0 && <ContextLine context={flow.context} />}
         {compact && <CompactOptions flow={flow} label={flow.question ?? title} optionsRef={recordedOptionsRef} />}
         {!compact && flow.options.length > 0 && (
-          <div className="mt-2.5 grid gap-1.5">
-            {keyed.length > 0 && <div ref={recordedOptionsRef} role="group" aria-label={flow.question ?? title} className="grid gap-1.5">
+          <div role="group" aria-label={flow.question ?? title} className="mt-2.5 grid gap-1.5">
+            {keyed.length > 0 && <div ref={recordedOptionsRef} className="grid gap-1.5">
               {keyed.map((index, keyIndex) => renderOption(index, keyIndex))}
             </div>}
             {pinned.length > 0 && <div className="grid gap-1.5">{pinned.map((index) => renderOption(index, -1))}</div>}

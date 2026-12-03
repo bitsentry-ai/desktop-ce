@@ -197,6 +197,7 @@ async function refreshIncidentSession(agent: AgentServicePort, incident: Inciden
 export function installIncidentSessions(agent: AgentServicePort, client: QueryClient) {
   let open = true;
   let listRetry: ReturnType<typeof setTimeout> | undefined;
+  let listRetryDelay = 3000;
   let listLoadInFlight = false;
   const queueEditor = createComposerQueueEditor();
   let pendingEvents: { sessionId: string; sequence: number; snapshot: AgentThreadSnapshot; settling: boolean }[] = [];
@@ -328,11 +329,14 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     listLoadInFlight = true;
     try {
       await loadIncidentSessionList();
+      listRetryDelay = 3000;
     } catch {
+      const delay = listRetryDelay;
+      listRetryDelay = Math.min(60000, delay * 2);
       if (open) listRetry = setTimeout(() => {
         listRetry = undefined;
         void loadList();
-      }, 3000);
+      }, delay);
     } finally {
       listLoadInFlight = false;
     }
