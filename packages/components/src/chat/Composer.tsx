@@ -366,6 +366,9 @@ export function Composer({
   const composerSupportsPhotos = Boolean(selectedModelCapability?.supportsImageInput);
   const question = isBlocked ? undefined : customerReportIntake;
   const focusTextarea = useCallback(() => { textareaRef.current?.focus({ preventScroll: true }); }, []);
+  const questionPanelRef = useCallback((panel: HTMLElement | null) => {
+    if (panel !== null) focusTextarea();
+  }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
@@ -555,7 +558,7 @@ export function Composer({
         )}
       >
         {notice}
-        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={focusTextarea} />}
+        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={focusTextarea} rootRef={questionPanelRef} />}
         {remediation !== undefined && <RemediationQuestionPanel flow={remediation} />}
         {host.card}
         {/* Textarea area with optional attach button */}

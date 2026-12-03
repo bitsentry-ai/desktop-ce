@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, type Ref } from "react";
 import { Lock } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { Badge } from "../ui/badge";
@@ -19,7 +19,7 @@ export function CustomerReportInternalBadge({ label }: { label: string }) {
  * One customer report question above the composer text, in the style of T3 Code's pending user input: options to pick,
  * or a typed answer in the composer. Number keys pick an option while focus is outside a text field.
  */
-export function CustomerReportQuestionPanel({ intake, onAction }: { intake: ComposerCustomerReportIntake; onAction?: () => void }) {
+export function CustomerReportQuestionPanel({ intake, onAction, rootRef }: { intake: ComposerCustomerReportIntake; onAction?: () => void; rootRef?: Ref<HTMLElement> }) {
   const { t } = useTranslation();
   const { question, selected, select, submitting, error } = intake;
   const typed = intake.answerText.trim() !== "";
@@ -44,6 +44,7 @@ export function CustomerReportQuestionPanel({ intake, onAction }: { intake: Comp
   return (
     <ComposerQuestionCard
       label={t("common.incidents.customerReport.title")}
+      cardRef={rootRef}
       close={{
         label: t(intake.editing ? "common.incidents.customerReport.cancelChange" : "common.incidents.customerReport.dismiss"),
         run: () => { intake.dismiss(); onAction?.(); },

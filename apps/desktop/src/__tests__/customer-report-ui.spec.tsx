@@ -235,6 +235,7 @@ describe("customer report question in the composer", () => {
 
     view.rerender(<Thread service={service} busy={false} sent={sent} />);
     expect(await asked(`${K}.questions.sender`)).toBeTruthy();
+    expect(document.activeElement).toBe(answerBox());
     fireEvent.click(option(`${K}.options.notSure`));
 
     await waitFor(() => { expect(sent).toHaveLength(1); });

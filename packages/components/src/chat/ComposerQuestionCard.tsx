@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { CheckIcon, Loader2, Plus, X } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -10,16 +10,17 @@ const PRIMARY = "h-8 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-[13
 const PRIMARY_DANGER = "h-8 whitespace-nowrap rounded-[10px] bg-destructive px-3.5 text-[13px] font-semibold text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-default disabled:bg-destructive/30";
 
 /** The card above the composer text that asks the engineer one question, as the customer report and CVE remediation do. */
-export function ComposerQuestionCard({ label, aside, close, divided = true, children }: {
+export function ComposerQuestionCard({ label, aside, close, divided = true, cardRef, children }: {
   label: string;
   /** Shown after the label, such as a status badge. */
   aside?: ReactNode;
   close: { label: string; run: () => void; disabled?: boolean };
   divided?: boolean;
+  cardRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={label} className={divided ? CARD_DIVIDED : CARD_OPEN}>
+    <section ref={cardRef} aria-label={label} className={divided ? CARD_DIVIDED : CARD_OPEN}>
       <div className="mb-1 flex items-center gap-2">
         <span className="text-[11px] font-bold uppercase tracking-widest text-primary">{label}</span>
         {aside}
