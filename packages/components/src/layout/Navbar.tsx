@@ -992,10 +992,10 @@ const Navbar = ({
 
   return (
     <nav
+      ref={railExpanded ? navRef : undefined}
       className="bs-sidebar nav-rail h-screen w-[17rem] shrink-0 flex flex-col"
       data-expanded={railExpanded ? "true" : undefined}
     >
-      {railExpanded && <span ref={navRef} hidden aria-hidden="true" />}
       <div className={navbarHeaderClass()}>
         <Link
           to="/"

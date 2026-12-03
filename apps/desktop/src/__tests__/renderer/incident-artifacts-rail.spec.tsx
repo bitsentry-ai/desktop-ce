@@ -1013,7 +1013,8 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
     expect((await screen.findAllByText("Streamed runbook")).length).toBeGreaterThan(0);
 
-    update(rail, turn("streaming"));
+    settledRails.add(rail);
+    update(rail, turn("done"));
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
   });

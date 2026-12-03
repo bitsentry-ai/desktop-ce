@@ -151,6 +151,26 @@ describe("incident message list", () => {
     expect(streamed).toBeLessThanOrEqual(50);
   });
 
+  it("copies with Enter and Space on the focused button", async () => {
+    const writeText = vi.fn(async () => undefined);
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const view = render(<TestKeyI18nProvider><TooltipProvider><ChatBubble msg={agentMessage("m1", "Keyboard answer")} /></TooltipProvider></TestKeyI18nProvider>);
+      const copy = view.getByRole("button", { name: "common.markdown.copyResponseMarkdown" });
+      copy.focus();
+
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("{Space}");
+
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(writeText).toHaveBeenCalledWith("Keyboard answer");
+    } finally {
+      if (previousClipboard === undefined) Reflect.deleteProperty(navigator, "clipboard");
+      else Object.defineProperty(navigator, "clipboard", previousClipboard);
+    }
+  });
+
   it("stays pinned to the newest output while a reply streams", async () => {
     let messages = conversation(60);
     const list = mountList(messages);

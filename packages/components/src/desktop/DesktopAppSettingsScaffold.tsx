@@ -225,7 +225,7 @@ async function resetDesktopDatabase({
 
 function SettingsSectionFrame({ targetId, activeId, children }: { targetId: string; activeId: string; children: ReactNode }) {
   const targeted = targetId.length > 0 && targetId === activeId;
-  return <div className="min-w-0 max-w-[760px] flex-1"><div key={activeId} ref={targeted ? scrollSettingsTarget : undefined} data-testid={`settings-target-${activeId}`}>{children}</div></div>;
+  return <div className="min-w-0 max-w-[760px] flex-1"><div key={activeId} ref={targeted ? scrollSettingsTarget : undefined}>{children}</div></div>;
 }
 
 export function DesktopAppSettingsScaffold({
