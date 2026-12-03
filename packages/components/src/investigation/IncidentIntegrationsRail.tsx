@@ -177,14 +177,21 @@ class PolledRowsStore<T> {
   private timer: ReturnType<typeof setInterval> | undefined;
   private issued = 0;
   private shown = 0;
-  private pending = 0;
+  private readonly port: { list(threadId: string): Promise<T[]> };
+  private readonly threadId: string;
+  private readonly intervalMs: number;
 
-  constructor(private readonly port: { list(threadId: string): Promise<T[]> }, private readonly threadId: string, private readonly intervalMs: number) {}
+  constructor(port: { list(threadId: string): Promise<T[]> }, threadId: string, intervalMs: number) {
+    this.port = port;
+    this.threadId = threadId;
+    this.intervalMs = intervalMs;
+  }
 
   getSnapshot = (): PolledRowsSnapshot<T> => this.snapshot;
 
   listenersEmpty = () => this.listeners.size === 0;
 
+  /** Starts the first fetch and one polling interval when the first listener subscribes. */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
@@ -202,7 +209,6 @@ class PolledRowsStore<T> {
 
   refresh = async (): Promise<void> => {
     const request = ++this.issued;
-    this.pending += 1;
     const show = () => {
       if (request <= this.shown) return false;
       this.shown = request;
@@ -213,13 +219,10 @@ class PolledRowsStore<T> {
       if (show()) this.publish({ rows, failed: false });
     } catch {
       if (show()) this.publish({ ...this.snapshot, failed: true });
-    } finally {
-      this.pending -= 1;
     }
   };
 
   private tick = () => {
-    if (this.pending > 0 && this.shown === 0 && !this.snapshot.failed) this.publish({ ...this.snapshot, failed: true });
     void this.refresh();
   };
 

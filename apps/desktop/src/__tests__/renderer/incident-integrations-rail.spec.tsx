@@ -365,7 +365,7 @@ describe('webhook deliveries in the rail', () => {
     expect(screen.queryByRole('button', { name: 'incidents.deliveries.retry' })).toBeNull()
   })
 
-  it('times out a stuck list and keeps polling for a later answer', async () => {
+  it('keeps polling while a list call hangs without showing an error', async () => {
     const port = resourcesPort({ current: [ticket()] })
     vi.mocked(port.list).mockImplementation(() => new Promise<IntegrationResource[]>(() => undefined))
     render(<QueryClientProvider client={new QueryClient()}><BitsentryServicesProvider services={services}>
@@ -375,7 +375,23 @@ describe('webhook deliveries in the rail', () => {
     await tick(9900)
 
     expect(port.list).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('alert').textContent).toBe('incidents.integrationResources.error')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows no error while an eight second first answer is pending', async () => {
+    const port = resourcesPort({ current: [ticket()] })
+    vi.mocked(port.list).mockImplementation(() => new Promise<IntegrationResource[]>((resolve) => { setTimeout(() => { resolve([ticket()]) }, 8000) }))
+    render(<QueryClientProvider client={new QueryClient()}><BitsentryServicesProvider services={services}>
+      <IncidentIntegrationsRail threadId="incident-1" disabled={false} isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} resources={port} />
+    </BitsentryServicesProvider></QueryClientProvider>)
+
+    await tick(6100)
+
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await tick(2000)
+
+    expect(screen.getByRole('article', { name: ticket().title })).toBeTruthy()
   })
 
   it('shows the list when every answer takes longer than the polling interval', async () => {
