@@ -96,6 +96,21 @@ describe("Navbar incident status", () => {
     )).toThrow("installNavbar(queryClient, services) must run at app startup before Navbar renders");
   });
 
+  it("starts the incidents tour with a signal that disposal aborts", () => {
+    const client = new QueryClient();
+    const { services } = createServices(async () => []);
+    let tourSignal: AbortSignal | undefined;
+    const onReady = vi.fn((signal: AbortSignal) => { tourSignal = signal; });
+    const navbar = installNavbar(client, services, onReady);
+
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(tourSignal?.aborted).toBe(false);
+
+    navbar.dispose();
+
+    expect(tourSignal?.aborted).toBe(true);
+  });
+
   it("shows a finished run until the engineer opens the incident", async () => {
     storeIncidents([
       { id: "disk", title: "Disk full", state: "RUNNING", sessionId: "session-disk" },

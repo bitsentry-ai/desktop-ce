@@ -77,7 +77,7 @@ export async function renderDesktopRendererEntry(options: {
     element: <DesktopStateBootstrap workspace={workspace}><App /></DesktopStateBootstrap>,
   }], { initialEntries: [readInitialRoute()] })
   const stopShortcuts = installDesktopShortcuts((path) => { void router.navigate(path) })
-  const navbar = installNavbar(queryClient, services, () => { void startTour('main', localeState.instance.t) })
+  const navbar = installNavbar(queryClient, services, (signal) => startTour('main', localeState.instance.t, { signal }))
   const trackRoute = createDesktopRouteAnalytics()
   const routeChanged = () => {
     const { pathname, search, hash } = router.state.location

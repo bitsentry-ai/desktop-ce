@@ -179,13 +179,13 @@ function shownIncidentNavItems(incidents: IncidentNavItem[]): IncidentNavItem[] 
   return incidents.filter((incident) => incident.archived !== true).slice(0, SHOWN_INCIDENT_LIMIT);
 }
 
-let startMainTour: (() => void) | undefined;
 let loadNavbarIncidents: ((pathname: string) => void) | undefined;
 let navbarInstalled = false;
 
-export function installNavbar(client: QueryClient, services: NavbarServices, onIncidentsReady?: () => void) {
+export function installNavbar(client: QueryClient, services: NavbarServices, onIncidentsReady?: (signal: AbortSignal) => void | Promise<void>) {
   navbarInstalled = true;
-  startMainTour = onIncidentsReady;
+  const tourController = new AbortController();
+  if (onIncidentsReady !== undefined) void onIncidentsReady(tourController.signal);
   let activeIncidentId: string | null = null;
   const stopOutcomes = useIncidentListStore.subscribe((state, previous) => {
     if (state.incidents === previous.incidents) return;
@@ -238,7 +238,7 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     dispose() {
       navbarInstalled = false;
       loadNavbarIncidents = undefined;
-      startMainTour = undefined;
+      tourController.abort();
       stopAgent?.();
       stopOutcomes();
       stopRunbookCatalogUpdates();
@@ -829,12 +829,6 @@ const Navbar = ({
     setRailOpenFor(next ? railLocation : null);
   };
   const navRef = useRailEscapeRef(setRailOpenFor);
-  const incidentsTourRef = useCallback((link: HTMLAnchorElement) => {
-    if (link === null) return;
-    const start = startMainTour;
-    startMainTour = undefined;
-    start?.();
-  }, []);
   const navigate = useNavigate();
   const currentPath = location.pathname;
   const { user } = useAuthSession();
@@ -1065,7 +1059,6 @@ const Navbar = ({
           return (
             <React.Fragment key={item.href}>
               <Link
-                ref={isIncidents ? incidentsTourRef : undefined}
                 to={item.href}
                 data-tour={`nav-${tourKey}`}
                 onClick={() => {
