@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { JsonInputObject } from '../json.types'
 import { useCallback, useRef, useState } from "react";
@@ -11,7 +12,7 @@ import { useToast } from "../hooks/use-toast";
 import type { ProviderId as CodingAgentId } from "../settings/CodingAgentProvidersSection";
 import { CODING_AGENT_PRIORITY } from "./codingAgentPriority";
 
-const savedProvidersKey = ["bitsentry-ce", "desktop-saved-llm-providers"] as const;
+const savedProvidersKey = [CE_QUERY_KEY_PREFIX, "desktop-saved-llm-providers"] as const;
 
 export type DesktopSavedLlmProviders = Partial<
   Record<string, DesktopSavedLlmProviderConfig>

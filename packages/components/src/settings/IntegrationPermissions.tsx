@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -22,10 +23,10 @@ export function IntegrationPermissions({ connectionId, service }: { connectionId
 function PermissionsTable({ connectionId, service }: { connectionId: string; service: IntegrationActionPoliciesPort }) {
   const { t } = useTranslation();
   const queryOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
-  const policies = useQuery({ ...queryOptions, queryKey: ["bitsentry-ce", "policies", connectionId], queryFn: () => service.list(connectionId) });
+  const policies = useQuery({ ...queryOptions, queryKey: [CE_QUERY_KEY_PREFIX, "policies", connectionId], queryFn: () => service.list(connectionId) });
   const directory = useQuery({
     ...queryOptions,
-    queryKey: ["bitsentry-ce", "users", connectionId],
+    queryKey: [CE_QUERY_KEY_PREFIX, "users", connectionId],
     queryFn: () => service.listUsers?.() ?? Promise.resolve([]),
     enabled: service.canEdit && service.listUsers !== undefined,
   });

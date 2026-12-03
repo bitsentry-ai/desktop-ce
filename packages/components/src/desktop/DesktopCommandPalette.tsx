@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -48,7 +49,7 @@ function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
   const runbooks = useRunbooksService()
   const cached = useMemo(() => (open ? readLocalRunbookNavItems() : []), [open])
   const { data } = useQuery({
-    queryKey: ['bitsentry-ce', 'desktop-command-palette-runbooks'],
+    queryKey: [CE_QUERY_KEY_PREFIX, 'desktop-command-palette-runbooks'],
     queryFn: () => loadRunbookNavItems(runbooks),
     enabled: open,
     gcTime: 0,
@@ -85,7 +86,7 @@ function DesktopCommandPaletteHost() {
   const runbooks = usePaletteRunbooks(palette.open)
 
   const { data: loadedIncidents } = useQuery({
-    queryKey: ['bitsentry-ce', 'desktop-command-palette-incidents'],
+    queryKey: [CE_QUERY_KEY_PREFIX, 'desktop-command-palette-incidents'],
     queryFn: loadDesktopIncidents,
     enabled: palette.open && hasDesktopIncidentsApi(),
     retry: false,

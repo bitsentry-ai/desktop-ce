@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonObject } from '../json.types'
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -152,7 +153,7 @@ function useCustomerReportFormReset(
 }
 
 function customerReportIntakeQueryKey(threadId: string | null) {
-  return ["bitsentry-ce", "customer-report-intake", threadId] as const;
+  return [CE_QUERY_KEY_PREFIX, "customer-report-intake", threadId] as const;
 }
 
 export function invalidateCustomerReportIntake(client: QueryClient, threadId: string): Promise<void> {

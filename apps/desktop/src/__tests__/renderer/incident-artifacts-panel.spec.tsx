@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { CE_QUERY_KEY_PREFIX } from "@bitsentry-ce/components/services/ceQueryKeyPrefix";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -138,8 +139,8 @@ const runbookResults = () => screen.getByRole('region', { name: 'Runbook results
 const names = (container: HTMLElement) => within(container).getAllByRole('article').map((article) => article.getAttribute('aria-label')).sort()
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const settleProposals = () => act(async () => {
-  await queryClient.cancelQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", INCIDENT] })
-  await queryClient.invalidateQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", INCIDENT] })
+  await queryClient.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", INCIDENT] })
+  await queryClient.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", INCIDENT] })
 })
 const scrolled: Element[] = []
 

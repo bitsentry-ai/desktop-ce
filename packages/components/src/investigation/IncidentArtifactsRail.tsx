@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRunbookResultHistory, useRunbookResultHistory } from "../runbook/executionEvents";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
@@ -1450,7 +1451,7 @@ export function useRunbookResults({
   if (keyedProposals.key !== proposalKey) setKeyedProposals({ key: proposalKey, proposals: collectedProposals });
   const messageProposals = keyedProposals.key === proposalKey ? keyedProposals.proposals : collectedProposals;
   const proposalsQuery = useQuery({
-    queryKey: ["bitsentry-ce", "runbook-proposals", incidentId, sessionId, proposalKey],
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId, sessionId, proposalKey],
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -1518,7 +1519,7 @@ export function useRunbookResults({
   );
   const executionMap = useQueries({
     queries: trackedExecutionIds.map((id) => ({
-      queryKey: ["bitsentry-ce", "rail-runbook-execution", id],
+      queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", id],
       queryFn: () => runbooks.getExecution(id),
       enabled: enabled && Boolean(runbooks),
     })),

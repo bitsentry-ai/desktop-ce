@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../services/context";
 import { useId, useRef, useState } from "react";
@@ -88,7 +89,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const queryOptions = { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } as const;
   const catalogQuery = useQuery({
     ...queryOptions,
-    queryKey: ["bitsentry-ce", "knowledge-runbooks", threadId],
+    queryKey: [CE_QUERY_KEY_PREFIX, "knowledge-runbooks", threadId],
     queryFn: () => runbooks.list(),
     enabled: active,
     refetchInterval: active ? 5000 : false,
@@ -106,7 +107,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const [executionId, setExecutionId] = useState<string | null>(null);
   const executionQuery = useQuery({
     ...queryOptions,
-    queryKey: ["bitsentry-ce", "knowledge-execution", executionId],
+    queryKey: [CE_QUERY_KEY_PREFIX, "knowledge-execution", executionId],
     enabled: executionId !== null,
     queryFn: () => executionId === null ? null : runbooks.getExecution(executionId),
     refetchInterval: 2000,

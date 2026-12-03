@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import type { RunbookExecutionRecord, RunbooksServicePort } from "../services/contracts";
@@ -139,7 +140,7 @@ function requireInstaller() {
 export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, client: QueryClient) {
   installed = true;
   const stop = runbooks.onExecutionEvent((event) => {
-    client.setQueryData(["bitsentry-ce", "rail-runbook-execution", event.executionId], event.execution);
+    client.setQueryData([CE_QUERY_KEY_PREFIX, "rail-runbook-execution", event.executionId], event.execution);
     const current = getRunbookResultHistory();
     tracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
     snapshot = {

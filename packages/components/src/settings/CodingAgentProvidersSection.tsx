@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JsonInputObject } from '../json.types'
 import { useState, useCallback, useMemo } from 'react'
@@ -923,7 +924,7 @@ export function CodingAgentProvidersSection({
 
   const queryClient = useQueryClient()
   const { data: settingsResult } = useQuery({
-    queryKey: ['bitsentry-ce', 'coding-agent-settings'],
+    queryKey: [CE_QUERY_KEY_PREFIX, 'coding-agent-settings'],
     queryFn: async () => {
       const llmApi = getDesktopLlmApi()
       return Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)

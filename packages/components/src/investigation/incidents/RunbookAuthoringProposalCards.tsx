@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
 import { useCallback, useState } from "react";
@@ -119,7 +120,7 @@ export function RunbookAuthoringProposalCards({
   const decisionSessionId = sessionId ?? undefined;
 
   const proposalsQuery = useQuery({
-    queryKey: ["bitsentry-ce", "runbook-proposal-cards", incidentId, sessionId],
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposal-cards", incidentId, sessionId],
     queryFn: () => agent.listRunbookAuthoringProposals({
       sessionId: decisionSessionId,
       incidentThreadId: incidentId,

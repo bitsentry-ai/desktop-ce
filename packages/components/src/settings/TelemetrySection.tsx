@@ -3,6 +3,7 @@ import { useState, useCallback, type ReactNode } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useTranslation } from '@bitsentry-ce/i18n'
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { getDesktopApi, type DesktopTelemetryStatus } from '../services/desktop-api'
 import { settingsDescriptionClass, settingsLabelClass, settingsPageTitleClass } from './SettingsRow'
 
@@ -11,6 +12,8 @@ type Translate = ReturnType<typeof useTranslation>['t']
 interface TelemetrySectionProps {
   embedded?: boolean
 }
+
+const telemetryStatusKey = [CE_QUERY_KEY_PREFIX, 'desktop-telemetry-status']
 
 function getToggleTitle(enabled: boolean, t: Translate): string {
   if (enabled) {
@@ -97,7 +100,7 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
   const client = useQueryClient()
   const telemetry = getDesktopApi()?.telemetry
   const status = useQuery({
-    queryKey: ['bitsentry-ce', 'desktop-telemetry-status'],
+    queryKey: telemetryStatusKey,
     queryFn: () => {
       if (telemetry === undefined) throw new Error('Desktop telemetry API is unavailable.')
       return telemetry.getStatus()
@@ -123,7 +126,7 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
         throw new Error('Desktop telemetry API is unavailable.')
       }
       await telemetry.setEnabled(next)
-      client.setQueryData<DesktopTelemetryStatus>(['desktop-telemetry-status'], (current) => current && ({ ...current, enabled: next }))
+      client.setQueryData<DesktopTelemetryStatus>(telemetryStatusKey, (current) => current && ({ ...current, enabled: next }))
       toast({
         title: getToggleTitle(next, t),
         description: t('settings.telemetrySection.changesTakeEffectAfterRestarting'),

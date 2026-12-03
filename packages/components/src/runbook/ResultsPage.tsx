@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQuery } from "@tanstack/react-query";
 import { useRunbookResultHistory } from "./executionEvents";
 import { useActionPermissions } from "../services/context";
@@ -757,7 +758,7 @@ export default function ResultsPage() {
   const activeResult =
     sortedResults.find((result) => result.id === activeId) ?? null;
   const executionQuery = useQuery({
-    queryKey: ["bitsentry-ce", "rail-runbook-execution", activeResult?.executionId],
+    queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", activeResult?.executionId],
     enabled: isUuid(activeResult?.executionId),
     queryFn: () => {
       const executionId = activeResult?.executionId;
