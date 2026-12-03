@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonObject } from '../json.types'
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -151,18 +151,24 @@ function useCustomerReportFormReset(
   setAnswerText(startText);
 }
 
+export function customerReportIntakeQueryKey(threadId: string | null) {
+  return ["customer-report-intake", threadId] as const;
+}
+
+export function invalidateCustomerReportIntake(client: QueryClient, threadId: string): Promise<void> {
+  return client.invalidateQueries({ queryKey: customerReportIntakeQueryKey(threadId) });
+}
+
 /**
  * The conversation's customer report intake. The agent opens a question; the engineer answers in the composer panel;
  * each answer is saved, then sent to the agent as a chat message. The answered question stays, disabled, until the
  * agent's turn starts, and the next question opens in the render that ends that turn, together with the agent's reply.
  */
-export function useCustomerReportIntake({ client, threadId, busy, refresh, send }: {
+export function useCustomerReportIntake({ client, threadId, busy, send }: {
   client: CustomerReportIntakeClient | undefined;
   threadId: string | null;
   /** True while the agent works; the panel waits until its reply is in. */
   busy: boolean;
-  /** Changes when the agent may have changed the intake during its turn, so the question is ready when the turn ends. */
-  refresh?: number;
   send: (text: string) => void | Promise<void>;
 }){
   const { t, i18n } = useTranslation();
@@ -173,17 +179,15 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const request = useRef<{ key: string; id: string } | null>(null);
-  const [turn, setTurn] = useState({ busy, finished: 0 });
-  if (busy !== turn.busy) setTurn({ busy, finished: turn.finished + Number(!busy) });
-  const [previousClient, setPreviousClient] = useState({ port: client, generation: 0 });
-  if (client !== previousClient.port) setPreviousClient({ port: client, generation: previousClient.generation + 1 });
   const queryClient = useQueryClient();
-  const queryKey = useMemo(() => ["customer-report-intake", previousClient.generation, threadId, turn.finished, refresh ?? 0] as const, [previousClient.generation, refresh, threadId, turn.finished]);
+  const queryKey = customerReportIntakeQueryKey(threadId);
   const intakeQuery = useQuery({
     queryKey,
     enabled: client !== undefined && threadId !== null,
     queryFn: () => client === undefined || threadId === null ? Promise.resolve(null) : client.latest(threadId),
-    networkMode: "always", retry: false, gcTime: 0, placeholderData: keepPreviousData, refetchOnWindowFocus: false, refetchOnReconnect: false,
+    networkMode: "always", retry: false, gcTime: 0,
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === threadId ? previous : undefined,
+    refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   if (busy && sent !== null) setSent(null);
   const pending = sent?.threadId === threadId ? sent : null;
@@ -234,6 +238,7 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
       const shown = intakeAnswerText(t, resolved.answer.field, resolved.answer.value, intake.timeZone, i18n?.language);
       const done: Sent = { threadId, asked: intake, next: result.intake };
       queryClient.setQueryData(queryKey, result.intake);
+      void invalidateCustomerReportIntake(queryClient, threadId);
       setSent(done);
       try {
         await send(customerReportAnswerMessage(result, resolved.answer.field, shown, editing));
@@ -257,6 +262,7 @@ export function useCustomerReportIntake({ client, threadId, busy, refresh, send 
       const closed = await client.dismiss({ threadId, intakeId: intake.id });
       const done: Sent = { threadId, asked: intake, next: closed };
       queryClient.setQueryData(queryKey, closed);
+      void invalidateCustomerReportIntake(queryClient, threadId);
       // A closed correction keeps the saved report; only a new report that is closed tells the agent.
       if (closed.status !== "dismissed") { settle(done); return; }
       setSent(done);

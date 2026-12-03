@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { QueryClient } from "@tanstack/react-query";
 import { settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
+import { invalidateCustomerReportIntake } from "../../chat/useCustomerReportIntake";
 import {
   loadIncidents, loadIncidentMessages, loadIncidentTokenUsage, saveIncidentTokenUsage,
   saveIncidents, saveIncidentMessages, LOCAL_SAVE_DEBOUNCE_MS, LOCAL_SAVE_MAX_WAIT_MS,
@@ -215,6 +216,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     if (last !== undefined && (allowEqualSequence ? sequence < last : sequence <= last)) return;
     const next = reconcileMessages(sessionMessages.get(incidentId), snapshot.messages);
     const settled = settlingEvent || snapshot.threadState !== "RUNNING";
+    void invalidateCustomerReportIntake(client, incidentId);
     applySessionMessages(incidentId, snapshot.sessionId, next, snapshot.threadState, snapshot.tokenUsage, settled);
     const queue = sessionQueueFromSnapshot(snapshot);
     queueEditor.receive(snapshot.sessionId, queue);

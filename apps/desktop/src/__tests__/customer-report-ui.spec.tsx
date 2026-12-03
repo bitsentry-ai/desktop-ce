@@ -18,7 +18,7 @@ import {
 } from "@bitsentry-ce/core/features/plugins";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
-import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
+import { CustomerReportIntakeChatContext, invalidateCustomerReportIntake, useCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
 import { formatReceivedAt } from "@bitsentry-ce/components/chat/customerReport";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { OperationBody } from "@bitsentry-ce/components/investigation/IntegrationActionsView";
@@ -60,10 +60,10 @@ function intakeService() {
   return { service, reports, agentAsks };
 }
 
-interface ThreadProps { service: CustomerReportIntakeService; busy: boolean; sent: string[]; initial?: string[] }
+interface ThreadProps { service: CustomerReportIntakeService; busy: boolean; sent: string[]; initial?: string[]; threadId?: string }
 
 /** An Incident thread: the chat shows what was sent, the composer shows the open question. */
-function ThreadContent({ service, busy, sent, initial = [] }: ThreadProps) {
+function ThreadContent({ service, busy, sent, initial = [], threadId = THREAD }: ThreadProps) {
   const client = useMemo(() => ({
     latest: (threadId: string) => service.latest(threadId),
     answer: (input: Parameters<CustomerReportIntakeService["answer"]>[0]) => service.answer(input, "wira"),
@@ -71,7 +71,7 @@ function ThreadContent({ service, busy, sent, initial = [] }: ThreadProps) {
   }), [service]);
   const [messages, setMessages] = useState<string[]>(initial);
   const [prompt, setPrompt] = useState("");
-  const intake = useCustomerReportIntake({ client, threadId: THREAD, busy, send: (text) => { sent.push(text); setMessages((previous) => [...previous, text]); } });
+  const intake = useCustomerReportIntake({ client, threadId, busy, send: (text) => { sent.push(text); setMessages((previous) => [...previous, text]); } });
   return (
     <CustomerReportIntakeChatContext.Provider value={intake.chat}>
       {messages.map((text, index) => <ChatBubble key={index} msg={{ kind: "user", text } as ChatMessage} providerKey="openai" />)}
@@ -132,14 +132,15 @@ interface Frame { question: string | null; rows: number; reply: string | null; b
  * The Dashboard's Incident page: the sent message and the busy composer show in one render, the agent's turn starts
  * later, its reply streams, and the turn ends with the final reply and the idle composer in one render.
  */
-function createPageAgent() {
+function createPageAgent(queryClient: QueryClient) {
   let state = { reply: null as string | null, busy: false, toolCalls: 0 };
   const listeners = new Set<() => void>();
   function update(patch: Partial<typeof state>) {
     state = { ...state, ...patch };
     listeners.forEach((listener) => { listener(); });
   }
-  return {
+  const agent = {
+    queryClient,
     getSnapshot: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -147,9 +148,16 @@ function createPageAgent() {
     },
     start: () => { update({ busy: true, reply: null, toolCalls: 0 }); },
     reply: (reply: string) => { update({ reply }); },
-    toolDone: () => { update({ toolCalls: state.toolCalls + 1 }); },
-    finish: (reply: string) => { update({ reply, busy: false }); },
+    toolDone: async () => {
+      await invalidateCustomerReportIntake(queryClient, THREAD);
+      update({ toolCalls: state.toolCalls + 1 });
+    },
+    finish: (reply: string) => {
+      update({ reply, busy: false });
+      void invalidateCustomerReportIntake(queryClient, THREAD);
+    },
   };
+  return agent;
 }
 
 function PageContent({ service, steps, agent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; agent: ReturnType<typeof createPageAgent>; frames: Frame[] }) {
@@ -159,12 +167,11 @@ function PageContent({ service, steps, agent, frames }: { service: CustomerRepor
     dismiss: (input: Parameters<CustomerReportIntakeService["dismiss"]>[0]) => service.dismiss(input),
   }), [service, steps]);
   const [rows, setRows] = useState<string[]>([]);
-  const { reply, busy, toolCalls } = useSyncExternalStore(agent.subscribe, agent.getSnapshot);
+  const { reply, busy } = useSyncExternalStore(agent.subscribe, agent.getSnapshot);
   const intake = useCustomerReportIntake({
     client,
     threadId: THREAD,
     busy,
-    refresh: toolCalls,
     send: async (text) => {
       await steps.messageSaved;
       setRows((previous) => [...previous, text]);
@@ -213,8 +220,7 @@ function PageContent({ service, steps, agent, frames }: { service: CustomerRepor
 }
 
 function Page(props: Parameters<typeof PageContent>[0]) {
-  const [queryClient] = useState(() => new QueryClient());
-  return <QueryClientProvider client={queryClient}><PageContent {...props} /></QueryClientProvider>;
+  return <QueryClientProvider client={props.agent.queryClient}><PageContent {...props} /></QueryClientProvider>;
 }
 
 const panel = () => screen.queryByRole("region", { name: `${K}.title` });
@@ -226,6 +232,30 @@ const answerBox = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 const answered = (text: string) => parseCustomerReportAnswerMessage(text)?.header;
 
 describe("customer report question in the composer", () => {
+  it("never carries an open question into another incident", async () => {
+    const { service, agentAsks } = intakeService();
+    const start = { origin: "customer" as const, extracted: [{ field: "channel" as const, value: "email" as const, quote: "by email" }] };
+    await agentAsks(start, ["First incident"]);
+    await service.start("thread-2", { start, timeZone: "Asia/Jakarta", engineerMessages: ["Second incident"] });
+    const sent: string[] = [];
+    const view = render(<Thread service={service} busy={false} sent={sent} />);
+    expect(await asked(`${K}.questions.channel`)).toBeTruthy();
+    const latestImplementation = service.latest.bind(service);
+    const latest = vi.spyOn(service, "latest");
+    const secondThread = gate();
+    latest.mockImplementation(async (threadId) => {
+      if (threadId === "thread-2") await secondThread.done;
+      return latestImplementation(threadId);
+    });
+    const answer = vi.spyOn(service, "answer");
+
+    view.rerender(<Thread service={service} busy={false} sent={sent} threadId="thread-2" />);
+
+    expect(panel()).toBeNull();
+    expect(answer).not.toHaveBeenCalled();
+    secondThread.open();
+  });
+
   it("opens after the agent's reply, and a picked option is saved and sent to the agent", async () => {
     const { service, agentAsks } = intakeService();
     await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["We just got a customer report by email: the service desk keeps loading."]);
@@ -254,7 +284,7 @@ describe("customer report question in the composer", () => {
     const refreshed = gate();
     let slowRefresh = false;
     const steps: PageSteps = { answer: answer.done, messageSaved: messageSaved.done, runStarted: runStarted.done, latest: () => (slowRefresh ? refreshed.done : Promise.resolve()) };
-    const agent = createPageAgent();
+    const agent = createPageAgent(new QueryClient());
     const frames: Frame[] = [];
     render(<Page service={service} steps={steps} agent={agent} frames={frames} />);
     expect(await asked(`${K}.questions.sender`)).toBeTruthy();
@@ -289,9 +319,11 @@ describe("customer report question in the composer", () => {
 
   it("opens the first question with the agent's reply that asks it", async () => {
     const { service, agentAsks } = intakeService();
-    const agent = createPageAgent();
+    const agent = createPageAgent(new QueryClient());
+    const latest = vi.spyOn(service, "latest");
     const frames: Frame[] = [];
     render(<Page service={service} steps={{}} agent={agent} frames={frames} />);
+    await act(async () => { await Promise.resolve(); });
     // The engineer's first message is sent by the page itself; the agent works.
     act(() => { agent.start(); });
     expect(panel()).toBeNull();
@@ -299,7 +331,8 @@ describe("customer report question in the composer", () => {
     // During its turn, the agent opens the intake with its tool, then writes the question.
     const busyFrames = frames.length;
     await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["We just got a customer report by email: the service desk keeps loading."]);
-    await act(async () => { agent.toolDone(); });
+    await act(async () => { await agent.toolDone(); });
+    expect(latest).toHaveBeenCalledTimes(2);
     // The agent writes its reply after the tool; the intake read ends in that time.
     act(() => { agent.finish("I'll record the customer report first. Who sent it?"); });
     expect(frames.at(-1)).toMatchObject({ question: "sender", reply: "I'll record the customer report first. Who sent it?" });
