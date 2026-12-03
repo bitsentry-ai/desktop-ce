@@ -179,6 +179,16 @@ describe("CVE remediation in the composer", () => {
     expect(line?.getAttribute("title")).toBe(line?.textContent);
   });
 
+  it("keeps document keys scoped to the composer that owns the event target", () => {
+    render(<><Page steps={[connectionStep]} /><Page steps={[connectionStep]} /></>);
+    const regions = screen.getAllByRole("region", { name: /common.incidents.remediation.title:/ });
+
+    fireEvent.keyDown(regions[0]!, { key: "2" });
+
+    expect(within(regions[0]!).queryAllByRole("button", { pressed: true })).toHaveLength(1);
+    expect(within(regions[1]!).queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+
   it("number keys pick an option and Enter goes to the next step", () => {
     render(<Page steps={[connectionStep, hostnameStep]} />);
 

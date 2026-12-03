@@ -407,8 +407,10 @@ export function CitationChip({
   // The fresh-Cite anchor whose quoted text left the screen; the editor then sits by the chip.
   const [lostAnchor, setLostAnchor] = useState<CitationSourceAnchor | null>(null);
   const [standaloneDraft, setStandaloneDraft] = useState<string | null>(null);
+  const [hiddenSettlement, setHiddenSettlement] = useState<{ draft: string | null; settled: boolean } | null>(null);
   const sourceAnchor = commentEditor?.sourceAnchor === lostAnchor ? undefined : commentEditor?.sourceAnchor;
   const draft = commentEditor?.draft === undefined ? standaloneDraft : commentEditor.draft;
+  if (!hidden && hiddenSettlement !== null) setHiddenSettlement(null);
   const tooLong = draft !== null && draft.length > CITATION_MAX_COMMENT_LENGTH;
   const open = commentEditor?.open === true && !(hidden && sourceAnchor === undefined && !tooLong);
   // The editor's only anchor; a Radix trigger would register a second one and strand the editor in a corner.
@@ -438,6 +440,18 @@ export function CitationChip({
   };
 
   const stopHighlightRef = useRef<(() => void) | null>(null);
+  const hiddenChipRef = (node: HTMLSpanElement | null) => {
+    if (node === null || !hidden || commentEditor?.open !== true || sourceAnchor !== undefined) return;
+    if (hiddenSettlement?.settled === true || hiddenSettlement?.draft === draft) return;
+    const settled = settleDraft();
+    setHiddenSettlement({ draft, settled });
+    if (settled) {
+      stopHighlightRef.current?.();
+      stopHighlightRef.current = null;
+      commentEditor.onOpenChange(false);
+    }
+  };
+
   let commentLabel = t("common.chat.citations.editComment");
   if (citation.comment === undefined) {
     commentLabel = t("common.chat.citations.addComment");
@@ -462,6 +476,7 @@ export function CitationChip({
       <PopoverPrimitive.Anchor virtualRef={virtualAnchor} />
       {/* Like T3 Code's citation chip: brand ink, the label underlined on hover, small actions beside it. */}
       <span
+        ref={hiddenChipRef}
         data-citation-chip="true"
         hidden={hidden}
         data-citation-chip-id={chipId}

@@ -171,20 +171,20 @@ export function RemediationResumeChip({ flow, disabled }: { flow: ComposerRemedi
 const QUIET_BUTTON = "h-8 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium transition-colors disabled:opacity-50";
 
 /** The step's buttons, in place of the send button. */
-export function RemediationFlowButtons({ flow }: { flow: ComposerRemediationFlow }) {
+export function RemediationFlowButtons({ flow, beforeRun }: { flow: ComposerRemediationFlow; beforeRun: () => void }) {
   const { t } = useTranslation();
   const { primary, secondary } = flow;
   return (
     <div className="flex items-center gap-1.5">
       {flow.back !== undefined && (
-        <button type="button" onClick={flow.back} disabled={flow.submitting} className={cn(QUIET_BUTTON, "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+        <button type="button" onClick={() => { beforeRun(); flow.back?.(); }} disabled={flow.submitting} className={cn(QUIET_BUTTON, "text-muted-foreground hover:bg-accent hover:text-foreground")}>
           {t("common.incidents.remediation.back")}
         </button>
       )}
       {secondary !== undefined && (
         <button
           type="button"
-          onClick={secondary.run}
+          onClick={() => { beforeRun(); secondary.run(); }}
           disabled={flow.submitting || secondary.disabled === true}
           className={cn(QUIET_BUTTON, "border border-border bg-background hover:bg-accent")}
         >
@@ -194,7 +194,7 @@ export function RemediationFlowButtons({ flow }: { flow: ComposerRemediationFlow
       {primary !== undefined && (
         <QuestionPrimaryButton
           label={primary.label}
-          run={primary.run}
+          run={() => { beforeRun(); primary.run(); }}
           disabled={flow.submitting || primary.disabled === true}
           submitting={flow.submitting}
           danger={primary.danger}
@@ -312,37 +312,86 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
   return <X size={16} aria-hidden="true" />;
 }
 
-export function handleRemediationKeyDown(flow: ComposerRemediationFlow, event: KeyboardEvent, step: HTMLDivElement | null): void {
-  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+function remediationComposerForKey(step: HTMLDivElement, event: KeyboardEvent): HTMLElement | null {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return null;
   const target = event.target;
-  if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
-  if (event.key === "Escape") {
-    event.preventDefault();
-    flow.close();
-    return;
-  }
-  if (isTextField(target) || flow.submitting) return;
-  if (event.key === "Enter") {
-    if (target instanceof HTMLButtonElement && !target.hasAttribute("aria-pressed")) return;
-    if (flow.primary === undefined || flow.primary.disabled === true) return;
-    event.preventDefault();
-    flow.primary.run();
-    return;
-  }
-  if (moveRemediationSelection(flow, event.key, (index) => {
-    const optionIndex = keyedOptions(flow).indexOf(index);
-    step?.querySelectorAll("[aria-pressed]")[optionIndex]?.scrollIntoView({ block: "nearest" });
-  })) {
-    event.preventDefault();
-    return;
-  }
-  const keyed = keyedOptions(flow);
-  const digit = Number.parseInt(event.key, 10);
-  if (Number.isNaN(digit) || digit < 1 || digit > Math.min(keyed.length, 9)) return;
+  if (target instanceof Element && target.closest('[role="dialog"]') !== null) return null;
+  const composer = step.closest<HTMLElement>('[data-tour="incidents-composer"]');
+  if (composer === null) return null;
+  if (target instanceof Node && target !== step.ownerDocument.body && target !== step.ownerDocument.documentElement && !composer.contains(target)) return null;
+  if (target !== step.ownerDocument.body && target !== step.ownerDocument.documentElement) return composer;
+  const composers = step.ownerDocument.querySelectorAll('[data-tour="incidents-composer"]');
+  return composers[composers.length - 1] === composer ? composer : null;
+}
+
+function remediationOptionButtons(step: HTMLDivElement): HTMLButtonElement[] {
+  return Array.from(step.querySelectorAll<HTMLButtonElement>("[aria-pressed]")).filter((button) =>
+    !button.classList.contains("border-dashed") && button.querySelector("svg.lucide-plus") === null
+  );
+}
+
+function dismissRemediation(step: HTMLDivElement, event: KeyboardEvent): void {
+  const dismiss = step.closest("section")?.querySelector<HTMLButtonElement>("button");
+  if (dismiss === null || dismiss === undefined || dismiss.disabled) return;
   event.preventDefault();
-  const selected = keyed[digit - 1];
-  flow.select(selected);
-  step?.querySelectorAll("[aria-pressed]")[digit - 1]?.scrollIntoView({ block: "nearest" });
+  dismiss.click();
+}
+
+function runRemediationPrimary(composer: HTMLElement, event: KeyboardEvent): void {
+  const target = event.target;
+  if (target instanceof HTMLButtonElement && !target.hasAttribute("aria-pressed")) return;
+  const buttons = composer.querySelectorAll<HTMLButtonElement>('[data-tour="incidents-send-btn"] button');
+  const primary = buttons[buttons.length - 1];
+  if (primary === undefined || primary.disabled) return;
+  event.preventDefault();
+  primary.click();
+}
+
+function moveRemediationOption(step: HTMLDivElement, options: HTMLButtonElement[], event: KeyboardEvent): void {
+  if (options.length === 0) return;
+  const active = step.ownerDocument.activeElement;
+  const focused = active instanceof HTMLButtonElement ? options.indexOf(active) : -1;
+  const selected = options.findIndex((button) => button.getAttribute("aria-pressed") === "true");
+  const at = focused >= 0 ? focused : selected;
+  let next: number;
+  if (event.key === "ArrowUp") next = Math.max(0, at < 0 ? 0 : at - 1);
+  else next = Math.min(options.length - 1, at + 1);
+  const option = options[next];
+  if (option === undefined || option.disabled) return;
+  event.preventDefault();
+  option.focus();
+  option.click();
+  option.scrollIntoView({ block: "nearest" });
+}
+
+function pickRemediationOption(options: HTMLButtonElement[], event: KeyboardEvent): void {
+  const digit = Number.parseInt(event.key, 10);
+  if (Number.isNaN(digit) || digit < 1 || digit > Math.min(options.length, 9)) return;
+  const option = options[digit - 1];
+  if (option === undefined || option.disabled) return;
+  event.preventDefault();
+  option.click();
+  option.scrollIntoView({ block: "nearest" });
+}
+
+export function handleRemediationKeyDown(step: HTMLDivElement, event: KeyboardEvent): void {
+  const composer = remediationComposerForKey(step, event);
+  if (composer === null) return;
+  if (event.key === "Escape") {
+    dismissRemediation(step, event);
+    return;
+  }
+  if (isTextField(event.target)) return;
+  const options = remediationOptionButtons(step);
+  if (event.key === "Enter") {
+    runRemediationPrimary(composer, event);
+    return;
+  }
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    moveRemediationOption(step, options, event);
+    return;
+  }
+  pickRemediationOption(options, event);
 }
 
 export function RemediationQuestionPanel({ flow, panelRef }: { flow: ComposerRemediationFlow; panelRef: Ref<HTMLDivElement> }) {

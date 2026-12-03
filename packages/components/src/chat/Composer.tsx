@@ -11,7 +11,6 @@
  */
 
 import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
-import { create } from "zustand";
 import {
   useCallback,
   useRef,
@@ -164,7 +163,6 @@ export interface ComposerHostPanel {
   buttons?: { back?: ComposerHostButton; primary: ComposerHostButton };
 }
 
-const remediationKeyboardStore = create<{ current: ComposerRemediationFlow | undefined }>(() => ({ current: undefined }));
 
 /** The host card shows while no question or step is open and the composer is idle; otherwise its chip shows. */
 function hostPanelParts(
@@ -375,19 +373,12 @@ export function Composer({
   }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
-  remediationKeyboardStore.setState({ current: remediation });
   const remediationPanelRef = useCallback((node: HTMLDivElement | null) => {
     if (node === null) return;
     const owner = node.ownerDocument;
-    const onKeyDown = (event: KeyboardEvent) => {
-      const flow = remediationKeyboardStore.getState().current;
-      if (flow !== undefined) handleRemediationKeyDown(flow, event, node);
-    };
+    const onKeyDown = (event: KeyboardEvent) => { handleRemediationKeyDown(node, event); };
     owner.addEventListener("keydown", onKeyDown);
-    return () => {
-      owner.removeEventListener("keydown", onKeyDown);
-      remediationKeyboardStore.setState({ current: undefined });
-    };
+    return () => { owner.removeEventListener("keydown", onKeyDown); };
   }, []);
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
   const asking = question !== undefined;
@@ -812,8 +803,8 @@ export function Composer({
           {/* Right: context + send / stop */}
           <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
             {contextIndicator}
-            {question !== undefined && <QuestionSubmitButton question={question} onSubmit={() => { question.submit(); focusTextarea(); }} />}
-            {remediation !== undefined && <RemediationFlowButtons flow={remediation} />}
+            {question !== undefined && <QuestionSubmitButton question={question} onSubmit={() => { commitHiddenCitationDrafts(); question.submit(); focusTextarea(); }} />}
+            {remediation !== undefined && <RemediationFlowButtons flow={remediation} beforeRun={commitHiddenCitationDrafts} />}
             {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} beforeRun={commitHiddenCitationDrafts} />}
             {question === undefined && remediation === undefined && host.buttons === undefined && (
               <SendButton

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import React, { useRef } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -73,6 +72,11 @@ function freshViewportLookup(ref: React.RefObject<HTMLDivElement | null>, revisi
     if (revision < 0) return null;
     return ref.current;
   };
+}
+
+function clearCheckVisibilityStub(): void {
+  const prototype: Partial<Element> = Element.prototype;
+  delete prototype.checkVisibility;
 }
 
 function selectText(node: Node, start: number, endNode: Node, end: number) {
@@ -199,7 +203,7 @@ describe("citation capture", () => {
       const captured = captureSelectionCitation(document.getElementById("viewport")!, "incident-1");
       expect(captured?.citation.text).toBe("Status\nBlocked\nnginx\ndown");
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      clearCheckVisibilityStub();
     }
   });
 
@@ -308,27 +312,13 @@ describe("a citation's comment in the composer", () => {
   });
 
   it("saves a typed comment when the chip is hidden for a question", () => {
-    const onOpenChange = vi.fn();
-    const onSave = vi.fn();
-    const composer = (hostPanel?: React.ComponentProps<typeof Composer>["hostPanel"]) => (
-      <QueryClientProvider client={new QueryClient()}>
-        <Composer
-          prompt="" onPromptChange={vi.fn()} onSend={vi.fn()} onCancel={vi.fn()} isProcessing={false} isBlocked={false} isArchived={false}
-          composerImages={[]} onRemoveImage={vi.fn()} onPickImages={vi.fn()} onPickFiles={vi.fn()} onImageFilesSelected={vi.fn()} onPaste={vi.fn()}
-          imageInputRef={React.createRef<HTMLInputElement>()} fileInputRef={React.createRef<HTMLInputElement>()}
-          selectedProviderKey={null} selectedModelId="" onSelectProvider={vi.fn()} onSelectModel={vi.fn()} configuredProviderKeys={[]} providerConfigs={{}}
-          selectedModelCapability={undefined} thinkingEnabled={false} onThinkingToggle={vi.fn()}
-          citations={[{ ...citation, comment: undefined }]} onRemoveCitation={vi.fn()} onCitationCommentChange={onSave}
-          citationCommentEditor={() => ({ open: true, onOpenChange, onCancel: vi.fn() })} hostPanel={hostPanel}
-        />
-      </QueryClientProvider>
-    );
-    const { rerender } = render(composer());
+    const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
+    const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
+    const { rerender } = render(chip(false));
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
-    rerender(composer({ card: <p>Question</p>, buttons: { primary: { label: "Answer", run: vi.fn() } } }));
-    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    expect(onSave).toHaveBeenCalledWith(0, "Which host?");
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    rerender(chip(true));
+    expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
+    expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("keeps an over-limit draft mounted when the chip is hidden", () => {
@@ -366,7 +356,7 @@ describe("a citation's comment in the composer", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show question" }));
 
       expect(errors.some((message) => message.includes("Cannot update a component while rendering a different component"))).toBe(false);
-      expect(onSave).not.toHaveBeenCalled();
+      expect(onSave).toHaveBeenCalledWith("Which host?");
       expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
     } finally {
       consoleError.mockRestore();
@@ -383,8 +373,7 @@ describe("a citation's comment in the composer", () => {
     unmount();
     const byChip = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     render(<CitationChip citation={citation} onRemove={vi.fn()} commentEditor={byChip} hidden />);
-    expect(byChip.onOpenChange).not.toHaveBeenCalled();
-    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(byChip.onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("saves and closes an open comment when a step's buttons take the composer's place", () => {
@@ -392,8 +381,7 @@ describe("a citation's comment in the composer", () => {
     const onOpenChange = vi.fn();
     const onSend = vi.fn();
     const composer = (hostPanel?: React.ComponentProps<typeof Composer>["hostPanel"]) => (
-      <QueryClientProvider client={new QueryClient()}>
-        <Composer
+      <Composer
         prompt="" onPromptChange={vi.fn()} onSend={onSend} onCancel={vi.fn()} isProcessing={false} isBlocked={false} isArchived={false}
         composerImages={[]} onRemoveImage={vi.fn()} onPickImages={vi.fn()} onPickFiles={vi.fn()} onImageFilesSelected={vi.fn()} onPaste={vi.fn()}
         imageInputRef={React.createRef<HTMLInputElement>()} fileInputRef={React.createRef<HTMLInputElement>()}
@@ -402,13 +390,11 @@ describe("a citation's comment in the composer", () => {
         citations={[{ ...citation, comment: undefined }]} onRemoveCitation={vi.fn()} onCitationCommentChange={onCitationCommentChange}
         citationCommentEditor={() => ({ open: true, onOpenChange, onCancel: vi.fn() })}
         hostPanel={hostPanel}
-        />
-      </QueryClientProvider>
+      />
     );
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
     rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onSend).not.toHaveBeenCalled();
@@ -689,7 +675,7 @@ describe("going to a citation's source in a virtualized list", () => {
       await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
       expect(document.getSelection()?.anchorNode?.parentElement?.previousElementSibling?.textContent).toBe("web-9");
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      clearCheckVisibilityStub();
     }
   });
 
@@ -711,7 +697,7 @@ describe("going to a citation's source in a virtualized list", () => {
       expect(table.getAttribute("data-collapsed")).toBe("true");
       expect(document.getSelection()?.anchorNode?.parentElement?.closest("tr")?.hasAttribute("style")).toBe(false);
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      clearCheckVisibilityStub();
     }
   });
 
@@ -747,7 +733,7 @@ describe("going to a citation's source in a virtualized list", () => {
       revealCitationInList({ citation: folded, messages: [reloadedMessage("message-7", "| Host |\n| --- |\n| host-01 |\n| host-11 |")], list, onSettled });
       await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      clearCheckVisibilityStub();
     }
   });
 
