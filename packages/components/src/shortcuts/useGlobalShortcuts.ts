@@ -15,18 +15,11 @@ export function readShortcutContext(event: Pick<KeyboardEvent, "target">): Short
   };
 }
 
-let globalShortcutsInstalled = false;
-
-export function requireGlobalShortcuts() {
-  if (!globalShortcutsInstalled) throw new Error("installGlobalShortcuts(readCommands) must run at app startup before CommandPaletteHost renders");
-}
-
 /**
  * Runs `commands` from one window keydown listener. Plain keys and `g` sequences do not fire while typing in a
  * field or while another dialog is open; chords with ⌘/Ctrl still fire in fields. Dispose the listener when its host closes.
  */
 export function installGlobalShortcuts(readCommands: () => readonly ShortcutCommand[]) {
-  globalShortcutsInstalled = true;
   const matcher = createShortcutMatcher();
   const listener = (event: KeyboardEvent) => {
     const match = matcher.handle(event, readCommands(), readShortcutContext(event));
@@ -36,7 +29,6 @@ export function installGlobalShortcuts(readCommands: () => readonly ShortcutComm
   };
   window.addEventListener("keydown", listener);
   return () => {
-    globalShortcutsInstalled = false;
     window.removeEventListener("keydown", listener);
     matcher.reset();
   };

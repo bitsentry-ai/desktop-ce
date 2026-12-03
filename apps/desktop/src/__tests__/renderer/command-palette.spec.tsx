@@ -11,6 +11,7 @@ import {
   installGlobalShortcuts,
   CommandPaletteHost,
   CommandPaletteProvider,
+  useCommandPalette,
   defaultNavigationCommands,
   type ShortcutCommand,
   type CommandPaletteGroup,
@@ -59,8 +60,14 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
-  it("requires global shortcut installation at startup", () => {
-    expect(() => render(<CommandPaletteHost commands={[]} />)).toThrow("installGlobalShortcuts(readCommands) must run at app startup before CommandPaletteHost renders");
+  it("provides a default palette and renders without installed shortcuts", () => {
+    function DefaultPalette() {
+      const { openPalette } = useCommandPalette();
+      return <><button type="button" onClick={openPalette}>Open default palette</button><CommandPaletteHost commands={[]} /></>;
+    }
+    render(<CommandPaletteProvider><DefaultPalette /></CommandPaletteProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Open default palette" }));
+    expect(screen.getByRole("combobox")).toBeTruthy();
   });
 
   it("requires desktop shortcut installation at startup", () => {

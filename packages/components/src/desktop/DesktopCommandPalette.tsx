@@ -18,7 +18,6 @@ import {
   defaultNavigationCommands,
   useCommandPalette,
   type CommandPaletteGroup,
-  type ShortcutCommand,
 } from '../shortcuts'
 
 const RECENT_INCIDENT_LIMIT = 20
@@ -65,7 +64,6 @@ let desktopShortcutsInstalled = false
 
 function desktopCommands(go: (path: string) => void) {
   const palette = desktopPalette.getSnapshot()
-  if (!palette.open) return []
   return defaultNavigationCommands(go, {
     routes: { settings: '/app-settings' },
     togglePalette: palette.togglePalette,
@@ -92,7 +90,6 @@ function DesktopCommandPaletteHost() {
   const incidents = useIncidentListStore(selectRecentIncidents)
   const runbooks = usePaletteRunbooks(palette.open)
 
-  // The incident list is shared with the navbar; load it on open if nothing has yet. No request before that.
   const { data: loadedIncidents } = useQuery({
     queryKey: ['desktop-command-palette-incidents'],
     queryFn: loadDesktopIncidents,
@@ -109,10 +106,9 @@ function DesktopCommandPaletteHost() {
     void navigate(to)
   }
 
-  let commands: ShortcutCommand[] = [];
+  const commands = desktopCommands(go)
   let groups: CommandPaletteGroup[] = [];
   if (palette.open) {
-    commands = desktopCommands(go)
     groups = [
       {
         id: 'recent-incidents',

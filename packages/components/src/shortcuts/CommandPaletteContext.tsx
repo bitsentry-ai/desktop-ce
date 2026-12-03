@@ -55,7 +55,9 @@ export function createCommandPalette() {
   };
 }
 
-export function CommandPaletteProvider({ palette, children }: { palette: ReturnType<typeof createCommandPalette>; children: ReactNode }) {
+const defaultPalette = createCommandPalette();
+
+export function CommandPaletteProvider({ palette = defaultPalette, children }: { palette?: ReturnType<typeof createCommandPalette>; children: ReactNode }) {
   const value = useSyncExternalStore(palette.subscribe, palette.getSnapshot, palette.getSnapshot);
   return <CommandPaletteContext.Provider value={value}>{children}</CommandPaletteContext.Provider>;
 }
