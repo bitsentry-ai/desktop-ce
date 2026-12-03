@@ -4,7 +4,7 @@
  * other way, and a turn that cannot take a steer always queues.
  */
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { AgentMessageDelivery } from "../services/contracts";
 
 export type ComposerDispatchMode = "auto" | AgentMessageDelivery;
@@ -23,29 +23,34 @@ export function resolveComposerDispatchMode(input: {
   return ACTIVE_TURN_DEFAULT;
 }
 
+const released = { metaKey: false, ctrlKey: false };
+let modifiers = released;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function installComposerModifiers() {
+  const update = ({ metaKey, ctrlKey }: typeof released) => {
+    if (modifiers.metaKey === metaKey && modifiers.ctrlKey === ctrlKey) return;
+    modifiers = { metaKey, ctrlKey };
+    listeners.forEach((notify) => notify());
+  };
+  const reset = () => { update(released); };
+  window.addEventListener("keydown", update);
+  window.addEventListener("keyup", update);
+  window.addEventListener("blur", reset);
+  return () => {
+    window.removeEventListener("keydown", update);
+    window.removeEventListener("keyup", update);
+    window.removeEventListener("blur", reset);
+    reset();
+  };
+}
+
 /** Whether Ctrl or ⌘ is held, so the send button can show what a click would do. */
-export function useShortcutModifierState(): { metaKey: boolean; ctrlKey: boolean } {
-  const [state, setState] = useState({ metaKey: false, ctrlKey: false });
-
-  useEffect(() => {
-    const update = (event: KeyboardEvent) => {
-      setState((previous) => {
-        if (previous.metaKey === event.metaKey && previous.ctrlKey === event.ctrlKey) {
-          return previous;
-        }
-        return { metaKey: event.metaKey, ctrlKey: event.ctrlKey };
-      });
-    };
-    const reset = () => { setState({ metaKey: false, ctrlKey: false }); };
-    window.addEventListener("keydown", update);
-    window.addEventListener("keyup", update);
-    window.addEventListener("blur", reset);
-    return () => {
-      window.removeEventListener("keydown", update);
-      window.removeEventListener("keyup", update);
-      window.removeEventListener("blur", reset);
-    };
-  }, []);
-
-  return state;
+export function useShortcutModifierState() {
+  return useSyncExternalStore(subscribe, () => modifiers, () => released);
 }

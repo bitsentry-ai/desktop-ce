@@ -1,10 +1,12 @@
+import { useCopyFeedback } from "../hooks/useCopyFeedback";
+import { useNow } from "../hooks/useNow";
 import type { JsonObject } from '../json.types'
 import {
+  createContext,
+  forwardRef,
   memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
+  useContext,
+  type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
 import type { ChatMessage, AgentIteration } from "./types";
@@ -306,16 +308,21 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
+const ResponseMarkdown = createContext("");
+
+const CopyResponseAction = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<"button"> & { confirmCopy: () => void }>(
+  function CopyResponseAction({ confirmCopy, onClick, ...props }, ref) {
+    const content = useContext(ResponseMarkdown);
+    return <button {...props} type="button" ref={ref} onClick={(event) => {
+      onClick?.(event);
+      if (!event.defaultPrevented) void navigator.clipboard?.writeText(content).then(confirmCopy).catch(() => {});
+    }} />;
+  },
+);
+
 function CopyMarkdownResponseButton({ content }: { content: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Read on click, so a streaming reply keeps the button's props unchanged. New props would re-render the Radix
-  // trigger, whose Slot passes a new ref callback each render and so re-sets the tooltip trigger in a nested commit.
-  const contentRef = useRef(content);
-  useLayoutEffect(() => {
-    contentRef.current = content;
-  }, [content]);
+  const { copied, confirmCopy } = useCopyFeedback(1200);
 
   let label = t("common.markdown.copyResponseMarkdown");
   let Icon = CopyIcon;
@@ -324,50 +331,18 @@ function CopyMarkdownResponseButton({ content }: { content: string }) {
     Icon = CheckIcon;
   }
 
-  const handleCopy = () => {
-    if (typeof navigator === "undefined" || navigator.clipboard == null) return;
-
-    void navigator.clipboard
-      .writeText(contentRef.current)
-      .then(() => {
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch(() => {});
-  };
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className={answerActionButtonClassName}
-          aria-label={label}
-        >
-          <Icon className="size-3.5" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">
-        {label}
-      </TooltipContent>
-    </Tooltip>
+    <ResponseMarkdown.Provider value={content}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <CopyResponseAction confirmCopy={confirmCopy} className={answerActionButtonClassName} aria-label={label}>
+            <Icon className="size-3.5" />
+          </CopyResponseAction>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
+      </Tooltip>
+    </ResponseMarkdown.Provider>
   );
 }
 
@@ -428,18 +403,7 @@ export const ChatBubble = memo(function ChatBubble({
     (msg.status === "thinking" ||
       msg.status === "streaming" ||
       msg.iterations.some((iter) => iter.status === "thinking"));
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!shouldTickElapsed) return;
-
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(interval);
-    };
-  }, [shouldTickElapsed]);
+  const nowMs = useNow(shouldTickElapsed ? 1000 : null);
 
   if (msg.kind === "user") {
     return <UserChatBubble msg={msg} />;

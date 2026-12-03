@@ -1,10 +1,10 @@
+import { useCopyFeedback } from "../hooks/useCopyFeedback";
+import { useDomRef } from "../hooks/useDomRef";
 import {
-  useEffect,
+  useCallback,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { Check, Copy, WrapText } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -34,29 +34,10 @@ const SCROLL_SHADOW_CLASS =
 
 export function RunOutputCopyButton({ text }: { text: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current != null) clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
+  const { copied, confirmCopy } = useCopyFeedback(COPIED_FEEDBACK_MS);
   const handleCopy = () => {
     if (typeof navigator === "undefined" || navigator.clipboard == null) return;
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        if (timerRef.current != null) clearTimeout(timerRef.current);
-        setCopied(true);
-        timerRef.current = setTimeout(() => {
-          setCopied(false);
-          timerRef.current = null;
-        }, COPIED_FEEDBACK_MS);
-      })
-      .catch(() => {});
+    void navigator.clipboard.writeText(text).then(confirmCopy).catch(() => {});
   };
 
   const Icon = copied ? Check : Copy;
@@ -136,15 +117,10 @@ function BlockToolbar({
  * `data-scroll-start` / `data-scroll-end` on `frame`. Written straight to the
  * DOM so scrolling never re-renders the output.
  */
-function useHorizontalScrollEdges(
-  frameRef: RefObject<HTMLDivElement | null>,
-  scrollerRef: RefObject<HTMLDivElement | null>,
-  contentRef: RefObject<HTMLPreElement | null>,
-) {
-  useEffect(() => {
-    const frame = frameRef.current;
-    const scroller = scrollerRef.current;
-    if (frame === null || scroller === null) return undefined;
+function useHorizontalScrollEdges() {
+  return useDomRef(useCallback((scroller: HTMLDivElement) => {
+    const frame = scroller.parentElement;
+    if (frame === null) return;
 
     const update = () => {
       const maxScroll = scroller.scrollWidth - scroller.clientWidth;
@@ -160,14 +136,14 @@ function useHorizontalScrollEdges(
     if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(update);
       observer.observe(scroller);
-      if (contentRef.current !== null) observer.observe(contentRef.current);
+      if (scroller.firstElementChild !== null) observer.observe(scroller.firstElementChild);
     }
 
     return () => {
       scroller.removeEventListener("scroll", update);
       observer?.disconnect();
     };
-  }, [frameRef, scrollerRef, contentRef]);
+  }, []));
 }
 
 /**
@@ -184,16 +160,12 @@ function MonospaceScrollArea({
   json: boolean;
   wrap: boolean;
 }) {
-  const frameRef = useRef<HTMLDivElement>(null);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLPreElement>(null);
-  useHorizontalScrollEdges(frameRef, scrollerRef, contentRef);
+  const scrollerRef = useHorizontalScrollEdges();
 
   return (
-    <div ref={frameRef} className="group/json relative min-w-0">
+    <div className="group/json relative min-w-0">
       <div ref={scrollerRef} className="overflow-x-auto overscroll-x-contain">
         <pre
-          ref={contentRef}
           className={cn(
             RUN_OUTPUT_MONO_CLASS,
             "px-3 pb-3",

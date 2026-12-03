@@ -1,12 +1,13 @@
+import { useCopyFeedback } from "./hooks/useCopyFeedback";
+import { useDomRef } from "./hooks/useDomRef";
 import {
   Children,
   createContext,
   Fragment,
   isValidElement,
   useContext,
-  useEffect,
+  useCallback,
   memo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -660,36 +661,11 @@ function MarkdownCodeBlock({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const { copied, confirmCopy } = useCopyFeedback(1200);
   const handleCopy = () => {
     if (typeof navigator === "undefined" || navigator.clipboard == null) return;
-
-    void navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch(() => {});
+    void navigator.clipboard.writeText(code).then(confirmCopy).catch(() => {});
   };
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
 
   let copyButtonTitle = t("common.markdown.copyCode");
   let copyButtonLabel = t("common.markdown.copyCode_2");
@@ -750,11 +726,9 @@ export type JsonBlockRenderer = (code: string, rawBlock: ReactNode, label: strin
 
 
 /** Whether the element is wider inside than it shows, kept current as it or its first child resizes. */
-function useOverflowsHorizontally(ref: { readonly current: HTMLElement | null }): boolean {
+function useHorizontalOverflow() {
   const [overflows, setOverflows] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) return undefined;
+  const ref = useDomRef(useCallback((element: HTMLDivElement) => {
     const check = () => { setOverflows(element.scrollWidth > element.clientWidth + 1); };
     check();
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -762,8 +736,8 @@ function useOverflowsHorizontally(ref: { readonly current: HTMLElement | null })
     observer.observe(element);
     if (element.firstElementChild !== null) observer.observe(element.firstElementChild);
     return () => { observer.disconnect(); };
-  }, [ref]);
-  return overflows;
+  }, []));
+  return { ref, overflows };
 }
 
 interface MarkdownRendererContextValue {
@@ -818,19 +792,14 @@ const MARKDOWN_COMPONENTS = {
   table: function MarkdownTable({ children, node, ref: _ref, ...props }) {
     const { scrollableTableLabel, expandTableLabel, fullTableLabel } = useContext(MarkdownRendererContext);
     const { t } = useTranslation();
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const overflows = useOverflowsHorizontally(scrollRef);
+    const { ref: scrollRef, overflows } = useHorizontalOverflow();
     const [expanded, setExpanded] = useState(false);
     const [showAllRows, setShowAllRows] = useState(false);
-    const rootRef = useRef<HTMLDivElement>(null);
-    // Going to a quote in a folded row shows all rows.
-    useEffect(() => {
-      const root = rootRef.current;
-      if (root === null) return;
+    const rootRef = useDomRef(useCallback((root: HTMLDivElement) => {
       const showAll = () => { setShowAllRows(true); };
       root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
       return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
-    }, []);
+    }, []));
     const hiddenColumns = readHiddenColumns(node?.properties);
     const rowCount = readRowCount(node?.properties);
     let rowToggleLabel = t("common.markdown.showAllRows", { count: rowCount });

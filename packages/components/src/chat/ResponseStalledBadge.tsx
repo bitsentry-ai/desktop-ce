@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useNow } from "../hooks/useNow";
+import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
@@ -29,17 +30,7 @@ export function ResponseStalledBadge({ messages, children }: { messages: readonl
   const { t } = useTranslation();
   const latest = latestAgentMessage(messages);
   const running = latest !== undefined && (latest.status === "thinking" || latest.status === "streaming");
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!running) return;
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, STALL_CHECK_INTERVAL_MS);
-    return () => {
-      clearInterval(interval);
-    };
-  }, [running]);
+  const nowMs = useNow(running ? STALL_CHECK_INTERVAL_MS : null);
 
   if (latest === undefined || !isTurnStalled(latest, nowMs)) return <>{children}</>;
   return (

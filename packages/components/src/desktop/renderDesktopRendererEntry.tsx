@@ -1,3 +1,4 @@
+import { installComposerModifiers } from '../chat/composerDispatch'
 import { installIncidentSessions } from '../investigation/incidents/useIncidentAgentEvents'
 import { installIncidentProviderUpdates } from '../investigation/incidents/useIncidentProviderSelection'
 import { useIncidentDraftStore } from '../investigation/incidents/incidentDraftStore'
@@ -72,6 +73,7 @@ export async function renderDesktopRendererEntry(options: {
   const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
   const stopIncidentProviderUpdates = installIncidentProviderUpdates(queryClient)
   let stopSessions: (() => void) | undefined
+  const stopModifiers = installComposerModifiers()
   const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
   const stopUpdater = installDesktopUpdater(queryClient)
   const workspace = options.installDesktopWorkspace()
@@ -143,6 +145,7 @@ export async function renderDesktopRendererEntry(options: {
     router.dispose()
     localeState.dispose()
     workspace.dispose()
+    stopModifiers()
     stopFeedback()
     stopUpdater?.()
     stopProviderUpdates()

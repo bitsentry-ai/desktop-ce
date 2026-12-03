@@ -10,9 +10,9 @@
  * Attachments: plus icon left of textarea for images/files.
  */
 
+import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
 import {
-  useEffect,
-  useEffectEvent,
+  useCallback,
   useRef,
   useState,
   type ReactNode,
@@ -283,6 +283,31 @@ function useExternalThinkingEnabled(
   });
 }
 
+function useComposerTraits(selectedModelCapability: ModelCatalogEntry | undefined, thinkingEnabled: boolean, onThinkingToggle: () => void) {
+  const [traitValues, setTraitValues] = useState<Record<string, string | boolean>>(() =>
+    getSeededTraitValues(selectedModelCapability, thinkingEnabled),
+  );
+  const [previousCapability, setPreviousCapability] = useState(selectedModelCapability);
+  if (previousCapability !== selectedModelCapability) {
+    setPreviousCapability(selectedModelCapability);
+    setTraitValues(getSeededTraitValues(selectedModelCapability, thinkingEnabled));
+  }
+  useExternalThinkingEnabled(thinkingEnabled, setTraitValues);
+  const handleTraitChange = (id: string, value: string | boolean) => {
+    setTraitValues((prev) => ({ ...prev, [id]: value }));
+    if (id === "thinking" && typeof value === "boolean" && value !== thinkingEnabled) onThinkingToggle();
+  };
+  return { traitValues, handleTraitChange };
+}
+
+function useComposerTextareaRef(asking: boolean, textareaRef: React.RefObject<HTMLTextAreaElement | null>) {
+  const focusQuestion = useCallback((input: HTMLTextAreaElement | null) => {
+    textareaRef.current = input;
+    input?.focus({ preventScroll: true });
+  }, [textareaRef]);
+  return asking ? focusQuestion : textareaRef;
+}
+
 export function Composer({
   prompt,
   onPromptChange,
@@ -333,7 +358,7 @@ export function Composer({
 
   // ── Local state ────────────────────────────────────────────────────────────
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const attachMenuRef = useOutsideMouseDownRef<HTMLDivElement>(useCallback(() => { setAttachMenuOpen(false); }, [setAttachMenuOpen]));
 
   // Access level: use controlled prop when provided, otherwise internal state.
   const [accessLevelInternal, setAccessLevelInternal] = useState<AccessLevel>(DEFAULT_ACCESS_LEVEL);
@@ -343,9 +368,7 @@ export function Composer({
     onAccessLevelChange?.(level);
   };
   const [interactionMode, setInteractionMode] = useState<InteractionMode>(DEFAULT_INTERACTION_MODE);
-  const [traitValues, setTraitValues] = useState<Record<string, string | boolean>>(() =>
-    getSeededTraitValues(selectedModelCapability, thinkingEnabled),
-  );
+  const { traitValues, handleTraitChange } = useComposerTraits(selectedModelCapability, thinkingEnabled, onThinkingToggle);
 
   // ── Derived ────────────────────────────────────────────────────────────────
   const composerSupportsPhotos = Boolean(selectedModelCapability?.supportsImageInput);
@@ -354,6 +377,7 @@ export function Composer({
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
   const asking = question !== undefined;
+  const inputRef = useComposerTextareaRef(asking, textareaRef);
   const host = hostPanelParts(hostPanel, { open: question ?? remediation, busy: isBlocked || isProcessing });
   const highlighted = asking || remediation !== undefined || host.card !== undefined;
   const notice = isBlocked ? blockedNotice : undefined;
@@ -377,52 +401,6 @@ export function Composer({
   // Access level is controlled by Incidents.tsx (persisted/restored per incident).
   // No clamping needed here — the parent handles Codex-specific minimum.
 
-  // Reset traitValues to new model's defaults when selectedModelCapability changes
-  const prevCapabilityRef = useRef(selectedModelCapability);
-  const seedTraitValues = useEffectEvent((capability: typeof selectedModelCapability) => {
-    setTraitValues(getSeededTraitValues(capability, thinkingEnabled));
-  });
-  useEffect(() => {
-    if (prevCapabilityRef.current === selectedModelCapability) return;
-    prevCapabilityRef.current = selectedModelCapability;
-    seedTraitValues(selectedModelCapability);
-  }, [selectedModelCapability]);
-
-  // traitValues.thinking → onThinkingToggle (user changes via TraitsDropdown)
-  const syncThinkingToggle = useEffectEvent((thinking: typeof traitValues.thinking) => {
-    if (thinking !== undefined && thinking !== thinkingEnabled) {
-      onThinkingToggle();
-    }
-  });
-  useEffect(() => {
-    syncThinkingToggle(traitValues.thinking);
-  }, [traitValues.thinking]);
-
-  // thinkingEnabled prop → traitValues.thinking (external reset on model switch)
-  useExternalThinkingEnabled(thinkingEnabled, setTraitValues);
-
-  // A new customer report question takes the focus, so the engineer can type the answer at once.
-  const questionKey = question?.question.key;
-  useEffect(() => {
-    if (questionKey !== undefined) textareaRef.current?.focus({ preventScroll: true });
-  }, [questionKey]);
-
-  // ── Close popovers on outside click ────────────────────────────────────────
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target;
-      if (
-        attachMenuOpen &&
-        attachMenuRef.current !== null &&
-        target instanceof Node &&
-        !attachMenuRef.current.contains(target)
-      ) {
-        setAttachMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => { document.removeEventListener("mousedown", handleClickOutside); };
-  }, [attachMenuOpen]);
 
   const isEditingQueuedMessage = queue?.editingId != null;
   const canSteer = queue?.canSteer === true;
@@ -499,9 +477,6 @@ export function Composer({
     }
   };
 
-  const handleTraitChange = (id: string, value: string | boolean) => {
-    setTraitValues((prev) => ({ ...prev, [id]: value }));
-  };
 
   if (isArchived) return null;
 
@@ -724,7 +699,8 @@ export function Composer({
               </div>
             )}
             <textarea
-              ref={textareaRef}
+              key={question?.question.key ?? "prompt"}
+              ref={inputRef}
               rows={textBinding.rows}
               value={textBinding.value}
               onChange={(e) => { textBinding.onChange(e.target.value); }}

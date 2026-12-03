@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useDomRef } from "../hooks/useDomRef";
+import { useCallback, useState } from "react";
 import { CheckIcon, ChevronRight, Loader2, Minus, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
@@ -229,31 +230,33 @@ function ContextLine({ context }: { context: string[] }) {
  */
 function CompactOptions({ flow, label }: { flow: ComposerRemediationFlow; label: string }) {
   const { t } = useTranslation();
-  const scroll = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const keyed = keyedOptions(flow);
   const pinned = flow.options.flatMap((option, index) => (option.pinned === true ? [index] : []));
   const searching = flow.input !== undefined && flow.input.value.trim() !== "";
 
-  useEffect(() => {
-    const element = scroll.current;
-    if (element === null) return;
+  const scroll = useDomRef(useCallback((element: HTMLDivElement) => {
     const check = () => { setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4); };
     check();
     element.addEventListener("scroll", check);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(check);
     observer?.observe(element);
+    let selected: Element | null = null;
+    const followSelection = () => {
+      check();
+      const next = element.querySelector('[aria-pressed="true"]');
+      if (next !== selected) next?.scrollIntoView({ block: "nearest" });
+      selected = next;
+    };
+    followSelection();
+    const options = new MutationObserver(followSelection);
+    options.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
     return () => {
+      options.disconnect();
       element.removeEventListener("scroll", check);
       observer?.disconnect();
     };
-  }, [keyed.length]);
-
-  const position = flow.selected === undefined ? -1 : keyed.indexOf(flow.selected);
-  useEffect(() => {
-    if (position < 0) return;
-    scroll.current?.children[position]?.scrollIntoView({ block: "nearest" });
-  }, [position]);
+  }, []));
 
   const option = (index: number, keyIndex: number) => {
     const item = flow.options[index];
@@ -315,16 +318,13 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
 
 export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFlow }) {
   const { t } = useTranslation();
-  // Reads the committed flow from the document key listener.
-  const readFlow = useEffectEvent(() => flow);
-
-  useEffect(() => {
+  const stepRef = useDomRef(useCallback((step: HTMLDivElement) => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       // A dialog over the page, such as the new SSH connection form, keeps its own keys.
       if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
-      const current = readFlow();
+      const current = flow;
       if (event.key === "Escape") {
         event.preventDefault();
         current.close();
@@ -349,9 +349,9 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
       event.preventDefault();
       current.select(keyed[digit - 1]);
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); };
-  }, []);
+    step.ownerDocument.addEventListener("keydown", onKeyDown);
+    return () => { step.ownerDocument.removeEventListener("keydown", onKeyDown); };
+  }, [flow]));
 
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";
@@ -374,7 +374,7 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
   return (
     <ComposerQuestionCard label={title} aside={aside} close={{ label: t("common.incidents.remediation.close"), run: flow.close }} divided={flow.input !== undefined}>
       {/* One bounded scroll for the whole step, so the card never pushes the composer and its buttons off screen. */}
-      <div role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
+      <div ref={stepRef} role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
         {flow.question !== undefined && <p className="text-sm text-foreground/90">{flow.question}</p>}
         {flow.context.length > 0 && <ContextLine context={flow.context} />}
         {compact && <CompactOptions flow={flow} label={flow.question ?? title} />}
