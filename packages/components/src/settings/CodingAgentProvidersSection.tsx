@@ -1,10 +1,11 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JsonInputObject } from '../json.types'
 import { useState, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { Badge } from '@bitsentry-ce/components/ui/badge'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useDebouncedAutoSave } from '@bitsentry-ce/components/hooks/useDebouncedAutoSave'
+import { refreshDesktopProviderConfigs } from '../desktop/useDesktopProviderConfigs'
 import {
   filterSelectableModelIds,
   getCatalogModelIds,
@@ -141,11 +142,6 @@ const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   },
 }
 
-const LLM_PROVIDERS_UPDATED_EVENT = 'bitsentry:llm-providers-updated'
-
-function notifyLlmProvidersUpdated(): void {
-  window.dispatchEvent(new Event(LLM_PROVIDERS_UPDATED_EVENT))
-}
 
 interface CliArgParserState {
   args: string[]
@@ -925,6 +921,7 @@ export function CodingAgentProvidersSection({
     }
   }, [claudeCode.model, codex.model, cursor.model, opencode.model])
 
+  const queryClient = useQueryClient()
   const { data: settingsResult } = useQuery({
     queryKey: ['coding-agent-settings'],
     queryFn: async () => {
@@ -985,9 +982,9 @@ export function CodingAgentProvidersSection({
     async (provider: ProviderId, state: CodingAgentProviderState) => {
       const llmApi = getDesktopLlmApi()
       await llmApi.local.saveSettings(createSettingsPatch(provider, state))
-      notifyLlmProvidersUpdated()
+      void refreshDesktopProviderConfigs(queryClient)
     },
-    [],
+    [queryClient],
   )
 
   const handleDetect = useCallback(
@@ -1101,13 +1098,13 @@ export function CodingAgentProvidersSection({
     async (provider: ProviderId, model: string) => {
       const llmApi = getDesktopLlmApi()
       await llmApi.saveProvider(provider, { model })
-      notifyLlmProvidersUpdated()
+      void refreshDesktopProviderConfigs(queryClient)
       captureDesktopAnalyticsEvent('desktop_coding_agent_model_selected', {
         provider,
         has_model: model.length > 0,
       })
     },
-    [captureDesktopAnalyticsEvent],
+    [captureDesktopAnalyticsEvent, queryClient],
   )
 
   const handleSyncModels = useCallback(
@@ -1147,7 +1144,7 @@ export function CodingAgentProvidersSection({
         availableModels: models,
         ...(nextModel !== currentModel ? { model: nextModel } : {}),
       })
-      notifyLlmProvidersUpdated()
+      void refreshDesktopProviderConfigs(queryClient)
       captureDesktopAnalyticsEvent('desktop_coding_agent_models_synced', {
         provider,
         model_count: models.length,
@@ -1162,6 +1159,7 @@ export function CodingAgentProvidersSection({
       captureRendererException,
       getProviderModel,
       getProviderSetter,
+      queryClient,
     ],
   )
 
