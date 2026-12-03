@@ -86,6 +86,15 @@ function startDesktopIncidentPersistence(): void {
 }
 
 let desktopLoad: Promise<IncidentThread[]> | null = null;
+let incidentListReconciler: ((incidents: IncidentThread[]) => void) | undefined;
+
+/** Registers the session installer's reconciliation for every successful desktop list load. */
+export function installIncidentListReconciliation(reconciler: (incidents: IncidentThread[]) => void): () => void {
+  incidentListReconciler = reconciler;
+  return () => {
+    if (incidentListReconciler === reconciler) incidentListReconciler = undefined;
+  };
+}
 
 /**
  * Loads the desktop list from main into the store until one load succeeds; concurrent callers share the request.
@@ -103,7 +112,9 @@ export function loadDesktopIncidentList(): Promise<IncidentThread[]> {
       persisted = new Map(list.map((row) => [row.id, row]));
       useIncidentListStore.getState().setAll([...kept, ...list], "desktop");
       startDesktopIncidentPersistence();
-      return useIncidentListStore.getState().incidents;
+      const incidents = useIncidentListStore.getState().incidents;
+      incidentListReconciler?.(incidents);
+      return incidents;
     })
     .finally(() => {
       stopTrackingAddedIncidents();

@@ -7,7 +7,6 @@ import { settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
 import {
   captureIncidentException,
   hasDesktopIncidentsApi,
-  isMissingIncidentsHandlerError,
   appendDesktopIncidentMessages,
   loadDesktopIncidentMessages,
 } from "./incidentDesktopApi";
@@ -20,28 +19,10 @@ interface IncidentListResult {
   messagesMap?: ReturnType<typeof loadIncidentMessages>;
 }
 
-let incidentListFailureCaptured = false;
-
 async function hydrateIncidentList(): Promise<IncidentListResult> {
-  try {
-    const incidents = await loadIncidentSessionList();
-    incidentListFailureCaptured = false;
-    return { incidents, local: false };
-  } catch (error) {
-    if (!isMissingIncidentsHandlerError(error)) {
-      console.error("Failed to load incidents from desktop store:", error);
-      if (!incidentListFailureCaptured) {
-        incidentListFailureCaptured = true;
-        captureIncidentException(error, { operation: "loadDesktopIncidents", hasDesktopIncidentsApi: true });
-      }
-      throw error;
-    }
-    console.warn("Incidents desktop IPC unavailable, falling back to local storage.");
-    const incidents = loadIncidents();
-    incidentListFailureCaptured = false;
-    useIncidentListStore.getState().setAll(incidents, "local");
-    return { incidents, local: true, messagesMap: loadIncidentMessages() };
-  }
+  const incidents = await loadIncidentSessionList();
+  const local = useIncidentSessionStore.getState().local;
+  return { incidents, local, ...(local && { messagesMap: loadIncidentMessages() }) };
 }
 
 interface HydratedMessages {

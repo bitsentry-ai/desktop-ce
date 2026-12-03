@@ -25,7 +25,7 @@ import {
 } from "./incidentNormalize";
 import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, isMissingIncidentsHandlerError, loadDesktopIncidentMessages } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
-import { loadDesktopIncidentList } from "./incidentListPersistence";
+import { installIncidentListReconciliation, loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
 import type { IncidentThread, SessionMessagesCache } from "./types";
 
@@ -110,6 +110,12 @@ let incidentSessionsInstalled = false;
 let flushIncidentSessionWrites: (() => void) | undefined;
 let loadInstalledIncidentList: (() => Promise<IncidentThread[]>) | undefined;
 const reconciledSessionIds = new Set<string>();
+let incidentListFailureCaptured = false;
+
+/** Clears the once-per-install reconciliation guard for teardown and isolated tests. */
+export function resetReconciledSessionIds(): void {
+  reconciledSessionIds.clear();
+}
 
 export function leaveIncidentSessions(): void {
   useIncidentSessionStore.getState().queueEditor.leave();
@@ -128,10 +134,27 @@ export async function openIncidentSession(incidentId: string): Promise<void> {
   await requireIncidentSessions()(incidentId);
 }
 
-/** Loads the list through the installer and reconciles each persisted session once per app run. */
+/** Loads the list through the installer, recovers local data, and captures only the first failure in a retry run. */
 export async function loadIncidentSessionList(): Promise<IncidentThread[]> {
-  if (loadInstalledIncidentList === undefined) return loadDesktopIncidentList();
-  return loadInstalledIncidentList();
+  const load = loadInstalledIncidentList ?? loadDesktopIncidentList;
+  try {
+    const incidents = await load();
+    incidentListFailureCaptured = false;
+    return incidents;
+  } catch (error) {
+    if (!isMissingIncidentsHandlerError(error)) {
+      console.error("Failed to load incidents from desktop store:", error);
+      if (!incidentListFailureCaptured) {
+        incidentListFailureCaptured = true;
+        captureIncidentException(error, { operation: "loadDesktopIncidents", hasDesktopIncidentsApi: true });
+      }
+      throw error;
+    }
+    console.warn("Incidents desktop IPC unavailable, falling back to local storage.");
+    incidentListFailureCaptured = false;
+    loadLocalIncidentSession();
+    return useIncidentListStore.getState().incidents;
+  }
 }
 
 function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {
@@ -175,7 +198,6 @@ async function refreshIncidentSession(agent: AgentServicePort, incident: Inciden
 /** Connect the incident route to session events and flush its local drafts when the route closes. */
 export function installIncidentSessions(agent: AgentServicePort, client: QueryClient) {
   let open = true;
-  let listReconciliation: Promise<void> = Promise.resolve();
   const queueEditor = createComposerQueueEditor();
   let pendingEvents: { sessionId: string; sequence: number; snapshot: AgentThreadSnapshot; settling: boolean }[] = [];
   const sessionMessages = new Map<string, SessionMessagesCache>();
@@ -304,6 +326,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
   const stopIncidents = useIncidentListStore.subscribe((state, previous) => {
     if (state.incidents === previous.incidents) return;
     writer.schedule();
+    if (state.loadedFrom === "local" && previous.loadedFrom !== "local") void reconcileLoadedSessions(state.incidents);
     if (!pendingEvents.length) return;
     const pending = pendingEvents;
     pendingEvents = [];
@@ -380,28 +403,17 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     pending.forEach((row) => { if (row.sessionId !== undefined) reconciledSessionIds.add(row.sessionId); });
     await Promise.all(pending.map((row) => refreshReconciledIncident(row)));
   };
-  loadInstalledIncidentList = async () => {
-    const incidents = await loadDesktopIncidentList();
-    listReconciliation = reconcileLoadedSessions(incidents);
-    await listReconciliation;
-    return incidents;
-  };
+  loadInstalledIncidentList = () => loadDesktopIncidentList();
+  const stopListReconciliation = installIncidentListReconciliation((incidents) => { void reconcileLoadedSessions(incidents); });
   openInstalledIncident = async (incidentId) => {
     if (!open) return;
     if (hasDesktopIncidentsApi() && useIncidentListStore.getState().loadedFrom !== "desktop") {
       try {
         await loadIncidentSessionList();
       } catch (error) {
-        if (!isMissingIncidentsHandlerError(error)) {
-          captureIncidentException(error, { operation: "loadDesktopIncidents", incidentId });
-          return;
-        }
-        loadLocalIncidentSession();
-        listReconciliation = reconcileLoadedSessions(useIncidentListStore.getState().incidents);
-        await listReconciliation;
+        if (!isMissingIncidentsHandlerError(error)) return;
       }
     }
-    await listReconciliation;
     const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
     if (incident !== undefined) {
       await restoreOpenedIncident(incident);
@@ -410,12 +422,13 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     }
   };
   incidentSessionsInstalled = true;
-  if (!hasDesktopIncidentsApi()) listReconciliation = reconcileLoadedSessions(useIncidentListStore.getState().incidents);
+  if (!hasDesktopIncidentsApi()) void reconcileLoadedSessions(useIncidentListStore.getState().incidents);
   return () => {
     if (!open) return;
     open = false;
     client.removeQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "incident-list"], exact: true });
     stopEvents();
+    stopListReconciliation();
     stopIncidents();
     stopMessages();
     incidentSessionsInstalled = false;
@@ -426,6 +439,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     window.removeEventListener("pagehide", writer.flush);
     writer.flush();
     flushIncidentSessionWrites = undefined;
+    resetReconciledSessionIds();
     useIncidentSessionStore.setState(useIncidentSessionStore.getInitialState());
   };
 }

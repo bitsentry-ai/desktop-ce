@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { installIncidentSessions, openIncidentSession } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import type { AgentSessionStatus } from "@bitsentry-ce/components/services/contracts";
+import { loadDesktopIncidentList } from "@bitsentry-ce/components/investigation/incidents/incidentListPersistence";
+import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 
 let stop: (() => void) | undefined;
 
@@ -12,6 +14,7 @@ afterEach(() => {
   stop?.();
   stop = undefined;
   localStorage.clear();
+  Reflect.deleteProperty(window, "bitsentry");
 });
 
 describe("opening an incident session", () => {
@@ -32,8 +35,8 @@ describe("opening an incident session", () => {
 
   it("reconciles when the list loads without opening and not again on a second open", async () => {
     localStorage.setItem("bitsentry_incidents", JSON.stringify([
-      { id: "incident-1", title: "First", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-list-1" },
-      { id: "incident-2", title: "Second", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-list-2" },
+      { id: "incident-1", title: "First", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-1" },
+      { id: "incident-2", title: "Second", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-2" },
     ]));
     const getStatus = vi.fn(async () => null);
     const agent = createAgentServicePort({ getStatus });
@@ -46,10 +49,24 @@ describe("opening an incident session", () => {
     expect(getStatus).toHaveBeenCalledTimes(2);
   });
 
+  it("reconciles stale sessions when the list was loaded by the navbar first", async () => {
+    useIncidentListStore.getState().setAll([], "local");
+    Object.defineProperty(window, "bitsentry", { configurable: true, value: { incidents: {
+      list: vi.fn(async () => [{ id: "incident-navbar", title: "Navbar", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-navbar" }]),
+      saveThread: async () => undefined,
+    } } });
+    const getStatus = vi.fn(async () => null);
+    stop = installIncidentSessions(createAgentServicePort({ getStatus }), new QueryClient());
+
+    await loadDesktopIncidentList();
+
+    await vi.waitFor(() => { expect(getStatus).toHaveBeenCalledWith("session-navbar") });
+  });
+
   it("reconciles every persisted session after the list loads", async () => {
     localStorage.setItem("bitsentry_incidents", JSON.stringify([
-      { id: "incident-1", title: "First", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-all-1" },
-      { id: "incident-2", title: "Second", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-all-2" },
+      { id: "incident-1", title: "First", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-1" },
+      { id: "incident-2", title: "Second", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-2" },
     ]));
     const getStatus = vi.fn(async () => null);
     const agent = createAgentServicePort({ getStatus });
@@ -57,6 +74,6 @@ describe("opening an incident session", () => {
 
     await openIncidentSession("incident-1");
 
-    expect(getStatus).toHaveBeenCalledWith("session-all-2");
+    expect(getStatus).toHaveBeenCalledWith("session-2");
   });
 });
