@@ -1,10 +1,11 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { getDesktopApi, type DesktopSavedLlmProviderConfig } from "../services/desktop-api";
 import { captureIncidentException } from "../investigation/incidents/incidentDesktopApi";
 
 export type DesktopProviderConfigMap = Record<string, DesktopSavedLlmProviderConfig>;
 
-const providerConfigsKey = ["bitsentry-ce", "desktop-provider-configs"] as const;
+const providerConfigsKey = [CE_QUERY_KEY_PREFIX, "desktop-provider-configs"] as const;
 
 async function loadProviders(): Promise<DesktopProviderConfigMap> {
   const llm = getDesktopApi()?.llm;

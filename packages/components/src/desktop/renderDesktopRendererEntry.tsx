@@ -16,6 +16,7 @@ import { createDesktopRouteAnalytics } from './createDesktopRouteAnalytics'
 import { startTour } from '../tutorial/useTour'
 import { installNavbar } from '../layout/Navbar'
 import { ThemeProvider } from '../theme'
+import { refreshDesktopProviderConfigs } from './useDesktopProviderConfigs'
 
 const E2E_ENABLED_STORAGE_KEY = 'bitsentry.e2e.enabled'
 const E2E_INITIAL_ROUTE_STORAGE_KEY = 'bitsentry.e2e.initialRoute'
@@ -102,7 +103,10 @@ export async function renderDesktopRendererEntry(options: {
   const stopWorkspace = workspace.subscribe(routeChanged)
   const stopLocale = localeState.subscribe(routeChanged)
   routeChanged()
+  const refreshProviders = () => { void refreshDesktopProviderConfigs(queryClient) }
+  window.addEventListener('focus', refreshProviders)
   window.addEventListener('unload', () => {
+    window.removeEventListener('focus', refreshProviders)
     stopLocale()
     stopWorkspace()
     stopSessions?.()

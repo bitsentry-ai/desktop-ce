@@ -11,6 +11,8 @@ import { createRunbookServices } from "../helpers/createRunbookServices";
 import * as posthog from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
 import * as sentry from "@bitsentry-ce/components/desktop/DesktopSentryRenderer";
 import * as workspace from "@bitsentry-ce/components/desktop/desktop-state/installDesktopWorkspace";
+import { useDesktopProviderConfigs } from "@bitsentry-ce/components/desktop/useDesktopProviderConfigs";
+import * as desktopApi from "@bitsentry-ce/components/services/desktop-api";
 
 vi.spyOn(posthog, "captureDesktopPageview").mockImplementation(() => undefined);
 vi.spyOn(posthog, "captureDesktopAnalyticsEvent").mockImplementation(() => undefined);
@@ -18,6 +20,7 @@ vi.spyOn(sentry, "traceDesktopNavigation").mockImplementation(() => undefined);
 
 function RouteProbe() {
   requireIncidentSessions();
+  useDesktopProviderConfigs();
   const location = useLocation();
   const navigate = useNavigate();
   return <><span>{location.pathname}</span><button type="button" onClick={() => { void navigate("/runbooks"); }}>Leave incidents</button><button type="button" onClick={() => { void navigate("/incidents?id=incident-1"); }}>Return incidents</button></>;
@@ -53,7 +56,35 @@ describe("desktop renderer incident sessions", () => {
     expect(await screen.findByText("/runbooks")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Return incidents" }));
     expect(await screen.findByText("/incidents")).toBeTruthy();
-    await vi.waitFor(() => { expect(getStatus).toHaveBeenCalledTimes(2); });
+    await vi.waitFor(() => { expect(getStatus).toHaveBeenCalledTimes(1); });
     window.dispatchEvent(new Event("unload"));
+  });
+
+  it("refreshes provider configs when the Electron window gains focus", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const getProviders = vi.fn(async () => ({}));
+    const api = vi.spyOn(desktopApi, "getDesktopApi").mockReturnValue({ llm: { getProviders } });
+    vi.spyOn(workspace, "installDesktopWorkspace").mockReturnValue({
+      getSnapshot: () => true,
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    });
+    try {
+      await renderDesktopRendererEntry({
+        App: RouteProbe,
+        DesktopStateBootstrap: Bootstrap,
+        services: { agent: createAgentServicePort(), runbooks: createRunbookServices() },
+        initDesktopAnalytics: () => undefined,
+        initSentryRenderer: async () => undefined,
+      });
+      await vi.waitFor(() => { expect(getProviders).toHaveBeenCalledTimes(1); });
+
+      window.dispatchEvent(new Event("focus"));
+
+      await vi.waitFor(() => { expect(getProviders).toHaveBeenCalledTimes(2); });
+    } finally {
+      window.dispatchEvent(new Event("unload"));
+      api.mockRestore();
+    }
   });
 });
