@@ -47,6 +47,7 @@ export interface RemediationFlowButton {
 }
 
 export interface RemediationKeyControls {
+  root: HTMLDivElement | null;
   options: HTMLDivElement | null;
   dismiss: HTMLButtonElement | null;
   primary: HTMLButtonElement | null;
@@ -319,14 +320,12 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
   return <X size={16} aria-hidden="true" />;
 }
 
-function remediationHandlesTarget(step: HTMLDivElement, event: KeyboardEvent): boolean {
+function remediationHandlesTarget(controls: RemediationKeyControls, event: KeyboardEvent, outsideTarget: boolean): boolean {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return false;
   const target = event.target;
   if (target instanceof Element && target.closest('[role="dialog"]') !== null) return false;
-  const composer = step.closest<HTMLElement>('[data-tour="incidents-composer"]');
-  if (composer === null) return false;
-  if (target === step.ownerDocument.body || target === step.ownerDocument.documentElement) return true;
-  return !(target instanceof Node && !composer.contains(target));
+  if (outsideTarget || target === controls.root?.ownerDocument.body || target === controls.root?.ownerDocument.documentElement) return true;
+  return target instanceof Node && controls.root?.contains(target) === true;
 }
 
 function remediationOptionButtons(controls: RemediationKeyControls): HTMLButtonElement[] {
@@ -375,8 +374,8 @@ function pickRemediationOption(options: HTMLButtonElement[], event: KeyboardEven
   option.scrollIntoView({ block: "nearest" });
 }
 
-export function handleRemediationKeyDown(step: HTMLDivElement, controls: RemediationKeyControls, event: KeyboardEvent): void {
-  if (!remediationHandlesTarget(step, event)) return;
+export function handleRemediationKeyDown(step: HTMLDivElement, controls: RemediationKeyControls, event: KeyboardEvent, outsideTarget = false): void {
+  if (!remediationHandlesTarget(controls, event, outsideTarget)) return;
   if (event.key === "Escape") {
     dismissRemediation(controls, event);
     return;

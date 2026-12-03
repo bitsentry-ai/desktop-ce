@@ -169,6 +169,7 @@ export interface ComposerHostPanel {
 
 
 const remediationRegionStack: Array<(event: KeyboardEvent) => void> = [];
+const remediationComposerRoots = new Set<HTMLDivElement>();
 
 /** The host card shows while no question or step is open and the composer is idle; otherwise its chip shows. */
 function hostPanelParts(
@@ -389,7 +390,16 @@ export function Composer({
   }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
-  const remediationControlsRef = useRef<RemediationKeyControls>({ options: null, dismiss: null, primary: null, compact: false });
+  const remediationControlsRef = useRef<RemediationKeyControls>({ root: null, options: null, dismiss: null, primary: null, compact: false });
+  const remediationRootRef = useCallback((node: HTMLDivElement | null) => {
+    if (node === null) return;
+    remediationControlsRef.current.root = node;
+    remediationComposerRoots.add(node);
+    return () => {
+      remediationControlsRef.current.root = null;
+      remediationComposerRoots.delete(node);
+    };
+  }, []);
   const remediationOptionsRef = useCallback((node: HTMLDivElement | null) => {
     remediationControlsRef.current.options = node;
     remediationControlsRef.current.compact = false;
@@ -404,9 +414,10 @@ export function Composer({
     if (node === null) return;
     const owner = node.ownerDocument;
     const onKeyDown = (event: KeyboardEvent) => {
-      const bodyTarget = event.target === owner.body || event.target === owner.documentElement;
-      if (bodyTarget && remediationRegionStack[remediationRegionStack.length - 1] !== onKeyDown) return;
-      handleRemediationKeyDown(node, remediationControlsRef.current, event);
+      const target = event.target;
+      const insideComposer = target instanceof Node && [...remediationComposerRoots].some((root) => root.contains(target));
+      if (!insideComposer && remediationRegionStack[remediationRegionStack.length - 1] !== onKeyDown) return;
+      handleRemediationKeyDown(node, remediationControlsRef.current, event, !insideComposer);
     };
     remediationRegionStack.push(onKeyDown);
     owner.addEventListener("keydown", onKeyDown);
@@ -630,6 +641,7 @@ export function Composer({
       />
       {queue !== undefined && question === undefined && remediation === undefined && <QueuedMessagesPanel queue={queue} />}
       <div
+        ref={remediationRootRef}
         data-tour="incidents-composer"
         className={cn(
           "group relative z-10 rounded-[20px] border bg-card transition-[border-color,box-shadow] duration-200",
