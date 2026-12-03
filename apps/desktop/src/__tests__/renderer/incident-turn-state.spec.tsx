@@ -119,6 +119,38 @@ describe("the header's response badge", () => {
 });
 
 describe("the answer action row", () => {
+  it("copies the latest markdown after the answer changes", () => {
+    const writeText = vi.fn(async () => undefined);
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const reply = (text: string): AgentMessage => ({ ...runningTurn(), iterations: [], activeIterationId: null, finalText: text, status: "done" });
+      const view = (text: string) => <TooltipProvider><ChatBubble msg={reply(text)} /></TooltipProvider>;
+      const { rerender } = render(view("First answer"));
+      rerender(view("Latest answer"));
+
+      fireEvent.click(screen.getByRole("button", { name: "common.markdown.copyResponseMarkdown" }));
+
+      expect(writeText).toHaveBeenCalledWith("Latest answer");
+    } finally {
+      if (previousClipboard === undefined) Reflect.deleteProperty(navigator, "clipboard");
+      else Object.defineProperty(navigator, "clipboard", previousClipboard);
+    }
+  });
+
+  it("shows the copy button's Radix tooltip on focus", async () => {
+    const reply: AgentMessage = { ...runningTurn(), iterations: [], activeIterationId: null, finalText: "The disk is full.", status: "done" };
+    render(
+      <TooltipProvider>
+        <ChatBubble msg={reply} />
+      </TooltipProvider>,
+    );
+
+    fireEvent.focus(screen.getByRole("button", { name: "common.markdown.copyResponseMarkdown" }));
+
+    expect((await screen.findByRole("tooltip")).textContent).toBe("common.markdown.copyResponseMarkdown");
+  });
+
   it("puts the host's actions on the copy row of a finished reply", () => {
     const reply: AgentMessage = { ...runningTurn(), iterations: [], activeIterationId: null, finalText: "The disk is full.", status: "done" };
     render(

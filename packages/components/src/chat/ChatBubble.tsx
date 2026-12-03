@@ -1,8 +1,10 @@
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { useNow } from "../hooks/useNow";
 import type { JsonObject } from '../json.types'
 import {
   memo,
+  useCallback,
   type ReactNode,
 } from "react";
 import type { ChatMessage, AgentIteration } from "./types";
@@ -303,8 +305,16 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
-function CopyMarkdownResponseButton({ copied, markdown, onCopied }: { copied: boolean; markdown: string; onCopied: () => void }) {
+const latestCopyMarkdown = new WeakMap<() => void, string>();
+
+const CopyMarkdownResponseButton = memo(function CopyMarkdownResponseButton({ copied, markdown, onCopied }: { copied: boolean; markdown: string; onCopied: () => void }) {
   const { t } = useTranslation();
+  latestCopyMarkdown.set(onCopied, markdown);
+  const onCopy = useCallback(() => {
+    const current = latestCopyMarkdown.get(onCopied);
+    if (current === undefined) return;
+    void navigator.clipboard?.writeText(current).then(onCopied).catch(() => {});
+  }, [onCopied]);
 
   let label = t("common.markdown.copyResponseMarkdown");
   let Icon = CopyIcon;
@@ -313,17 +323,16 @@ function CopyMarkdownResponseButton({ copied, markdown, onCopied }: { copied: bo
     Icon = CheckIcon;
   }
   return (
-    <button
-      type="button"
-      onClick={() => { void navigator.clipboard?.writeText(markdown).then(onCopied).catch(() => {}); }}
-      className={answerActionButtonClassName}
-      aria-label={label}
-      title={label}
-    >
-      <Icon className="size-3.5" />
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" onClick={onCopy} className={answerActionButtonClassName} aria-label={label}>
+          <Icon className="size-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
+    </Tooltip>
   );
-}
+});
 
 /** Whether the turn is working: running and not stalled. A stalled turn's row carries the warning instead. */
 function isWorkingTurn(msg: AgentMessage, nowMs: number): boolean {
