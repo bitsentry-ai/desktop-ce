@@ -734,7 +734,7 @@ describe("Sentry external source sync", () => {
       respond: () => failedPage("list_issues", "PostHog provider returned HTTP 500.", { issues: [] }),
       thrown: "PostHog provider returned HTTP 500.",
       lastSyncError: 'Plugin "posthog" failed to list issues for source sync: PostHog provider returned HTTP 500.',
-      calls: undefined,
+      calls: 1,
     },
     {
       failure: "the issue page cap",
@@ -758,7 +758,7 @@ describe("Sentry external source sync", () => {
       respond: issuesThenEvents(() => failedPage("list_issue_events", "PostHog event API returned HTTP 500.", { events: [] })),
       thrown: "PostHog event API returned HTTP 500.",
       lastSyncError: 'Plugin "posthog" failed to list issue events for source sync: PostHog event API returned HTTP 500.',
-      calls: undefined,
+      calls: 2,
     },
   ])("fails a plugin sync on $failure without advancing the watermark", async ({ withEvents, respond, thrown, lastSyncError, calls }) => {
     vi.useFakeTimers();
@@ -810,7 +810,7 @@ describe("Sentry external source sync", () => {
     );
 
     await expect(service.syncSourceById(source.id)).rejects.toThrow(thrown);
-    if (calls !== undefined) expect(runtime.executeActionMock).toHaveBeenCalledTimes(calls);
+    expect(runtime.executeActionMock).toHaveBeenCalledTimes(calls);
     expect(sourcesRepository.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: source.id, lastSyncStatus: "failed", lastSyncError }),
     );

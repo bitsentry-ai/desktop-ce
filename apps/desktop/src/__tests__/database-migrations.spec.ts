@@ -91,9 +91,7 @@ afterEach(async () => {
   })))
 })
 
-const describeSqliteMigrations = Database === undefined ? describe.skip : describe
-
-describeSqliteMigrations('desktop SQLite upgrades', () => {
+describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
   it('upgrades the oldest supported fixture, preserves data, and reopens idempotently', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
     prepareOldestSupportedFixture(databasePath)

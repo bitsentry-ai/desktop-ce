@@ -6,8 +6,6 @@ import {
   terminateProcessTree,
 } from "../src/features/agent-runtime/shared/local-process";
 
-const posixOnly = it.skipIf(process.platform === "win32");
-
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -18,7 +16,7 @@ function isAlive(pid: number): boolean {
 }
 
 describe("local process termination", () => {
-  posixOnly("kills a SIGTERM-ignoring process group including grandchildren", async () => {
+  it.skipIf(process.platform === "win32")("kills a SIGTERM-ignoring process group including grandchildren", async () => {
     const child = spawn("/bin/sh", ["-c", 'trap "" TERM; sleep 30 & echo $!; wait'], {
       detached: true,
       stdio: ["ignore", "pipe", "ignore"],
@@ -33,7 +31,7 @@ describe("local process termination", () => {
     await vi.waitFor(() => { expect(isAlive(grandchildPid)).toBe(false); }, { timeout: 1_000 });
   });
 
-  posixOnly("a timed-out scoped process has exited before the effect completes", async () => {
+  it.skipIf(process.platform === "win32")("a timed-out scoped process has exited before the effect completes", async () => {
     let child: ChildProcess | undefined;
     const program = Effect.scoped(
       Effect.gen(function* () {

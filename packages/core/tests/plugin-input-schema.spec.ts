@@ -37,12 +37,10 @@ describe('buildPluginInputSchema', () => {
     ])
     const result = schema.safeParse({ scope: 'delete' })
 
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.issues[0]?.message).toBe(
-        'Scope must be one of: read, write, admin.',
-      )
-    }
+    expect(result).toMatchObject({
+      success: false,
+      error: { issues: [{ message: 'Scope must be one of: read, write, admin.' }] },
+    })
   })
 
   it('preserves the default while publishing enumValues', () => {
