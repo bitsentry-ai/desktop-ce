@@ -6,6 +6,8 @@ import { useCitationRevealerRef } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
+import { registerDocumentKeyboardShortcut } from "../../shortcuts/documentKeyboardShortcuts";
+import { useIncidentSessionStore } from "./useIncidentAgentEvents";
 
 // Same pinning as T3 Code's timeline: follow the newest output on every trigger, without animating.
 const MAINTAIN_SCROLL_AT_END = {
@@ -122,7 +124,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     setLiveFollow(false);
     stopRevealRef.current = revealCitationInList({
       citation,
-      messages,
+      messages: useIncidentSessionStore.getState().messagesMap[threadId] ?? [],
       list: listRef.current,
       onSettled: (outcome) => {
         onSettled(outcome);
@@ -137,7 +139,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         }
       },
     });
-  }, [listRef, messages]);
+  }, [listRef, threadId]);
   const revealRef = useCitationRevealerRef(threadId, reveal);
   const detachScrollListeners = useRef<(() => void) | null>(null);
   const attachList = useCallback((list: LegendListRef | null) => {
@@ -191,14 +193,14 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     node.addEventListener("pointerdown", onPointerDown, { passive: true });
     node.addEventListener("touchstart", markActive, { passive: true });
     node.addEventListener("focusin", markActive);
-    document.addEventListener("keydown", onKeyDown);
+    const unregisterKeyboardShortcut = registerDocumentKeyboardShortcut(node, onKeyDown);
     detachScrollListeners.current = () => {
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("touchmove", onTouchMove);
       node.removeEventListener("pointerdown", onPointerDown);
       node.removeEventListener("touchstart", markActive);
       node.removeEventListener("focusin", markActive);
-      document.removeEventListener("keydown", onKeyDown);
+      unregisterKeyboardShortcut();
       if (activeListNode === node) activeListNode = null;
     };
   }, [listRef]);

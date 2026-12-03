@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { CheckIcon, ChevronRight, Loader2, Minus, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { registerDocumentKeyboardShortcut } from "../shortcuts/documentKeyboardShortcuts";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { ComposerQuestionCard, QuestionOption, QuestionPrimaryButton } from "./ComposerQuestionCard";
@@ -350,8 +351,7 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
       current.select(selected);
       step.querySelectorAll("[aria-pressed]")[digit - 1]?.scrollIntoView({ block: "nearest" });
     };
-    step.ownerDocument.addEventListener("keydown", onKeyDown);
-    return () => { step.ownerDocument.removeEventListener("keydown", onKeyDown); };
+    return registerDocumentKeyboardShortcut(step, onKeyDown);
   }, [flow]);
 
   const title = t("common.incidents.remediation.title");
