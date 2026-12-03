@@ -24,6 +24,8 @@ tester.run("no-react-effects", noReactEffectsRule, {
 
     "const effect = { useEffect: 1 };",
     "function inspect(React) { return React.useState; }",
+    "class Example extends React.Component { static getDerivedStateFromError() {} componentDidCatch() {} render() { return null; } }",
+    "await import('other');",
   ],
   invalid: [
     ...hooks.flatMap((hook) => [
@@ -89,6 +91,25 @@ tester.run("no-react-effects", noReactEffectsRule, {
     invalid("import * as R from 'react'; export const hooks = R.default;"),
     invalid("import * as R from 'react'; const k = ['use', 'Effect'].join(''); R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H[k](() => {}, []);"),
     invalid("class Example { componentDidMount() {} componentDidUpdate() {} componentWillUnmount() {} }", 3),
+    invalid("import React from 'react'; React.useImperativeHandle(ref, () => ({}));"),
+    invalid("import { useIsomorphicLayoutEffect } from '@dnd-kit/react/hooks';"),
+    invalid("import { useOnValueChange } from '@dnd-kit/react/hooks';"),
+    invalid("import * as dnd from '@dnd-kit/react/hooks'; Object.entries(dnd);"),
+    invalid("import * as hooks from 'other'; hooks.useIsomorphicLayoutEffect();"),
+    invalid("import * as hooks from 'other'; hooks['useOnValueChange']();"),
+    invalid("const R = await import(`react`); R[k](() => {});"),
+    invalid("await import(moduleName);"),
+    invalid("class Example extends React.Component { componentDidMount = () => {}; }"),
+    invalid("class Example extends React.Component { [key]() {} }"),
+    invalid("class Example extends React.Component { getSnapshotBeforeUpdate() {} }"),
+    invalid("class Example extends React.Component { shouldComponentUpdate() {} }"),
+    invalid("class Example extends React.PureComponent { UNSAFE_componentWillMount() {} }"),
+    invalid("class Example extends Component { componentWillReceiveProps() {} }"),
+    invalid("class Example extends React.Component { update() { this.componentDidMount = fn; } }"),
+    invalid("class Example extends React.Component { update() { this[key] = fn; } }"),
+    invalid("class Example extends React.Component { update() { Object.assign(this, { [key]: fn }); } }"),
+    invalid("class Example extends React.Component { update() { Object.defineProperty(this, key, {}); } }"),
+    invalid("class Example extends React.Component { update() { Object.defineProperties(this, {}); } }"),
   ],
 });
 

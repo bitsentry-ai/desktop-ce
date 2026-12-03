@@ -1,4 +1,4 @@
-import { memo, useCallback, useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useRef, useState, type RefObject } from "react";
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
@@ -102,13 +102,6 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   // stops following lands at the very end, and must not resume it.
   const leftEndRef = useRef(false);
 
-  useImperativeHandle(scrollToEndRef, () => ({ animated }: { animated: boolean }) => {
-    inBandRef.current = true;
-    liveFollowRef.current = true;
-    setLiveFollow(true);
-    void listRef.current?.scrollToEnd({ animated });
-  }, [listRef]);
-
   // Going to a citation's source leaves the end, so following stops first and stays off while the reveal scrolls. A
   // source row outside the render window is not mounted, so the list scrolls to its message and highlights the quote
   // once the row mounts. A reveal that ends at the very end, for example one that needed no scroll, follows again.
@@ -146,6 +139,15 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     detachScrollListeners.current?.();
     detachScrollListeners.current = null;
     listRef.current = list;
+    if (scrollToEndRef !== undefined) {
+      if (list === null) scrollToEndRef.current = null;
+      else scrollToEndRef.current = ({ animated }: { animated: boolean }) => {
+        inBandRef.current = true;
+        liveFollowRef.current = true;
+        setLiveFollow(true);
+        void listRef.current?.scrollToEnd({ animated });
+      };
+    }
     if (list === null) {
       stopRevealRef.current?.();
       return;
@@ -203,7 +205,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
       unregisterKeyboardShortcut();
       if (activeListNode === node) activeListNode = null;
     };
-  }, [listRef]);
+  }, [listRef, scrollToEndRef]);
   return (
     <div ref={revealRef} className="contents">
       <LegendList<ChatMessage>

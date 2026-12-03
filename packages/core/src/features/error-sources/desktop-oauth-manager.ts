@@ -229,8 +229,7 @@ type ElectronShellLike = {
 
 async function tryGetElectronShell(): Promise<ElectronShellLike | null> {
   try {
-    const electronPackageName = "electron";
-    const electron: unknown = await import(electronPackageName);
+    const electron: unknown = await import("electron");
     if (
       electron === null ||
       electron === undefined ||

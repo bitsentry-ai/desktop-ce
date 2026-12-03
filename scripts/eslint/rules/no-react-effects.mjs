@@ -1,6 +1,7 @@
-const hooks = new Set(["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent"].map((suffix) => `use${suffix}`));
+const hooks = new Set(["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent", "ImperativeHandle"].map((suffix) => `use${suffix}`));
 const hookDeclaration = /^use\w*Effect(Event)?$/;
-const classLifecycles = new Set(["componentDidMount", "componentDidUpdate", "componentWillUnmount"]);
+const importedHookDeclaration = /^use\w*Effect(Event)?$/;
+const classLifecycles = new Set(["componentDidMount", "componentDidUpdate", "componentWillUnmount", "getSnapshotBeforeUpdate", "shouldComponentUpdate"]);
 const transparentExpressions = new Set([
   "TSAsExpression",
   "TSSatisfiesExpression",
@@ -28,6 +29,28 @@ function bindingOf(sourceCode, node) {
     const variable = scope.set.get(node.name);
     if (variable) return variable;
   }
+}
+
+function isNamespaceBinding(sourceCode, node) {
+  if (node.type !== "Identifier") return false;
+  return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
+}
+
+function isReactComponentClass(node) {
+  if (node.superClass === null || node.superClass === undefined) return false;
+  if (node.superClass.type === "Identifier") return node.superClass.name === "Component" || node.superClass.name === "PureComponent";
+  return node.superClass.type === "MemberExpression" && (memberName(node.superClass) === "Component" || memberName(node.superClass) === "PureComponent");
+}
+
+function containingComponentClass(node) {
+  for (let current = node.parent; current !== undefined && current !== null; current = current.parent) {
+    if (current.type === "ClassDeclaration" || current.type === "ClassExpression") return isReactComponentClass(current) ? current : null;
+  }
+  return null;
+}
+
+function isBannedClassLifecycle(name) {
+  return classLifecycles.has(name) || name?.startsWith("componentWill") === true || name?.startsWith("UNSAFE_") === true;
 }
 
 function isReactNamespaceBinding(sourceCode, node) {
@@ -136,16 +159,32 @@ export const noReactEffectsRule = {
     };
     const checkClassMember = (node) => {
       checkName(node.key, true);
-      if (classLifecycles.has(staticName(node.key))) report(node.key);
+      const component = containingComponentClass(node);
+      if (component !== null && node.computed) report(node.key);
+      const name = staticName(node.key);
+      if (classLifecycles.has(name) || (component !== null && isBannedClassLifecycle(name))) report(node.key);
     };
     return {
       CallExpression(node) {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
+        if (node.callee.type !== "MemberExpression" || node.arguments[0]?.type !== "ThisExpression" || containingComponentClass(node) === null) return;
+        if (node.callee.object.type !== "Identifier" || node.callee.object.name !== "Object") return;
+        if (["assign", "defineProperty", "defineProperties"].includes(String(memberName(node.callee)))) report(node.callee.property);
+      },
+      AssignmentExpression(node) {
+        if (node.left.type !== "MemberExpression" || node.left.object.type !== "ThisExpression" || containingComponentClass(node) === null) return;
+        if (node.left.computed || isBannedClassLifecycle(memberName(node.left))) report(node.left.property);
+      },
+      ImportDeclaration(node) {
+        if (node.source.value === "@dnd-kit/react/hooks") report(node.source);
       },
       ImportDefaultSpecifier(node) { checkName(node.local); },
       ImportNamespaceSpecifier(node) { checkName(node.local); },
       ImportSpecifier(node) {
-        if (hooks.has(staticName(node.imported)) || hooks.has(staticName(node.local))) report(node);
+        if (node.parent.source.value === "@dnd-kit/react/hooks") return;
+        const imported = staticName(node.imported);
+        const local = staticName(node.local);
+        if (hooks.has(imported) || hooks.has(local) || importedHookDeclaration.test(imported ?? "") || importedHookDeclaration.test(local ?? "") || imported === "useOnValueChange" || local === "useOnValueChange") report(node);
       },
       ExportAllDeclaration(node) {
         if (node.source.value === "react") report(node);
@@ -155,7 +194,7 @@ export const noReactEffectsRule = {
         if (node.parent.source?.value === "react" && (staticName(node.local) === "default" || staticName(node.exported) === "default")) report(node);
       },
       ImportExpression(node) {
-        if (node.source.type === "Literal" && node.source.value === "react") report(node);
+        if (node.source.type !== "Literal" || node.source.value === "react") report(node.source);
       },
       FunctionDeclaration: checkFunction,
       FunctionExpression: checkFunction,
@@ -181,6 +220,7 @@ export const noReactEffectsRule = {
       MemberExpression(node) {
         const name = memberName(node);
         if (hooks.has(name)) report(node.property);
+        if ((importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") && isNamespaceBinding(sourceCode, node.object)) report(node.property);
         const reactObject = isReactNamespaceExpression(sourceCode, node.object);
         if (name === undefined && reactObject) report(node);
         if (reactObject && name?.startsWith("__") === true) report(node.property);
