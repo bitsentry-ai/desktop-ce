@@ -65,7 +65,7 @@ export type DesktopLocalLlmSettings = {
 export type DesktopSavedLlmProviderConfig = {
   hasApiKey: boolean;
   baseUrl: string;
-  model: string;
+  model: string | null;
   availableModels: string[];
   isSelectable: boolean;
   isPrimary: boolean;

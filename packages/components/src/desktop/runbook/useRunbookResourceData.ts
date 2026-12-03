@@ -25,7 +25,7 @@ type DesktopIpcInvoke = <T>(
 
 const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
-export function providerModelIds(provider: LLMProviderDto): string[] {
+function providerModelIds(provider: LLMProviderDto): string[] {
   if (provider.providerKey !== "openai_compatible") {
     return mergeProviderModels(
       provider.providerKey,
@@ -64,11 +64,11 @@ function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
 
   return Object.entries(providers).map(([providerKey, config]) => {
     let model: string | null = null;
-    if (config.model.length > 0) {
+    if (config.model !== null && config.model.length > 0) {
       model = config.model;
     }
     const catalogProviderKey = modelCatalogProviderKeySchema.safeParse(providerKey).data;
-    let availableModels = Array.from(new Set([...config.availableModels, config.model].filter((modelId) => modelId.length > 0)));
+    let availableModels = Array.from(new Set([...config.availableModels, config.model].filter((modelId): modelId is string => typeof modelId === "string" && modelId.length > 0)));
     if (catalogProviderKey !== undefined) {
       availableModels = mergeProviderModels(catalogProviderKey, config.availableModels, config.model);
     }
