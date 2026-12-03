@@ -74,6 +74,10 @@ function hasDynamicMemberKey(node) {
   return node.computed && !(node.property.type === "Literal" || (node.property.type === "TemplateLiteral" && node.property.expressions.length === 0));
 }
 
+function hasDynamicClassKey(node) {
+  return node.computed && !(node.key.type === "Literal" || (node.key.type === "TemplateLiteral" && node.key.expressions.length === 0));
+}
+
 function isReactComponentClass(node) {
   if (node.superClass === null || node.superClass === undefined) return false;
   if (node.superClass.type === "Identifier") return node.superClass.name === "Component" || node.superClass.name === "PureComponent";
@@ -83,6 +87,13 @@ function isReactComponentClass(node) {
 function containingComponentClass(node) {
   for (let current = node.parent; current !== undefined && current !== null; current = current.parent) {
     if (current.type === "ClassDeclaration" || current.type === "ClassExpression") return isReactComponentClass(current) ? current : null;
+  }
+  return null;
+}
+
+function containingDerivedClass(node) {
+  for (let current = node.parent; current !== undefined && current !== null; current = current.parent) {
+    if (current.type === "ClassDeclaration" || current.type === "ClassExpression") return current.superClass === null || current.superClass === undefined ? null : current;
   }
   return null;
 }
@@ -199,7 +210,7 @@ export const noReactEffectsRule = {
     const checkClassMember = (node) => {
       checkName(node.key, true);
       const component = containingComponentClass(node);
-      if (component !== null && node.computed) report(node.key);
+      if (containingDerivedClass(node) !== null && hasDynamicClassKey(node)) report(node.key);
       const name = staticName(node.key);
       if (classLifecycles.has(name) || (component !== null && isBannedClassLifecycle(name))) report(node.key);
     };
@@ -227,7 +238,10 @@ export const noReactEffectsRule = {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
         if (node.callee.type !== "MemberExpression") return;
         const target = node.arguments[0];
-        if (node.callee.object.type === "Identifier" && node.callee.object.name === "Reflect" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
+        if (node.callee.object.type === "Identifier" && node.callee.object.name === "Reflect" && target !== undefined) {
+          const componentTarget = target.type === "ThisExpression" && containingComponentClass(node) !== null;
+          if (componentTarget || isPrototypeExpression(sourceCode, target)) report(target);
+        }
         if (!isObjectExpression(sourceCode, node.callee.object)) return;
         const method = memberName(node.callee);
         if (method === "setPrototypeOf" && target !== undefined && isPrototypeExpression(sourceCode, target)) report(target);
