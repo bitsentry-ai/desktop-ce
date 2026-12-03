@@ -162,8 +162,9 @@ describe("citation capture", () => {
     }
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     const view = render(<Harness revision={0} />);
-    const text = screen.getByText("nginx is out of workers").firstChild as Text;
-    selectText(text, 0, text, 5);
+    const textNode = screen.getByText("nginx is out of workers").firstChild;
+    if (!(textNode instanceof Text)) throw new Error("Citation text is missing");
+    selectText(textNode, 0, textNode, 5);
     act(() => {
       window.dispatchEvent(new MouseEvent("mouseup", { detail: 1, button: 0 }));
       vi.runAllTimers();

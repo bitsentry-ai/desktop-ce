@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useMemo, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -212,8 +212,12 @@ describe('ModelPicker live API models', () => {
     fireEvent.click(screen.getByTitle('OpenAI'));
     await waitFor(() => { expect(listModels).toHaveBeenCalledWith('openai', expect.anything()); });
 
-    rejectFirst(new Error('late'));
-    await waitFor(() => { expect(screen.queryByText('Unable to load models')).toBeNull(); });
+    await act(async () => {
+      rejectFirst(new Error('late'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Unable to load models')).toBeNull();
     expect(screen.getByText('OpenAI')).toBeTruthy();
   });
 
