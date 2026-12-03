@@ -1,10 +1,8 @@
-import { flushSync } from "react-dom";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonInputObject } from '../../json.types'
 import {
   useCallback,
   useMemo,
-  useReducer,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -155,8 +153,9 @@ export function useRunbookCatalogFlow({
     retry: false,
     networkMode: "always",
   });
-  const [, publishCatalogCommit] = useReducer((revision: number) => revision + 1, 0);
-  const runbooks = client.getQueryData<RunbookRecord[]>(catalogKey) ?? queriedRunbooks;
+  const [committedCatalog, setCommittedCatalog] = useState<{ base: RunbookRecord[] | undefined; rows: RunbookRecord[] } | null>(null);
+  let runbooks = queriedRunbooks;
+  if (committedCatalog !== null && (queriedRunbooks === committedCatalog.base || queriedRunbooks === committedCatalog.rows)) runbooks = committedCatalog.rows;
   const [editingState, setEditingState] = useState<{ activeId: string | null; draft: RunbookRecord | null }>(
     () => ({ activeId, draft: null }),
   );
@@ -179,12 +178,10 @@ export function useRunbookCatalogFlow({
   );
 
   const commitRunbooks = useCallback((rows: RunbookRecord[]) => {
-    flushSync(() => {
-      client.setQueryData(catalogKey, rows);
-      publishCatalogCommit();
-    });
+    setCommittedCatalog({ base: queriedRunbooks, rows });
+    client.setQueryData(catalogKey, rows);
     syncRunbooksCache(rows);
-  }, [client]);
+  }, [client, queriedRunbooks]);
 
   const refreshRunbooks = useCallback(async () => {
     const result = await refetch({ throwOnError: true });

@@ -2,9 +2,8 @@ import type { JsonObject, JsonValue } from '../json.types'
 import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useReducer, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
@@ -218,23 +217,19 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     listPlugins: () => service.listPlugins(),
   }), [service]);
   const connections = useQuery({ ...queryOptions, queryKey: ["connections", formId], queryFn: list });
-  const [, publishCatalog] = useReducer((revision: number) => revision + 1, 0);
+  const [loadedCatalog, setLoadedCatalog] = useState<PluginDescriptor[] | null>(null);
   const catalog = useQuery({
     ...queryOptions,
     queryKey: ["plugins", formId],
     queryFn: async () => {
       const rows = await listPlugins();
-      flushSync(() => {
-        client.setQueryData(["plugins", formId], rows);
-        publishCatalog();
-      });
+      setLoadedCatalog(rows);
       return rows;
     },
     select: eligiblePlugins,
   });
-  const cachedCatalog = client.getQueryData<PluginDescriptor[]>(["plugins", formId]);
-  const catalogPending = cachedCatalog === undefined && catalog.isPending;
-  const catalogSuccess = cachedCatalog !== undefined || catalog.isSuccess;
+  const catalogPending = loadedCatalog === null && catalog.isPending;
+  const catalogSuccess = loadedCatalog !== null || catalog.isSuccess;
   const rows = connections.data ?? [];
   const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -252,7 +247,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
 
-  const plugins = eligiblePlugins(cachedCatalog ?? catalog.data ?? []);
+  const plugins = eligiblePlugins(loadedCatalog ?? catalog.data ?? []);
   // Without an explicit choice the first eligible plugin is selected, so the form is never blank.
   const selectedPluginId = pluginId !== "" ? pluginId : (plugins[0]?.id ?? "");
   const plugin = plugins.find((item) => item.id === selectedPluginId);
