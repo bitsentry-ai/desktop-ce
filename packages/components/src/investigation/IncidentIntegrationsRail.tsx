@@ -1,6 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { flushSync } from "react-dom";
-import { useCallback, useId, useMemo, useState, type ElementType, type FocusEvent, type KeyboardEvent } from "react";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore, type ElementType, type FocusEvent, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -169,49 +168,107 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
   </>;
 }
 
-class RowRequestTimeoutError extends Error {}
+interface PolledRowsSnapshot<T> { rows: T[]; failed: boolean }
+const emptyPolledRows: PolledRowsSnapshot<never> = { rows: [], failed: false };
 
-async function listRowsWithDeadline<T>(port: { list(threadId: string): Promise<T[]> }, threadId: string, signal: AbortSignal, intervalMs: number): Promise<T[]> {
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  let rejectAbort: (reason: unknown) => void = (_reason: unknown) => undefined;
-  const onAbort = () => { rejectAbort(new DOMException("The row request was aborted.", "AbortError")); };
-  const aborted = new Promise<never>((_, reject) => {
-    rejectAbort = reject;
-    signal.addEventListener("abort", onAbort, { once: true });
-    if (signal.aborted) onAbort();
-  });
-  const timedOut = new Promise<never>((_, reject) => {
-    deadline = setTimeout(() => { reject(new RowRequestTimeoutError("The row request timed out.")); }, Math.max(1, intervalMs - 100));
-  });
-  try {
-    return await Promise.race([port.list(threadId), aborted, timedOut]);
-  } finally {
-    clearTimeout(deadline);
-    signal.removeEventListener("abort", onAbort);
+class PolledRowsStore<T> {
+  private snapshot: PolledRowsSnapshot<T> = emptyPolledRows;
+  private listeners = new Set<() => void>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private issued = 0;
+  private shown = 0;
+  private pending = 0;
+
+  constructor(private readonly port: { list(threadId: string): Promise<T[]> }, private readonly threadId: string, private readonly intervalMs: number) {}
+
+  getSnapshot = (): PolledRowsSnapshot<T> => this.snapshot;
+
+  listenersEmpty = () => this.listeners.size === 0;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) {
+      this.timer = setInterval(this.tick, this.intervalMs);
+      void this.refresh();
+    }
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) {
+        clearInterval(this.timer);
+        this.timer = undefined;
+      }
+    };
+  };
+
+  refresh = async (): Promise<void> => {
+    const request = ++this.issued;
+    this.pending += 1;
+    const show = () => {
+      if (request <= this.shown) return false;
+      this.shown = request;
+      return true;
+    };
+    try {
+      const rows = await this.port.list(this.threadId);
+      if (show()) this.publish({ rows, failed: false });
+    } catch {
+      if (show()) this.publish({ ...this.snapshot, failed: true });
+    } finally {
+      this.pending -= 1;
+    }
+  };
+
+  private tick = () => {
+    if (this.pending > 0 && this.shown === 0 && !this.snapshot.failed) this.publish({ ...this.snapshot, failed: true });
+    void this.refresh();
+  };
+
+  private publish(snapshot: PolledRowsSnapshot<T>) {
+    this.snapshot = snapshot;
+    this.listeners.forEach((listener) => { listener(); });
   }
 }
 
-export function usePolledRows<T>(threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number, kind: string) {
-  const emptyRows = useMemo<T[]>(() => [], []);
-  const client = useQueryClient();
-  const query = useQuery({
-    queryKey: ["bitsentry-ce", "rail-rows", threadId, kind],
-    queryFn: ({ signal }) => port === undefined ? Promise.resolve([]) : listRowsWithDeadline(port, threadId, signal, intervalMs),
-    enabled: port !== undefined && threadId.trim().length > 0,
-    refetchInterval: intervalMs,
-    refetchIntervalInBackground: true,
-    retry: (failureCount, error) => error instanceof RowRequestTimeoutError && failureCount < 1,
-    retryDelay: 0,
-    networkMode: "always",
-  });
-  return {
-    rows: query.data ?? emptyRows,
-    failed: query.isError,
-    refresh: async () => {
-      await client.cancelQueries({ queryKey: ["bitsentry-ce", "rail-rows", threadId, kind], exact: true });
-      await query.refetch({ cancelRefetch: true });
-    },
-  };
+const sourceRowStores = new Map<string, PolledRowsStore<IntegrationResource>>();
+const actionRowStores = new Map<string, PolledRowsStore<IntegrationOperation>>();
+const deliveryRowStores = new Map<string, PolledRowsStore<IntegrationDelivery>>();
+
+function useRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
+  const enabled = port !== undefined && threadId.trim().length > 0;
+  const subscribe = useCallback((listener: () => void) => {
+    if (!enabled || port === undefined) return () => undefined;
+    let store = stores.get(threadId);
+    if (store === undefined) {
+      store = new PolledRowsStore(port, threadId, intervalMs);
+      stores.set(threadId, store);
+    }
+    const unsubscribe = store.subscribe(listener);
+    return () => {
+      unsubscribe();
+      if (store !== undefined && store.listenersEmpty()) stores.delete(threadId);
+    };
+  }, [enabled, intervalMs, port, stores, threadId]);
+  const getSnapshot = () => enabled ? stores.get(threadId)?.getSnapshot() ?? emptyPolledRows : emptyPolledRows;
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+function refreshRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string): Promise<void> {
+  return stores.get(threadId)?.refresh() ?? Promise.resolve();
+}
+
+export function usePolledResourceRows(threadId: string, port: IntegrationResourcesPort | undefined, intervalMs: number) {
+  const snapshot = useRows(sourceRowStores, threadId, port, intervalMs);
+  return { ...snapshot, refresh: () => refreshRows(sourceRowStores, threadId) };
+}
+
+export function usePolledActionRows(threadId: string, port: IntegrationOperationsPort | undefined, intervalMs: number) {
+  const snapshot = useRows(actionRowStores, threadId, port, intervalMs);
+  return { ...snapshot, refresh: () => refreshRows(actionRowStores, threadId) };
+}
+
+export function usePolledDeliveryRows(threadId: string, port: IntegrationDeliveriesPort | undefined, intervalMs: number) {
+  const snapshot = useRows(deliveryRowStores, threadId, port, intervalMs);
+  return { ...snapshot, refresh: () => refreshRows(deliveryRowStores, threadId) };
 }
 
 /** One source action at a time: a select or a refresh. A failure becomes the recovery message for its cause; the next attempt clears it. */
@@ -266,9 +323,9 @@ interface IntegrationPorts {
 }
 
 function useIntegrationsRailData(threadId: string | null, { resources, operations, deliveries }: IntegrationPorts) {
-  const sources = usePolledRows<IntegrationResource>(threadId ?? "", threadId === null ? undefined : resources, 5000, "sources");
-  const actions = usePolledRows<IntegrationOperation>(threadId ?? "", threadId === null ? undefined : operations, 2500, "actions");
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId ?? "", threadId === null ? undefined : deliveries, 5000, "deliveries");
+  const sources = usePolledResourceRows(threadId ?? "", threadId === null ? undefined : resources, 5000);
+  const actions = usePolledActionRows(threadId ?? "", threadId === null ? undefined : operations, 2500);
+  const deliveryRows = usePolledDeliveryRows(threadId ?? "", threadId === null ? undefined : deliveries, 5000);
   const selectedCount = sources.rows.filter((row) => row.selected === true).length;
   const pendingIds = useMemo(() => actions.rows.filter((row) => row.status === "proposed").map((row) => row.id).sort(), [actions.rows]);
   const attentionCount = deliveryRows.rows.filter(needsReview).length;

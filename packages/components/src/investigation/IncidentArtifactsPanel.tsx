@@ -7,7 +7,7 @@ import { Badge } from "../ui/badge";
 import { cn } from "../lib/utils";
 import type { ArtifactsFilter, ArtifactsPanelState, ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { RunbookResultsView, useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { focusIncidentRail, rememberIncidentRailFocus, usePolledRows, useSourceActions } from "./IncidentIntegrationsRail";
+import { focusIncidentRail, rememberIncidentRailFocus, usePolledActionRows, usePolledDeliveryRows, usePolledResourceRows, useSourceActions } from "./IncidentIntegrationsRail";
 import { orderOperations, useOperationDecisions, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
@@ -120,9 +120,9 @@ interface ArtifactSources {
 }
 
 export function useIncidentArtifactsData({ threadId, messages, sessionId, resources, operations, deliveries }: ArtifactSources) {
-  const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000, "sources");
-  const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500, "actions");
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000, "deliveries");
+  const sources = usePolledResourceRows(threadId, resources, 5000);
+  const actions = usePolledActionRows(threadId, operations, 2500);
+  const deliveryRows = usePolledDeliveryRows(threadId, deliveries, 5000);
   const runbookSelection = useRunbookResultsSelection(threadId);
   const runbookResults = useRunbookResults({ messages, incidentId: threadId, sessionId, selection: runbookSelection });
   const { summary: runbookSummary } = runbookResults;

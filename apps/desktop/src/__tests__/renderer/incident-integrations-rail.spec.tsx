@@ -378,6 +378,17 @@ describe('webhook deliveries in the rail', () => {
     expect(screen.getByRole('alert').textContent).toBe('incidents.integrationResources.error')
   })
 
+  it('shows the list when every answer takes longer than the polling interval', async () => {
+    const port = resourcesPort({ current: [ticket()] })
+    vi.mocked(port.list).mockImplementation(() => new Promise<IntegrationResource[]>((resolve) => { setTimeout(() => { resolve([ticket()]) }, 8000) }))
+    render(<Host resources={port} />)
+
+    await tick(8100)
+
+    fireEvent.click(await sourcesTrigger())
+    expect(screen.getByRole('article', { name: ticket().title })).toBeTruthy()
+  })
+
   it('never shows a late answer for the previous conversation', async () => {
     const answers: Array<(rows: IntegrationDelivery[]) => void> = []
     const first = deliveriesPort({ current: [] })
