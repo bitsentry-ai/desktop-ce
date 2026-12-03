@@ -13,7 +13,6 @@ import { BitsentryServicesProvider } from '../services'
 import type { BitsentryServicePorts } from '../services/contracts'
 import { captureDesktopAnalyticsEvent, captureDesktopPageview } from './DesktopPosthogRenderer'
 import { traceDesktopNavigation } from './DesktopSentryRenderer'
-import { installDesktopFeedbackPrompts } from './DesktopBetaFeedbackPrompts'
 import { startTour } from '../tutorial/useTour'
 import { installNavbar } from '../layout/Navbar'
 import { ThemeProvider } from '../theme'
@@ -80,7 +79,6 @@ export async function renderDesktopRendererEntry(options: {
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 
   let editedIncident: string | null = null
-  const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
   const workspace = options.installDesktopWorkspace()
   const localeState = installI18n()
   const router = createMemoryRouter([{
@@ -143,7 +141,6 @@ export async function renderDesktopRendererEntry(options: {
     router.dispose()
     localeState.dispose()
     workspace.dispose()
-    stopFeedback()
     stopExecutionEvents()
   }, { once: true })
   root.render(

@@ -19,6 +19,7 @@ import {
 import { Label } from "@bitsentry-ce/components/ui/label";
 import { Textarea } from "@bitsentry-ce/components/ui/textarea";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { captureDesktopAnalyticsEvent } from "./DesktopPosthogRenderer";
 
 const FEEDBACK_STATE_KEY = "bitsentry.analytics.betaFeedbackState";
 
@@ -302,7 +303,11 @@ const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  if (listeners.size === 1) window.addEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
+  };
 }
 
 function readPrompt() { return prompt; }
@@ -312,28 +317,17 @@ function publishPrompt(next: Prompt | null) {
   listeners.forEach((listener) => { listener(); });
 }
 
-let desktopFeedbackPromptsInstalled = false;
-
-export function installDesktopFeedbackPrompts(capture: CaptureDesktopAnalyticsEvent) {
-  desktopFeedbackPromptsInstalled = true;
-  const handleTerminalAnalytics = (event: Event) => {
-    const detail = readTerminalAnalyticsDetail(event);
-    if (detail === null || detail.status !== "completed") return;
-    const state = updateStateForExecution(detail);
-    if (prompt !== null) return;
-    let kind: PromptKind;
-    if (!state.firstInvestigationPromptResolved) kind = "first_investigation";
-    else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";
-    else return;
-    publishPrompt({ kind, detail });
-    capture("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
-  };
-  window.addEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
-  return () => {
-    desktopFeedbackPromptsInstalled = false;
-    window.removeEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
-    publishPrompt(null);
-  };
+function handleTerminalAnalytics(event: Event): void {
+  const detail = readTerminalAnalyticsDetail(event);
+  if (detail === null || detail.status !== "completed") return;
+  const state = updateStateForExecution(detail);
+  if (prompt !== null) return;
+  let kind: PromptKind;
+  if (!state.firstInvestigationPromptResolved) kind = "first_investigation";
+  else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";
+  else return;
+  publishPrompt({ kind, detail });
+  captureDesktopAnalyticsEvent("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
 }
 
 export interface DesktopBetaFeedbackPromptsProps {
@@ -343,7 +337,6 @@ export interface DesktopBetaFeedbackPromptsProps {
 export function DesktopBetaFeedbackPrompts({
   captureDesktopAnalyticsEvent = () => {},
 }: DesktopBetaFeedbackPromptsProps) {
-  if (!desktopFeedbackPromptsInstalled) throw new Error("installDesktopFeedbackPrompts(capture) must run at app startup before DesktopBetaFeedbackPrompts renders");
   const { t } = useTranslation();
   const current = useSyncExternalStore(subscribe, readPrompt, readPrompt);
   const promptKind = current?.kind ?? null;

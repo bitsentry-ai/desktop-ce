@@ -56,7 +56,7 @@ describe("startup installers", () => {
     await waitFor(() => { expect(result.current.state).toEqual(state); });
   });
 
-  it("requires feedback prompt installation", () => {
-    expect(() => render(<DesktopBetaFeedbackPrompts />)).toThrow("installDesktopFeedbackPrompts(capture) must run at app startup before DesktopBetaFeedbackPrompts renders");
+  it("renders feedback prompts without startup installation", () => {
+    expect(() => render(<DesktopBetaFeedbackPrompts />)).not.toThrow();
   });
 });
