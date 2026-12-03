@@ -1,8 +1,8 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { requireRunbookExecutionEvents } from "../runbook/executionEvents";
+import { getRunbookResultHistory, requireRunbookExecutionEvents, useRunbookResultHistory } from "../runbook/executionEvents";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -160,16 +160,8 @@ interface StoredRunResult {
   completedAt?: string;
 }
 
-interface StoredResultTraceMemory {
-  execution: RunbookExecutionRecord | null;
-}
-
 type TranslationFn = ReturnType<typeof useTranslation>["t"];
 
-const RESULTS_KEY = "bitsentry_results";
-const LEGACY_RESULTS_KEY = "bitsentry_investigations";
-const RESULT_TRACES_KEY = "bitsentry_result_traces";
-const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -501,104 +493,6 @@ function ExecutionParameters({ values }: { values: RunbookParameterValues | unde
   );
 }
 
-function normalizeStoredRunResult(value: unknown): StoredRunResult | null {
-  const record = asRecord(value);
-  if (record === null) return null;
-  if (typeof record.id !== "string" || record.id.length === 0) return null;
-  if (
-    typeof record.runbookId !== "string" ||
-    record.runbookId.length === 0
-  ) {
-    return null;
-  }
-  if (
-    typeof record.runbookTitle !== "string" ||
-    record.runbookTitle.length === 0
-  ) {
-    return null;
-  }
-  if (!isExecutionStatus(record.status)) return null;
-  if (typeof record.startedAt !== "string" || record.startedAt.length === 0) {
-    return null;
-  }
-
-  const result: StoredRunResult = {
-    id: record.id,
-    runbookId: record.runbookId,
-    runbookTitle: record.runbookTitle,
-    status: record.status,
-    startedAt: record.startedAt,
-  };
-
-  if (typeof record.executionId === "string" && record.executionId.length > 0) {
-    result.executionId = record.executionId;
-  }
-  if (
-    typeof record.incidentThreadId === "string" &&
-    record.incidentThreadId.length > 0
-  ) {
-    result.incidentThreadId = record.incidentThreadId;
-  }
-  if (typeof record.completedAt === "string" && record.completedAt.length > 0) {
-    result.completedAt = record.completedAt;
-  }
-
-  return result;
-}
-
-function storedValue(key: string, legacy: string): string | null {
-  try { return window.localStorage.getItem(key) ?? window.localStorage.getItem(legacy); }
-  catch { return null; }
-}
-
-interface StoredArtifactsSnapshot {
-  results: StoredRunResult[];
-  traces: Record<string, StoredResultTraceMemory>;
-}
-
-let storedArtifacts: StoredArtifactsSnapshot | null = null;
-const storedResultsListeners = new Set<() => void>();
-
-function getStoredArtifacts(): StoredArtifactsSnapshot {
-  storedArtifacts ??= { results: loadStoredResults(), traces: loadStoredResultTraces() };
-  return storedArtifacts;
-}
-
-const updateStoredResults = () => {
-  storedArtifacts = { results: loadStoredResults(), traces: loadStoredResultTraces() };
-  storedResultsListeners.forEach((notify) => { notify(); });
-};
-
-function subscribeToStoredResults(notify: () => void) {
-  storedResultsListeners.add(notify);
-  if (storedResultsListeners.size === 1) window.addEventListener("bitsentry:results-updated", updateStoredResults);
-  return () => {
-    storedResultsListeners.delete(notify);
-    if (storedResultsListeners.size === 0) {
-      window.removeEventListener("bitsentry:results-updated", updateStoredResults);
-      storedArtifacts = null;
-    }
-  };
-}
-
-const readResults = () => storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
-const readTraces = () => storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
-
-function loadStoredResults(raw = readResults()): StoredRunResult[] {
-  if (typeof window === "undefined") return [];
-
-  try {
-    if (raw === null || raw.length === 0) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((entry) => normalizeStoredRunResult(entry))
-      .filter((entry): entry is StoredRunResult => entry !== null);
-  } catch {
-    return [];
-  }
-}
-
 function filterStoredResultsForIncident(
   storedResults: StoredRunResult[],
   incidentId?: string | null,
@@ -749,33 +643,6 @@ function collapseArtifactsByRunbook(
 
     return right.order - left.order;
   });
-}
-
-function loadStoredResultTraces(raw = readTraces()) {
-  if (typeof window === "undefined") return {};
-
-  try {
-    if (raw === null || raw.length === 0) return {};
-    const parsed = asRecord(JSON.parse(raw));
-    if (parsed === null) return {};
-
-    const traces: Record<string, StoredResultTraceMemory> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      const trace = asRecord(value);
-      if (trace === null) continue;
-      const execution = trace.execution;
-      let storedExecution: RunbookExecutionRecord | null = null;
-      if (isRunbookExecutionRecord(execution)) {
-        storedExecution = execution;
-      }
-      traces[key] = {
-        execution: storedExecution,
-      };
-    }
-    return traces;
-  } catch {
-    return {};
-  }
 }
 
 function getLatestStep(
@@ -1136,7 +1003,7 @@ export function countIncidentArtifacts(
   if (incidentId !== undefined && incidentId !== null && incidentId.length > 0) {
     mergedReferences = mergeStoredResultsIntoReferences(
       references,
-      filterStoredResultsForIncident(loadStoredResults(), incidentId),
+      filterStoredResultsForIncident(getRunbookResultHistory().results, incidentId),
     );
   }
 
@@ -1488,7 +1355,6 @@ interface RunbookResultsSummary {
  */
 export function useRunbookResultsSelection(incidentId?: string | null) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [liveProposals, setLiveProposals] = useState<RunbookAuthoringProposalReview[]>([]);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [showProposalDetails, setShowProposalDetails] = useState(true);
   const [artifactKeys, setArtifactKeys] = useState("");
@@ -1498,7 +1364,6 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
   const [previousIncidentId, setPreviousIncidentId] = useState(incidentId);
   if (previousIncidentId !== incidentId) {
     setPreviousIncidentId(incidentId);
-    setLiveProposals([]);
     setSelectedProposalId(null);
     setShowProposalDetails(false);
     setProposalCount(0);
@@ -1508,8 +1373,6 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
   return {
     selectedKey,
     setSelectedKey,
-    liveProposals,
-    setLiveProposals,
     selectedProposalId,
     setSelectedProposalId,
     showProposalDetails,
@@ -1572,11 +1435,10 @@ export function useRunbookResults({
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
   const client = useQueryClient();
-  const { results: storedResults, traces: storedTraces } = useSyncExternalStore(subscribeToStoredResults, getStoredArtifacts, getStoredArtifacts);
+  const { results: storedResults, traceMap: storedTraces } = useRunbookResultHistory();
   const {
     selectedKey,
     setSelectedKey,
-    liveProposals,
     selectedProposalId,
     setSelectedProposalId,
     showProposalDetails,
@@ -1604,6 +1466,7 @@ export function useRunbookResults({
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === incidentId ? previous : undefined,
     enabled: enabled && agent !== undefined && Boolean(incidentId),
     queryFn: () => agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined }) ?? Promise.resolve([]),
   }, client);
@@ -1611,10 +1474,10 @@ export function useRunbookResults({
   const proposals = useMemo(
     () => markLatestRunbookProposalArtifacts([
       ...new Map(
-        [...messageProposals, ...liveProposals, ...fetchedProposals].map((proposal) => [proposal.proposalId, proposal]),
+        [...messageProposals, ...fetchedProposals].map((proposal) => [proposal.proposalId, proposal]),
       ).values(),
     ]).sort((left, right) => right.artifactVersion - left.artifactVersion),
-    [fetchedProposals, liveProposals, messageProposals],
+    [fetchedProposals, messageProposals],
   );
   const refreshProposals = async () => { await proposalsQuery.refetch(); };
 

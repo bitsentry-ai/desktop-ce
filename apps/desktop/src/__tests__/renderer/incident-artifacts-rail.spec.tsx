@@ -1009,6 +1009,21 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(4); });
   });
 
+  it("keeps fetched proposals visible while the next turn refresh is pending", async () => {
+    const v1 = proposalReview("proposal-stream-v1", 1, "Visible pending runbook");
+    let finish = (_proposals: RunbookAuthoringProposalReview[]) => {};
+    const list = vi.fn()
+      .mockResolvedValueOnce([v1])
+      .mockImplementationOnce(() => new Promise<RunbookAuthoringProposalReview[]>((resolve) => { finish = resolve; }));
+    const rail = renderRail({ agent: agentWith(list), messages: turn("streaming") });
+    expect((await screen.findAllByText("Visible pending runbook")).length).toBeGreaterThan(0);
+
+    update(rail, turn("done"));
+
+    expect(screen.getAllByText("Visible pending runbook").length).toBeGreaterThan(0);
+    await act(async () => { finish([]); });
+  });
+
   it("keeps a revision draft typed during a reply when the turn finishes", async () => {
     const v1 = proposalReview("proposal-stream-v1", 1, "Draft runbook");
     // Each refresh returns the same proposal as a new object, like the IPC call does.

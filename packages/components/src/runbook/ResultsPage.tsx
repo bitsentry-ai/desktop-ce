@@ -757,7 +757,7 @@ export default function ResultsPage() {
   const activeResult =
     sortedResults.find((result) => result.id === activeId) ?? null;
   const executionQuery = useQuery({
-    queryKey: ["result-execution", activeId, activeResult?.executionId],
+    queryKey: ["rail-runbook-execution", activeResult?.executionId],
     enabled: isUuid(activeResult?.executionId),
     queryFn: () => {
       const executionId = activeResult?.executionId;
@@ -767,7 +767,8 @@ export default function ResultsPage() {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const activeExecution = executionQuery.data ?? (activeId === null ? null : traceMap[activeId]?.execution ?? null);
+  const tracedExecution = activeId === null ? null : traceMap[activeId]?.execution ?? null;
+  const activeExecution = tracedExecution ?? executionQuery.data ?? null;
 
   const [previousActiveExecution, setPreviousActiveExecution] = useState(activeExecution);
   if (previousActiveExecution !== activeExecution) {

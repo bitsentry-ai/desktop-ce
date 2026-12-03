@@ -41,6 +41,8 @@ const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
 const listeners = new Set<() => void>();
 let snapshot: ResultHistorySnapshot | null = null;
 let installed = false;
+let resultsRaw: string | null | undefined;
+let tracesRaw: string | null | undefined;
 
 function isRunResultStatus(value: unknown): value is RunResultStatus {
   return value === "awaiting_approval" || value === "queued" || value === "pending" || value === "running" || value === "claim_expired" || value === "completed" || value === "failed" || value === "cancelled";
@@ -76,9 +78,16 @@ function isExecutionRecord(value: unknown): value is RunbookExecutionRecord {
     "steps" in value && Array.isArray(value.steps);
 }
 
-function loadResults(): StoredRunResult[] {
+function storedValue(key: string, legacy: string): string | null {
   try {
-    const raw = localStorage.getItem(RESULTS_KEY) ?? localStorage.getItem(LEGACY_RESULTS_KEY);
+    return localStorage.getItem(key) ?? localStorage.getItem(legacy);
+  } catch {
+    return null;
+  }
+}
+
+function loadResults(raw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY)): StoredRunResult[] {
+  try {
     if (raw === null) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -91,9 +100,8 @@ function loadResults(): StoredRunResult[] {
   }
 }
 
-function loadResultTraces(): Record<string, ResultTraceMemory> {
+function loadResultTraces(raw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY)): Record<string, ResultTraceMemory> {
   try {
-    const raw = localStorage.getItem(RESULT_TRACES_KEY) ?? localStorage.getItem(LEGACY_RESULT_TRACES_KEY);
     if (raw === null) return {};
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
@@ -106,14 +114,29 @@ function loadResultTraces(): Record<string, ResultTraceMemory> {
   }
 }
 
-function getSnapshot(): ResultHistorySnapshot {
-  snapshot ??= { results: loadResults(), traceMap: loadResultTraces() };
+export function getRunbookResultHistory(): ResultHistorySnapshot {
+  const nextResultsRaw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
+  const nextTracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
+  if (snapshot === null || resultsRaw !== nextResultsRaw || tracesRaw !== nextTracesRaw) {
+    resultsRaw = nextResultsRaw;
+    tracesRaw = nextTracesRaw;
+    snapshot = { results: loadResults(nextResultsRaw), traceMap: loadResultTraces(nextTracesRaw) };
+  }
   return snapshot;
 }
 
+const resultsUpdated = () => {
+  snapshot = null;
+  listeners.forEach((notify) => { notify(); });
+};
+
 function subscribe(notify: () => void) {
   listeners.add(notify);
-  return () => { listeners.delete(notify); };
+  if (listeners.size === 1) window.addEventListener("bitsentry:results-updated", resultsUpdated);
+  return () => {
+    listeners.delete(notify);
+    if (listeners.size === 0) window.removeEventListener("bitsentry:results-updated", resultsUpdated);
+  };
 }
 
 function mergeExecutionEventIntoResults(previous: StoredRunResult[], event: RunbookExecutionEvent): StoredRunResult[] {
@@ -156,7 +179,9 @@ export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, cli
   installed = true;
   const stop = runbooks.onExecutionEvent((event) => {
     client.setQueryData(["rail-runbook-execution", event.executionId], event.execution);
-    const current = getSnapshot();
+    const current = getRunbookResultHistory();
+    resultsRaw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
+    tracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
     snapshot = {
       results: mergeExecutionEventIntoResults(current.results, event),
       traceMap: { ...current.traceMap, [event.resultId]: { execution: event.execution } },
@@ -166,13 +191,12 @@ export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, cli
   return () => {
     stop();
     installed = false;
-    snapshot = null;
   };
 }
 
 export function useRunbookResultHistory(): ResultHistorySnapshot {
   requireInstaller();
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, getRunbookResultHistory, getRunbookResultHistory);
 }
 
 export function requireRunbookExecutionEvents() {
