@@ -146,7 +146,7 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.queryByRole('button', { name: 'settings.integrationConnections.save' })).toBeNull()
     await act(async () => { plugins.resolve([ticketing]) })
 
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getByLabelText('settings.integrationConnections.plugin').textContent).toBe('Acme tickets')
     expect((screen.getByRole('button', { name: 'settings.integrationConnections.save' }) as HTMLButtonElement).disabled).toBe(false)
   })

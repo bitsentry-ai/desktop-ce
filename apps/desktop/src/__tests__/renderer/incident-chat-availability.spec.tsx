@@ -162,7 +162,8 @@ describe("incident chat availability", () => {
     desktopWindow.bitsentry!.llm!.getProviders = vi.fn(async () => ({}));
     renderIncidents("/incidents?id=incident-1");
 
-    expect(await screen.findByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
+    await screen.findByPlaceholderText("common.incidents.describeTheSecurityIssueTo");
+    expect(screen.getByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "common.incidents.sendMessage" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "common.incidents.openSettings" }),
