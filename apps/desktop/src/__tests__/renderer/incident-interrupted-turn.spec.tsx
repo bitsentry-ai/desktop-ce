@@ -51,7 +51,6 @@ function memoryStorage(): Storage {
 
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
-let stopProviderUpdates: (() => void) | undefined;
 
 async function loadIncidentApp() {
   // The incident list store and its persistence keep module state, so each relaunch gets fresh modules.
@@ -67,7 +66,6 @@ async function loadIncidentApp() {
   vi.spyOn(freshTopBar, "default").mockReturnValue(<></>);
   const { installIncidentSessions, openIncidentSession } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
   const { installRunbookExecutionEvents } = await import("@bitsentry-ce/components/runbook/executionEvents");
-  const { installIncidentProviderUpdates } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection");
   const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
   const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
@@ -77,7 +75,6 @@ async function loadIncidentApp() {
     const queryClient = new QueryClient();
     stopSessions = installIncidentSessions(services.agent as never, queryClient);
     stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
-    stopProviderUpdates = installIncidentProviderUpdates(queryClient);
     render(
       <QueryClientProvider client={queryClient}>
         <BitsentryServicesProvider services={services as never}>
@@ -130,8 +127,6 @@ afterEach(async () => {
   stopSessions?.();
   stopExecutionEvents?.();
   stopExecutionEvents = undefined;
-  stopProviderUpdates?.();
-  stopProviderUpdates = undefined;
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
   mountIncidentApp = await loadIncidentApp();

@@ -9,7 +9,6 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { installI18n, I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
 import DesktopRunbookPage from "@bitsentry-ce/components/desktop/DesktopRunbookPage";
-import { installRunbookProviderUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookResourceData";
 import { installRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
 import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
 import type { SortableItemProps } from "@bitsentry-ce/components/desktop/runbook/RunbookActionList";
@@ -128,7 +127,6 @@ function renderEditor(runbook: RunbookRecord) {
   const navbar = installNavbar(queryClient, services);
   navbar.navigate("/runbooks", `?id=${runbook.id}`);
   stopUpdates = [
-    installRunbookProviderUpdates(queryClient),
     installRunbookCatalogUpdates(queryClient, () => undefined),
     navbar.dispose,
   ];

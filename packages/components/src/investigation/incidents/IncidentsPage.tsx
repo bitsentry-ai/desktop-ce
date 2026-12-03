@@ -184,7 +184,6 @@ export default function IncidentsPage({
   const navigate = useNavigate();
   const activeId = searchParams.get("id");
   const {
-    client: localClient,
     incidents,
     messagesMap,
     loadOlderMessages,
@@ -192,7 +191,6 @@ export default function IncidentsPage({
     isDesktopIncidents,
   } = useIncidentPersistence(activeId);
 
-  const client = localClient;
   const viewMode = searchParams.get("view");
   const isHistoryContext = viewMode === "history";
 
@@ -209,7 +207,7 @@ export default function IncidentsPage({
     setThinkingEnabled,
     configuredProviderKeys,
     selectedModelCapability,
-  } = useIncidentProviderSelection(activeId, client);
+  } = useIncidentProviderSelection(activeId);
   const sessionTokenUsage = useIncidentSessionStore((state) => selectIncidentTokenUsage(state.tokenUsage, activeId));
   const applySnapshotToIncident = useIncidentSessionStore((state) => state.applySnapshot);
   const [artifactsOpen, setArtifactsOpen] = useState(false);

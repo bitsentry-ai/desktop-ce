@@ -13,7 +13,6 @@ import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
-import { installIncidentProviderUpdates } from "@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useLiveMessage } from "@bitsentry-ce/components/investigation/incidents/liveMessageStore";
@@ -117,14 +116,11 @@ function StreamedIncident() {
 
 let stopSessions: (() => void) | undefined;
 let stopNavbar: (() => void) | undefined;
-let stopProviderUpdates: (() => void) | undefined;
 
 afterEach(() => {
   cleanup();
   stopSessions?.();
   stopNavbar?.();
-  stopProviderUpdates?.();
-  stopProviderUpdates = undefined;
   stopSessions = undefined;
   commits.clear();
   useIncidentListStore.setState({ incidents: [], loaded: false, loadedFrom: null });
@@ -249,7 +245,6 @@ describe("chat render counts", () => {
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     stopSessions = installIncidentSessions(services.agent as never, queryClient);
-    stopProviderUpdates = installIncidentProviderUpdates(queryClient);
     const first = render(page());
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

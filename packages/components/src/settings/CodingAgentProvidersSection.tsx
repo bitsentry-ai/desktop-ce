@@ -1,5 +1,4 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { flushSync } from 'react-dom'
 import type { JsonInputObject } from '../json.types'
 import { useState, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
@@ -771,13 +770,8 @@ function ProviderPanel({
     onSave: (next) => onSave({ ...state, ...next }),
   })
   const editProvider: ProviderStateSetter = (action) => {
-    let next = state
-    flushSync(() => {
-      setState((previous) => {
-        next = typeof action === 'function' ? action(previous) : action
-        return next
-      })
-    })
+    const next = typeof action === 'function' ? action(state) : action
+    setState(action)
     if (next.binaryPath !== binaryPath || next.enabled !== enabled || next.codexArgs !== codexArgs || next.opencodeArgs !== opencodeArgs) {
       schedule({ enabled: next.enabled, binaryPath: next.binaryPath, codexArgs: next.codexArgs, opencodeArgs: next.opencodeArgs })
     }

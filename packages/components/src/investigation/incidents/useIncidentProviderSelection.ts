@@ -1,4 +1,3 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
   type ModelCatalogEntry,
@@ -11,14 +10,14 @@ import {
   useDiscoveredModels,
 } from "../../llm/modelDiscovery";
 import type { AccessLevel, SavedProviderConfig } from "../../chat/types";
-import { getDesktopApi } from "../../services/desktop-api";
 import { resolveSyncedModelId } from "../provider-selection";
 import {
   listConfiguredProviderKeys,
   normalizeProviderConfigs,
 } from "./incidentAgentRequest";
-import { captureIncidentException, hasDesktopLlmApi } from "./incidentDesktopApi";
-import { LLM_PROVIDERS_UPDATED_EVENT, loadProviderLocks } from "./incidentStorage";
+import { hasDesktopLlmApi } from "./incidentDesktopApi";
+import { loadProviderLocks } from "./incidentStorage";
+import { useDesktopProviderConfigs } from "../../desktop/useDesktopProviderConfigs";
 
 function syncProviderSelectionState(
   configuredProviderKeys: ModelCatalogProviderKey[],
@@ -85,44 +84,11 @@ function syncProviderSelectionState(
 
 /** Provider, model, thinking and access-level selection, restored per incident from its provider lock. */
 const EMPTY_CONFIGS: Record<string, SavedProviderConfig> = {};
-const providerQueryKey = ["incident-provider-configs"];
-
-let incidentProviderUpdatesInstalled = false;
-
-export function installIncidentProviderUpdates(client: QueryClient) {
-  incidentProviderUpdatesInstalled = true;
-  const refresh = () => { void client.invalidateQueries({ queryKey: providerQueryKey }); };
-  window.addEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
-  window.addEventListener("focus", refresh);
-  return () => {
-    incidentProviderUpdatesInstalled = false;
-    window.removeEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
-    window.removeEventListener("focus", refresh);
-  };
-}
-
-async function loadIncidentProviders() {
-  try {
-    const llm = getDesktopApi()?.llm;
-    return llm === undefined ? EMPTY_CONFIGS : normalizeProviderConfigs(await llm.getProviders());
-  } catch (error) {
-    captureIncidentException(error, { operation: "getProviders", source: "incidents" });
-    throw error;
-  }
-}
-
-export function useIncidentProviderSelection(activeId: string | null, client: QueryClient) {
-  if (!incidentProviderUpdatesInstalled) throw new Error("installIncidentProviderUpdates(queryClient) must run at app startup before useIncidentProviderSelection renders");
+export function useIncidentProviderSelection(activeId: string | null) {
   const available = hasDesktopLlmApi();
-  const { data: providerConfigs = EMPTY_CONFIGS, isFetched } = useQuery({
-    queryKey: providerQueryKey,
-    enabled: available,
-    queryFn: loadIncidentProviders,
-    retry: false,
-    gcTime: 0,
-    networkMode: "always",
-  }, client);
-  const providerConfigsLoaded = !available || isFetched;
+  const { providers, loaded } = useDesktopProviderConfigs();
+  const providerConfigs = useMemo(() => available ? normalizeProviderConfigs(providers) : EMPTY_CONFIGS, [available, providers]);
+  const providerConfigsLoaded = !available || loaded;
   const [selectedProviderKey, setSelectedProviderKey] =
     useState<ModelCatalogProviderKey | null>(null);
   const [selectedModelId, setSelectedModelId] = useState("");

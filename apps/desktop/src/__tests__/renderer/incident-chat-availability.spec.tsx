@@ -6,7 +6,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -15,7 +14,6 @@ import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/con
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
-import { installIncidentProviderUpdates } from "@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection";
 import { createRunbookServices } from "../helpers/createRunbookServices";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
@@ -64,7 +62,6 @@ function createStorage() {
 
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
-let stopProviderUpdates: (() => void) | undefined;
 
 function renderIncidents(path: string) {
   const services = {
@@ -80,7 +77,6 @@ function renderIncidents(path: string) {
   const queryClient = new QueryClient();
   stopSessions = installIncidentSessions(services.agent as never, queryClient);
   stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
-  stopProviderUpdates = installIncidentProviderUpdates(queryClient);
 
   return render(
     <QueryClientProvider client={queryClient}>
@@ -121,8 +117,6 @@ afterEach(() => {
   stopSessions?.();
   stopExecutionEvents?.();
   stopExecutionEvents = undefined;
-  stopProviderUpdates?.();
-  stopProviderUpdates = undefined;
   window.localStorage.clear();
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
@@ -168,17 +162,8 @@ describe("incident chat availability", () => {
     desktopWindow.bitsentry!.llm!.getProviders = vi.fn(async () => ({}));
     renderIncidents("/incidents?id=incident-1");
 
-    await waitFor(() => {
-      expect(
-        (
-          screen.getByRole("button", {
-            name: "common.incidents.sendMessage",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
-    });
     expect(await screen.findByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
-    // The composer states the failure once, with the way to fix it.
+    expect(screen.queryByRole("button", { name: "common.incidents.sendMessage" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "common.incidents.openSettings" }),
     ).toBeTruthy();

@@ -18,7 +18,7 @@ const LS_KEY = "bitsentry_incidents";
 const INCIDENT_MESSAGES_KEY = "bitsentry_incident_messages";
 const INCIDENT_PROVIDER_LOCK_KEY = "bitsentry_incident_providers";
 const INCIDENT_TOKEN_USAGE_KEY = "bitsentry_incident_token_usage";
-export const LLM_PROVIDERS_UPDATED_EVENT = "bitsentry:llm-providers-updated";
+const LLM_PROVIDERS_UPDATED_EVENT = "bitsentry:llm-providers-updated";
 // Web mode only: streaming changes arrive faster than the debounce; still save this often.
 export const LOCAL_SAVE_DEBOUNCE_MS = 150;
 export const LOCAL_SAVE_MAX_WAIT_MS = 1000;

@@ -1,5 +1,5 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import {
   getCatalogModelIds,
@@ -14,17 +14,16 @@ import type {
   PluginDescriptor,
   RunbookLlmProviderKey,
 } from "../../services";
-import { getDesktopApi } from "../../services/desktop-api";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
+import { useDesktopProviderConfigs, type DesktopProviderConfigMap } from "../useDesktopProviderConfigs";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,
   payload?: unknown,
 ) => Promise<T>;
 
-const LLM_PROVIDERS_UPDATED_EVENT = "bitsentry:llm-providers-updated";
+const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
-/** A self-hosted server offers only its saved model; hosted providers merge the catalog. */
 function providerModelIds(provider: LLMProviderDto): string[] {
   if (provider.providerKey !== "openai_compatible") {
     return mergeProviderModels(
@@ -33,32 +32,10 @@ function providerModelIds(provider: LLMProviderDto): string[] {
       provider.model,
     );
   }
-  return provider.model ? [provider.model] : [];
+  return provider.availableModels;
 }
 
-const resourceOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
-const providerKey = ["runbook-llm-providers"] as const;
-
-let runbookProviderUpdatesInstalled = false;
-
-export function installRunbookProviderUpdates(client: QueryClient) {
-  runbookProviderUpdatesInstalled = true;
-  const refresh = () => { void client.invalidateQueries({ queryKey: providerKey }); };
-  window.addEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
-  return () => {
-    runbookProviderUpdatesInstalled = false;
-    window.removeEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
-  };
-}
-
-async function loadLlmProviders(): Promise<LLMProviderDto[]> {
-  const desktopApi = getDesktopApi();
-  if (desktopApi?.llm === undefined) {
-    throw new Error("Desktop API bridge unavailable");
-  }
-
-  const providers = await desktopApi.llm.getProviders();
-
+function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
   const displayNames = new Map<string, string>(Object.entries({
     groq: "Groq",
     kilocode: "KiloCode",
@@ -90,7 +67,7 @@ async function loadLlmProviders(): Promise<LLMProviderDto[]> {
       model = config.model;
     }
     const catalogProviderKey = modelCatalogProviderKeySchema.safeParse(providerKey).data;
-    let availableModels = config.model.length > 0 ? [config.model] : [];
+    let availableModels = Array.from(new Set([...config.availableModels, config.model].filter((modelId) => modelId.length > 0)));
     if (catalogProviderKey !== undefined) {
       availableModels = mergeProviderModels(catalogProviderKey, config.availableModels, config.model);
     }
@@ -120,13 +97,9 @@ export function useRunbookResourceData({
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
-  if (!runbookProviderUpdatesInstalled) throw new Error("installRunbookProviderUpdates(queryClient) must run at app startup before useRunbookResourceData renders");
-  const id = useId();
-  const [source, setSource] = useState({ ipcInvoke, version: 0 });
-  if (source.ipcInvoke !== ipcInvoke) setSource({ ipcInvoke, version: source.version + 1 });
   const { data: errorSources = [], isPending: errorSourcesLoading } = useQuery({
     ...resourceOptions,
-    queryKey: ["runbook-error-sources", id, source.version],
+    queryKey: ["runbook-error-sources"],
     queryFn: () => ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {}).then(
       (result) => result.data,
       (error: unknown) => { console.error("Failed to load external sources:", error); return []; },
@@ -134,20 +107,14 @@ export function useRunbookResourceData({
   });
   const { data: pluginDescriptors = [], isPending: pluginsLoading } = useQuery({
     ...resourceOptions,
-    queryKey: ["runbook-plugins", id, source.version],
+    queryKey: ["runbook-plugins"],
     queryFn: () => ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {}).then(
       (result) => result.data,
       (error: unknown) => { console.error("Failed to load plugins:", error); return []; },
     ),
   });
-  const { data: llmProviders = [] } = useQuery({
-    ...resourceOptions,
-    queryKey: [...providerKey, id],
-    queryFn: () => loadLlmProviders().catch((error: unknown) => {
-      console.error("Failed to load LLM providers:", error);
-      return [];
-    }),
-  });
+  const { providers } = useDesktopProviderConfigs();
+  const llmProviders = useMemo(() => toLlmProviders(providers), [providers]);
 
   const errorSourceNameCounts = errorSources.reduce<Record<string, number>>(
     (counts, source) => {

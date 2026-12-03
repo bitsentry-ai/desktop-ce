@@ -1,13 +1,11 @@
 import { installDesktopShortcuts } from './DesktopCommandPalette'
 import { installIncidentSessions, leaveIncidentSessions, openIncidentSession, useIncidentSessionStore } from '../investigation/incidents/useIncidentAgentEvents'
-import { installIncidentProviderUpdates } from '../investigation/incidents/useIncidentProviderSelection'
 import { useIncidentDraftStore } from '../investigation/incidents/incidentDraftStore'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { installI18n, I18nProvider } from '@bitsentry-ce/i18n'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { installRunbookCatalogUpdates } from './runbook/useRunbookCatalogFlow'
 import { installRunbookExecutionEvents } from '../runbook/executionEvents'
-import { installRunbookProviderUpdates } from './runbook/useRunbookResourceData'
 import { createRoot } from 'react-dom/client'
 import type { ComponentType } from 'react'
 import type { DesktopStateBootstrapProps } from './DesktopStateBootstrap'
@@ -81,8 +79,6 @@ export async function renderDesktopRendererEntry(options: {
   const stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 
-  const stopProviderUpdates = installRunbookProviderUpdates(queryClient)
-  const stopIncidentProviderUpdates = installIncidentProviderUpdates(queryClient)
   let editedIncident: string | null = null
   const stopFeedback = installDesktopFeedbackPrompts(captureDesktopAnalyticsEvent)
   const workspace = options.installDesktopWorkspace()
@@ -140,7 +136,6 @@ export async function renderDesktopRendererEntry(options: {
     stopLocale()
     stopWorkspace()
     stopSessions?.()
-    stopIncidentProviderUpdates()
     stopShortcuts()
     navbar.dispose()
     stopCatalog()
@@ -149,7 +144,6 @@ export async function renderDesktopRendererEntry(options: {
     localeState.dispose()
     workspace.dispose()
     stopFeedback()
-    stopProviderUpdates()
     stopExecutionEvents()
   }, { once: true })
   root.render(

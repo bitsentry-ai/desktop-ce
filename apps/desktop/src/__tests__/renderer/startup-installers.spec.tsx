@@ -25,13 +25,12 @@ afterEach(() => {
 });
 
 describe("startup installers", () => {
-  it("requires runbook provider updates", () => {
-    expect(() => renderHook(() => useRunbookResourceData({ ipcInvoke: unusedIpc }), { wrapper: Wrapper }).result.current).toThrow("installRunbookProviderUpdates(queryClient) must run at app startup before useRunbookResourceData renders");
+  it("renders runbook provider updates without startup installation", () => {
+    expect(() => renderHook(() => useRunbookResourceData({ ipcInvoke: unusedIpc }), { wrapper: Wrapper })).not.toThrow();
   });
 
-  it("requires incident provider updates", () => {
-    const client = new QueryClient();
-    expect(() => renderHook(() => useIncidentProviderSelection(null, client), { wrapper: Wrapper }).result.current).toThrow("installIncidentProviderUpdates(queryClient) must run at app startup before useIncidentProviderSelection renders");
+  it("renders incident provider updates without startup installation", () => {
+    expect(() => renderHook(() => useIncidentProviderSelection(null), { wrapper: Wrapper })).not.toThrow();
   });
 
   it("requires runbook catalog updates", () => {
