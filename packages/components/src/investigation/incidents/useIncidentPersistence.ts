@@ -1,7 +1,7 @@
 import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { loadIncidentSessionList, setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
+import { setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import type { ChatMessage } from "../../chat/types";
 import { settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
 import {
@@ -11,19 +11,6 @@ import {
   loadDesktopIncidentMessages,
 } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
-import { loadIncidentMessages, loadIncidents } from "./incidentStorage";
-
-interface IncidentListResult {
-  incidents: ReturnType<typeof loadIncidents>;
-  local: boolean;
-  messagesMap?: ReturnType<typeof loadIncidentMessages>;
-}
-
-async function hydrateIncidentList(): Promise<IncidentListResult> {
-  const incidents = await loadIncidentSessionList();
-  const local = useIncidentSessionStore.getState().local;
-  return { incidents, local, ...(local && { messagesMap: loadIncidentMessages() }) };
-}
 
 interface HydratedMessages {
   messages: ChatMessage[];
@@ -43,7 +30,7 @@ async function hydrateIncidentMessages(activeId: string | null): Promise<Hydrate
 }
 
 /**
- * Loads the incident list into the shared store, and each thread's messages when it is opened. Main
+ * Reads the installer-hydrated incident list and loads each thread's messages when it is opened. Main
  * persists agent output, and `incidentListPersistence` saves desktop metadata; this saves the few message
  * changes the renderer makes itself.
  */
@@ -53,20 +40,9 @@ export function useIncidentPersistence(activeId: string | null) {
   const loadedFrom = useIncidentListStore((state) => state.loadedFrom);
   const local = useIncidentSessionStore((state) => state.local);
   const storedMessagesMap = useIncidentSessionStore((state) => state.messagesMap);
-  const listQuery = useQuery({
-    staleTime: 0,
-    networkMode: "always",
-    queryKey: [CE_QUERY_KEY_PREFIX, "incident-list"],
-    enabled: local === false && hasDesktopIncidentsApi() && loadedFrom !== "desktop",
-    retry: true,
-    retryDelay: 3000,
-    gcTime: 0,
-    queryFn: hydrateIncidentList,
-  });
-  const localFallback = listQuery.data?.local === true;
-  const isDesktopIncidents = !localFallback && !local && hasDesktopIncidentsApi();
-  const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop" || listQuery.data !== undefined;
-  const incidents = localFallback || loadedFrom === "desktop" ? storedIncidents : listQuery.data?.incidents ?? storedIncidents;
+  const isDesktopIncidents = !local && hasDesktopIncidentsApi();
+  const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop";
+  const incidents = storedIncidents;
   const [olderPages, setOlderPages] = useState(() => new Map<string, { before: number; firstId: string | undefined }>());
   const loadingOlderRef = useRef(new Set<string>());
   const messagesQuery = useQuery({
@@ -89,13 +65,11 @@ export function useIncidentPersistence(activeId: string | null) {
       setOlderPages((previous) => new Map(previous).set(activeId, { before, firstId }));
     }
   }
-  const hydratedMessagesMap = listQuery.data?.messagesMap;
   const messagesMap = useMemo(() => {
-    const base = hydratedMessagesMap === undefined ? storedMessagesMap : { ...hydratedMessagesMap, ...storedMessagesMap };
-    if (activeId !== null && base[activeId] !== undefined) return base;
-    if (activeId === null || messagesQuery.data === undefined) return base;
-    return { ...base, [activeId]: messagesQuery.data.messages };
-  }, [activeId, hydratedMessagesMap, messagesQuery.data, storedMessagesMap]);
+    if (activeId !== null && storedMessagesMap[activeId] !== undefined) return storedMessagesMap;
+    if (activeId === null || messagesQuery.data === undefined) return storedMessagesMap;
+    return { ...storedMessagesMap, [activeId]: messagesQuery.data.messages };
+  }, [activeId, messagesQuery.data, storedMessagesMap]);
 
   /**
    * Appends messages to a thread no live agent session owns, and saves just

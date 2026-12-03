@@ -133,8 +133,7 @@ export async function openIncidentSession(incidentId: string): Promise<void> {
   await requireIncidentSessions()(incidentId);
 }
 
-/** Loads the list through the installer, recovers local data, and captures only the first failure in a retry run. */
-export async function loadIncidentSessionList(): Promise<IncidentThread[]> {
+async function loadIncidentSessionList(): Promise<IncidentThread[]> {
   const load = loadInstalledIncidentList ?? loadDesktopIncidentList;
   try {
     const incidents = await load();
@@ -197,6 +196,8 @@ async function refreshIncidentSession(agent: AgentServicePort, incident: Inciden
 /** Connect the incident route to session events and flush its local drafts when the route closes. */
 export function installIncidentSessions(agent: AgentServicePort, client: QueryClient) {
   let open = true;
+  let listRetry: ReturnType<typeof setTimeout> | undefined;
+  let listLoadInFlight = false;
   const queueEditor = createComposerQueueEditor();
   let pendingEvents: { sessionId: string; sequence: number; snapshot: AgentThreadSnapshot; settling: boolean }[] = [];
   const sessionMessages = new Map<string, SessionMessagesCache>();
@@ -322,7 +323,22 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     }
     applySnapshotToIncident(incident.id, snapshot, payload.sequence, false, isSettlingEvent(payload.event));
   });
+  const loadList = async (): Promise<void> => {
+    if (!open || listLoadInFlight || !hasDesktopIncidentsApi() || useIncidentSessionStore.getState().local || useIncidentListStore.getState().loadedFrom === "desktop") return;
+    listLoadInFlight = true;
+    try {
+      await loadIncidentSessionList();
+    } catch {
+      if (open) listRetry = setTimeout(() => {
+        listRetry = undefined;
+        void loadList();
+      }, 3000);
+    } finally {
+      listLoadInFlight = false;
+    }
+  };
   const stopIncidents = useIncidentListStore.subscribe((state, previous) => {
+    if (state.loadedFrom === "local" && previous.loadedFrom === "desktop") void loadList();
     if (state.incidents === previous.incidents) return;
     writer.schedule();
     if (state.loadedFrom === "local" && previous.loadedFrom !== "local") void reconcileLoadedSessions(state.incidents);
@@ -421,11 +437,12 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     }
   };
   incidentSessionsInstalled = true;
-  if (!hasDesktopIncidentsApi()) void reconcileLoadedSessions(useIncidentListStore.getState().incidents);
+  if (hasDesktopIncidentsApi()) void loadList();
+  else void reconcileLoadedSessions(useIncidentListStore.getState().incidents);
   return () => {
     if (!open) return;
     open = false;
-    client.removeQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "incident-list"], exact: true });
+    if (listRetry !== undefined) clearTimeout(listRetry);
     stopEvents();
     stopListReconciliation();
     stopIncidents();

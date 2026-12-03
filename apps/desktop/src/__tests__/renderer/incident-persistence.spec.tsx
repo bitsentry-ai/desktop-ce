@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useIncidentPersistence } from "@bitsentry-ce/components/investigation/incidents/useIncidentPersistence";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
-import { useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import * as Sentry from "@sentry/react";
 
 const previous: ChatMessage = { id: "previous", kind: "user", text: "Why is the disk full?" };
 const failed: ChatMessage = { id: "failed", kind: "agent", iterations: [], activeIterationId: null, toolCalls: [], finalText: null, status: "error", errorMsg: "Send failed" };
+let stopSessions: (() => void) | undefined;
 
 beforeEach(() => {
   useIncidentListStore.getState().setAll([], "local");
@@ -19,6 +21,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopSessions?.();
+  stopSessions = undefined;
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -37,6 +41,7 @@ describe("incident message persistence", () => {
     } } });
     const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    stopSessions = installIncidentSessions(createAgentServicePort(), client);
     const { result } = renderHook(() => useIncidentPersistence("incident-1"), { wrapper });
     await waitFor(() => { expect(result.current.messagesMap["incident-1"]).toHaveLength(1); });
 
@@ -53,6 +58,7 @@ describe("incident message persistence", () => {
     } } });
     const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    stopSessions = installIncidentSessions(createAgentServicePort(), client);
     const { result } = renderHook(() => useIncidentPersistence(null), { wrapper });
     await waitFor(() => { expect(result.current.incidents[0]?.title).toBe("Initial"); });
 
@@ -69,6 +75,7 @@ describe("incident message persistence", () => {
     Object.defineProperty(window, "bitsentry", { configurable: true, value: { incidents: { list, saveThread: async () => undefined } } });
     const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    stopSessions = installIncidentSessions(createAgentServicePort(), client);
     const { result } = renderHook(() => useIncidentPersistence(null), { wrapper });
 
     await act(async () => { await vi.advanceTimersByTimeAsync(13000); });
