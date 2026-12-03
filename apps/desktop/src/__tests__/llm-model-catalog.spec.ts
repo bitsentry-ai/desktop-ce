@@ -431,6 +431,42 @@ describe('local model catalog selection', () => {
     expect(models).toEqual(['gpt-5.4', 'gpt-5.3-codex'])
   })
 
+  it('treats a non-empty OpenRouter list as authoritative', () => {
+    const models = getProviderModelOptions('openrouter', {
+      openrouter: providerConfig('openai/gpt-6.2-sol', [
+        'openai/gpt-6.2-sol',
+        'openai/gpt-6-luna',
+      ]),
+    })
+
+    expect(models).toEqual(['openai/gpt-6.2-sol', 'openai/gpt-6-luna'])
+    for (const catalogId of getCatalogModelIds('openrouter')) {
+      if (catalogId === 'openai/gpt-6.2-sol' || catalogId === 'openai/gpt-6-luna') continue
+      expect(models).not.toContain(catalogId)
+    }
+  })
+
+  it('falls back to the OpenRouter catalog when the saved list is empty', () => {
+    const models = getProviderModelOptions('openrouter', {
+      openrouter: providerConfig('', []),
+    })
+
+    expect(models).toContain('openai/gpt-5.2')
+    expect(models).toContain('anthropic/claude-sonnet-4')
+    expect(models).not.toContain('openai/gpt-oss-120b')
+  })
+
+  it('keeps merging the catalog for the direct OpenAI provider', () => {
+    const models = getProviderModelOptions('openai', {
+      openai: providerConfig('gpt-6.2-sol', ['gpt-6.2-sol']),
+    })
+
+    expect(models).toContain('gpt-6.2-sol')
+    for (const catalogId of filterSelectableModelIds('openai', getCatalogModelIds('openai'))) {
+      expect(models).toContain(catalogId)
+    }
+  })
+
   it('falls back from an invalid incident lock to the synced default model', () => {
     const availableModels = [
       'gpt-5.6-sol',
