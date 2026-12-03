@@ -314,6 +314,7 @@ interface ProviderPanelProps {
   onProbe: (state: CodingAgentProviderState) => Promise<void> | void
   onSyncModels: () => Promise<number>
   onModelChange: (model: string) => Promise<void> | void
+  pendingAutosaves: Set<() => void>
   autosaveBaselineKey: unknown
 }
 
@@ -721,6 +722,7 @@ function ProviderPanel({
   onSyncModels,
   onModelChange,
   autosaveBaselineKey,
+  pendingAutosaves,
 }: ProviderPanelProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -744,7 +746,7 @@ function ProviderPanel({
     }),
     [binaryPath, codexArgs, enabled, opencodeArgs],
   )
-  const { schedule, ref } = useDebouncedAutoSave({
+  const { schedule, cancel } = useDebouncedAutoSave({
     value: persistable,
     onSave: (next) => onSave({ ...state, ...next }),
     baselineKey: autosaveBaselineKey,
@@ -754,6 +756,7 @@ function ProviderPanel({
     const next = typeof action === 'function' ? action(state) : action
     setState(next)
     if (next.binaryPath !== binaryPath || next.enabled !== enabled || next.codexArgs !== codexArgs || next.opencodeArgs !== opencodeArgs) {
+      pendingAutosaves.add(cancel)
       schedule({ enabled: next.enabled, binaryPath: next.binaryPath, codexArgs: next.codexArgs, opencodeArgs: next.opencodeArgs })
     }
   }
@@ -803,7 +806,7 @@ function ProviderPanel({
   }
 
   return (
-    <div ref={ref}>
+    <div>
       <ProviderPanelHeader
         meta={meta}
         expanded={expanded}
@@ -879,6 +882,7 @@ export function CodingAgentProvidersSection({
     availableModels: PROVIDER_META.cursor.defaultModels,
     probing: false,
   })
+  const [pendingAutosaves] = useState(() => new Set<() => void>())
   const [autosaveBaselineRevision, setAutosaveBaselineRevision] = useState(0)
 
   const getProviderSetter = useCallback((provider: ProviderId): ProviderStateSetter => {
@@ -910,9 +914,14 @@ export function CodingAgentProvidersSection({
   const [settingsClient] = useState(() => new QueryClient())
   const { data: settingsResult } = useQuery({
     queryKey: ['coding-agent-settings'],
-    queryFn: () => {
+    queryFn: async ({ signal }) => {
       const llmApi = getDesktopLlmApi()
-      return Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)
+      const settings = await Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)
+      if (!signal.aborted && settings.some((result) => result.status === 'fulfilled')) {
+        pendingAutosaves.forEach((cancel) => cancel())
+        pendingAutosaves.clear()
+      }
+      return settings
     },
     networkMode: 'always',
     staleTime: Infinity,
@@ -1195,6 +1204,7 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('codex', state)}
           onSyncModels={() => handleSyncModels('codex')}
           onModelChange={(model) => handleSaveModel('codex', model)}
+          pendingAutosaves={pendingAutosaves}
           autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
@@ -1212,6 +1222,7 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('cursor', state)}
           onSyncModels={() => handleSyncModels('cursor')}
           onModelChange={(model) => handleSaveModel('cursor', model)}
+          pendingAutosaves={pendingAutosaves}
           autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
@@ -1229,6 +1240,7 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('claude_code', state)}
           onSyncModels={() => handleSyncModels('claude_code')}
           onModelChange={(model) => handleSaveModel('claude_code', model)}
+          pendingAutosaves={pendingAutosaves}
           autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
@@ -1246,6 +1258,7 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('opencode', state)}
           onSyncModels={() => handleSyncModels('opencode')}
           onModelChange={(model) => handleSaveModel('opencode', model)}
+          pendingAutosaves={pendingAutosaves}
           autosaveBaselineKey={autosaveBaselineRevision}
         />
       </div>

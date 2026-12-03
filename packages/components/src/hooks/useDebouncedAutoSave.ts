@@ -33,7 +33,7 @@ async function saveDraft<T>(save: Options<T>["onSave"], next: T) {
   }
 }
 
-/** Call schedule(next) from edit handlers and attach ref to the editing area. */
+/** Schedule edits from their handlers. Call cancel before replacing the baseline. */
 export function useDebouncedAutoSave<T>({
   value, onSave, delay = 600, enabled = true, validate, baselineKey,
   isEqual = equalDrafts,
@@ -57,9 +57,6 @@ export function useDebouncedAutoSave<T>({
     pending.current = null;
     active.current = null;
   }, []);
-  const ref = useCallback((node: HTMLElement | null) => {
-    if ((node === null || !enabled) && active.current === baseline) cancel();
-  }, [baseline, cancel, enabled]);
 
   async function saveLatest(next: T): Promise<void> {
     pending.current = async () => {
@@ -98,5 +95,5 @@ export function useDebouncedAutoSave<T>({
     timer.current = setTimeout(() => { void saveLatest(next); }, delay);
   }
 
-  return { status, error, schedule, cancel, ref } as const;
+  return { status, error, schedule, cancel } as const;
 }

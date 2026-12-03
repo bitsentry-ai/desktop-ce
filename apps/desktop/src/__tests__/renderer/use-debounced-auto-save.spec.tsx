@@ -14,11 +14,12 @@ beforeEach(() => {
 });
 
 type FormProps = Parameters<typeof useDebouncedAutoSave<string>>[0];
-function Form(props: FormProps) {
-  const { ref, schedule, status, error } = useDebouncedAutoSave(props);
+function Form({ onReset, ...props }: FormProps & { onReset?: () => void }) {
+  const { cancel, schedule, status, error } = useDebouncedAutoSave(props);
   return (
-    <div ref={ref}>
+    <div>
       <input aria-label="draft" defaultValue={props.value} onInput={(event) => schedule(event.currentTarget.value)} />
+      {onReset && <button type="button" onClick={() => { cancel(); onReset(); }}>Reset</button>}
       <output>{status}</output>
       <span>{error}</span>
     </div>
@@ -45,7 +46,7 @@ describe("useDebouncedAutoSave", () => {
     expect(onSave).toHaveBeenCalledWith("changed");
   });
 
-  it("reschedules on the next edit and cancels when the form unmounts", async () => {
+  it("reschedules on the next edit", async () => {
     const onSave = vi.fn();
     const view = render(<Form value="" onSave={onSave} delay={100} />);
     edit(view, "one");
@@ -55,10 +56,21 @@ describe("useDebouncedAutoSave", () => {
     expect(onSave).not.toHaveBeenCalled();
     await advance(1);
     expect(onSave.mock.calls).toEqual([["two"]]);
-    edit(view, "three");
+  });
+
+  it("saves the last edit with its original handler after unmount", async () => {
+    const onSave = vi.fn();
+    const laterSave = vi.fn();
+    const view = render(<Form value="initial" onSave={onSave} />);
+    edit(view, "last edit");
+    await advance(400);
+    view.rerender(<Form value="last edit" onSave={laterSave} />);
     view.unmount();
-    await advance(100);
-    expect(onSave.mock.calls).toEqual([["two"]]);
+    await advance(199);
+    expect(onSave).not.toHaveBeenCalled();
+    await advance(1);
+    expect(onSave.mock.calls).toEqual([["last edit"]]);
+    expect(laterSave).not.toHaveBeenCalled();
   });
 
   it("blocks saves and exposes validation errors", async () => {
@@ -112,11 +124,12 @@ describe("useDebouncedAutoSave", () => {
     expect(view.getByText("save exploded")).toBeTruthy();
   });
 
-  it("treats a baseline key change as already saved", async () => {
+  it("cancels an obsolete edit on reset and treats the new baseline as saved", async () => {
     const onSave = vi.fn();
-    const view = render(<Form value="initial" baselineKey={0} onSave={onSave} delay={25} />);
+    const reset = () => view.rerender(<Form value="hydrated" baselineKey={1} onSave={onSave} delay={25} />);
+    const view = render(<Form value="initial" baselineKey={0} onSave={onSave} delay={25} onReset={reset} />);
     edit(view, "obsolete");
-    view.rerender(<Form value="hydrated" baselineKey={1} onSave={onSave} delay={25} />);
+    fireEvent.click(view.getByRole("button", { name: "Reset" }));
     await advance(25);
     expect(onSave).not.toHaveBeenCalled();
     edit(view, "hydrated");

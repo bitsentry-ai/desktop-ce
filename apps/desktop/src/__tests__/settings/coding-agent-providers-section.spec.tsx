@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import * as desktopApiModule from '@bitsentry-ce/components/services/desktop-api'
@@ -57,6 +57,28 @@ beforeEach(() => {
 })
 
 describe('CodingAgentProvidersSection', () => {
+  it('discards an edit when the initial settings replace its baseline', async () => {
+    vi.useFakeTimers()
+    let finish = () => {}
+    mocks.getProviders.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({})
+    }))
+    mocks.saveSettings.mockClear()
+    try {
+      render(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
+      const input = screen.getByPlaceholderText('opencode')
+      fireEvent.change(input, { target: { value: 'obsolete-path' } })
+      expect(input).toHaveProperty('value', 'obsolete-path')
+
+      await act(async () => { finish(); await vi.advanceTimersByTimeAsync(600) })
+      expect(input).toHaveProperty('value', 'opencode')
+      expect(mocks.saveSettings).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('falls back to the current OpenCode model when discovery fails', async () => {
     const captureRendererException = vi.fn()
     mocks.listModels.mockRejectedValue(new Error('OpenCode model probe failed'))

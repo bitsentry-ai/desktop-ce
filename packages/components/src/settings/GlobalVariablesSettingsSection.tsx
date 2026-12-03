@@ -151,7 +151,7 @@ function VariablePanel({
     });
   }
 
-  const { status, error, schedule, cancel, ref } = useDebouncedAutoSave({
+  const { status, error, schedule, cancel } = useDebouncedAutoSave({
     value: draft,
     onSave: (value) => onUpdate(globalVariable.id, value),
     validate: (value) => validateDraft(value, globals, globalVariable.id, t),
@@ -195,7 +195,7 @@ function VariablePanel({
   }
 
   return (
-    <div ref={ref} className="border border-border rounded-lg bg-card overflow-hidden">
+    <div className="border border-border rounded-lg bg-card overflow-hidden">
       <button
         type="button"
         onClick={() => {
@@ -316,7 +316,10 @@ function VariablePanel({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void onDelete()}
+              onClick={() => {
+                cancel();
+                void onDelete();
+              }}
               disabled={isPendingDelete}
             >
               {t("common.actions.delete")}
