@@ -1,1 +1,1 @@
-export { DesktopStateBootstrap } from './desktop-state/DesktopStateBootstrap'
+export { DesktopStateBootstrapView as DesktopStateBootstrap } from './DesktopStateBootstrapView'

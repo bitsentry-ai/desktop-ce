@@ -1,4 +1,3 @@
-export { DesktopStateBootstrapView as DesktopStateBootstrap } from '../DesktopStateBootstrapView'
 import { installDesktopState, type DesktopStateOptions } from '../installDesktopState'
 import { ipcInvoke } from '../DesktopIpcRuntime'
 import { subscribeToFullExecutions } from '../../services/subscribeToFullExecutions'

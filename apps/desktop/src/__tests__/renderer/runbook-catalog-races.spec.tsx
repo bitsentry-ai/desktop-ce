@@ -69,7 +69,7 @@ describe("runbook catalog save races", () => {
   it("does not initialize an unmatched route from a previous runbook save", async () => {
     const { result, rerender } = renderHook(
       ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),
-      { wrapper: Wrapper, initialProps: { activeId: "a" as string | null } },
+      { wrapper: Wrapper, initialProps: { activeId: "a" } },
     );
     await waitFor(() => expect(result.current.editingRunbook?.id).toBe("a"));
     const finishOldSave = result.current.replaceRunbook;

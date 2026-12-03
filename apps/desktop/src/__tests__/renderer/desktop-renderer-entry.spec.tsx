@@ -10,7 +10,7 @@ import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
 import * as posthog from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
 import * as sentry from "@bitsentry-ce/components/desktop/DesktopSentryRenderer";
-import * as workspace from "@bitsentry-ce/components/desktop/desktop-state/DesktopStateBootstrap";
+import * as workspace from "@bitsentry-ce/components/desktop/desktop-state/installDesktopWorkspace";
 
 vi.spyOn(posthog, "captureDesktopPageview").mockImplementation(() => undefined);
 vi.spyOn(posthog, "captureDesktopAnalyticsEvent").mockImplementation(() => undefined);
