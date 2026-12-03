@@ -120,6 +120,23 @@ const storedConnection: IntegrationConnectionInput = {
 }
 
 describe('IntegrationConnectionsPanel', () => {
+  it('keeps query caches apart for different connection services', async () => {
+    const first = createConnectionService()
+    first.rows.push({ ...storedConnection, name: 'First service' })
+    const second = createConnectionService()
+    second.rows.push({ ...storedConnection, id: '55555555-5555-4555-8555-555555555555', name: 'Second service' })
+    const client = new QueryClient()
+    rtlRender(<QueryClientProvider client={client}>
+      <IntegrationConnectionsPanel service={first.service} />
+      <IntegrationConnectionsPanel service={second.service} />
+    </QueryClientProvider>)
+
+    expect(await screen.findByText('First service')).toBeTruthy()
+    expect(await screen.findByText('Second service')).toBeTruthy()
+    expect(first.rows).toHaveLength(1)
+    expect(second.rows).toHaveLength(1)
+  })
+
   it('shows a loading state, then the form for the first eligible plugin', async () => {
     const plugins = deferred<PluginDescriptor[]>()
     const { service } = createConnectionService()

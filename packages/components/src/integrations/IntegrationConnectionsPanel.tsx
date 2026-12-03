@@ -216,8 +216,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     list: () => service.list(),
     listPlugins: () => service.listPlugins(),
   }), [service]);
-  const connections = useQuery({ ...queryOptions, queryKey: ["connections"], queryFn: list });
-  const catalog = useQuery({ ...queryOptions, queryKey: ["plugins"], queryFn: listPlugins, select: eligiblePlugins });
+  const connections = useQuery({ ...queryOptions, queryKey: ["connections", formId], queryFn: list });
+  const catalog = useQuery({ ...queryOptions, queryKey: ["plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
   const rows = connections.data ?? [];
   const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -251,7 +251,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   });
 
   async function refreshRows(): Promise<void> {
-    await client.cancelQueries({ queryKey: ["connections"] });
+    await client.cancelQueries({ queryKey: ["connections", formId] });
     await connections.refetch();
   }
 
@@ -324,7 +324,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
   function retry() {
     setError(null);
-    void client.resetQueries();
+    void client.resetQueries({ queryKey: ["connections", formId] });
+    void client.resetQueries({ queryKey: ["plugins", formId] });
   }
 
   function fieldInput(field: DesktopPluginFieldDefinition, secret: boolean, id: string) {
@@ -428,7 +429,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
         <div className="space-y-2">
           <Label htmlFor={`${formId}-name`}>{t("settings.integrationConnections.name")}</Label>
-          <Input id={`${formId}-name`} key={startNew || addOpen ? "new" : "existing"} autoFocus={startNew || addOpen} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
+          <Input id={`${formId}-name`} autoFocus={startNew || addOpen} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
         </div>
         {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
         {authFields.map((field) => <div key={field.key} className="space-y-2">
