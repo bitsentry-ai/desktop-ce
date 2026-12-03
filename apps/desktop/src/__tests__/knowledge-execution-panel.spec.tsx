@@ -3,6 +3,7 @@
 import { webcrypto } from 'node:crypto'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { IntegrationResource } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spyOnIncidentTranslation } from './helpers/spyOnIncidentTranslation'
@@ -61,11 +62,15 @@ function setup(initial: RunbookRecord[] = [runbook(1)]) {
 }
 
 function renderPanel(services: BitsentryServicePorts, props: { active?: boolean } = {}) {
-  return render(
-    <BitsentryServicesProvider services={services}>
-      <KnowledgeExecutionPanel threadId="thread-1" disabled={false} {...props} />
-    </BitsentryServicesProvider>,
+  const queryClient = new QueryClient()
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <KnowledgeExecutionPanel threadId="thread-1" disabled={false} {...props} />
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   )
+  return { ...view, queryClient }
 }
 
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -292,9 +297,11 @@ describe('KnowledgeExecutionPanel', () => {
     await screen.findByText(/up 3 days/)
 
     view.rerender(
-      <BitsentryServicesProvider services={services}>
-        <KnowledgeExecutionPanel threadId="thread-1" disabled={false} active={false} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={view.queryClient}>
+        <BitsentryServicesProvider services={services}>
+          <KnowledgeExecutionPanel threadId="thread-1" disabled={false} active={false} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     )
 
     expect(screen.queryByRole('button', { name: new RegExp(`${label('picker.placeholder')}|Check uptime`) })).toBeNull()
@@ -316,9 +323,11 @@ describe('the integrations rail sources view', () => {
     const rows = { current: [resource(true)] }
     const resources = { list: vi.fn(async () => rows.current), select: vi.fn(async () => undefined) }
     render(
-      <BitsentryServicesProvider services={services}>
-        <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <BitsentryServicesProvider services={services}>
+          <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     )
     await review()
     run()
@@ -335,9 +344,11 @@ describe('the integrations rail sources view', () => {
     const { services } = setup()
     const resources = { list: vi.fn(async () => [resource(false)]), select: vi.fn(async () => undefined) }
     render(
-      <BitsentryServicesProvider services={services}>
-        <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <BitsentryServicesProvider services={services}>
+          <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     )
     await screen.findByText(/Failover guide/)
 

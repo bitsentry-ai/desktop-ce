@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { useRef } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -276,7 +277,8 @@ describe("a citation's comment in the composer", () => {
     const onOpenChange = vi.fn();
     const onSend = vi.fn();
     const composer = (hostPanel?: React.ComponentProps<typeof Composer>["hostPanel"]) => (
-      <Composer
+      <QueryClientProvider client={new QueryClient()}>
+        <Composer
         prompt="" onPromptChange={vi.fn()} onSend={onSend} onCancel={vi.fn()} isProcessing={false} isBlocked={false} isArchived={false}
         composerImages={[]} onRemoveImage={vi.fn()} onPickImages={vi.fn()} onPickFiles={vi.fn()} onImageFilesSelected={vi.fn()} onPaste={vi.fn()}
         imageInputRef={React.createRef<HTMLInputElement>()} fileInputRef={React.createRef<HTMLInputElement>()}
@@ -285,7 +287,8 @@ describe("a citation's comment in the composer", () => {
         citations={[{ ...citation, comment: undefined }]} onRemoveCitation={vi.fn()} onCitationCommentChange={onCitationCommentChange}
         citationCommentEditor={() => ({ open: true, onOpenChange, onCancel: vi.fn() })}
         hostPanel={hostPanel}
-      />
+        />
+      </QueryClientProvider>
     );
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });

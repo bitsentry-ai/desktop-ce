@@ -9,6 +9,10 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { installI18n, I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
 import DesktopRunbookPage from "@bitsentry-ce/components/desktop/DesktopRunbookPage";
+import { installRunbookProviderUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookResourceData";
+import { installRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
+import { installDesktopUpdater } from "@bitsentry-ce/components/desktop/useDesktopUpdaterState";
+import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
 import type { SortableItemProps } from "@bitsentry-ce/components/desktop/runbook/RunbookActionList";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { createDesktopLocalBitsentryServices } from "@bitsentry-ce/components/services/desktop-local-services";
@@ -59,8 +63,12 @@ const dragDropRuntime = {
 // The app loads the runbooks texts before it opens the screen; so does this test.
 beforeAll(() => loadNamespaces(["runbooks"]));
 
+let stopUpdates: Array<() => void> = [];
+
 afterEach(() => {
   cleanup();
+  for (const stop of stopUpdates) stop();
+  stopUpdates = [];
   localStorage.clear();
 });
 
@@ -116,10 +124,20 @@ function createMainProcess(initial: RunbookRecord) {
 function renderEditor(runbook: RunbookRecord) {
   const main = createMainProcess(runbook);
   const localeState = installI18n({ locale: "en-US", detectLocale: false });
+  const queryClient = new QueryClient();
+  const services = createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke });
+  const navbar = installNavbar(queryClient, services);
+  navbar.navigate("/runbooks", `?id=${runbook.id}`);
+  stopUpdates = [
+    installRunbookProviderUpdates(queryClient),
+    installRunbookCatalogUpdates(queryClient, () => undefined),
+    installDesktopUpdater(queryClient),
+    navbar.dispose,
+  ];
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <BitsentryServicesProvider
-        services={createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke })}
+        services={services}
       >
         <I18nProvider localeState={localeState}>
           <TooltipProvider>

@@ -1,5 +1,4 @@
-import { useDomRef } from "../hooks/useDomRef";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CheckIcon, ChevronRight, Loader2, Minus, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
@@ -118,14 +117,16 @@ function keyedOptions(flow: ComposerRemediationFlow): number[] {
 }
 
 /** ArrowUp and ArrowDown move the pick through the options with a number key, in the compact layout. */
-export function moveRemediationSelection(flow: ComposerRemediationFlow, key: string): boolean {
+export function moveRemediationSelection(flow: ComposerRemediationFlow, key: string, onSelected?: (index: number) => void): boolean {
   if (flow.optionLayout !== "compact" || flow.submitting || (key !== "ArrowUp" && key !== "ArrowDown")) return false;
   const keyed = keyedOptions(flow);
   if (keyed.length === 0) return false;
   const at = flow.selected === undefined ? -1 : keyed.indexOf(flow.selected);
   let next = Math.min(keyed.length - 1, at + 1);
   if (key === "ArrowUp") next = at < 0 ? 0 : Math.max(0, at - 1);
-  flow.select(keyed[next]);
+  const selected = keyed[next];
+  flow.select(selected);
+  onSelected?.(selected);
   return true;
 }
 
@@ -235,28 +236,20 @@ function CompactOptions({ flow, label }: { flow: ComposerRemediationFlow; label:
   const pinned = flow.options.flatMap((option, index) => (option.pinned === true ? [index] : []));
   const searching = flow.input !== undefined && flow.input.value.trim() !== "";
 
-  const scroll = useDomRef(useCallback((element: HTMLDivElement) => {
+  const scrollElementRef = useRef<HTMLDivElement | null>(null);
+  const scroll = useCallback((element: HTMLDivElement) => {
+    scrollElementRef.current = element;
     const check = () => { setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4); };
     check();
     element.addEventListener("scroll", check);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(check);
     observer?.observe(element);
-    let selected: Element | null = null;
-    const followSelection = () => {
-      check();
-      const next = element.querySelector('[aria-pressed="true"]');
-      if (next !== selected) next?.scrollIntoView({ block: "nearest" });
-      selected = next;
-    };
-    followSelection();
-    const options = new MutationObserver(followSelection);
-    options.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
     return () => {
-      options.disconnect();
+      scrollElementRef.current = null;
       element.removeEventListener("scroll", check);
       observer?.disconnect();
     };
-  }, []));
+  }, []);
 
   const option = (index: number, keyIndex: number) => {
     const item = flow.options[index];
@@ -268,7 +261,10 @@ function CompactOptions({ flow, label }: { flow: ComposerRemediationFlow; label:
         index={keyIndex}
         selected={flow.selected === index}
         disabled={flow.submitting}
-        onSelect={() => { flow.select(index); }}
+        onSelect={() => {
+          flow.select(index);
+          scrollElementRef.current?.children[keyIndex]?.scrollIntoView({ block: "nearest" });
+        }}
         compact
         pinned={item.pinned}
         trailing={<OptionBadges badges={item.badges} />}
@@ -318,7 +314,7 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
 
 export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFlow }) {
   const { t } = useTranslation();
-  const stepRef = useDomRef(useCallback((step: HTMLDivElement) => {
+  const stepRef = useCallback((step: HTMLDivElement) => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
@@ -339,7 +335,10 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
         current.primary.run();
         return;
       }
-      if (moveRemediationSelection(current, event.key)) {
+      if (moveRemediationSelection(current, event.key, (index) => {
+        const optionIndex = keyedOptions(current).indexOf(index);
+        step.querySelectorAll("[aria-pressed]")[optionIndex]?.scrollIntoView({ block: "nearest" });
+      })) {
         event.preventDefault();
         return;
       }
@@ -347,11 +346,13 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
       const digit = Number.parseInt(event.key, 10);
       if (Number.isNaN(digit) || digit < 1 || digit > Math.min(keyed.length, 9)) return;
       event.preventDefault();
-      current.select(keyed[digit - 1]);
+      const selected = keyed[digit - 1];
+      current.select(selected);
+      step.querySelectorAll("[aria-pressed]")[digit - 1]?.scrollIntoView({ block: "nearest" });
     };
     step.ownerDocument.addEventListener("keydown", onKeyDown);
     return () => { step.ownerDocument.removeEventListener("keydown", onKeyDown); };
-  }, [flow]));
+  }, [flow]);
 
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";

@@ -75,7 +75,7 @@ function persistAll(incidents: IncidentThread[]): void {
  * Saves desktop metadata changes from the store, whichever view made them and whether or not the incidents page is
  * mounted. Idempotent; started by the first successful desktop load.
  */
-function startDesktopIncidentPersistence(): void {
+export function startDesktopIncidentPersistence(): void {
   if (unsubscribe !== null) return;
   unsubscribe = useIncidentListStore.subscribe((state, previous) => {
     if (state.incidents === previous.incidents) return;

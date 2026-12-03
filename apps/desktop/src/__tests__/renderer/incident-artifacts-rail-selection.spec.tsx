@@ -8,7 +8,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import IncidentArtifactsRail, {
   countIncidentArtifacts,
 } from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
@@ -155,30 +157,40 @@ function createRailServices(
   };
 }
 
-function renderRail() {
-  const services = createRailServices();
+let stopExecutionEvents: Array<() => void> = [];
 
-  return render(
-    <BitsentryServicesProvider services={services}>
-      <IncidentArtifactsRail
-        isOpen
-        onClose={() => {}}
-        messages={[
-          {
-            kind: "agent",
-            toolCalls: [
-              {
-                toolCallId: "call-1",
-                toolName: "get_runbook_execution",
-                state: "done",
-                output: JSON.stringify(execution),
-              },
-            ],
-          },
-        ]}
-      />
-    </BitsentryServicesProvider>,
+function createRailHost(services: BitsentryServicePorts) {
+  const queryClient = new QueryClient();
+  stopExecutionEvents.push(installRunbookExecutionEvents(services.runbooks, queryClient));
+  return (children: React.ReactNode) => (
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>{children}</BitsentryServicesProvider>
+    </QueryClientProvider>
   );
+}
+
+function renderRail() {
+  const host = createRailHost(createRailServices());
+
+  return render(host(
+    <IncidentArtifactsRail
+      isOpen
+      onClose={() => {}}
+      messages={[
+        {
+          kind: "agent",
+          toolCalls: [
+            {
+              toolCallId: "call-1",
+              toolName: "get_runbook_execution",
+              state: "done",
+              output: JSON.stringify(execution),
+            },
+          ],
+        },
+      ]}
+    />,
+  ));
 }
 
 beforeEach(() => {
@@ -187,6 +199,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  for (const stop of stopExecutionEvents) stop();
+  stopExecutionEvents = [];
   globalThis.localStorage?.clear?.();
 });
 
@@ -199,11 +213,9 @@ describe("IncidentArtifactsRail step selection", () => {
       storedRun("runbook-sentry", "Retrieve errors from Sentry", "2026-05-26T01:00:00.000Z"),
       storedRun("runbook-logs", "Check backend logs", "2026-05-26T01:01:00.000Z"),
     ]));
-    const services = createRailServices(vi.fn());
-    const rail = (isOpen: boolean) => (
-      <BitsentryServicesProvider services={services}>
-        <IncidentArtifactsRail isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />
-      </BitsentryServicesProvider>
+    const host = createRailHost(createRailServices(vi.fn()));
+    const rail = (isOpen: boolean) => host(
+      <IncidentArtifactsRail isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />,
     );
     const runButton = (title: string) => screen.getAllByText(title)[0]?.closest("button");
     const { rerender } = render(rail(true));
@@ -216,6 +228,9 @@ describe("IncidentArtifactsRail step selection", () => {
     await waitFor(() => { expect(runButton(unselected)?.getAttribute("aria-current")).toBe("true"); });
 
     rerender(rail(false));
+    const aside = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-rail"]');
+    if (aside === null) throw new Error("Artifacts rail not found");
+    fireEvent.transitionEnd(aside);
     await waitFor(() => { expect(screen.queryByText(unselected)).toBeNull(); });
     rerender(rail(true));
 
@@ -307,16 +322,14 @@ describe("IncidentArtifactsRail step selection", () => {
         ],
       },
     ];
-    const services = createRailServices(vi.fn().mockResolvedValue(null));
-    const rail = (snapshot: RunbookExecutionRecord) => (
-      <BitsentryServicesProvider services={services}>
-        <IncidentArtifactsRail
-          isOpen
-          incidentId="incident-1"
-          onClose={() => {}}
-          messages={messagesFor(snapshot)}
-        />
-      </BitsentryServicesProvider>
+    const host = createRailHost(createRailServices(vi.fn().mockResolvedValue(null)));
+    const rail = (snapshot: RunbookExecutionRecord) => host(
+      <IncidentArtifactsRail
+        isOpen
+        incidentId="incident-1"
+        onClose={() => {}}
+        messages={messagesFor(snapshot)}
+      />,
     );
     const detail = () =>
       document.querySelector('[data-tour="incidents-artifacts-detail"]');
@@ -348,16 +361,14 @@ describe("IncidentArtifactsRail step selection", () => {
         ],
       },
     ];
-    const services = createRailServices(vi.fn().mockResolvedValue(null));
-    const rail = (railMessages: typeof messages) => (
-      <BitsentryServicesProvider services={services}>
-        <IncidentArtifactsRail
-          isOpen
-          incidentId="incident-1"
-          onClose={() => {}}
-          messages={railMessages}
-        />
-      </BitsentryServicesProvider>
+    const host = createRailHost(createRailServices(vi.fn().mockResolvedValue(null)));
+    const rail = (railMessages: typeof messages) => host(
+      <IncidentArtifactsRail
+        isOpen
+        incidentId="incident-1"
+        onClose={() => {}}
+        messages={railMessages}
+      />,
     );
     const pressedStepButtons = () =>
       screen
@@ -423,18 +434,16 @@ describe("IncidentArtifactsRail step selection", () => {
       }),
     );
 
-    const services = createRailServices();
+    const host = createRailHost(createRailServices());
 
-    render(
-      <BitsentryServicesProvider services={services}>
-        <IncidentArtifactsRail
-          isOpen
-          incidentId="incident-1"
-          onClose={() => {}}
-          messages={[]}
-        />
-      </BitsentryServicesProvider>,
-    );
+    render(host(
+      <IncidentArtifactsRail
+        isOpen
+        incidentId="incident-1"
+        onClose={() => {}}
+        messages={[]}
+      />,
+    ));
 
     await waitFor(() => {
       expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
@@ -460,28 +469,27 @@ describe("IncidentArtifactsRail step selection", () => {
       })),
     };
     const getExecution = vi.fn().mockResolvedValue(execution);
+    const host = createRailHost(createRailServices(getExecution));
 
-    render(
-      <BitsentryServicesProvider services={createRailServices(getExecution)}>
-        <IncidentArtifactsRail
-          isOpen
-          onClose={() => {}}
-          messages={[
-            {
-              kind: "agent",
-              toolCalls: [
-                {
-                  toolCallId: "call-summary-only",
-                  toolName: "get_runbook_execution",
-                  state: "done",
-                  output: JSON.stringify(summarizedExecution),
-                },
-              ],
-            },
-          ]}
-        />
-      </BitsentryServicesProvider>,
-    );
+    render(host(
+      <IncidentArtifactsRail
+        isOpen
+        onClose={() => {}}
+        messages={[
+          {
+            kind: "agent",
+            toolCalls: [
+              {
+                toolCallId: "call-summary-only",
+                toolName: "get_runbook_execution",
+                state: "done",
+                output: JSON.stringify(summarizedExecution),
+              },
+            ],
+          },
+        ]}
+      />,
+    ));
 
     await waitFor(() => {
       expect(
@@ -563,11 +571,8 @@ describe("IncidentArtifactsRail step selection", () => {
 
     expect(countIncidentArtifacts(messages)).toBe(2);
 
-    render(
-      <BitsentryServicesProvider services={createRailServices(getExecution)}>
-        <IncidentArtifactsRail isOpen onClose={() => {}} messages={messages} />
-      </BitsentryServicesProvider>,
-    );
+    const host = createRailHost(createRailServices(getExecution));
+    render(host(<IncidentArtifactsRail isOpen onClose={() => {}} messages={messages} />));
 
     await waitFor(() => {
       expect(screen.getAllByText("PostHog API returned 403.").length).toBeGreaterThan(0);
@@ -619,18 +624,16 @@ describe("IncidentArtifactsRail step selection", () => {
 
     expect(countIncidentArtifacts([], "incident-dup")).toBe(2);
 
-    const services = createRailServices(vi.fn());
+    const host = createRailHost(createRailServices(vi.fn()));
 
-    render(
-      <BitsentryServicesProvider services={services}>
-        <IncidentArtifactsRail
-          isOpen
-          incidentId="incident-dup"
-          onClose={() => {}}
-          messages={[]}
-        />
-      </BitsentryServicesProvider>,
-    );
+    render(host(
+      <IncidentArtifactsRail
+        isOpen
+        incidentId="incident-dup"
+        onClose={() => {}}
+        messages={[]}
+      />,
+    ));
 
     await waitFor(() => {
       const rail = document.querySelector('[data-tour="incidents-artifacts-rail"]');

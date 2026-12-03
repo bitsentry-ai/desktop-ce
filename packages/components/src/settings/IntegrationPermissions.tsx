@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationActionMode, IntegrationActionPoliciesPort, IntegrationActionPolicy } from "../services/contracts";
@@ -21,17 +21,16 @@ export function IntegrationPermissions({ connectionId, service }: { connectionId
 
 function PermissionsTable({ connectionId, service }: { connectionId: string; service: IntegrationActionPoliciesPort }) {
   const { t } = useTranslation();
-  const [client] = useState(() => new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } },
-  }));
+  const queryOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
   const [scope, setScope] = useState({ service, version: 0 });
   if (scope.service !== service) setScope({ service, version: scope.version + 1 });
-  const policies = useQuery({ queryKey: ["policies", scope.version, connectionId], queryFn: () => service.list(connectionId) }, client);
+  const policies = useQuery({ ...queryOptions, queryKey: ["policies", scope.version, connectionId], queryFn: () => service.list(connectionId) });
   const directory = useQuery({
+    ...queryOptions,
     queryKey: ["users", scope.version],
     queryFn: () => service.listUsers?.() ?? Promise.resolve([]),
     enabled: service.canEdit && service.listUsers !== undefined,
-  }, client);
+  });
   const rows = policies.data ?? null;
   const users = directory.data ?? [];
   const failure = policies.error ?? directory.error;

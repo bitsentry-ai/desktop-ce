@@ -19,7 +19,6 @@ import {
   Trash2,
   Upload,
 } from "../../icons";
-import { useDomRef } from "../../hooks/useDomRef";
 import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
 import {
@@ -83,6 +82,27 @@ function preventLineBreak(event: KeyboardEvent<HTMLTextAreaElement>) {
   if (event.key === "Enter" && !event.nativeEvent.isComposing) {
     event.preventDefault();
   }
+}
+
+function resizeTextarea(element: HTMLTextAreaElement) {
+  element.style.height = "auto";
+  element.style.height = `${String(element.scrollHeight)}px`;
+}
+
+function useAutoHeight() {
+  return useCallback((element: HTMLTextAreaElement | null) => {
+    if (element === null) return;
+    resizeTextarea(element);
+    if (typeof ResizeObserver === "undefined") return;
+    let lastWidth = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === lastWidth) return;
+      lastWidth = element.clientWidth;
+      resizeTextarea(element);
+    });
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, []);
 }
 
 function MetadataWarning({
@@ -354,27 +374,33 @@ function DescriptionField({
   readOnly?: boolean;
   t: TranslationFn;
 }) {
+  const autoHeightRef = useAutoHeight();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const attachTextarea = useCallback((node: HTMLTextAreaElement | null) => {
+    ref.current = node;
+    return autoHeightRef(node);
+  }, [autoHeightRef]);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const showPreview = !editing && value.length > 0;
 
-  const previewRef = useDomRef(useCallback((preview: HTMLParagraphElement) => {
+  const previewRef = useCallback((preview: HTMLParagraphElement | null) => {
+    if (preview === null) return;
     const measure = () => { setClamped(preview.scrollHeight > preview.clientHeight + 1); };
     measure();
-    const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
-    size?.observe(preview);
-    const text = new MutationObserver(measure);
-    text.observe(preview, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
-    return () => { size?.disconnect(); text.disconnect(); };
-  }, []));
+    if (typeof ResizeObserver === "undefined") return;
+    const size = new ResizeObserver(measure);
+    size.observe(preview);
+    return () => { size.disconnect(); };
+  }, []);
 
   return (
     <div className="relative mt-0.5">
       {showPreview && (
         <div className="relative">
           <p
+            key={value}
             ref={previewRef}
             aria-hidden="true"
             title={expanded ? undefined : value}
@@ -415,10 +441,11 @@ function DescriptionField({
         </button>
       )}
       <textarea
-        ref={ref}
+        ref={attachTextarea}
         rows={1}
         value={value}
         onChange={(event) => {
+          resizeTextarea(event.currentTarget);
           onChange(singleLine(event.target.value));
         }}
         onKeyDown={preventLineBreak}
@@ -470,6 +497,7 @@ export function RunbookEditorHeader({
   const readOnly = !runbookPermissions.canWrite;
   const hasMetaIssue =
     metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
+  const titleRef = useAutoHeight();
 
   return (
     <div
@@ -485,9 +513,11 @@ export function RunbookEditorHeader({
         <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <textarea
+              ref={titleRef}
               rows={1}
               value={runbook.title}
               onChange={(event) => {
+                resizeTextarea(event.currentTarget);
                 onTitleChange(singleLine(event.target.value));
               }}
               onKeyDown={preventLineBreak}

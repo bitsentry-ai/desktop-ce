@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
-import { useNow } from '../hooks/useNow';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 import type {
   ActivityTimelineQuery,
@@ -188,22 +187,8 @@ export function useAuthSession() {
   return runtime.getAuthSession();
 }
 
-function subscribeConnection(notify: () => void) {
-  window.addEventListener("online", notify);
-  window.addEventListener("offline", notify);
-  window.addEventListener("bitsentry:connection-status", notify);
-  return () => {
-    window.removeEventListener("online", notify);
-    window.removeEventListener("offline", notify);
-    window.removeEventListener("bitsentry:connection-status", notify);
-  };
-}
-
 export function useConnectionStatus() {
-  const { runtime } = useBitsentryServices();
-  useNow(10_000);
-  const read = () => runtime?.getConnectionStatus() ?? navigator.onLine;
-  return useSyncExternalStore(subscribeConnection, read, read);
+  return useOnlineStatus();
 }
 
 export function useAppLogout() {

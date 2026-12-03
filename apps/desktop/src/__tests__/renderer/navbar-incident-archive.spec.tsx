@@ -4,7 +4,8 @@ import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import Navbar from "@bitsentry-ce/components/layout/Navbar";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import Navbar, { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
@@ -62,19 +63,30 @@ beforeEach(() => {
   localStorage.setItem("bitsentry_incidents", JSON.stringify([incident]));
 });
 
+let stopNavbar: (() => void) | undefined;
+
 afterEach(() => {
   cleanup();
+  stopNavbar?.();
+  stopNavbar = undefined;
   localStorage.clear();
   vi.clearAllMocks();
 });
 
 function renderNavbar(path: string) {
+  const services = createServices();
+  const queryClient = new QueryClient();
+  const navbar = installNavbar(queryClient, services);
+  stopNavbar = navbar.dispose;
+  navbar.navigate(path, "");
   return render(
-    <BitsentryServicesProvider services={createServices()}>
-      <MemoryRouter initialEntries={[path]}>
-        <Navbar />
-      </MemoryRouter>
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <MemoryRouter initialEntries={[path]}>
+          <Navbar />
+        </MemoryRouter>
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
 }
 

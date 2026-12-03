@@ -2,7 +2,10 @@
 
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DesktopCommandPalette } from "@bitsentry-ce/components/desktop/DesktopCommandPalette";
 import {
   createCommandPalette,
   installGlobalShortcuts,
@@ -56,6 +59,16 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it("requires desktop shortcut installation at startup", () => {
+    expect(() => render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DesktopCommandPalette />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )).toThrow("installDesktopShortcuts(navigate) must run at app startup before DesktopCommandPalette renders");
+  });
+
   it("opens with mod+k, filters, moves with arrows and runs with Enter", () => {
     const navigate = renderPalette();
     // jsdom is not macOS, so mod is Control.

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
@@ -43,6 +44,10 @@ function runningTurn(): AgentMessage {
 /** The avatar's activity dot, shown only while a turn works. */
 function activityDot(container: HTMLElement) {
   return container.querySelector("span.rounded-full.bg-primary\\/70");
+}
+
+function renderComposer(ui: React.ReactElement) {
+  return render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 }
 
 function renderAt(nowMs: number, ui: React.ReactElement) {
@@ -176,7 +181,7 @@ function blockedComposer(overrides: Partial<ComposerProps> = {}): ComposerProps 
 describe("the composer while chat is unavailable", () => {
   it("states the reason on one line and drops the model picker, send and context meter", () => {
     const onAction = vi.fn();
-    render(
+    renderComposer(
       <TooltipProvider>
         <Composer
           {...blockedComposer({
@@ -201,7 +206,7 @@ describe("the composer while chat is unavailable", () => {
   });
 
   it("shows the context meter with its percentage once chat is available", () => {
-    render(
+    renderComposer(
       <TooltipProvider>
         <Composer {...blockedComposer({ isBlocked: false, blockedNotice: undefined, prompt: "Check the disk", selectedProviderKey: "openai", selectedModelId: "model-1" })} />
       </TooltipProvider>,

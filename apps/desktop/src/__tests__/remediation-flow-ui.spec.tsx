@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import type { ComposerRemediationFlow } from "@bitsentry-ce/components/chat/RemediationQuestionPanel";
@@ -10,7 +11,11 @@ import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
 spyOnTranslation((key) => key);
 
-afterEach(cleanup);
+const queryClient = new QueryClient();
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+});
 // jsdom has no layout, so it has no scrollIntoView.
 Element.prototype.scrollIntoView = () => undefined;
 
@@ -39,6 +44,7 @@ function Page({ steps, processing = false, intake }: { steps: Step[]; processing
     ...steps[index]({ next, selected, text, setText }),
   };
   return (
+    <QueryClientProvider client={queryClient}>
     <Composer
       prompt=""
       onPromptChange={vi.fn()}
@@ -67,6 +73,7 @@ function Page({ steps, processing = false, intake }: { steps: Step[]; processing
       customerReportIntake={intake}
       remediationFlow={flow}
     />
+    </QueryClientProvider>
   );
 }
 

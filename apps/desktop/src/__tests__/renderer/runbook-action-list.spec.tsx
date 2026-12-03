@@ -70,9 +70,11 @@ function makeSortableItem(registry: SortableNodeRegistry): SortableItemComponent
 function renderList(
   actions: RunbookActionRecord[],
   registry: SortableNodeRegistry = new Map(),
+  revision = 0,
 ) {
   return render(
     <RunbookActionList
+      key={revision}
       actions={actions}
       SortableItem={makeSortableItem(registry)}
       isExpanded={() => false}
@@ -129,6 +131,7 @@ function DesktopDragRevalidationHarness() {
   const currentRunbook =
     runbook ?? makeRunbook([makeAction("a"), makeAction("b"), makeAction("c")]);
   const [registry] = useState<SortableNodeRegistry>(() => new Map());
+  const [dragRevision, setDragRevision] = useState(0);
   const flow = useRunbookActionEditorFlow({
     activeRunbook: currentRunbook,
     activeEditingRunbook: currentRunbook,
@@ -153,11 +156,13 @@ function DesktopDragRevalidationHarness() {
             (value): value is { initialIndex: number; index: number } =>
               typeof value === "object" && value !== null,
           );
+          setDragRevision((revision) => revision + 1);
         }}
       >
         Revalidate drag
       </button>
       <RunbookActionList
+        key={dragRevision}
         actions={currentRunbook.actions}
         SortableItem={makeSortableItem(registry)}
         isExpanded={() => false}
@@ -188,6 +193,7 @@ describe("RunbookActionList render outcomes", () => {
     await act(async () => {
       rerender(
         <RunbookActionList
+          key={1}
           actions={[...actions]}
           SortableItem={makeSortableItem(registry)}
           isExpanded={() => false}

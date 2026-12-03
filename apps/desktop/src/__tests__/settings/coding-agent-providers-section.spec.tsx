@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import type { ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import * as desktopApiModule from '@bitsentry-ce/components/services/desktop-api'
@@ -36,6 +38,10 @@ import {
   CodingAgentProvidersSection,
 } from '@bitsentry-ce/components/settings/CodingAgentProvidersSection'
 
+function withQueryClient(children: ReactNode) {
+  return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+}
+
 afterEach(() => {
   cleanup()
 })
@@ -59,33 +65,27 @@ beforeEach(() => {
 })
 
 describe('CodingAgentProvidersSection', () => {
-  it('discards an edit when the initial settings replace its baseline', async () => {
-    vi.useFakeTimers()
+  it('does not render editable providers before their settings load', async () => {
     let finish = () => {}
     mocks.getProviders.mockImplementationOnce(() => new Promise((resolve) => {
       finish = () => resolve({})
     }))
     mocks.saveSettings.mockClear()
-    try {
-      render(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />)
-      fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
-      const input = screen.getByPlaceholderText('opencode')
-      fireEvent.change(input, { target: { value: 'obsolete-path' } })
-      expect(input).toHaveProperty('value', 'obsolete-path')
+    render(withQueryClient(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />))
+    fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
+    expect(screen.queryByPlaceholderText('opencode')).toBeNull()
 
-      await act(async () => { finish(); await vi.advanceTimersByTimeAsync(600) })
-      expect(input).toHaveProperty('value', 'opencode')
-      expect(mocks.saveSettings).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
+    await act(async () => { finish(); await Promise.resolve() })
+    const input = await screen.findByPlaceholderText('opencode')
+    expect(input).toHaveProperty('value', 'opencode')
+    expect(mocks.saveSettings).not.toHaveBeenCalled()
   })
 
   it('keeps the detected binary and edits made while detection was running', async () => {
     let finishDetection = (_path: string) => {}
     mocks.detectBinary.mockImplementationOnce(() => new Promise<string>((resolve) => { finishDetection = resolve }))
     mocks.probe.mockResolvedValue({ status: 'ready', installed: true, version: '1', auth: { status: 'ready' } })
-    render(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />)
+    render(withQueryClient(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />))
     fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
     await waitFor(() => { expect(screen.getByRole('combobox')).toHaveProperty('value', 'opencode/big-pickle-v2') })
     vi.useFakeTimers()
@@ -97,8 +97,8 @@ describe('CodingAgentProvidersSection', () => {
       await act(async () => { finishDetection('/detected/opencode') })
       await act(async () => { await vi.advanceTimersByTimeAsync(600) })
       const patch = { opencode: { enabled: true, binaryPath: '/detected/opencode', opencodeArgs: ['--new-arg'] } }
-      expect(mocks.saveSettings).toHaveBeenCalled()
-      for (const [saved] of mocks.saveSettings.mock.calls) expect(saved).toEqual(patch)
+      expect(mocks.saveSettings).toHaveBeenCalledTimes(2)
+      expect(mocks.saveSettings.mock.calls).toEqual([[patch], [patch]])
       expect(screen.getByPlaceholderText('opencode')).toHaveProperty('value', '/detected/opencode')
     } finally {
       vi.useRealTimers()
@@ -109,14 +109,14 @@ describe('CodingAgentProvidersSection', () => {
     const captureRendererException = vi.fn()
     mocks.listModels.mockRejectedValue(new Error('OpenCode model probe failed'))
 
-    render(
+    render(withQueryClient(
       <CodingAgentProvidersSection
         primaryAgent={null}
         isPrimarySelectionPending={false}
         onSetPrimaryAgent={vi.fn()}
         captureRendererException={captureRendererException}
       />,
-    )
+    ))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /OpenCode/ })).toBeTruthy()

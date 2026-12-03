@@ -3,7 +3,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Navbar, { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
 import { notifyIncidentAttentionChanged, readUnseenIncidentOutcomes } from "@bitsentry-ce/components/layout/incident-nav-status";
@@ -85,6 +85,16 @@ afterEach(() => {
 });
 
 describe("Navbar incident status", () => {
+  it("requires navbar installation at startup", () => {
+    expect(() => render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Navbar />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )).toThrow("installNavbar(queryClient, services) must run at app startup before Navbar renders");
+  });
+
   it("shows a finished run until the engineer opens the incident", async () => {
     storeIncidents([
       { id: "disk", title: "Disk full", state: "RUNNING", sessionId: "session-disk" },

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useNow } from "./useNow";
 
 /** Shows the copy confirmation until its deadline, including when a second copy extends it. */
@@ -7,5 +7,6 @@ export function useCopyFeedback(duration: number) {
   const now = useNow(until === null ? null : duration, until);
   const copied = until !== null && now < until;
   if (until !== null && !copied) setUntil(null);
-  return { copied, confirmCopy: () => { setUntil(Date.now() + duration); } };
+  const confirmCopy = useCallback(() => { setUntil(Date.now() + duration); }, [duration]);
+  return { copied, confirmCopy };
 }

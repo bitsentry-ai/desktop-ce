@@ -1,4 +1,3 @@
-import { useDomRef } from "../hooks/useDomRef";
 import { useCallback, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
@@ -39,11 +38,11 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
   const [showAllRows, setShowAllRows] = useState(false);
 
   // Going to a quote in a row the preview leaves out shows all rows.
-  const rootRef = useDomRef(useCallback((root: HTMLDivElement) => {
+  const rootRef = useCallback((root: HTMLDivElement) => {
     const showAll = () => { setShowAllRows(true); };
     root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
     return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
-  }, []));
+  }, []);
   const previewable = previewRows !== undefined && table.rows.length >= previewRows + MIN_HIDDEN_ROWS;
   const rows = previewable && !showAllRows ? table.rows.slice(0, previewRows) : table.rows;
   // Number columns are short; they take a narrow right-aligned track so the

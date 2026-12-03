@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { Profiler, useMemo, useState, useSyncExternalStore } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -59,21 +60,24 @@ function intakeService() {
   return { service, reports, agentAsks };
 }
 
+interface ThreadProps { service: CustomerReportIntakeService; busy: boolean; sent: string[]; initial?: string[] }
+
 /** An Incident thread: the chat shows what was sent, the composer shows the open question. */
-function Thread({ service, busy, sent, initial = [] }: { service: CustomerReportIntakeService; busy: boolean; sent: string[]; initial?: string[] }) {
+function ThreadContent({ service, busy, sent, initial = [] }: ThreadProps) {
   const client = useMemo(() => ({
     latest: (threadId: string) => service.latest(threadId),
     answer: (input: Parameters<CustomerReportIntakeService["answer"]>[0]) => service.answer(input, "wira"),
     dismiss: (input: Parameters<CustomerReportIntakeService["dismiss"]>[0]) => service.dismiss(input),
   }), [service]);
   const [messages, setMessages] = useState<string[]>(initial);
+  const [prompt, setPrompt] = useState("");
   const intake = useCustomerReportIntake({ client, threadId: THREAD, busy, send: (text) => { sent.push(text); setMessages((previous) => [...previous, text]); } });
   return (
     <CustomerReportIntakeChatContext.Provider value={intake.chat}>
       {messages.map((text, index) => <ChatBubble key={index} msg={{ kind: "user", text } as ChatMessage} providerKey="openai" />)}
       <Composer
-        prompt=""
-        onPromptChange={vi.fn()}
+        prompt={prompt}
+        onPromptChange={setPrompt}
         onSend={vi.fn()}
         onCancel={vi.fn()}
         isProcessing={busy}
@@ -100,6 +104,11 @@ function Thread({ service, busy, sent, initial = [] }: { service: CustomerReport
       />
     </CustomerReportIntakeChatContext.Provider>
   );
+}
+
+function Thread(props: ThreadProps) {
+  const [queryClient] = useState(() => new QueryClient());
+  return <QueryClientProvider client={queryClient}><ThreadContent {...props} /></QueryClientProvider>;
 }
 
 /** A step the test lets finish. */
@@ -143,7 +152,7 @@ function createPageAgent() {
   };
 }
 
-function Page({ service, steps, agent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; agent: ReturnType<typeof createPageAgent>; frames: Frame[] }) {
+function PageContent({ service, steps, agent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; agent: ReturnType<typeof createPageAgent>; frames: Frame[] }) {
   const client = useMemo(() => ({
     latest: async (threadId: string) => { const latest = await service.latest(threadId); await steps.latest?.(); return latest; },
     answer: async (input: Parameters<CustomerReportIntakeService["answer"]>[0]) => { const result = await service.answer(input, "wira"); await steps.answer; return result; },
@@ -201,6 +210,11 @@ function Page({ service, steps, agent, frames }: { service: CustomerReportIntake
       />
     </CustomerReportIntakeChatContext.Provider></Profiler>
   );
+}
+
+function Page(props: Parameters<typeof PageContent>[0]) {
+  const [queryClient] = useState(() => new QueryClient());
+  return <QueryClientProvider client={queryClient}><PageContent {...props} /></QueryClientProvider>;
 }
 
 const panel = () => screen.queryByRole("region", { name: `${K}.title` });
@@ -307,6 +321,53 @@ describe("customer report question in the composer", () => {
     fireEvent.keyDown(answerBox(), { key: "Enter" });
     await waitFor(() => { expect(sent).toHaveLength(1); });
     expect((await service.latest(THREAD))?.answers.receivedAt).toBe("2026-10-17T08:15:00+07:00");
+  });
+
+  it("keeps focus and the typed prompt when the last question is answered", async () => {
+    const { service, agentAsks } = intakeService();
+    await agentAsks({ origin: "customer", extracted: [
+      { field: "channel", value: "email", quote: "by email" },
+      { field: "sender", value: "Rina", quote: "Rina" },
+      { field: "subject", value: "VPN", quote: "VPN" },
+      { field: "receivedAt", value: "2026-10-17T08:15:00+07:00", quote: "08:15" },
+    ] }, ["Rina reports by email: VPN at 08:15."]);
+    const sent: string[] = [];
+    const view = render(<Thread service={service} busy sent={sent} />);
+    fireEvent.change(answerBox(), { target: { value: "Keep my incident draft" } });
+    view.rerender(<Thread service={service} busy={false} sent={sent} />);
+    expect(await asked(`${K}.questions.subject`)).toBeTruthy();
+    fireEvent.change(answerBox(), { target: { value: "VPN outage" } });
+    fireEvent.keyDown(answerBox(), { key: "Enter" });
+    await waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(await asked(`${K}.questions.reportText`)).toBeTruthy();
+    const textarea = answerBox();
+    fireEvent.change(textarea, { target: { value: "The VPN drops every morning." } });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await waitFor(() => { expect(sent).toHaveLength(2); });
+    expect(panel()).toBeNull();
+    expect(answerBox()).toBe(textarea);
+    expect(document.activeElement).toBe(textarea);
+    expect(answerBox().value).toBe("Keep my incident draft");
+  });
+
+  it("ignores digit keys while an answer is submitting", async () => {
+    const { service, agentAsks } = intakeService();
+    await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["A customer report by email."]);
+    const sent: string[] = [];
+    const saving = gate();
+    const answer = service.answer.bind(service);
+    const answerSpy = vi.spyOn(service, "answer").mockImplementation(async (...args) => {
+      await saving.done;
+      return answer(...args);
+    });
+    render(<Thread service={service} busy={false} sent={sent} />);
+    expect(await asked(`${K}.questions.sender`)).toBeTruthy();
+    fireEvent.keyDown(document, { key: "1" });
+    await waitFor(() => { expect(answerSpy).toHaveBeenCalledTimes(1); });
+    fireEvent.keyDown(document, { key: "2" });
+    expect(answerSpy).toHaveBeenCalledTimes(1);
+    saving.open();
+    await waitFor(() => { expect(sent).toHaveLength(1); });
   });
 
   it("closes a new report for good when the engineer dismisses it", async () => {

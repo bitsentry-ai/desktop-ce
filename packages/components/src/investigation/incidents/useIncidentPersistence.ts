@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { QueryClient, useQuery } from "@tanstack/react-query";
-import { loadLocalIncidentSession, setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
+import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import type { ChatMessage } from "../../chat/types";
 import { settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
 import {
@@ -9,43 +9,45 @@ import {
   isMissingIncidentsHandlerError,
   appendDesktopIncidentMessages,
   loadDesktopIncidentMessages,
+  loadDesktopIncidents,
 } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
-import { loadDesktopIncidentList } from "./incidentListPersistence";
-const DESKTOP_LIST_RETRY_MS = 3_000;
+import { loadIncidents } from "./incidentStorage";
 
-async function hydrateIncidentList({ signal }: { signal: AbortSignal }) {
+interface IncidentListResult {
+  incidents: ReturnType<typeof loadIncidents>;
+  local: boolean;
+}
+
+async function hydrateIncidentList(): Promise<IncidentListResult> {
   try {
-    return await loadDesktopIncidentList();
+    return { incidents: await loadDesktopIncidents(), local: false };
   } catch (error) {
-    if (signal.aborted) throw error;
     if (!isMissingIncidentsHandlerError(error)) {
       console.error("Failed to load incidents from desktop store:", error);
       captureIncidentException(error, { operation: "loadDesktopIncidents", hasDesktopIncidentsApi: true });
       throw error;
     }
     console.warn("Incidents desktop IPC unavailable, falling back to local storage.");
-    loadLocalIncidentSession();
-    return useIncidentListStore.getState().incidents;
+    return { incidents: loadIncidents(), local: true };
   }
 }
 
-async function hydrateIncidentMessages(activeId: string | null, olderPages: Map<string, { before: number; firstId: string | undefined }>, signal: AbortSignal) {
-  if (activeId === null) return [];
+interface HydratedMessages {
+  messages: ChatMessage[];
+  before: number | null;
+}
+
+async function hydrateIncidentMessages(activeId: string | null): Promise<HydratedMessages> {
+  if (activeId === null) return { messages: [], before: null };
   const existing = useIncidentSessionStore.getState().messagesMap[activeId];
-  if (existing !== undefined) return existing;
-  try {
-    const { messages: loaded, before } = await loadDesktopIncidentMessages(activeId);
-    if (signal.aborted) return loaded;
-    if (before !== null) olderPages.set(activeId, { before, firstId: loaded[0]?.id });
-    const hasSession = useIncidentListStore.getState().incidents.some((incident) => incident.id === activeId && incident.sessionId !== undefined);
-    const messages = hasSession ? loaded : settleInterruptedAgentTurn(loaded, new Date().toISOString());
-    setMessagesMap((prev) => prev[activeId] === undefined ? { ...prev, [activeId]: messages } : prev);
-    return messages;
-  } catch (error) {
-    if (!signal.aborted) captureIncidentException(error, { operation: "loadDesktopIncidentMessages", incidentId: activeId });
-    throw error;
-  }
+  if (existing !== undefined) return { messages: existing, before: null };
+  const { messages: loaded, before } = await loadDesktopIncidentMessages(activeId);
+  const hasSession = useIncidentListStore.getState().incidents.some((incident) => incident.id === activeId && incident.sessionId !== undefined);
+  return {
+    messages: hasSession ? loaded : settleInterruptedAgentTurn(loaded, new Date().toISOString()),
+    before,
+  };
 }
 
 /**
@@ -54,32 +56,49 @@ async function hydrateIncidentMessages(activeId: string | null, olderPages: Map<
  * changes the renderer makes itself.
  */
 export function useIncidentPersistence(activeId: string | null) {
-  const [client] = useState(() => new QueryClient());
-  const incidents = useIncidentListStore((state) => state.incidents);
+  const client = useQueryClient();
+  const storedIncidents = useIncidentListStore((state) => state.incidents);
   const loadedFrom = useIncidentListStore((state) => state.loadedFrom);
   const local = useIncidentSessionStore((state) => state.local);
-  const messagesMap = useIncidentSessionStore((state) => state.messagesMap);
-  const isDesktopIncidents = !local && hasDesktopIncidentsApi();
-  const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop";
-  const olderPagesRef = useRef(new Map<string, { before: number; firstId: string | undefined }>());
-  const loadingOlderRef = useRef(new Set<string>());
-  const options = { staleTime: Infinity, networkMode: "always" } as const;
-
-  useQuery({
-    ...options,
+  const storedMessagesMap = useIncidentSessionStore((state) => state.messagesMap);
+  const listQuery = useQuery({
+    staleTime: 0,
+    networkMode: "always",
     queryKey: ["incident-list"],
-    enabled: !desktopHydrated,
-    retry: true,
-    retryDelay: DESKTOP_LIST_RETRY_MS,
+    enabled: local === false && hasDesktopIncidentsApi() && loadedFrom !== "desktop",
+    retry: false,
     queryFn: hydrateIncidentList,
-  }, client);
-  useQuery({
-    ...options,
+  });
+  const localFallback = listQuery.data?.local === true;
+  const isDesktopIncidents = !localFallback && !local && hasDesktopIncidentsApi();
+  const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop" || listQuery.data !== undefined;
+  const incidents = loadedFrom === "desktop" ? storedIncidents : listQuery.data?.incidents ?? storedIncidents;
+  const [olderPages, setOlderPages] = useState(() => new Map<string, { before: number; firstId: string | undefined }>());
+  const loadingOlderRef = useRef(new Set<string>());
+  const messagesQuery = useQuery({
+    staleTime: Infinity,
+    networkMode: "always",
     queryKey: ["incident-messages", activeId],
     enabled: isDesktopIncidents && desktopHydrated && activeId !== null,
     retry: false,
-    queryFn: ({ signal }) => hydrateIncidentMessages(activeId, olderPagesRef.current, signal),
-  }, client);
+    queryFn: () => hydrateIncidentMessages(activeId).catch((error: unknown) => {
+      console.error("Failed to load incident messages from desktop store:", error);
+      captureIncidentException(error, { operation: "loadDesktopIncidentMessages", incidentId: activeId });
+      throw error;
+    }),
+  });
+  const before = messagesQuery.data?.before;
+  if (messagesQuery.data !== undefined && activeId !== null && before !== null && before !== undefined) {
+    const firstId = messagesQuery.data.messages[0]?.id;
+    const current = olderPages.get(activeId);
+    if (current?.before !== before || current.firstId !== firstId) {
+      setOlderPages((previous) => new Map(previous).set(activeId, { before, firstId }));
+    }
+  }
+  const messagesMap = useMemo(() => {
+    if (activeId === null || messagesQuery.data === undefined) return storedMessagesMap;
+    return { ...storedMessagesMap, [activeId]: messagesQuery.data.messages };
+  }, [activeId, messagesQuery.data, storedMessagesMap]);
 
   /**
    * Appends messages to a thread no live agent session owns, and saves just
@@ -97,18 +116,26 @@ export function useIncidentPersistence(activeId: string | null) {
 
   /** Prepends the page before the oldest loaded message, when there is one. */
   const loadOlderMessages = (incidentId: string) => {
-    const cursor = olderPagesRef.current.get(incidentId);
+    const cursor = olderPages.get(incidentId);
     if (cursor === undefined || loadingOlderRef.current.has(incidentId)) return;
-    if (useIncidentSessionStore.getState().messagesMap[incidentId]?.[0]?.id !== cursor.firstId) return;
+    const firstId = messagesMap[incidentId]?.[0]?.id;
+    if (firstId !== cursor.firstId) return;
     const session = useIncidentSessionStore.getState().applySnapshot;
     loadingOlderRef.current.add(incidentId);
     void loadDesktopIncidentMessages(incidentId, cursor.before)
       .then(({ messages: older, before }) => {
         if (useIncidentSessionStore.getState().applySnapshot !== session) return;
-        if (useIncidentSessionStore.getState().messagesMap[incidentId]?.[0]?.id !== cursor.firstId) return;
-        if (before === null) olderPagesRef.current.delete(incidentId);
-        else olderPagesRef.current.set(incidentId, { before, firstId: older[0]?.id });
-        setMessagesMap((prev) => (prev[incidentId]?.[0]?.id === cursor.firstId ? { ...prev, [incidentId]: [...older, ...prev[incidentId]] } : prev));
+        if (messagesMap[incidentId]?.[0]?.id !== cursor.firstId) return;
+        setOlderPages((previous) => {
+          const next = new Map(previous);
+          if (before === null) next.delete(incidentId);
+          else next.set(incidentId, { before, firstId: older[0]?.id });
+          return next;
+        });
+        setMessagesMap((prev) => {
+          const current = prev[incidentId] ?? messagesMap[incidentId] ?? [];
+          return { ...prev, [incidentId]: [...older, ...current] };
+        });
       })
       .catch((error: unknown) => {
         captureIncidentException(error, { operation: "loadOlderIncidentMessages", incidentId });

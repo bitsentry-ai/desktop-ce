@@ -6,12 +6,11 @@ import IncidentIntegrationsRail, {
 import {
   type ReactNode,
   type ComponentType,
-  useContext,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import type { LegendListRef } from "@legendapp/list/react";
 import { hasWaitingAgentIndicator } from "../../chat/ChatBubble";
@@ -46,7 +45,7 @@ import type {
   InteractionMode,
   ThreadStatus,
 } from "../../chat/types";
-import { isLastAgentTurnInterrupted, settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
+import { isLastAgentTurnInterrupted } from "../../chat/runtimeProjection";
 import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "../../chat/useCustomerReportIntake";
 import {
   EMPTY_SESSION_QUEUE,
@@ -70,7 +69,6 @@ import {
 import {
   captureIncidentException,
   errorMessage,
-  getRecoveredIncidentState,
   hasManagedDesktopLlmApi,
   isMissingAgentSessionError,
 } from "./incidentDesktopApi";
@@ -89,7 +87,7 @@ import { TurnStopContext } from "../../chat/turnStop";
 import { addIncidentCitation, readComposedDraft, useIncidentDraftStore } from "./incidentDraftStore";
 import { useIncidentListStore } from "./incidentListStore";
 import { IncidentMessageList, type IncidentMessageListProps } from "./IncidentMessageList";
-import { setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
+import { requireIncidentSessions, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import { useIncidentComposerAttachments } from "./useIncidentComposerAttachments";
 import { useIncidentPersistence } from "./useIncidentPersistence";
 import { useIncidentProviderSelection } from "./useIncidentProviderSelection";
@@ -140,70 +138,24 @@ function newIncidentHeaderClass(activeId: string | null, incidentCount: number):
   return onList && incidentCount > 0 ? NEW_INCIDENT_HEADER_CLASS : NEW_INCIDENT_HEADER_QUIET_CLASS;
 }
 
-function incidentHasSession(incidentId: string, sessionId: string) {
-  return useIncidentListStore.getState().incidents.some((row) => row.id === incidentId && row.sessionId === sessionId);
-}
-
-function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {
-  // The session is gone (app restart), so a turn it was running stops here. This is display
-  // only: loading the thread without a session settles it again, and main settles on resume.
-  const store = useIncidentListStore.getState();
-  if (!incidentHasSession(incidentId, sessionId)) return;
-  setMessagesMap((prev) => {
-    const messages = prev[incidentId];
-    if (messages === undefined) return prev;
-    const settled = settleInterruptedAgentTurn(messages, new Date().toISOString());
-    return settled === messages ? prev : { ...prev, [incidentId]: settled };
-  });
-  store.patch(incidentId, { state: nextState, sessionId: undefined });
-}
+const restoredIncidentIds = new Set<string>();
 
 async function restoreIncidentQueue(agent: AgentServicePort, activeId: string | null) {
-  const applySnapshotToIncident = useIncidentSessionStore.getState().applySnapshot;
-  if (activeId === null || agent.restoreQueue === undefined) return null;
-  try {
-    const restored = await agent.restoreQueue(activeId);
-    if (restored === null) return null;
-    const store = useIncidentListStore.getState();
-    const incident = store.incidents.find((row) => row.id === activeId);
-    if (incident !== undefined && useIncidentSessionStore.getState().applySnapshot === applySnapshotToIncident) {
-      if (incident.sessionId !== restored.sessionId) store.patch(activeId, { sessionId: restored.sessionId });
-      applySnapshotToIncident(activeId, restored.snapshot, restored.snapshot.sequence, true);
-    }
-    return restored;
-  } catch (error) {
-    captureIncidentException(error, { operation: "restoreQueue", incidentId: activeId });
-    throw error;
-  }
+  if (activeId === null || agent.restoreQueue === undefined || restoredIncidentIds.has(activeId)) return null;
+  restoredIncidentIds.add(activeId);
+  return agent.restoreQueue(activeId);
 }
 
-async function refreshIncidentSession(agent: AgentServicePort, incident: IncidentThread, sessionId: string, source: string, signal: AbortSignal) {
-  const applySnapshotToIncident = useIncidentSessionStore.getState().applySnapshot;
-  const current = () => !signal.aborted && incidentHasSession(incident.id, sessionId);
+async function refreshIncidentSession(agent: AgentServicePort, incident: IncidentThread, sessionId: string) {
   try {
     const status = await agent.getStatus(sessionId);
-    if (!current()) return null;
-    if (status === null) {
-      detachIncidentSession(incident.id, sessionId, getRecoveredIncidentState(incident.state));
-      return null;
-    }
+    if (status === null) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
   } catch (error) {
-    if (!current()) return null;
-    if (isMissingAgentSessionError(error)) {
-      detachIncidentSession(incident.id, sessionId, getRecoveredIncidentState(incident.state));
-      return null;
-    }
-    captureIncidentException(error, { operation: "getStatus", source, incidentId: incident.id, sessionId });
+    if (isMissingAgentSessionError(error)) return { incidentId: incident.id, sessionId, snapshot: null, missing: true, state: incident.state };
     throw error;
   }
-  try {
-    const snapshot = await agent.getSnapshot(sessionId);
-    if (snapshot !== null && current()) applySnapshotToIncident(incident.id, snapshot, snapshot.sequence, true);
-    return snapshot;
-  } catch (error) {
-    captureIncidentException(error, { operation: "getSnapshot", source, incidentId: incident.id, sessionId });
-    throw error;
-  }
+  const snapshot = await agent.getSnapshot(sessionId);
+  return { incidentId: incident.id, sessionId, snapshot, missing: false, state: incident.state };
 }
 
 function syncAutoOpenedArtifacts(
@@ -247,6 +199,7 @@ export default function IncidentsPage({
 }: {
   MessageListComponent?: ComponentType<IncidentMessageListProps>;
 }) {
+  requireIncidentSessions();
   const { t } = useTranslation();
   const now = useNow();
   const agent = useAgentService();
@@ -263,7 +216,7 @@ export default function IncidentsPage({
     isDesktopIncidents,
   } = useIncidentPersistence(activeId);
 
-  const client = useContext(QueryClientContext) ?? localClient;
+  const client = localClient;
   const viewMode = searchParams.get("view");
   const isHistoryContext = viewMode === "history";
 
@@ -391,7 +344,6 @@ export default function IncidentsPage({
     const sessionId = incident.sessionId;
     if (!sessionId) return [];
     const active = incident.id === activeId;
-    const source = active ? "active-session-refresh" : "persisted-session-refresh";
     return [{
       ...sessionOptions,
       staleTime: active ? 0 : Infinity,
@@ -399,7 +351,7 @@ export default function IncidentsPage({
       refetchOnReconnect: false,
       queryKey: ["incident-session", incident.id, sessionId, active ? incident.state : null],
       enabled: desktopHydrated,
-      queryFn: ({ signal }: { signal: AbortSignal }) => refreshIncidentSession(agent, incident, sessionId, source, signal),
+      queryFn: () => refreshIncidentSession(agent, incident, sessionId),
     }];
   }) }, localClient);
 

@@ -2,7 +2,7 @@ import type { JsonObject, JsonValue } from '../json.types'
 import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
@@ -210,13 +210,14 @@ function useConnectionForm(rowCount: number, editing: boolean, startNew: boolean
 export function IntegrationConnectionsPanel({ service, emptyAction, editConnectionId = null, startNew = false, onEditConnectionChange }: IntegrationConnectionsPanelProps) {
   const { t } = useTranslation();
   const formId = useId();
-  const { client, list, listPlugins } = useMemo(() => ({
-    client: new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } } }),
+  const client = useQueryClient();
+  const queryOptions = { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } as const;
+  const { list, listPlugins } = useMemo(() => ({
     list: () => service.list(),
     listPlugins: () => service.listPlugins(),
   }), [service]);
-  const connections = useQuery({ queryKey: ["connections"], queryFn: list }, client);
-  const catalog = useQuery({ queryKey: ["plugins"], queryFn: listPlugins, select: eligiblePlugins }, client);
+  const connections = useQuery({ ...queryOptions, queryKey: ["connections"], queryFn: list });
+  const catalog = useQuery({ ...queryOptions, queryKey: ["plugins"], queryFn: listPlugins, select: eligiblePlugins });
   const rows = connections.data ?? [];
   const listLoaded = connections.data !== undefined;
   const [advancedOpen, setAdvancedOpen] = useState(false);

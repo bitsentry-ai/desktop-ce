@@ -1,4 +1,5 @@
-import { useMutation, useQuery, QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { flushSync } from 'react-dom'
 import type { JsonInputObject } from '../json.types'
 import { useState, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
@@ -66,6 +67,25 @@ function getDesktopLlmApi(): DesktopLlmApi {
   }
 
   return desktopApi.llm as DesktopLlmApi
+}
+
+function isDesktopCliProbeResult(value: unknown): value is DesktopCliProbeResult {
+  if (typeof value !== 'object' || value === null) return false
+  return 'status' in value && (value.status === 'ready' || value.status === 'warning' || value.status === 'error') &&
+    'installed' in value && typeof value.installed === 'boolean' &&
+    'auth' in value && typeof value.auth === 'object' && value.auth !== null
+}
+
+function optionalProbe(value: unknown): DesktopCliProbeResult | undefined {
+  return isDesktopCliProbeResult(value) ? value : undefined
+}
+
+function isProviderSettingsRecord(value: unknown): value is ProviderSettingsRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Object.values(value).every((config) => {
+    if (typeof config !== 'object' || config === null) return false
+    return !('model' in config) || typeof config.model === 'string'
+  })
 }
 
 interface CodingAgentProviderState {
@@ -303,9 +323,10 @@ function createSettingsPatch(provider: ProviderId, state: CodingAgentProviderSta
 }
 
 interface ProviderPanelProps {
-  client: QueryClient
   meta: ProviderMeta
   state: CodingAgentProviderState
+  availableModels: string[]
+  loaded: boolean
   setState: React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
   isPrimary: boolean
   isPrimarySelectionPending: boolean
@@ -315,8 +336,6 @@ interface ProviderPanelProps {
   onProbe: (state: CodingAgentProviderState) => Promise<void> | void
   onSyncModels: () => Promise<number>
   onModelChange: (model: string) => Promise<void> | void
-  pendingAutosaves: Set<() => void>
-  autosaveBaselineKey: unknown
 }
 
 type SyncState = 'idle' | 'syncing' | 'synced' | 'error'
@@ -711,9 +730,10 @@ function ProviderPanelBody({
 }
 
 function ProviderPanel({
-  client,
   meta,
   state,
+  availableModels,
+  loaded,
   setState,
   isPrimary,
   isPrimarySelectionPending,
@@ -723,8 +743,6 @@ function ProviderPanel({
   onProbe,
   onSyncModels,
   onModelChange,
-  autosaveBaselineKey,
-  pendingAutosaves,
 }: ProviderPanelProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -748,17 +766,19 @@ function ProviderPanel({
     }),
     [binaryPath, codexArgs, enabled, opencodeArgs],
   )
-  const { schedule, cancel } = useDebouncedAutoSave({
+  const { schedule } = useDebouncedAutoSave({
     value: persistable,
     onSave: (next) => onSave({ ...state, ...next }),
-    baselineKey: autosaveBaselineKey,
   })
-
   const editProvider: ProviderStateSetter = (action) => {
-    const next = typeof action === 'function' ? action(state) : action
-    setState(next)
+    let next = state
+    flushSync(() => {
+      setState((previous) => {
+        next = typeof action === 'function' ? action(previous) : action
+        return next
+      })
+    })
     if (next.binaryPath !== binaryPath || next.enabled !== enabled || next.codexArgs !== codexArgs || next.opencodeArgs !== opencodeArgs) {
-      pendingAutosaves.add(cancel)
       schedule({ enabled: next.enabled, binaryPath: next.binaryPath, codexArgs: next.codexArgs, opencodeArgs: next.opencodeArgs })
     }
   }
@@ -772,7 +792,7 @@ function ProviderPanel({
       editProvider(next)
       await onProbe(next)
     },
-  }, client)
+  })
 
   async function handleSyncClick(): Promise<void> {
     setSyncState('syncing')
@@ -819,10 +839,10 @@ function ProviderPanel({
         }}
       />
 
-      {expanded && (
+      {expanded && loaded && (
         <ProviderPanelBody
           meta={meta}
-          state={state}
+          state={{ ...state, availableModels }}
           setState={editProvider}
           syncState={syncState}
           syncMessage={syncMessage}
@@ -885,9 +905,6 @@ export function CodingAgentProvidersSection({
     availableModels: PROVIDER_META.cursor.defaultModels,
     probing: false,
   })
-  const [pendingAutosaves] = useState(() => new Set<() => void>())
-  const [autosaveBaselineRevision, setAutosaveBaselineRevision] = useState(0)
-
   const getProviderSetter = useCallback((provider: ProviderId): ProviderStateSetter => {
     switch (provider) {
       case 'claude_code':
@@ -914,23 +931,17 @@ export function CodingAgentProvidersSection({
     }
   }, [claudeCode.model, codex.model, cursor.model, opencode.model])
 
-  const [settingsClient] = useState(() => new QueryClient())
   const { data: settingsResult } = useQuery({
     queryKey: ['coding-agent-settings'],
-    queryFn: async ({ signal }) => {
+    queryFn: async () => {
       const llmApi = getDesktopLlmApi()
-      const settings = await Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)
-      if (!signal.aborted && settings.some((result) => result.status === 'fulfilled')) {
-        pendingAutosaves.forEach((cancel) => cancel())
-        pendingAutosaves.clear()
-      }
-      return settings
+      return Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)
     },
     networkMode: 'always',
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-  }, settingsClient)
+  })
   const [appliedSettings, setAppliedSettings] = useState<typeof settingsResult>()
   if (settingsResult !== undefined && settingsResult !== appliedSettings) {
     setAppliedSettings(settingsResult)
@@ -941,45 +952,39 @@ export function CodingAgentProvidersSection({
         ...prev,
         enabled: settings.claudeCode.enabled,
         binaryPath: settings.claudeCode.binaryPath,
-        probe: settings.claudeCode.lastProbe as DesktopCliProbeResult | undefined,
+        probe: optionalProbe(settings.claudeCode.lastProbe),
       }))
       setCodex((prev) => ({
         ...prev,
         enabled: settings.codex.enabled,
         binaryPath: settings.codex.binaryPath,
         codexArgs: settings.codex.codexArgs,
-        probe: settings.codex.lastProbe as DesktopCliProbeResult | undefined,
+        probe: optionalProbe(settings.codex.lastProbe),
       }))
       setOpenCode((prev) => ({
         ...prev,
         enabled: settings.opencode.enabled,
         binaryPath: settings.opencode.binaryPath,
         opencodeArgs: settings.opencode.opencodeArgs,
-        probe: settings.opencode.lastProbe as DesktopCliProbeResult | undefined,
+        probe: optionalProbe(settings.opencode.lastProbe),
       }))
       setCursor((prev) => ({
         ...prev,
         enabled: settings.cursor.enabled,
         binaryPath: settings.cursor.binaryPath,
-        probe: settings.cursor.lastProbe as DesktopCliProbeResult | undefined,
+        probe: optionalProbe(settings.cursor.lastProbe),
       }))
     }
 
     const providerSettingsResult = settingsResult[1]
     if (providerSettingsResult.status === 'fulfilled') {
-      const providerSettings = providerSettingsResult.value as ProviderSettingsRecord
+      const providerSettings = isProviderSettingsRecord(providerSettingsResult.value) ? providerSettingsResult.value : {}
       applySavedModel(setClaudeCode, 'claude_code', providerSettings.claude_code?.model ?? '')
       applySavedModel(setCodex, 'codex', providerSettings.codex?.model ?? '')
       applySavedModel(setOpenCode, 'opencode', providerSettings.opencode?.model ?? '')
       applySavedModel(setCursor, 'cursor', providerSettings.cursor?.model ?? '')
     }
 
-    if (
-      localSettings.status === 'fulfilled' ||
-      providerSettingsResult.status === 'fulfilled'
-    ) {
-      setAutosaveBaselineRevision((current) => current + 1)
-    }
   }
 
   const handleSave = useCallback(
@@ -1182,12 +1187,10 @@ export function CodingAgentProvidersSection({
       </div>
       <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
         <ProviderPanel
-          client={settingsClient}
           meta={PROVIDER_META.codex}
-          state={{
-            ...codex,
-            availableModels: mergeDiscoveredModelIds('codex', codex.availableModels, discoveredModels),
-          }}
+          state={codex}
+          availableModels={mergeDiscoveredModelIds('codex', codex.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setCodex}
           isPrimary={primaryAgent === 'codex'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1197,16 +1200,12 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('codex', state)}
           onSyncModels={() => handleSyncModels('codex')}
           onModelChange={(model) => handleSaveModel('codex', model)}
-          pendingAutosaves={pendingAutosaves}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
-          client={settingsClient}
           meta={PROVIDER_META.cursor}
-          state={{
-            ...cursor,
-            availableModels: mergeDiscoveredModelIds('cursor', cursor.availableModels, discoveredModels),
-          }}
+          state={cursor}
+          availableModels={mergeDiscoveredModelIds('cursor', cursor.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setCursor}
           isPrimary={primaryAgent === 'cursor'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1216,16 +1215,12 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('cursor', state)}
           onSyncModels={() => handleSyncModels('cursor')}
           onModelChange={(model) => handleSaveModel('cursor', model)}
-          pendingAutosaves={pendingAutosaves}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
-          client={settingsClient}
           meta={PROVIDER_META.claude_code}
-          state={{
-            ...claudeCode,
-            availableModels: mergeDiscoveredModelIds('claude_code', claudeCode.availableModels, discoveredModels),
-          }}
+          state={claudeCode}
+          availableModels={mergeDiscoveredModelIds('claude_code', claudeCode.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setClaudeCode}
           isPrimary={primaryAgent === 'claude_code'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1235,16 +1230,12 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('claude_code', state)}
           onSyncModels={() => handleSyncModels('claude_code')}
           onModelChange={(model) => handleSaveModel('claude_code', model)}
-          pendingAutosaves={pendingAutosaves}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
-          client={settingsClient}
           meta={PROVIDER_META.opencode}
-          state={{
-            ...opencode,
-            availableModels: mergeDiscoveredModelIds('opencode', opencode.availableModels, discoveredModels),
-          }}
+          state={opencode}
+          availableModels={mergeDiscoveredModelIds('opencode', opencode.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setOpenCode}
           isPrimary={primaryAgent === 'opencode'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1254,8 +1245,6 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('opencode', state)}
           onSyncModels={() => handleSyncModels('opencode')}
           onModelChange={(model) => handleSaveModel('opencode', model)}
-          pendingAutosaves={pendingAutosaves}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
       </div>
     </section>

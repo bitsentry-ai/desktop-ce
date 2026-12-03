@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IntegrationActionPoliciesPort, IntegrationActionPolicy } from '@bitsentry-ce/components/services/contracts'
 import { IntegrationPermissions } from '@bitsentry-ce/components/settings/IntegrationPermissions'
@@ -18,7 +19,7 @@ function port(row: IntegrationActionPolicy, canEdit = true): IntegrationActionPo
   return { canEdit, list: vi.fn(async () => [row]), save: vi.fn(async () => ({ ok: true as const })), listUsers: vi.fn(async () => [{ id: 7, name: 'Pat', email: 'pat@example.com' }]) }
 }
 async function open(service: IntegrationActionPoliciesPort) {
-  const view = render(<IntegrationPermissions connectionId="connection" service={service} />)
+  const view = render(<QueryClientProvider client={new QueryClient()}><IntegrationPermissions connectionId="connection" service={service} /></QueryClientProvider>)
   const details = view.container.querySelector('details')!
   details.open = true
   fireEvent(details, new Event('toggle'))
@@ -56,14 +57,15 @@ describe('connection action permissions', () => {
       save: vi.fn(async () => ({ ok: true as const })),
       listUsers: vi.fn(async () => []),
     }
-    const view = render(<IntegrationPermissions connectionId="one" service={service} />)
+    const queryClient = new QueryClient()
+    const view = render(<QueryClientProvider client={queryClient}><IntegrationPermissions connectionId="one" service={service} /></QueryClientProvider>)
     const details = view.container.querySelector('details')!
     details.open = true
     fireEvent(details, new Event('toggle'))
     await screen.findByRole('table')
     expect(screen.getAllByText('read-one').length).toBeGreaterThan(0)
 
-    view.rerender(<IntegrationPermissions connectionId="two" service={service} />)
+    view.rerender(<QueryClientProvider client={queryClient}><IntegrationPermissions connectionId="two" service={service} /></QueryClientProvider>)
 
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByText('read-one')).toBeNull()

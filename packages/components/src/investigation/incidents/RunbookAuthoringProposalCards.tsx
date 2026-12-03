@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
 import { useCallback, useState } from "react";
 import { Ban, Check, RefreshCw } from "lucide-react";
@@ -83,16 +83,6 @@ function withSavedTitle(proposalId: string, title: string) {
   return (previous: Record<string, string>) => ({ ...previous, [proposalId]: title });
 }
 
-function mergeLiveProposalDecisions(
-  previous: Record<string, RunbookAuthoringProposalReview>,
-  liveProposals: RunbookAuthoringProposalReview[],
-) {
-  return {
-    ...previous,
-    ...Object.fromEntries(liveProposals.map((proposal) => [proposal.proposalId, proposal])),
-  };
-}
-
 export function RunbookAuthoringProposalCards({
   agent,
   incidentId,
@@ -128,27 +118,24 @@ export function RunbookAuthoringProposalCards({
   const canDecideProposals = sessionId !== null || incidentId.length > 0;
   const decisionSessionId = sessionId ?? undefined;
 
-  const refreshLiveProposals = useCallback((): Promise<RunbookAuthoringProposalReview[] | undefined> => {
-    if (!canDecideProposals) return Promise.resolve(undefined);
-
-    return agent.listRunbookAuthoringProposals({
+  const proposalsQuery = useQuery({
+    queryKey: ["runbook-proposal-cards", incidentId, sessionId],
+    queryFn: () => agent.listRunbookAuthoringProposals({
       sessionId: decisionSessionId,
       incidentThreadId: incidentId,
-    }).then((liveProposals) => {
-      setDecisionStateByProposalId((previous) => mergeLiveProposalDecisions(previous, liveProposals));
-      return liveProposals;
-    }).catch(() => undefined);
-  }, [agent, canDecideProposals, decisionSessionId, incidentId]);
-
-  const [client] = useState(() => new QueryClient());
-  useQuery({
-    queryKey: ["runbook-proposal-cards", incidentId, sessionId],
-    queryFn: async () => await refreshLiveProposals() ?? [],
+    }).catch(() => []),
     enabled: canDecideProposals,
     gcTime: 0,
     staleTime: Infinity,
     networkMode: "always",
-  }, client);
+  });
+  const { refetch } = proposalsQuery;
+  const refreshLiveProposals = useCallback(async (): Promise<RunbookAuthoringProposalReview[] | undefined> => {
+    if (!canDecideProposals) return undefined;
+    const result = await refetch();
+    return result.data;
+  }, [canDecideProposals, refetch]);
+  const liveProposalsById = new Map((proposalsQuery.data ?? []).map((proposal) => [proposal.proposalId, proposal]));
 
   const { canOperate, operatorTitle } = useActionPermissions();
   const runbookPermissions = useRunbookPermissions();
@@ -193,7 +180,7 @@ export function RunbookAuthoringProposalCards({
     <div className="ml-10 space-y-3">
       {proposals.map((initialProposal) => {
         const proposal =
-          decisionStateByProposalId[initialProposal.proposalId] ?? initialProposal;
+          decisionStateByProposalId[initialProposal.proposalId] ?? liveProposalsById.get(initialProposal.proposalId) ?? initialProposal;
         const isPending = proposal.status === "pending_approval";
         const isBusy = pendingProposalId === proposal.proposalId;
         const revisionDraft = revisionDraftByProposalId[proposal.proposalId] ?? "";

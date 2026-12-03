@@ -63,6 +63,15 @@ export function installI18n({ locale, detectLocale = true, loadResources }: Loca
   let ready = hasLocaleResources(initialLocale);
   let active = true;
 
+  function persistLocale() {
+    if (locale === undefined || typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    } catch {
+      return undefined;
+    }
+  }
+
   async function load() {
     let language = initialLocale;
     try {
@@ -74,13 +83,7 @@ export function installI18n({ locale, detectLocale = true, loadResources }: Loca
     if (instance.language !== language) await instance.changeLanguage(language);
     if (!active) return;
     if (typeof document !== "undefined") document.documentElement.lang = language;
-    if (locale === language && typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
-      } catch {
-        /* ignore storage errors */
-      }
-    }
+    if (locale === language) persistLocale();
     ready = true;
     listeners.forEach((notify) => { notify(); });
   }

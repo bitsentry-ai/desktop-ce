@@ -312,7 +312,10 @@ function publishPrompt(next: Prompt | null) {
   listeners.forEach((listener) => { listener(); });
 }
 
+let desktopFeedbackPromptsInstalled = false;
+
 export function installDesktopFeedbackPrompts(capture: CaptureDesktopAnalyticsEvent) {
+  desktopFeedbackPromptsInstalled = true;
   const handleTerminalAnalytics = (event: Event) => {
     const detail = readTerminalAnalyticsDetail(event);
     if (detail === null || detail.status !== "completed") return;
@@ -327,6 +330,7 @@ export function installDesktopFeedbackPrompts(capture: CaptureDesktopAnalyticsEv
   };
   window.addEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
   return () => {
+    desktopFeedbackPromptsInstalled = false;
     window.removeEventListener("bitsentry:runbook-terminal-analytics", handleTerminalAnalytics);
     publishPrompt(null);
   };
@@ -339,6 +343,7 @@ export interface DesktopBetaFeedbackPromptsProps {
 export function DesktopBetaFeedbackPrompts({
   captureDesktopAnalyticsEvent = () => {},
 }: DesktopBetaFeedbackPromptsProps) {
+  if (!desktopFeedbackPromptsInstalled) throw new Error("installDesktopFeedbackPrompts(capture) must run at app startup before DesktopBetaFeedbackPrompts renders");
   const { t } = useTranslation();
   const current = useSyncExternalStore(subscribe, readPrompt, readPrompt);
   const promptKind = current?.kind ?? null;

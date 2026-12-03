@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { webcrypto } from 'node:crypto'
 import {
   IntegrationOperationService,
@@ -25,6 +26,7 @@ import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/con
 import type { RunbookAuthoringProposalReview, RunbookExecutionStatus, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 
 const INCIDENT = 'incident-1'
 const connectionId = '11111111-1111-4111-8111-111111111111'
@@ -118,8 +120,11 @@ function Panel({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, 
   )
 }
 
+const queryClient = new QueryClient()
+let stopExecutionEvents: () => void
+
 function Host(props: Parameters<typeof Panel>[0]) {
-  return <BitsentryServicesProvider services={services}><Panel {...props} /></BitsentryServicesProvider>
+  return <QueryClientProvider client={queryClient}><BitsentryServicesProvider services={services}><Panel {...props} /></BitsentryServicesProvider></QueryClientProvider>
 }
 
 const panel = () => document.querySelector('aside') as HTMLElement
@@ -146,6 +151,7 @@ function renderBusyIncident() {
 }
 
 beforeEach(() => {
+  stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   // jsdom lacks the pointer and scroll APIs the Radix Select uses.
   Object.assign(Element.prototype, {
     hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined,
@@ -153,13 +159,17 @@ beforeEach(() => {
   })
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   localStorage.clear()
+  window.dispatchEvent(new Event('bitsentry:results-updated'))
   proposals.current = []
   scrolled.length = 0
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
 afterEach(() => {
-  cleanup()
   localStorage.clear()
+  window.dispatchEvent(new Event('bitsentry:results-updated'))
+  cleanup()
+  stopExecutionEvents()
+  queryClient.clear()
   vi.useRealTimers()
 })
 
@@ -411,7 +421,9 @@ describe('opening the panel', () => {
     await act(async () => { fireEvent.click(button) })
     expect(panel().contains(document.activeElement)).toBe(true)
 
-    await act(async () => { fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' }) })
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement)) throw new Error('Artifacts panel did not receive focus')
+    fireEvent.keyDown(active, { key: 'Escape' })
 
     expect(panelIsOpen()).toBe(false)
     expect(document.activeElement).toBe(button)

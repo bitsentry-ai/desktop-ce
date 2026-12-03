@@ -1,8 +1,7 @@
-import { useQuery, QueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useRunbookResultHistory } from "./executionEvents";
 import { useActionPermissions } from "../services/context";
 import {
-  useMemo,
-  useSyncExternalStore,
   useState,
   type ReactNode,
 } from "react";
@@ -80,99 +79,11 @@ interface ResultTraceMemory {
   execution: RunbookExecutionRecord | null;
 }
 
-type RunbookExecutionEvent = {
-  resultId: string;
-  executionId: string;
-  incidentThreadId?: string | null;
-  execution: RunbookExecutionRecord;
-};
-
-function mergeExecutionEventIntoResults(
-  previous: StoredRunResult[],
-  event: RunbookExecutionEvent,
-): StoredRunResult[] {
-  const { resultId, executionId, incidentThreadId, execution } = event;
-  const existing = previous.find((item) => item.id === resultId);
-  if (existing === undefined) {
-    return [{
-      id: resultId,
-      executionId,
-      incidentThreadId: incidentThreadId ?? undefined,
-      runbookId: execution.runbookId,
-      runbookTitle: execution.runbookTitle,
-      status: execution.status,
-      startedAt: execution.startedAt,
-      completedAt: execution.completedAt,
-      completionReason: execution.completionReason,
-    }, ...previous];
-  }
-  return previous.map((result) => {
-    if (result.id !== resultId) return result;
-    return {
-      ...result,
-      executionId,
-      incidentThreadId: incidentThreadId ?? result.incidentThreadId,
-      runbookId: execution.runbookId,
-      runbookTitle: execution.runbookTitle,
-      status: execution.status,
-      startedAt: result.startedAt.length === 0 ? execution.startedAt : result.startedAt,
-      completedAt: execution.completedAt ?? result.completedAt,
-      completionReason: execution.completionReason ?? result.completionReason,
-    };
-  });
-}
-
-const RESULTS_KEY = "bitsentry_results";
-const LEGACY_RESULTS_KEY = "bitsentry_investigations";
-const RESULT_TRACES_KEY = "bitsentry_result_traces";
-const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function isUuid(value: string | undefined): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
-}
-
-function loadResults(): StoredRunResult[] {
-  try {
-    const raw =
-      localStorage.getItem(RESULTS_KEY) ??
-      localStorage.getItem(LEGACY_RESULTS_KEY);
-    if (raw === null) return [];
-    const parsed = JSON.parse(raw) as StoredRunResult[];
-    return parsed.map((item) => {
-      if (item.status === "running" && item.executionId === undefined) {
-        return { ...item, status: "failed" };
-      }
-
-      return item;
-    });
-  } catch {
-    return [];
-  }
-}
-
-function loadResultTraces(): Record<string, ResultTraceMemory> {
-  try {
-    const raw =
-      localStorage.getItem(RESULT_TRACES_KEY) ??
-      localStorage.getItem(LEGACY_RESULT_TRACES_KEY);
-    if (raw === null) return {};
-    const parsed = JSON.parse(raw) as Record<
-      string,
-      { execution?: RunbookExecutionRecord | null }
-    >;
-    return Object.fromEntries(
-      Object.entries(parsed).map(([key, value]) => [
-        key,
-        {
-          execution: value?.execution ?? null,
-        },
-      ]),
-    );
-  } catch {
-    return {};
-  }
 }
 
 const RUN_RESULT_STATUSES = new Set<string>([
@@ -799,43 +710,6 @@ function ResultsList({
   );
 }
 
-function resultHistory(runbooks: ReturnType<typeof useRunbooksService>) {
-  let snapshot = { results: loadResults(), traceMap: loadResultTraces() };
-  const listeners = new Set<() => void>();
-  const publish = (results: StoredRunResult[], id: string, execution: RunbookExecutionRecord) => {
-    snapshot = { results, traceMap: { ...snapshot.traceMap, [id]: { execution } } };
-    listeners.forEach((notify) => notify());
-  };
-  return {
-    getSnapshot: () => snapshot,
-    subscribe: (notify: () => void) => {
-      listeners.add(notify);
-      const stop = runbooks.onExecutionEvent((event) => {
-        publish(mergeExecutionEventIntoResults(snapshot.results, event), event.resultId, event.execution);
-      });
-      return () => { listeners.delete(notify); stop(); };
-    },
-    async load(result: StoredRunResult, signal: AbortSignal) {
-      if (!isUuid(result.executionId)) return null;
-      const cached = snapshot.traceMap[result.id]?.execution;
-      if (cached?.executionId === result.executionId) return cached;
-      const execution = await runbooks.getExecution(result.executionId);
-      if (signal.aborted || execution === null || snapshot.traceMap[result.id]?.execution !== cached) return execution;
-      const results = snapshot.results.map((item) => {
-        if (item.id !== result.id) return item;
-        return {
-          ...item,
-          status: execution.status,
-          completedAt: execution.completedAt ?? item.completedAt,
-          completionReason: execution.completionReason ?? item.completionReason,
-        };
-      });
-      publish(results, result.id, execution);
-      return execution;
-    },
-  };
-}
-
 export default function ResultsPage() {
   const { t } = useTranslation();
   const runbooks = useRunbooksService();
@@ -845,9 +719,7 @@ export default function ResultsPage() {
   const activeId = searchParams.get("id");
   const runbookFilter = searchParams.get("runbook");
   const viewMode = searchParams.get("view");
-  const history = useMemo(() => resultHistory(runbooks), [runbooks]);
-  const { results, traceMap } = useSyncExternalStore(history.subscribe, history.getSnapshot, history.getSnapshot);
-  const [client] = useState(() => new QueryClient());
+  const { results, traceMap } = useRunbookResultHistory();
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
   const { canOperate, operatorTitle } = useActionPermissions();
   // Which panel shows below lg; at lg+ all three are visible side by side.
@@ -884,19 +756,18 @@ export default function ResultsPage() {
 
   const activeResult =
     sortedResults.find((result) => result.id === activeId) ?? null;
-  let activeExecution: RunbookExecutionRecord | null = null;
-  if (activeId !== null) {
-    activeExecution = traceMap[activeId]?.execution ?? null;
-  }
-
-  useQuery({
+  const executionQuery = useQuery({
     queryKey: ["result-execution", activeId, activeResult?.executionId],
     enabled: isUuid(activeResult?.executionId),
-    queryFn: ({ signal }) => activeResult === null ? null : history.load(activeResult, signal),
+    queryFn: () => {
+      const executionId = activeResult?.executionId;
+      return isUuid(executionId) ? runbooks.getExecution(executionId) : Promise.resolve(null);
+    },
     networkMode: "always",
     retry: false,
     refetchOnWindowFocus: false,
-  }, client);
+  });
+  const activeExecution = executionQuery.data ?? (activeId === null ? null : traceMap[activeId]?.execution ?? null);
 
   const [previousActiveExecution, setPreviousActiveExecution] = useState(activeExecution);
   if (previousActiveExecution !== activeExecution) {

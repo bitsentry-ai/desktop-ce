@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 
 import { BookOpen, Plus } from "../../icons";
 import { Button } from "../../ui/button";
@@ -169,6 +169,7 @@ export function RunbookEditorView({
   onSubmitRunDialog,
   t,
 }: RunbookEditorViewProps) {
+  const [dragRevision, setDragRevision] = useState(0);
   const currentTimeoutMinutes = resolvedIdleTimeoutMinutes(runbook);
   const currentTimeoutLabel =
     idleTimeoutPresets.find((preset) => preset.value === currentTimeoutMinutes)
@@ -228,9 +229,13 @@ export function RunbookEditorView({
         {runbook.actions.length > 0 && (
           <DragDropProvider
             onDragStart={onActionDragStart}
-            onDragEnd={onActionDragEnd}
+            onDragEnd={(event) => {
+              onActionDragEnd(event);
+              setDragRevision((revision) => revision + 1);
+            }}
           >
             <RunbookActionList
+              key={dragRevision}
               className="max-w-[960px]"
               actions={runbook.actions}
               SortableItem={SortableItem}

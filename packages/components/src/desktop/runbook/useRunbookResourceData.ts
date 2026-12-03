@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import {
   getCatalogModelIds,
   getModelDisplayName,
+  modelCatalogProviderKeySchema,
   type ModelCatalogProviderKey,
 } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
@@ -38,10 +39,16 @@ function providerModelIds(provider: LLMProviderDto): string[] {
 const resourceOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
 const providerKey = ["runbook-llm-providers"] as const;
 
+let runbookProviderUpdatesInstalled = false;
+
 export function installRunbookProviderUpdates(client: QueryClient) {
+  runbookProviderUpdatesInstalled = true;
   const refresh = () => { void client.invalidateQueries({ queryKey: providerKey }); };
   window.addEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
-  return () => { window.removeEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh); };
+  return () => {
+    runbookProviderUpdatesInstalled = false;
+    window.removeEventListener(LLM_PROVIDERS_UPDATED_EVENT, refresh);
+  };
 }
 
 async function loadLlmProviders(): Promise<LLMProviderDto[]> {
@@ -82,21 +89,22 @@ async function loadLlmProviders(): Promise<LLMProviderDto[]> {
     if (config.model.length > 0) {
       model = config.model;
     }
+    const catalogProviderKey = modelCatalogProviderKeySchema.safeParse(providerKey).data;
+    let availableModels = config.model.length > 0 ? [config.model] : [];
+    if (catalogProviderKey !== undefined) {
+      availableModels = mergeProviderModels(catalogProviderKey, config.availableModels, config.model);
+    }
 
     return {
       id: providerKey,
-      providerKey: providerKey as LLMProviderDto["providerKey"],
+      providerKey: catalogProviderKey ?? "openai_compatible",
       displayName: displayNames.get(providerKey) ?? providerKey,
       providerType: providerTypes.get(providerKey) ?? "third_party",
       baseUrl: config.baseUrl,
       hasApiKey: config.hasApiKey,
       isConfigured: config.hasApiKey,
       model,
-      availableModels: mergeProviderModels(
-        providerKey as ModelCatalogProviderKey,
-        config.availableModels,
-        config.model,
-      ),
+      availableModels,
       isPrimary: config.isPrimary,
       isSelectable: config.isSelectable,
       lastTestedAt: null,
@@ -112,6 +120,7 @@ export function useRunbookResourceData({
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
+  if (!runbookProviderUpdatesInstalled) throw new Error("installRunbookProviderUpdates(queryClient) must run at app startup before useRunbookResourceData renders");
   const id = useId();
   const [source, setSource] = useState({ ipcInvoke, version: 0 });
   if (source.ipcInvoke !== ipcInvoke) setSource({ ipcInvoke, version: source.version + 1 });

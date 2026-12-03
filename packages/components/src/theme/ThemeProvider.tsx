@@ -3,35 +3,49 @@ import { themeSchema, type Theme, type ThemeProviderProps } from "./theme.types"
 import { ThemeContext } from "./ThemeContext";
 
 const listeners = new Set<() => void>();
+let theme = readTheme();
 
 function readTheme(): Theme {
   if (typeof window === "undefined") return "light";
   return themeSchema.safeParse(window.localStorage.getItem("theme")).data ?? themeSchema.enum.light;
 }
 
-function applyTheme(theme: Theme) {
-  localStorage.setItem("theme", theme);
-  document.documentElement.classList.toggle("dark", theme === "dark");
+function applyTheme(next: Theme) {
+  window.localStorage.setItem("theme", next);
+  document.documentElement.classList.toggle("dark", next === "dark");
 }
 
-export function installTheme() {
-  applyTheme(readTheme());
+function publish(next: Theme) {
+  theme = next;
+  applyTheme(next);
+  listeners.forEach((notify) => { notify(); });
 }
 
-export function toggleTheme() {
-  applyTheme(readTheme() === "light" ? "dark" : "light");
-  listeners.forEach((notify) => notify());
+function storageChanged(event: StorageEvent) {
+  if (event.key !== "theme") return;
+  publish(readTheme());
 }
 
 function subscribeTheme(notify: () => void) {
   listeners.add(notify);
-  return () => { listeners.delete(notify); };
+  if (listeners.size === 1) {
+    applyTheme(theme);
+    window.addEventListener("storage", storageChanged);
+  }
+  return () => {
+    listeners.delete(notify);
+    if (listeners.size === 0) window.removeEventListener("storage", storageChanged);
+  };
+}
+
+export function toggleTheme() {
+  publish(theme === "light" ? "dark" : "light");
 }
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  const current = useSyncExternalStore(subscribeTheme, () => theme, () => theme);
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme: current, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );

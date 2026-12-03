@@ -27,22 +27,24 @@ const released = { metaKey: false, ctrlKey: false };
 let modifiers = released;
 const listeners = new Set<() => void>();
 
+const update = ({ metaKey, ctrlKey }: typeof released) => {
+  if (modifiers.metaKey === metaKey && modifiers.ctrlKey === ctrlKey) return;
+  modifiers = { metaKey, ctrlKey };
+  listeners.forEach((notify) => notify());
+};
+
+const reset = () => { update(released); };
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-export function installComposerModifiers() {
-  const update = ({ metaKey, ctrlKey }: typeof released) => {
-    if (modifiers.metaKey === metaKey && modifiers.ctrlKey === ctrlKey) return;
-    modifiers = { metaKey, ctrlKey };
-    listeners.forEach((notify) => notify());
-  };
-  const reset = () => { update(released); };
-  window.addEventListener("keydown", update);
-  window.addEventListener("keyup", update);
-  window.addEventListener("blur", reset);
+  if (listeners.size === 1) {
+    window.addEventListener("keydown", update);
+    window.addEventListener("keyup", update);
+    window.addEventListener("blur", reset);
+  }
   return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
     window.removeEventListener("keydown", update);
     window.removeEventListener("keyup", update);
     window.removeEventListener("blur", reset);

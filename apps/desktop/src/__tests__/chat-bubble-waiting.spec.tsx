@@ -2,6 +2,7 @@
 
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatBubble, hasWaitingAgentIndicator } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
@@ -12,6 +13,16 @@ import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
 spyOnTranslation((key) => traitTranslations.get(key) ?? key)
+
+const queryClient = new QueryClient();
+
+function withQueryClient(ui: React.ReactElement) {
+  return <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>;
+}
+
+function renderComposer(ui: React.ReactElement) {
+  return render(withQueryClient(ui));
+}
 
 let traitTranslations = new Map(Object.entries({
   "common.traitsDropdown.reasoning": "Reasoning",
@@ -27,6 +38,7 @@ let traitTranslations = new Map(Object.entries({
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   vi.useRealTimers();
   traitTranslations = new Map(Object.entries({
     "common.traitsDropdown.reasoning": "Reasoning",
@@ -192,7 +204,7 @@ describe("ChatBubble waiting state", () => {
   });
 
   it("keeps the pre-snapshot response fallback visible before an agent bubble exists", () => {
-    render(
+    renderComposer(
       <Composer
         prompt=""
         onPromptChange={vi.fn()}
@@ -273,7 +285,7 @@ describe("Composer traits", () => {
       "common.traitsDropdown.reasoningUltrathinkShort": "Ultra",
     }));
 
-    render(
+    renderComposer(
       <Composer
         prompt=""
         onPromptChange={vi.fn()}
@@ -314,7 +326,7 @@ describe("Composer traits", () => {
   it("submits the current thinking value from a derived option", () => {
     const onSend = vi.fn();
 
-    render(<Composer {...composerProps(derivedThinkingModel(), onSend, true)} />);
+    renderComposer(<Composer {...composerProps(derivedThinkingModel(), onSend, true)} />);
 
     fireEvent.click(screen.getByRole("button", { name: "common.incidents.sendMessage" }));
 
@@ -327,14 +339,14 @@ describe("Composer traits", () => {
     const onSend = vi.fn();
     const highEffortModel = derivedEffortModel("derived-high", "high");
     const lowEffortModel = derivedEffortModel("derived-low", "low");
-    const { rerender } = render(<Composer {...composerProps(highEffortModel, onSend)} />);
+    const { rerender } = renderComposer(<Composer {...composerProps(highEffortModel, onSend)} />);
 
     fireEvent.click(screen.getByRole("button", { name: "common.incidents.sendMessage" }));
     expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({
       traitValues: expect.objectContaining({ effort: "high" }),
     }));
 
-    rerender(<Composer {...composerProps(lowEffortModel, onSend)} />);
+    rerender(withQueryClient(<Composer {...composerProps(lowEffortModel, onSend)} />));
     fireEvent.click(screen.getByRole("button", { name: "common.incidents.sendMessage" }));
     expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({
       traitValues: expect.objectContaining({ effort: "low" }),
@@ -344,7 +356,7 @@ describe("Composer traits", () => {
   it("submits the selected fallback CLI effort", () => {
     const onSend = vi.fn();
 
-    render(
+    renderComposer(
       <Composer
         prompt="QA effort fallback"
         onPromptChange={vi.fn()}

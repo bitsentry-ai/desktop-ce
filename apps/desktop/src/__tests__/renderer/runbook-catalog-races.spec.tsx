@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { useRunbookCatalogFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useRunbookCatalogFlow, installRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
 import type { RunbookRecord } from "@bitsentry-ce/components/services";
 
 const first: RunbookRecord = {
@@ -23,17 +23,34 @@ const options = {
   navigateToRunbook: () => {},
   navigateToRunbooks: () => {},
 };
+let client: QueryClient;
+let stopCatalog: () => void;
+
 function Wrapper({ children }: { children: ReactNode }) {
-  const [client] = useState(() => new QueryClient());
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+beforeEach(() => {
+  client = new QueryClient();
+  stopCatalog = installRunbookCatalogUpdates(client, () => undefined);
+});
+
 afterEach(() => {
   cleanup();
+  stopCatalog();
   localStorage.clear();
 });
 
 describe("runbook catalog save races", () => {
+  it("adopts an active update before the first draft has initialized", () => {
+    const { result } = renderHook(() => useRunbookCatalogFlow({ ...options, activeId: "a" }), { wrapper: Wrapper });
+    expect(result.current.editingRunbook).toBeNull();
+    act(() => {
+      result.current.replaceRunbook({ ...first, revisionNumber: 2, title: "Loaded update" });
+    });
+    expect(result.current.editingRunbook?.title).toBe("Loaded update");
+  });
+
   it("does not replace the newly selected draft with a previous runbook save", async () => {
     const { result, rerender } = renderHook(
       ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { useCallback, useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { webcrypto } from 'node:crypto'
@@ -59,9 +60,11 @@ function operation(overrides: Partial<IntegrationOperation> = {}): IntegrationOp
 }
 /** The rail of one conversation, open on its deliveries. */
 const deliveriesRail = (threadId: string, deliveries: IntegrationDeliveriesPort) => (
-  <BitsentryServicesProvider services={services}>
-    <IncidentIntegrationsRail threadId={threadId} disabled={false} isOpen view="deliveries" onViewChange={() => undefined} onClose={() => undefined} deliveries={deliveries} />
-  </BitsentryServicesProvider>
+  <QueryClientProvider client={new QueryClient()}>
+    <BitsentryServicesProvider services={services}>
+      <IncidentIntegrationsRail threadId={threadId} disabled={false} isOpen view="deliveries" onViewChange={() => undefined} onClose={() => undefined} deliveries={deliveries} />
+    </BitsentryServicesProvider>
+  </QueryClientProvider>
 )
 const resourcesPort = (rows: { current: IntegrationResource[] }): IntegrationResourcesPort => ({ list: vi.fn(async () => rows.current), select: vi.fn(async () => undefined) })
 const delivery = (overrides: Partial<IntegrationDelivery> = {}): IntegrationDelivery => ({
@@ -71,14 +74,14 @@ const deliveriesPort = (rows: { current: IntegrationDelivery[] }): IntegrationDe
 const operationsPort = (rows: { current: IntegrationOperation[] }): IntegrationOperationsPort => ({ list: vi.fn(async () => rows.current), approve: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) })
 
 /** An Incident host: its own Runbook rail flag, the two header entry points, the chat composer and the rail. */
-function Host({ resources, operations, deliveries, threadId = 'incident-1', runbookOpenAtStart = false, disabled = false }: {
+function RailHost({ resources, operations, deliveries, threadId = 'incident-1', runbookOpenAtStart = false, disabled = false }: {
   resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; deliveries?: IntegrationDeliveriesPort; threadId?: string; runbookOpenAtStart?: boolean; disabled?: boolean
 }) {
   const [runbookOpen, setRunbookOpen] = useState(runbookOpenAtStart)
   const closeRunbookRail = useCallback(() => { setRunbookOpen(false) }, [])
   const rail = useIntegrationsRailState({ incidentId: threadId, runbookRailOpen: runbookOpen, closeRunbookRail, resources, operations, deliveries })
   return (
-    <BitsentryServicesProvider services={services}>
+      <BitsentryServicesProvider services={services}>
       <button type="button" aria-pressed={runbookOpen} onClick={() => { setRunbookOpen((open) => !open) }}>Runbook Results</button>
       <IntegrationsRailTriggers state={rail} />
       <textarea aria-label="Message" />
@@ -86,8 +89,13 @@ function Host({ resources, operations, deliveries, threadId = 'incident-1', runb
         threadId={threadId} disabled={disabled} isOpen={rail.open} view={rail.view} focusOnOpen={rail.openedByUser}
         onViewChange={rail.setView} onClose={rail.close} resources={resources} operations={operations} deliveries={deliveries} data={rail.data}
       />
-    </BitsentryServicesProvider>
+      </BitsentryServicesProvider>
   )
+}
+
+function Host(props: Parameters<typeof RailHost>[0]) {
+  const [queryClient] = useState(() => new QueryClient())
+  return <QueryClientProvider client={queryClient}><RailHost {...props} /></QueryClientProvider>
 }
 
 const railElement = () => document.querySelector('aside') as HTMLElement
@@ -247,10 +255,12 @@ describe('the integrations rail beside the Incident chat', () => {
     const trigger = await sourcesTrigger()
 
     trigger.focus()
-    await act(async () => { fireEvent.click(trigger) })
+    fireEvent.click(trigger)
     expect(railElement().contains(document.activeElement)).toBe(true)
 
-    await act(async () => { fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' }) })
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement)) throw new Error('Rail did not receive focus')
+    fireEvent.keyDown(active, { key: 'Escape' })
 
     expect(railIsOpen()).toBe(false)
     expect(document.activeElement).toBe(trigger)

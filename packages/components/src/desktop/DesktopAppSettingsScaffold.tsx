@@ -1,5 +1,6 @@
 import type { JsonInputObject } from '../json.types'
 import {
+  useCallback,
   useState,
   type ReactNode,
 } from "react";
@@ -39,7 +40,6 @@ import {
   type SettingsSectionNavItem,
 } from "../settings/SettingsSectionNav";
 import { HelpSection } from "../tutorial/HelpSection";
-import { useDomRef } from "../hooks/useDomRef";
 import { useToast } from "../hooks/use-toast";
 import { Button } from "../ui/button";
 import type { SettingsSectionLink } from "../layout/Navbar";
@@ -223,27 +223,6 @@ async function resetDesktopDatabase({
   }
 }
 
-function observeSettingsTarget(header: HTMLDivElement) {
-  let scrolled: string | undefined;
-  const scroll = () => {
-    const targetId = header.dataset.settingsTarget ?? "";
-    if (!targetId) { scrolled = undefined; return; }
-    if (scrolled === targetId) return;
-    if (header.dataset.scrollToSection === "true") {
-      const element = document.getElementById(targetId);
-      if (element === null || !header.contains(element)) return;
-      element.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else {
-      header.scrollIntoView({ block: "nearest" });
-    }
-    scrolled = targetId;
-  };
-  scroll();
-  const observer = new MutationObserver(scroll);
-  observer.observe(header, { childList: true, subtree: true, attributes: true, attributeFilter: ["id", "data-settings-target", "data-scroll-to-section"] });
-  return () => { observer.disconnect(); };
-}
-
 export function DesktopAppSettingsScaffold({
   primaryAgent,
   isPrimarySelectionPending,
@@ -284,7 +263,19 @@ export function DesktopAppSettingsScaffold({
   const scrollsToTarget =
     targetId !== activeId || extraSectionIds.includes(targetId);
 
-  const headerRef = useDomRef(observeSettingsTarget);
+  const headerRef = useCallback((header: HTMLDivElement | null) => {
+    if (header === null) return;
+    const targetId = header.dataset.settingsTarget ?? "";
+    if (targetId.length === 0) return;
+    if (header.dataset.scrollToSection !== "true") {
+      header.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const element = document.getElementById(targetId);
+    if (element !== null && header.contains(element)) {
+      element.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
 
   const handleResetDatabaseDialogChange = (open: boolean) => {
     if (open) {
@@ -440,6 +431,7 @@ export function DesktopAppSettingsScaffold({
         this list stay in sync. The body is capped at 880px.
       */}
       <div
+        key={`${activeId}:${targetId}`}
         ref={headerRef}
         data-settings-target={targetId}
         data-scroll-to-section={scrollsToTarget}

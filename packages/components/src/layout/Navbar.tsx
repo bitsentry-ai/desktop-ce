@@ -1,9 +1,9 @@
-import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
 import type { JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
-import React, { useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import React, { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
 import {
@@ -177,7 +177,12 @@ function shownIncidentNavItems(incidents: IncidentNavItem[]): IncidentNavItem[] 
   return incidents.filter((incident) => incident.archived !== true).slice(0, SHOWN_INCIDENT_LIMIT);
 }
 
-export function installNavbar(client: QueryClient, services: NavbarServices) {
+let startMainTour: (() => void) | undefined;
+let navbarInstalled = false;
+
+export function installNavbar(client: QueryClient, services: NavbarServices, onIncidentsReady?: () => void) {
+  navbarInstalled = true;
+  startMainTour = onIncidentsReady;
   let activeIncidentId: string | null = null;
   const stopOutcomes = useIncidentListStore.subscribe((state, previous) => {
     if (state.incidents === previous.incidents) return;
@@ -198,6 +203,21 @@ export function installNavbar(client: QueryClient, services: NavbarServices) {
   const runsChanged = () => { client.setQueriesData({ queryKey: ["navbar-results"] }, readLocalResultNavItems()); };
   const runbooksChanged = () => { client.setQueriesData({ queryKey: ["navbar-runbooks"] }, readLocalRunbookNavItems()); };
   const attentionChanged = () => { void client.invalidateQueries({ queryKey: ["navbar-attention"] }); };
+  let loadGeneration = 0;
+  const loadIncidents = (pathname: string) => {
+    loadGeneration += 1;
+    const generation = loadGeneration;
+    if (isDesktop) {
+      if (!navbarAccordionState.open.has("/incidents") || !hasDesktopIncidentsApi()) return;
+      const load = useIncidentListStore.getState().loadedFrom === "desktop" ? refreshDesktopIncidentPreviews() : loadDesktopIncidentList();
+      void load.catch((error: unknown) => { console.error("Failed to load incidents for navbar:", error); });
+      return;
+    }
+    if (!navbarAccordionState.open.has("/incidents")) return;
+    void loadWebIncidentList(services, pathname, () => generation !== loadGeneration).catch((error: unknown) => {
+      console.error("Failed to load incidents for navbar:", error);
+    });
+  };
   window.addEventListener("bitsentry:runbooks-updated", runbooksChanged);
   window.addEventListener("bitsentry:results-updated", runsChanged);
   window.addEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, attentionChanged);
@@ -209,8 +229,11 @@ export function installNavbar(client: QueryClient, services: NavbarServices) {
         navbarAccordionState.autoOpenedPath = ACCORDION_PAGES.includes(pathname) ? pathname : null;
         if (navbarAccordionState.autoOpenedPath !== null) navbarAccordionState.open = new Set([...navbarAccordionState.open, pathname]);
       }
+      loadIncidents(pathname);
     },
     dispose() {
+      navbarInstalled = false;
+      startMainTour = undefined;
       stopAgent?.();
       stopOutcomes();
       window.removeEventListener("bitsentry:runbooks-updated", runbooksChanged);
@@ -670,7 +693,7 @@ function subscribeToDebugState(notify: () => void) {
 function UpdateIslandButton({ client }: { client: QueryClient }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const state = useDesktopUpdaterState("navbar", undefined, client);
+  const state = useDesktopUpdaterState("navbar", client);
   const [busy, setBusy] = useState(false);
   const debugState = useSyncExternalStore(subscribeToDebugState, readDebugUpdateIslandState, readDebugUpdateIslandState);
 
@@ -794,6 +817,7 @@ const Navbar = ({
   adminSettingsExtraSections = [],
   appSettingsExtraSections = [],
 }: NavbarProps) => {
+  if (!navbarInstalled) throw new Error("installNavbar(queryClient, services) must run at app startup before Navbar renders");
   const { t } = useTranslation();
   const formatters = useFormatters();
   const now = useNow();
@@ -808,6 +832,12 @@ const Navbar = ({
     setRailOpenFor(next ? railLocation : null);
   };
   const navRef = useRailEscapeRef(setRailOpenFor);
+  const incidentsTourRef = useCallback((link: HTMLAnchorElement) => {
+    if (link === null) return;
+    const start = startMainTour;
+    startMainTour = undefined;
+    start?.();
+  }, []);
   const navigate = useNavigate();
   const currentPath = location.pathname;
   const { user } = useAuthSession();
@@ -832,16 +862,17 @@ const Navbar = ({
   } | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = React.useState("");
   const [isDeletingRunbook, setIsDeletingRunbook] = React.useState(false);
-  const sharedClient = useContext(QueryClientContext);
-  const [localClient] = useState(() => new QueryClient());
-  const client = sharedClient ?? localClient;
-  const queryOptions = { retry: false, gcTime: 0, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
+  const client = useQueryClient();
+  const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
   const { data: runbookItems = [] } = useQuery({
     ...queryOptions,
     queryKey: ["navbar-runbooks", currentPath, user?.id, user?.email],
-    queryFn: () => loadRunbookNavItems(runbooks),
+    queryFn: () => loadRunbookNavItems(runbooks).catch((error: unknown) => {
+      console.error("Failed to load runbooks for navbar:", error);
+      throw error;
+    }),
     enabled: openAccordions.has("/runbooks"),
-  }, client);
+  });
 
   const handleConfirmDeleteRunbook = async () => {
     if (runbookToDelete === null) return;
@@ -873,27 +904,6 @@ const Navbar = ({
   // ── Incidents ────────────────────────────────────────────────────────────
   const investigationIncidents = useIncidentListStore(useShallow(selectIncidentNavItems));
 
-  const incidentsAccordionOpen = openAccordions.has("/incidents");
-  useQuery({
-    ...queryOptions,
-    queryKey: ["navbar-web-incidents", currentPath, user?.id, user?.email],
-    queryFn: async ({ signal }) => {
-      await loadWebIncidentList(services, currentPath, () => signal.aborted);
-      return useIncidentListStore.getState().incidents;
-    },
-    enabled: !isDesktop && incidentsAccordionOpen,
-  }, client);
-  useQuery({
-    ...queryOptions,
-    queryKey: ["navbar-desktop-incidents"],
-    queryFn: async () => {
-      if (useIncidentListStore.getState().loadedFrom === "desktop") await refreshDesktopIncidentPreviews();
-      else await loadDesktopIncidentList();
-      return useIncidentListStore.getState().incidents;
-    },
-    enabled: isDesktop && incidentsAccordionOpen && hasDesktopIncidentsApi(),
-  }, client);
-
   let currentIncidentId: string | null = null;
   if (currentPath.startsWith("/incidents")) {
     currentIncidentId = new URLSearchParams(location.search).get("id");
@@ -917,7 +927,7 @@ const Navbar = ({
     queryKey: ["navbar-attention", settledIncidentIds, shownIncidentStates, user?.id],
     queryFn: async () => Array.from(await findIncidentsNeedingInput(settledIncidentIds.split(","), services)),
     enabled: incidentsOpen && settledIncidentIds.length > 0,
-  }, client);
+  });
 
   const incidentStatuses = new Map<string, IncidentNavStatus>();
   for (const incident of shownIncidents) {
@@ -964,7 +974,7 @@ const Navbar = ({
         })),
       ), readLocalResultNavItems);
     },
-  }, client);
+  });
 
   // ── Accordion helpers ─────────────────────────────────────────────────────
   const toggleAccordion = (key: string) => {
@@ -1056,6 +1066,7 @@ const Navbar = ({
           return (
             <React.Fragment key={item.href}>
               <Link
+                ref={isIncidents ? incidentsTourRef : undefined}
                 to={item.href}
                 data-tour={`nav-${tourKey}`}
                 onClick={() => {

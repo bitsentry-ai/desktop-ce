@@ -4,10 +4,11 @@ import type { installDesktopState } from "./DesktopStateBootstrap";
 
 export interface DesktopStateBootstrapProps {
   children: ReactNode;
-  workspace: ReturnType<typeof installDesktopState>;
+  workspace?: ReturnType<typeof installDesktopState>;
 }
 
 export function DesktopStateBootstrapView({ children, workspace }: DesktopStateBootstrapProps) {
+  if (workspace === undefined) throw new Error("installDesktopWorkspace() must run at app startup before DesktopStateBootstrapView renders");
   const { t } = useTranslation();
   const ready = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot, workspace.getSnapshot);
   if (!ready) {

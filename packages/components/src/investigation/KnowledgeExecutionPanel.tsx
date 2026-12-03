@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../services/context";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
@@ -85,16 +85,15 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const { runbooks } = useBitsentryServices();
   const { t } = useTranslation();
   const parametersId = useId();
-  const [client] = useState(() => new QueryClient({
-    defaultOptions: { queries: { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } },
-  }));
+  const queryOptions = { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } as const;
   const catalogQuery = useQuery({
+    ...queryOptions,
     queryKey: ["knowledge-runbooks", threadId],
     queryFn: () => runbooks.list(),
     enabled: active,
     refetchInterval: active ? 5000 : false,
     refetchIntervalInBackground: true,
-  }, client);
+  });
   const catalog = catalogQuery.data ?? [];
   const catalogLoaded = catalogQuery.isFetched;
   const [selected, setSelected] = useState<RunbookRecord | null>(null);
@@ -106,12 +105,13 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const [changed, setChanged] = useState(false);
   const [executionId, setExecutionId] = useState<string | null>(null);
   const executionQuery = useQuery({
+    ...queryOptions,
     queryKey: ["knowledge-execution", executionId],
     enabled: executionId !== null,
     queryFn: () => executionId === null ? null : runbooks.getExecution(executionId),
     refetchInterval: 2000,
     refetchIntervalInBackground: true,
-  }, client);
+  });
   const currentExecution = executionQuery.data;
   const loadError = catalogQuery.isError || executionQuery.isError;
   // One explicit Run click owns one key: it is kept only while that same click is retried, and dropped once it is accepted.

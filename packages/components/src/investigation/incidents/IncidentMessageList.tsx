@@ -113,7 +113,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   const stopRevealRef = useRef<(() => void) | null>(null);
   const revealingRef = useRef(0);
   const revealCountRef = useRef(0);
-  const revealRef = useCitationRevealerRef(threadId, (citation, onSettled) => {
+  const reveal = useCallback<Parameters<typeof useCitationRevealerRef>[1]>((citation, onSettled) => {
     const reveal = revealCountRef.current + 1;
     revealCountRef.current = reveal;
     revealingRef.current = reveal;
@@ -137,7 +137,8 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         }
       },
     });
-  });
+  }, [listRef, messages]);
+  const revealRef = useCitationRevealerRef(threadId, reveal);
   const detachScrollListeners = useRef<(() => void) | null>(null);
   const attachList = useCallback((list: LegendListRef | null) => {
     detachScrollListeners.current?.();

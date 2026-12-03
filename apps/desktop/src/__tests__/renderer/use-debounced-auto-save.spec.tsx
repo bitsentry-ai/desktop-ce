@@ -20,6 +20,7 @@ function Form({ onReset, ...props }: FormProps & { onReset?: () => void }) {
     <div>
       <input aria-label="draft" defaultValue={props.value} onInput={(event) => schedule(event.currentTarget.value)} />
       {onReset && <button type="button" onClick={() => { cancel(); onReset(); }}>Reset</button>}
+      <button type="button" onClick={cancel}>Cancel save</button>
       <output>{status}</output>
       <span>{error}</span>
     </div>
@@ -58,7 +59,7 @@ describe("useDebouncedAutoSave", () => {
     expect(onSave.mock.calls).toEqual([["two"]]);
   });
 
-  it("saves the last edit with its original handler after unmount", async () => {
+  it("saves the last edit with the latest handler after unmount", async () => {
     const onSave = vi.fn();
     const laterSave = vi.fn();
     const view = render(<Form value="initial" onSave={onSave} />);
@@ -69,8 +70,8 @@ describe("useDebouncedAutoSave", () => {
     await advance(199);
     expect(onSave).not.toHaveBeenCalled();
     await advance(1);
-    expect(onSave.mock.calls).toEqual([["last edit"]]);
-    expect(laterSave).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(laterSave.mock.calls).toEqual([["last edit"]]);
   });
 
   it("blocks saves and exposes validation errors", async () => {
@@ -83,7 +84,7 @@ describe("useDebouncedAutoSave", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("keeps the edit handler without restarting the pending timer on a rerender", async () => {
+  it("uses the latest save callback without restarting the pending timer", async () => {
     const firstSave = vi.fn();
     const secondSave = vi.fn();
     const view = render(<Form value="initial" onSave={firstSave} delay={100} />);
@@ -91,12 +92,26 @@ describe("useDebouncedAutoSave", () => {
     await advance(40);
     view.rerender(<Form value="changed" onSave={secondSave} delay={100} />);
     await advance(60);
-    expect(firstSave).toHaveBeenCalledTimes(1);
-    expect(firstSave).toHaveBeenCalledWith("changed");
-    expect(secondSave).not.toHaveBeenCalled();
-    edit(view, "later");
+    expect(firstSave).not.toHaveBeenCalled();
+    expect(secondSave).toHaveBeenCalledTimes(1);
+    expect(secondSave).toHaveBeenCalledWith("changed");
+  });
+
+  it("uses the latest enabled and equality settings when the timer fires", async () => {
+    const onSave = vi.fn();
+    const view = render(<Form value="initial" onSave={onSave} delay={100} enabled />);
+    edit(view, "changed");
+    view.rerender(<Form value="changed" onSave={onSave} delay={100} enabled={false} />);
     await advance(100);
-    expect(secondSave).toHaveBeenCalledWith("later");
+    expect(onSave).not.toHaveBeenCalled();
+    view.unmount();
+
+    const enabledSave = vi.fn();
+    const equalView = render(<Form value="initial" onSave={enabledSave} delay={100} isEqual={() => false} />);
+    edit(equalView, "changed");
+    equalView.rerender(<Form value="changed" onSave={enabledSave} delay={100} isEqual={() => true} />);
+    await advance(100);
+    expect(enabledSave).not.toHaveBeenCalled();
   });
 
   it("saves only the latest pending edit after an in-flight save", async () => {
@@ -139,5 +154,79 @@ describe("useDebouncedAutoSave", () => {
     await advance(25);
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith("edited");
+  });
+
+  it("cancels a pending edit when the baseline changes without cancel", async () => {
+    const onSave = vi.fn();
+    const view = render(<Form value="initial" baselineKey={0} onSave={onSave} delay={25} />);
+    edit(view, "obsolete");
+    view.rerender(<Form value="hydrated" baselineKey={1} onSave={onSave} delay={25} />);
+    expect(view.getByRole("status").textContent).toBe("idle");
+    await advance(25);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("returns to idle when cancel is called during an in-flight save", async () => {
+    let finish = () => {};
+    const first = new Promise<void>((resolve) => { finish = resolve; });
+    const onSave = vi.fn(() => first);
+    const view = render(<Form value="initial" onSave={onSave} delay={10} />);
+    edit(view, "changed");
+    await advance(10);
+    expect(view.getByRole("status").textContent).toBe("saving");
+    fireEvent.click(view.getByRole("button", { name: "Cancel save" }));
+    expect(view.getByRole("status").textContent).toBe("idle");
+    await act(async () => { finish(); await first; });
+    expect(view.getByRole("status").textContent).toBe("idle");
+  });
+
+  it("marks a new schedule pending after an error and recovers", async () => {
+    const onSave = vi.fn()
+      .mockRejectedValueOnce(new Error("save exploded"))
+      .mockResolvedValueOnce(undefined);
+    const view = render(<Form value="initial" onSave={onSave} delay={10} />);
+    edit(view, "first");
+    await advance(10);
+    expect(view.getByRole("status").textContent).toBe("error");
+    edit(view, "second");
+    expect(view.getByRole("status").textContent).toBe("pending");
+    await advance(10);
+    expect(view.getByRole("status").textContent).toBe("saved");
+    expect(onSave).toHaveBeenLastCalledWith("second");
+  });
+
+  it("stays usable when validation, equality and saving throw", async () => {
+    const validate = vi.fn()
+      .mockImplementationOnce(() => { throw new Error("validation exploded"); })
+      .mockReturnValue(null);
+    const onSave = vi.fn();
+    const view = render(<Form value="initial" onSave={onSave} delay={10} validate={validate} />);
+    edit(view, "first");
+    expect(view.getByRole("status").textContent).toBe("error");
+    expect(view.getByText("validation exploded")).toBeTruthy();
+    edit(view, "second");
+    await advance(10);
+    expect(onSave).toHaveBeenCalledWith("second");
+    view.unmount();
+
+    const equalitySave = vi.fn()
+      .mockImplementationOnce(() => { throw new Error("save exploded"); })
+      .mockResolvedValueOnce(undefined);
+    const isEqual = vi.fn()
+      .mockImplementationOnce(() => { throw new Error("equality exploded"); })
+      .mockReturnValue(false);
+    const equalityView = render(<Form value="initial" onSave={equalitySave} delay={10} isEqual={isEqual} />);
+    edit(equalityView, "first");
+    await advance(10);
+    expect(equalityView.getByRole("status").textContent).toBe("error");
+    expect(equalityView.getByText("equality exploded")).toBeTruthy();
+    edit(equalityView, "second");
+    await advance(10);
+    expect(equalitySave).toHaveBeenCalledWith("second");
+    expect(equalityView.getByRole("status").textContent).toBe("error");
+    edit(equalityView, "third");
+    await advance(10);
+    expect(equalitySave).toHaveBeenLastCalledWith("third");
+    expect(equalityView.getByRole("status").textContent).toBe("saved");
   });
 });

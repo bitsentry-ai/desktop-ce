@@ -1,7 +1,6 @@
-import { useCallback, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ArrowDown, Plus } from "../../icons";
-import { useDomRef } from "../../hooks/useDomRef";
 import { cn } from "../../lib/utils";
 import type { RunbookActionRecord } from "../../services";
 import { useRunbookPermissions } from "../../services/context";
@@ -134,23 +133,9 @@ export function RunbookActionList({
 }: RunbookActionListProps) {
   // Without write permission the steps can be read but not added or reordered.
   const { canWrite } = useRunbookPermissions();
-  const [renderRevision, setRenderRevision] = useState(0);
-  const actionsListRef = useDomRef(useCallback((list: HTMLDivElement) => {
-    const observer = new MutationObserver(() => {
-      if (list.querySelector('[data-dragging="true"]')) return;
-      const items = list.querySelectorAll<HTMLElement>(":scope > [data-action-index]");
-      if (Array.from(items).some((item, index) => Number(item.dataset.actionIndex) !== index)) {
-        setRenderRevision((revision) => revision + 1);
-      }
-    });
-    observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-action-index", "data-dragging"] });
-    return () => { observer.disconnect(); };
-  }, []));
 
   return (
     <div
-      key={renderRevision}
-      ref={actionsListRef}
       data-tour="runbooks-actions-list"
       className={cn("max-w-2xl", className)}
     >

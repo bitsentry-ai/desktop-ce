@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   useDesktopPrimaryAgentSelection,
@@ -43,6 +45,13 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
 });
+
+function queryWrapper() {
+  const client = new QueryClient();
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+}
 
 describe("useDesktopPrimaryAgentSelection", () => {
   it("marks exactly one cached provider as primary", () => {
@@ -99,6 +108,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
       useDesktopPrimaryAgentSelection({
         captureDesktopAnalyticsEvent: () => {},
       }),
+      { wrapper: queryWrapper() },
     );
 
     await waitFor(() => {
@@ -131,7 +141,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
         isPrimary: true,
       },
     });
-    expect(result.current.primaryAgent).toBe("codex");
+    await waitFor(() => { expect(result.current.primaryAgent).toBe("codex"); });
     expect(getProviders).toHaveBeenCalledTimes(1);
   });
 
@@ -169,6 +179,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
       useDesktopPrimaryAgentSelection({
         captureDesktopAnalyticsEvent: () => {},
       }),
+      { wrapper: queryWrapper() },
     );
 
     await waitFor(() => {

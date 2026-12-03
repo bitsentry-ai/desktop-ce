@@ -2,6 +2,8 @@
 
 import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
@@ -48,6 +50,8 @@ function memoryStorage(): Storage {
 }
 
 let stopSessions: (() => void) | undefined;
+let stopExecutionEvents: (() => void) | undefined;
+let stopProviderUpdates: (() => void) | undefined;
 
 async function loadIncidentApp() {
   // The incident list store and its persistence keep module state, so each relaunch gets fresh modules.
@@ -62,28 +66,34 @@ async function loadIncidentApp() {
   vi.spyOn(freshNavbar, "default").mockReturnValue(<></>);
   vi.spyOn(freshTopBar, "default").mockReturnValue(<></>);
   const { installIncidentSessions } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
+  const { installRunbookExecutionEvents } = await import("@bitsentry-ce/components/runbook/executionEvents");
+  const { installIncidentProviderUpdates } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection");
   const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
   const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
   const { MemoryRouter } = await import("react-router-dom");
   return () => {
-    const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
-    stopSessions = installIncidentSessions(services.agent as never);
+    const services = { runbooks: createRunbookServices(), agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
+    const queryClient = new QueryClient();
+    stopSessions = installIncidentSessions(services.agent as never, queryClient);
+    stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
+    stopProviderUpdates = installIncidentProviderUpdates(queryClient);
     render(
-      <BitsentryServicesProvider services={services as never}>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
-            <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
-          </MemoryRouter>
-        </TooltipProvider>
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={queryClient}>
+        <BitsentryServicesProvider services={services as never}>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
+              <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
+            </MemoryRouter>
+          </TooltipProvider>
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
   };
 }
 
 let mountIncidentApp = await loadIncidentApp();
 
-/** Relaunches the desktop incidents page on a thread saved as `state`, with `messages` as its saved history. */
 async function relaunch(thread: { state: string; sessionId?: string }, messages: ChatMessage[]) {
   const saveThread = vi.fn(async () => undefined);
   const appendThreadMessages = vi.fn(async () => undefined);
@@ -117,6 +127,10 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   stopSessions?.();
+  stopExecutionEvents?.();
+  stopExecutionEvents = undefined;
+  stopProviderUpdates?.();
+  stopProviderUpdates = undefined;
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
   mountIncidentApp = await loadIncidentApp();

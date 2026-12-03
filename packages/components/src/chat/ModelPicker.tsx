@@ -1,5 +1,4 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
-import { useDomRef } from "../hooks/useDomRef";
+import { useQuery } from "@tanstack/react-query";
 import { useOutsideMouseDownRef } from "../hooks/useOutsideMouseDownRef";
 import type { JsonObject } from '../json.types'
 /**
@@ -36,9 +35,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { useFavoriteModels } from "../hooks/useFavoriteModels";
 import { getDesktopApi } from "../services/desktop-api";
 import {
-  clearDiscoveredModels,
   mergeDiscoveredModelIds,
-  publishDiscoveredModels,
   useDiscoveredModels,
 } from "../llm/modelDiscovery";
 import { Check, ChevronDown, Cpu, Lock, Search, Star } from "lucide-react";
@@ -124,30 +121,26 @@ function buildTriggerPresentation({
   return { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon };
 }
 
-async function loadPanelModels(panelProvider: ModelCatalogProviderKey | null, providerConfigs: Record<string, SavedProviderConfig>, signal: AbortSignal) {
+async function loadPanelModels(panelProvider: ModelCatalogProviderKey | null, providerConfigs: Record<string, SavedProviderConfig>) {
   if (panelProvider === null) return null;
   try {
-    const models = await resolveModelListRequest(panelProvider, providerConfigs);
-    if (models !== null && !signal.aborted) publishDiscoveredModels(panelProvider, models);
-    return models;
+    return await resolveModelListRequest(panelProvider, providerConfigs);
   } catch (error) {
     if (!isMissingApiKeyError(error)) throw error;
-    if (!signal.aborted) clearDiscoveredModels(panelProvider);
     return null;
   }
 }
 
 function useModelDiscovery(panelProvider: ModelCatalogProviderKey | null, providerConfigs: Record<string, SavedProviderConfig>) {
-  const [client] = useState(() => new QueryClient());
   const [config, setConfig] = useState({ value: providerConfigs, version: 0 });
   if (config.value !== providerConfigs) setConfig({ value: providerConfigs, version: config.version + 1 });
-  const { isError } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["model-discovery", panelProvider, config.version],
     enabled: panelProvider !== null,
-    queryFn: ({ signal }) => loadPanelModels(panelProvider, providerConfigs, signal),
+    queryFn: () => loadPanelModels(panelProvider, providerConfigs),
     gcTime: 0, retry: false, networkMode: "always", refetchOnWindowFocus: false,
-  }, client);
-  return isError;
+  });
+  return { models: data ?? [], isError };
 }
 
 export function ModelPicker({
@@ -209,14 +202,15 @@ export function ModelPicker({
 
   const panelProvider = activePanel ?? selectedProviderKey ?? configuredProviderKeys[0] ?? null;
 
-  const modelsUnavailable = useModelDiscovery(open ? panelProvider : null, providerConfigs);
+  const discovery = useModelDiscovery(open ? panelProvider : null, providerConfigs);
+  const modelsUnavailable = discovery.isError;
 
   const panelModels = useMemo(() => {
     if (panelProvider === null) return [];
     const all = mergeDiscoveredModelIds(
       panelProvider,
       getProviderModelOptions(panelProvider, providerConfigs),
-      discoveredModels,
+      { ...discoveredModels, [panelProvider]: discovery.models },
     );
     const searchTerm = search.trim().toLowerCase();
     let filtered = all;
@@ -231,10 +225,10 @@ export function ModelPicker({
     const starred = filtered.filter((id) => isFavorite(panelProvider, id));
     const rest = filtered.filter((id) => !isFavorite(panelProvider, id));
     return [...starred, ...rest];
-  }, [discoveredModels, panelProvider, providerConfigs, search, isFavorite]);
+  }, [discoveredModels, discovery.models, panelProvider, providerConfigs, search, isFavorite]);
 
   // Escape to close, Cmd+1–5 to pick Nth model when open
-  const panelRef = useDomRef(useCallback((panel: HTMLDivElement) => {
+  const panelRef = useCallback((panel: HTMLDivElement) => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
       if (!(event.metaKey || event.ctrlKey) || !/^[1-5]$/.test(event.key)) return;
@@ -245,7 +239,7 @@ export function ModelPicker({
     };
     panel.ownerDocument.addEventListener("keydown", onKeyDown);
     return () => { panel.ownerDocument.removeEventListener("keydown", onKeyDown); };
-  }, []));
+  }, []);
 
   const { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon } =
     buildTriggerPresentation({
@@ -443,7 +437,7 @@ export function ModelPicker({
               <Search size={12} className="absolute left-5 top-1/2 -translate-y-1/2 mt-0.5 text-muted-foreground" />
               <input
                 key={selectedProviderKey}
-                  autoFocus
+                autoFocus
                 type="text"
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); }}

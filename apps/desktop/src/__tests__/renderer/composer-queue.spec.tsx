@@ -2,6 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
 import { createComposerQueueEditor, EMPTY_SESSION_QUEUE } from "@bitsentry-ce/components/chat/useComposerQueue";
@@ -38,6 +39,7 @@ function renderComposer(props: Partial<ComposerProps>) {
   const onSend = vi.fn();
   const onCancel = vi.fn();
   render(
+    <QueryClientProvider client={new QueryClient()}>
     <Composer
       prompt=""
       onPromptChange={vi.fn()}
@@ -65,7 +67,8 @@ function renderComposer(props: Partial<ComposerProps>) {
       onThinkingToggle={vi.fn()}
       threadStatus="streaming"
       {...props}
-    />,
+    />
+    </QueryClientProvider>,
   );
   return { onSend, onCancel, textarea: screen.getByRole("textbox") };
 }

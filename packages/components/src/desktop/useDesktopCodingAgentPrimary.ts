@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { JsonInputObject } from '../json.types'
 import { useCallback, useRef, useState } from "react";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
@@ -11,7 +11,7 @@ import { useToast } from "../hooks/use-toast";
 import type { ProviderId as CodingAgentId } from "../settings/CodingAgentProvidersSection";
 import { CODING_AGENT_PRIORITY } from "./codingAgentPriority";
 
-const PRIMARY_AGENT_IDS = new Set<string>(CODING_AGENT_PRIORITY);
+const savedProvidersKey = ["desktop-saved-llm-providers"] as const;
 
 export type DesktopSavedLlmProviders = Partial<
   Record<string, DesktopSavedLlmProviderConfig>
@@ -42,13 +42,6 @@ function cloneSavedProviders(
     };
   }
   return next;
-}
-
-function getPrimaryProviderKey(saved: DesktopSavedLlmProviders): string | null {
-  for (const [providerKey, config] of Object.entries(saved)) {
-    if (config?.isPrimary === true) return providerKey;
-  }
-  return null;
 }
 
 export function withPrimarySavedProvider(
@@ -88,6 +81,10 @@ function requireDesktopLlmApi() {
   return desktopApi.llm;
 }
 
+async function loadSavedProviders() {
+  return requireDesktopLlmApi().getProviders();
+}
+
 export async function saveDesktopPrimaryCodingAgent(
   providerId: CodingAgentId,
 ): Promise<void> {
@@ -99,105 +96,54 @@ export async function saveDesktopPrimaryCodingAgent(
   await llmApi.saveProvider(providerId, { isPrimary: true });
 }
 
-// Kept outside the hook so the React Compiler can compile it: it cannot lower conditionals inside try.
-async function loadSavedProvidersAtRevision(
-  loadRevision: number,
-  savedProvidersRef: { current: DesktopSavedLlmProviders | null },
-  savedProvidersRevisionRef: { readonly current: number },
-  setPrimaryAgent: (agent: CodingAgentId | null) => void,
-): Promise<DesktopSavedLlmProviders | null> {
-  try {
-    const llmApi = requireDesktopLlmApi();
-    const saved = await llmApi.getProviders();
-    if (loadRevision !== savedProvidersRevisionRef.current) {
-      const cachedPrimaryProviderKey = getPrimaryProviderKey(
-        savedProvidersRef.current ?? {},
-      );
-      if (cachedPrimaryProviderKey !== null) {
-        const merged = withPrimarySavedProvider(
-          saved,
-          cachedPrimaryProviderKey,
-        );
-        savedProvidersRef.current = merged;
-        return merged;
-      }
-      return savedProvidersRef.current;
-    }
-    savedProvidersRef.current = saved;
-    setPrimaryAgent(getPrimaryCodingAgentFromSavedProviders(saved));
-    return saved;
-  } catch {
-    return null;
-  }
-}
-
 export function useDesktopSavedLlmProviders() {
-  const savedProvidersRef = useRef<DesktopSavedLlmProviders | null>(null);
-  const loadSavedProvidersPromiseRef = useRef<
-    Promise<DesktopSavedLlmProviders | null> | null
-  >(null);
-  const savedProvidersRevisionRef = useRef(0);
-  const [primaryAgent, setPrimaryAgent] = useState<CodingAgentId | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: savedProvidersKey,
+    queryFn: loadSavedProviders,
+    staleTime: Infinity,
+    retry: false,
+    networkMode: "always",
+  });
+  const [primaryOverride, setPrimaryAgent] = useState<CodingAgentId | null | undefined>(undefined);
+  let primaryAgent = primaryOverride;
+  if (primaryAgent === undefined) primaryAgent = getPrimaryCodingAgentFromSavedProviders(query.data ?? {});
 
-  const loadSavedProvidersOnce =
-    useCallback(async (): Promise<DesktopSavedLlmProviders | null> => {
-      if (savedProvidersRef.current !== null) {
-        return savedProvidersRef.current;
-      }
-      if (loadSavedProvidersPromiseRef.current !== null) {
-        return loadSavedProvidersPromiseRef.current;
-      }
-
-      const loadRevision = savedProvidersRevisionRef.current;
-      const loadPromise = loadSavedProvidersAtRevision(
-        loadRevision,
-        savedProvidersRef,
-        savedProvidersRevisionRef,
-        setPrimaryAgent,
-      );
-
-      loadSavedProvidersPromiseRef.current = loadPromise;
-      return loadPromise;
-    }, []);
+  const loadSavedProvidersOnce = useCallback(async (): Promise<DesktopSavedLlmProviders | null> => {
+    try {
+      return await queryClient.fetchQuery({
+        queryKey: savedProvidersKey,
+        queryFn: loadSavedProviders,
+        staleTime: Infinity,
+        retry: false,
+        networkMode: "always",
+      });
+    } catch {
+      return null;
+    }
+  }, [queryClient]);
 
   const setCachedPrimaryProvider = useCallback(
     (providerId: string): DesktopSavedLlmProviders | null => {
-      let previous: DesktopSavedLlmProviders | null = null;
-      if (savedProvidersRef.current !== null) {
-        previous = cloneSavedProviders(savedProvidersRef.current);
-      }
-      savedProvidersRef.current = withPrimarySavedProvider(
-        savedProvidersRef.current ?? {},
-        providerId,
-      );
-      savedProvidersRevisionRef.current += 1;
-      loadSavedProvidersPromiseRef.current = null;
-      let nextPrimaryAgent: CodingAgentId | null = null;
-      if (PRIMARY_AGENT_IDS.has(providerId)) {
-        nextPrimaryAgent = providerId as CodingAgentId;
-      }
-      setPrimaryAgent(nextPrimaryAgent);
+      const cached = queryClient.getQueryData<DesktopSavedLlmProviders>(savedProvidersKey) ?? null;
+      const previous = cached === null ? null : cloneSavedProviders(cached);
+      const next = withPrimarySavedProvider(cached ?? {}, providerId);
+      void queryClient.cancelQueries({ queryKey: savedProvidersKey });
+      queryClient.setQueryData(savedProvidersKey, next);
+      setPrimaryAgent(CODING_AGENT_PRIORITY.find((id) => id === providerId) ?? null);
       return previous;
     },
-    [],
+    [queryClient],
   );
 
   const restoreCachedSavedProviders = useCallback(
     (previous: DesktopSavedLlmProviders | null) => {
-      if (previous === null) {
-        savedProvidersRef.current = null;
-      } else {
-        savedProvidersRef.current = cloneSavedProviders(previous);
-      }
-      savedProvidersRevisionRef.current += 1;
-      loadSavedProvidersPromiseRef.current = null;
-      let restoredPrimaryAgent: CodingAgentId | null = null;
-      if (previous !== null) {
-        restoredPrimaryAgent = getPrimaryCodingAgentFromSavedProviders(previous);
-      }
-      setPrimaryAgent(restoredPrimaryAgent);
+      const restored = previous === null ? {} : cloneSavedProviders(previous);
+      void queryClient.cancelQueries({ queryKey: savedProvidersKey });
+      queryClient.setQueryData(savedProvidersKey, restored);
+      setPrimaryAgent(getPrimaryCodingAgentFromSavedProviders(restored));
     },
-    [],
+    [queryClient],
   );
 
   return {
@@ -241,16 +187,6 @@ export function useDesktopPrimaryAgentSelection({
   const [isPrimarySelectionPending, setIsPrimarySelectionPending] =
     useState(false);
 
-  const [client] = useState(() => new QueryClient());
-  useQuery({
-    queryKey: ["desktop-saved-llm-providers"],
-    queryFn: loadSavedProvidersOnce,
-    staleTime: Infinity,
-    gcTime: 0,
-    retry: false,
-    networkMode: "always",
-  }, client);
-
   const beginPrimarySelection = useCallback(() => {
     if (primarySelectionPendingRef.current) return false;
     primarySelectionPendingRef.current = true;
@@ -272,13 +208,11 @@ export function useDesktopPrimaryAgentSelection({
 
       const previousPrimaryAgent = primaryAgent;
       const previousSavedProviders = setCachedPrimaryProvider(id);
-      setPrimaryAgent(id);
       options?.onOptimisticSelection?.(id);
 
       void saveDesktopPrimaryCodingAgent(id)
         .then(() => {
           setCachedPrimaryProvider(id);
-          setPrimaryAgent(id);
           captureDesktopAnalyticsEvent("desktop_coding_agent_primary_set", {
             provider: id,
           });
@@ -286,7 +220,6 @@ export function useDesktopPrimaryAgentSelection({
         })
         .catch((error: unknown) => {
           restoreCachedSavedProviders(previousSavedProviders);
-          setPrimaryAgent(previousPrimaryAgent);
           options?.onError?.(error, { previousPrimaryAgent });
           toast({
             variant: "destructive",
@@ -308,7 +241,6 @@ export function useDesktopPrimaryAgentSelection({
       primaryAgent,
       restoreCachedSavedProviders,
       setCachedPrimaryProvider,
-      setPrimaryAgent,
       t,
       toast,
     ],

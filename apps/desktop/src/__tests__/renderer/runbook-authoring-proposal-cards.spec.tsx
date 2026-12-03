@@ -2,6 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunbookAuthoringProposalCards } from "@bitsentry-ce/components/investigation/Incidents";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
@@ -119,13 +120,15 @@ function renderCards(
   onRevisionRequested = vi.fn(),
 ) {
   return render(
+    <QueryClientProvider client={new QueryClient()}>
     <RunbookAuthoringProposalCards
       agent={agent}
       incidentId="incident-1"
       sessionId="session-1"
       message={messageFor(proposal)}
       onRevisionRequested={onRevisionRequested}
-    />,
+    />
+    </QueryClientProvider>,
   );
 }
 
@@ -136,6 +139,7 @@ describe("RunbookAuthoringProposalCards permissions", () => {
   function renderAs(permissions: Parameters<typeof BitsentryServicesProvider>[0]["permissions"]) {
     const agent = makeAgent();
     render(
+      <QueryClientProvider client={new QueryClient()}>
       <BitsentryServicesProvider services={{} as never} permissions={permissions}>
         <RunbookAuthoringProposalCards
           agent={agent}
@@ -144,7 +148,8 @@ describe("RunbookAuthoringProposalCards permissions", () => {
           message={messageFor(makeProposal())}
           onRevisionRequested={vi.fn()}
         />
-      </BitsentryServicesProvider>,
+      </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
     return agent;
   }

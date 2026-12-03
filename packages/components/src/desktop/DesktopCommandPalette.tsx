@@ -5,7 +5,7 @@ import { BookOpen, ShieldAlert } from 'lucide-react'
 import { useFormatters, useTranslation } from '@bitsentry-ce/i18n'
 import { useIncidentListStore } from '../investigation/incidents/incidentListStore'
 import { loadDesktopIncidentList } from '../investigation/incidents/incidentListPersistence'
-import { hasDesktopIncidentsApi } from '../investigation/incidents/incidentDesktopApi'
+import { hasDesktopIncidentsApi, loadDesktopIncidents } from '../investigation/incidents/incidentDesktopApi'
 import type { IncidentThread } from '../investigation/incidents/types'
 import { loadRunbookNavItems, readLocalRunbookNavItems, type RunbookNavItem } from '../layout/runbook-nav'
 import { useRunbooksService } from '../services/hooks'
@@ -61,6 +61,7 @@ function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
 }
 
 const desktopPalette = createCommandPalette()
+let desktopShortcutsInstalled = false
 
 function desktopCommands(go: (path: string) => void) {
   const palette = desktopPalette.getSnapshot()
@@ -75,7 +76,12 @@ function desktopCommands(go: (path: string) => void) {
 }
 
 export function installDesktopShortcuts(go: (path: string) => void) {
-  return installGlobalShortcuts(() => desktopCommands(go))
+  desktopShortcutsInstalled = true
+  const stop = installGlobalShortcuts(() => desktopCommands(go))
+  return () => {
+    desktopShortcutsInstalled = false
+    stop()
+  }
 }
 
 function DesktopCommandPaletteHost() {
@@ -87,9 +93,9 @@ function DesktopCommandPaletteHost() {
   const runbooks = usePaletteRunbooks(palette.open)
 
   // The incident list is shared with the navbar; load it on open if nothing has yet. No request before that.
-  useQuery({
+  const { data: loadedIncidents } = useQuery({
     queryKey: ['desktop-command-palette-incidents'],
-    queryFn: loadDesktopIncidentList,
+    queryFn: loadDesktopIncidents,
     enabled: palette.open && hasDesktopIncidentsApi(),
     retry: false,
     gcTime: 0,
@@ -97,6 +103,7 @@ function DesktopCommandPaletteHost() {
     refetchOnReconnect: false,
     networkMode: 'always',
   })
+  const recentIncidents = loadedIncidents ?? incidents
 
   const go = (to: string) => {
     void navigate(to)
@@ -110,7 +117,7 @@ function DesktopCommandPaletteHost() {
       {
         id: 'recent-incidents',
         heading: t('common.shortcuts.groups.recentIncidents'),
-        items: incidents
+        items: recentIncidents
           .filter((incident) => incident.archived !== true)
           .slice(0, RECENT_INCIDENT_LIMIT)
           .map((incident) => ({
@@ -144,6 +151,7 @@ function DesktopCommandPaletteHost() {
 
 /** The desktop command palette (⌘K) and keyboard shortcuts. Wrap the shell so a navbar can open the palette. */
 export function DesktopCommandPalette({ children }: { children?: ReactNode }) {
+  if (!desktopShortcutsInstalled) throw new Error("installDesktopShortcuts(navigate) must run at app startup before DesktopCommandPalette renders")
   return (
     <CommandPaletteProvider palette={desktopPalette}>
       {children}

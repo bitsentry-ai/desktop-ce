@@ -1,41 +1,15 @@
-import { useSyncExternalStore } from "react";
 import { Alert, AlertDescription } from "@bitsentry-ce/components/ui/alert";
 import { useTranslation } from "@bitsentry-ce/i18n";
-
-import { useNow } from "../hooks/useNow";
-
-const CONNECTION_EVENT_NAME = "bitsentry:connection-status";
-
-function subscribe(listener: () => void) {
-  window.addEventListener("online", listener);
-  window.addEventListener("offline", listener);
-  window.addEventListener(CONNECTION_EVENT_NAME, listener);
-  return () => {
-    window.removeEventListener("online", listener);
-    window.removeEventListener("offline", listener);
-    window.removeEventListener(CONNECTION_EVENT_NAME, listener);
-  };
-}
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 
 export interface OfflineIndicatorProps {
   getDesktopConnectionStatus: () => boolean;
 }
 
-export default function OfflineIndicator({
-  getDesktopConnectionStatus,
-}: OfflineIndicatorProps) {
+export default function OfflineIndicator(_props: OfflineIndicatorProps) {
   const { t } = useTranslation();
-  useNow(10_000);
-  const isOnline = useSyncExternalStore(
-    subscribe,
-    getDesktopConnectionStatus,
-    getDesktopConnectionStatus,
-  );
-
-  if (isOnline) {
-    return null;
-  }
-
+  const isOnline = useOnlineStatus();
+  if (isOnline) return null;
   return (
     <Alert
       variant="destructive"

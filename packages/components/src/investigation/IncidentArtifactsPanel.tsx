@@ -6,8 +6,7 @@ import { Badge } from "../ui/badge";
 import { cn } from "../lib/utils";
 import type { ArtifactsFilter, ArtifactsPanelState, ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { RunbookResultsView, useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { useDomRef } from "../hooks/useDomRef";
-import { usePolledRows, observeRailFocus, useSourceActions } from "./IncidentIntegrationsRail";
+import { focusIncidentRail, usePolledRows, useSourceActions } from "./IncidentIntegrationsRail";
 import { orderOperations, useOperationDecisions, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
@@ -25,7 +24,7 @@ export function ArtifactsPanelTrigger({ state }: { state: ArtifactsPanelState })
   const { t } = useTranslation();
   const { summary } = state;
   if (summary.total === 0 && !state.open) return null;
-  return <button type="button" aria-pressed={state.open} onClick={state.toggle}
+  return <button type="button" aria-pressed={state.open} onClick={() => { state.toggle(); focusIncidentRail('[data-tour="incidents-artifacts-rail"]', !state.open, true); }}
     className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-[13px] max-sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", state.open ? "bg-muted text-foreground" : "hover:bg-muted")}>
     <Layers size={12} aria-hidden="true" />
     {t("incidents.artifactsPanel.title")}
@@ -120,9 +119,9 @@ interface ArtifactSources {
 }
 
 export function useIncidentArtifactsData({ threadId, messages, sessionId, resources, operations, deliveries }: ArtifactSources) {
-  const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000);
-  const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500);
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000);
+  const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000, "sources");
+  const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500, "actions");
+  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000, "deliveries");
   const runbookSelection = useRunbookResultsSelection(threadId);
   const runbookResults = useRunbookResults({ messages, incidentId: threadId, sessionId, selection: runbookSelection });
   const { summary: runbookSummary } = runbookResults;
@@ -150,7 +149,7 @@ export function useIncidentArtifactsData({ threadId, messages, sessionId, resour
  * The host decides when it is open and keys it by incident; its data, its polling and its approvals are those of the
  * rails it replaces.
  */
-export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = false, onFilterChange, onClose, threadId, disabled, onRevisionRequested, data }: {
+export default function IncidentArtifactsPanel({ isOpen, filter, onFilterChange, onClose, threadId, disabled, onRevisionRequested, data }: {
   isOpen: boolean;
   filter: ArtifactsFilter;
   focusOnOpen?: boolean;
@@ -165,7 +164,6 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
   const { summary: runbookSummary } = runbookResults;
   const { t } = useTranslation();
   const footerId = useId();
-  const asideRef = useDomRef(observeRailFocus);
   const runbookSectionRef = useRef<HTMLElement>(null);
   const [footerOpen, setFooterOpen] = useState(false);
 
@@ -181,8 +179,12 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
     if (awaiting !== undefined) cards.show(operationCardId(awaiting.id));
   }
 
+  const close = () => {
+    onClose();
+    focusIncidentRail('[data-tour="incidents-artifacts-rail"]', false, false);
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); }
+    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };
 
   const scrollToRunbooks = () => { runbookSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); };
@@ -230,7 +232,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
     );
   };
 
-  return <aside ref={asideRef} data-focus-on-open={focusOnOpen} tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Layers size={16} className="text-muted-foreground" aria-hidden="true" /></div>
@@ -241,7 +243,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
           {needYou > 0 && <> · <span className="font-medium text-primary">{t("incidents.artifactsPanel.needYou", { count: needYou })}</span></>}
         </div>
       </div>
-      <button type="button" onClick={onClose} aria-label={t("incidents.artifactsPanel.close")}
+      <button type="button" onClick={close} aria-label={t("incidents.artifactsPanel.close")}
         className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <X size={14} />
       </button>

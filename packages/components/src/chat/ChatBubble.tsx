@@ -2,10 +2,7 @@ import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { useNow } from "../hooks/useNow";
 import type { JsonObject } from '../json.types'
 import {
-  createContext,
-  forwardRef,
   memo,
-  useContext,
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
@@ -308,19 +305,16 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
-const ResponseMarkdown = createContext("");
+function CopyResponseAction({ confirmCopy, onClick, ...props }: ComponentPropsWithoutRef<"button"> & { confirmCopy: () => void }) {
+  return <button {...props} type="button" onClick={(event) => {
+    onClick?.(event);
+    if (event.defaultPrevented) return;
+    const content = event.currentTarget.closest("[data-copy-content]")?.getAttribute("data-copy-content");
+    if (content !== null && content !== undefined) void navigator.clipboard?.writeText(content).then(confirmCopy).catch(() => {});
+  }} />;
+}
 
-const CopyResponseAction = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<"button"> & { confirmCopy: () => void }>(
-  function CopyResponseAction({ confirmCopy, onClick, ...props }, ref) {
-    const content = useContext(ResponseMarkdown);
-    return <button {...props} type="button" ref={ref} onClick={(event) => {
-      onClick?.(event);
-      if (!event.defaultPrevented) void navigator.clipboard?.writeText(content).then(confirmCopy).catch(() => {});
-    }} />;
-  },
-);
-
-function CopyMarkdownResponseButton({ content }: { content: string }) {
+function CopyMarkdownResponseButton() {
   const { t } = useTranslation();
   const { copied, confirmCopy } = useCopyFeedback(1200);
 
@@ -333,16 +327,14 @@ function CopyMarkdownResponseButton({ content }: { content: string }) {
 
 
   return (
-    <ResponseMarkdown.Provider value={content}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <CopyResponseAction confirmCopy={confirmCopy} className={answerActionButtonClassName} aria-label={label}>
-            <Icon className="size-3.5" />
-          </CopyResponseAction>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
-      </Tooltip>
-    </ResponseMarkdown.Provider>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <CopyResponseAction confirmCopy={confirmCopy} className={answerActionButtonClassName} aria-label={label}>
+          <Icon className="size-3.5" />
+        </CopyResponseAction>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -413,7 +405,7 @@ export const ChatBubble = memo(function ChatBubble({
 
   let copyResponseButton: ReactNode = null;
   if (copyableMarkdown.length > 0) {
-    copyResponseButton = <CopyMarkdownResponseButton content={copyableMarkdown} />;
+    copyResponseButton = <CopyMarkdownResponseButton />;
   }
 
   let errorStatusContent: ReactNode = null;
@@ -443,7 +435,7 @@ export const ChatBubble = memo(function ChatBubble({
           {errorStatusContent}
 
           {(copyResponseButton !== null || actions !== undefined) && (
-            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5">
+            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5" data-copy-content={copyableMarkdown}>
               {copyResponseButton}
               {actions}
             </div>

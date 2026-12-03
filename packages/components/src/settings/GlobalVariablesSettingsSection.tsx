@@ -1,5 +1,7 @@
 import type { JsonObject } from '../json.types'
-import { useMemo, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Braces } from "lucide-react";
 import {
   useCreateGlobalVariable,
@@ -24,6 +26,12 @@ import {
   settingsSectionTitleClass,
 } from "./SettingsRow";
 import { cn } from "../lib/utils";
+import { useBitsentryServices } from "../services/context";
+
+const GLOBALS_QUERY_KEY = ["bitsentry", "global-variables", "list"] as const;
+const GLOBALS_CHANGED_EVENT = "bitsentry:global-variables-changed";
+let latestGlobals: GlobalVariable[] = [];
+let hasLatestGlobals = false;
 
 const GLOBAL_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const formatGlobalVariableReference = (key: string) => `\${globals.${key}}`;
@@ -121,7 +129,7 @@ interface VariablePanelProps {
   globalVariable: GlobalVariable;
   globals: GlobalVariable[];
   onUpdate: (id: string, draft: GlobalVariableDraft) => Promise<void>;
-  onDelete: () => void | Promise<void>;
+  onDelete: () => boolean | Promise<boolean>;
   isPendingDelete: boolean;
 }
 
@@ -154,8 +162,21 @@ function VariablePanel({
   const { status, error, schedule, cancel } = useDebouncedAutoSave({
     value: draft,
     onSave: (value) => onUpdate(globalVariable.id, value),
-    validate: (value) => validateDraft(value, globals, globalVariable.id, t),
+    enabled: expanded,
+    validate: (value) => validateDraft(value, hasLatestGlobals ? latestGlobals : globals, globalVariable.id, t),
   });
+  const panelRef = useCallback((panel: HTMLDivElement) => {
+    const revalidate = () => {
+      schedule({
+        key: panel.dataset.draftKey ?? "",
+        value: panel.dataset.draftValuePresent === "true" ? panel.dataset.draftValue ?? "" : undefined,
+        description: panel.dataset.draftDescription ?? "",
+        secure: panel.dataset.draftSecure === "true",
+      });
+    };
+    panel.ownerDocument.addEventListener(GLOBALS_CHANGED_EVENT, revalidate);
+    return () => { panel.ownerDocument.removeEventListener(GLOBALS_CHANGED_EVENT, revalidate); };
+  }, [schedule]);
 
   function editDraft(update: (current: GlobalVariableDraft) => GlobalVariableDraft) {
     const next = update(draft);
@@ -222,7 +243,15 @@ function VariablePanel({
       </button>
 
       {expanded && (
-        <div className="border-t border-border px-4 py-4 space-y-4">
+        <div
+          ref={panelRef}
+          data-draft-key={draft.key}
+          data-draft-value={draft.value}
+          data-draft-value-present={draft.value !== undefined}
+          data-draft-description={draft.description}
+          data-draft-secure={draft.secure}
+          className="border-t border-border px-4 py-4 space-y-4"
+        >
           <div className="grid gap-3 md:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-foreground mb-1.5">
@@ -316,9 +345,8 @@ function VariablePanel({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => {
-                cancel();
-                void onDelete();
+              onClick={async () => {
+                if (await onDelete()) cancel();
               }}
               disabled={isPendingDelete}
             >
@@ -509,6 +537,8 @@ export function GlobalVariablesSettingsSection({
 }: GlobalVariablesSettingsSectionProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { globalVariables: globalVariablesService } = useBitsentryServices();
   const { data: globals = [], isLoading } = useGlobalVariables();
   const createMutation = useCreateGlobalVariable();
   const updateMutation = useUpdateGlobalVariable();
@@ -576,6 +606,14 @@ export function GlobalVariablesSettingsSection({
     }
   };
 
+  const refreshGlobals = async () => {
+    const fresh = await globalVariablesService?.list() ?? [];
+    latestGlobals = fresh;
+    hasLatestGlobals = true;
+    flushSync(() => { queryClient.setQueryData(GLOBALS_QUERY_KEY, fresh); });
+    document.dispatchEvent(new Event(GLOBALS_CHANGED_EVENT));
+  };
+
   const handleUpdate = async (id: string, draft: GlobalVariableDraft) => {
     const description = draft.description.trim();
     const patch: Parameters<typeof updateMutation.mutateAsync>[0]["patch"] = {
@@ -593,16 +631,19 @@ export function GlobalVariablesSettingsSection({
       id,
       patch,
     });
+    await refreshGlobals();
   };
 
   const removeGlobal = async (globalVariable: GlobalVariable) => {
     try {
       await deleteMutation.mutateAsync(globalVariable.id);
+      await refreshGlobals();
       toast({
         title: t("common.globalVariablesSettingsSection.deletedVariable", {
           key: globalVariable.key,
         }),
       });
+      return true;
     } catch (error) {
       let description = t("common.globalVariablesSettingsSection.unknownError");
       if (error instanceof Error) {
@@ -616,6 +657,7 @@ export function GlobalVariablesSettingsSection({
         description,
         variant: "destructive",
       });
+      return false;
     }
   };
 

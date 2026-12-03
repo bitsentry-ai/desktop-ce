@@ -4,6 +4,7 @@ import React, { createRef, Profiler, useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { AgentEventPayload, ChatMessage } from "@bitsentry-ce/components/chat/types";
@@ -11,6 +12,8 @@ import { MarkdownContent } from "@bitsentry-ce/components/markdown";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
+import { installIncidentProviderUpdates } from "@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useLiveMessage } from "@bitsentry-ce/components/investigation/incidents/liveMessageStore";
@@ -82,12 +85,18 @@ async function renderNavbar() {
     },
     runbooks: {},
   } as never;
+  const queryClient = new QueryClient();
+  const navbar = installNavbar(queryClient, services);
+  stopNavbar = navbar.dispose;
+  navbar.navigate("/incidents", "?id=incident-1");
   render(
-    <BitsentryServicesProvider services={services}>
-      <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
-        {counted("navbar", <Navbar />)}
-      </MemoryRouter>
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
+          {counted("navbar", <Navbar />)}
+        </MemoryRouter>
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   commits.clear();
@@ -107,10 +116,15 @@ function StreamedIncident() {
 }
 
 let stopSessions: (() => void) | undefined;
+let stopNavbar: (() => void) | undefined;
+let stopProviderUpdates: (() => void) | undefined;
 
 afterEach(() => {
   cleanup();
   stopSessions?.();
+  stopNavbar?.();
+  stopProviderUpdates?.();
+  stopProviderUpdates = undefined;
   stopSessions = undefined;
   commits.clear();
   useIncidentListStore.setState({ incidents: [], loaded: false, loadedFrom: null });
@@ -174,7 +188,7 @@ describe("chat render counts", () => {
     const listeners: Array<(payload: AgentEventPayload) => void> = [];
     const emit = (payload: AgentEventPayload) => { for (const listener of listeners) listener(payload); };
     const agent = { onEvent: (listener: (payload: AgentEventPayload) => void) => { listeners.push(listener); return () => undefined; }, getSnapshot: vi.fn(async () => null) } as never;
-    stopSessions = installIncidentSessions(agent);
+    stopSessions = installIncidentSessions(agent, new QueryClient());
     useIncidentListStore.getState().setAll([incidentRow("incident-1", "Disk alert", { sessionId: "session-1", state: "RUNNING", lastMessagePreview: "disk full?" })]);
     render(<StreamedIncident />);
     await renderNavbar();
@@ -221,23 +235,27 @@ describe("chat render counts", () => {
       value: { incidents: { list, saveThread: vi.fn(async () => undefined), getThreadMessages: vi.fn(async () => ({ messages: [], before: null })), appendThreadMessages: vi.fn(async () => undefined) } },
     });
     const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } };
+    const queryClient = new QueryClient();
     const page = () => (
-      <BitsentryServicesProvider services={services as never}>
-        <TooltipProvider>
-          <MemoryRouter initialEntries={["/incidents?view=history"]}>
-            <IncidentsPage />
-          </MemoryRouter>
-        </TooltipProvider>
-      </BitsentryServicesProvider>
+      <QueryClientProvider client={queryClient}>
+        <BitsentryServicesProvider services={services as never}>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/incidents?view=history"]}>
+              <IncidentsPage />
+            </MemoryRouter>
+          </TooltipProvider>
+        </BitsentryServicesProvider>
+      </QueryClientProvider>
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    stopSessions = installIncidentSessions(services.agent as never);
+    stopSessions = installIncidentSessions(services.agent as never, queryClient);
+    stopProviderUpdates = installIncidentProviderUpdates(queryClient);
     const first = render(page());
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     first.unmount();
     stopSessions();
-    stopSessions = installIncidentSessions(services.agent as never);
+    stopSessions = installIncidentSessions(services.agent as never, queryClient);
 
     render(page());
 
@@ -254,7 +272,7 @@ describe("chat render counts", () => {
     });
     // The navbar reads desktop mode once at import, so load fresh modules after the desktop API exists.
     vi.resetModules();
-    const { default: Navbar } = await vi.importActual<typeof import("@bitsentry-ce/components/layout/Navbar")>("@bitsentry-ce/components/layout/Navbar");
+    const { default: Navbar, installNavbar: installFreshNavbar } = await vi.importActual<typeof import("@bitsentry-ce/components/layout/Navbar")>("@bitsentry-ce/components/layout/Navbar");
     const { BitsentryServicesProvider: Provider } = await import("@bitsentry-ce/components/services/context");
     const { useIncidentListStore: store } = await import("@bitsentry-ce/components/investigation/incidents/incidentListStore");
     const { MemoryRouter: Router } = await import("react-router-dom");
@@ -267,12 +285,18 @@ describe("chat render counts", () => {
       },
       runbooks: {},
     } as never;
+    const queryClient = new QueryClient();
+    const navbar = installFreshNavbar(queryClient, services);
+    stopNavbar = navbar.dispose;
+    navbar.navigate("/incidents", "");
     render(
-      <Provider services={services}>
-        <Router initialEntries={["/incidents"]}>
-          <Navbar />
-        </Router>
-      </Provider>,
+      <QueryClientProvider client={queryClient}>
+        <Provider services={services}>
+          <Router initialEntries={["/incidents"]}>
+            <Navbar />
+          </Router>
+        </Provider>
+      </QueryClientProvider>,
     );
     expect(await screen.findByText("Disk alert")).not.toBeNull();
 

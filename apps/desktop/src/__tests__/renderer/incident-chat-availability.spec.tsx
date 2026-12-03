@@ -10,9 +10,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { installIncidentProviderUpdates } from "@bitsentry-ce/components/investigation/incidents/useIncidentProviderSelection";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
@@ -59,9 +63,12 @@ function createStorage() {
 }
 
 let stopSessions: (() => void) | undefined;
+let stopExecutionEvents: (() => void) | undefined;
+let stopProviderUpdates: (() => void) | undefined;
 
 function renderIncidents(path: string) {
   const services = {
+    runbooks: createRunbookServices(),
     agent: {
       start: vi.fn(async () => ({ sessionId: "session-1" })),
       send: vi.fn(async () => ({ sessionId: "session-1" })),
@@ -70,16 +77,21 @@ function renderIncidents(path: string) {
       onEvent: vi.fn(() => () => undefined),
     },
   };
-  stopSessions = installIncidentSessions(services.agent as never);
+  const queryClient = new QueryClient();
+  stopSessions = installIncidentSessions(services.agent as never, queryClient);
+  stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
+  stopProviderUpdates = installIncidentProviderUpdates(queryClient);
 
   return render(
-    <BitsentryServicesProvider services={services as never}>
-      <TooltipProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <IncidentsPage />
-        </MemoryRouter>
-      </TooltipProvider>
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services as never}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <IncidentsPage />
+          </MemoryRouter>
+        </TooltipProvider>
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -107,12 +119,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   stopSessions?.();
+  stopExecutionEvents?.();
+  stopExecutionEvents = undefined;
+  stopProviderUpdates?.();
+  stopProviderUpdates = undefined;
   window.localStorage.clear();
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
 });
 
 describe("incident chat availability", () => {
+  it("requires the incident session installer at startup", () => {
+    expect(() => render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <IncidentsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )).toThrow("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
+  });
+
   it("lets a configured provider start a chat with no saved runbooks", async () => {
     renderIncidents("/incidents?id=incident-1");
 

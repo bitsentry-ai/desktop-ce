@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { IntegrationResource } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spyOnIncidentTranslation } from './helpers/spyOnIncidentTranslation'
@@ -40,9 +41,11 @@ type SelectHandler = (resource: IntegrationResource, selected: boolean) => void
 function renderView(rows: IntegrationResource[], options: { disabled?: boolean; failed?: boolean; select?: SelectHandler | null; refresh?: (resource: IntegrationResource) => void; actionError?: string | null } = {}) {
   const onSelect = options.select === null ? undefined : options.select ?? vi.fn<SelectHandler>()
   const view = render(
-    <BitsentryServicesProvider services={{ runbooks: createRunbookServices({ list: async () => [], getExecution: async () => null, execute: async () => ({ executionId: "execution", resultId: "result" }) }) }}>
-      <IntegrationSourcesView threadId="thread-1" rows={rows} failed={options.failed ?? false} disabled={options.disabled ?? false} onSelect={onSelect} onRefresh={options.refresh} actionError={options.actionError ?? null} />
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <BitsentryServicesProvider services={{ runbooks: createRunbookServices({ list: async () => [], getExecution: async () => null, execute: async () => ({ executionId: "execution", resultId: "result" }) }) }}>
+        <IntegrationSourcesView threadId="thread-1" rows={rows} failed={options.failed ?? false} disabled={options.disabled ?? false} onSelect={onSelect} onRefresh={options.refresh} actionError={options.actionError ?? null} />
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   )
   return { ...view, onSelect }
 }

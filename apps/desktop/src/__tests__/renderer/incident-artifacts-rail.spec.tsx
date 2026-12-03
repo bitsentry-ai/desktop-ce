@@ -8,7 +8,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IncidentArtifactsRail from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
@@ -209,6 +212,8 @@ function writeStoredArtifacts(
   );
 }
 
+let stopExecutionEvents: (() => void) | undefined;
+
 function renderRail(options: {
   agent?: AgentServicePort;
   messages?: React.ComponentProps<typeof IncidentArtifactsRail>["messages"];
@@ -219,18 +224,23 @@ function renderRail(options: {
     agent: options.agent,
   };
 
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } } });
+  stopExecutionEvents?.();
+  stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
   const view = render(
-    <BitsentryServicesProvider services={services}>
-      <IncidentArtifactsRail
-        isOpen
-        onClose={() => {}}
-        messages={options.messages ?? []}
-        incidentId={options.incidentId ?? INCIDENT_ID}
-      />
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <IncidentArtifactsRail
+          isOpen
+          onClose={() => {}}
+          messages={options.messages ?? []}
+          incidentId={options.incidentId ?? INCIDENT_ID}
+        />
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
 
-  return { ...view, services };
+  return { ...view, services, queryClient };
 }
 
 function artifactButtonWithText(text: string): HTMLElement {
@@ -259,17 +269,35 @@ function detailOutputText(): string {
   return detailPane().querySelector("pre")?.textContent ?? "";
 }
 
+function railElement(): HTMLElement {
+  const rail = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-rail"]');
+  if (rail === null) throw new Error("Artifacts rail not found");
+  return rail;
+}
+
 beforeEach(() => {
   localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
+  stopExecutionEvents?.();
+  stopExecutionEvents = undefined;
   localStorage.clear();
   vi.clearAllMocks();
 });
 
 describe("IncidentArtifactsRail", () => {
+  it("requires execution event installation at startup", () => {
+    stopExecutionEvents?.();
+    stopExecutionEvents = undefined;
+    expect(() => render(
+      <BitsentryServicesProvider services={{ runbooks: createRunbookServices() }}>
+        <IncidentArtifactsRail isOpen onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
+      </BitsentryServicesProvider>,
+    )).toThrow("installRunbookExecutionEvents(runbooks, queryClient) must run at app startup before ResultsPage or useRunbookResults renders");
+  });
+
   it("shows proposal versions and restores an earlier artifact as a new latest version", async () => {
     const proposal = (
       proposalId: string,
@@ -395,30 +423,31 @@ describe("IncidentArtifactsRail", () => {
 
     const rail = renderRail({ agent });
 
-    await waitFor(() => expect(detailPane().textContent).toContain("Alpha runbook"));
+    expect(await within(detailPane()).findByText("Alpha runbook")).toBeTruthy();
     expect(detailPane().textContent).not.toContain("Beta runbook");
     fireEvent.click(artifactButtonWithText("Beta runbook"));
 
-    await waitFor(() => {
-      expect(detailPane().textContent).toContain("Beta runbook");
-    });
+    expect(await within(detailPane()).findByText("Beta runbook")).toBeTruthy();
 
     // The closed rail unmounts its results; reopening it keeps the chosen draft.
     const setOpen = (isOpen: boolean) => {
       rail.rerender(
-        <BitsentryServicesProvider services={rail.services}>
-          <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
-        </BitsentryServicesProvider>,
+        <QueryClientProvider client={rail.queryClient}>
+          <BitsentryServicesProvider services={rail.services}>
+            <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
+          </BitsentryServicesProvider>
+        </QueryClientProvider>,
       );
     };
     setOpen(false);
+    fireEvent.transitionEnd(railElement());
     await waitFor(() => { expect(screen.queryByText("Beta runbook")).toBeNull(); });
     const loads = list.mock.calls.length;
     setOpen(true);
     // Check after the reopened rail's own refresh has landed, not before it.
     await waitFor(() => { expect(list.mock.calls.length).toBeGreaterThan(loads); });
     await act(async () => { await list.mock.results.at(-1)?.value; });
-    expect(detailPane().textContent).toContain("Beta runbook");
+    expect(await within(detailPane()).findByText("Beta runbook")).toBeTruthy();
   });
 
   it("sends selected operation ids for a create-kind revision", async () => {
@@ -640,14 +669,16 @@ describe("IncidentArtifactsRail", () => {
       });
     });
     rail.rerender(
-      <BitsentryServicesProvider services={rail.services}>
-        <IncidentArtifactsRail
-          isOpen
-          onClose={() => {}}
-          messages={[]}
-          incidentId={OTHER_INCIDENT_ID}
-        />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={rail.queryClient}>
+        <BitsentryServicesProvider services={rail.services}>
+          <IncidentArtifactsRail
+            isOpen
+            onClose={() => {}}
+            messages={[]}
+            incidentId={OTHER_INCIDENT_ID}
+          />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => {
       expect(listRunbookAuthoringProposals).toHaveBeenCalledWith({
@@ -924,9 +955,11 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
 
   function update(rail: Rail, messages: Messages, incidentId = INCIDENT_ID, isOpen = true) {
     rail.rerender(
-      <BitsentryServicesProvider services={rail.services}>
-        <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={messages} incidentId={incidentId} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={rail.queryClient}>
+        <BitsentryServicesProvider services={rail.services}>
+          <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={messages} incidentId={incidentId} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
   }
   const flush = () => act(async () => { await Promise.resolve(); });
@@ -1036,6 +1069,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const setOpen = (isOpen: boolean, messages: Messages) => { update(rail, messages, INCIDENT_ID, isOpen); };
 
     setOpen(false, turn("streaming"));
+    fireEvent.transitionEnd(railElement());
     await waitFor(() => { expect(document.querySelector('[data-tour="incidents-artifacts-list"]')).toBeNull(); });
     for (let delta = 0; delta < 50; delta += 1) setOpen(false, turn("streaming", [proposalCall(v1)]));
     setOpen(false, turn("done", [proposalCall(v1)]));

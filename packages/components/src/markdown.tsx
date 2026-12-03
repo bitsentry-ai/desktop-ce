@@ -1,5 +1,4 @@
 import { useCopyFeedback } from "./hooks/useCopyFeedback";
-import { useDomRef } from "./hooks/useDomRef";
 import {
   Children,
   createContext,
@@ -728,7 +727,8 @@ export type JsonBlockRenderer = (code: string, rawBlock: ReactNode, label: strin
 /** Whether the element is wider inside than it shows, kept current as it or its first child resizes. */
 function useHorizontalOverflow() {
   const [overflows, setOverflows] = useState(false);
-  const ref = useDomRef(useCallback((element: HTMLDivElement) => {
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    if (element === null) return;
     const check = () => { setOverflows(element.scrollWidth > element.clientWidth + 1); };
     check();
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -736,7 +736,7 @@ function useHorizontalOverflow() {
     observer.observe(element);
     if (element.firstElementChild !== null) observer.observe(element.firstElementChild);
     return () => { observer.disconnect(); };
-  }, []));
+  }, []);
   return { ref, overflows };
 }
 
@@ -795,11 +795,11 @@ const MARKDOWN_COMPONENTS = {
     const { ref: scrollRef, overflows } = useHorizontalOverflow();
     const [expanded, setExpanded] = useState(false);
     const [showAllRows, setShowAllRows] = useState(false);
-    const rootRef = useDomRef(useCallback((root: HTMLDivElement) => {
+    const rootRef = useCallback((root: HTMLDivElement) => {
       const showAll = () => { setShowAllRows(true); };
       root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
       return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
-    }, []));
+    }, []);
     const hiddenColumns = readHiddenColumns(node?.properties);
     const rowCount = readRowCount(node?.properties);
     let rowToggleLabel = t("common.markdown.showAllRows", { count: rowCount });

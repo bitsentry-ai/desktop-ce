@@ -1,5 +1,4 @@
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
-import { useDomRef } from "../hooks/useDomRef";
 import {
   useCallback,
   useMemo,
@@ -118,7 +117,7 @@ function BlockToolbar({
  * DOM so scrolling never re-renders the output.
  */
 function useHorizontalScrollEdges() {
-  return useDomRef(useCallback((scroller: HTMLDivElement) => {
+  return useCallback((scroller: HTMLDivElement) => {
     const frame = scroller.parentElement;
     if (frame === null) return;
 
@@ -143,7 +142,7 @@ function useHorizontalScrollEdges() {
       scroller.removeEventListener("scroll", update);
       observer?.disconnect();
     };
-  }, []));
+  }, []);
 }
 
 /**

@@ -1,8 +1,8 @@
-import { useDomRef } from "../hooks/useDomRef";
-import { QueryClient, useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { requireRunbookExecutionEvents } from "../runbook/executionEvents";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
-import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -551,9 +551,34 @@ function storedValue(key: string, legacy: string): string | null {
   catch { return null; }
 }
 
+interface StoredArtifactsSnapshot {
+  results: StoredRunResult[];
+  traces: Record<string, StoredResultTraceMemory>;
+}
+
+let storedArtifacts: StoredArtifactsSnapshot | null = null;
+const storedResultsListeners = new Set<() => void>();
+
+function getStoredArtifacts(): StoredArtifactsSnapshot {
+  storedArtifacts ??= { results: loadStoredResults(), traces: loadStoredResultTraces() };
+  return storedArtifacts;
+}
+
+const updateStoredResults = () => {
+  storedArtifacts = { results: loadStoredResults(), traces: loadStoredResultTraces() };
+  storedResultsListeners.forEach((notify) => { notify(); });
+};
+
 function subscribeToStoredResults(notify: () => void) {
-  window.addEventListener("bitsentry:results-updated", notify);
-  return () => { window.removeEventListener("bitsentry:results-updated", notify); };
+  storedResultsListeners.add(notify);
+  if (storedResultsListeners.size === 1) window.addEventListener("bitsentry:results-updated", updateStoredResults);
+  return () => {
+    storedResultsListeners.delete(notify);
+    if (storedResultsListeners.size === 0) {
+      window.removeEventListener("bitsentry:results-updated", updateStoredResults);
+      storedArtifacts = null;
+    }
+  };
 }
 
 const readResults = () => storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
@@ -1526,22 +1551,6 @@ function reconcileProposalSelection(proposals: RunbookAuthoringProposalReview[],
   if (viewingHistory) setViewingHistory(false);
 }
 
-function executionEvents(runbooks: ReturnType<typeof useBitsentryServices>["runbooks"], executionIds: string, enabled: boolean) {
-  const ids = new Set(executionIds.split(","));
-  let snapshot = Object.fromEntries<RunbookExecutionRecord>([]);
-  return {
-    subscribe: (notify: () => void) => {
-      if (!enabled || !runbooks || executionIds.length === 0) return () => {};
-      return runbooks.onExecutionEvent(({ executionId, execution }) => {
-        if (!ids.has(executionId)) return;
-        snapshot = { ...snapshot, [executionId]: execution };
-        notify();
-      });
-    },
-    getSnapshot: () => snapshot,
-  };
-}
-
 /**
  * The data and the selection of Runbook results: the runs and drafts of one incident, which one is open, and the
  * automatic choices (a run in progress, a new draft). A host reads the summary and renders `RunbookResultsView`.
@@ -1559,20 +1568,15 @@ export function useRunbookResults({
   selection: RunbookResultsSelection;
   enabled?: boolean;
 }) {
+  requireRunbookExecutionEvents();
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
-  const [client] = useState(() => new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } },
-  }));
-  const rawResults = useSyncExternalStore(subscribeToStoredResults, readResults, readResults);
-  const rawTraces = useSyncExternalStore(subscribeToStoredResults, readTraces, readTraces);
-  const storedResults = useMemo(() => loadStoredResults(rawResults), [rawResults]);
-  const storedTraces = useMemo(() => loadStoredResultTraces(rawTraces), [rawTraces]);
+  const client = useQueryClient();
+  const { results: storedResults, traces: storedTraces } = useSyncExternalStore(subscribeToStoredResults, getStoredArtifacts, getStoredArtifacts);
   const {
     selectedKey,
     setSelectedKey,
     liveProposals,
-    setLiveProposals,
     selectedProposalId,
     setSelectedProposalId,
     showProposalDetails,
@@ -1589,15 +1593,6 @@ export function useRunbookResults({
   const [keyedProposals, setKeyedProposals] = useState({ key: proposalKey, proposals: collectedProposals });
   if (keyedProposals.key !== proposalKey) setKeyedProposals({ key: proposalKey, proposals: collectedProposals });
   const messageProposals = keyedProposals.key === proposalKey ? keyedProposals.proposals : collectedProposals;
-  const proposals = useMemo(
-    () => markLatestRunbookProposalArtifacts([
-      ...new Map(
-        [...messageProposals, ...liveProposals].map((proposal) => [proposal.proposalId, proposal]),
-      ).values(),
-    ]).sort((left, right) => right.artifactVersion - left.artifactVersion),
-    [liveProposals, messageProposals],
-  );
-
   // What can change the proposal list, as values that stay the same while a reply streams: the proposals the messages
   // already carry, and how many agent turns have finished. A request per streamed update would flood the IPC channel
   // (240 requests a minute are allowed). Actions on a proposal refresh through `refreshProposals` directly.
@@ -1610,12 +1605,17 @@ export function useRunbookResults({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     enabled: enabled && agent !== undefined && Boolean(incidentId),
-    queryFn: async ({ signal }) => {
-      const rows = await agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined });
-      if (!signal.aborted && rows !== undefined) setLiveProposals(rows);
-      return rows ?? [];
-    },
+    queryFn: () => agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined }) ?? Promise.resolve([]),
   }, client);
+  const fetchedProposals = useMemo(() => proposalsQuery.data ?? [], [proposalsQuery.data]);
+  const proposals = useMemo(
+    () => markLatestRunbookProposalArtifacts([
+      ...new Map(
+        [...messageProposals, ...liveProposals, ...fetchedProposals].map((proposal) => [proposal.proposalId, proposal]),
+      ).values(),
+    ]).sort((left, right) => right.artifactVersion - left.artifactVersion),
+    [fetchedProposals, liveProposals, messageProposals],
+  );
   const refreshProposals = async () => { await proposalsQuery.refetch(); };
 
   if (enabled) reconcileProposalSelection(proposals, selection);
@@ -1665,9 +1665,6 @@ export function useRunbookResults({
       ),
     [references],
   );
-  const executionIds = trackedExecutionIds.join(",");
-  const live = useMemo(() => executionEvents(runbooks, executionIds, enabled), [enabled, executionIds, runbooks]);
-  const liveExecutions = useSyncExternalStore(live.subscribe, live.getSnapshot, live.getSnapshot);
   const executionMap = useQueries({
     queries: trackedExecutionIds.map((id) => ({
       queryKey: ["rail-runbook-execution", id],
@@ -1677,8 +1674,8 @@ export function useRunbookResults({
     combine: (results) => Object.fromEntries(results.flatMap(({ data }) => data ? [[data.executionId, data]] : [])),
   }, client);
   const executionLookup = useMemo<Record<string, RunbookExecutionRecord>>(
-    () => ({ ...executionMap, ...liveExecutions, ...inlineExecutionMap }),
-    [executionMap, liveExecutions, inlineExecutionMap],
+    () => ({ ...executionMap, ...inlineExecutionMap }),
+    [executionMap, inlineExecutionMap],
   );
 
   const rawArtifacts = useMemo<IncidentArtifactEntry[]>(
@@ -2015,14 +2012,6 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
   const selection = useRunbookResultsSelection(bodyProps.incidentId);
   if (isOpen && slidOut) setSlidOut(false);
   const results = useRunbookResults({ ...bodyProps, selection, enabled: bodyMounted });
-  const slideRef = useDomRef(useCallback((aside: HTMLElement) => {
-    const check = () => {
-      if (aside.classList.contains("translate-x-full") && !aside.getAnimations?.().length) setSlidOut(true);
-    };
-    const observer = new MutationObserver(check);
-    observer.observe(aside, { attributes: true, attributeFilter: ["class"] });
-    return () => { observer.disconnect(); };
-  }, []));
 
   let railTransformClass = "translate-x-full";
   if (isOpen) {
@@ -2031,7 +2020,6 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
 
   return (
     <aside
-      ref={slideRef}
       onTransitionEnd={(event) => { if (!isOpen && event.target === event.currentTarget) setSlidOut(true); }}
       data-tour="incidents-artifacts-rail"
       className={cn(

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useMemo, useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useMemo, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelPicker } from '@bitsentry-ce/components/chat/ModelPicker'
 import type { SavedProviderConfig } from '@bitsentry-ce/components/chat/types'
@@ -45,9 +46,13 @@ function createProviderConfig(overrides: Partial<SavedProviderConfig> = {}): Sav
   }
 }
 
+function withQueryClient(children: ReactNode) {
+  return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+}
+
 function renderPicker(config: SavedProviderConfig = createProviderConfig()): void {
   installDesktopApi()
-  render(
+  render(withQueryClient(
     <ModelPicker
       selectedProviderKey="anthropic"
       selectedModelId="claude-opus-4-7"
@@ -56,7 +61,7 @@ function renderPicker(config: SavedProviderConfig = createProviderConfig()): voi
       configuredProviderKeys={["anthropic"]}
       providerConfigs={{ anthropic: config }}
     />,
-  )
+  ))
   fireEvent.click(screen.getByRole('button'))
 }
 
@@ -118,7 +123,7 @@ describe('ModelPicker live API models', () => {
     })
 
     installDesktopApi()
-    render(<SelectionHarness />)
+    render(withQueryClient(<SelectionHarness />))
     fireEvent.click(screen.getByRole('button'))
 
     const liveModel = await screen.findByText('Claude Opus 4.8')
@@ -167,13 +172,13 @@ describe('ModelPicker live API models', () => {
         providerConfigs={providerConfigs}
       />
     )
-    const { rerender } = render(picker)
+    const { rerender } = render(withQueryClient(picker))
     fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }))
     fireEvent.change(screen.getByPlaceholderText('Search models...'), {
       target: { value: 'claude' },
     })
 
-    rerender(
+    rerender(withQueryClient(
       <ModelPicker
         selectedProviderKey="openai"
         selectedModelId="gpt-5.6-terra"
@@ -182,7 +187,7 @@ describe('ModelPicker live API models', () => {
         configuredProviderKeys={["anthropic", "openai"]}
         providerConfigs={providerConfigs}
       />,
-    )
+    ))
 
     expect((screen.getByPlaceholderText('Search models...') as HTMLInputElement).value).toBe('')
     expect(screen.getByText('OpenAI')).toBeTruthy()
@@ -196,7 +201,7 @@ describe('ModelPicker live API models', () => {
     const onSelectProvider = vi.fn()
     const onSelectModel = vi.fn()
 
-    render(
+    render(withQueryClient(
       <ModelPicker
         selectedProviderKey="anthropic"
         selectedModelId="claude-opus-4-7"
@@ -212,7 +217,7 @@ describe('ModelPicker live API models', () => {
         }}
         threadStatus="completed"
       />,
-    )
+    ))
 
     fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }))
 

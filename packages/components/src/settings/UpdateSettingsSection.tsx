@@ -183,13 +183,7 @@ function renderLastCheckedLabel(
 export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
-  const state = useDesktopUpdaterState('settings', () => {
-    toast({
-      title: t('settings.updateSettingsSection.error'),
-      description: t('settings.updateSettingsSection.failedToLoadUpdaterStatus'),
-      variant: 'destructive',
-    })
-  })
+  const state = useDesktopUpdaterState('settings')
   const loaded = getDesktopApi()?.updater !== undefined
   const [busy, setBusy] = useState(false)
 

@@ -1,7 +1,6 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
-import { useDomRef } from "../hooks/useDomRef";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useId, useMemo, useState, type ElementType, type KeyboardEvent } from "react";
 import { useNow } from "../hooks/useNow";
-import { useCallback, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -163,47 +162,44 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
   return <>
     {(summary.resourceCount > 0 || sourcesActive) && <RailTrigger active={sourcesActive} icon={Link2} label={t("incidents.integrationRail.sources")}
       title={t("incidents.integrationRail.sourcesSubtitle", { linked: summary.resourceCount, selected: summary.selectedCount })}
-      count={summary.resourceCount} pending={0} onClick={() => { state.toggle("sources"); }} />}
+      count={summary.resourceCount} pending={0} onClick={() => { state.toggle("sources"); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !sourcesActive, true); }} />}
     {(summary.operationCount > 0 || actionsActive) && <RailTrigger active={actionsActive} icon={Ticket} label={t("incidents.integrationRail.ticketActions")}
       title={t("incidents.integrationRail.actionsSubtitle", { total: summary.operationCount, pending: summary.pendingCount })}
-      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { state.toggle("actions"); }} />}
+      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { state.toggle("actions"); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !actionsActive, true); }} />}
     {(summary.deliveryCount > 0 || deliveriesActive) && <RailTrigger active={deliveriesActive} icon={Webhook} label={t("incidents.integrationRail.deliveries")}
       title={t("incidents.integrationRail.deliveriesSubtitle", { total: summary.deliveryCount, attention: summary.attentionCount })}
-      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { state.toggle("deliveries"); }} />}
+      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { state.toggle("deliveries"); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !deliveriesActive, true); }} />}
   </>;
 }
 
-export function usePolledRows<T>(threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
-  const [client] = useState(() => new QueryClient());
-  const scope = useMemo(() => ({ threadId, port, intervalMs }), [threadId, port, intervalMs]);
-  const [view, setView] = useState({ scope, generation: 0, rows: [] as T[], failed: false, shown: 0 });
-  let current = view;
-  if (view.scope !== scope) {
-    current = { scope, generation: view.generation + 1, rows: [], failed: false, shown: 0 };
-    setView(current);
-  }
-  const issued = useRef(0);
+export function usePolledRows<T>(threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number, kind: string) {
+  const emptyRows = useMemo<T[]>(() => [], []);
+  const [actionFailed, setActionFailed] = useState(false);
+  const client = useQueryClient();
   const tick = useNow(port === undefined ? null : intervalMs);
-  const refresh = useCallback(async () => {
-    if (scope.port === undefined) return [];
-    const sequence = ++issued.current;
-    return scope.port.list(scope.threadId).then((rows) => {
-      setView((prev) => prev.scope === scope && prev.shown < sequence ? { ...prev, rows, failed: false, shown: sequence } : prev);
-      return rows;
-    }, () => {
-      setView((prev) => prev.scope === scope && prev.shown < sequence ? { ...prev, failed: true, shown: sequence } : prev);
-      return [];
-    });
-  }, [scope]);
-  useQuery({
-    queryKey: ["rail-rows", current.generation, tick],
-    queryFn: refresh,
-    enabled: port !== undefined,
-    staleTime: Infinity,
-    gcTime: 0,
-    networkMode: "always",
-  }, client);
-  return { rows: current.rows, failed: current.failed, refresh: async () => { await refresh(); }, fail: () => { setView((prev) => ({ ...prev, failed: true })); } };
+  const [poll, setPoll] = useState({ tick, generation: 0 });
+  if (poll.tick !== tick) setPoll({ tick, generation: poll.generation + 1 });
+  const queries = useQueries({
+    queries: Array.from({ length: poll.generation + 1 }, (_, generation) => ({
+      queryKey: ["rail-rows", threadId, kind, generation],
+      queryFn: () => port?.list(threadId) ?? Promise.resolve([]),
+      enabled: port !== undefined,
+      refetchInterval: intervalMs,
+      refetchIntervalInBackground: true,
+      retry: false,
+      networkMode: "always",
+    })),
+  });
+  const latestSuccess = [...queries].reverse().find((query) => query.data !== undefined);
+  return {
+    rows: latestSuccess?.data ?? emptyRows,
+    failed: queries[queries.length - 1]?.isError === true || actionFailed,
+    refresh: async () => {
+      setActionFailed(false);
+      await client.refetchQueries({ queryKey: ["rail-rows", threadId, kind] });
+    },
+    fail: () => { setActionFailed(true); },
+  };
 }
 
 /** One source action at a time: a select or a refresh. A failure becomes the recovery message for its cause; the next attempt clears it. */
@@ -233,27 +229,17 @@ function ViewTab({ id, panelId, active, label, count, pending, attention = 0, on
   </button>;
 }
 
-/**
- * The integrations rail beside the Incident chat, styled like the Runbook artifact rail: linked sources in one view,
- * ticket actions with their approvals in the other. Both views stay mounted, so switching keeps a half-filled review or
- * a selected operation. The host keys it by incident and decides when it is open.
- */
-export function observeRailFocus(aside: HTMLElement) {
-  let returnFocus: HTMLElement | null = null;
-  const sync = () => {
-    if (aside.getAttribute("aria-hidden") === "false") {
-      const active = document.activeElement;
-      if (aside.contains(active)) return;
-      if (active instanceof HTMLElement) returnFocus = active;
-      if (aside.dataset.focusOnOpen === "true") aside.focus({ preventScroll: true });
-    } else if (aside.contains(document.activeElement)) {
-      returnFocus?.focus();
-    }
-  };
-  sync();
-  const observer = new MutationObserver(sync);
-  observer.observe(aside, { attributes: true, attributeFilter: ["aria-hidden", "data-focus-on-open"] });
-  return () => { observer.disconnect(); };
+let railReturnFocus: HTMLElement | null = null;
+
+export function focusIncidentRail(selector: string, open: boolean, moveFocus: boolean) {
+  const aside = document.querySelector<HTMLElement>(selector);
+  if (open) {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !aside?.contains(active)) railReturnFocus = active;
+    if (moveFocus) aside?.focus({ preventScroll: true });
+    return;
+  }
+  if (aside?.contains(document.activeElement)) railReturnFocus?.focus();
 }
 
 interface IntegrationPorts {
@@ -263,9 +249,9 @@ interface IntegrationPorts {
 }
 
 function useIntegrationsRailData(threadId: string | null, { resources, operations, deliveries }: IntegrationPorts) {
-  const sources = usePolledRows<IntegrationResource>(threadId ?? "", threadId === null ? undefined : resources, 5000);
-  const actions = usePolledRows<IntegrationOperation>(threadId ?? "", threadId === null ? undefined : operations, 2500);
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId ?? "", threadId === null ? undefined : deliveries, 5000);
+  const sources = usePolledRows<IntegrationResource>(threadId ?? "", threadId === null ? undefined : resources, 5000, "sources");
+  const actions = usePolledRows<IntegrationOperation>(threadId ?? "", threadId === null ? undefined : operations, 2500, "actions");
+  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId ?? "", threadId === null ? undefined : deliveries, 5000, "deliveries");
   const selectedCount = sources.rows.filter((row) => row.selected === true).length;
   const pendingIds = useMemo(() => actions.rows.filter((row) => row.status === "proposed").map((row) => row.id).sort(), [actions.rows]);
   const attentionCount = deliveryRows.rows.filter(needsReview).length;
@@ -297,17 +283,20 @@ function StandaloneRail(props: RailProps) {
   return <RailView {...props} data={data} />;
 }
 
-function RailView({ isOpen, view, focusOnOpen = false, onViewChange, onClose, threadId, disabled, resources, operations, deliveries, data }: RailProps & { data: ReturnType<typeof useIntegrationsRailData> }) {
+function RailView({ isOpen, view, onViewChange, onClose, threadId, disabled, resources, operations, deliveries, data }: RailProps & { data: ReturnType<typeof useIntegrationsRailData> }) {
   const { sources, actions, deliveryRows, summary } = data;
   const { t } = useTranslation();
   const baseId = useId();
-  const asideRef = useDomRef(observeRailFocus);
 
   const sourceActions = useSourceActions(resources, sources.refresh);
   const tabId = (name: IntegrationsRailView) => `${baseId}-${name}-tab`;
   const panelId = (name: IntegrationsRailView) => `${baseId}-${name}-panel`;
+  const close = () => {
+    onClose();
+    focusIncidentRail('[data-tour="incidents-integrations-rail"]', false, false);
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); }
+    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };
   const views: IntegrationsRailView[] = deliveries === undefined ? ["sources", "actions"] : ["sources", "actions", "deliveries"];
   const handleTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -325,7 +314,7 @@ function RailView({ isOpen, view, focusOnOpen = false, onViewChange, onClose, th
   };
   const subtitle = subtitles[view];
 
-  return <aside ref={asideRef} data-focus-on-open={focusOnOpen} tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Plug size={16} className="text-muted-foreground" aria-hidden="true" /></div>
@@ -333,7 +322,7 @@ function RailView({ isOpen, view, focusOnOpen = false, onViewChange, onClose, th
         <div className="text-sm font-semibold">{t("incidents.integrationRail.title")}</div>
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
       </div>
-      <button type="button" onClick={onClose} aria-label={t("incidents.integrationRail.close")}
+      <button type="button" onClick={close} aria-label={t("incidents.integrationRail.close")}
         className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <X size={14} />
       </button>

@@ -209,10 +209,10 @@ function composerTextBinding(question: ComposerCustomerReportIntake | undefined,
   return { rows: 3, value: prompt, onChange: onPromptChange, onPaste, disabled };
 }
 
-function QuestionSubmitButton({ question }: { question: ComposerCustomerReportIntake }) {
+function QuestionSubmitButton({ question, onSubmit }: { question: ComposerCustomerReportIntake; onSubmit: () => void }) {
   const { t } = useTranslation();
   const label = t(question.editing ? "common.incidents.customerReport.update" : "common.incidents.customerReport.submit");
-  return <QuestionPrimaryButton label={label} run={question.submit} disabled={!question.canSubmit} submitting={question.submitting} />;
+  return <QuestionPrimaryButton label={label} run={onSubmit} disabled={!question.canSubmit} submitting={question.submitting} />;
 }
 
 /** Alt+↑ edits the last queued message; Ctrl/⌘+Shift+Enter steers the next one. True when the key was handled. */
@@ -300,14 +300,6 @@ function useComposerTraits(selectedModelCapability: ModelCatalogEntry | undefine
   return { traitValues, handleTraitChange };
 }
 
-function useComposerTextareaRef(asking: boolean, textareaRef: React.RefObject<HTMLTextAreaElement | null>) {
-  const focusQuestion = useCallback((input: HTMLTextAreaElement | null) => {
-    textareaRef.current = input;
-    input?.focus({ preventScroll: true });
-  }, [textareaRef]);
-  return asking ? focusQuestion : textareaRef;
-}
-
 export function Composer({
   prompt,
   onPromptChange,
@@ -373,11 +365,11 @@ export function Composer({
   // ── Derived ────────────────────────────────────────────────────────────────
   const composerSupportsPhotos = Boolean(selectedModelCapability?.supportsImageInput);
   const question = isBlocked ? undefined : customerReportIntake;
+  const focusTextarea = useCallback(() => { textareaRef.current?.focus({ preventScroll: true }); }, []);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
   const asking = question !== undefined;
-  const inputRef = useComposerTextareaRef(asking, textareaRef);
   const host = hostPanelParts(hostPanel, { open: question ?? remediation, busy: isBlocked || isProcessing });
   const highlighted = asking || remediation !== undefined || host.card !== undefined;
   const notice = isBlocked ? blockedNotice : undefined;
@@ -463,7 +455,10 @@ export function Composer({
     if (e.key !== "Enter" || e.shiftKey) return;
     if (question !== undefined) {
       e.preventDefault();
-      if (question.canSubmit) question.submit();
+      if (question.canSubmit) {
+        question.submit();
+        focusTextarea();
+      }
       return;
     }
     if (remediation !== undefined) {
@@ -560,7 +555,7 @@ export function Composer({
         )}
       >
         {notice}
-        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} />}
+        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={focusTextarea} />}
         {remediation !== undefined && <RemediationQuestionPanel flow={remediation} />}
         {host.card}
         {/* Textarea area with optional attach button */}
@@ -699,8 +694,7 @@ export function Composer({
               </div>
             )}
             <textarea
-              key={question?.question.key ?? "prompt"}
-              ref={inputRef}
+              ref={textareaRef}
               rows={textBinding.rows}
               value={textBinding.value}
               onChange={(e) => { textBinding.onChange(e.target.value); }}
@@ -762,7 +756,7 @@ export function Composer({
           {/* Right: context + send / stop */}
           <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
             {contextIndicator}
-            {question !== undefined && <QuestionSubmitButton question={question} />}
+            {question !== undefined && <QuestionSubmitButton question={question} onSubmit={() => { question.submit(); focusTextarea(); }} />}
             {remediation !== undefined && <RemediationFlowButtons flow={remediation} />}
             {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} />}
             {question === undefined && remediation === undefined && host.buttons === undefined && (

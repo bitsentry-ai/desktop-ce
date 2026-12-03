@@ -63,30 +63,70 @@ function syncRunbooksCache(runbooks: RunbookRecord[]) {
   try {
     localStorage.setItem(RUNBOOKS_KEY, JSON.stringify(runbooks));
   } catch {
-    // Storage can be unavailable (private mode or full quota); persistence is best effort.
+    return undefined;
   }
 }
 
+let catalogDispatchDepth = 0;
+
 function notifyRunbooksUpdated(runbook?: RunbookRecord) {
-  window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated", {
-    detail: { source: "catalog", runbook },
-  }));
+  catalogDispatchDepth += 1;
+  try {
+    window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated", {
+      detail: runbook === undefined ? undefined : { runbook },
+    }));
+  } finally {
+    catalogDispatchDepth -= 1;
+  }
 }
 
+function isRunbookRecord(value: unknown): value is RunbookRecord {
+  if (typeof value !== "object" || value === null) return false;
+  return "id" in value && typeof value.id === "string" &&
+    "title" in value && typeof value.title === "string" &&
+    "description" in value && typeof value.description === "string" &&
+    "revisionNumber" in value && typeof value.revisionNumber === "number" &&
+    "actions" in value && Array.isArray(value.actions) &&
+    "createdAt" in value && typeof value.createdAt === "string" &&
+    "updatedAt" in value && typeof value.updatedAt === "string";
+}
+
+function readCatalogEvent(event: Event) {
+  if (!(event instanceof CustomEvent)) return {};
+  const detail: unknown = event.detail;
+  if (typeof detail !== "object" || detail === null) return {};
+  return {
+    source: "source" in detail && typeof detail.source === "string" ? detail.source : undefined,
+    runbook: "runbook" in detail && isRunbookRecord(detail.runbook) ? detail.runbook : undefined,
+  };
+}
+
+let runbookCatalogUpdatesInstalled = false;
+
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
+  runbookCatalogUpdatesInstalled = true;
+  const stopCache = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.query.queryKey[0] !== catalogKey[0]) return;
+    const rows: unknown = event.query.state.data;
+    if (Array.isArray(rows) && rows.every(isRunbookRecord)) syncRunbooksCache(rows);
+  });
   const handleUpdate = (event: Event) => {
-    if (client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
-    const detail = (event as CustomEvent<{ source?: string; runbook?: RunbookRecord }>).detail;
-    if (detail?.source === "catalog") return;
+    if (catalogDispatchDepth > 0 || client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
+    const detail = readCatalogEvent(event);
+    if (detail.source === "catalog") return;
     let rows: RunbookRecord[];
-    if (detail?.runbook === undefined) rows = readStoredRunbooks();
+    if (detail.runbook === undefined) rows = readStoredRunbooks();
     else rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], detail.runbook);
     client.setQueryData(catalogKey, rows);
     syncRunbooksCache(rows);
     onUpdate(rows);
   };
   window.addEventListener("bitsentry:runbooks-updated", handleUpdate);
-  return () => { window.removeEventListener("bitsentry:runbooks-updated", handleUpdate); };
+  return () => {
+    runbookCatalogUpdatesInstalled = false;
+    stopCache();
+    window.removeEventListener("bitsentry:runbooks-updated", handleUpdate);
+  };
 }
 
 async function readCatalog(client: QueryClient, ipcInvoke: DesktopIpcInvoke, signal: AbortSignal) {
@@ -94,10 +134,7 @@ async function readCatalog(client: QueryClient, ipcInvoke: DesktopIpcInvoke, sig
     const version = client.getQueryState(catalogKey)?.dataUpdateCount;
     const rows = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
     if (signal.aborted) return rows;
-    if (version === client.getQueryState(catalogKey)?.dataUpdateCount) {
-      syncRunbooksCache(rows);
-      return rows;
-    }
+    if (version === client.getQueryState(catalogKey)?.dataUpdateCount) return rows;
   }
 }
 
@@ -109,6 +146,7 @@ export function useRunbookCatalogFlow({
   navigateToRunbook,
   navigateToRunbooks,
 }: UseRunbookCatalogFlowOptions) {
+  if (!runbookCatalogUpdatesInstalled) throw new Error("installRunbookCatalogUpdates(queryClient, onUpdate) must run at app startup before useRunbookCatalogFlow renders");
   const client = useQueryClient();
   const { data: runbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
     queryKey: catalogKey,
@@ -157,12 +195,13 @@ export function useRunbookCatalogFlow({
         return;
       commitRunbooks(replaceRunbookInList(rows, updated));
       setEditingRunbook((prev) => {
-        if (prev === null || prev.id !== updated.id) return prev;
-        if (prev.revisionNumber > updated.revisionNumber) return prev;
+        if (prev !== null && prev.id !== updated.id) return prev;
+        if (activeId !== updated.id) return prev;
+        if (prev !== null && prev.revisionNumber > updated.revisionNumber) return prev;
         if (draftMode === "preserve-actions") {
           return preserveDraftActions(prev, updated);
         }
-        if (draftMode === "keep-actions") {
+        if (draftMode === "keep-actions" && prev !== null) {
           return { ...updated, actions: prev.actions };
         }
 
@@ -172,7 +211,7 @@ export function useRunbookCatalogFlow({
       // re-reading and re-writing the whole library from localStorage.
       notifyRunbooksUpdated(updated);
     },
-    [client, commitRunbooks],
+    [activeId, client, commitRunbooks],
   );
 
   const handleDeleteSuccess = useCallback(

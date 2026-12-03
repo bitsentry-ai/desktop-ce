@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { useDomRef } from "../hooks/useDomRef";
 import { Lock } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { Badge } from "../ui/badge";
@@ -20,12 +19,12 @@ export function CustomerReportInternalBadge({ label }: { label: string }) {
  * One customer report question above the composer text, in the style of T3 Code's pending user input: options to pick,
  * or a typed answer in the composer. Number keys pick an option while focus is outside a text field.
  */
-export function CustomerReportQuestionPanel({ intake }: { intake: ComposerCustomerReportIntake }) {
+export function CustomerReportQuestionPanel({ intake, onAction }: { intake: ComposerCustomerReportIntake; onAction?: () => void }) {
   const { t } = useTranslation();
   const { question, selected, select, submitting, error } = intake;
   const typed = intake.answerText.trim() !== "";
 
-  const optionsRef = useDomRef(useCallback((group: HTMLDivElement) => {
+  const optionsRef = useCallback((group: HTMLDivElement) => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
@@ -40,14 +39,14 @@ export function CustomerReportQuestionPanel({ intake }: { intake: ComposerCustom
     };
     group.ownerDocument.addEventListener("keydown", onKeyDown);
     return () => { group.ownerDocument.removeEventListener("keydown", onKeyDown); };
-  }, []));
+  }, []);
 
   return (
     <ComposerQuestionCard
       label={t("common.incidents.customerReport.title")}
       close={{
         label: t(intake.editing ? "common.incidents.customerReport.cancelChange" : "common.incidents.customerReport.dismiss"),
-        run: intake.dismiss,
+        run: () => { intake.dismiss(); onAction?.(); },
         disabled: submitting,
       }}
     >
@@ -62,7 +61,7 @@ export function CustomerReportQuestionPanel({ intake }: { intake: ComposerCustom
               index={index}
               selected={selected === index && !typed}
               disabled={submitting}
-              onSelect={() => { select(index); }}
+              onSelect={() => { select(index); onAction?.(); }}
             />
           ))}
         </div>
