@@ -228,23 +228,19 @@ export function resolveCatalogModel(
     ?? findMatch((model) => modelIdMatchKey(model.id) === sluggedValue)
     ?? findMatch((model) => slugModelText(model.displayName) === sluggedValue)
 }
+// Direct OpenAI shows only these IDs, even when live discovery returns more.
+// Legacy catalog IDs stay resolvable for saved settings, but never show in the picker.
+const VISIBLE_MODEL_IDS_BY_PROVIDER: Partial<Record<
+  ModelCatalogProviderKey,
+  ReadonlySet<string>
+>> = {
+  openai: new Set(['gpt-6.2-sol', 'gpt-6-luna']),
+}
+
 const HIDDEN_MODEL_IDS_BY_PROVIDER: Partial<Record<
   ModelCatalogProviderKey,
   ReadonlySet<string>
 >> = {
-  // Keep legacy IDs resolvable for saved settings, but never show them in the picker.
-  openai: new Set(
-    catalog.providers
-      .find((provider) => provider.providerKey === 'openai')
-      ?.models
-      .map((model) => model.id)
-      .filter((modelId) => ![
-        'gpt-6.1-sol',
-        'gpt-6-astra',
-        'gpt-6-luna',
-      ].includes(modelId))
-      ?? [],
-  ),
   groq: new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']),
   openrouter: new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']),
   opencode: new Set([
@@ -365,6 +361,7 @@ export function filterSelectableModelIds(
   modelIds: string[],
 ): string[] {
   const hiddenModelIds = HIDDEN_MODEL_IDS_BY_PROVIDER[providerKey]
+  const visibleModelIds = VISIBLE_MODEL_IDS_BY_PROVIDER[providerKey]
   const seen = new Set<string>()
   const filtered: string[] = []
 
@@ -375,6 +372,7 @@ export function filterSelectableModelIds(
       !isChatCompletionModelId(modelId) ||
       resolvedModelId.length === 0 ||
       hiddenModelIds?.has(resolvedModelId) === true ||
+      visibleModelIds?.has(resolvedModelId) === false ||
       seen.has(resolvedModelId)
     ) {
       continue
