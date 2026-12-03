@@ -203,6 +203,7 @@ afterEach(() => {
   stopExecutionEvents = [];
   globalThis.localStorage?.clear?.();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("IncidentArtifactsRail step selection", () => {
@@ -240,9 +241,11 @@ describe("IncidentArtifactsRail step selection", () => {
 
   it("unmounts a closed rail immediately when no transition runs", async () => {
     localStorage.setItem("bitsentry_results", JSON.stringify([{ id: "result-1", incidentThreadId: "incident-1", runbookId: "runbook-1", runbookTitle: "Check backend logs", status: "completed", startedAt: "2026-05-26T01:00:00.000Z", completedAt: "2026-05-26T01:00:00.000Z" }]));
-    const style = window.getComputedStyle(document.createElement("div"));
-    Object.defineProperty(style, "transitionDuration", { value: "0s" });
-    vi.spyOn(window, "getComputedStyle").mockReturnValue(style);
+    const media: MediaQueryList = {
+      matches: true, media: "(prefers-reduced-motion: reduce)", onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    };
+    vi.stubGlobal("matchMedia", vi.fn(() => media));
     const host = createRailHost(createRailServices(vi.fn()));
     const rail = (isOpen: boolean) => host(<IncidentArtifactsRail isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />);
     const { rerender } = render(rail(true));

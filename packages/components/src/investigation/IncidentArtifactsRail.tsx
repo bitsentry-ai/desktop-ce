@@ -1,8 +1,9 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRunbookResultHistory, requireRunbookExecutionEvents, useRunbookResultHistory } from "../runbook/executionEvents";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -1859,18 +1860,11 @@ function IncidentArtifactsRailBody({ onClose, onRevisionRequested, results }: Pi
 export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProps) {
   // The results stay on screen for the slide-out, then unmount so a closed rail keeps no result DOM and does no work.
   const [slidOut, setSlidOut] = useState(!isOpen);
-  const bodyMounted = isOpen || !slidOut;
+  const reducedMotion = usePrefersReducedMotion();
+  const bodyMounted = isOpen || (!slidOut && !reducedMotion);
   const selection = useRunbookResultsSelection(bodyProps.incidentId);
   if (isOpen && slidOut) setSlidOut(false);
   const results = useRunbookResults({ ...bodyProps, selection, enabled: bodyMounted });
-  const railRef = useCallback((rail: HTMLElement | null) => {
-    if (rail === null || isOpen) return;
-    const view = rail.ownerDocument.defaultView;
-    if (view === null) { setSlidOut(true); return; }
-    const style = view.getComputedStyle(rail);
-    const durations = style.transitionDuration.split(",").map((duration) => duration.trim());
-    if (style.transitionProperty === "none" || durations.every((duration) => duration === "" || duration === "0s" || duration === "0ms")) setSlidOut(true);
-  }, [isOpen]);
 
   let railTransformClass = "translate-x-full";
   if (isOpen) {
@@ -1879,7 +1873,6 @@ export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProp
 
   return (
     <aside
-      ref={railRef}
       onTransitionEnd={(event) => { if (!isOpen && event.target === event.currentTarget) setSlidOut(true); }}
       data-tour="incidents-artifacts-rail"
       className={cn(
