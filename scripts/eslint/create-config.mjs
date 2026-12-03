@@ -1,5 +1,6 @@
 // Mirrored factory: edit this file with its counterpart in the sibling repository.
 import js from "@eslint/js";
+import vitest from "@vitest/eslint-plugin";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -153,6 +154,31 @@ const testStyleRuleOverrides = {
   },
 };
 
+const vitestTestRules = {
+  files: [...testStyleRuleOverrides.files, "**/*.contract.ts"],
+  plugins: { vitest },
+  rules: {
+    "vitest/expect-expect": [
+      "error",
+      {
+        assertFunctionNames: [
+          "expect",
+          "expectTypeOf",
+          "assert",
+          "assertEqual",
+          "assertDeepEqual",
+        ],
+      },
+    ],
+    "vitest/no-conditional-expect": "error",
+    "vitest/no-disabled-tests": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/valid-describe-callback": "error",
+    "vitest/valid-expect": ["error", { maxArgs: 2 }],
+    "vitest/warn-todo": "error",
+  },
+};
+
 // Build and smoke scripts load compiled CommonJS output at runtime.
 const scriptRequireOverride = {
   files: ["**/scripts/**/*.{ts,mts,cts}"],
@@ -236,6 +262,7 @@ export function createPackageConfig({
       },
     },
     testStyleRuleOverrides,
+    vitestTestRules,
     scriptRequireOverride,
     workosWebhookIpOverride,
     demoFixtureIpOverride,
