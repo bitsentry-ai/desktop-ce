@@ -1,5 +1,5 @@
 import type { JsonInputObject } from '../../json.types'
-import { useCallback, useRef, useState, type Dispatch, type MouseEvent, type SetStateAction } from "react";
+import { useActionState, useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { rollbackRunbookReorder } from "@bitsentry-ce/core";
 import {
@@ -252,11 +252,19 @@ export function useRunbookActionEditorFlow({
     collapse();
   }, [collapse, expandedDraftDirty, nudgeUnsavedDraft]);
 
-  const handleEditorMouseDownCapture = (event: MouseEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Node)) return;
-    if (modelDropdownOpen && modelDropdownRef.current?.contains(event.target) === false) setModelDropdownOpen(false);
-    if (expandedId !== null && expandedCardRef.current?.contains(event.target) === false) requestCollapse();
-  };
+  const [, dispatchOutsideMouseDown] = useActionState((_: EventTarget | null, target: EventTarget | null) => {
+    if (!(target instanceof Node)) return target;
+    if (modelDropdownOpen && modelDropdownRef.current?.contains(target) === false) setModelDropdownOpen(false);
+    if (expandedId !== null && expandedCardRef.current?.contains(target) === false) requestCollapse();
+    return target;
+  }, null);
+  const attachExpandedCard = useCallback((element: HTMLDivElement | null) => {
+    expandedCardRef.current = element;
+    if (element === null) return undefined;
+    const onMouseDown = (event: MouseEvent) => { dispatchOutsideMouseDown(event.target); };
+    element.ownerDocument.addEventListener("mousedown", onMouseDown);
+    return () => { element.ownerDocument.removeEventListener("mousedown", onMouseDown); };
+  }, [dispatchOutsideMouseDown]);
 
   const keepStepDraft = (action: RunbookActionRecord) => {
     if (activeEditingRunbook === null || action.id !== expandedId) return;
@@ -536,10 +544,9 @@ export function useRunbookActionEditorFlow({
   return {
     expandedId,
     dragRevision,
-    expandedCardRef,
+    expandedCardRef: attachExpandedCard,
     modelDropdownOpen,
     modelDropdownRef,
-    handleEditorMouseDownCapture,
     logFilterSamples,
     handleActionDragEnd,
     handleActionDragStart,

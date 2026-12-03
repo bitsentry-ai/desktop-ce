@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
@@ -41,7 +42,10 @@ function Harness() {
     (action) => action.id === flow.expandedId,
   );
   return (
-    <div onMouseDownCapture={flow.handleEditorMouseDownCapture}>
+    <>
+      <nav data-testid="navbar-outside">Navbar outside</nav>
+      {createPortal(<div data-testid="portal-outside">Portal outside</div>, document.body)}
+      <div>
       <div data-testid="outside">outside</div>
       <button type="button" onClick={() => flow.handleAddActionAt(1)}>
         Add
@@ -69,7 +73,8 @@ function Harness() {
           </button>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -157,5 +162,24 @@ describe("open runbook step drafts on desktop", () => {
     expect(saveBlockedReasonKey({ title: "  " }, false)).toBe("runbooks.runbook.saveNeedsTitle");
     expect(saveBlockedReasonKey({ title: "Check disk" }, false)).toBe("runbooks.runbook.saveNeedsFixes");
     expect(saveBlockedReasonKey({ title: "" }, true)).toBeNull();
+  });
+
+  it("nudges an edited step when the Navbar is clicked", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Open saved"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Check disks" } });
+
+    fireEvent.mouseDown(screen.getByTestId("navbar-outside"));
+
+    expect(screen.getByTestId("state").textContent).toContain("nudge: 1");
+  });
+
+  it("closes an untouched new step when a portal is clicked", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText("Add"));
+
+    fireEvent.mouseDown(screen.getByTestId("portal-outside"));
+
+    expect(screen.getByTestId("state").textContent).toBe("1 steps, open: none, dirty: false, nudge: 0");
   });
 });
