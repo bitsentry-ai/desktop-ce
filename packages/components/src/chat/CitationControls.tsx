@@ -276,6 +276,7 @@ function CitationCommentPopover({
   sourceAnchor,
   pencilRef,
   draftRef,
+  onDraftChange,
   interactedOutsideRef,
   stopHighlightRef,
   settleDraft,
@@ -287,6 +288,7 @@ function CitationCommentPopover({
   sourceAnchor: CitationSourceAnchor | undefined;
   pencilRef: RefObject<HTMLButtonElement | null>;
   draftRef: RefObject<string | null>;
+  onDraftChange: (comment: string) => void;
   interactedOutsideRef: RefObject<boolean>;
   stopHighlightRef: RefObject<(() => void) | null>;
   settleDraft: () => boolean;
@@ -380,7 +382,7 @@ function CitationCommentPopover({
       >
         <CitationCommentEditor
           initialComment={citation.comment}
-          onDraftChange={(comment) => { draftRef.current = comment; }}
+          onDraftChange={(comment) => { draftRef.current = comment; onDraftChange(comment); }}
           onCancel={() => { draftRef.current = null; commentEditor.onCancel(); }}
           onSave={(comment) => {
             draftRef.current = null;
@@ -416,6 +418,7 @@ export function CitationChip({
   const reveal = useRevealCitation();
   const label = citationLabel(citation);
   const draftRef = useRef<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
   // The fresh-Cite anchor whose quoted text left the screen; the editor then sits by the chip.
   const [lostAnchor, setLostAnchor] = useState<CitationSourceAnchor | null>(null);
   const open = commentEditor?.open === true;
@@ -441,13 +444,16 @@ export function CitationChip({
   }, [citation.comment, commentEditor]);
 
   const stopHighlightRef = useRef<(() => void) | null>(null);
-  const chipRef = useCallback((chip: HTMLSpanElement | null) => {
-    if (chip === null || !hidden || !open || sourceAnchor !== undefined) return;
-    if (!settleDraft()) return;
-    stopHighlightRef.current?.();
-    stopHighlightRef.current = null;
-    commentEditor?.onOpenChange(false);
-  }, [commentEditor, hidden, open, settleDraft, sourceAnchor]);
+  const [previousHidden, setPreviousHidden] = useState(hidden);
+  if (previousHidden !== hidden) {
+    setPreviousHidden(hidden);
+    const tooLong = draft !== null && draft.length > CITATION_MAX_COMMENT_LENGTH;
+    if (hidden && open && sourceAnchor === undefined && !tooLong) {
+      if (draft !== null && draft.trim() !== (citation.comment ?? "").trim()) commentEditor?.onSave(trimmedComment(draft));
+      setDraft(null);
+      commentEditor?.onOpenChange(false);
+    }
+  }
 
   let commentLabel = t("common.chat.citations.editComment");
   if (citation.comment === undefined) {
@@ -461,6 +467,7 @@ export function CitationChip({
         // Closing by clicking away or on the pencil again keeps a changed comment.
         if (next) {
           draftRef.current = null;
+          setDraft(null);
           commentEditor?.onOpenChange(true);
         } else if (settleDraft()) {
           stopHighlightRef.current?.();
@@ -472,7 +479,6 @@ export function CitationChip({
       <PopoverPrimitive.Anchor virtualRef={virtualAnchor} />
       {/* Like T3 Code's citation chip: brand ink, the label underlined on hover, small actions beside it. */}
       <span
-        ref={chipRef}
         data-citation-chip="true"
         hidden={hidden}
         data-citation-chip-id={chipId}
@@ -502,6 +508,7 @@ export function CitationChip({
             onClick={() => {
               if (!open) {
                 draftRef.current = null;
+                setDraft(null);
                 commentEditor.onOpenChange(true);
               } else if (settleDraft()) {
                 stopHighlightRef.current?.();
@@ -533,6 +540,7 @@ export function CitationChip({
           sourceAnchor={sourceAnchor}
           pencilRef={pencilRef}
           draftRef={draftRef}
+          onDraftChange={setDraft}
           interactedOutsideRef={interactedOutsideRef}
           stopHighlightRef={stopHighlightRef}
           settleDraft={settleDraft}
