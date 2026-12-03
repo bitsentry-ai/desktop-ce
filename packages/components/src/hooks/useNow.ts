@@ -1,23 +1,20 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
-let now = Date.now();
-
-function readNow(): number {
-  return now;
-}
+interface Clock { now: number }
 
 /** Updates relative times at the requested interval and immediately after a deadline. */
 export function useNow(intervalMs: number | null = 60_000, refreshAt?: number | null): number {
+  const [clock] = useState<Clock>(() => ({ now: Date.now() }));
   const subscribe = useCallback((notify: () => void) => {
     if (intervalMs === null) return () => {};
     const interval = setInterval(() => {
-      now = Date.now();
+      clock.now = Date.now();
       notify();
     }, intervalMs);
     let deadline: ReturnType<typeof setTimeout> | undefined;
     if (refreshAt !== undefined && refreshAt !== null) {
       deadline = setTimeout(() => {
-        now = Math.max(Date.now(), refreshAt + 1);
+        clock.now = Math.max(Date.now(), refreshAt + 1);
         notify();
       }, Math.max(1, refreshAt - Date.now()));
     }
@@ -25,6 +22,7 @@ export function useNow(intervalMs: number | null = 60_000, refreshAt?: number | 
       clearInterval(interval);
       clearTimeout(deadline);
     };
-  }, [intervalMs, refreshAt]);
-  return useSyncExternalStore(subscribe, readNow, readNow);
+  }, [clock, intervalMs, refreshAt]);
+  const getSnapshot = useCallback(() => clock.now, [clock]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

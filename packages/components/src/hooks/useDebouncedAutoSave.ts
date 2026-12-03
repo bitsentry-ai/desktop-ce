@@ -94,6 +94,14 @@ async function drain<T>(controller: SaveController<T>, setError: (error: string 
   }
 }
 
+function validationIssue<T>(validate: Options<T>["validate"], value: T): string | null {
+  try {
+    return validate?.(value) ?? null;
+  } catch (reason) {
+    return errorMessage(reason);
+  }
+}
+
 /** Schedule edits from their handlers. A pending save finishes with the options from its last schedule call, including after unmount. */
 export function useDebouncedAutoSave<T>({
   value, onSave, delay = 600, enabled = true, validate,
@@ -135,12 +143,7 @@ export function useDebouncedAutoSave<T>({
       setStatus("idle");
       return;
     }
-    let issue: string | null;
-    try {
-      issue = validate?.(next) ?? null;
-    } catch (reason) {
-      issue = errorMessage(reason);
-    }
+    const issue = validationIssue(validate, next);
     setError(issue);
     if (issue !== null) {
       setStatus("error");

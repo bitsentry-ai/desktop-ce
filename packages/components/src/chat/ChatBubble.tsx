@@ -35,7 +35,6 @@ import { CustomerReportInternalBadge } from "./CustomerReportPanel";
 import { formatReceivedAt, intakeQuestionTitle } from "./customerReport";
 import { useCustomerReportIntakeChat } from "./useCustomerReportIntake";
 import { getProviderLogo } from "./ProviderLogos";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "../lib/utils";
 
 type AgentMessage = Extract<ChatMessage, { kind: "agent" }>;
@@ -325,16 +324,9 @@ function CopyMarkdownResponseButton({ content }: { content: string }) {
   }
 
 
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <CopyResponseAction confirmCopy={confirmCopy} content={content} className={answerActionButtonClassName} aria-label={label}>
-          <Icon className="size-3.5" />
-        </CopyResponseAction>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
-    </Tooltip>
-  );
+  return <CopyResponseAction confirmCopy={confirmCopy} content={content} className={answerActionButtonClassName} aria-label={label} title={label}>
+    <Icon className="size-3.5" />
+  </CopyResponseAction>;
 }
 
 /** Whether the turn is working: running and not stalled. A stalled turn's row carries the warning instead. */
