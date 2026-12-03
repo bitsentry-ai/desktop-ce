@@ -68,7 +68,7 @@ export function useIncidentPersistence(activeId: string | null) {
     networkMode: "always",
     queryKey: ["incident-list"],
     enabled: local === false && hasDesktopIncidentsApi() && loadedFrom !== "desktop",
-    retry: 3,
+    retry: true,
     retryDelay: 3000,
     gcTime: 0,
     queryFn: hydrateIncidentList,
