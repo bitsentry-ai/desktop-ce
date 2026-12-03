@@ -1315,6 +1315,60 @@
       "supportsPlanMode": false,
       "models": [
         {
+          "id": "openai/gpt-6.1-terra",
+          "displayName": "OpenAI GPT-6.1 Terra",
+          "contextWindowTokens": 1050000,
+          "maxOutputTokens": 128000,
+          "supportsImageInput": true,
+          "supportsAudioInput": false,
+          "supportsVideoInput": false,
+          "supportsPdfInput": false,
+          "supportsThinking": true,
+          "thinkingMode": "toggle",
+          "reasoningOptions": ["none", "low", "medium", "high"],
+          "defaultReasoningOption": "medium",
+          "composerOptions": [
+            {
+              "id": "effort",
+              "label": "common.traitsDropdown.reasoning",
+              "type": "select",
+              "options": [
+                { "value": "none", "label": "common.traitsDropdown.reasoningNone" },
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium", "isDefault": true },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "openai/gpt-6-luna",
+          "displayName": "OpenAI GPT-6 Luna",
+          "contextWindowTokens": 1050000,
+          "maxOutputTokens": 128000,
+          "supportsImageInput": true,
+          "supportsAudioInput": false,
+          "supportsVideoInput": false,
+          "supportsPdfInput": false,
+          "supportsThinking": true,
+          "thinkingMode": "toggle",
+          "reasoningOptions": ["none", "low", "medium", "high"],
+          "defaultReasoningOption": "medium",
+          "composerOptions": [
+            {
+              "id": "effort",
+              "label": "common.traitsDropdown.reasoning",
+              "type": "select",
+              "options": [
+                { "value": "none", "label": "common.traitsDropdown.reasoningNone" },
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium", "isDefault": true },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh" }
+              ]
+            }
+          ]
+        },
+        {
           "id": "openai/gpt-5.2",
           "displayName": "GPT-5.2",
           "supportsImageInput": true,

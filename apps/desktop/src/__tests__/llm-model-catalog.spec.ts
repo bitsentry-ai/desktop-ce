@@ -433,17 +433,35 @@ describe('local model catalog selection', () => {
 
   it('treats a non-empty OpenRouter list as authoritative', () => {
     const models = getProviderModelOptions('openrouter', {
-      openrouter: providerConfig('openai/gpt-6.2-sol', [
-        'openai/gpt-6.2-sol',
+      openrouter: providerConfig('openai/gpt-6.1-terra', [
+        'openai/gpt-6.1-terra',
         'openai/gpt-6-luna',
       ]),
     })
 
-    expect(models).toEqual(['openai/gpt-6.2-sol', 'openai/gpt-6-luna'])
+    expect(models).toEqual(['openai/gpt-6.1-terra', 'openai/gpt-6-luna'])
     for (const catalogId of getCatalogModelIds('openrouter')) {
-      if (catalogId === 'openai/gpt-6.2-sol' || catalogId === 'openai/gpt-6-luna') continue
+      if (catalogId === 'openai/gpt-6.1-terra' || catalogId === 'openai/gpt-6-luna') continue
       expect(models).not.toContain(catalogId)
     }
+  })
+
+  it.each([
+    ['openai/gpt-6.1-terra', 'OpenAI GPT-6.1 Terra'],
+    ['openai/gpt-6-luna', 'OpenAI GPT-6 Luna'],
+  ])('catalogs OpenRouter %s with its name, context window and effort levels', (modelId, displayName) => {
+    const model = getCatalogModel('openrouter', modelId)
+
+    expect(model).toBeDefined()
+    expect(getModelDisplayName('openrouter', modelId)).toBe(displayName)
+    expect(model?.maxOutputTokens).toBe(128_000)
+    expect(getModelContextWindowLimit(model, {})).toBe(1_050_000)
+
+    const effort = getEffectiveComposerOptions(model!).find(
+      (option): option is ComposerSelectOption => option.id === 'effort' && option.type === 'select',
+    )
+    expect(effort?.options.map((option) => option.value)).toEqual(['none', 'low', 'medium', 'high'])
+    expect(effort?.options.find((option) => option.isDefault === true)?.value).toBe('medium')
   })
 
   it('falls back to the OpenRouter catalog when the saved list is empty', () => {
