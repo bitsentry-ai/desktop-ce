@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { CE_QUERY_KEY_PREFIX } from "@bitsentry-ce/components/services/ceQueryKeyPrefix";
 import React from "react";
 import {
   act,
@@ -958,14 +957,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     { kind: "agent", status, toolCalls: [...toolCalls] },
   ];
 
-  const settledRails = new WeakSet<Rail>();
   function update(rail: Rail, messages: Messages, incidentId = INCIDENT_ID, isOpen = true) {
-    const settled = messages.some((message) => message.kind === "agent" && message.status === "done");
-    if (!settled) settledRails.delete(rail);
-    if (settled && !settledRails.has(rail)) {
-      settledRails.add(rail);
-      void rail.queryClient.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }).then(() => rail.queryClient.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }));
-    }
     rail.rerender(
       <QueryClientProvider client={rail.queryClient}>
         <BitsentryServicesProvider services={rail.services}>
@@ -977,6 +969,37 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
   const flush = () => act(async () => { await Promise.resolve(); });
   const agentWith = (listRunbookAuthoringProposals: AgentServicePort["listRunbookAuthoringProposals"]) =>
     (createAgentServicePort({ listRunbookAuthoringProposals }));
+  const settlingListeners = new WeakMap<Rail, () => void>();
+  function settle(rail: Rail, messages: Messages, incidentId = INCIDENT_ID, isOpen = true) {
+    let emit = settlingListeners.get(rail);
+    if (emit === undefined) {
+      const sessionId = `session-settle-${incidentId}`;
+      let listener: Parameters<AgentServicePort["onEvent"]>[0] | undefined;
+      const base = rail.services.agent ?? createAgentServicePort();
+      const agent = createAgentServicePort({
+        ...base,
+        onEvent: (handler) => {
+          listener = handler;
+          return () => { listener = undefined; };
+        },
+      });
+      localStorage.setItem("bitsentry_incidents", JSON.stringify([{ id: incidentId, title: "Incident", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId }]));
+      stopIncidentSessions = installIncidentSessions(agent, rail.queryClient);
+      emit = () => {
+        if (listener === undefined) throw new Error("The settling agent event listener was not installed");
+        act(() => {
+          listener?.({
+            sessionId, kind: "snapshot", sequence: 1,
+            event: { type: "final", response: "Done", timestamp: "2026-10-01T00:01:00.000Z" },
+            snapshot: { sessionId, startedAt: "2026-10-01T00:00:00.000Z", runtimeState: "COMPLETED", threadState: "COMPLETED", currentToolCallId: null, messages: [] },
+          });
+        });
+      };
+      settlingListeners.set(rail, emit);
+    }
+    emit();
+    update(rail, messages, incidentId, isOpen);
+  }
 
   it("asks once for a whole streamed reply, then again when the turn finishes, and shows the final proposals", async () => {
     const final = proposalReview("proposal-stream-v1", 1, "Streamed runbook");
@@ -1013,7 +1036,6 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
     expect((await screen.findAllByText("Streamed runbook")).length).toBeGreaterThan(0);
 
-    settledRails.add(rail);
     update(rail, turn("done"));
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
@@ -1035,7 +1057,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const v2 = proposalReview("proposal-stream-v2", 2, "Mid-stream runbook v2");
     update(rail, turn("streaming", [proposalCall(v1), proposalCall(v2)]));
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(3); });
-    update(rail, turn("done", [proposalCall(v1), proposalCall(v2)]));
+    settle(rail, turn("done", [proposalCall(v1), proposalCall(v2)]));
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(4); });
   });
 
@@ -1048,7 +1070,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const rail = renderRail({ agent: agentWith(list), messages: turn("streaming") });
     expect((await screen.findAllByText("Visible pending runbook")).length).toBeGreaterThan(0);
 
-    update(rail, turn("done"));
+    settle(rail, turn("done"));
 
     expect(screen.getAllByText("Visible pending runbook").length).toBeGreaterThan(0);
     await act(async () => { finish([]); });
@@ -1063,7 +1085,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     fireEvent.change(draft, { target: { value: "Also check the queue depth" } });
 
     const callsBefore = list.mock.calls.length;
-    update(rail, turn("done", [proposalCall(v1)]));
+    settle(rail, turn("done", [proposalCall(v1)]));
     await waitFor(() => { expect(list.mock.calls.length).toBeGreaterThan(callsBefore); });
     await flush();
     expect((screen.getByPlaceholderText("Describe what the agent should revise…") as HTMLTextAreaElement).value)
@@ -1117,7 +1139,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     fireEvent.transitionEnd(railElement());
     await waitFor(() => { expect(document.querySelector('[data-tour="incidents-artifacts-list"]')).toBeNull(); });
     for (let delta = 0; delta < 50; delta += 1) setOpen(false, turn("streaming", [proposalCall(v1)]));
-    setOpen(false, turn("done", [proposalCall(v1)]));
+    settle(rail, turn("done", [proposalCall(v1)]), INCIDENT_ID, false);
     await flush();
     expect(list).toHaveBeenCalledTimes(1);
 
@@ -1133,7 +1155,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const list = vi.fn(() => new Promise<RunbookAuthoringProposalReview[]>((resolve) => { resolvers.push(resolve); }));
     const rail = renderRail({ agent: agentWith(list), messages: turn("streaming") });
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
-    update(rail, turn("done"));
+    settle(rail, turn("done"));
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
 
     await act(async () => { resolvers[1]?.([newer]); });
