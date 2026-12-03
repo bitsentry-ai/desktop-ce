@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -112,6 +113,8 @@ export interface ComposerProps {
   onPickFiles: () => void;
   onImageFilesSelected: (files: FileList | null) => void;
   onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  /** The textarea node for hosts that focus it; keep the ref stable while the Composer is mounted. */
+  textareaRef?: Ref<HTMLTextAreaElement>;
   imageInputRef: React.RefObject<HTMLInputElement | null>;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   // Model selection
@@ -305,6 +308,11 @@ function useComposerTraits(selectedModelCapability: ModelCatalogEntry | undefine
   return { traitValues, handleTraitChange };
 }
 
+function recordRefNode<T>(ref: Ref<T> | undefined, node: T | null): void {
+  if (typeof ref === "function") ref(node);
+  else if (ref !== undefined && ref !== null) ref.current = node;
+}
+
 export function Composer({
   prompt,
   onPromptChange,
@@ -320,6 +328,7 @@ export function Composer({
   onPickFiles,
   onImageFilesSelected,
   onPaste,
+  textareaRef: externalTextareaRef,
   imageInputRef,
   fileInputRef,
   selectedProviderKey,
@@ -352,6 +361,10 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaNodeRef = useCallback((node: HTMLTextAreaElement | null) => {
+    textareaRef.current = node;
+    recordRefNode(externalTextareaRef, node);
+  }, [externalTextareaRef]);
 
   // ── Local state ────────────────────────────────────────────────────────────
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -756,7 +769,7 @@ export function Composer({
               </div>
             )}
             <textarea
-              ref={textareaRef}
+              ref={textareaNodeRef}
               rows={textBinding.rows}
               value={textBinding.value}
               onChange={(e) => { textBinding.onChange(e.target.value); }}

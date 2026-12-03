@@ -74,6 +74,13 @@ function renderComposer(props: Partial<ComposerProps>) {
 }
 
 describe("Composer while the agent runs", () => {
+  it("exposes the textarea through a host ref", () => {
+    const textareaRef = React.createRef<HTMLTextAreaElement>();
+    const { textarea } = renderComposer({ textareaRef });
+
+    expect(textareaRef.current).toBe(textarea);
+  });
+
   it("keeps the text box open and offers stop until something is typed", () => {
     const { onCancel, textarea } = renderComposer({});
 

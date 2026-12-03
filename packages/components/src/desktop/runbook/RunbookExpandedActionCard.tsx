@@ -79,6 +79,8 @@ type RunbookExpandedActionCardProps = {
   actionTypes: readonly SupportedActionType[];
   actionMeta: Record<SupportedActionType, ActionMeta>;
   titlePlaceholder: string;
+  /** The step title input for hosts that focus it. */
+  titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   headers: RunbookHttpHeader[];
   httpMethods: RunbookHttpMethod[];
@@ -130,6 +132,8 @@ export type RunbookExpandedActionCardShellProps = {
   action: RunbookActionRecord;
   index: number;
   expandedCardRef: Ref<HTMLDivElement>;
+  /** The step title input for hosts that focus it. */
+  titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   typeBadge: ReactNode;
   children: ReactNode;
@@ -259,6 +263,7 @@ export function RunbookExpandedActionCardShell({
   action,
   index,
   expandedCardRef,
+  titleInputRef,
   canSaveAction,
   typeBadge,
   children,
@@ -296,6 +301,7 @@ export function RunbookExpandedActionCardShell({
         </span>
         <div className="flex-1">
           <input
+            ref={titleInputRef}
             type="text"
             value={action.title}
             onChange={(event) => {
@@ -368,6 +374,7 @@ export function RunbookExpandedActionCard({
   actionTypes,
   actionMeta,
   titlePlaceholder,
+  titleInputRef,
   canSaveAction,
   headers,
   httpMethods,
@@ -435,6 +442,7 @@ export function RunbookExpandedActionCard({
             {t("runbooks.runbook.title")}
           </label>
           <input
+            ref={titleInputRef}
             autoFocus
             data-step-title=""
             value={action.title}
