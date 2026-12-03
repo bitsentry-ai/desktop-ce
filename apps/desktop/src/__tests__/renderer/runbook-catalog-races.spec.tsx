@@ -63,7 +63,24 @@ describe("runbook catalog save races", () => {
       finishOldSave({ ...first, revisionNumber: 2, title: "Saved first" });
     });
     expect(result.current.editingRunbook?.id).toBe("b");
-    await waitFor(() => expect(result.current.runbooks.find((item) => item.id === "a")?.title).toBe("Saved first"));
+    expect(result.current.runbooks.find((item) => item.id === "a")?.title).toBe("Saved first");
+  });
+
+  it("does not initialize an unmatched route from a previous runbook save", async () => {
+    const { result, rerender } = renderHook(
+      ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),
+      { wrapper: Wrapper, initialProps: { activeId: "a" as string | null } },
+    );
+    await waitFor(() => expect(result.current.editingRunbook?.id).toBe("a"));
+    const finishOldSave = result.current.replaceRunbook;
+    rerender({ activeId: "missing" });
+    expect(result.current.editingRunbook).toBeNull();
+
+    act(() => {
+      finishOldSave({ ...first, revisionNumber: 2, title: "Saved first" });
+    });
+
+    expect(result.current.editingRunbook).toBeNull();
   });
 
   it("keeps the new runbook's unsaved edits when a previous save finishes", async () => {

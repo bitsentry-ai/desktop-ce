@@ -1,8 +1,10 @@
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonInputObject } from '../../json.types'
 import {
   useCallback,
   useMemo,
+  useReducer,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -105,11 +107,6 @@ let runbookCatalogUpdatesInstalled = false;
 
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
   runbookCatalogUpdatesInstalled = true;
-  const stopCache = client.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.query.queryKey[0] !== catalogKey[0]) return;
-    const rows: unknown = event.query.state.data;
-    if (Array.isArray(rows) && rows.every(isRunbookRecord)) syncRunbooksCache(rows);
-  });
   const handleUpdate = (event: Event) => {
     if (catalogDispatchDepth > 0 || client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
     const detail = readCatalogEvent(event);
@@ -124,7 +121,6 @@ export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (row
   window.addEventListener("bitsentry:runbooks-updated", handleUpdate);
   return () => {
     runbookCatalogUpdatesInstalled = false;
-    stopCache();
     window.removeEventListener("bitsentry:runbooks-updated", handleUpdate);
   };
 }
@@ -148,7 +144,7 @@ export function useRunbookCatalogFlow({
 }: UseRunbookCatalogFlowOptions) {
   if (!runbookCatalogUpdatesInstalled) throw new Error("installRunbookCatalogUpdates(queryClient, onUpdate) must run at app startup before useRunbookCatalogFlow renders");
   const client = useQueryClient();
-  const { data: runbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
+  const { data: queriedRunbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
     queryKey: catalogKey,
     queryFn: ({ signal }) => readCatalog(client, ipcInvoke, signal).catch((error: unknown) => {
       console.error("Failed to load runbooks:", error);
@@ -159,9 +155,19 @@ export function useRunbookCatalogFlow({
     retry: false,
     networkMode: "always",
   });
-  const [editingRunbook, setEditingRunbook] = useState<RunbookRecord | null>(
-    null,
+  const [, publishCatalogCommit] = useReducer((revision: number) => revision + 1, 0);
+  const runbooks = client.getQueryData<RunbookRecord[]>(catalogKey) ?? queriedRunbooks;
+  const [editingState, setEditingState] = useState<{ activeId: string | null; draft: RunbookRecord | null }>(
+    () => ({ activeId, draft: null }),
   );
+  const editingRunbook = editingState.draft;
+  const setEditingRunbook = useCallback<Dispatch<SetStateAction<RunbookRecord | null>>>((update) => {
+    setEditingState((current) => {
+      const draft = typeof update === "function" ? update(current.draft) : update;
+      if (current.activeId === activeId && current.draft === draft) return current;
+      return { activeId, draft };
+    });
+  }, [activeId]);
 
   const activeRunbook = useMemo(
     () => runbooks.find((runbook) => runbook.id === activeId) ?? null,
@@ -173,7 +179,10 @@ export function useRunbookCatalogFlow({
   );
 
   const commitRunbooks = useCallback((rows: RunbookRecord[]) => {
-    client.setQueryData(catalogKey, rows);
+    flushSync(() => {
+      client.setQueryData(catalogKey, rows);
+      publishCatalogCommit();
+    });
     syncRunbooksCache(rows);
   }, [client]);
 
@@ -194,24 +203,26 @@ export function useRunbookCatalogFlow({
       )
         return;
       commitRunbooks(replaceRunbookInList(rows, updated));
-      setEditingRunbook((prev) => {
-        if (prev !== null && prev.id !== updated.id) return prev;
-        if (activeId !== updated.id) return prev;
-        if (prev !== null && prev.revisionNumber > updated.revisionNumber) return prev;
+      setEditingState((current) => {
+        const prev = current.draft;
+        if (current.activeId !== updated.id) return current;
+        if (prev !== null && prev.id !== updated.id) return current;
+        if (prev !== null && prev.revisionNumber > updated.revisionNumber) return current;
+        let draft: RunbookRecord | null;
         if (draftMode === "preserve-actions") {
-          return preserveDraftActions(prev, updated);
+          draft = preserveDraftActions(prev, updated);
+        } else if (draftMode === "keep-actions" && prev !== null) {
+          draft = { ...updated, actions: prev.actions };
+        } else {
+          draft = cloneRunbook(updated);
         }
-        if (draftMode === "keep-actions" && prev !== null) {
-          return { ...updated, actions: prev.actions };
-        }
-
-        return cloneRunbook(updated);
+        return { ...current, draft };
       });
       // Carries the runbook so listeners reconcile in memory instead of
       // re-reading and re-writing the whole library from localStorage.
       notifyRunbooksUpdated(updated);
     },
-    [activeId, client, commitRunbooks],
+    [client, commitRunbooks],
   );
 
   const handleDeleteSuccess = useCallback(
@@ -235,17 +246,21 @@ export function useRunbookCatalogFlow({
       commitRunbooks,
       navigateToRunbook,
       navigateToRunbooks,
+      setEditingRunbook,
     ],
   );
 
   const [previousDraftInputs, setPreviousDraftInputs] = useState({ activeId, runbooks });
   if (previousDraftInputs.activeId !== activeId || previousDraftInputs.runbooks !== runbooks) {
     setPreviousDraftInputs({ activeId, runbooks });
-    setEditingRunbook((previous) => {
-      if (activeId === null) return null;
-      if (previous !== null && previous.id === activeId) return previous;
-      const source = runbooks.find((runbook) => runbook.id === activeId) ?? null;
-      return cloneRunbook(source);
+    setEditingState((previous) => {
+      const previousDraft = previous.draft;
+      let draft: RunbookRecord | null;
+      if (activeId === null) draft = null;
+      else if (previousDraft !== null && previousDraft.id === activeId) draft = previousDraft;
+      else draft = cloneRunbook(runbooks.find((runbook) => runbook.id === activeId) ?? null);
+      if (previous.activeId === activeId && previousDraft === draft) return previous;
+      return { activeId, draft };
     });
   }
 
@@ -274,6 +289,7 @@ export function useRunbookCatalogFlow({
     ipcInvoke,
     navigateToRunbook,
     client,
+    setEditingRunbook,
     summarizeRunbookForTelemetry,
   ]);
 
