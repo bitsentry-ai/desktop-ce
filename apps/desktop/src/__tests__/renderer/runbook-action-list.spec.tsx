@@ -8,6 +8,8 @@ import {
   type SortableItemComponent,
   type SortableItemProps,
 } from "@bitsentry-ce/components/desktop/runbook/RunbookActionList";
+import { RunbookEditorView } from "@bitsentry-ce/components/desktop/runbook/RunbookEditorView";
+import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
 import type {
   RunbookActionRecord,
@@ -67,29 +69,6 @@ function makeSortableItem(registry: SortableNodeRegistry): SortableItemComponent
   return FakeSortableItem;
 }
 
-function renderList(
-  actions: RunbookActionRecord[],
-  registry: SortableNodeRegistry = new Map(),
-  revision = 0,
-) {
-  return render(
-    <RunbookActionList
-      key={revision}
-      actions={actions}
-      SortableItem={makeSortableItem(registry)}
-      isExpanded={() => false}
-      renderExpandedCard={() => null}
-      renderCollapsedCard={(action) => (
-        <div data-action-id={action.id} data-testid={`action-${action.id}`}>
-          {action.title}
-        </div>
-      )}
-      onAddActionAt={() => undefined}
-      t={(key) => translations[key as keyof typeof translations] ?? key}
-    />,
-  );
-}
-
 function actionOrder() {
   const list = document.querySelector<HTMLElement>(
     '[data-tour="runbooks-actions-list"]',
@@ -99,13 +78,13 @@ function actionOrder() {
   }
 
   return Array.from(
-    list.querySelectorAll<HTMLElement>("[data-action-id]"),
-  ).map((node) => node.dataset.actionId);
+    list.querySelectorAll<HTMLElement>("[data-runbook-action-id]"),
+  ).map((node) => node.dataset.runbookActionId);
 }
 
 function connectorCountFor(actionId: string) {
-  const action = screen.getByTestId(`action-${actionId}`);
-  return Array.from(action.parentElement?.children ?? []).filter(
+  const action = document.querySelector<HTMLElement>(`[data-runbook-action-id="${actionId}"]`);
+  return Array.from(action?.children ?? []).filter(
     (child) => child.getAttribute("aria-hidden") === "true",
   ).length;
 }
@@ -131,7 +110,6 @@ function DesktopDragRevalidationHarness() {
   const currentRunbook =
     runbook ?? makeRunbook([makeAction("a"), makeAction("b"), makeAction("c")]);
   const [registry] = useState<SortableNodeRegistry>(() => new Map());
-  const [dragRevision, setDragRevision] = useState(0);
   const flow = useRunbookActionEditorFlow({
     activeRunbook: currentRunbook,
     activeEditingRunbook: currentRunbook,
@@ -144,39 +122,81 @@ function DesktopDragRevalidationHarness() {
     validErrorSourceIds: new Set(),
     validPluginActionIdsByPluginId: new Map(),
   });
+  const [DragProvider] = useState<React.ComponentProps<typeof RunbookEditorView>["DragDropProvider"]>(() => function TestDragProvider({ children, onDragEnd }: Parameters<React.ComponentProps<typeof RunbookEditorView>["DragDropProvider"]>[0]) {
+    const finish = (canceled: boolean) => {
+      moveActionAfter(registry, "a", "c");
+      onDragEnd({ canceled, operation: { source: canceled ? null : { initialIndex: 0, index: 2 } } });
+    };
+    return <>
+      <button type="button" onClick={() => { finish(true); }}>Revalidate drag</button>
+      <button type="button" onClick={() => { finish(false); }}>Commit drag</button>
+      {children}
+    </>;
+  });
 
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          moveActionAfter(registry, "a", "c");
-          flow.handleActionDragEnd(
-            { canceled: true, operation: { source: null } },
-            (value): value is { initialIndex: number; index: number } =>
-              typeof value === "object" && value !== null,
-          );
-          setDragRevision((revision) => revision + 1);
-        }}
-      >
-        Revalidate drag
-      </button>
-      <RunbookActionList
-        key={dragRevision}
-        actions={currentRunbook.actions}
-        SortableItem={makeSortableItem(registry)}
-        isExpanded={() => false}
-        renderExpandedCard={() => null}
-        renderCollapsedCard={(action) => (
-          <div data-action-id={action.id} data-testid={`action-${action.id}`}>
-            {action.title}
-          </div>
-        )}
-        onAddActionAt={() => undefined}
-        t={(key) => translations[key as keyof typeof translations] ?? key}
-      />
-    </>
-  );
+  return <TooltipProvider><RunbookEditorView
+    runbook={currentRunbook}
+    unresolvedGlobalKeys={[]}
+    idleTimeoutPresets={[]}
+    onTitleChange={() => undefined}
+    onTitleBlur={() => undefined}
+    onDescriptionChange={() => undefined}
+    onDescriptionBlur={() => undefined}
+    onIdleTimeoutChange={() => undefined}
+    onExportRunbooks={() => undefined}
+    onOpenResults={() => undefined}
+    onRun={() => undefined}
+    onDelete={() => undefined}
+    onCreateRunbook={() => undefined}
+    DragDropProvider={DragProvider}
+    SortableItem={makeSortableItem(registry)}
+    expandedId={flow.expandedId}
+    actionOrderRevision={flow.dragRevision}
+    expandedCardRef={flow.expandedCardRef}
+    modelDropdownOpen={flow.modelDropdownOpen}
+    modelDropdownRef={flow.modelDropdownRef}
+    onModelDropdownOpenChange={flow.setModelDropdownOpen}
+    errorSourceOptions={[]}
+    errorSourceLabelsById={{}}
+    errorSourcesLoading={false}
+    errorSourceCount={0}
+    validErrorSourceIds={new Set()}
+    pluginDescriptors={[]}
+    pluginOptions={[]}
+    pluginsLoading={false}
+    validPluginActionIdsByPluginId={new Map()}
+    llmProviderLabelsByKey={{}}
+    llmModelOptions={[]}
+    selectableLlmProviderCount={0}
+    globalVariables={[]}
+    logFilterSamples={flow.logFilterSamples}
+    onActionDragStart={flow.handleActionDragStart}
+    onActionDragEnd={(event) => {
+      flow.handleActionDragEnd(event, (value): value is { initialIndex: number; index: number } =>
+        typeof value === "object" && value !== null && "initialIndex" in value && typeof value.initialIndex === "number" && "index" in value && typeof value.index === "number");
+    }}
+    onActionCardClick={flow.handleActionCardClick}
+    onAddActionAt={flow.handleAddActionAt}
+    onDeleteAction={() => undefined}
+    onLogFilterSampleChange={flow.handleLogFilterSampleChange}
+    onSaveAction={() => undefined}
+    onUpdateActionDraft={flow.handleUpdateActionDraft}
+    onCollapse={flow.requestCollapse}
+    draftDirty={flow.expandedDraftDirty}
+    unsavedNudge={flow.unsavedNudge}
+    savingStep={flow.savingStep}
+    onDiscardDraft={flow.collapse}
+    runDialogOpen={false}
+    runtimeParameters={[]}
+    runtimeParameterValues={{}}
+    visibleSecureParameters={new Set()}
+    missingRuntimeRequiredParameterCount={0}
+    onRuntimeParameterValueChange={() => undefined}
+    onToggleSecureParameterVisibility={() => undefined}
+    onCancelRunDialog={() => undefined}
+    onSubmitRunDialog={() => undefined}
+    t={(key) => key}
+  /></TooltipProvider>;
 }
 
 afterEach(() => {
@@ -185,29 +205,9 @@ afterEach(() => {
 
 describe("RunbookActionList render outcomes", () => {
   it("restores logical order after a sortable root is moved without an action reorder", async () => {
-    const registry = new Map<string, HTMLElement>();
-    const actions = [makeAction("a"), makeAction("b"), makeAction("c")];
-    const { rerender } = renderList(actions, registry);
+    render(<DesktopDragRevalidationHarness />);
 
-    moveActionAfter(registry, "a", "c");
-    await act(async () => {
-      rerender(
-        <RunbookActionList
-          key={1}
-          actions={[...actions]}
-          SortableItem={makeSortableItem(registry)}
-          isExpanded={() => false}
-          renderExpandedCard={() => null}
-          renderCollapsedCard={(action) => (
-            <div data-action-id={action.id} data-testid={`action-${action.id}`}>
-              {action.title}
-            </div>
-          )}
-          onAddActionAt={() => undefined}
-          t={(key) => translations[key as keyof typeof translations] ?? key}
-        />,
-      );
-    });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Revalidate drag" })); });
 
     expect(actionOrder()).toEqual(["a", "b", "c"]);
     expect(connectorCountFor("a")).toBe(1);
@@ -240,12 +240,13 @@ describe("RunbookActionList render outcomes", () => {
     expect(addActionButton.parentElement?.parentElement).toBe(registry.get("a"));
   });
 
-  it("restores committed order after a drag ends without a commit", async () => {
+  it("keeps card instances when a drag commits a new order", async () => {
     render(<DesktopDragRevalidationHarness />);
+    const first = document.querySelector('[data-runbook-action-id="a"]');
 
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Revalidate drag" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Commit drag" })); });
 
-    expect(actionOrder()).toEqual(["a", "b", "c"]);
-    expect(connectorCountFor("c")).toBe(0);
+    expect(actionOrder()).toEqual(["b", "c", "a"]);
+    expect(document.querySelector('[data-runbook-action-id="a"]')).toBe(first);
   });
 });

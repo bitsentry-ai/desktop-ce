@@ -73,8 +73,6 @@ function SortableActionWrapper({
           <div
             ref={ref}
             data-runbook-action-id={id}
-            data-action-index={index}
-            data-dragging={isDragging || isDragSource || undefined}
             className={cn(
               "transition-[padding,margin] duration-150 ease-out",
               showDropGap && "py-5",

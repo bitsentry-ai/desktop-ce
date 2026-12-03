@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { BookOpen, Plus } from "../../icons";
 import { Button } from "../../ui/button";
@@ -67,6 +67,7 @@ type RunbookEditorViewProps = {
   DragDropProvider: DragDropProviderComponent;
   SortableItem: SortableItemComponent;
   expandedId: string | null;
+  actionOrderRevision: number;
   expandedCardRef: Ref<HTMLDivElement>;
   modelDropdownOpen: boolean;
   modelDropdownRef: Ref<HTMLDivElement>;
@@ -127,6 +128,7 @@ export function RunbookEditorView({
   DragDropProvider,
   SortableItem,
   expandedId,
+  actionOrderRevision,
   expandedCardRef,
   modelDropdownOpen,
   modelDropdownRef,
@@ -169,7 +171,6 @@ export function RunbookEditorView({
   onSubmitRunDialog,
   t,
 }: RunbookEditorViewProps) {
-  const [dragRevision, setDragRevision] = useState(0);
   const currentTimeoutMinutes = resolvedIdleTimeoutMinutes(runbook);
   const currentTimeoutLabel =
     idleTimeoutPresets.find((preset) => preset.value === currentTimeoutMinutes)
@@ -229,13 +230,10 @@ export function RunbookEditorView({
         {runbook.actions.length > 0 && (
           <DragDropProvider
             onDragStart={onActionDragStart}
-            onDragEnd={(event) => {
-              onActionDragEnd(event);
-              setDragRevision((revision) => revision + 1);
-            }}
+            onDragEnd={onActionDragEnd}
           >
             <RunbookActionList
-              key={dragRevision}
+              key={actionOrderRevision}
               className="max-w-[960px]"
               actions={runbook.actions}
               SortableItem={SortableItem}

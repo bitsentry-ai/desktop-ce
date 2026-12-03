@@ -110,6 +110,7 @@ export function useRunbookActionEditorFlow({
   const [draftBaseline, setDraftBaseline] =
     useState<ActionDraftBaseline | null>(null);
   const [unsavedNudge, setUnsavedNudge] = useState(0);
+  const [dragRevision, setDragRevision] = useState(0);
   const [savingActionId, setSavingActionId] = useState<string | null>(null);
   const expandedCardRef = useRef<HTMLDivElement | null>(null);
   const [temporaryIds, setTemporaryIds] = useState<string[]>([]);
@@ -131,6 +132,7 @@ export function useRunbookActionEditorFlow({
   const [previousRunbookId, setPreviousRunbookId] = useState(activeRunbook?.id);
   if (previousRunbookId !== activeRunbook?.id) {
     setPreviousRunbookId(activeRunbook?.id);
+    setDragRevision(0);
     setTemporaryIds([]);
     setExpandedId(null);
     setDraftBaseline(null);
@@ -464,6 +466,7 @@ export function useRunbookActionEditorFlow({
 
   const handleActionDragEnd = (event: DesktopDragEndEvent, isSortable: (value: unknown) => value is SortableSourceLike) => {
     const revalidateActionOrder = () => {
+      setDragRevision((revision) => revision + 1);
       setEditingRunbook((prev) => {
         if (prev === null) {
           return prev;
@@ -530,6 +533,7 @@ export function useRunbookActionEditorFlow({
 
   return {
     expandedId,
+    dragRevision,
     expandedCardRef: attachExpandedCard,
     modelDropdownOpen,
     modelDropdownRef,

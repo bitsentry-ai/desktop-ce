@@ -147,6 +147,7 @@ export default function DesktopRunbookPage({
 
   const {
     expandedId,
+    dragRevision,
     expandedCardRef,
     modelDropdownOpen,
     modelDropdownRef,
@@ -339,6 +340,7 @@ export default function DesktopRunbookPage({
         DragDropProvider,
         SortableItem: dragDropRuntime.SortableItem,
         expandedId,
+        actionOrderRevision: dragRevision,
         expandedCardRef,
         modelDropdownOpen,
         modelDropdownRef,
