@@ -1,6 +1,7 @@
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
+import { loadIncidentSessionList, setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import type { ChatMessage } from "../../chat/types";
 import { settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
 import {
@@ -12,7 +13,6 @@ import {
 } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
 import { loadIncidentMessages, loadIncidents } from "./incidentStorage";
-import { loadDesktopIncidentList } from "./incidentListPersistence";
 
 interface IncidentListResult {
   incidents: ReturnType<typeof loadIncidents>;
@@ -20,17 +20,26 @@ interface IncidentListResult {
   messagesMap?: ReturnType<typeof loadIncidentMessages>;
 }
 
+let incidentListFailureCaptured = false;
+
 async function hydrateIncidentList(): Promise<IncidentListResult> {
   try {
-    return { incidents: await loadDesktopIncidentList(), local: false };
+    const incidents = await loadIncidentSessionList();
+    incidentListFailureCaptured = false;
+    return { incidents, local: false };
   } catch (error) {
     if (!isMissingIncidentsHandlerError(error)) {
       console.error("Failed to load incidents from desktop store:", error);
-      captureIncidentException(error, { operation: "loadDesktopIncidents", hasDesktopIncidentsApi: true });
+      if (!incidentListFailureCaptured) {
+        incidentListFailureCaptured = true;
+        captureIncidentException(error, { operation: "loadDesktopIncidents", hasDesktopIncidentsApi: true });
+      }
       throw error;
     }
     console.warn("Incidents desktop IPC unavailable, falling back to local storage.");
     const incidents = loadIncidents();
+    incidentListFailureCaptured = false;
+    useIncidentListStore.getState().setAll(incidents, "local");
     return { incidents, local: true, messagesMap: loadIncidentMessages() };
   }
 }
@@ -66,7 +75,7 @@ export function useIncidentPersistence(activeId: string | null) {
   const listQuery = useQuery({
     staleTime: 0,
     networkMode: "always",
-    queryKey: ["bitsentry-ce", "incident-list"],
+    queryKey: [CE_QUERY_KEY_PREFIX, "incident-list"],
     enabled: local === false && hasDesktopIncidentsApi() && loadedFrom !== "desktop",
     retry: true,
     retryDelay: 3000,
@@ -76,13 +85,13 @@ export function useIncidentPersistence(activeId: string | null) {
   const localFallback = listQuery.data?.local === true;
   const isDesktopIncidents = !localFallback && !local && hasDesktopIncidentsApi();
   const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop" || listQuery.data !== undefined;
-  const incidents = loadedFrom === "desktop" ? storedIncidents : listQuery.data?.incidents ?? storedIncidents;
+  const incidents = localFallback || loadedFrom === "desktop" ? storedIncidents : listQuery.data?.incidents ?? storedIncidents;
   const [olderPages, setOlderPages] = useState(() => new Map<string, { before: number; firstId: string | undefined }>());
   const loadingOlderRef = useRef(new Set<string>());
   const messagesQuery = useQuery({
     staleTime: Infinity,
     networkMode: "always",
-    queryKey: ["bitsentry-ce", "incident-messages", activeId],
+    queryKey: [CE_QUERY_KEY_PREFIX, "incident-messages", activeId],
     enabled: isDesktopIncidents && desktopHydrated && activeId !== null,
     retry: false,
     queryFn: () => hydrateIncidentMessages(activeId).catch((error: unknown) => {

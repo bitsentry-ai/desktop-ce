@@ -1,3 +1,4 @@
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { create } from "zustand";
 import type { QueryClient } from "@tanstack/react-query";
 import { settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
@@ -22,7 +23,7 @@ import {
   reconcileMessages,
   updateIncidentTokenUsage,
 } from "./incidentNormalize";
-import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, isMissingIncidentsHandlerError, loadDesktopIncidentMessages } from "./incidentDesktopApi";
+import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncidentsApi, isMissingAgentSessionError, isMissingIncidentsHandlerError } from "./incidentDesktopApi";
 import { useIncidentListStore } from "./incidentListStore";
 import { loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
@@ -107,6 +108,8 @@ interface SessionRefreshResult {
 
 let incidentSessionsInstalled = false;
 let flushIncidentSessionWrites: (() => void) | undefined;
+let loadInstalledIncidentList: (() => Promise<IncidentThread[]>) | undefined;
+const reconciledSessionIds = new Set<string>();
 
 export function leaveIncidentSessions(): void {
   useIncidentSessionStore.getState().queueEditor.leave();
@@ -114,7 +117,7 @@ export function leaveIncidentSessions(): void {
 }
 
 export function requireIncidentSessions() {
-  if (!incidentSessionsInstalled || openInstalledIncident === undefined) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
+  if (!incidentSessionsInstalled || openInstalledIncident === undefined || loadInstalledIncidentList === undefined) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
   return openInstalledIncident;
 }
 
@@ -123,6 +126,12 @@ let openInstalledIncident: ((incidentId: string) => Promise<void>) | undefined;
 
 export async function openIncidentSession(incidentId: string): Promise<void> {
   await requireIncidentSessions()(incidentId);
+}
+
+/** Loads the list through the installer and reconciles each persisted session once per app run. */
+export async function loadIncidentSessionList(): Promise<IncidentThread[]> {
+  if (loadInstalledIncidentList === undefined) return loadDesktopIncidentList();
+  return loadInstalledIncidentList();
 }
 
 function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {
@@ -222,7 +231,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     const next = reconcileMessages(sessionMessages.get(incidentId), snapshot.messages);
     const settled = settlingEvent || snapshot.threadState !== "RUNNING";
     if (settled) {
-      void client.cancelQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }).then(() => client.invalidateQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }));
+      void client.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }).then(() => client.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }));
       void invalidateCustomerReportIntake(client, incidentId);
     }
     applySessionMessages(incidentId, snapshot.sessionId, next, snapshot.threadState, snapshot.tokenUsage, settled);
@@ -310,7 +319,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     try {
       const restoreQueue = agent.restoreQueue;
       const restored = await client.fetchQuery({
-        queryKey: ["bitsentry-ce", "incident-restore-queue", incidentId],
+        queryKey: [CE_QUERY_KEY_PREFIX, "incident-restore-queue", incidentId],
         queryFn: () => restoreQueue(incidentId),
         retry: false,
         networkMode: "always",
@@ -321,30 +330,13 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       captureIncidentException(error, { operation: "restoreQueue", incidentId });
     }
   };
-  const hydrateOpenedIncident = async (incidentId: string): Promise<boolean> => {
-    if (!hasDesktopIncidentsApi() || useIncidentSessionStore.getState().messagesMap[incidentId] !== undefined) return true;
-    try {
-      const hydrated = await client.fetchQuery({
-        queryKey: ["bitsentry-ce", "incident-messages", incidentId],
-        queryFn: () => loadDesktopIncidentMessages(incidentId),
-        retry: false,
-        networkMode: "always",
-        staleTime: Infinity,
-      });
-      setMessagesMap((previous) => previous[incidentId] === undefined ? { ...previous, [incidentId]: hydrated.messages } : previous);
-      return true;
-    } catch (error) {
-      captureIncidentException(error, { operation: "loadDesktopIncidentMessages", incidentId });
-      return false;
-    }
-  };
-  const refreshOpenedIncident = async (incident: IncidentThread, hydrate = true) => {
+  const refreshReconciledIncident = async (incident: IncidentThread) => {
     const incidentId = incident.id;
     const sessionId = incident.sessionId;
-    if (sessionId === undefined || (hydrate && !await hydrateOpenedIncident(incidentId))) return;
+    if (sessionId === undefined) return;
     try {
       const data = await client.fetchQuery({
-        queryKey: ["bitsentry-ce", "incident-session", incidentId, sessionId],
+        queryKey: [CE_QUERY_KEY_PREFIX, "incident-session", incidentId, sessionId],
         queryFn: () => refreshIncidentSession(agent, incident, sessionId),
         retry: false,
         networkMode: "always",
@@ -357,35 +349,45 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       }
     } catch { return null; }
   };
+  const reconcileLoadedSessions = async (incidents: IncidentThread[]) => {
+    const pending = incidents.filter((row) => row.sessionId !== undefined && !reconciledSessionIds.has(row.sessionId));
+    pending.forEach((row) => { if (row.sessionId !== undefined) reconciledSessionIds.add(row.sessionId); });
+    await Promise.all(pending.map((row) => refreshReconciledIncident(row)));
+  };
+  loadInstalledIncidentList = async () => {
+    const incidents = await loadDesktopIncidentList();
+    await reconcileLoadedSessions(incidents);
+    return incidents;
+  };
   openInstalledIncident = async (incidentId) => {
     if (!open) return;
     if (hasDesktopIncidentsApi() && useIncidentListStore.getState().loadedFrom !== "desktop") {
       try {
-        await loadDesktopIncidentList();
+        await loadIncidentSessionList();
       } catch (error) {
         if (!isMissingIncidentsHandlerError(error)) {
           captureIncidentException(error, { operation: "loadDesktopIncidents", incidentId });
           return;
         }
         loadLocalIncidentSession();
+        await reconcileLoadedSessions(useIncidentListStore.getState().incidents);
       }
     }
     const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
-    if (incident === undefined) return;
-    await restoreOpenedIncident(incident);
-    const incidents = useIncidentListStore.getState().incidents;
-    await Promise.all(incidents.map((row) => refreshOpenedIncident(row, row.id === incidentId)));
+    if (incident !== undefined) await restoreOpenedIncident(incident);
   };
   incidentSessionsInstalled = true;
+  if (!hasDesktopIncidentsApi()) void reconcileLoadedSessions(useIncidentListStore.getState().incidents);
   return () => {
     if (!open) return;
     open = false;
-    client.removeQueries({ queryKey: ["bitsentry-ce", "incident-list"], exact: true });
+    client.removeQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "incident-list"], exact: true });
     stopEvents();
     stopIncidents();
     stopMessages();
     incidentSessionsInstalled = false;
     openInstalledIncident = undefined;
+    loadInstalledIncidentList = undefined;
     queueEditor.leave();
     clearLiveText();
     window.removeEventListener("pagehide", writer.flush);

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { CE_QUERY_KEY_PREFIX } from "@bitsentry-ce/components/services/ceQueryKeyPrefix";
 import React from "react";
 import {
   act,
@@ -12,6 +13,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IncidentArtifactsRail from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
@@ -213,6 +215,7 @@ function writeStoredArtifacts(
 }
 
 let stopExecutionEvents: (() => void) | undefined;
+let stopIncidentSessions: (() => void) | undefined;
 
 function renderRail(options: {
   agent?: AgentServicePort;
@@ -283,6 +286,8 @@ afterEach(() => {
   cleanup();
   stopExecutionEvents?.();
   stopExecutionEvents = undefined;
+  stopIncidentSessions?.();
+  stopIncidentSessions = undefined;
   localStorage.clear();
   vi.clearAllMocks();
 });
@@ -959,7 +964,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     if (!settled) settledRails.delete(rail);
     if (settled && !settledRails.has(rail)) {
       settledRails.add(rail);
-      void rail.queryClient.cancelQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }).then(() => rail.queryClient.invalidateQueries({ queryKey: ["bitsentry-ce", "runbook-proposals", incidentId] }));
+      void rail.queryClient.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }).then(() => rail.queryClient.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }));
     }
     rail.rerender(
       <QueryClientProvider client={rail.queryClient}>
@@ -976,7 +981,18 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
   it("asks once for a whole streamed reply, then again when the turn finishes, and shows the final proposals", async () => {
     const final = proposalReview("proposal-stream-v1", 1, "Streamed runbook");
     const list = vi.fn().mockResolvedValue([]);
-    const rail = renderRail({ agent: agentWith(list), messages: turn("thinking") });
+    let listener: Parameters<AgentServicePort["onEvent"]>[0] | undefined;
+    const agent = createAgentServicePort({
+      listRunbookAuthoringProposals: list,
+      getStatus: async () => ({ sessionId: "session-stream", state: "RUNNING", startedAt: "2026-10-01T00:00:00.000Z", currentToolCallId: null }),
+      onEvent: (handler) => {
+        listener = handler;
+        return () => { listener = undefined; };
+      },
+    });
+    localStorage.setItem("bitsentry_incidents", JSON.stringify([{ id: INCIDENT_ID, title: "Incident", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-stream" }]));
+    const rail = renderRail({ agent, messages: turn("thinking") });
+    stopIncidentSessions = installIncidentSessions(agent, rail.queryClient);
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
     expect(list).toHaveBeenCalledWith({ sessionId: undefined, incidentThreadId: INCIDENT_ID });
 
@@ -986,12 +1002,19 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     expect(list).toHaveBeenCalledTimes(1);
 
     list.mockResolvedValue([final]);
-    update(rail, turn("done"));
+    if (listener === undefined) throw new Error("The agent event listener was not installed");
+    act(() => {
+      listener?.({
+        sessionId: "session-stream", kind: "snapshot", sequence: 1,
+        event: { type: "final", response: "Done", timestamp: "2026-10-01T00:01:00.000Z" },
+        snapshot: { sessionId: "session-stream", startedAt: "2026-10-01T00:00:00.000Z", runtimeState: "COMPLETED", threadState: "COMPLETED", currentToolCallId: null, messages: [] },
+      });
+    });
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
     expect((await screen.findAllByText("Streamed runbook")).length).toBeGreaterThan(0);
 
-    // Later renders with the same finished messages stay quiet.
-    update(rail, turn("done"));
+    // Later renders with the same streamed messages stay quiet.
+    update(rail, turn("streaming"));
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
   });
