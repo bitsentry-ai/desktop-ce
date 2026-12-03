@@ -52,6 +52,7 @@ import {
   RemediationResumeChip,
   handleRemediationKeyDown,
   type ComposerRemediationFlow,
+  type RemediationKeyControls,
 } from "./RemediationQuestionPanel";
 import { ModelPicker } from "./ModelPicker";
 import type { AccessLevel, InteractionMode } from "./types";
@@ -163,6 +164,8 @@ export interface ComposerHostPanel {
   buttons?: { back?: ComposerHostButton; primary: ComposerHostButton };
 }
 
+
+const remediationRegionStack: Array<(event: KeyboardEvent) => void> = [];
 
 /** The host card shows while no question or step is open and the composer is idle; otherwise its chip shows. */
 function hostPanelParts(
@@ -373,12 +376,25 @@ export function Composer({
   }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
+  const remediationControlsRef = useRef<RemediationKeyControls>({ options: null, dismiss: null, primary: null });
+  const remediationOptionsRef = useCallback((node: HTMLDivElement | null) => { remediationControlsRef.current.options = node; }, []);
+  const remediationDismissRef = useCallback((node: HTMLButtonElement | null) => { remediationControlsRef.current.dismiss = node; }, []);
+  const remediationPrimaryRef = useCallback((node: HTMLButtonElement | null) => { remediationControlsRef.current.primary = node; }, []);
   const remediationPanelRef = useCallback((node: HTMLDivElement | null) => {
     if (node === null) return;
     const owner = node.ownerDocument;
-    const onKeyDown = (event: KeyboardEvent) => { handleRemediationKeyDown(node, event); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const bodyTarget = event.target === owner.body || event.target === owner.documentElement;
+      if (bodyTarget && remediationRegionStack[remediationRegionStack.length - 1] !== onKeyDown) return;
+      handleRemediationKeyDown(node, remediationControlsRef.current, event);
+    };
+    remediationRegionStack.push(onKeyDown);
     owner.addEventListener("keydown", onKeyDown);
-    return () => { owner.removeEventListener("keydown", onKeyDown); };
+    return () => {
+      owner.removeEventListener("keydown", onKeyDown);
+      const index = remediationRegionStack.indexOf(onKeyDown);
+      if (index >= 0) remediationRegionStack.splice(index, 1);
+    };
   }, []);
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
   const asking = question !== undefined;
@@ -603,12 +619,11 @@ export function Composer({
       >
         {notice}
         {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={() => { commitHiddenCitationDrafts(); focusTextarea(); }} rootRef={questionPanelRef} />}
-        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} />}
+        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} optionsRef={remediationOptionsRef} dismissRef={remediationDismissRef} />}
         {host.card}
         {/* Textarea area with optional attach button */}
         <div className="relative px-3 pb-2 pt-3.5 sm:px-4 sm:pt-4" hidden={hidesText}>
           {citations.length > 0 && (
-            // Kept mounted while a question is up, so a comment being written is saved rather than lost.
             <div className={cn("mb-2 flex flex-wrap gap-1.5", { hidden: question !== undefined })}>
               {citations.map((citation, index) => (
                 <CitationChip
@@ -804,7 +819,7 @@ export function Composer({
           <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
             {contextIndicator}
             {question !== undefined && <QuestionSubmitButton question={question} onSubmit={() => { commitHiddenCitationDrafts(); question.submit(); focusTextarea(); }} />}
-            {remediation !== undefined && <RemediationFlowButtons flow={remediation} beforeRun={commitHiddenCitationDrafts} />}
+            {remediation !== undefined && <RemediationFlowButtons flow={remediation} beforeRun={commitHiddenCitationDrafts} primaryRef={remediationPrimaryRef} />}
             {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} beforeRun={commitHiddenCitationDrafts} />}
             {question === undefined && remediation === undefined && host.buttons === undefined && (
               <SendButton
