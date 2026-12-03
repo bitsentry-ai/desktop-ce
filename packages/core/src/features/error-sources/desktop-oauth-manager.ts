@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { createRequire } from "node:module";
 import type { DbClient } from "../desktop/desktop-database-client";
 import { createHash, randomBytes } from "crypto";
 import type { ErrorSourceType } from "./error-sources.schemas";
@@ -227,9 +228,12 @@ type ElectronShellLike = {
   openExternal(url: string): Promise<void> | void;
 };
 
+const requireModule = createRequire(`${process.cwd()}/package.json`);
+
 async function tryGetElectronShell(): Promise<ElectronShellLike | null> {
   try {
-    const electron: unknown = await import("electron");
+    const electronPackageName = "electron";
+    const electron: unknown = requireModule(electronPackageName);
     if (
       electron === null ||
       electron === undefined ||
