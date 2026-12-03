@@ -1,6 +1,6 @@
 import { installDesktopShortcuts } from './DesktopCommandPalette'
-import { installIncidentSessions, leaveIncidentSessions, openIncidentSession, useIncidentSessionStore } from '../investigation/incidents/useIncidentAgentEvents'
-import { useIncidentDraftStore } from '../investigation/incidents/incidentDraftStore'
+import { installIncidentSessions, leaveIncidentSessions } from '../investigation/incidents/useIncidentAgentEvents'
+import { openIncidentRoute } from '../investigation/incidents/openIncidentRoute'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { installI18n, I18nProvider } from '@bitsentry-ce/i18n'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -12,8 +12,7 @@ import type { DesktopStateBootstrapProps } from './DesktopStateBootstrapView'
 import { installDesktopWorkspace } from './desktop-state/DesktopStateBootstrap'
 import { BitsentryServicesProvider } from '../services'
 import type { BitsentryServicePorts } from '../services/contracts'
-import { captureDesktopAnalyticsEvent, captureDesktopPageview } from './DesktopPosthogRenderer'
-import { traceDesktopNavigation } from './DesktopSentryRenderer'
+import { createDesktopRouteAnalytics } from './createDesktopRouteAnalytics'
 import { startTour } from '../tutorial/useTour'
 import { installNavbar } from '../layout/Navbar'
 import { ThemeProvider } from '../theme'
@@ -42,15 +41,6 @@ function syncRouteUrl(path: string): void {
   if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return
   const current = window.location.pathname + window.location.search + window.location.hash
   if (current !== path) window.history.replaceState(null, '', path)
-}
-
-function readIncidentRoute(search: string, previousId: string | null) {
-  const query = new URLSearchParams(search)
-  const id = query.get('id')
-  const opened = previousId !== id
-  const prompt = query.get('prompt')
-  if (id === null || prompt === null) return { id, opened, prompt: null }
-  return { id, opened, prompt: { draft: decodeURIComponent(prompt), path: `/incidents?id=${id}` } }
 }
 
 export async function renderDesktopRendererEntry(options: {
@@ -87,37 +77,18 @@ export async function renderDesktopRendererEntry(options: {
   }], { initialEntries: [readInitialRoute()] })
   const stopShortcuts = installDesktopShortcuts((path) => { void router.navigate(path) })
   const navbar = installNavbar(queryClient, services, () => { void startTour('main', localeState.instance.t) })
-  let previousPath: string | undefined
-  let previousSection: string | undefined
+  const trackRoute = createDesktopRouteAnalytics()
   const routeChanged = () => {
     const { pathname, search, hash } = router.state.location
     syncRouteUrl(pathname + search + hash)
     navbar.navigate(pathname, search)
     if (!workspace.getSnapshot() || !localeState.getSnapshot()) return
     if (pathname.startsWith('/incidents')) {
-      const { id, opened, prompt } = readIncidentRoute(search, editedIncident)
-      if (opened) useIncidentSessionStore.getState().queueEditor.leave()
-      editedIncident = id
-      if (id !== null && opened) void openIncidentSession(id)
-      if (prompt !== null) {
-        useIncidentDraftStore.getState().setDraft(id, prompt.draft)
-        void router.navigate(prompt.path, { replace: true })
-      }
+      editedIncident = openIncidentRoute(search, editedIncident, (path) => { void router.navigate(path, { replace: true }) })
     } else {
       leaveIncidentSessions()
     }
-    if (previousPath !== pathname) {
-      captureDesktopPageview(pathname)
-      if (previousPath !== undefined) traceDesktopNavigation(pathname)
-      previousPath = pathname
-    }
-    if (pathname !== '/app-settings') {
-      previousSection = undefined
-      return
-    }
-    const section = decodeURIComponent(hash.slice(1)) || 'overview'
-    if (section !== previousSection) captureDesktopAnalyticsEvent('desktop_settings_section_viewed', { section })
-    previousSection = section
+    trackRoute(pathname, hash)
   }
   const stopCatalog = installRunbookCatalogUpdates(queryClient, (rows) => {
     const { pathname, search } = router.state.location
