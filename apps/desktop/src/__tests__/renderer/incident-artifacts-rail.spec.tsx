@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
 import React from "react";
 import {
   act,
@@ -734,7 +735,7 @@ describe("IncidentArtifactsRail", () => {
     );
 
     act(() => {
-      window.dispatchEvent(new Event("bitsentry:results-updated"));
+      publishRunbookResultsUpdated();
     });
 
     await waitFor(() => {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
 import { CE_QUERY_KEY_PREFIX } from "@bitsentry-ce/components/services/ceQueryKeyPrefix";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -92,7 +93,7 @@ function storeRuns(runs: Array<{ n: number; title: string; status: RunbookExecut
     startedAt: executions[index]!.startedAt, completedAt: executions[index]!.completedAt,
   }))))
   localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify(Object.fromEntries(runs.map((run, index) => [uuid(run.n, 1), { execution: executions[index] }]))))
-  act(() => { window.dispatchEvent(new Event('bitsentry:results-updated')) })
+  act(() => { publishRunbookResultsUpdated() })
 }
 const failedRun = { n: 1, title: 'Analyze server 227', status: 'failed' as const }
 const completedRun = { n: 2, title: 'Restart nginx check', status: 'completed' as const }
@@ -164,14 +165,14 @@ beforeEach(() => {
   })
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   localStorage.clear()
-  window.dispatchEvent(new Event('bitsentry:results-updated'))
+  publishRunbookResultsUpdated()
   proposals.current = []
   scrolled.length = 0
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
 afterEach(() => {
   localStorage.clear()
-  window.dispatchEvent(new Event('bitsentry:results-updated'))
+  publishRunbookResultsUpdated()
   cleanup()
   stopExecutionEvents()
   queryClient.clear()
@@ -651,7 +652,7 @@ describe('a run with a large payload in the panel', () => {
     localStorage.setItem(RESULTS_KEY, JSON.stringify([{ id: resultId, executionId, incidentThreadId: INCIDENT, runbookId: 'runbook-cve', runbookTitle: 'Evaluate vendor fixes', status: 'completed', startedAt: execution.startedAt, completedAt: execution.completedAt }]))
     localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify({ [resultId]: { execution } }))
     render(<Host />)
-    act(() => { window.dispatchEvent(new Event('bitsentry:results-updated')) })
+    act(() => { publishRunbookResultsUpdated() })
     await waitFor(() => { expect(panelIsOpen()).toBe(true) })
 
     const results = runbookResults()

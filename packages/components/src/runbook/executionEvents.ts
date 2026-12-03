@@ -32,7 +32,7 @@ const RESULTS_KEY = "bitsentry_results";
 const LEGACY_RESULTS_KEY = "bitsentry_investigations";
 const RESULT_TRACES_KEY = "bitsentry_result_traces";
 const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
-const listeners = new Set<() => void>();
+const listeners = new Set<(update: RunbookResultsUpdate) => void>();
 let snapshot: ResultHistorySnapshot | null = null;
 let installed = false;
 let resultsRaw: string | null | undefined;
@@ -119,18 +119,24 @@ export function getRunbookResultHistory(): ResultHistorySnapshot {
   return snapshot;
 }
 
-const resultsUpdated = () => {
+export interface RunbookResultsUpdate {
+  source?: string;
+}
+
+const resultsUpdated = (update: RunbookResultsUpdate = {}) => {
   snapshot = null;
-  listeners.forEach((notify) => { notify(); });
+  listeners.forEach((notify) => { notify(update); });
 };
 
-function subscribe(notify: () => void) {
+/** Publishes a stored-results change directly to installed readers. */
+export function publishRunbookResultsUpdated(update: RunbookResultsUpdate = {}): void {
+  resultsUpdated(update);
+}
+
+/** Adds a results reader until the returned cleanup removes it. */
+export function subscribeToRunbookResultsUpdated(notify: (update: RunbookResultsUpdate) => void): () => void {
   listeners.add(notify);
-  if (listeners.size === 1) window.addEventListener("bitsentry:results-updated", resultsUpdated);
-  return () => {
-    listeners.delete(notify);
-    if (listeners.size === 0) window.removeEventListener("bitsentry:results-updated", resultsUpdated);
-  };
+  return () => { listeners.delete(notify); };
 }
 
 function requireInstaller() {
@@ -147,7 +153,7 @@ export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, cli
       results: current.results,
       traceMap: { ...current.traceMap, [event.resultId]: { execution: event.execution } },
     };
-    listeners.forEach((notify) => { notify(); });
+    listeners.forEach((notify) => { notify({ source: "execution" }); });
   });
   return () => {
     stop();
@@ -157,5 +163,5 @@ export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, cli
 
 export function useRunbookResultHistory(): ResultHistorySnapshot {
   requireInstaller();
-  return useSyncExternalStore(subscribe, getRunbookResultHistory, getRunbookResultHistory);
+  return useSyncExternalStore(subscribeToRunbookResultsUpdated, getRunbookResultHistory, getRunbookResultHistory);
 }

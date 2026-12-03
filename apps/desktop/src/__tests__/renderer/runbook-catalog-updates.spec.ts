@@ -1,24 +1,39 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  getRunbookCatalogUpdateSnapshot,
-  publishRunbookCatalogUpdate,
-  subscribeToRunbookCatalogUpdates,
-} from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
+// @vitest-environment jsdom
+
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CE_QUERY_KEY_PREFIX } from "@bitsentry-ce/components/services/ceQueryKeyPrefix";
+import { installRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
+import { publishRunbookCatalogUpdate } from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
+import type { RunbookRecord } from "@bitsentry-ce/components/services";
+
+const catalogKey = [CE_QUERY_KEY_PREFIX, "desktop-runbook-catalog"] as const;
+const runbook: RunbookRecord = {
+  id: "runbook-1", title: "Check disk", description: "", revisionNumber: 1,
+  createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
+  actions: [],
+};
+
+afterEach(() => { localStorage.clear(); });
 
 describe("runbook catalog updates", () => {
-  it("publishes snapshots directly and stops notifying after cleanup", () => {
-    const listener = vi.fn();
-    const stop = subscribeToRunbookCatalogUpdates(listener);
-    const previousRevision = getRunbookCatalogUpdateSnapshot().revision;
+  it("updates the active catalog through its installer and stops after cleanup", () => {
+    const client = new QueryClient();
+    const observer = new QueryObserver<RunbookRecord[]>(client, { queryKey: catalogKey, queryFn: async () => [] });
+    const stopObserver = observer.subscribe(() => undefined);
+    client.setQueryData(catalogKey, []);
+    const onUpdate = vi.fn();
+    const stop = installRunbookCatalogUpdates(client, onUpdate);
 
-    publishRunbookCatalogUpdate({ source: "test" });
+    publishRunbookCatalogUpdate({ runbook });
 
-    expect(listener).toHaveBeenCalledWith({ source: "test", revision: previousRevision + 1 });
-    expect(getRunbookCatalogUpdateSnapshot()).toEqual({ source: "test", revision: previousRevision + 1 });
+    expect(onUpdate).toHaveBeenCalledWith([runbook]);
+    expect(client.getQueryData(catalogKey)).toEqual([runbook]);
 
     stop();
-    publishRunbookCatalogUpdate({ source: "after-cleanup" });
+    publishRunbookCatalogUpdate({ runbook: { ...runbook, title: "After cleanup" } });
 
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    stopObserver();
   });
 });

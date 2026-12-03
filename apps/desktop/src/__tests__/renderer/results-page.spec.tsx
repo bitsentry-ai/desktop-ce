@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ResultsPage from "@bitsentry-ce/components/runbook/ResultsPage";
-import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { installRunbookExecutionEvents, publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type { RunbookExecutionRecord, RunbooksServicePort } from "@bitsentry-ce/components/services/contracts";
 import { createRunbookServices } from "../helpers/createRunbookServices";
@@ -57,7 +57,7 @@ describe("ResultsPage live result history", () => {
 
     const completed = execution("completed", "stored completion");
     store(completed);
-    act(() => { window.dispatchEvent(new Event("bitsentry:results-updated")); });
+    act(() => { publishRunbookResultsUpdated(); });
     await waitFor(() => { expect(screen.getAllByText("stored completion").length).toBeGreaterThan(0); });
 
     act(() => { publish?.({ resultId, executionId, execution: execution("completed", "live completion") }); });

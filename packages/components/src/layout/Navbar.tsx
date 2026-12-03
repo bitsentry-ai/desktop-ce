@@ -76,6 +76,7 @@ import { normalizeIncidents } from "../investigation/incidents/incidentNormalize
 import { useNow } from "../hooks/useNow";
 import { loadIncidents } from "../investigation/incidents/incidentStorage";
 import type { IncidentThread } from "../investigation/incidents/types";
+import { subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "../desktop/runbook/runbookCatalogUpdates";
 import {
   loadRunbookNavItems,
@@ -84,7 +85,7 @@ import {
   type RunbookNavItem,
 } from "./runbook-nav";
 import {
-  INCIDENT_ATTENTION_CHANGED_EVENT,
+  subscribeToIncidentAttentionChanged,
   clearUnseenIncidentOutcome,
   findIncidentsNeedingInput,
   finishedRunOutcome,
@@ -223,8 +224,8 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
   };
   const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates(runbooksChanged);
   loadNavbarIncidents = loadIncidents;
-  window.addEventListener("bitsentry:results-updated", runsChanged);
-  window.addEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, attentionChanged);
+  const stopResultsUpdates = subscribeToRunbookResultsUpdated(runsChanged);
+  const stopAttentionUpdates = subscribeToIncidentAttentionChanged(attentionChanged);
   return {
     navigate(pathname: string, search: string) {
       activeIncidentId = pathname.startsWith("/incidents") ? new URLSearchParams(search).get("id") : null;
@@ -242,8 +243,8 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
       stopAgent?.();
       stopOutcomes();
       stopRunbookCatalogUpdates();
-      window.removeEventListener("bitsentry:results-updated", runsChanged);
-      window.removeEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, attentionChanged);
+      stopResultsUpdates();
+      stopAttentionUpdates();
     },
   };
 }

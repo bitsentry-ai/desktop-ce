@@ -19,11 +19,17 @@ const incidentRunOutcomeSchema = z.enum([
 /** How a run ended, kept until the engineer opens the incident. */
 export type IncidentRunOutcome = z.infer<typeof incidentRunOutcomeSchema>;
 
-/** Fired after the engineer decides something an incident was waiting on, so the sidebar checks it again. */
-export const INCIDENT_ATTENTION_CHANGED_EVENT = "bitsentry:incident-attention-changed";
+const attentionListeners = new Set<() => void>();
 
+/** Notifies installed sidebars that an incident's required input may have changed. */
 export function notifyIncidentAttentionChanged(): void {
-  window.dispatchEvent(new CustomEvent(INCIDENT_ATTENTION_CHANGED_EVENT));
+  attentionListeners.forEach((listener) => { listener(); });
+}
+
+/** Adds an attention reader until the returned cleanup removes it. */
+export function subscribeToIncidentAttentionChanged(listener: () => void): () => void {
+  attentionListeners.add(listener);
+  return () => { attentionListeners.delete(listener); };
 }
 
 const UNSEEN_OUTCOMES_KEY = "bitsentry_incident_unseen_outcomes";

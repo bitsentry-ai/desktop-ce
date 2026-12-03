@@ -2,6 +2,7 @@ import type { JsonInputObject } from '../json.types'
 import type { RefObject } from "react";
 import { publishRunbookTerminalAnalytics } from "./DesktopBetaFeedbackPrompts";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbook/runbookCatalogUpdates";
+import { publishRunbookResultsUpdated, subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
 const RESULTS_KEY = "bitsentry_results";
@@ -487,11 +488,7 @@ function mirrorExecutionEvent(input: {
       },
     },
   });
-  window.dispatchEvent(
-    new CustomEvent("bitsentry:results-updated", {
-      detail: { source: "execution-mirror" },
-    }),
-  );
+  publishRunbookResultsUpdated({ source: "execution-mirror" });
 }
 
 export interface DesktopStateOptions {
@@ -575,16 +572,11 @@ export function installDesktopState({
       if (update.source === "main-refresh") return;
       scheduleDesktopStateSync(runbookTimerRef, syncFns.syncRunbooks);
     });
-    const handleResultsUpdated = (event: Event) => {
-      const { detail } = event as CustomEvent<{ source?: string }>;
-      const source = detail?.source;
-      if (source === "execution-mirror") {
-        return;
-      }
+    const stopResultsUpdates = subscribeToRunbookResultsUpdated((update) => {
+      if (update.source === "execution-mirror") return;
       scheduleDesktopStateSync(resultTimerRef, syncFns.syncResults);
-    };
+    });
 
-    window.addEventListener("bitsentry:results-updated", handleResultsUpdated);
     const unsubscribeRunbookExecutions = subscribeToRunbookExecutionEvents(
       (event) => {
         const { resultId, executionId, incidentThreadId, execution } = event;
@@ -615,10 +607,7 @@ export function installDesktopState({
     return () => {
       active = false;
       stopRunbookCatalogUpdates();
-      window.removeEventListener(
-        "bitsentry:results-updated",
-        handleResultsUpdated,
-      );
+      stopResultsUpdates();
       unsubscribeRunbookExecutions();
       unsubscribeRunbookChanges();
 
