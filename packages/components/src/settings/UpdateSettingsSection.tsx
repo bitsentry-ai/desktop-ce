@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useDesktopUpdaterState } from '../desktop/useDesktopUpdaterState'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { RefreshCw } from '@bitsentry-ce/components/icons'
@@ -12,6 +12,14 @@ type Translate = ReturnType<typeof useTranslation>['t']
 
 interface UpdateSettingsSectionProps {
   mode?: 'card' | 'row'
+  scrollOnMount?: boolean
+}
+
+function SettingsTargetRow({ children, ...props }: ComponentProps<typeof SettingsRow>) {
+  const targetRef = useCallback((row: HTMLDivElement | null) => {
+    row?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
+  return <SettingsRow {...props} rowRef={targetRef}>{children}</SettingsRow>
 }
 
 function formatCheckedAt(checkedAt: string | null): string | null {
@@ -180,7 +188,7 @@ function renderLastCheckedLabel(
   )
 }
 
-export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionProps) {
+export function UpdateSettingsSection({ mode = 'card', scrollOnMount = false }: UpdateSettingsSectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
   const { state, error } = useDesktopUpdaterState()
@@ -244,27 +252,26 @@ export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionPr
   )
 
   if (mode === 'row') {
-    return (
-      <SettingsRow
-        id="updates"
-        label={t('settings.updateSettingsSection.updates')}
-        description={description}
-        descriptionClassName={descriptionTone}
-        details={lastCheckedLabel}
-        controlLayout="compact"
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleActionClick}
-          disabled={disabled}
-          className="h-8 min-w-[140px] text-xs"
-        >
-          <RefreshCw className="mr-1.5" size={12} />
-          {buttonLabel}
-        </Button>
-      </SettingsRow>
-    )
+    const rowProps: Omit<ComponentProps<typeof SettingsRow>, 'children'> = {
+      id: 'updates',
+      label: t('settings.updateSettingsSection.updates'),
+      description,
+      descriptionClassName: descriptionTone,
+      details: lastCheckedLabel,
+      controlLayout: 'compact',
+    }
+    const control = <Button
+      variant="outline"
+      size="sm"
+      onClick={handleActionClick}
+      disabled={disabled}
+      className="h-8 min-w-[140px] text-xs"
+    >
+      <RefreshCw className="mr-1.5" size={12} />
+      {buttonLabel}
+    </Button>
+    if (scrollOnMount) return <SettingsTargetRow {...rowProps}>{control}</SettingsTargetRow>
+    return <SettingsRow {...rowProps}>{control}</SettingsRow>
   }
 
   return (

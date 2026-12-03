@@ -1,4 +1,5 @@
 import type { JsonInputObject } from '../json.types'
+import { flushSync } from "react-dom";
 import {
   useCallback,
   useState,
@@ -223,6 +224,17 @@ async function resetDesktopDatabase({
   }
 }
 
+function SettingsSectionFrame({ targetId, children }: { targetId: string; children: ReactNode }) {
+  const frameRef = useCallback((frame: HTMLDivElement | null) => {
+    if (frame === null) return;
+    const targetId = decodeURIComponent(frame.id.replace(/^settings-frame-/, ""));
+    if (targetId.length === 0) return;
+    const target = document.getElementById(targetId);
+    if (target !== null && frame.contains(target)) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+  return <div id={`settings-frame-${encodeURIComponent(targetId)}`} className="min-w-0 max-w-[760px] flex-1" ref={frameRef}>{children}</div>;
+}
+
 export function DesktopAppSettingsScaffold({
   primaryAgent,
   isPrimarySelectionPending,
@@ -259,23 +271,12 @@ export function DesktopAppSettingsScaffold({
     targetId,
     sections.map((section) => section.id),
   );
-  // Host sections share one panel, so their hashes still scroll to the matching part of it.
-  const scrollsToTarget =
-    targetId !== activeId || extraSectionIds.includes(targetId);
-
-  const headerRef = useCallback((header: HTMLDivElement | null) => {
-    if (header === null) return;
-    const targetId = header.dataset.settingsTarget ?? "";
-    if (targetId.length === 0) return;
-    if (header.dataset.scrollToSection !== "true") {
-      header.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    const element = document.getElementById(targetId);
-    if (element !== null && header.contains(element)) {
-      element.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, []);
+  const selectSection = (id: string) => {
+    flushSync(() => {
+      void navigate({ pathname: location.pathname, hash: `#${id}` });
+    });
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const handleResetDatabaseDialogChange = (open: boolean) => {
     if (open) {
@@ -328,7 +329,7 @@ export function DesktopAppSettingsScaffold({
           )}
         />
         <AppearanceSettingsSection
-          extraRows={<UpdateSettingsSection mode="row" />}
+          extraRows={<UpdateSettingsSection mode="row" scrollOnMount={targetId === "updates"} />}
         />
       </section>
     ),
@@ -431,10 +432,6 @@ export function DesktopAppSettingsScaffold({
         this list stay in sync. The body is capped at 880px.
       */}
       <div
-        key={`${activeId}:${targetId}`}
-        ref={headerRef}
-        data-settings-target={targetId}
-        data-scroll-to-section={scrollsToTarget}
         className="flex scroll-mt-3 flex-col gap-6 min-[900px]:flex-row min-[900px]:gap-8"
       >
         <SettingsSectionNav
@@ -444,10 +441,11 @@ export function DesktopAppSettingsScaffold({
           label={t("settings.appSettings.settings")}
           heading={t("settings.appSettings.settings")}
           selectLabel={t("settings.sectionNav.label")}
+          onSelect={selectSection}
         />
-        <div key={activeId} className="min-w-0 max-w-[760px] flex-1">
+        <SettingsSectionFrame key={activeId} targetId={targetId}>
           {sectionContent.get(activeId)}
-        </div>
+        </SettingsSectionFrame>
       </div>
 
       {additionalDialogs}

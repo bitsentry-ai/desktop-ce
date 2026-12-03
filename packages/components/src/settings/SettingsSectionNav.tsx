@@ -26,6 +26,7 @@ export interface SettingsSectionNavProps {
    */
   heading?: string;
   className?: string;
+  onSelect?: (id: string) => void;
 }
 
 const listLinkClass =
@@ -48,11 +49,16 @@ export function SettingsSectionNav({
   selectLabel,
   heading,
   className,
+  onSelect,
 }: SettingsSectionNavProps) {
   const navigate = useNavigate();
   const selectId = useId();
 
   const handleSelectChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    if (onSelect !== undefined) {
+      onSelect(event.target.value);
+      return;
+    }
     void navigate({ pathname, hash: `#${event.target.value}` });
   };
 
@@ -94,7 +100,7 @@ export function SettingsSectionNav({
         <ul className="flex flex-col gap-px">
           {items.map((item) => (
             <li key={item.id}>
-              <SectionLink item={item} pathname={pathname} selected={item.id === activeId} />
+              <SectionLink item={item} pathname={pathname} selected={item.id === activeId} onSelect={onSelect} />
             </li>
           ))}
         </ul>
@@ -107,15 +113,22 @@ function SectionLink({
   item,
   pathname,
   selected,
+  onSelect,
 }: {
   item: SettingsSectionNavItem;
   pathname: string;
   selected: boolean;
+  onSelect?: (id: string) => void;
 }) {
   const Icon = item.icon;
   return (
     <Link
       to={{ pathname, hash: `#${item.id}` }}
+      onClick={(event) => {
+        if (onSelect === undefined) return;
+        event.preventDefault();
+        onSelect(item.id);
+      }}
       aria-current={selected ? "page" : undefined}
       className={cn(
         listLinkClass,

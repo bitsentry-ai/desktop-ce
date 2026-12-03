@@ -1,4 +1,4 @@
-import type { MouseEventHandler, ReactNode } from "react";
+import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { cn } from "../lib/utils";
 import { z } from "zod";
 
@@ -39,6 +39,7 @@ export interface SettingsRowProps {
   id?: string;
   className?: string;
   onClick?: MouseEventHandler<HTMLDivElement>;
+  rowRef?: Ref<HTMLDivElement>;
 }
 
 const rowLayoutClass: Record<SettingsRowControlLayout, string> = {
@@ -68,13 +69,14 @@ export function SettingsRow({
   id,
   className,
   onClick,
+  rowRef,
 }: SettingsRowProps) {
   let labelNode: ReactNode = <p className={settingsLabelClass}>{label}</p>;
   if (htmlFor !== undefined) {
     labelNode = <label htmlFor={htmlFor} className={cn(settingsLabelClass, onClick !== undefined && "cursor-pointer")}>{label}</label>;
   }
   return (
-    <div id={id} className={cn(rowLayoutClass[controlLayout], "p-4 sm:py-3", className)} onClick={onClick}>
+    <div id={id} ref={rowRef} className={cn(rowLayoutClass[controlLayout], "p-4 sm:py-3", className)} onClick={onClick}>
       <div className="min-w-0 sm:flex-1">
         {labelNode}
         {description !== undefined && (

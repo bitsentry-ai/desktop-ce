@@ -14,6 +14,19 @@ afterEach(() => {
 });
 
 describe("UpdateSettingsSection", () => {
+  it("scrolls into view when mounted as the deep-linked target", () => {
+    const scrollIntoView = vi.fn();
+    Object.assign(Element.prototype, { scrollIntoView });
+    vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({ updater: {
+      getState: vi.fn().mockResolvedValue({ status: "idle", checkedAt: null }),
+      onState: vi.fn(() => () => undefined),
+      download: vi.fn(),
+      install: vi.fn(),
+    } });
+    render(<UpdateSettingsSection mode="row" scrollOnMount />);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+  });
+
   it("renders an updater status load failure", async () => {
     vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({ updater: {
       getState: vi.fn().mockRejectedValue(new Error("IPC unavailable")),

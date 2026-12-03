@@ -2,7 +2,7 @@
 
 import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as DashboardLayoutModule from '@bitsentry-ce/components/layout/DashboardLayout'
 import * as AppearanceSettingsModule from '@bitsentry-ce/components/settings/AppearanceSettingsSection'
@@ -42,7 +42,11 @@ import { DesktopAppSettingsScaffold } from '@bitsentry-ce/components/desktop/Des
 
 function LocationProbe() {
   const location = useLocation()
-  return createElement('output', { 'data-testid': 'location' }, `${location.pathname}${location.hash}`)
+  const navigate = useNavigate()
+  return createElement('div', null,
+    createElement('output', { 'data-testid': 'location' }, `${location.pathname}${location.hash}`),
+    createElement('button', { type: 'button', onClick: () => { void navigate('/app-settings#updates') } }, 'Nested updates'),
+  )
 }
 
 function renderSettings(initialEntry: string, props: { withExtras?: boolean } = {}) {
@@ -102,6 +106,20 @@ describe('DesktopAppSettingsScaffold sections', () => {
     })
     expect(screen.getByTestId('location').textContent).toBe('/app-settings#danger-zone')
     expect(screen.getByRole('button', { name: 'settings.appSettings.resetDatabase' })).toBeTruthy()
+  })
+
+  it('keeps edited settings mounted when only the nested hash target changes', () => {
+    vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('input', { 'aria-label': 'Unsaved settings input', defaultValue: '' }))
+    renderSettings('/app-settings#appearance')
+    const input = screen.getByLabelText('Unsaved settings input')
+    fireEvent.change(input, { target: { value: 'Keep this edit' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nested updates' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('/app-settings#updates')
+    expect(screen.getByLabelText('Unsaved settings input')).toBe(input)
+    expect(screen.getByLabelText('Unsaved settings input')).toHaveProperty('value', 'Keep this edit')
+    vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('div', { 'data-testid': 'appearance-rows' }))
   })
 
   it('titles the page once, above the section list, with the section title under it', () => {
