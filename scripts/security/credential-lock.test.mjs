@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,7 +9,7 @@ import { build } from 'esbuild';
 
 const runtimeDirectory = await mkdtemp(path.join(tmpdir(), 'credential-runtime-'));
 after(() => rm(runtimeDirectory, { recursive: true, force: true }));
-const runtimePath = path.join(runtimeDirectory, 'store.cjs');
+const runtimePath = path.join(runtimeDirectory, 'store.mjs');
 const storePath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/plugin-credentials-store.js', import.meta.url));
 const cipherPath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/keychain-plugin-cipher.js', import.meta.url));
 
@@ -40,19 +39,17 @@ await build({
   },
   bundle: true,
   platform: 'node',
-  format: 'cjs',
+  format: 'esm',
   external: ['electron'],
   outfile: runtimePath,
 });
 
 const moduleUrl = pathToFileURL(runtimePath).href;
-const require = createRequire(import.meta.url);
-const { createStore } = require(runtimePath);
+const { createStore } = await import(moduleUrl);
 
 function child(directory, profileId, crash = false) {
   const source = `
-    import storeModule from ${JSON.stringify(moduleUrl)};
-    const { createStore } = storeModule;
+    import { createStore } from ${JSON.stringify(moduleUrl)};
     const [directory, profileId, mode] = process.argv.slice(1);
     await createStore(directory, mode === 'crash').set(profileId, { token: 'fixture-token-' + profileId });
   `;

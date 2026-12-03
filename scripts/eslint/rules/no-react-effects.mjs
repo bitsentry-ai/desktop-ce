@@ -31,6 +31,16 @@ function bindingOf(sourceCode, node) {
   }
 }
 
+function staticImportSource(sourceCode, node, seen = new Set()) {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0]?.value.cooked;
+  if (node.type !== "Identifier" || seen.has(node.name)) return undefined;
+  seen.add(node.name);
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.parent.kind !== "const" || definition.node.init === null || definition.node.init === undefined) return undefined;
+  return staticImportSource(sourceCode, definition.node.init, seen);
+}
+
 function isNamespaceBinding(sourceCode, node) {
   if (node.type !== "Identifier") return false;
   return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
@@ -194,7 +204,8 @@ export const noReactEffectsRule = {
         if (node.parent.source?.value === "react" && (staticName(node.local) === "default" || staticName(node.exported) === "default")) report(node);
       },
       ImportExpression(node) {
-        if (node.source.type !== "Literal" || node.source.value === "react") report(node.source);
+        const source = staticImportSource(sourceCode, node.source);
+        if (source === undefined || source === "react" || source.startsWith("react/")) report(node.source);
       },
       FunctionDeclaration: checkFunction,
       FunctionExpression: checkFunction,

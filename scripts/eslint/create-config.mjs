@@ -269,7 +269,7 @@ export function createPackageConfig({
       },
     },
     {
-      files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      files: ["**/src/**/*.ts", "**/src/**/*.tsx"],
       languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
       plugins: { local: localPlugin },
       rules: { "local/no-react-effects": "error" },

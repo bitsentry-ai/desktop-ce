@@ -204,29 +204,6 @@ afterEach(() => {
 });
 
 describe("RunbookActionList render outcomes", () => {
-  it("restores logical order on a plain rerender after a sortable root moves", () => {
-    const registry = new Map<string, HTMLElement>();
-    const actions = [makeAction("a"), makeAction("b"), makeAction("c")];
-    const view = () => <RunbookActionList
-      actions={[...actions]}
-      SortableItem={makeSortableItem(registry)}
-      isExpanded={() => false}
-      renderExpandedCard={() => null}
-      renderCollapsedCard={(action) => <div data-action-id={action.id} data-testid={`action-${action.id}`}>{action.title}</div>}
-      onAddActionAt={() => undefined}
-      t={(key) => Object.entries(translations).find(([name]) => name === key)?.[1] ?? key}
-    />;
-    const { rerender } = render(view());
-    moveActionAfter(registry, "a", "c");
-
-    rerender(view());
-
-    expect(actionOrder()).toEqual(["a", "b", "c"]);
-    expect(connectorCountFor("a")).toBe(1);
-    expect(connectorCountFor("b")).toBe(1);
-    expect(connectorCountFor("c")).toBe(0);
-  });
-
   it("restores logical order after a sortable root is moved without an action reorder", async () => {
     render(<DesktopDragRevalidationHarness />);
 

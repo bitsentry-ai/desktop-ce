@@ -1,5 +1,4 @@
 import log from 'electron-log'
-import { createRequire } from 'node:module'
 import {
   createDesktopSentryBindings,
   type DesktopSentryPort,
@@ -24,15 +23,13 @@ function isDesktopSentryPort(value: unknown): value is DesktopSentryPort {
     'startInactiveSpan' in value && typeof value.startInactiveSpan === 'function'
 }
 
-const requireModule = createRequire(import.meta.url)
-
 function loadSentryMainRuntime(): Promise<DesktopSentryPort> {
   if (typeof globalThis.__BITSENTRY_TEST_LOAD_SENTRY_MAIN__ === 'function') {
     return globalThis.__BITSENTRY_TEST_LOAD_SENTRY_MAIN__()
   }
 
-  return Promise.resolve().then(() => {
-    const module: unknown = requireModule('@sentry/electron/main')
+  const sentryMainModule = '@sentry/electron/main'
+  return import(sentryMainModule).then((module: unknown) => {
     if (!isDesktopSentryPort(module)) {
       throw new Error('The Sentry main module does not implement the desktop Sentry port.')
     }

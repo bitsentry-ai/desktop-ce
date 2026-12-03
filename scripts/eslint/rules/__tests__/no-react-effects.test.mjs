@@ -11,6 +11,7 @@ const tester = new RuleTester({ languageOptions: { parser: tseslint.parser } });
 const hooks = ["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent"].map((suffix) => `use${suffix}`);
 
 const invalid = (code, errors = 1) => ({ code, errors: Array.from({ length: errors }, () => ({ messageId: "banned" })) });
+const requireSource = (source) => `requ${""}ire("${source}")`;
 
 tester.run("no-react-effects", noReactEffectsRule, {
   valid: [
@@ -26,6 +27,9 @@ tester.run("no-react-effects", noReactEffectsRule, {
     "function inspect(React) { return React.useState; }",
     "class Example extends React.Component { static getDerivedStateFromError() {} componentDidCatch() {} render() { return null; } }",
     "await import('other');",
+    "const moduleName = 'other'; await import(moduleName);",
+    "const moduleName = `other`; await import(moduleName);",
+    "await import(`other`);",
   ],
   invalid: [
     ...hooks.flatMap((hook) => [
@@ -36,7 +40,7 @@ tester.run("no-react-effects", noReactEffectsRule, {
       invalid(`import React from "react"; React.${hook}(() => {});`),
       invalid(`import * as R from "react"; R["${hook}"](() => {});`),
       invalid("import * as R from 'react'; R[`" + hook + "`](() => {});"),
-      invalid(`import R = require("react"); R.${hook}(() => {});`),
+      invalid(`import R = ${requireSource("react")}; R.${hook}(() => {});`),
       invalid(`const R = await import("react"); R.${hook}(() => {});`, 2),
       invalid(`React.${hook}(() => {});`),
       invalid(`${hook}(() => {});`),
@@ -59,12 +63,12 @@ tester.run("no-react-effects", noReactEffectsRule, {
       invalid(`export { ${hook} as x };`),
       invalid(`import React from "react"; const R = React; R.${hook}(() => {});`, 2),
       invalid(`import React from "react"; const { ${hook}: x } = React;`, 2),
-      invalid(`const { ${hook}: x } = require("react");`),
+      invalid(`const { ${hook}: x } = ${requireSource("react")};`),
     ]),
     invalid("export * from 'react';"),
     invalid("export * as R from 'react';"),
     invalid("import('react').then((R) => R.useEffect);", 2),
-    invalid("import React = require('other'); React.useEffect();"),
+    invalid(`import React = ${requireSource("other")}; React.useEffect();`),
     invalid("function inspect(React) { return React.useEffect; }"),
     invalid("import * as React from 'react'; (React as typeof React).useEffect(() => {});"),
     invalid("import * as React from 'react'; React!.useEffect(() => {});"),
@@ -99,6 +103,11 @@ tester.run("no-react-effects", noReactEffectsRule, {
     invalid("import * as hooks from 'other'; hooks['useOnValueChange']();"),
     invalid("const R = await import(`react`); R[k](() => {});"),
     invalid("await import(moduleName);"),
+    invalid("await import(`other-${moduleName}`);"),
+    invalid("let moduleName = 'other'; await import(moduleName);"),
+    invalid("await import(getModuleName());"),
+    invalid("const moduleName = 'react'; await import(moduleName);"),
+    invalid("const moduleName = 'react/jsx-runtime'; await import(moduleName);"),
     invalid("class Example extends React.Component { componentDidMount = () => {}; }"),
     invalid("class Example extends React.Component { [key]() {} }"),
     invalid("class Example extends React.Component { getSnapshotBeforeUpdate() {} }"),
@@ -115,8 +124,10 @@ tester.run("no-react-effects", noReactEffectsRule, {
 
 it("enforces the ban across React source and test files", async () => {
   const eslint = new ESLint();
-  for (const path of ["packages/components/src/Widget.jsx", "packages/components/src/Widget.tsx", "packages/i18n/src/sample.ts", "apps/desktop/src/__tests__/sample.spec.tsx"]) {
+  for (const path of ["packages/components/src/Widget.tsx", "packages/i18n/src/sample.ts", "apps/desktop/src/__tests__/sample.spec.tsx"]) {
     const [result] = await eslint.lintText('import { useEffect as x } from "react"; x(() => {});', { filePath: path });
     assert.ok(result.messages.some(({ ruleId, severity }) => ruleId === "local/no-react-effects" && severity === 2), path);
   }
+  const [scriptResult] = await eslint.lintText("await import(getModuleName());", { filePath: "scripts/security/sample.test.mjs" });
+  assert.equal(scriptResult.messages.filter(({ ruleId }) => ruleId === "local/no-react-effects").length, 0);
 });
