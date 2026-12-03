@@ -456,7 +456,7 @@ export function Composer({
   const isEditingQueuedMessage = queue?.editingId != null;
   const canSteer = queue?.canSteer === true;
   const submit = (alternate: boolean) => {
-    if (chipsHidden) commitHiddenCitationDrafts();
+    commitHiddenCitationDrafts();
     let delivery: AgentMessageDelivery | undefined;
     if (isProcessing && !isEditingQueuedMessage) {
       const mode = resolveComposerDispatchMode({ running: true, canSteer, alternateModifier: alternate });
@@ -527,7 +527,7 @@ export function Composer({
   const commitHiddenCitationDrafts = () => {
     citations.forEach((_, index) => {
       const editor = commentEditorFor(index);
-      if (editor?.open !== true || editor.sourceAnchor !== undefined) return;
+      if (editor?.open !== true) return;
       if (editor.settleDraft?.() === true) editor.onOpenChange(false);
     });
   };
