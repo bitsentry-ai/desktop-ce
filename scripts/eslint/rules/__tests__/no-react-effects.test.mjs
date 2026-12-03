@@ -85,6 +85,10 @@ tester.run("no-react-effects", noReactEffectsRule, {
     invalid("import * as React from 'react'; function f({ useState } = React) {}"),
     invalid("function useCustomerEffect() {}"),
     invalid("const useCustomerEffectEvent = () => {};"),
+    invalid("import * as R from 'react'; const k = ['use', 'Effect'].join(''); R.default[k](() => {}, []);"),
+    invalid("import * as R from 'react'; export const hooks = R.default;"),
+    invalid("import * as R from 'react'; const k = ['use', 'Effect'].join(''); R.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H[k](() => {}, []);"),
+    invalid("class Example { componentDidMount() {} componentDidUpdate() {} componentWillUnmount() {} }", 3),
   ],
 });
 

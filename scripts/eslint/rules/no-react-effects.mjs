@@ -1,5 +1,6 @@
 const hooks = new Set(["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent"].map((suffix) => `use${suffix}`));
 const hookDeclaration = /^use\w*Effect(Event)?$/;
+const classLifecycles = new Set(["componentDidMount", "componentDidUpdate", "componentWillUnmount"]);
 const transparentExpressions = new Set([
   "TSAsExpression",
   "TSSatisfiesExpression",
@@ -41,6 +42,24 @@ function isReactNamespaceBinding(sourceCode, node) {
     return definition.node.type === "ImportDefaultSpecifier" || definition.node.type === "ImportNamespaceSpecifier" ||
       (definition.node.type === "ImportSpecifier" && staticName(definition.node.imported) === "default");
   }) === true;
+}
+
+function isReactNamespaceExpression(sourceCode, node) {
+  let current = node;
+  while (transparentExpressions.has(current.type)) current = current.expression;
+  if (isReactNamespaceBinding(sourceCode, current)) return true;
+  if (current.type !== "MemberExpression" || memberName(current) !== "default") return false;
+  return isReactNamespaceExpression(sourceCode, current.object);
+}
+
+function isMemberObject(node) {
+  let current = node;
+  let parent = current.parent;
+  while (parent !== undefined && transparentExpressions.has(parent.type)) {
+    current = parent;
+    parent = current.parent;
+  }
+  return parent?.type === "MemberExpression" && parent.object === current;
 }
 
 function isStaticMemberUse(node) {
@@ -115,6 +134,10 @@ export const noReactEffectsRule = {
       if (node.id !== null && node.id !== undefined) checkName(node.id, true);
       node.params.forEach((parameter) => { patternIdentifiers(parameter, checkName); });
     };
+    const checkClassMember = (node) => {
+      checkName(node.key, true);
+      if (classLifecycles.has(staticName(node.key))) report(node.key);
+    };
     return {
       CallExpression(node) {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
@@ -145,10 +168,10 @@ export const noReactEffectsRule = {
         if (node.parent.type === "ObjectPattern" && hooks.has(staticName(node.key))) report(node.key);
         if (node.parent.type === "ObjectExpression" && (node.method || node.value.type === "FunctionExpression" || node.value.type === "ArrowFunctionExpression")) checkName(node.key, true);
       },
-      MethodDefinition(node) { checkName(node.key, true); },
-      PropertyDefinition(node) { checkName(node.key, true); },
-      TSAbstractMethodDefinition(node) { checkName(node.key, true); },
-      TSAbstractPropertyDefinition(node) { checkName(node.key, true); },
+      MethodDefinition: checkClassMember,
+      PropertyDefinition: checkClassMember,
+      TSAbstractMethodDefinition: checkClassMember,
+      TSAbstractPropertyDefinition: checkClassMember,
       Literal(node) {
         if (hooks.has(node.value) && node.parent.type !== "TSLiteralType") report(node);
       },
@@ -158,7 +181,10 @@ export const noReactEffectsRule = {
       MemberExpression(node) {
         const name = memberName(node);
         if (hooks.has(name)) report(node.property);
-        if (name === undefined && isReactNamespaceBinding(sourceCode, node.object)) report(node);
+        const reactObject = isReactNamespaceExpression(sourceCode, node.object);
+        if (name === undefined && reactObject) report(node);
+        if (reactObject && name?.startsWith("__") === true) report(node.property);
+        if (name === "default" && isReactNamespaceBinding(sourceCode, node.object) && !isMemberObject(node) && !isTypeUse(node)) report(node);
       },
       Identifier(node) {
         if (!isReactNamespaceBinding(sourceCode, node)) return;
