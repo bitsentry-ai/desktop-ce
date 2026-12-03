@@ -15,21 +15,13 @@ interface CitationSelection {
   top: number;
 }
 
-interface SelectionStore {
-  subscribe(notify: () => void): () => void;
-  getSnapshot(): CitationSelection | null;
-  attach(button: HTMLButtonElement): () => void;
-  dismiss(): void;
-}
-
-const stores = new WeakMap<HTMLElement, Map<string, SelectionStore>>();
-const emptySelection = null;
+type GetViewport = () => HTMLElement | null;
 
 function lastRect(rects: DOMRectList): DOMRect | undefined {
   return rects.length > 0 ? Array.from(rects)[rects.length - 1] : undefined;
 }
 
-function createSelectionStore(viewport: HTMLElement, threadId: string): SelectionStore {
+function createSelectionStore() {
   let snapshot: CitationSelection | null = null;
   let button: HTMLButtonElement | null = null;
   const listeners = new Set<() => void>();
@@ -40,59 +32,65 @@ function createSelectionStore(viewport: HTMLElement, threadId: string): Selectio
     listeners.forEach((notify) => { notify(); });
   };
   const clear = () => { publish(null); };
-  const update = (pointer: SelectionActionPoint | null) => {
-    const captured = captureSelectionCitation(viewport, threadId);
-    if (captured === null || !isSelectionRectVisibleInViewport(captured.anchor)) {
-      clear();
-      return;
-    }
-    const rects = captured.anchor.range.getClientRects();
-    const pointerOnText = pointer !== null && Array.from(rects).some((line) =>
-      pointer.x >= line.left - 8 && pointer.x <= line.right + 8 && pointer.y >= line.top - 8 && pointer.y <= line.bottom + 8);
-    const position = resolveSelectionActionPosition({
-      bounds: viewport.getBoundingClientRect(),
-      selectionRect: lastRect(rects) ?? captured.anchor.range.getBoundingClientRect(),
-      pointer: pointerOnText ? pointer : null,
-      viewport: { width: window.innerWidth, height: window.innerHeight },
-    });
-    const rect = button?.getBoundingClientRect();
-    publish({
-      ...captured,
-      position,
-      left: Math.max(8, Math.min(position.x, window.innerWidth - (rect?.width ?? 0) - 8)),
-      top: Math.max(8, Math.min(position.y, window.innerHeight - (rect?.height ?? 0) - 8)),
-    });
-  };
-  const focusAction = (event: KeyboardEvent) => {
-    if (
-      event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing
-      || event.defaultPrevented || snapshot === null || button === null || button.disabled
-      || (event.target instanceof Node && button.contains(event.target))
-    ) return;
-    event.preventDefault();
-    event.stopPropagation();
-    button.focus({ preventScroll: true });
+  const clamp = () => {
+    if (snapshot === null || button === null) return;
+    const rect = button.getBoundingClientRect();
+    const left = Math.max(8, Math.min(snapshot.position.x, window.innerWidth - rect.width - 8));
+    const top = Math.max(8, Math.min(snapshot.position.y, window.innerHeight - rect.height - 8));
+    if (snapshot.left === left && snapshot.top === top) return;
+    publish({ ...snapshot, left, top });
   };
   const stop = () => {
-    if (actions === null) return;
-    document.removeEventListener("keydown", focusAction, true);
-    document.removeEventListener("selectionchange", actions.selectionChanged);
-    actions.dispose();
+    actions?.dispose();
     actions = null;
+    publish(null);
   };
 
   return {
-    subscribe(notify) {
+    subscribe(notify: () => void, getViewport: GetViewport, threadId: string) {
       listeners.add(notify);
       if (listeners.size === 1 && actions === null) {
+        const update = (pointer: SelectionActionPoint | null) => {
+          const viewport = getViewport();
+          if (viewport === null) {
+            clear();
+            return;
+          }
+          const captured = captureSelectionCitation(viewport, threadId);
+          if (captured === null || !isSelectionRectVisibleInViewport(captured.anchor)) {
+            clear();
+            return;
+          }
+          const rects = captured.anchor.range.getClientRects();
+          const pointerOnText = pointer !== null && Array.from(rects).some((line) =>
+            pointer.x >= line.left - 8 && pointer.x <= line.right + 8 && pointer.y >= line.top - 8 && pointer.y <= line.bottom + 8);
+          const position = resolveSelectionActionPosition({
+            bounds: viewport.getBoundingClientRect(),
+            selectionRect: lastRect(rects) ?? captured.anchor.range.getBoundingClientRect(),
+            pointer: pointerOnText ? pointer : null,
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+          });
+          publish({ ...captured, position, left: position.x, top: position.y });
+          clamp();
+        };
+        const focusAction = (event: KeyboardEvent) => {
+          if (
+            event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing
+            || event.defaultPrevented || snapshot === null || button === null || button.disabled
+            || (event.target instanceof Node && button.contains(event.target))
+          ) return;
+          event.preventDefault();
+          event.stopPropagation();
+          button.focus({ preventScroll: true });
+        };
+        const owner = getViewport()?.ownerDocument ?? document;
         actions = observeSelectionActions({
-          element: viewport,
+          element: owner.body,
           getActionElement: () => snapshot === null ? null : button,
           onSelection: update,
           onDismiss: clear,
+          onActionKeyDown: focusAction,
         });
-        document.addEventListener("keydown", focusAction, true);
-        document.addEventListener("selectionchange", actions.selectionChanged);
       }
       return () => {
         listeners.delete(notify);
@@ -100,8 +98,9 @@ function createSelectionStore(viewport: HTMLElement, threadId: string): Selectio
       };
     },
     getSnapshot: () => snapshot,
-    attach(node) {
+    attach(node: HTMLButtonElement) {
       button = node;
+      clamp();
       return () => {
         if (button === node) button = null;
       };
@@ -113,26 +112,12 @@ function createSelectionStore(viewport: HTMLElement, threadId: string): Selectio
   };
 }
 
-function selectionStore(viewport: HTMLElement, threadId: string): SelectionStore {
-  let forViewport = stores.get(viewport);
-  if (forViewport === undefined) {
-    forViewport = new Map();
-    stores.set(viewport, forViewport);
-  }
-  let store = forViewport.get(threadId);
-  if (store === undefined) {
-    store = createSelectionStore(viewport, threadId);
-    forViewport.set(threadId, store);
-  }
-  return store;
-}
+const selectionStore = createSelectionStore();
 
-export function useCitationSelection(viewport: HTMLElement | null, threadId: string) {
-  const store = viewport === null ? null : selectionStore(viewport, threadId);
-  const subscribe = useCallback((notify: () => void) => store?.subscribe(notify) ?? (() => {}), [store]);
-  const getSnapshot = useCallback(() => store?.getSnapshot() ?? emptySelection, [store]);
-  const selection = useSyncExternalStore(subscribe, getSnapshot, () => emptySelection);
-  const attach = useCallback((button: HTMLButtonElement) => store?.attach(button), [store]);
-  const dismiss = useCallback(() => { store?.dismiss(); }, [store]);
+export function useCitationSelection(getViewport: GetViewport, threadId: string) {
+  const subscribe = useCallback((notify: () => void) => selectionStore.subscribe(notify, getViewport, threadId), [getViewport, threadId]);
+  const selection = useSyncExternalStore(subscribe, selectionStore.getSnapshot, selectionStore.getSnapshot);
+  const attach = useCallback((button: HTMLButtonElement) => selectionStore.attach(button), []);
+  const dismiss = useCallback(() => { selectionStore.dismiss(); }, []);
   return { selection, attach, dismiss };
 }

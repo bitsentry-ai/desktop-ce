@@ -6,7 +6,7 @@
  * goes back to its source, where the quote pulses.
  */
 
-import { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Pencil, Quote, X } from "lucide-react";
@@ -184,8 +184,7 @@ export function CitationSelectionToolbar({
   onCite: (citation: AssistantCitation, anchor: CitationSourceAnchor) => void;
 }) {
   const { t } = useTranslation();
-  const viewport = useSyncExternalStore(() => () => {}, getViewport, () => null);
-  const { selection: current, attach, dismiss } = useCitationSelection(viewport, threadId);
+  const { selection: current, attach, dismiss } = useCitationSelection(getViewport, threadId);
   const tooLong = current !== null && current.citation.text.length > CITATION_MAX_TEXT_LENGTH;
   const cite = () => {
     if (tooLong || current === null) return;
@@ -194,17 +193,16 @@ export function CitationSelectionToolbar({
     dismiss();
   };
 
-  if (typeof document === "undefined") return null;
+  if (typeof document === "undefined" || current === null) return null;
   return createPortal(
     <button
       ref={attach}
       type="button"
-      style={current === null ? undefined : { left: current.left, top: current.top }}
+      style={{ left: current.left, top: current.top }}
       disabled={tooLong}
       aria-label={tooLong ? t("common.chat.citations.selectionTooLong") : t("common.chat.citations.citeSelection")}
       // Like T3 Code's glass button: a frosted pill that floats over the answer.
       className="fixed z-50 inline-flex h-7 max-w-[calc(100vw-1rem)] items-center gap-1 rounded-full border border-border/60 bg-background/75 px-2 text-sm font-medium text-foreground shadow-sm backdrop-blur-md backdrop-saturate-150 transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 disabled:cursor-not-allowed disabled:opacity-60 sm:h-6 sm:text-xs"
-      hidden={current === null}
       onPointerDown={(event) => { event.preventDefault(); }}
       onClick={cite}
       onKeyDown={(event) => {
@@ -241,24 +239,6 @@ const trimmedComment = (comment: string): string | undefined => {
   const trimmed = comment.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 };
-
-interface CommentSaveAndSendProps {
-  onSaveAndSend?: (comment: string) => void;
-}
-
-function commentSaveAndSendProps(
-  commentEditor: CitationCommentEditorState,
-  trim: (comment: string) => string | undefined,
-): CommentSaveAndSendProps {
-  if (commentEditor.onSaveAndSend === undefined) return {};
-  const saveAndSend = commentEditor.onSaveAndSend;
-  const props: CommentSaveAndSendProps = {
-    onSaveAndSend: (comment: string) => {
-      if (saveAndSend(trim(comment)) === true) commentEditor.onOpenChange(false);
-    },
-  };
-  return props;
-}
 
 /** Where the comment editor points: under the end of the quoted text right after Cite, else the chip. */
 function commentEditorAnchor(
@@ -323,6 +303,17 @@ function CitationCommentPopover({
     };
   }, [stopHighlightRef]);
 
+  const saveAndSend = commentEditor.onSaveAndSend;
+  let saveAndSendComment: ((comment: string) => void) | undefined;
+  if (saveAndSend !== undefined) {
+    saveAndSendComment = (comment) => {
+      if (saveAndSend(trimmedComment(comment)) === true) {
+        draftRef.current = null;
+        commentEditor.onOpenChange(false);
+      }
+    };
+  }
+
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
@@ -361,7 +352,6 @@ function CitationCommentPopover({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          settleDraft();
           stopHighlightRef.current?.();
           stopHighlightRef.current = null;
           if (interactedOutsideRef.current) {
@@ -377,6 +367,7 @@ function CitationCommentPopover({
           if (event.isComposing || event.keyCode === 229) return;
           stopHighlightRef.current?.();
           stopHighlightRef.current = null;
+          draftRef.current = null;
           commentEditor.onCancel();
         }}
         onInteractOutside={(event) => {
@@ -390,14 +381,15 @@ function CitationCommentPopover({
         <CitationCommentEditor
           initialComment={citation.comment}
           onDraftChange={(comment) => { draftRef.current = comment; }}
-          onCancel={commentEditor.onCancel}
+          onCancel={() => { draftRef.current = null; commentEditor.onCancel(); }}
           onSave={(comment) => {
+            draftRef.current = null;
             commentEditor.onSave(trimmedComment(comment));
             stopHighlightRef.current?.();
             stopHighlightRef.current = null;
             commentEditor.onOpenChange(false);
           }}
-          {...commentSaveAndSendProps(commentEditor, trimmedComment)}
+          onSaveAndSend={saveAndSendComment}
         />
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
@@ -438,9 +430,13 @@ export function CitationChip({
   // Closing by clicking away keeps a changed comment, unless it is too long to keep.
   const settleDraft = useCallback((): boolean => {
     const draft = draftRef.current;
-    if (draft === null || draft.trim() === (citation.comment ?? "").trim()) return true;
+    if (draft === null || draft.trim() === (citation.comment ?? "").trim()) {
+      draftRef.current = null;
+      return true;
+    }
     if (draft.length > CITATION_MAX_COMMENT_LENGTH) return false;
     commentEditor?.onSave(trimmedComment(draft));
+    draftRef.current = null;
     return true;
   }, [citation.comment, commentEditor]);
 
@@ -496,8 +492,10 @@ export function CitationChip({
             aria-expanded={open}
             data-citation-comment-trigger="true"
             onClick={() => {
-              if (!open) commentEditor.onOpenChange(true);
-              else if (settleDraft()) {
+              if (!open) {
+                draftRef.current = null;
+                commentEditor.onOpenChange(true);
+              } else if (settleDraft()) {
                 stopHighlightRef.current?.();
                 stopHighlightRef.current = null;
                 commentEditor.onOpenChange(false);

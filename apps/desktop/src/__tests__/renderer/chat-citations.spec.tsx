@@ -109,6 +109,15 @@ describe("citation capture", () => {
     expect(range?.toString()).toBe("finding.Second");
   });
 
+  it("renders no Cite button without a selection", () => {
+    function Harness() {
+      const viewportRef = useRef<HTMLDivElement>(null);
+      return <div ref={viewportRef}><CitationSelectionToolbar getViewport={() => viewportRef.current} threadId="incident-1" onCite={vi.fn()} /></div>;
+    }
+    render(<Harness />);
+    expect(document.querySelector('[aria-label="common.chat.citations.citeSelection"]')).toBeNull();
+  });
+
   it("offers Cite on a link after a rerender before the first animation frame", () => {
     const onCite = vi.fn();
     function Harness({ threadId }: { threadId: string }) {
@@ -236,7 +245,7 @@ describe("a citation's comment in the composer", () => {
     expect(editor.onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("saves and sends on Command+Enter, keeps Shift+Enter for a new line, and cancels on Escape", () => {
+  it("saves and sends on Command+Enter, keeps Shift+Enter for a new line, and cancels on Escape", async () => {
     const editor = renderChip();
     const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
     fireEvent.change(input, { target: { value: "Which host?" } });
@@ -245,8 +254,23 @@ describe("a citation's comment in the composer", () => {
     fireEvent.keyDown(input, { key: "Enter", metaKey: true });
     expect(editor.onSaveAndSend).toHaveBeenCalledWith("Which host?");
 
-    fireEvent.keyDown(input, { key: "Escape" });
+    await act(async () => { fireEvent.keyDown(input, { key: "Escape" }); });
     expect(editor.onCancel).toHaveBeenCalled();
+    expect(editor.onSave).not.toHaveBeenCalled();
+  });
+
+  it("does not save a changed comment when Escape cancels it", async () => {
+    const onSave = vi.fn();
+    function Harness() {
+      const [open, setOpen] = React.useState(true);
+      return <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={{ open, onOpenChange: setOpen, onCancel: () => { setOpen(false); }, onSave }} />;
+    }
+    render(<Harness />);
+    const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
+    fireEvent.change(input, { target: { value: "abc" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => { expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull(); });
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("saves a typed comment when the chip is hidden for a question", async () => {
