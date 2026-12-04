@@ -30,6 +30,10 @@ function Bootstrap({ children }: DesktopStateBootstrapProps) {
   return children;
 }
 
+function BrokenApp(): never {
+  throw new Error("render exploded");
+}
+
 describe("desktop renderer incident sessions", () => {
   it("keeps sessions installed when navigating away from incidents", async () => {
     document.body.innerHTML = '<div id="root"></div>';
@@ -57,6 +61,29 @@ describe("desktop renderer incident sessions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Return incidents" }));
     expect(await screen.findByText("/incidents")).toBeTruthy();
     await vi.waitFor(() => { expect(getStatus).toHaveBeenCalledTimes(1); });
+    window.dispatchEvent(new Event("unload"));
+  });
+
+  it("reports caught render errors through the desktop exception reporter", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const capture = vi.spyOn(sentry, "captureRendererException").mockImplementation(() => undefined);
+    vi.spyOn(workspace, "installDesktopWorkspace").mockReturnValue({
+      getSnapshot: () => true,
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    });
+
+    await renderDesktopRendererEntry({
+      App: BrokenApp,
+      DesktopStateBootstrap: Bootstrap,
+      services: { agent: createAgentServicePort(), runbooks: createRunbookServices() },
+      initDesktopAnalytics: () => undefined,
+      initSentryRenderer: async () => undefined,
+    });
+
+    await vi.waitFor(() => {
+      expect(capture).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ componentStack: expect.any(String) }));
+    });
     window.dispatchEvent(new Event("unload"));
   });
 

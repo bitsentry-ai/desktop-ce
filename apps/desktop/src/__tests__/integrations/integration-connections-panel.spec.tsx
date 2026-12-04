@@ -16,7 +16,10 @@ import { IntegrationConnectionInputError, IntegrationConnectionsPanel, type Inte
 
 beforeAll(() => {
   // Radix Select needs pointer capture and scrolling, which jsdom does not provide.
-  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined, scrollIntoView: () => undefined })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = () => undefined
 })
 
 afterEach(cleanup)

@@ -87,13 +87,9 @@ function openOverflowMenu() {
   fireEvent.keyDown(trigger, { key: "Enter" });
 }
 
-const originalGetBoundingClientRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect") ?? Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect");
-const originalScrollHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight") ?? Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
-const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight") ?? Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight");
-
 /** Pretends the header measures `width` pixels; the toolbar must not depend on it. */
 function setHeaderWidth(width: number) {
-  Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", { configurable: true, value: () => ({
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     width,
     height: 120,
     top: 0,
@@ -103,7 +99,7 @@ function setHeaderWidth(width: number) {
     x: 0,
     y: 0,
     toJSON: () => ({}),
-  } as DOMRect) });
+  } as DOMRect);
 }
 
 const exportContextAction = (onSelect: () => void) => ({
@@ -114,9 +110,6 @@ const exportContextAction = (onSelect: () => void) => ({
 });
 
 afterEach(() => {
-  if (originalGetBoundingClientRect !== undefined) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", originalGetBoundingClientRect);
-  if (originalScrollHeight !== undefined) Object.defineProperty(HTMLElement.prototype, "scrollHeight", originalScrollHeight);
-  if (originalClientHeight !== undefined) Object.defineProperty(HTMLElement.prototype, "clientHeight", originalClientHeight);
   cleanup();
   vi.restoreAllMocks();
 });
@@ -247,23 +240,24 @@ describe("RunbookEditorHeader", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
     cleanup();
 
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 54 });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 36 });
-    renderHeader();
-    const more = screen.getByRole("button", { name: "Show more" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(54);
+    const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(36);
+    try {
+      renderHeader();
+      const more = screen.getByRole("button", { name: "Show more" });
+      expect(more.getAttribute("aria-expanded")).toBe("false");
 
-    fireEvent.click(more);
-    const less = screen.getByRole("button", { name: "Show less" });
-    expect(less.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      screen.getByText("Load and memory", { selector: "p" }).className,
-    ).not.toContain("line-clamp-2");
+      fireEvent.click(more);
+      const less = screen.getByRole("button", { name: "Show less" });
+      expect(less.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByText("Load and memory", { selector: "p" }).className).not.toContain("line-clamp-2");
 
-    fireEvent.click(less);
-    expect(
-      screen.getByText("Load and memory", { selector: "p" }).className,
-    ).toContain("line-clamp-2");
+      fireEvent.click(less);
+      expect(screen.getByText("Load and memory", { selector: "p" }).className).toContain("line-clamp-2");
+    } finally {
+      scrollHeight.mockRestore();
+      clientHeight.mockRestore();
+    }
   });
 
   it("resizes from external values without remounting the preview or setting inline height", () => {

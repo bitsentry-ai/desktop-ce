@@ -204,7 +204,7 @@ function validateRunbookImportArtifact(
     ...result.data,
     runbooks: result.data.runbooks.map((runbook, index) => {
       const rawRunbook = asObject(rawRunbooks[index]);
-      const hasIdleTimeout = Object.prototype.hasOwnProperty.call(
+      const hasIdleTimeout = Object.hasOwn(
         rawRunbook,
         "idleTimeout",
       );

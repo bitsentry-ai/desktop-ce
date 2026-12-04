@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownContent } from '@bitsentry-ce/components/markdown'
 import { initI18nForTests } from './helpers/initI18nForTests'
 
@@ -57,17 +57,14 @@ describe('MarkdownContent table scrolling', () => {
 
 describe('MarkdownContent wide tables', () => {
   const widths = { scroll: 960, client: 320 }
-  const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
-  const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
 
   function sizeEveryScroller() {
-    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return widths.scroll } })
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return widths.client } })
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => widths.scroll)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => widths.client)
   }
 
   afterEach(() => {
-    if (scrollWidth) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scrollWidth)
-    if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth)
+    vi.restoreAllMocks()
   })
 
   it('offers to expand a table wider than the reply and shows it whole in a dialog', () => {

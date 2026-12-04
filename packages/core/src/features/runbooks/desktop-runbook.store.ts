@@ -1332,7 +1332,7 @@ export class DesktopRunbookStore {
     const id = asString(payload.id);
     const title = asString(payload.title, "New Runbook");
     const description = asString(payload.description);
-    const hasIdleTimeout = Object.prototype.hasOwnProperty.call(
+    const hasIdleTimeout = Object.hasOwn(
       payload,
       "idleTimeout",
     );
@@ -1372,7 +1372,7 @@ export class DesktopRunbookStore {
       nextDescription = payload.description;
     }
 
-    const hasIdleTimeout = Object.prototype.hasOwnProperty.call(
+    const hasIdleTimeout = Object.hasOwn(
       payload,
       "idleTimeout",
     );

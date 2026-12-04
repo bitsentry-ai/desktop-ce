@@ -1,7 +1,7 @@
 const hooks = new Set(["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent", "ImperativeHandle"].map((suffix) => `use${suffix}`));
 const hookDeclaration = /^use\w*Effect(Event)?$/;
 const importedHookDeclaration = /^use\w*Effect(Event)?$/;
-const classLifecycles = new Set(["componentDidMount", "componentDidUpdate", "componentWillUnmount", "getSnapshotBeforeUpdate", "shouldComponentUpdate"]);
+const classLifecycles = new Set(["componentDidMount", "componentDidUpdate", "componentWillUnmount", "componentDidCatch", "getSnapshotBeforeUpdate", "shouldComponentUpdate"]);
 const transparentExpressions = new Set([
   "TSAsExpression",
   "TSSatisfiesExpression",
@@ -46,15 +46,63 @@ function isNamespaceBinding(sourceCode, node) {
   return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
 }
 
+function staticStringValue(sourceCode, node, seen = new Set()) {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0]?.value.cooked;
+  if (node.type !== "Identifier" || seen.has(node.name)) return undefined;
+  seen.add(node.name);
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.parent.kind !== "const" || definition.node.init === null || definition.node.init === undefined) return undefined;
+  return staticStringValue(sourceCode, definition.node.init, seen);
+}
+
 function isPrototypeTarget(node) {
-  return node.type === "MemberExpression" && memberName(node) === "prototype";
+  return node.type === "MemberExpression" && (memberName(node) === "prototype" || memberName(node) === "__proto__");
+}
+
+function isPrototypeMember(sourceCode, node) {
+  if (isPrototypeTarget(node)) return true;
+  if (node.type !== "MemberExpression" || !node.computed) return false;
+  const name = staticStringValue(sourceCode, node.property);
+  return name === "prototype" || name === "__proto__";
+}
+
+function isAllowedPrototypeSpy(node) {
+  if (node.parent.type !== "CallExpression" || node.parent.arguments[0] !== node) return false;
+  const call = node.parent;
+  if (call.callee.type !== "MemberExpression" || memberName(call.callee) !== "spyOn") return false;
+  const key = call.arguments[1];
+  return key !== undefined && key.type === "Literal" && typeof key.value === "string" && !isBannedClassLifecycle(key.value);
+}
+
+function isAllowedPrototypeSpyCall(node) {
+  const target = node.arguments[0];
+  return target !== undefined && isPrototypeTarget(target) && isAllowedPrototypeSpy(target);
+}
+
+function isClassBinding(sourceCode, node) {
+  if (node.type !== "Identifier") return false;
+  return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ClassName") === true;
+}
+
+function isPrototypeReadAllowed(node) {
+  if (isAllowedPrototypeSpy(node)) return true;
+  const parent = node.parent;
+  return parent.type === "MemberExpression" && parent.object === node && memberName(parent) !== undefined && !isBannedClassLifecycle(memberName(parent));
 }
 
 function isPrototypeExpression(sourceCode, node, seen = new Set()) {
-  if (isPrototypeTarget(node)) return true;
+  if (isPrototypeMember(sourceCode, node)) return true;
   if (node.type === "CallExpression") {
     const call = resolveBuiltinCall(sourceCode, node);
-    return call?.method === "getPrototypeOf";
+    if (call?.method === "getPrototypeOf") return true;
+    if (call?.owner === "Reflect" && call.method === "get") {
+      const key = call.args[1];
+      if (key === undefined) return false;
+      const name = staticStringValue(sourceCode, key);
+      return name === "prototype" || name === "__proto__" || name === undefined;
+    }
+    return false;
   }
   if (node.type !== "Identifier" || seen.has(node.name)) return false;
   seen.add(node.name);
@@ -313,10 +361,12 @@ export const noReactEffectsRule = {
     return {
       CallExpression(node) {
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
+        if (isAllowedPrototypeSpyCall(node)) return;
         const call = resolveBuiltinCall(sourceCode, node);
         if (call !== undefined) {
           const target = call.args[0];
           if (call.owner === "Reflect" && target !== undefined) {
+            if (call.method === "get" && isPrototypeExpression(sourceCode, node)) report(node);
             const componentTarget = isThisAlias(sourceCode, target) && containingDerivedClass(node) !== null;
             if (componentTarget || isPrototypeExpression(sourceCode, target)) report(target);
           }
@@ -333,7 +383,7 @@ export const noReactEffectsRule = {
       },
       AssignmentExpression(node) {
         if (node.left.type !== "MemberExpression") return;
-        if (isPrototypeTarget(node.left)) report(node.left.property);
+        if (isPrototypeTarget(node.left)) report(node.left);
         const componentTarget = (node.left.object.type === "Super" || isThisAlias(sourceCode, node.left.object)) && containingDerivedClass(node) !== null;
         if (isBannedClassLifecycle(memberName(node.left)) || (hasDynamicMemberKey(node.left) && (componentTarget || isPrototypeExpression(sourceCode, node.left.object)))) report(node.left.property);
       },
@@ -372,6 +422,7 @@ export const noReactEffectsRule = {
         }
       },
       Property(node) {
+        if (staticName(node.key) === "__proto__") report(node.key);
         if (isPrototypeExpression(sourceCode, node.value)) report(node.value);
         const name = staticName(node.key);
         if (node.parent.type === "ObjectExpression" && isBannedClassLifecycle(name)) report(node.key);
@@ -389,6 +440,8 @@ export const noReactEffectsRule = {
         if (node.expressions.length === 0 && (hooks.has(node.quasis[0]?.value.cooked) || isBannedClassLifecycle(node.quasis[0]?.value.cooked)) && node.parent.type !== "TSLiteralType") report(node);
       },
       MemberExpression(node) {
+        if (isPrototypeMember(sourceCode, node) && !isPrototypeReadAllowed(node)) report(node);
+        if (node.computed && memberName(node) === undefined && isClassBinding(sourceCode, node.object)) report(node);
         const name = memberName(node);
         if (hooks.has(name) || isBannedClassLifecycle(name)) report(node.property);
         if ((importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") && isNamespaceBinding(sourceCode, node.object)) report(node.property);

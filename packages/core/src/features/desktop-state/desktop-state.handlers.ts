@@ -379,7 +379,7 @@ function normalizeRunbookLogFilter(value: unknown): RunbookActionRecord['logFilt
 
 /** The thread columns a saveThread patch sets, keyed by column name. */
 function incidentThreadPatchColumns(patch: JsonObject, now: string): Map<string, string | null> {
-  const has = (key: string) => Object.prototype.hasOwnProperty.call(patch, key)
+  const has = (key: string) => Object.hasOwn(patch, key)
   const columns = new Map<string, string | null>()
   if (has('title')) columns.set('title', asString(patch.title, 'New Incident'))
   if (has('prompt')) columns.set('prompt', asString(patch.prompt))

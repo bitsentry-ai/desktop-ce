@@ -93,7 +93,10 @@ const approveBox = () => screen.getByLabelText(label('approveExecution')) as HTM
 
 beforeEach(() => {
   // jsdom lacks the pointer and scroll APIs the Radix Select uses.
-  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined, scrollIntoView: () => undefined })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = () => undefined
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })

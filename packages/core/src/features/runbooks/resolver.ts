@@ -235,7 +235,7 @@ export class TemplateResolver {
   private hasParam(key: string): boolean {
     return (
       this.parameterDefinitions.has(key) ||
-      Object.prototype.hasOwnProperty.call(this.context.params ?? {}, key)
+      Object.hasOwn(this.context.params ?? {}, key)
     );
   }
 

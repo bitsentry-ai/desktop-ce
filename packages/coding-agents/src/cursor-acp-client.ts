@@ -70,10 +70,10 @@ function getJsonRpcMethod(value: unknown): string | undefined {
 
 function getCursorMessageMetadata(parsed: JsonObject): CursorMessageMetadata {
   return {
-    hasId: Object.prototype.hasOwnProperty.call(parsed, 'id'),
+    hasId: Object.hasOwn(parsed, 'id'),
     id: getJsonRpcId(parsed.id),
-    hasResult: Object.prototype.hasOwnProperty.call(parsed, 'result'),
-    hasError: Object.prototype.hasOwnProperty.call(parsed, 'error'),
+    hasResult: Object.hasOwn(parsed, 'result'),
+    hasError: Object.hasOwn(parsed, 'error'),
     method: getJsonRpcMethod(parsed.method),
   }
 }

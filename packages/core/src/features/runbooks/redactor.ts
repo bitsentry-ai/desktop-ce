@@ -82,8 +82,7 @@ export class SecureRedactor {
     if (value === null || typeof value !== "object") {
       return value;
     }
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
+    if ("constructor" in value && value.constructor !== Object) {
       return value;
     }
 

@@ -585,7 +585,7 @@ function getModelColumn(model: ModelName, field: string): AnySQLiteColumn | unde
 }
 
 function hasOwnKey(value: DbColumnFilter | DbRow, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key)
+  return Object.hasOwn(value, key)
 }
 
 function setDefaultValue(

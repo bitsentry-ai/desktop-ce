@@ -109,7 +109,7 @@ function asString(value: unknown): string | undefined {
 }
 
 function hasOwn(record: JsonObject, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(record, key)
+  return Object.hasOwn(record, key)
 }
 
 function getErrorMessage(error: unknown): string {

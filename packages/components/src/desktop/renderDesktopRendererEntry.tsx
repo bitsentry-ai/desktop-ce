@@ -17,6 +17,7 @@ import { startTour } from '../tutorial/useTour'
 import { installNavbar } from '../layout/Navbar'
 import { ThemeProvider } from '../theme'
 import { refreshDesktopProviderConfigs } from './useDesktopProviderConfigs'
+import { captureRendererException } from './DesktopSentryRenderer'
 
 const E2E_ENABLED_STORAGE_KEY = 'bitsentry.e2e.enabled'
 const E2E_INITIAL_ROUTE_STORAGE_KEY = 'bitsentry.e2e.initialRoute'
@@ -64,7 +65,11 @@ export async function renderDesktopRendererEntry(options: {
   initDesktopAnalytics()
 
   const container = document.getElementById('root') as HTMLElement
-  const root = createRoot(container)
+  const root = createRoot(container, {
+    onCaughtError: (error, errorInfo) => {
+      captureRendererException(error, { componentStack: errorInfo.componentStack ?? null })
+    },
+  })
   const queryClient = new QueryClient()
   const stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)

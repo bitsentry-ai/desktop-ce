@@ -95,10 +95,8 @@ spyOnTranslation((key, options) => {
       });
 });
 
-Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-  configurable: true,
-  value: vi.fn(),
-});
+HTMLElement.prototype.scrollIntoView ??= () => undefined;
+vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
 
 function stepStatusFor(status: RunbookExecutionStatus): RunbookExecutionStepStatus {
   if (status === "queued") {

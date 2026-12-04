@@ -16,7 +16,7 @@ afterEach(() => {
 describe("UpdateSettingsSection", () => {
   it("scrolls into view when mounted as the deep-linked target", () => {
     const scrollIntoView = vi.fn();
-    Object.assign(Element.prototype, { scrollIntoView });
+    Element.prototype.scrollIntoView = scrollIntoView;
     vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({ updater: {
       getState: vi.fn().mockResolvedValue({ status: "idle", checkedAt: null }),
       onState: vi.fn(() => () => undefined),

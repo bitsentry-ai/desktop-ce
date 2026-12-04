@@ -4,7 +4,7 @@ import { jsonInputObjectSchema, jsonObjectSchema, type JsonObject, type JsonValu
 
 describe('JSON object validation', () => {
   it('preserves own __proto__ fields and object identity', () => {
-    const finding = { provenance: { ['__proto__']: 'wazuh' } }
+    const finding = { provenance: Object.fromEntries([["__proto__", "wazuh"]]) }
     expect(jsonObjectSchema.parse(finding)).toBe(finding)
     expectTypeOf<JsonObject[string]>().toEqualTypeOf<JsonValue>()
   })

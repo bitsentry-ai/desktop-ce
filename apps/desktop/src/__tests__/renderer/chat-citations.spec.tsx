@@ -33,6 +33,7 @@ beforeAll(() => {
   // jsdom has no layout; the toolbar only needs a rectangle to sit next to.
   const rect = { x: 0, y: 0, top: 10, left: 10, bottom: 20, right: 100, width: 90, height: 10, toJSON: () => ({}) };
   Element.prototype.scrollIntoView = () => {};
+  Element.prototype.checkVisibility ??= () => true;
   // jsdom has no pointer events; the selection watcher reads only isPrimary and the mouse fields.
   if (typeof globalThis.PointerEvent === "undefined") {
     class TestPointerEvent extends MouseEvent {
@@ -74,9 +75,10 @@ function freshViewportLookup(ref: React.RefObject<HTMLDivElement | null>, revisi
   };
 }
 
-function clearCheckVisibilityStub(): void {
-  const prototype: Partial<Element> = Element.prototype;
-  delete prototype.checkVisibility;
+function stubCheckVisibility() {
+  return vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(function (this: Element) {
+    return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true);
+  });
 }
 
 function selectText(node: Node, start: number, endNode: Node, end: number) {
@@ -193,17 +195,14 @@ describe("citation capture", () => {
 
   it("keeps cells and list terms apart and leaves out what is hidden or not the agent's text", () => {
     document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><dl><dt>Status</dt><dd>Blocked</dd></dl><table><tr><td>nginx<span data-citation-skip="">×5</span></td><td>down</td></tr><tr style="display: none"><td>redis</td><td>up</td></tr></table><div><span data-citation-skip="">Empty columns hidden: Notes</span><button>Show all 3 rows</button></div></div></div>`;
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const button = document.querySelector("button")!.firstChild as Text;
       selectText(document.querySelector("dt")!.firstChild!, 0, button, button.length);
       const captured = captureSelectionCitation(document.getElementById("viewport")!, "incident-1");
       expect(captured?.citation.text).toBe("Status\nBlocked\nnginx\ndown");
     } finally {
-      clearCheckVisibilityStub();
+      checkVisibility.mockRestore();
     }
   });
 
@@ -686,10 +685,7 @@ describe("going to a citation's source in a virtualized list", () => {
 
   it("unfolds a collapsed table before taking a lone shown match whose context differs", async () => {
     document.body.innerHTML = "";
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const list = fakeList(() => undefined);
       const node = list.getScrollableNode() as HTMLElement;
@@ -708,16 +704,13 @@ describe("going to a citation's source in a virtualized list", () => {
       await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
       expect(document.getSelection()?.anchorNode?.parentElement?.previousElementSibling?.textContent).toBe("web-9");
     } finally {
-      clearCheckVisibilityStub();
+      checkVisibility.mockRestore();
     }
   });
 
   it("marks a quote shown with its context in a collapsed table in place, without unfolding the table for a folded twin row", async () => {
     document.body.innerHTML = "";
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const list = fakeList(() => undefined);
       const node = list.getScrollableNode() as HTMLElement;
@@ -730,7 +723,7 @@ describe("going to a citation's source in a virtualized list", () => {
       expect(table.getAttribute("data-collapsed")).toBe("true");
       expect(document.getSelection()?.anchorNode?.parentElement?.closest("tr")?.hasAttribute("style")).toBe(false);
     } finally {
-      clearCheckVisibilityStub();
+      checkVisibility.mockRestore();
     }
   });
 
@@ -747,10 +740,7 @@ describe("going to a citation's source in a virtualized list", () => {
 
   it("unfolds a reloaded answer's collapsed table to reach a quote in a folded row", async () => {
     document.body.innerHTML = "";
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const list = fakeList(() => {
         const node = list.getScrollableNode() as HTMLElement;
@@ -766,7 +756,7 @@ describe("going to a citation's source in a virtualized list", () => {
       revealCitationInList({ citation: folded, messages: [reloadedMessage("message-7", "| Host |\n| --- |\n| host-01 |\n| host-11 |")], list, onSettled });
       await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
     } finally {
-      clearCheckVisibilityStub();
+      checkVisibility.mockRestore();
     }
   });
 

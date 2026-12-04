@@ -128,7 +128,7 @@ function redactParameterValues(
   const redacted = redactor.redact({ ...parameterValues });
 
   for (const key of secureParameterKeys) {
-    if (Object.prototype.hasOwnProperty.call(parameterValues, key)) {
+    if (Object.hasOwn(parameterValues, key)) {
       redacted[key] = getSecureRedactionMarker({
         key,
         namespace: "params",

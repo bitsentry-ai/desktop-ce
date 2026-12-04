@@ -159,10 +159,10 @@ function renderBusyIncident() {
 beforeEach(() => {
   stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   // jsdom lacks the pointer and scroll APIs the Radix Select uses.
-  Object.assign(Element.prototype, {
-    hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined,
-    scrollIntoView(this: Element) { scrolled.push(this) },
-  })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = function () { scrolled.push(this) }
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   localStorage.clear()
   publishRunbookResultsUpdated()

@@ -112,7 +112,7 @@ function resolveNextValue(
   parsed: GlobalVariablePatch,
   current: GlobalVariable,
 ): string | undefined {
-  if (Object.prototype.hasOwnProperty.call(parsed, 'value')) {
+  if (Object.hasOwn(parsed, 'value')) {
     return parsed.value
   }
 

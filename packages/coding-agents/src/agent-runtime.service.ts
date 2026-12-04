@@ -1139,7 +1139,7 @@ function resolveDirectRunbookParameterValues(
   }
 
   for (const parameter of parameters) {
-    if (Object.prototype.hasOwnProperty.call(values, parameter.key)) {
+    if (Object.hasOwn(values, parameter.key)) {
       continue
     }
 
