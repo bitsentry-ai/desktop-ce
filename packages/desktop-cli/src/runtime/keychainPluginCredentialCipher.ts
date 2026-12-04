@@ -1,15 +1,14 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
-import * as keyring from '@napi-rs/keyring'
 import { existsSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
-import { loadModule } from '../../commonjs-module-loader.cjs'
 import type { PluginCredentialCipher } from './plugin-credentials-store.js'
 
 const PREFIX = 'keyring:v1:'
 type KeyEntry = { getPassword(): string | null; setPassword(value: string): void }
-type KeyEntryConstructor = new (service: string, account: string, options: { linux: { store: 'secret-service' } }) => KeyEntry
 
 function createSystemEntry(account: string): KeyEntry {
+  const runtimeRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
   const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
   let unpackedLoader: string | undefined
   if (resourcesPath !== undefined) {
@@ -24,10 +23,12 @@ function createSystemEntry(account: string): KeyEntry {
   }
   // Explicit physical path: optional bindings copied after packing are absent
   // from app.asar's virtual filesystem index. Both GUI and CLI use this loader.
-  let Entry: KeyEntryConstructor = keyring.Entry
+  let modulePath = '@napi-rs/keyring'
   if (unpackedLoader !== undefined && existsSync(unpackedLoader)) {
-    const unpacked = loadModule<{ Entry: KeyEntryConstructor }>(unpackedLoader)
-    Entry = unpacked.Entry
+    modulePath = unpackedLoader
+  }
+  const { Entry } = runtimeRequire(modulePath) as {
+    Entry: new (service: string, account: string, options: { linux: { store: 'secret-service' } }) => KeyEntry
   }
   return new Entry('BitSentry Plugin Credentials', account, { linux: { store: 'secret-service' } })
 }

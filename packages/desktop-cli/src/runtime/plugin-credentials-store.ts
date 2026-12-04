@@ -3,7 +3,7 @@ import { withCredentialFileLock } from './withCredentialFileLock.js'
 import { randomUUID } from 'node:crypto'
 import { keychainPluginCredentialCipher } from './keychainPluginCredentialCipher.js'
 import path from 'path'
-import * as electron from 'electron'
+import { createRequire } from 'node:module'
 
 import type {
   DesktopPluginStoredAuthRecord,
@@ -38,7 +38,8 @@ export function electronPluginCredentialCipher(): PluginCredentialCipher {
       'Secure plugin credential storage is unavailable. Open the Desktop app and retry through its local execution host, or configure a secure credential provider.',
     )
   try {
-    const storage = electron.safeStorage
+    const runtimeRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
+    const { safeStorage: storage } = runtimeRequire('electron') as typeof import('electron')
     if (
       !storage?.isEncryptionAvailable() ||
       (process.platform === 'linux' &&

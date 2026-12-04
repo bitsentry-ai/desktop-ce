@@ -1,10 +1,11 @@
 import * as NodeFS from 'node:fs'
+import * as NodeModule from 'node:module'
 import * as NodePath from 'node:path'
-import { loadModule } from '../../commonjs-module-loader.cjs'
 import { describe, expect, it } from 'vitest'
 
 const desktopRoot = NodePath.resolve(__dirname, '../..')
 const ceRoot = NodePath.resolve(desktopRoot, '../..')
+const requireFromDesktop = NodeModule.createRequire(NodePath.join(desktopRoot, 'package.json'))
 type CompilerLogger = { logEvent: (eventName: string, event: CompilerEvent) => void }
 type BabelTransformOptions = {
   babelrc: false
@@ -13,10 +14,10 @@ type BabelTransformOptions = {
   parserOpts: { plugins: string[] }
   plugins: Array<[string, { logger: CompilerLogger }]>
 }
-const babel = loadModule<{
+const babel = requireFromDesktop('@babel/core') as {
   transformFileSync: (file: string, options: BabelTransformOptions) => void
-}>('@babel/core')
-const compilerPlugin = require.resolve('babel-plugin-react-compiler', { paths: [desktopRoot] })
+}
+const compilerPlugin = requireFromDesktop.resolve('babel-plugin-react-compiler')
 
 // Files the compiler skips today. A skipped file still ships, just unmemoized.
 // This list only shrinks: the test fails when a file here starts compiling, so

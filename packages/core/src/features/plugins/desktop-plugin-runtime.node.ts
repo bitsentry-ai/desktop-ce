@@ -6,9 +6,9 @@ import { StoredIntegrationOperations } from "./integration-operation-store";
 import { type IntegrationConnectionStorage, IntegrationConnectionStore } from "./integration-connection-store";
 import { applyIntegrationDestinationPolicy, describeIntegrationConnection, type DesktopIntegrationConnectionInput, type IntegrationConnection, type IntegrationConnectionInput } from "./integration-connections";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { loadFresh } from "../../../commonjs-module-loader.cjs";
 
 import type {
   DesktopPluginExecutionRequest,
@@ -36,6 +36,9 @@ import {
   DesktopPluginRuntimeService,
   type DesktopPluginExecutionPolicy,
 } from "./desktop-plugin-registry";
+
+const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
+const localRequire = createRequire(localRequirePath);
 
 function readTrimmedString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -78,7 +81,9 @@ async function installPluginFromArtifact(input: {
     const entryPath = path.join(tempRoot, "plugin.js");
     await writeFile(entryPath, input.artifact);
 
-    const moduleExports = loadFresh<unknown>(entryPath);
+    const modulePath = localRequire.resolve(entryPath);
+    Reflect.deleteProperty(localRequire.cache, modulePath);
+    const moduleExports = localRequire(modulePath) as unknown;
     let rawPlugin = moduleExports;
     if (
       moduleExports !== null &&

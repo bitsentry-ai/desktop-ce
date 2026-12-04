@@ -1,8 +1,11 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import * as pluginSdk from "@bitsentry/plugin-sdk";
-import { loadFresh } from "../../../commonjs-module-loader.cjs";
+
+const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
+const localRequire = createRequire(localRequirePath);
 
 export type LoadedDesktopCodePlugin = {
   plugin: pluginSdk.DesktopCodePlugin;
@@ -101,7 +104,8 @@ function loadPluginEntry(entryPath: string): LoadedDesktopCodePlugin {
   const workspaceRoot = resolveWorkspaceRoot();
   const relativePluginRoot = path.relative(workspaceRoot, pluginRoot);
 
-  const moduleExports = loadFresh<unknown>(entryPath);
+  Reflect.deleteProperty(localRequire.cache, localRequire.resolve(entryPath));
+  const moduleExports = localRequire(entryPath) as unknown;
   const plugin = readPluginExport(moduleExports);
   pluginSdk.assertPluginPersistenceContract(plugin);
   let referenceRepositoryPath = relativePluginRoot;

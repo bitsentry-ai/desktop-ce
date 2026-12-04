@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { Worker } from 'node:worker_threads'
 
 type SqliteParameter = string | number | bigint | Buffer | null
@@ -67,7 +68,7 @@ export class SqliteWorker {
   }
 
   static start(dbPath: string, onExit: () => void): Promise<SqliteWorker> {
-    const driverPath = require.resolve('better-sqlite3')
+    const driverPath = createRequire(__filename).resolve('better-sqlite3')
     const worker = new Worker(WORKER_SOURCE, {
       eval: true,
       workerData: { driverPath, dbPath, checkpointMs: CHECKPOINT_INTERVAL_MS },
