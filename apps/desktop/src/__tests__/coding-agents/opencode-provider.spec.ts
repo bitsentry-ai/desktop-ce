@@ -725,9 +725,13 @@ describe('OpenCode 2 server reuse', () => {
     }
   }
 
-  beforeEach(() => {
+  let executeOpenCode: typeof import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')['executeOpenCode']
+
+  beforeEach(async () => {
     bound.length = 0
     mockOpenCodeVersion('opencode v2.3.0')
+    const runtime = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    executeOpenCode = runtime.executeOpenCode
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
     })
@@ -748,7 +752,6 @@ describe('OpenCode 2 server reuse', () => {
     accessLevel?: 'auto-accept-edits' | 'full-access'
     abortController?: AbortController
   }) {
-    const { executeOpenCode } = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
     const clientCount = options.clients.length
     const result = executeOpenCode({
       prompt: 'Investigate',

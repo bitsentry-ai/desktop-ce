@@ -258,7 +258,6 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
     notifyDestroyed = () => {
       signal?.removeEventListener("abort", abort);
       if (finished) markTourCompleted(tourId);
-      // Leave a preview page (/tour/*) for the real page; tours over real pages stay where the person is.
       if (activeTourNavigate !== null && activeTourRoute !== null) {
         if (activeTourReturnRoute !== null) {
           activeTourNavigate(activeTourReturnRoute);

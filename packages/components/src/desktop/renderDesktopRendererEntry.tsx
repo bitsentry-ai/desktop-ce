@@ -67,6 +67,7 @@ export async function renderDesktopRendererEntry(options: {
   const container = document.getElementById('root') as HTMLElement
   const root = createRoot(container, {
     onCaughtError: (error, errorInfo) => {
+      console.error(error, errorInfo)
       captureRendererException(error, { componentStack: errorInfo.componentStack ?? null })
     },
   })

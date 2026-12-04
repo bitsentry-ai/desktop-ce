@@ -167,14 +167,12 @@ function toast({ ...props }: Toast) {
   };
 }
 
-/** Lets an app subscribe to mirror legacy toasts into another toaster. */
-export function subscribeToToasts(listener: () => void): () => void {
+function subscribeToToasts(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
-/** Lets an app read the current state to mirror legacy toasts into another toaster. */
-export function getToastSnapshot() {
+function getToastSnapshot() {
   return memoryState;
 }
 
