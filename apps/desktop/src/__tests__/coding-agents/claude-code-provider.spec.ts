@@ -373,7 +373,13 @@ describe('executeClaudeCode', () => {
       return { promise, release: () => release?.() }
     })()
 
-    queryMock.mockImplementation(({ prompt }) => ({
+    let queryCount = 0
+    let notifyBothQueries: () => void = () => undefined
+    const bothQueries = new Promise<void>((resolve) => { notifyBothQueries = resolve })
+    queryMock.mockImplementation(({ prompt }) => {
+      queryCount += 1
+      if (queryCount === 2) notifyBothQueries()
+      return {
       async *[Symbol.asyncIterator]() {
         const text = await firstPromptText(prompt)
         if (text === 'first turn') await releaseFirst.promise
@@ -393,7 +399,8 @@ describe('executeClaudeCode', () => {
         maxTokens: 0,
       }),
       close: closeMock,
-    }))
+      }
+    })
 
     const { __setLoadClaudeSdkQueryForTests, executeClaudeCode: executeSharedClaudeCode } =
       await import('@bitsentry-ce/coding-agents')
@@ -411,9 +418,7 @@ describe('executeClaudeCode', () => {
     })
 
     try {
-      await vi.waitFor(() => {
-        expect(queryMock).toHaveBeenCalledTimes(2)
-      })
+      await bothQueries
       releaseSecond.release()
       await expect(second).resolves.toMatchObject({ output: 'turn-second' })
       releaseFirst.release()
@@ -455,18 +460,19 @@ describe('executeClaudeCode', () => {
     })
     const { executeClaudeCode } = await loadClaudeCodeProvider()
     const textDeltas: string[] = []
+    let notifyBeforeHang: () => void = () => undefined
+    const beforeHang = new Promise<void>((resolve) => { notifyBeforeHang = resolve })
     const execution = executeClaudeCode({
       prompt: 'Cancel while provider is hung',
       binaryPath: 'claude',
       abortController,
       onDelta: (delta) => {
         if (delta.type === 'text' && delta.text !== undefined) textDeltas.push(delta.text)
+        if (textDeltas.join('') === 'before hang') notifyBeforeHang()
       },
     })
 
-    await vi.waitFor(() => {
-      expect(textDeltas.join('')).toBe('before hang')
-    })
+    await beforeHang
     abortController.abort()
     releaseHungEvent?.()
 

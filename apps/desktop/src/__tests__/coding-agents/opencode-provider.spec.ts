@@ -128,9 +128,13 @@ const LEGACY_OPENCODE_EXECUTION_CASES = [
 ]
 
 describe('executeOpenCode', () => {
-  beforeEach(() => {
+  let executeOpenCode: typeof import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')['executeOpenCode']
+
+  beforeEach(async () => {
     setCodingAgentsLoggerForTesting(mocks.log)
     mockOpenCodeVersion('1.14.20')
+    const runtime = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    executeOpenCode = runtime.executeOpenCode
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
     })
@@ -153,10 +157,12 @@ describe('executeOpenCode', () => {
     'migrates the $branch legacy model before passing the final --model argument ($legacyId)',
     async ({ legacyId, baseId, branch }) => {
       const child = new MockChildProcess()
-      mocks.spawn.mockReturnValue(child)
-      const { executeOpenCode } = await import(
-        '@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents'
-      )
+      let notifySpawn: () => void = () => undefined
+      const spawned = new Promise<void>((resolve) => { notifySpawn = resolve })
+      mocks.spawn.mockImplementation(() => {
+        notifySpawn()
+        return child
+      })
       const settingsStore: AgentLlmSettingsStore = {
         setting: {
           findUnique: vi.fn().mockResolvedValue(
@@ -190,7 +196,7 @@ describe('executeOpenCode', () => {
         },
       })
 
-      await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1))
+      await spawned
       const [, args] = mocks.spawn.mock.calls[0] as [string, string[]]
       const modelFlagIndex = args.indexOf('--model')
       expect(args.slice(modelFlagIndex, modelFlagIndex + 2)).toEqual(['--model', baseId])
