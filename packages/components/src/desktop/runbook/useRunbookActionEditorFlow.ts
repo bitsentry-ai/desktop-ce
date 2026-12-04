@@ -376,28 +376,19 @@ export function useRunbookActionEditorFlow({
     }
 
     const newAction = createDraftAction();
+    const nextEditing = {
+      ...activeEditingRunbook,
+      actions: [...activeEditingRunbook.actions.slice(0, insertAt), newAction, ...activeEditingRunbook.actions.slice(insertAt)],
+    };
     updateEditor({
       dirty: false,
       savedAction: null,
-      abandonedTelemetry: { ...summarizeRunbookTelemetry(activeEditingRunbook), ...summarizeActionTelemetry(newAction) },
+      abandonedTelemetry: { ...summarizeRunbookTelemetry(nextEditing), ...summarizeActionTelemetry(newAction) },
     });
     setDraftBaseline(actionDraftBaseline(newAction));
     setUnsavedNudge(0);
     setTemporaryIds((ids) => [...ids, newAction.id]);
-    setEditingRunbook((prev) => {
-      if (prev === null) {
-        return prev;
-      }
-
-      return {
-        ...prev,
-        actions: [
-          ...prev.actions.slice(0, insertAt),
-          newAction,
-          ...prev.actions.slice(insertAt),
-        ],
-      };
-    });
+    setEditingRunbook(nextEditing);
     setExpandedId(newAction.id);
     captureDesktopAnalyticsEvent("desktop_runbook_action_draft_started", {
       ...summarizeRunbookForTelemetry(activeEditingRunbook),

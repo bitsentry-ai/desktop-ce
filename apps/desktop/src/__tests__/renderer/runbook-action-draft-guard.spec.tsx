@@ -155,18 +155,22 @@ describe("open runbook step drafts on desktop", () => {
     );
   });
 
-  it("emits the abandoned draft analytics payload when a new step collapses", async () => {
+  it.each([false, true])("emits the abandoned draft analytics payload when a new step collapses (edited: %s)", async (edited) => {
     const events: Array<{ event: string; properties?: JsonInputObject }> = [];
     render(<Harness onAnalytics={(event, properties) => { events.push({ event, properties }); }} />);
     fireEvent.click(screen.getByText("Add"));
-
-    await clickOutside();
+    if (edited) {
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Restart nginx" } });
+      fireEvent.click(screen.getByText("Discard"));
+    } else {
+      await clickOutside();
+    }
 
     const abandoned = events.filter(({ event }) => event === "desktop_runbook_action_draft_abandoned");
     expect(abandoned).toHaveLength(1);
     expect(abandoned[0]?.properties).toEqual({
       runbook_id: "runbook-1",
-      runbook_action_count: 1,
+      runbook_action_count: 2,
       runbook_has_description: false,
       runbook_idle_timeout_minutes: undefined,
       runbook_action_id: expect.any(String),
