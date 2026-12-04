@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+const plainObjectPrototype: unknown = Reflect.getPrototypeOf({});
+
 export const secureValueNamespaceSchema = z.enum([
   "params",
   "globals",
@@ -82,7 +84,8 @@ export class SecureRedactor {
     if (value === null || typeof value !== "object") {
       return value;
     }
-    if ("constructor" in value && value.constructor !== Object) {
+    const prototype: unknown = Reflect.getPrototypeOf(value);
+    if (prototype !== null && prototype !== plainObjectPrototype) {
       return value;
     }
 

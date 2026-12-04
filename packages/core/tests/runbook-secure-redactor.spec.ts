@@ -24,6 +24,26 @@ const assertDeepEqual = (
   }
 };
 
+it("redacts plain objects with an own constructor key", () => {
+  const redactor = new SecureRedactor([{ key: "token", value: "s3cr3t-value" }]);
+
+  expect(redactor.redact({ constructor: "nginx", output: "token=s3cr3t-value" })).toEqual({
+    constructor: "nginx",
+    output: "token=[secure:token]",
+  });
+});
+
+it("keeps class instances opaque and redacts null-prototype objects", () => {
+  const redactor = new SecureRedactor([{ key: "token", value: "s3cr3t-value" }]);
+  class Output { output = "token=s3cr3t-value"; }
+  const instance = new Output();
+  expect(redactor.redact(instance)).toBe(instance);
+
+  const nullPrototype: Record<string, string> = Object.create(null);
+  nullPrototype.output = "token=s3cr3t-value";
+  expect(redactor.redact(nullPrototype)).toEqual({ output: "token=[secure:token]" });
+});
+
 it("redacts secure values across nested runbook output", () => {
 const redactor = new SecureRedactor([
   {
