@@ -148,7 +148,7 @@ function isClassBinding(sourceCode, node, seen = new Set()) {
   seen.add(node.name);
   const binding = bindingOf(sourceCode, node);
   if (binding === undefined) return true;
-  return binding.defs.some((definition) => {
+  if (binding.defs.some((definition) => {
     if (definition.type === "ClassName" || definition.type === "FunctionName" || definition.type === "ImportBinding") return true;
     if (definition.type !== "Variable") return false;
     if (definition.node.id.type === "ArrayPattern" && definition.node.init?.type === "ArrayExpression") {
@@ -158,7 +158,8 @@ function isClassBinding(sourceCode, node, seen = new Set()) {
     if (init === null || init === undefined) return false;
     if (init.type === "ClassExpression" || init.type === "FunctionExpression" || init.type === "ArrowFunctionExpression") return true;
     return isClassBinding(sourceCode, init, seen);
-  }) === true;
+  })) return true;
+  return binding.references.some((reference) => reference.writeExpr !== null && reference.writeExpr !== undefined && isClassBinding(sourceCode, reference.writeExpr, seen));
 }
 
 function isPrototypeReadAllowed(sourceCode, node) {

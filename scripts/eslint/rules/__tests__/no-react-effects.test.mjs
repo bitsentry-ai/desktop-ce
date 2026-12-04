@@ -200,6 +200,7 @@ tester.run("no-react-effects", noReactEffectsRule, {
     invalid("class X {} const C = flag ? X : X; C[k] = fn;"),
     invalid("class X {} const [C] = [X]; C[k] = fn;"),
     invalid("class X {} const C = (0, X); C[k] = fn;"),
+    invalid("class A {} let B = {}; if (flag) B = A; B[k].x = fn;"),
     invalid("class useUpdateEffect {}"),
     invalid("const [useUpdateEffect] = array;"),
     invalid("function run(useUpdateEffect) {}"),
