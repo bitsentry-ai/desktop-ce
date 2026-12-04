@@ -330,26 +330,34 @@ function isBannedClassLifecycle(name) {
   return classLifecycles.has(name) || name.startsWith("componentWill") || name.startsWith("UNSAFE_");
 }
 
-function isReactNamespaceBinding(sourceCode, node) {
+function isReactRootModule(source) {
+  return source === "react";
+}
+
+function isReactDomModule(source) {
+  return typeof source === "string" && (source === "react-dom" || source.startsWith("react-dom/"));
+}
+
+function isReactNamespaceBinding(sourceCode, node, matchesModule = isReactRootModule) {
   if (node.type !== "Identifier") return false;
   const binding = bindingOf(sourceCode, node);
   return binding?.defs.some((definition) => {
     if (definition.type !== "ImportBinding") return false;
     if (definition.node.type === "TSImportEqualsDeclaration") {
-      return definition.node.moduleReference.expression?.value === "react";
+      return matchesModule(definition.node.moduleReference.expression?.value);
     }
-    if (definition.parent.source.value !== "react") return false;
+    if (!matchesModule(definition.parent.source.value)) return false;
     return definition.node.type === "ImportDefaultSpecifier" || definition.node.type === "ImportNamespaceSpecifier" ||
       (definition.node.type === "ImportSpecifier" && staticName(definition.node.imported) === "default");
   }) === true;
 }
 
-function isReactNamespaceExpression(sourceCode, node) {
+function isReactNamespaceExpression(sourceCode, node, matchesModule = isReactRootModule) {
   let current = node;
   while (transparentExpressions.has(current.type)) current = current.expression;
-  if (isReactNamespaceBinding(sourceCode, current)) return true;
+  if (isReactNamespaceBinding(sourceCode, current, matchesModule)) return true;
   if (current.type !== "MemberExpression" || memberName(current) !== "default") return false;
-  return isReactNamespaceExpression(sourceCode, current.object);
+  return isReactNamespaceExpression(sourceCode, current.object, matchesModule);
 }
 
 function isMemberObject(node) {
@@ -600,6 +608,8 @@ export const noReactEffectsRule = {
         }
         if (hooks.has(name) || isBannedClassLifecycle(name)) report(node.property);
         if (importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") report(node.property);
+        const reactDomObject = isReactNamespaceExpression(sourceCode, node.object, isReactDomModule);
+        if (reactDomObject && name?.startsWith("__") === true) report(node.property);
         const reactObject = isReactNamespaceExpression(sourceCode, node.object);
         if (name === undefined && reactObject) report(node);
         if (reactObject && name?.startsWith("__") === true) report(node.property);
