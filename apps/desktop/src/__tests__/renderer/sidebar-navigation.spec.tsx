@@ -25,7 +25,9 @@ describe("sidebar navigation callbacks", () => {
     const onNavigate = vi.fn();
     renderLinks(onNavigate, vi.fn());
 
-    fireEvent.click(screen.getByRole("link", { name: "Incidents" }));
+    const row = screen.getByRole<HTMLAnchorElement>("link", { name: "Incidents" });
+    row.target = "_self";
+    fireEvent.click(row);
 
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Current path").textContent).toBe("/incidents");
@@ -44,12 +46,20 @@ describe("sidebar navigation callbacks", () => {
   it("ignores modified clicks the router does not handle", () => {
     const onNavigate = vi.fn();
     renderLinks(onNavigate, vi.fn());
-    const row = screen.getByRole("link", { name: "Incidents" });
+    const row = screen.getByRole<HTMLAnchorElement>("link", { name: "Incidents" });
 
-    fireEvent.click(row, { ctrlKey: true });
-    fireEvent.click(row, { button: 1 });
+    const preventNativeNavigation = (event: MouseEvent) => { event.preventDefault(); };
+    document.addEventListener("click", preventNativeNavigation);
+    try {
+      fireEvent.click(row, { ctrlKey: true });
+      fireEvent.click(row, { button: 1 });
+      expect(screen.getByLabelText("Current path").textContent).toBe("/");
+      row.target = "_blank";
+      fireEvent.click(row);
+    } finally {
+      document.removeEventListener("click", preventNativeNavigation);
+    }
 
     expect(onNavigate).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Current path").textContent).toBe("/");
   });
 });
