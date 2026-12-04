@@ -13,6 +13,7 @@ import { spyOnTranslation } from './helpers/spyOnTranslation'
 spyOnTranslation((key) => ({
   'common.traitsDropdown.traits': 'Traits',
   'common.traitsDropdown.reasoning': 'Effort',
+  'common.traitsDropdown.reasoningNone': 'None',
   'common.traitsDropdown.reasoningLow': 'Low',
   'common.traitsDropdown.reasoningMedium': 'Medium',
   'common.traitsDropdown.reasoningHigh': 'High',
@@ -33,7 +34,7 @@ function renderEffortOptions(providerKey: ModelCatalogProviderKey, modelId: stri
   const trigger = screen.queryByRole('button')
   if (trigger !== null) fireEvent.click(trigger)
 
-  return ['Low', 'Medium', 'High', 'Max', 'Extra high', 'XHigh', 'Ultrathink', 'Ultra']
+  return ['None', 'Low', 'Medium', 'High', 'Max', 'Extra high', 'XHigh', 'Ultrathink', 'Ultra']
     .filter((label) => screen.queryAllByText(label).length > 0)
 }
 
@@ -76,6 +77,18 @@ describe('model capability controls', () => {
       'Max',
     ])
   })
+
+  it.each(['openai/gpt-6.1-terra', 'openai/gpt-6-luna'])(
+    'shows the effort selector for the OpenRouter model %s',
+    (modelId) => {
+      expect(renderEffortOptions('openrouter', modelId)).toEqual([
+        'None',
+        'Low',
+        'Medium',
+        'High',
+      ])
+    },
+  )
 
   it('keeps CLI fallback effort controls unchanged', () => {
     expect(renderEffortOptions('opencode', 'future-opencode-model')).toEqual([

@@ -135,10 +135,11 @@ describe('local model catalog selection', () => {
 
   it('hides frozen models while keeping their catalog records resolvable', () => {
     expect(getCatalogModelIds('openai')).toEqual([
-      'gpt-6.1-sol',
-      'gpt-6-astra',
+      'gpt-6.2-sol',
       'gpt-6-luna',
     ])
+    expect(getCatalogModel('openai', 'gpt-6.1-sol')).toBeDefined()
+    expect(getCatalogModel('openai', 'gpt-6-astra')).toBeDefined()
     expect(getCatalogModel('openai', 'gpt-5.6-terra')).toBeDefined()
     expect(getCatalogModel('openai', 'gpt-oss-120b')).toBeDefined()
     expect(getCatalogModelIds('groq')).not.toEqual(
@@ -302,6 +303,101 @@ describe('local model catalog selection', () => {
     })
 
     expect(models).toEqual(['gpt-5.4', 'gpt-5.3-codex'])
+  })
+
+  it('treats a non-empty OpenRouter list as authoritative', () => {
+    const models = getProviderModelOptions('openrouter', {
+      openrouter: providerConfig('openai/gpt-6.1-terra', [
+        'openai/gpt-6.1-terra',
+        'openai/gpt-6-luna',
+      ]),
+    })
+
+    expect(models).toEqual(['openai/gpt-6.1-terra', 'openai/gpt-6-luna'])
+    for (const catalogId of getCatalogModelIds('openrouter')) {
+      if (catalogId === 'openai/gpt-6.1-terra' || catalogId === 'openai/gpt-6-luna') continue
+      expect(models).not.toContain(catalogId)
+    }
+  })
+
+  it.each([
+    ['openai/gpt-6.1-terra', 'OpenAI GPT-6.1 Terra'],
+    ['openai/gpt-6-luna', 'OpenAI GPT-6 Luna'],
+  ])('catalogs OpenRouter %s with its name, context window and effort levels', (modelId, displayName) => {
+    const model = getCatalogModel('openrouter', modelId)
+
+    expect(model).toBeDefined()
+    expect(getModelDisplayName('openrouter', modelId)).toBe(displayName)
+    expect(model?.maxOutputTokens).toBe(128_000)
+    expect(getModelContextWindowLimit(model, {})).toBe(1_050_000)
+
+    const effort = getEffectiveComposerOptions(model!).find(
+      (option): option is ComposerSelectOption => option.id === 'effort' && option.type === 'select',
+    )
+    expect(effort?.options.map((option) => option.value)).toEqual(['none', 'low', 'medium', 'high'])
+    expect(effort?.options.find((option) => option.isDefault === true)?.value).toBe('medium')
+  })
+
+  it('falls back to the OpenRouter catalog when the saved list is empty', () => {
+    const models = getProviderModelOptions('openrouter', {
+      openrouter: providerConfig('', []),
+    })
+
+    expect(models).toContain('openai/gpt-5.2')
+    expect(models).toContain('anthropic/claude-sonnet-4')
+    expect(models).not.toContain('openai/gpt-oss-120b')
+  })
+
+  it('keeps merging the catalog for the direct OpenAI provider', () => {
+    const models = getProviderModelOptions('openai', {
+      openai: providerConfig('gpt-6.2-sol', ['gpt-6.2-sol']),
+    })
+
+    expect(models).toContain('gpt-6.2-sol')
+    for (const catalogId of filterSelectableModelIds('openai', getCatalogModelIds('openai'))) {
+      expect(models).toContain(catalogId)
+    }
+  })
+
+  it('limits the direct OpenAI composer list to gpt-6.2-sol and gpt-6-luna', () => {
+    expect(getProviderModelOptions('openai', {
+      openai: providerConfig('gpt-6.1-sol', [
+        'gpt-6.2-sol',
+        'gpt-6.2-astra',
+        'gpt-6.1-sol',
+        'gpt-6-astra',
+        'gpt-6-luna',
+      ]),
+    })).toEqual(['gpt-6.2-sol', 'gpt-6-luna'])
+    expect(getProviderModelOptions('openai', {
+      openai: providerConfig('', []),
+    })).toEqual(['gpt-6.2-sol', 'gpt-6-luna'])
+  })
+
+  it('offers gpt-6.2-sol only the reasoning efforts OpenAI accepts', () => {
+    const model = getCatalogModel('openai', 'gpt-6.2-sol')
+    expect(model?.displayName).toBe('GPT-6.2 Sol')
+    expect(model?.contextWindowTokens).toBe(1_050_000)
+    const effort = getEffectiveComposerOptions(model as ModelCatalogEntry).find(
+      (option): option is ComposerSelectOption =>
+        option.id === 'effort' && option.type === 'select',
+    )
+    expect(effort?.options.map((option) => option.value)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ])
+  })
+
+  it('never offers minimal effort for gpt-6-luna', () => {
+    const model = getCatalogModel('openai', 'gpt-6-luna') as ModelCatalogEntry
+    const effortValues = getEffectiveComposerOptions(model).flatMap((option) =>
+      option.type === 'select' ? option.options.map((choice) => choice.value) : [],
+    )
+    expect(effortValues).not.toContain('minimal')
+    expect(model.reasoningOptions).not.toContain('minimal')
   })
 
   it('falls back from an invalid incident lock to the synced default model', () => {
