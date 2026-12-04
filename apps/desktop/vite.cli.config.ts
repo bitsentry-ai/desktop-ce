@@ -1,4 +1,4 @@
-import { builtinModules, createRequire } from 'module'
+import { builtinModules } from 'module'
 import { resolve } from 'path'
 import { defineConfig } from 'vite'
 
@@ -6,7 +6,6 @@ const electronTrpcPackageRoot = resolve(
   __dirname,
   '../../packages/electron-trpc/packages/electron-trpc',
 )
-const desktopRequire = createRequire(resolve(__dirname, 'package.json'))
 const cliExternals = new Set(['electron', 'better-sqlite3', '@napi-rs/keyring'])
 const nodeBuiltinModules = new Set([
   ...builtinModules,
@@ -34,7 +33,7 @@ export default defineConfig({
         }
 
         try {
-          return desktopRequire.resolve(source)
+          return require.resolve(source)
         } catch {
           return null
         }

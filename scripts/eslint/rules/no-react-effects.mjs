@@ -43,6 +43,36 @@ function staticImportSource(sourceCode, node, seen = new Set()) {
   return staticImportSource(sourceCode, definition.node.init, seen);
 }
 
+function isCreateRequireCallee(sourceCode, node, seen = new Set()) {
+  while (transparentExpressions.has(node.type)) node = node.expression;
+  if (node.type === "MemberExpression") return memberName(node) === "createRequire";
+  if (node.type !== "Identifier") return false;
+  if (node.name === "createRequire") return true;
+  if (seen.has(node.name)) return false;
+  seen.add(node.name);
+  return bindingOf(sourceCode, node)?.defs.some((definition) => {
+    if (definition.type === "ImportBinding" && definition.node.type === "ImportSpecifier") {
+      return (definition.parent.source.value === "node:module" || definition.parent.source.value === "module") && staticName(definition.node.imported) === "createRequire";
+    }
+    if (definition.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
+    return isCreateRequireCallee(sourceCode, definition.node.init, seen);
+  }) === true;
+}
+
+function isCreateRequireCall(sourceCode, node) {
+  return node.type === "CallExpression" && isCreateRequireCallee(sourceCode, node.callee);
+}
+
+function isCreatedRequire(sourceCode, node, seen = new Set()) {
+  while (transparentExpressions.has(node.type)) node = node.expression;
+  if (node.type === "CallExpression") return isCreateRequireCall(sourceCode, node);
+  if (node.type !== "Identifier") return false;
+  const binding = bindingOf(sourceCode, node);
+  if (binding === undefined || seen.has(binding)) return false;
+  seen.add(binding);
+  return binding.references.some((reference) => reference.writeExpr !== null && reference.writeExpr !== undefined && isCreatedRequire(sourceCode, reference.writeExpr, seen));
+}
+
 function isNamespaceBinding(sourceCode, node) {
   if (node.type !== "Identifier") return false;
   return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
@@ -442,6 +472,14 @@ export const noReactEffectsRule = {
     };
     return {
       CallExpression(node) {
+        if (isCreateRequireCall(sourceCode, node) || isCreatedRequire(sourceCode, node.callee)) {
+          report(node.callee);
+        } else if (node.callee.type === "Identifier" && node.callee.name === "require") {
+          const binding = bindingOf(sourceCode, node.callee);
+          const moduleName = node.arguments[0];
+          const source = moduleName === undefined ? undefined : staticStringValue(sourceCode, moduleName);
+          if ((binding === undefined || binding.defs.length === 0) && (source === "react" || source?.startsWith("react/") === true)) report(node.callee);
+        }
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
         for (const argument of node.arguments) {
           const value = staticStringValue(sourceCode, argument);

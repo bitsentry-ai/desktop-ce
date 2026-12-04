@@ -1,8 +1,8 @@
 import { readFile, rm, writeFile } from 'fs/promises'
 import { spawn } from 'child_process'
-import { createRequire } from 'module'
 import path from 'path'
 import YAML from 'yaml'
+import { loadModule } from '../../commonjs-module-loader.cjs'
 
 export type CliJson = { [key: string]: CliValue }
 export type CliValue = string | number | boolean | null | CliJson | CliValue[]
@@ -79,15 +79,14 @@ function isCliJson(value: CliValue): value is CliJson {
 
 export function createCliTestContext(desktopDir: string) {
   const cliEntry = path.join(desktopDir, 'out', 'cli-bundle', 'cli.js')
-  const desktopRequire = createRequire(path.join(desktopDir, 'package.json'))
   const waitPollMs = 250
 
   function resolveElectronBinary(): string {
     try {
-      const electronModulePath = desktopRequire.resolve('electron', {
+      const electronModulePath = require.resolve('electron', {
         paths: [desktopDir],
       })
-      const electronBinary: unknown = desktopRequire(electronModulePath)
+      const electronBinary = loadModule<unknown>(electronModulePath)
       if (typeof electronBinary !== 'string') {
         throw new Error(`Electron resolved to a non-string value from ${electronModulePath}`)
       }
