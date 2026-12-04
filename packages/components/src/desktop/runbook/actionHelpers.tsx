@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import type { ReactNode } from "react";
 
 import {
@@ -179,7 +180,7 @@ export function actionSummary(
   errorSourceLabelsById: Record<string, string>,
   providerLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>,
   pluginDescriptors: PluginDescriptor[],
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: (key: string, options?: JsonObject) => string,
 ): string {
   const suffix = getActionSummarySuffix(action, t);
 
@@ -251,9 +252,10 @@ function hasValidLlmModel(
     return true;
   }
 
-  const resolved = action.llmProviderKey === undefined
-    ? resolveCatalogModel(model)
-    : resolveCatalogModelForProvider(action.llmProviderKey, model);
+  let resolved = resolveCatalogModel(model);
+  if (action.llmProviderKey !== undefined) {
+    resolved = resolveCatalogModelForProvider(action.llmProviderKey, model);
+  }
   if (resolved === undefined) {
     return action.llmProviderKey !== undefined && llmModelOptions.some(
       (option) => option.providerKey === action.llmProviderKey && option.modelId === model,
@@ -381,7 +383,7 @@ function isSupportedActionType(
 
 function getActionSummarySuffix(
   action: RunbookActionRecord,
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: (key: string, options?: JsonObject) => string,
 ): string {
   const parts: string[] = [];
   if (action.parameters !== undefined && action.parameters.length > 0) {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 import { AgentRuntimeService } from '../main/features/agent-runtime/services/agent-runtime.service'
 import type { AgentRuntimeLlmAdapter } from '../main/features/agent-runtime/services/agent-runtime.service'
 import type { AgentQueuePersistence, StoredAgentQueue } from '@bitsentry-ce/core/features/agent-runtime'
@@ -18,7 +19,7 @@ function createScriptedLlm() {
         respond: (content) => { resolve({ content, toolCalls: [], toolProtocol: 'native_function_calling' }) },
       })
     })),
-  } as unknown as AgentRuntimeLlmAdapter
+  } satisfies AgentRuntimeLlmAdapter
   return { adapter, calls }
 }
 
@@ -35,7 +36,7 @@ function createMemoryStore(initial: Record<string, StoredAgentQueue> = {}) {
   return { store, queues }
 }
 
-function createRuntime(adapter: AgentRuntimeLlmAdapter, store: AgentQueuePersistence, savedThread: Array<Record<string, unknown>> = []) {
+function createRuntime(adapter: AgentRuntimeLlmAdapter, store: AgentQueuePersistence, savedThread: JsonObject[] = []) {
   return new AgentRuntimeService(
     () => null, adapter, undefined, undefined, undefined, undefined, undefined, undefined,
     () => Promise.resolve(savedThread), undefined, store,

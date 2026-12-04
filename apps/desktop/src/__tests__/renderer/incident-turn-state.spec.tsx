@@ -2,6 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
@@ -10,15 +11,13 @@ import { ResponseStalledBadge } from "@bitsentry-ce/components/chat/ResponseStal
 import { isTurnStalled, TURN_STALL_AFTER_MS } from "@bitsentry-ce/components/chat/turnTimelineRows";
 import { TurnStopContext } from "@bitsentry-ce/components/chat/turnStop";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
-import type { ModelCatalogEntry } from "@bitsentry-ce/components/llm/modelCatalog";
+import type { ModelCatalogEntry } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) =>
-      values === undefined ? key : `${key}(${Object.values(values).join(",")})`,
-  }),
-}));
+spyOnTranslation((key, values) =>
+  values === undefined ? key : `${key}(${Object.values(values).join(",")})`,
+);
 
 afterEach(() => {
   cleanup();
@@ -45,6 +44,10 @@ function runningTurn(): AgentMessage {
 /** The avatar's activity dot, shown only while a turn works. */
 function activityDot(container: HTMLElement) {
   return container.querySelector("span.rounded-full.bg-primary\\/70");
+}
+
+function renderComposer(ui: React.ReactElement) {
+  return render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 }
 
 function renderAt(nowMs: number, ui: React.ReactElement) {
@@ -116,6 +119,38 @@ describe("the header's response badge", () => {
 });
 
 describe("the answer action row", () => {
+  it("copies the latest markdown after the answer changes", () => {
+    const writeText = vi.fn(async () => undefined);
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const reply = (text: string): AgentMessage => ({ ...runningTurn(), iterations: [], activeIterationId: null, finalText: text, status: "done" });
+      const view = (text: string) => <TooltipProvider><ChatBubble msg={reply(text)} /></TooltipProvider>;
+      const { rerender } = render(view("First answer"));
+      rerender(view("Latest answer"));
+
+      fireEvent.click(screen.getByRole("button", { name: "common.markdown.copyResponseMarkdown" }));
+
+      expect(writeText).toHaveBeenCalledWith("Latest answer");
+    } finally {
+      if (previousClipboard === undefined) Reflect.deleteProperty(navigator, "clipboard");
+      else Object.defineProperty(navigator, "clipboard", previousClipboard);
+    }
+  });
+
+  it("shows the copy button's Radix tooltip on focus", async () => {
+    const reply: AgentMessage = { ...runningTurn(), iterations: [], activeIterationId: null, finalText: "The disk is full.", status: "done" };
+    render(
+      <TooltipProvider>
+        <ChatBubble msg={reply} />
+      </TooltipProvider>,
+    );
+
+    fireEvent.focus(screen.getByRole("button", { name: "common.markdown.copyResponseMarkdown" }));
+
+    expect((await screen.findByRole("tooltip")).textContent).toBe("common.markdown.copyResponseMarkdown");
+  });
+
   it("puts the host's actions on the copy row of a finished reply", () => {
     const reply: AgentMessage = { ...runningTurn(), iterations: [], activeIterationId: null, finalText: "The disk is full.", status: "done" };
     render(
@@ -178,7 +213,7 @@ function blockedComposer(overrides: Partial<ComposerProps> = {}): ComposerProps 
 describe("the composer while chat is unavailable", () => {
   it("states the reason on one line and drops the model picker, send and context meter", () => {
     const onAction = vi.fn();
-    render(
+    renderComposer(
       <TooltipProvider>
         <Composer
           {...blockedComposer({
@@ -203,7 +238,7 @@ describe("the composer while chat is unavailable", () => {
   });
 
   it("shows the context meter with its percentage once chat is available", () => {
-    render(
+    renderComposer(
       <TooltipProvider>
         <Composer {...blockedComposer({ isBlocked: false, blockedNotice: undefined, prompt: "Check the disk", selectedProviderKey: "openai", selectedModelId: "model-1" })} />
       </TooltipProvider>,

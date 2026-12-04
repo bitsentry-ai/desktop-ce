@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import type { JsonInputObject } from '../../json.types'
+import { useCallback, useRef, useState, type SetStateAction } from "react";
 
 import { toast as showToast } from "../../hooks/use-toast";
 import type {
@@ -20,7 +21,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ) => void;
 
 type UseRunbookImportFlowOptions = {
@@ -54,6 +55,43 @@ export function useRunbookImportFlow({
   );
   const [includeGlobalsOnImport, setIncludeGlobalsOnImport] = useState(true);
 
+  const previewRevision = useRef(0);
+  const previewImport = useCallback(
+    async (
+      artifact: RunbookExportArtifactV1,
+      conflictPolicy: RunbookImportConflictPolicy,
+      includeGlobals: boolean,
+    ) => {
+      const revision = ++previewRevision.current;
+      setImportPreviewLoading(true);
+      setImportErrorMessage(null);
+      try {
+        const summary = await ipcInvoke<RunbookImportSummary>(
+          "runbooks:import",
+          {
+            artifact,
+            options: {
+              conflictPolicy,
+              dryRun: true,
+              includeGlobals,
+            } satisfies RunbookImportOptions,
+          },
+        );
+        if (revision === previewRevision.current)
+          setImportPreviewSummary(summary);
+      } catch (error) {
+        if (revision !== previewRevision.current) return;
+        console.error("Failed to preview runbook import:", error);
+        setImportPreviewSummary(null);
+        setImportErrorMessage(toErrorMessage(error));
+      } finally {
+        if (revision === previewRevision.current)
+          setImportPreviewLoading(false);
+      }
+    },
+    [ipcInvoke],
+  );
+
   const handleCloseImportDialog = useCallback(() => {
     if (importArtifact !== null && importResultSummary === null) {
       captureDesktopAnalyticsEvent("desktop_runbook_import_cancelled", {
@@ -61,6 +99,7 @@ export function useRunbookImportFlow({
         include_globals: includeGlobalsOnImport,
       });
     }
+    previewRevision.current += 1;
     setImportDialogOpen(false);
     setImportArtifact(null);
     setImportConflictPolicy("duplicate");
@@ -113,6 +152,7 @@ export function useRunbookImportFlow({
       setImportResultSummary(null);
       setImportErrorMessage(null);
       setImportDialogOpen(true);
+      void previewImport(artifact, "duplicate", includeGlobalsOnImport);
     } catch (error) {
       const message = toErrorMessage(error);
       console.error("Failed to open runbook import artifact:", error);
@@ -122,7 +162,7 @@ export function useRunbookImportFlow({
         description: message,
       });
     }
-  }, [captureDesktopAnalyticsEvent, ipcInvoke, t, toast]);
+  }, [captureDesktopAnalyticsEvent, includeGlobalsOnImport, ipcInvoke, previewImport, t, toast]);
 
   const handleConfirmImport = useCallback(async () => {
     if (importArtifact === null) {
@@ -142,6 +182,8 @@ export function useRunbookImportFlow({
         } satisfies RunbookImportOptions,
       });
 
+      previewRevision.current += 1;
+      setImportPreviewLoading(false);
       setImportResultSummary(summary);
       toast({
         title: t("runbooks.runbook.importComplete"),
@@ -183,64 +225,6 @@ export function useRunbookImportFlow({
     toast,
   ]);
 
-  useEffect(() => {
-    if (
-      !importDialogOpen ||
-      importArtifact === null ||
-      importResultSummary !== null
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-
-    const previewImport = async () => {
-      setImportPreviewLoading(true);
-      setImportErrorMessage(null);
-
-      try {
-        const summary = await ipcInvoke<RunbookImportSummary>(
-          "runbooks:import",
-          {
-            artifact: importArtifact,
-            options: {
-              conflictPolicy: importConflictPolicy,
-              dryRun: true,
-              includeGlobals: includeGlobalsOnImport,
-            } satisfies RunbookImportOptions,
-          },
-        );
-
-        if (!cancelled) {
-          setImportPreviewSummary(summary);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          console.error("Failed to preview runbook import:", error);
-          setImportPreviewSummary(null);
-          setImportErrorMessage(toErrorMessage(error));
-        }
-      } finally {
-        if (!cancelled) {
-          setImportPreviewLoading(false);
-        }
-      }
-    };
-
-    void previewImport();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    importArtifact,
-    importConflictPolicy,
-    importDialogOpen,
-    importResultSummary,
-    includeGlobalsOnImport,
-    ipcInvoke,
-  ]);
-
   return {
     importDialogOpen,
     importArtifact,
@@ -251,8 +235,34 @@ export function useRunbookImportFlow({
     importSubmitting,
     importErrorMessage,
     includeGlobalsOnImport,
-    setImportConflictPolicy,
-    setIncludeGlobalsOnImport,
+    setImportConflictPolicy: (
+      action: SetStateAction<RunbookImportConflictPolicy>,
+    ) => {
+      const next =
+        typeof action === "function" ? action(importConflictPolicy) : action;
+      setImportConflictPolicy(next);
+      if (
+        next !== importConflictPolicy &&
+        importDialogOpen &&
+        importArtifact !== null &&
+        importResultSummary === null
+      ) {
+        void previewImport(importArtifact, next, includeGlobalsOnImport);
+      }
+    },
+    setIncludeGlobalsOnImport: (action: SetStateAction<boolean>) => {
+      const next =
+        typeof action === "function" ? action(includeGlobalsOnImport) : action;
+      setIncludeGlobalsOnImport(next);
+      if (
+        next !== includeGlobalsOnImport &&
+        importDialogOpen &&
+        importArtifact !== null &&
+        importResultSummary === null
+      ) {
+        void previewImport(importArtifact, importConflictPolicy, next);
+      }
+    },
     handleCloseImportDialog,
     handleOpenImportDialog,
     handleConfirmImport,

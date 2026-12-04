@@ -161,6 +161,7 @@ function optionalOutput(value: string): string | undefined {
 async function executeShellCommand(
   input: ExecuteShellCommandInput,
   context: ToolContext,
+  spawnProcess: typeof spawn = spawn,
 ): Promise<ToolResult> {
   const { sessionId, toolCallId, signal, onChunk } = context
   const timeoutMs = resolveTimeoutMs(input.timeoutMs)
@@ -168,7 +169,7 @@ async function executeShellCommand(
   const terminateOnMaxOutput = input.terminateOnMaxOutput ?? true
   const childEnv = createChildEnv()
 
-  const child = spawn(input.command, {
+  const child = spawnProcess(input.command, {
     shell: true,
     env: childEnv,
     // A new POSIX session keeps /dev/tty prompts from attaching to the
@@ -376,4 +377,13 @@ export const executeShellCommandTool: ToolDefinition<ExecuteShellCommandInput> =
   description: 'Execute a local shell command in the desktop main process.',
   inputSchema: executeShellCommandSchema,
   execute: executeShellCommand,
+}
+
+export function createExecuteShellCommandTool(
+  spawnProcess: typeof spawn,
+): ToolDefinition<ExecuteShellCommandInput> {
+  return {
+    ...executeShellCommandTool,
+    execute: (input, context) => executeShellCommand(input, context, spawnProcess),
+  }
 }

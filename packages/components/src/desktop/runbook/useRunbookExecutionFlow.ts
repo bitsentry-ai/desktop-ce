@@ -1,3 +1,4 @@
+import type { JsonInputObject } from '../../json.types'
 import { useState } from "react";
 
 import {
@@ -21,14 +22,14 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ) => void;
 
 type UseRunbookExecutionFlowOptions = {
   editingRunbook: RunbookRecord | null;
   ipcInvoke: DesktopIpcInvoke;
   captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
-  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => Record<string, unknown>;
+  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => JsonInputObject;
   navigateToResult: (resultId: string) => void;
   t: TranslationFn;
 };

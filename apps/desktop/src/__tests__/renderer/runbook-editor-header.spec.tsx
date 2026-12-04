@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 // @vitest-environment jsdom
 
 import React from "react";
@@ -7,7 +8,7 @@ import { RunbookEditorHeader } from "@bitsentry-ce/components/desktop/runbook/Ru
 import type { RunbookRecord } from "@bitsentry-ce/components/services";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 
-const translations: Record<string, string> = {
+const translations = new Map<string, string>(Object.entries({
   "runbooks.runbook.run": "Run",
   "runbooks.runbook.runRunbook": "Run runbook",
   "runbooks.runbook.exportRunbook": "Export runbook",
@@ -21,13 +22,13 @@ const translations: Record<string, string> = {
   "runbooks.runbook.showFullDescription": "Show more",
   "runbooks.runbook.showShortDescription": "Show less",
   "common.actions.new": "New",
-};
+} satisfies Record<string, string>));
 
-function t(key: string, options?: Record<string, unknown>) {
+function t(key: string, options?: JsonObject) {
   if (key === "runbooks.runbooks.actionCount") {
     return `${String(options?.count)} actions`;
   }
-  return translations[key] ?? key;
+  return translations.get(key) ?? key;
 }
 
 function makeRunbook(actionCount: number): RunbookRecord {
@@ -47,7 +48,7 @@ function makeRunbook(actionCount: number): RunbookRecord {
   };
 }
 
-function renderHeader(
+function renderHeaderView(
   overrides: Partial<React.ComponentProps<typeof RunbookEditorHeader>> = {},
 ) {
   const props: React.ComponentProps<typeof RunbookEditorHeader> = {
@@ -69,12 +70,16 @@ function renderHeader(
     t,
     ...overrides,
   };
-  render(
+  const view = render(
     <TooltipProvider>
       <RunbookEditorHeader {...props} />
     </TooltipProvider>,
   );
-  return props;
+  return { props, view };
+}
+
+function renderHeader(overrides: Partial<React.ComponentProps<typeof RunbookEditorHeader>> = {}) {
+  return renderHeaderView(overrides).props;
 }
 
 function openOverflowMenu() {
@@ -110,6 +115,16 @@ afterEach(() => {
 });
 
 describe("RunbookEditorHeader", () => {
+  it("renders the hidden title mirror as one text value with its trailing newline", () => {
+    renderHeader();
+    const title = screen.getByRole("textbox", { name: "Runbook title" });
+    const mirror = title.nextElementSibling;
+    if (mirror === null) throw new Error("Title mirror is missing");
+
+    expect(mirror.textContent).toBe("Host health snapshot\n");
+    expect(mirror.childNodes).toHaveLength(1);
+  });
+
   it("shows Run as a labelled primary button that runs the runbook", () => {
     const props = renderHeader();
 
@@ -235,12 +250,8 @@ describe("RunbookEditorHeader", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
     cleanup();
 
-    const scrollHeight = vi
-      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
-      .mockReturnValue(54);
-    const clientHeight = vi
-      .spyOn(HTMLElement.prototype, "clientHeight", "get")
-      .mockReturnValue(36);
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(54);
+    const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(36);
     try {
       renderHeader();
       const more = screen.getByRole("button", { name: "Show more" });
@@ -249,18 +260,28 @@ describe("RunbookEditorHeader", () => {
       fireEvent.click(more);
       const less = screen.getByRole("button", { name: "Show less" });
       expect(less.getAttribute("aria-expanded")).toBe("true");
-      expect(
-        screen.getByText("Load and memory", { selector: "p" }).className,
-      ).not.toContain("line-clamp-2");
+      expect(screen.getByText("Load and memory", { selector: "p" }).className).not.toContain("line-clamp-2");
 
       fireEvent.click(less);
-      expect(
-        screen.getByText("Load and memory", { selector: "p" }).className,
-      ).toContain("line-clamp-2");
+      expect(screen.getByText("Load and memory", { selector: "p" }).className).toContain("line-clamp-2");
     } finally {
       scrollHeight.mockRestore();
       clientHeight.mockRestore();
     }
+  });
+
+  it("resizes from external values without remounting the preview or setting inline height", () => {
+    const { props, view } = renderHeaderView();
+    const preview = screen.getByText("Load and memory", { selector: "p" });
+    const title = screen.getByRole("textbox", { name: "Runbook title" });
+    expect(title.style.height).toBe("");
+    const runbook = { ...makeRunbook(2), title: "Externally loaded title", description: "Externally loaded description" };
+
+    view.rerender(<TooltipProvider><RunbookEditorHeader {...props} runbook={runbook} /></TooltipProvider>);
+
+    expect(screen.getByRole("textbox", { name: "Runbook title" })).toBe(title);
+    expect(screen.getByText("Externally loaded description", { selector: "p" })).toBe(preview);
+    expect(title.style.height).toBe("");
   });
 
   it("keeps the runbook title on one logical line", () => {

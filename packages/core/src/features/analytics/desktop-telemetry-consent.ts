@@ -1,3 +1,5 @@
+import type { DbClient } from '../desktop/desktop-database-client'
+
 const RELEASE_CHANNEL = process.env.BITSENTRY_RELEASE_CHANNEL ?? 'stable'
 export const PRIMARY_TELEMETRY_SETTINGS_KEY = 'telemetry.enabled'
 
@@ -7,16 +9,7 @@ export interface TelemetryStatus {
 }
 
 export interface DesktopTelemetrySettingsDb {
-  setting: {
-    findUnique(args: {
-      where: { key: string }
-    }): Promise<Record<string, unknown> | null>
-    upsert(args: {
-      where: { key: string }
-      create: Record<string, unknown>
-      update: Record<string, unknown>
-    }): Promise<unknown>
-  }
+  setting: DbClient['setting']
 }
 
 function isPreReleaseChannel(): boolean {

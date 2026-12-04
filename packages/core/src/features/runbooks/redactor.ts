@@ -1,4 +1,13 @@
-export type SecureValueNamespace = "params" | "globals" | "custom";
+import { z } from "zod";
+
+const plainObjectPrototype: unknown = Reflect.getPrototypeOf({});
+
+export const secureValueNamespaceSchema = z.enum([
+  "params",
+  "globals",
+  "custom",
+]);
+export type SecureValueNamespace = z.infer<typeof secureValueNamespaceSchema>;
 
 export interface SecureValueDescriptor {
   key: string;
@@ -13,9 +22,7 @@ interface SecureReplacement {
   redaction: string;
 }
 
-export const getSecureRedactionMarker = (
-  descriptor: Pick<SecureValueDescriptor, "key" | "namespace" | "redaction">,
-): string => {
+export function getSecureRedactionMarker(descriptor: Pick<SecureValueDescriptor, "key" | "namespace" | "redaction">): string {
   if (descriptor.redaction !== undefined && descriptor.redaction.length > 0) {
     return descriptor.redaction;
   }
@@ -25,7 +32,7 @@ export const getSecureRedactionMarker = (
   }
 
   return `[secure:${descriptor.key}]`;
-};
+}
 
 export class SecureRedactor {
   private readonly replacements: SecureReplacement[];
@@ -53,17 +60,17 @@ export class SecureRedactor {
   }
 
   redact<T>(value: T): T {
-    return this.redactValue(value, new WeakMap()) as T;
+    return this.redactValue(value, new WeakMap());
   }
 
-  private redactValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  private redactValue<T>(value: T, seen: WeakMap<object, unknown>): T {
     if (typeof value === "string") {
-      return this.redactString(value);
+      return this.redactString(value) as T;
     }
 
     if (Array.isArray(value)) {
       if (seen.has(value)) {
-        return seen.get(value);
+        return seen.get(value) as T;
       }
 
       const redacted: unknown[] = [];
@@ -71,37 +78,37 @@ export class SecureRedactor {
       for (const item of value) {
         redacted.push(this.redactValue(item, seen));
       }
-      return redacted;
+      return redacted as T;
     }
 
-    if (!isPlainRecord(value)) {
+    if (value === null || typeof value !== "object") {
+      return value;
+    }
+    const prototype: unknown = Reflect.getPrototypeOf(value);
+    if (prototype !== null && prototype !== plainObjectPrototype) {
       return value;
     }
 
     if (seen.has(value)) {
-      return seen.get(value);
+      return seen.get(value) as T;
     }
 
-    const redacted: Record<string, unknown> = {};
+    const redacted = {} as T;
     seen.set(value, redacted);
 
     for (const [key, item] of Object.entries(value)) {
-      redacted[key] = this.redactValue(item, seen);
+      Object.defineProperty(redacted, key, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: this.redactValue(item, seen),
+      });
     }
 
     return redacted;
   }
 }
 
-export const createSecureRedactor = (
-  descriptors: SecureValueDescriptor[],
-): SecureRedactor => new SecureRedactor(descriptors);
-
-const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
+export function createSecureRedactor(descriptors: SecureValueDescriptor[]): SecureRedactor {
+  return new SecureRedactor(descriptors);
+}

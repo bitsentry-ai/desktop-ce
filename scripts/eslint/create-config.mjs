@@ -7,6 +7,14 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import tseslint from "typescript-eslint";
+import { qualityPlugin } from "./quality-plugin.mjs";
+import { filenameMatchesExportRule } from "./rules/filename-matches-export.mjs";
+import { noExportedFunctionExpressionsRule } from "./rules/no-exported-function-expressions.mjs";
+import { noExportedStringUnionsRule } from "./rules/no-exported-string-unions.mjs";
+import { noModuleMockingRule } from "./rules/no-module-mocking.mjs";
+import { noMultilineTernaryRule } from "./rules/no-multiline-ternary.mjs";
+import { noReactEffectsRule } from "./rules/no-react-effects.mjs";
+import { staticLogMessageRule } from "./rules/static-log-message.mjs";
 
 const sharedIgnores = [
   "**/node_modules/**",
@@ -30,6 +38,22 @@ const sharedStyleRules = {
   eqeqeq: ["error", "always", { null: "ignore" }],
   "no-var": "error",
 };
+
+const localPlugin = {
+  rules: {
+    "filename-matches-export": filenameMatchesExportRule,
+    "no-exported-function-expressions": noExportedFunctionExpressionsRule,
+    "no-exported-string-unions": noExportedStringUnionsRule,
+    "no-module-mocking": noModuleMockingRule,
+    "no-multiline-ternary": noMultilineTernaryRule,
+    "no-react-effects": noReactEffectsRule,
+    "static-log-message": staticLogMessageRule,
+  },
+};
+
+const qualityRules = Object.fromEntries(
+  Object.keys(qualityPlugin.rules).map((name) => [`quality/${name}`, "error"]),
+);
 
 // Correctness: catch dead code, lost error causes, and impossible control flow.
 const correctnessRules = {
@@ -64,10 +88,13 @@ const correctnessRules = {
   "unicorn/no-instanceof-array": "error",
   "unicorn/prefer-number-properties": "error",
   "unicorn/throw-new-error": "error",
+  "local/no-module-mocking": "error",
+  "local/static-log-message": "error",
 };
 
 // Readability: one obvious way to express a branch, loop, or lookup.
 const readabilityRules = {
+  "local/no-multiline-ternary": "error",
   "no-case-declarations": "error",
   "no-else-return": "error",
   "no-implicit-coercion": "error",
@@ -116,12 +143,16 @@ const readabilityRules = {
   "unicorn/prefer-single-call": "error",
   "unicorn/prefer-string-slice": "error",
   "unicorn/prefer-string-starts-ends-with": "error",
+  "local/filename-matches-export": "error",
+  "local/no-exported-function-expressions": "error",
+  "local/no-exported-string-unions": "error",
 };
 
 const sharedTypeScriptRules = {
   ...sharedStyleRules,
   ...correctnessRules,
   ...readabilityRules,
+  ...qualityRules,
   "no-unused-vars": "off",
   "@typescript-eslint/no-explicit-any": [
     "error",
@@ -148,6 +179,7 @@ const testStyleRuleOverrides = {
     "@typescript-eslint/consistent-type-assertions": "off",
     "@typescript-eslint/no-extraneous-class": "off",
     "@typescript-eslint/no-non-null-assertion": "off",
+    "local/filename-matches-export": "off",
     "sonarjs/no-clear-text-protocols": "off",
     "sonarjs/no-hardcoded-ip": "off",
     "sonarjs/no-hardcoded-passwords": "off",
@@ -213,18 +245,16 @@ export function createPackageConfig({
   const reactRules = react
     ? {
         "react-hooks/rules-of-hooks": "error",
-        "react-hooks/exhaustive-deps": "warn",
-        // React Compiler rules. A violation makes the compiler skip that component. Rules still at warn have
-        // existing violations; raise them to error once those are fixed.
-        "react-hooks/set-state-in-effect": "warn",
-        "react-hooks/refs": "warn",
-        "react-hooks/purity": "warn",
-        "react-hooks/immutability": "warn",
-        "react-hooks/static-components": "warn",
+        "react-hooks/exhaustive-deps": "error",
+        "react-hooks/set-state-in-effect": "error",
+        "react-hooks/refs": "error",
+        "react-hooks/purity": "error",
+        "react-hooks/immutability": "error",
+        "react-hooks/static-components": "error",
         "react-hooks/set-state-in-render": "error",
-        "react-hooks/preserve-manual-memoization": "warn",
+        "react-hooks/preserve-manual-memoization": "error",
         "react-refresh/only-export-components": [
-          "warn",
+          "error",
           { allowConstantExport: true },
         ],
       }
@@ -232,6 +262,7 @@ export function createPackageConfig({
 
   return tseslint.config(
     { ignores: [...sharedIgnores, ...ignores] },
+    { linterOptions: { reportUnusedDisableDirectives: "error" } },
     {
       extends: [
         js.configs.recommended,
@@ -246,6 +277,8 @@ export function createPackageConfig({
         parserOptions: { tsconfigRootDir },
       },
       plugins: {
+        local: localPlugin,
+        quality: qualityPlugin,
         sonarjs,
         unicorn,
         ...(react
@@ -260,6 +293,13 @@ export function createPackageConfig({
         ...reactRules,
         ...extraRules,
       },
+    },
+    {
+      files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+      ignores: ["scripts/**"],
+      languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+      plugins: { local: localPlugin },
+      rules: { "local/no-react-effects": "error" },
     },
     testStyleRuleOverrides,
     vitestTestRules,

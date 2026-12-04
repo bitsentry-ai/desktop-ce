@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from '../json.types'
 /**
  * How a tool call reads in the chat timeline: a verb, the argument that
  * matters, and an icon. Groups of settled calls summarize by kind, the way
@@ -6,10 +7,21 @@
  */
 
 import type { ToolCallCard } from "./types";
+import { z } from "zod";
 
-export type ToolKind = "runbook" | "command" | "logs" | "request" | "lookup" | "draft" | "other";
+const toolKindSchema = z.enum([
+  "runbook",
+  "command",
+  "logs",
+  "request",
+  "lookup",
+  "draft",
+  "other",
+]);
 
-type Translate = (key: string, values?: Record<string, unknown>) => string;
+export type ToolKind = z.infer<typeof toolKindSchema>;
+
+type Translate = (key: string, values?: JsonObject) => string;
 
 const K = "common.chat.tools";
 
@@ -20,16 +32,16 @@ function baseToolName(toolName: string): string {
 
 export function toolKind(toolName: string): ToolKind {
   const name = baseToolName(toolName);
-  if (name === "execute_runbook") return "runbook";
-  if (name === "execute_shell_command") return "command";
-  if (name === "ssh_journal_query" || name === "list_log_sources" || name === "get_checkpoint") return "logs";
-  if (name === "execute_http_request") return "request";
-  if (/^(list|get|read|search)_/.test(name)) return "lookup";
-  if (/^(propose|draft)_/.test(name) || name === "ticket_operation" || name === "request_customer_report_input") return "draft";
-  return "other";
+  if (name === "execute_runbook") return toolKindSchema.enum.runbook;
+  if (name === "execute_shell_command") return toolKindSchema.enum.command;
+  if (name === "ssh_journal_query" || name === "list_log_sources" || name === "get_checkpoint") return toolKindSchema.enum.logs;
+  if (name === "execute_http_request") return toolKindSchema.enum.request;
+  if (/^(list|get|read|search)_/.test(name)) return toolKindSchema.enum.lookup;
+  if (/^(propose|draft)_/.test(name) || name === "ticket_operation" || name === "request_customer_report_input") return toolKindSchema.enum.draft;
+  return toolKindSchema.enum.other;
 }
 
-function readString(input: Record<string, unknown> | undefined, ...keys: string[]): string | undefined {
+function readString(input: JsonInputObject | undefined, ...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = input?.[key];
     if (typeof value === "string" && value.trim().length > 0) return value.trim();

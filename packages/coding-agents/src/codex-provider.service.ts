@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from './json.types.js'
 import os from 'os'
 import { mkdtemp, rm } from 'fs/promises'
 import path from 'path'
@@ -24,8 +25,8 @@ const CODEX_MODELS_WITHOUT_REASONING_SUMMARIES = new Set([
 const CODEX_MCP_ELICITATION_METHOD = 'mcpServer/elicitation/request'
 
 export interface CodexDebugRecorder {
-  recordEvent(stage: string, data: Record<string, unknown>): void
-  recordAnomaly(stage: string, data: Record<string, unknown>): void
+  recordEvent(stage: string, data: JsonObject): void
+  recordAnomaly(stage: string, data: JsonObject): void
 }
 
 export interface CodexExecutionOptions {
@@ -43,7 +44,7 @@ export interface CodexExecutionOptions {
   systemPrompt?: string
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
@@ -65,7 +66,7 @@ function readString(value: unknown): string | undefined {
 }
 
 function readStringField(
-  record: Record<string, unknown> | undefined,
+  record: JsonObject | undefined,
   key: string,
 ): string | undefined {
   return readString(record?.[key])
@@ -73,7 +74,9 @@ function readStringField(
 
 type CodexApprovalChoice = 'allow-host-tool' | 'allow-file-change' | 'allow-full-access' | 'deny'
 
-function codexMcpElicitationMetadata(params: unknown): Record<string, unknown> | undefined {
+type CodexApprovalResponse = { choice: CodexApprovalChoice; result: JsonObject }
+
+function codexMcpElicitationMetadata(params: unknown): JsonObject | undefined {
   return asRecord(asRecord(params)?._meta)
 }
 
@@ -92,7 +95,7 @@ function isBitsentryMcpToolApprovalElicitation(params: unknown): boolean {
     Object.keys(properties).length === 0
 }
 
-function summarizeCodexMcpElicitation(params: unknown): Record<string, unknown> {
+function summarizeCodexMcpElicitation(params: unknown): JsonObject {
   const record = asRecord(params)
   const metadata = codexMcpElicitationMetadata(params)
   return {
@@ -105,7 +108,7 @@ function summarizeCodexMcpElicitation(params: unknown): Record<string, unknown> 
   }
 }
 
-function summarizeRequestedSchema(value: unknown): Record<string, unknown> | null {
+function summarizeRequestedSchema(value: unknown): JsonObject | null {
   const schema = asRecord(value)
   if (schema === undefined) return null
 
@@ -122,7 +125,7 @@ export function chooseCodexApprovalResponse(
   params: unknown,
   accessLevel: AccessLevel,
   isBitsentryHostToolCall = false,
-): { choice: CodexApprovalChoice; result: Record<string, unknown> } | undefined {
+): CodexApprovalResponse | undefined {
   switch (method) {
     case CODEX_MCP_ELICITATION_METHOD:
       return chooseCodexMcpElicitationResponse(params)
@@ -139,13 +142,14 @@ export function chooseCodexApprovalResponse(
   }
 }
 
-function chooseCodexMcpElicitationResponse(params: unknown): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
-  return isBitsentryMcpToolApprovalElicitation(params)
-    ? { choice: 'allow-host-tool', result: { action: 'accept', content: {}, _meta: null } }
-    : { choice: 'deny', result: { action: 'decline', content: null, _meta: null } }
+function chooseCodexMcpElicitationResponse(params: unknown): CodexApprovalResponse {
+  if (isBitsentryMcpToolApprovalElicitation(params)) {
+    return { choice: 'allow-host-tool', result: { action: 'accept', content: {}, _meta: null } }
+  }
+  return { choice: 'deny', result: { action: 'decline', content: null, _meta: null } }
 }
 
-function chooseCodexUserInputResponse(params: unknown, isBitsentryHostToolCall: boolean): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexUserInputResponse(params: unknown, isBitsentryHostToolCall: boolean): CodexApprovalResponse {
   const questions = Array.isArray(asRecord(params)?.questions) ? asRecord(params)?.questions as unknown[] : []
   const answer = isBitsentryHostToolCall ? 'Allow' : '__codex_mcp_decline__'
   const answers = Object.fromEntries(questions.flatMap((question) => {
@@ -155,7 +159,7 @@ function chooseCodexUserInputResponse(params: unknown, isBitsentryHostToolCall: 
   return { choice: isBitsentryHostToolCall ? 'allow-host-tool' : 'deny', result: { answers } }
 }
 
-function chooseCodexFileChangeApprovalResponse(accessLevel: AccessLevel): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexFileChangeApprovalResponse(accessLevel: AccessLevel): CodexApprovalResponse {
   const fullAccess = accessLevel === 'full-access'
   return {
     choice: fullAccess || accessLevel === 'auto-accept-edits' ? 'allow-file-change' : 'deny',
@@ -163,7 +167,7 @@ function chooseCodexFileChangeApprovalResponse(accessLevel: AccessLevel): { choi
   }
 }
 
-function chooseCodexCommandApprovalResponse(accessLevel: AccessLevel): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexCommandApprovalResponse(accessLevel: AccessLevel): CodexApprovalResponse {
   const fullAccess = accessLevel === 'full-access'
   return {
     choice: fullAccess ? 'allow-full-access' : 'deny',
@@ -171,7 +175,7 @@ function chooseCodexCommandApprovalResponse(accessLevel: AccessLevel): { choice:
   }
 }
 
-function chooseCodexPermissionsApprovalResponse(params: unknown, accessLevel: AccessLevel): { choice: CodexApprovalChoice; result: Record<string, unknown> } {
+function chooseCodexPermissionsApprovalResponse(params: unknown, accessLevel: AccessLevel): CodexApprovalResponse {
   const fullAccess = accessLevel === 'full-access'
   const permissions = asRecord(asRecord(params)?.permissions) ?? {}
   return {
@@ -180,7 +184,7 @@ function chooseCodexPermissionsApprovalResponse(params: unknown, accessLevel: Ac
   }
 }
 
-export function isBitsentryMcpToolItem(item: Record<string, unknown> | undefined): boolean {
+export function isBitsentryMcpToolItem(item: JsonObject | undefined): boolean {
   return item?.type === 'mcpToolCall' &&
     readStringField(item, 'server') === HOST_MCP_SERVER_NAME &&
     getHostTools().some((hostTool) => hostTool.name === readStringField(item, 'tool'))
@@ -195,7 +199,7 @@ function firstNumber(...values: unknown[]): number | undefined {
 }
 
 function firstNumberField(
-  records: Array<Record<string, unknown> | undefined>,
+  records: Array<JsonObject | undefined>,
   keys: string[],
 ): number | undefined {
   for (const record of records) {
@@ -222,7 +226,7 @@ function isForeignThreadMessage(params: unknown, threadId: string | undefined): 
 }
 
 function parseCodexTokenUsage(
-  params: Record<string, unknown> | undefined,
+  params: JsonObject | undefined,
 ): LocalAiExecutionResult['tokenUsage'] | undefined {
   const tokenUsage = asRecord(params?.tokenUsage)
   if (tokenUsage === undefined) {
@@ -267,7 +271,7 @@ function parseCodexTokenUsage(
   }
 }
 
-function getCompletedAgentMessageText(item: Record<string, unknown> | undefined): string | undefined {
+function getCompletedAgentMessageText(item: JsonObject | undefined): string | undefined {
   if (item?.type !== 'agentMessage') {
     return undefined
   }
@@ -280,7 +284,7 @@ function getCompletedAgentMessageText(item: Record<string, unknown> | undefined)
   return readStringField(message, 'text')
 }
 
-function getNotificationTextDelta(params: Record<string, unknown> | undefined): string | undefined {
+function getNotificationTextDelta(params: JsonObject | undefined): string | undefined {
   const delta = params?.delta ?? params?.textDelta
   return readString(delta)
 }
@@ -391,20 +395,417 @@ function withCodexAccessArgs(codexArgs: string[], accessLevel: AccessLevel): str
   return args
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Codex process setup, cancellation, turn lifecycle, and cleanup must remain in one ordered ownership boundary.
+function scopedElicitationField(
+  elicitation: ReturnType<typeof summarizeCodexMcpElicitation> | undefined,
+  params: unknown,
+) {
+  if (elicitation === undefined) return {}
+  return {
+    elicitation: {
+      ...elicitation,
+      serverScopedHostApproval: isBitsentryMcpToolApprovalElicitation(params),
+    },
+  }
+}
+
+function codexThreadConfig(mcpEndpoint: CodexExecutionOptions['mcpEndpoint']) {
+  if (mcpEndpoint === undefined) return undefined
+  return {
+    include_permissions_instructions: false,
+    include_apps_instructions: false,
+    include_collaboration_mode_instructions: false,
+    project_doc_max_bytes: 0,
+    features: { apps: false, plugins: false },
+    skills: { include_instructions: false },
+    mcp_servers: {
+      bitsentry: {
+        command: mcpEndpoint.command,
+        args: mcpEndpoint.args,
+        env: mcpEndpoint.env,
+      },
+    },
+  }
+}
+
+function codexInstructionFields(instructions: string | undefined) {
+  if (instructions === undefined) return {}
+  return { baseInstructions: instructions, developerInstructions: '' }
+}
+
+type CodexTurnState = {
+  output: string
+  threadId: string | undefined
+  activeTurnId: string | undefined
+  tokenUsage: LocalAiExecutionResult['tokenUsage']
+  pendingAssistantMessageBreak: boolean
+  streamedAgentMessageIds: Set<string>
+  bitsentryMcpToolItemIds: Set<string>
+  tokenUsageSeen: Promise<void>
+  resolveTokenUsageSeen: (() => void) | undefined
+}
+
+type CodexNotificationContext = {
+  options: CodexExecutionOptions
+  effectiveAccessLevel: AccessLevel
+}
+
+const CODEX_MAX_OUTPUT_LENGTH = 50_000
+
+function createCodexTurnState(): CodexTurnState {
+  const state: CodexTurnState = {
+    output: '',
+    threadId: undefined,
+    activeTurnId: undefined,
+    tokenUsage: undefined,
+    pendingAssistantMessageBreak: false,
+    streamedAgentMessageIds: new Set<string>(),
+    bitsentryMcpToolItemIds: new Set<string>(),
+    tokenUsageSeen: Promise.resolve(),
+    resolveTokenUsageSeen: undefined,
+  }
+  state.tokenUsageSeen = new Promise<void>((resolve) => {
+    state.resolveTokenUsageSeen = resolve
+  })
+  return state
+}
+
+function appendCodexAssistantText(state: CodexTurnState, text: string): string {
+  if (text.length === 0) return ''
+  let prefix = ''
+  if (
+    state.pendingAssistantMessageBreak &&
+    state.output.trim().length > 0 &&
+    !/\s$/.test(state.output)
+  ) {
+    prefix = '\n\n'
+  }
+  state.pendingAssistantMessageBreak = false
+  const nextText = `${prefix}${text}`
+  state.output += nextText
+  if (state.output.length > CODEX_MAX_OUTPUT_LENGTH) {
+    state.output = state.output.slice(0, CODEX_MAX_OUTPUT_LENGTH)
+  }
+  return nextText
+}
+
+function handleCodexAgentMessageDelta(
+  state: CodexTurnState,
+  params: JsonObject | undefined,
+  context: CodexNotificationContext,
+): void {
+  const itemId = readStringField(params, 'itemId')
+  if (itemId !== undefined) state.streamedAgentMessageIds.add(itemId)
+  const deltas = codexStreamDeltasFromNotification('item/agentMessage/delta', params)
+  const textDelta = deltas.find(
+    (delta): delta is LocalAiTextStreamDelta => delta.type === 'text',
+  )
+  if (
+    textDelta?.text === undefined ||
+    textDelta.text.length === 0 ||
+    state.output.length >= CODEX_MAX_OUTPUT_LENGTH
+  ) {
+    return
+  }
+  const emittedText = appendCodexAssistantText(state, textDelta.text)
+  context.options.debug?.recordEvent('codex.delta_received', {
+    provider: 'codex',
+    accessLevel: context.effectiveAccessLevel,
+    threadId: state.threadId ?? null,
+    turnId: state.activeTurnId ?? null,
+    deltaKind: textDelta.type,
+    deltaLength: textDelta.text.length,
+    accumulatedLength: state.output.length,
+  })
+  if (emittedText.length > 0) context.options.onDelta?.({ type: 'text', text: emittedText })
+}
+
+function handleCodexCompletedItem(
+  state: CodexTurnState,
+  params: JsonObject | undefined,
+  context: CodexNotificationContext,
+): void {
+  const item = asRecord(params?.item)
+  const finalText = getCompletedAgentMessageText(item)
+  const itemId = readStringField(item, 'id') ?? readStringField(params, 'itemId')
+  const streamed = itemId !== undefined && state.streamedAgentMessageIds.has(itemId)
+  const shouldAppendCompletedText =
+    finalText !== undefined &&
+    (itemId !== undefined ? !streamed : state.output.length === 0)
+  if (!shouldAppendCompletedText || finalText === undefined) return
+  const emittedText = appendCodexAssistantText(state, finalText)
+  context.options.debug?.recordAnomaly('codex.completed_without_stream_deltas', {
+    provider: 'codex',
+    accessLevel: context.effectiveAccessLevel,
+    threadId: state.threadId ?? null,
+    turnId: state.activeTurnId ?? null,
+    finalTextLength: emittedText.length,
+  })
+  if (emittedText.length > 0) context.options.onDelta?.({ type: 'text', text: emittedText })
+}
+
+function handleCodexStartedItem(
+  state: CodexTurnState,
+  params: JsonObject | undefined,
+): void {
+  const item = asRecord(params?.item)
+  const itemId = readStringField(item, 'id')
+  if (itemId !== undefined && isBitsentryMcpToolItem(item)) {
+    state.bitsentryMcpToolItemIds.add(itemId)
+  }
+  const itemType = readStringField(item, 'type')
+  if (itemType === 'agentMessage' && state.output.trim().length > 0) {
+    state.pendingAssistantMessageBreak = true
+  }
+}
+
+function handleCodexItemNotification(
+  state: CodexTurnState,
+  notification: { method: string; params: unknown },
+  params: JsonObject | undefined,
+  context: CodexNotificationContext,
+): boolean {
+  switch (notification.method) {
+    case 'item/agentMessage/delta':
+      handleCodexAgentMessageDelta(state, params, context)
+      return true
+    case 'item/completed':
+      handleCodexCompletedItem(state, params, context)
+      return true
+    case 'item/started':
+      handleCodexStartedItem(state, params)
+      return true
+    case 'item/reasoning/textDelta':
+    case 'item/reasoning/summaryTextDelta':
+    case 'item/commandExecution/outputDelta':
+    case 'item/commandExecution/terminalInteraction':
+    case 'item/fileChange/outputDelta':
+      for (const delta of codexStreamDeltasFromNotification(notification.method, params)) {
+        context.options.onDelta?.(delta)
+      }
+      return true
+    default:
+      return false
+  }
+}
+
+function handleCodexLifecycleNotification(
+  state: CodexTurnState,
+  notification: { method: string; params: unknown },
+  params: JsonObject | undefined,
+  context: CodexNotificationContext,
+): boolean {
+  switch (notification.method) {
+    case 'thread/started': {
+      const thread = asRecord(params?.thread)
+      state.threadId =
+        state.threadId ??
+        readStringField(thread, 'id') ??
+        readStringField(params, 'threadId')
+      return true
+    }
+    case 'turn/started': {
+      const turn = asRecord(params?.turn)
+      state.activeTurnId = readStringField(turn, 'id') ?? readStringField(params, 'turnId')
+      context.options.onDelta?.({ type: 'status', status: 'started' })
+      return true
+    }
+    case 'thread/tokenUsage/updated': {
+      const nextTokenUsage = parseCodexTokenUsage(params)
+      if (nextTokenUsage !== undefined) {
+        state.tokenUsage = nextTokenUsage
+        context.options.onDelta?.({ type: 'token_usage', tokenUsage: nextTokenUsage })
+        state.resolveTokenUsageSeen?.()
+        state.resolveTokenUsageSeen = undefined
+      }
+      return true
+    }
+    case 'turn/completed':
+    case 'thread/completed':
+      state.activeTurnId = undefined
+      context.options.onDelta?.({ type: 'status', status: 'completed' })
+      return true
+    case 'turn/error':
+    case 'thread/error': {
+      const message = readStringField(params, 'message') ?? readStringField(params, 'error')
+      log.warn('[codex-provider] Turn/thread error:', message)
+      state.activeTurnId = undefined
+      context.options.onDelta?.({ type: 'status', status: 'failed' })
+      return true
+    }
+    default:
+      return false
+  }
+}
+
+function handleCodexNotification(
+  state: CodexTurnState,
+  notification: { method: string; params: unknown },
+  context: CodexNotificationContext,
+): void {
+  if (isForeignThreadMessage(notification.params, state.threadId)) return
+  const params = asRecord(notification.params)
+  if (handleCodexLifecycleNotification(state, notification, params, context)) return
+  handleCodexItemNotification(state, notification, params, context)
+}
+
+async function startCodexThread(
+  activeClient: CodexAppServerClient,
+  options: CodexExecutionOptions,
+  cwd: string,
+): Promise<string | undefined> {
+  const mcpEndpoint = options.mcpEndpoint
+  let incidentInstructions: string | undefined
+  if (mcpEndpoint !== undefined) {
+    incidentInstructions = [
+      options.systemPrompt,
+      buildRunbookOnlyScope(mcpEndpoint.scopeOptions),
+    ].filter((instruction): instruction is string =>
+      instruction !== undefined && instruction.trim().length > 0,
+    ).join('\n\n')
+  }
+  const threadConfig = codexThreadConfig(mcpEndpoint)
+  if (threadConfig !== undefined && mcpEndpoint !== undefined) {
+    const configuredHostTools = getHostTools()
+    log.info('[codex-provider] configured host tools', {
+      agentSessionId: mcpEndpoint.agentSessionId,
+      toolNames: configuredHostTools.map((hostTool) => hostTool.name),
+    })
+  }
+  const threadResult = asRecord(await activeClient.sendRequest('thread/start', {
+    cwd,
+    ...(threadConfig === undefined ? {} : { config: threadConfig }),
+    ...codexInstructionFields(incidentInstructions),
+  }))
+  const thread = asRecord(threadResult?.thread)
+  const threadId = readStringField(thread, 'id') ?? readStringField(threadResult, 'threadId')
+  if (isAbortSignalAborted(options.abortController.signal)) {
+    throw new Error('Codex turn cancelled before it started')
+  }
+  return threadId
+}
+
+async function startCodexTurn(
+  activeClient: CodexAppServerClient,
+  options: CodexExecutionOptions,
+  effectiveAccessLevel: AccessLevel,
+  threadId: string | undefined,
+): Promise<string | undefined> {
+  const policies = getCodexPolicies(effectiveAccessLevel)
+  const effortValue = options.traitValues?.effort
+  let prompt = options.prompt
+  if (options.mcpEndpoint === undefined && options.systemPrompt?.trim()) {
+    prompt = [options.systemPrompt, options.prompt].join('\n\n')
+  }
+  const turnStartPayload: JsonInputObject = {
+    threadId,
+    input: [{ type: 'text', text: prompt, text_elements: [] }],
+    approvalPolicy: policies.approvalPolicy,
+    sandboxPolicy: policies.sandboxPolicy,
+  }
+  if (typeof effortValue === 'string' && effortValue.length > 0) {
+    turnStartPayload.model_params = { reasoning: { effort: effortValue } }
+  }
+  const turnResult = asRecord(await activeClient.sendRequest('turn/start', turnStartPayload))
+  const turn = asRecord(turnResult?.turn)
+  const activeTurnId = readStringField(turn, 'id') ?? readStringField(turnResult, 'turnId')
+  if (threadId !== undefined && activeTurnId !== undefined) {
+    const steerThreadId = threadId
+    const steerTurnId = activeTurnId
+    options.onDelta?.({
+      type: 'steer_handle',
+      steer: async (text) => {
+        await activeClient.sendRequest('turn/steer', {
+          threadId: steerThreadId,
+          expectedTurnId: steerTurnId,
+          input: [{ type: 'text', text, text_elements: [] }],
+        })
+      },
+    })
+  }
+  return activeTurnId
+}
+
+function handleCodexExecutionError(options: CodexExecutionOptions, error: unknown): void {
+  if (isAbortSignalAborted(options.abortController.signal)) {
+    options.onDelta?.({ type: 'status', status: 'cancelled' })
+    return
+  }
+  const normalizedError = normalizeCodexExecutionError(error)
+  log.error('[codex-provider] Execution error:', normalizedError)
+  options.onDelta?.({ type: 'status', status: 'failed' })
+  throw normalizedError
+}
+
+type CodexCleanupOptions = {
+  options: CodexExecutionOptions
+  client: CodexAppServerClient | undefined
+  lease: ReturnType<typeof borrowCodexAppServer>
+  scratchDirectory: string | undefined
+  stderrMark: number
+  turnSucceeded: boolean
+  threadId: string | undefined
+  onAbort: () => void
+  onNotification: (notification: { method: string; params: unknown }) => void
+  handleServerRequest: (request: { id: JsonRpcId; method: string; params: unknown }) => void
+}
+
+async function cleanupCodexExecution(cleanup: CodexCleanupOptions): Promise<void> {
+  const {
+    options,
+    client,
+    lease,
+    scratchDirectory,
+    stderrMark,
+    turnSucceeded,
+    threadId,
+    onAbort,
+    onNotification,
+    handleServerRequest,
+  } = cleanup
+  options.onDelta?.({ type: 'steer_handle', steer: null })
+  options.abortController.signal.removeEventListener('abort', onAbort)
+  client?.removeListener('notification', onNotification)
+  client?.removeListener('serverRequest', handleServerRequest)
+  const stderrTail = client?.getStderrTail(stderrMark).trim() ?? ''
+  if (stderrTail.length > 0) {
+    log.warn('[codex-provider] subprocess stderr tail', {
+      agentSessionId: options.mcpEndpoint?.agentSessionId ?? 'unknown',
+      stderrTail,
+    })
+  }
+  if (turnSucceeded && threadId !== undefined) {
+    client?.sendRequest('thread/unsubscribe', { threadId }).catch(() => {})
+  } else {
+    lease.retire()
+  }
+  await lease.release()
+  if (scratchDirectory !== undefined) await rm(scratchDirectory, { recursive: true, force: true })
+}
+
+function codexEmptyOutputError(
+  client: CodexAppServerClient | undefined,
+  stderrMark: number,
+  output: string,
+): string | undefined {
+  if (output.trim().length > 0) return undefined
+  const stderrTail = client?.getStderrTail(stderrMark).trim() ?? ''
+  if (stderrTail.length > 0) return stderrTail
+  return undefined
+}
+
 export async function executeCodex(
   options: CodexExecutionOptions,
 ): Promise<LocalAiExecutionResult> {
-  const debug = options.debug
   const effectiveAccessLevel = normalizeAccessLevel(
     options.accessLevel ?? DEFAULT_ACCESS_LEVEL,
   )
   // Codex treats its thread cwd as the workspace sandbox root. Safe Tools
   // must never inherit the broad system temp directory, where unrelated app
   // data (including the live SQLite database) can be readable.
-  const scratchDirectory = options.cwd === undefined && effectiveAccessLevel !== 'full-access'
-    ? await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
-    : undefined
+  let scratchDirectory: string | undefined
+  if (options.cwd === undefined && effectiveAccessLevel !== 'full-access') {
+    scratchDirectory = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
+  }
   const cwd = options.cwd ?? scratchDirectory ?? os.tmpdir()
   const codexArgs = withCodexAccessArgs(
     withCodexModelArgs(options.codexArgs ?? [], options.model),
@@ -429,41 +830,11 @@ export async function executeCodex(
   let client: CodexAppServerClient | undefined
   let stderrMark = 0
 
-  const MAX_OUTPUT_LENGTH = 50_000
-  let output = ''
-  let threadId: string | undefined
-  let activeTurnId: string | undefined
-  let tokenUsage: LocalAiExecutionResult['tokenUsage']
-  let pendingAssistantMessageBreak = false
-  const streamedAgentMessageIds = new Set<string>()
-  const bitsentryMcpToolItemIds = new Set<string>()
-  let resolveTokenUsageSeen: (() => void) | undefined
-  const tokenUsageSeen = new Promise<void>((resolve) => {
-    resolveTokenUsageSeen = resolve
-  })
-
-  const appendAssistantText = (text: string): string => {
-    if (text.length === 0) return ''
-
-    let prefix = ''
-    if (
-      pendingAssistantMessageBreak &&
-      output.trim().length > 0 &&
-      !/\s$/.test(output)
-    ) {
-      prefix = '\n\n'
-    }
-
-    pendingAssistantMessageBreak = false
-    const nextText = `${prefix}${text}`
-    output += nextText
-    if (output.length > MAX_OUTPUT_LENGTH) output = output.slice(0, MAX_OUTPUT_LENGTH)
-    return nextText
-  }
+  const state = createCodexTurnState()
 
   const onAbort = () => {
-    if (client !== undefined && threadId !== undefined && activeTurnId !== undefined) {
-      client.sendRequest('turn/interrupt', { threadId, turnId: activeTurnId }).catch(() => {
+    if (client !== undefined && state.threadId !== undefined && state.activeTurnId !== undefined) {
+      client.sendRequest('turn/interrupt', { threadId: state.threadId, turnId: state.activeTurnId }).catch(() => {
         // Interrupt failed; the process is retired below.
       })
     }
@@ -474,158 +845,24 @@ export async function executeCodex(
 
   options.abortController.signal.addEventListener('abort', onAbort, { once: true })
 
-  // eslint-disable-next-line sonarjs/cognitive-complexity -- Protocol notifications update one shared turn state machine whose ordering is required for streamed output and approvals.
   const onNotification = (notification: { method: string; params: unknown }) => {
-    if (isForeignThreadMessage(notification.params, threadId)) return
-    const params = asRecord(notification.params)
-
-    switch (notification.method) {
-      case 'thread/started': {
-        const thread = asRecord(params?.thread)
-        threadId =
-          threadId ??
-          readStringField(thread, 'id') ??
-          readStringField(params, 'threadId')
-        break
-      }
-
-      case 'turn/started': {
-        const turn = asRecord(params?.turn)
-        activeTurnId =
-          readStringField(turn, 'id') ??
-          readStringField(params, 'turnId')
-        options.onDelta?.({ type: 'status', status: 'started' })
-        break
-      }
-
-      case 'thread/tokenUsage/updated': {
-        const nextTokenUsage = parseCodexTokenUsage(params)
-        if (nextTokenUsage !== undefined) {
-          tokenUsage = nextTokenUsage
-          options.onDelta?.({ type: 'token_usage', tokenUsage: nextTokenUsage })
-          resolveTokenUsageSeen?.()
-          resolveTokenUsageSeen = undefined
-        }
-        break
-      }
-
-      case 'item/agentMessage/delta': {
-        const itemId = readStringField(params, 'itemId')
-        if (itemId !== undefined) {
-          streamedAgentMessageIds.add(itemId)
-        }
-        const deltas = codexStreamDeltasFromNotification(notification.method, params)
-        const textDelta = deltas.find(
-          (delta): delta is LocalAiTextStreamDelta => delta.type === 'text',
-        )
-        if (
-          textDelta?.text !== undefined &&
-          textDelta.text.length > 0 &&
-          output.length < MAX_OUTPUT_LENGTH
-        ) {
-          const emittedText = appendAssistantText(textDelta.text)
-          debug?.recordEvent('codex.delta_received', {
-            provider: 'codex',
-            accessLevel: effectiveAccessLevel,
-            threadId: threadId ?? null,
-            turnId: activeTurnId ?? null,
-            deltaKind: textDelta.type,
-            deltaLength: textDelta.text.length,
-            accumulatedLength: output.length,
-          })
-          if (emittedText.length > 0) {
-            options.onDelta?.({ type: 'text', text: emittedText })
-          }
-        }
-        break
-      }
-
-      case 'item/completed': {
-        const item = asRecord(params?.item)
-        const finalText = getCompletedAgentMessageText(item)
-        const itemId =
-          readStringField(item, 'id') ??
-          readStringField(params, 'itemId')
-        const streamed = itemId !== undefined && streamedAgentMessageIds.has(itemId)
-        const shouldAppendCompletedText =
-          finalText !== undefined &&
-          (itemId !== undefined ? !streamed : output.length === 0)
-        if (shouldAppendCompletedText && finalText !== undefined) {
-          const emittedText = appendAssistantText(finalText)
-          debug?.recordAnomaly('codex.completed_without_stream_deltas', {
-            provider: 'codex',
-            accessLevel: effectiveAccessLevel,
-            threadId: threadId ?? null,
-            turnId: activeTurnId ?? null,
-            finalTextLength: emittedText.length,
-          })
-          if (emittedText.length > 0) {
-            options.onDelta?.({ type: 'text', text: emittedText })
-          }
-        }
-        break
-      }
-
-      case 'item/started': {
-        const item = asRecord(params?.item)
-        const itemId = readStringField(item, 'id')
-        if (itemId !== undefined && isBitsentryMcpToolItem(item)) {
-          bitsentryMcpToolItemIds.add(itemId)
-        }
-        const itemType = readStringField(item, 'type')
-        if (itemType === 'agentMessage' && output.trim().length > 0) {
-          pendingAssistantMessageBreak = true
-        }
-        break
-      }
-
-      case 'item/reasoning/textDelta':
-      case 'item/reasoning/summaryTextDelta':
-      case 'item/commandExecution/outputDelta':
-      case 'item/commandExecution/terminalInteraction':
-      case 'item/fileChange/outputDelta': {
-        for (const delta of codexStreamDeltasFromNotification(notification.method, params)) {
-          options.onDelta?.(delta)
-        }
-        break
-      }
-
-      case 'turn/completed':
-      case 'thread/completed': {
-        activeTurnId = undefined
-        options.onDelta?.({ type: 'status', status: 'completed' })
-        break
-      }
-
-      case 'turn/error':
-      case 'thread/error': {
-        const message =
-          readStringField(params, 'message') ??
-          readStringField(params, 'error')
-        log.warn('[codex-provider] Turn/thread error:', message)
-        activeTurnId = undefined
-        options.onDelta?.({ type: 'status', status: 'failed' })
-        break
-      }
-
-      default:
-        break
-    }
+    handleCodexNotification(state, notification, { options, effectiveAccessLevel })
   }
 
   const onServerRequest = (activeClient: CodexAppServerClient, request: { id: JsonRpcId; method: string; params: unknown }) => {
-    if (isForeignThreadMessage(request.params, threadId)) return
+    if (isForeignThreadMessage(request.params, state.threadId)) return
     const requestParams = asRecord(request.params)
     const itemId = readStringField(requestParams, 'itemId')
     const decision = chooseCodexApprovalResponse(
       request.method,
       request.params,
       effectiveAccessLevel,
-      itemId !== undefined && bitsentryMcpToolItemIds.has(itemId),
+      itemId !== undefined && state.bitsentryMcpToolItemIds.has(itemId),
     )
-    const elicitation = request.method === CODEX_MCP_ELICITATION_METHOD
-      ? summarizeCodexMcpElicitation(request.params)
-      : undefined
+    let elicitation: ReturnType<typeof summarizeCodexMcpElicitation> | undefined
+    if (request.method === CODEX_MCP_ELICITATION_METHOD) {
+      elicitation = summarizeCodexMcpElicitation(request.params)
+    }
     if (decision === undefined) {
       log.info('[codex-provider] approval decision', {
         agentSessionId: options.mcpEndpoint?.agentSessionId ?? 'unknown',
@@ -642,12 +879,7 @@ export async function executeCodex(
       choice: decision.choice,
       itemId: itemId ?? null,
       responsePayloadKeys: Object.keys(decision.result).sort(),
-      ...(elicitation === undefined ? {} : {
-        elicitation: {
-          ...elicitation,
-          serverScopedHostApproval: isBitsentryMcpToolApprovalElicitation(request.params),
-        },
-      }),
+      ...scopedElicitationField(elicitation, request.params),
     })
     activeClient.respondToServerRequest(request.id, decision.result)
   }
@@ -665,57 +897,7 @@ export async function executeCodex(
     activeClient.on('notification', onNotification)
     activeClient.on('serverRequest', handleServerRequest)
 
-    const mcpEndpoint = options.mcpEndpoint
-    const incidentInstructions = mcpEndpoint === undefined
-      ? undefined
-      : [
-          options.systemPrompt,
-          buildRunbookOnlyScope(mcpEndpoint.scopeOptions),
-        ].filter((instruction): instruction is string =>
-          instruction !== undefined && instruction.trim().length > 0,
-        ).join('\n\n')
-    const threadConfig = mcpEndpoint === undefined
-      ? undefined
-      : {
-          include_permissions_instructions: false,
-          include_apps_instructions: false,
-          include_collaboration_mode_instructions: false,
-          project_doc_max_bytes: 0,
-          features: { apps: false, plugins: false },
-          skills: { include_instructions: false },
-          mcp_servers: {
-            bitsentry: {
-              command: mcpEndpoint.command,
-              args: mcpEndpoint.args,
-              env: mcpEndpoint.env,
-            },
-          },
-        }
-    if (threadConfig !== undefined && mcpEndpoint !== undefined) {
-      const configuredHostTools = getHostTools()
-      log.info('[codex-provider] configured host tools', {
-        agentSessionId: mcpEndpoint.agentSessionId,
-        toolNames: configuredHostTools.map((hostTool) => hostTool.name),
-      })
-    }
-    const threadResult = asRecord(await activeClient.sendRequest('thread/start', {
-      cwd,
-      ...(threadConfig === undefined ? {} : { config: threadConfig }),
-      ...(incidentInstructions === undefined
-        ? {}
-        : {
-            baseInstructions: incidentInstructions,
-            developerInstructions: '',
-          }),
-    }))
-    const thread = asRecord(threadResult?.thread)
-    threadId =
-      readStringField(thread, 'id') ??
-      readStringField(threadResult, 'threadId') ??
-      threadId
-    if (isAbortSignalAborted(options.abortController.signal)) {
-      throw new Error('Codex turn cancelled before it started')
-    }
+    state.threadId = await startCodexThread(activeClient, options, cwd) ?? state.threadId
 
     // Register completion listener BEFORE starting the turn to avoid missing
     // events that arrive back-to-back with the turn/start response.
@@ -727,7 +909,7 @@ export async function executeCodex(
         options.abortController.signal.removeEventListener('abort', onTurnAbort)
       }
       const onTurnNotification = (notification: { method: string; params: unknown }) => {
-        if (isForeignThreadMessage(notification.params, threadId)) return
+        if (isForeignThreadMessage(notification.params, state.threadId)) return
         if (
           notification.method === 'turn/completed' ||
           notification.method === 'thread/completed'
@@ -781,101 +963,49 @@ export async function executeCodex(
     // Guard against unhandled rejection if turn/start throws before we await
     turnCompletion.catch(() => {})
 
-    const policies = getCodexPolicies(effectiveAccessLevel)
-    const effortValue = options.traitValues?.effort
-    const prompt = options.mcpEndpoint === undefined && options.systemPrompt?.trim()
-      ? [options.systemPrompt, options.prompt].join('\n\n')
-      : options.prompt
-    const turnStartPayload: Record<string, unknown> = {
-      threadId,
-      input: [{ type: 'text', text: prompt, text_elements: [] }],
-      approvalPolicy: policies.approvalPolicy,
-      sandboxPolicy: policies.sandboxPolicy,
-    }
-    if (typeof effortValue === 'string' && effortValue.length > 0) {
-      turnStartPayload.model_params = { reasoning: { effort: effortValue } }
-    }
-    const turnResult = asRecord(await activeClient.sendRequest('turn/start', turnStartPayload))
-    const turn = asRecord(turnResult?.turn)
-    activeTurnId =
-      readStringField(turn, 'id') ??
-      readStringField(turnResult, 'turnId')
-    if (threadId !== undefined && activeTurnId !== undefined) {
-      const steerThreadId = threadId
-      const steerTurnId = activeTurnId
-      // `expectedTurnId` makes Codex reject a steer that arrives after this turn ended.
-      options.onDelta?.({
-        type: 'steer_handle',
-        steer: async (text) => {
-          await activeClient.sendRequest('turn/steer', {
-            threadId: steerThreadId,
-            expectedTurnId: steerTurnId,
-            input: [{ type: 'text', text, text_elements: [] }],
-          })
-        },
-      })
-    }
+    state.activeTurnId = await startCodexTurn(
+      activeClient,
+      options,
+      effectiveAccessLevel,
+      state.threadId,
+    )
 
     // Wait for turn completion
     await turnCompletion
-    if (tokenUsage === undefined) {
+    if (state.tokenUsage === undefined) {
       await Promise.race([
-        tokenUsageSeen,
+        state.tokenUsageSeen,
         new Promise<void>((resolve) => setTimeout(resolve, 1000)),
       ])
     }
     turnSucceeded = !isAbortSignalAborted(options.abortController.signal)
   } catch (err: unknown) {
-    if (isAbortSignalAborted(options.abortController.signal)) {
-      options.onDelta?.({ type: 'status', status: 'cancelled' })
-    } else {
-      const normalizedError = normalizeCodexExecutionError(err)
-      log.error('[codex-provider] Execution error:', normalizedError)
-      options.onDelta?.({ type: 'status', status: 'failed' })
-      throw normalizedError
-    }
+    handleCodexExecutionError(options, err)
   } finally {
-    options.onDelta?.({ type: 'steer_handle', steer: null })
-    options.abortController.signal.removeEventListener('abort', onAbort)
-    client?.removeListener('notification', onNotification)
-    client?.removeListener('serverRequest', handleServerRequest)
-    const stderrTail = client?.getStderrTail(stderrMark).trim() ?? ''
-    if (stderrTail.length > 0) {
-      log.warn('[codex-provider] subprocess stderr tail', {
-        agentSessionId: options.mcpEndpoint?.agentSessionId ?? 'unknown',
-        stderrTail,
-      })
-    }
-    if (turnSucceeded && threadId !== undefined) {
-      // Unload the finished thread so a reused process does not accumulate them.
-      client?.sendRequest('thread/unsubscribe', { threadId }).catch(() => {})
-    } else {
-      // Failed or cancelled turns may leave the process in an unknown state.
-      lease.retire()
-    }
-    await lease.release()
-    if (scratchDirectory !== undefined) await rm(scratchDirectory, { recursive: true, force: true })
+    await cleanupCodexExecution({
+      options,
+      client,
+      lease,
+      scratchDirectory,
+      stderrMark,
+      turnSucceeded,
+      threadId: state.threadId,
+      onAbort,
+      onNotification,
+      handleServerRequest,
+    })
   }
 
   if (client === undefined && isAbortSignalAborted(options.abortController.signal)) {
     return { output: '', exitCode: -1 }
   }
 
-  let error: string | undefined
-  if (output.trim().length === 0) {
-    // Codex reports startup and config failures on stderr and then exits
-    // without ever sending an assistant message. Without this the caller only
-    // sees an empty string and cannot tell a refusal from a silent model.
-    const stderrTail = client?.getStderrTail(stderrMark).trim() ?? ''
-    if (stderrTail.length > 0) {
-      error = stderrTail
-    }
-  }
+  const error = codexEmptyOutputError(client, stderrMark, state.output)
 
   return {
-    output,
-    threadId,
-    tokenUsage,
+    output: state.output,
+    threadId: state.threadId,
+    tokenUsage: state.tokenUsage,
     error,
   }
 }

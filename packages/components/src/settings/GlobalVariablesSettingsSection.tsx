@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { JsonObject } from '../json.types'
+import { useMemo, useState, type ReactNode } from "react";
 import { Braces } from "lucide-react";
 import {
   useCreateGlobalVariable,
@@ -64,12 +65,12 @@ function validateDraft(
   draft: GlobalVariableDraft,
   globals: GlobalVariable[],
   currentId?: string,
-  t?: (key: string, options?: Record<string, unknown>) => string,
+  t?: (key: string, options?: JsonObject) => string,
 ): string | null {
   const translate = (
       key: string,
       defaultValue: string,
-      options?: Record<string, unknown>,
+      options?: JsonObject,
     ) => t?.(key, { defaultValue, ...options }) ?? defaultValue;
   const key = draft.key.trim();
   if (key.length === 0) {
@@ -119,46 +120,37 @@ const inputCls =
 interface VariablePanelProps {
   globalVariable: GlobalVariable;
   globals: GlobalVariable[];
+  draft: GlobalVariableDraft;
+  onDraftChange: (draft: GlobalVariableDraft) => void;
   onUpdate: (id: string, draft: GlobalVariableDraft) => Promise<void>;
-  onDelete: () => void | Promise<void>;
+  onDelete: () => boolean | Promise<boolean>;
   isPendingDelete: boolean;
 }
 
 function VariablePanel({
   globalVariable,
   globals,
+  draft,
+  onDraftChange,
   onUpdate,
   onDelete,
   isPendingDelete,
 }: VariablePanelProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState<GlobalVariableDraft>(() =>
-    toDraft(globalVariable),
-  );
 
-  // Re-sync draft when the upstream record updates (avoids stomping in-flight typing
-  // because we only sync when keys differ — the rare case where another client edits).
-  useEffect(() => {
-    setDraft((current) => {
-      if (current.key === "" && current.description === "" && !current.secure) {
-        return toDraft(globalVariable);
-      }
-      return current;
-    });
-  }, [globalVariable.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { status, saveError, schedule, cancel } = useDebouncedAutoSave({
+    value: draft,
+    onSave: (value) => onUpdate(globalVariable.id, value),
+    enabled: expanded,
+    validate: (value) => validateDraft(value, globals, globalVariable.id, t),
+  });
 
-  const { status, error } = useDebouncedAutoSave(
-    draft,
-    async (value) => {
-      await onUpdate(globalVariable.id, value);
-    },
-    {
-      enabled: expanded,
-      validate: (value) => validateDraft(value, globals, globalVariable.id, t),
-      validationKey: globals,
-    },
-  );
+  function editDraft(update: (current: GlobalVariableDraft) => GlobalVariableDraft) {
+    const next = update(draft);
+    onDraftChange(next);
+    schedule(next);
+  }
 
   let secureBadge: ReactNode = null;
   if (globalVariable.secure === true) {
@@ -186,16 +178,19 @@ function VariablePanel({
     );
   }
 
+  const validationError = validateDraft(draft, globals, globalVariable.id, t);
   let autoSaveError: ReactNode = null;
-  if (status === "error" && error !== null) {
-    autoSaveError = <p className="text-xs text-destructive">{error}</p>;
-  }
+  if (validationError !== null) autoSaveError = <p className="text-xs text-destructive">{validationError}</p>;
+  else if (saveError !== null) autoSaveError = <p className="text-xs text-destructive">{saveError}</p>;
 
   return (
     <div className="border border-border rounded-lg bg-card overflow-hidden">
       <button
         type="button"
-        onClick={() => { setExpanded((prev) => !prev); }}
+        onClick={() => {
+          if (expanded) cancel();
+          setExpanded(!expanded);
+        }}
         className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/50 transition-colors"
       >
         <span className="text-sm font-medium text-foreground truncate font-mono">
@@ -215,7 +210,9 @@ function VariablePanel({
       </button>
 
       {expanded && (
-        <div className="border-t border-border px-4 py-4 space-y-4">
+        <div
+          className="border-t border-border px-4 py-4 space-y-4"
+        >
           <div className="grid gap-3 md:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-foreground mb-1.5">
@@ -224,7 +221,7 @@ function VariablePanel({
               <input
                 value={draft.key}
                 onChange={(event) =>
-                  { setDraft((current) => ({ ...current, key: event.target.value })); }
+                  { editDraft((current) => ({ ...current, key: event.target.value })); }
                 }
                 className={`${inputCls} w-full`}
               />
@@ -237,13 +234,13 @@ function VariablePanel({
                 type={valueInputType}
                 value={draft.value ?? ""}
                 onChange={(event) =>
-                  { setDraft((current) => ({ ...current, value: event.target.value })); }
+                  { editDraft((current) => ({ ...current, value: event.target.value })); }
                 }
                 onFocus={() => {
                   const changesSecureMode =
                     (globalVariable.secure === true) !== draft.secure;
                   if (!changesSecureMode || draft.value !== undefined) return;
-                  setDraft((current) => ({ ...current, value: "" }));
+                  editDraft((current) => ({ ...current, value: "" }));
                 }}
                 placeholder={valuePlaceholder}
                 className={`${inputCls} w-full`}
@@ -256,7 +253,7 @@ function VariablePanel({
               <input
                 value={draft.description}
                 onChange={(event) =>
-                  { setDraft((current) => ({
+                  { editDraft((current) => ({
                     ...current,
                     description: event.target.value,
                   })); }
@@ -274,7 +271,7 @@ function VariablePanel({
               type="checkbox"
               checked={draft.secure}
               onChange={(event) =>
-                { setDraft((current) => {
+                { editDraft((current) => {
                   let nextValue = current.value;
                   if (globalVariable.secure === true && !event.target.checked) {
                     nextValue = undefined;
@@ -309,7 +306,9 @@ function VariablePanel({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void onDelete()}
+              onClick={async () => {
+                if (await onDelete()) cancel();
+              }}
               disabled={isPendingDelete}
             >
               {t("common.actions.delete")}
@@ -499,7 +498,7 @@ export function GlobalVariablesSettingsSection({
 }: GlobalVariablesSettingsSectionProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { data: globals = [], isLoading } = useGlobalVariables();
+  const { data: globals = [], isLoading, refetch } = useGlobalVariables();
   const createMutation = useCreateGlobalVariable();
   const updateMutation = useUpdateGlobalVariable();
   const deleteMutation = useDeleteGlobalVariable();
@@ -507,6 +506,18 @@ export function GlobalVariablesSettingsSection({
   const [createDraft, setCreateDraft] = useState<GlobalVariableDraft>(() =>
     toDraft(),
   );
+  const [drafts, setDrafts] = useState<Record<string, GlobalVariableDraft>>({});
+  const [draftGlobals, setDraftGlobals] = useState<GlobalVariable[] | null>(null);
+  if (!isLoading && draftGlobals !== globals) {
+    setDraftGlobals(globals);
+    setDrafts((current) => {
+      const next = { ...current };
+      for (const globalVariable of globals) {
+        if (next[globalVariable.id] === undefined) next[globalVariable.id] = toDraft(globalVariable);
+      }
+      return Object.fromEntries(Object.entries(next).filter(([id]) => globals.some((globalVariable) => globalVariable.id === id)));
+    });
+  }
 
   const sortedGlobals = useMemo(
     () => [...globals].sort((left, right) => left.key.localeCompare(right.key)),
@@ -534,12 +545,7 @@ export function GlobalVariablesSettingsSection({
     }
     try {
       const description = createDraft.description.trim();
-      const createPayload: {
-        key: string;
-        description?: string;
-        secure: boolean;
-        value?: string;
-      } = {
+      const createPayload: Parameters<typeof createMutation.mutateAsync>[0] = {
         key: createDraft.key.trim(),
         secure: createDraft.secure,
       };
@@ -552,6 +558,7 @@ export function GlobalVariablesSettingsSection({
 
       await createMutation.mutateAsync(createPayload);
       cancelCreate();
+      await refreshGlobals();
       toast({
         title: t("common.globalVariablesSettingsSection.globalVariableCreated"),
       });
@@ -571,14 +578,22 @@ export function GlobalVariablesSettingsSection({
     }
   };
 
-  const handleUpdate = async (id: string, draft: GlobalVariableDraft) => {
+  const refreshGlobals = async () => {
+    const blocked = Object.entries(drafts).flatMap(([id, draft]) =>
+      validateDraft(draft, globals, id, t) === null ? [] : [{ id, draft }]);
+    const fresh = (await refetch()).data ?? [];
+    for (const { id, draft } of blocked) {
+      const current = fresh.find((globalVariable) => globalVariable.id === id);
+      if (current === undefined || validateDraft(draft, fresh, id, t) !== null) continue;
+      if (JSON.stringify(toDraft(current)) === JSON.stringify(draft)) continue;
+      await updateGlobal(id, draft, false);
+    }
+    return fresh;
+  };
+
+  const updateGlobal = async (id: string, draft: GlobalVariableDraft, refresh = true) => {
     const description = draft.description.trim();
-    const patch: {
-      key: string;
-      description?: string;
-      secure: boolean;
-      value?: string;
-    } = {
+    const patch: Parameters<typeof updateMutation.mutateAsync>[0]["patch"] = {
       key: draft.key.trim(),
       secure: draft.secure,
     };
@@ -589,20 +604,24 @@ export function GlobalVariablesSettingsSection({
       patch.value = draft.value;
     }
 
-    await updateMutation.mutateAsync({
-      id,
-      patch,
-    });
+    await updateMutation.mutateAsync({ id, patch });
+    if (refresh) await refreshGlobals();
+  };
+
+  const handleUpdate = async (id: string, draft: GlobalVariableDraft) => {
+    await updateGlobal(id, draft);
   };
 
   const removeGlobal = async (globalVariable: GlobalVariable) => {
     try {
       await deleteMutation.mutateAsync(globalVariable.id);
+      await refreshGlobals();
       toast({
         title: t("common.globalVariablesSettingsSection.deletedVariable", {
           key: globalVariable.key,
         }),
       });
+      return true;
     } catch (error) {
       let description = t("common.globalVariablesSettingsSection.unknownError");
       if (error instanceof Error) {
@@ -616,6 +635,7 @@ export function GlobalVariablesSettingsSection({
         description,
         variant: "destructive",
       });
+      return false;
     }
   };
 
@@ -682,6 +702,10 @@ export function GlobalVariablesSettingsSection({
         key={globalVariable.id}
         globalVariable={globalVariable}
         globals={globals}
+        draft={drafts[globalVariable.id] ?? toDraft(globalVariable)}
+        onDraftChange={(draft) => {
+          setDrafts((current) => ({ ...current, [globalVariable.id]: draft }));
+        }}
         onUpdate={handleUpdate}
         onDelete={() => removeGlobal(globalVariable)}
         isPendingDelete={deleteMutation.isPending}

@@ -4,57 +4,60 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
 import { isMacPlatform, normalizeKeyName, type ShortcutKeys } from "./keys";
 
-const MAC_GLYPHS: Record<string, string> = {
-  mod: "⌘",
-  cmd: "⌘",
-  command: "⌘",
-  meta: "⌘",
-  shift: "⇧",
-  alt: "⌥",
-  option: "⌥",
-  ctrl: "⌃",
-  control: "⌃",
-  enter: "↵",
-  backspace: "⌫",
-  tab: "⇥",
-};
+const MAC_GLYPHS = new Map<string, string>([
+  ["mod", "⌘"],
+  ["cmd", "⌘"],
+  ["command", "⌘"],
+  ["meta", "⌘"],
+  ["shift", "⇧"],
+  ["alt", "⌥"],
+  ["option", "⌥"],
+  ["ctrl", "⌃"],
+  ["control", "⌃"],
+  ["enter", "↵"],
+  ["backspace", "⌫"],
+  ["tab", "⇥"],
+]);
 
 // Key names printed on Windows and Linux keyboards; drawn capitalised ("ctrl" becomes "Ctrl"), never translated.
-const OTHER_KEY_NAMES: Record<string, string> = {
-  mod: "ctrl",
-  control: "ctrl",
-  meta: "win",
-  cmd: "win",
-  command: "win",
-  option: "alt",
-};
+const OTHER_KEY_NAMES = new Map<string, string>([
+  ["mod", "ctrl"],
+  ["control", "ctrl"],
+  ["meta", "win"],
+  ["cmd", "win"],
+  ["command", "win"],
+  ["option", "alt"],
+]);
 
-const OTHER_SYMBOLS: Record<string, string> = {
-  enter: "↵",
-  backspace: "⌫",
-};
+const OTHER_SYMBOLS = new Map<string, string>([
+  ["enter", "↵"],
+  ["backspace", "⌫"],
+]);
 
-const SHARED_KEY_NAMES: Record<string, string> = {
-  escape: "esc",
-  delete: "del",
-};
+const SHARED_KEY_NAMES = new Map<string, string>([
+  ["escape", "esc"],
+  ["delete", "del"],
+]);
 
-const ARROW_ICONS: Record<string, typeof ArrowUp> = {
-  arrowup: ArrowUp,
-  arrowdown: ArrowDown,
-  arrowleft: ArrowLeft,
-  arrowright: ArrowRight,
-};
+function arrowIcon(token: string): ReactNode {
+  switch (normalizeKeyName(token)) {
+    case "arrowup": return <ArrowUp className="size-3" aria-hidden="true" />;
+    case "arrowdown": return <ArrowDown className="size-3" aria-hidden="true" />;
+    case "arrowleft": return <ArrowLeft className="size-3" aria-hidden="true" />;
+    case "arrowright": return <ArrowRight className="size-3" aria-hidden="true" />;
+    default: return null;
+  }
+}
 
 const MODIFIER_TOKENS = new Set(["mod", "cmd", "command", "meta", "shift", "alt", "option", "ctrl", "control"]);
 
 /** The text drawn on a keycap for one token on this platform. */
 export function keyGlyph(token: string, isMac: boolean = isMacPlatform()): string {
   const lower = token.toLowerCase();
-  const symbol = isMac ? MAC_GLYPHS[lower] : OTHER_SYMBOLS[lower];
+  const symbol = isMac ? MAC_GLYPHS.get(lower) : OTHER_SYMBOLS.get(lower);
   if (symbol !== undefined) return symbol;
   const normalized = normalizeKeyName(token);
-  const name = (isMac ? undefined : OTHER_KEY_NAMES[lower]) ?? SHARED_KEY_NAMES[normalized] ?? normalized;
+  const name = (isMac ? undefined : OTHER_KEY_NAMES.get(lower)) ?? SHARED_KEY_NAMES.get(normalized) ?? normalized;
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -81,8 +84,8 @@ export function Keycap({ children, className }: { children: ReactNode; className
 }
 
 function KeycapContent({ token, isMac }: { token: string; isMac: boolean }) {
-  const Arrow = ARROW_ICONS[normalizeKeyName(token)];
-  if (Arrow !== undefined) return <Arrow className="size-3" aria-hidden="true" />;
+  const arrow = arrowIcon(token);
+  if (arrow !== null) return arrow;
   return <>{keyGlyph(token, isMac)}</>;
 }
 

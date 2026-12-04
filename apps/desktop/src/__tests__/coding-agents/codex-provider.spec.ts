@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
@@ -81,9 +82,9 @@ rl.on('line', (line) => {
   return { binaryPath, cwd, logPath, argsPath }
 }
 
-async function readLoggedCodexMessages(logPath: string): Promise<Array<Record<string, unknown>>> {
+async function readLoggedCodexMessages(logPath: string): Promise<Array<JsonObject>> {
   const contents = await readFile(logPath, 'utf8').catch(() => '')
-  return contents.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
+  return contents.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as JsonObject)
 }
 
 async function createHostApprovalCodexAppServer(): Promise<{

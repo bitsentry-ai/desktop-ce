@@ -1,4 +1,4 @@
-import i18next, { type i18n as I18nType } from "i18next";
+import i18next, { type i18n as I18nType, type ResourceLanguage } from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
 
@@ -18,7 +18,7 @@ import enUSNavigation from "./locales/en-US/navigation.json";
 import enUSDashboard from "./locales/en-US/dashboard.json";
 import enUSIncidents from "./locales/en-US/incidents.json";
 
-type NamespaceResource = Record<string, unknown>;
+type NamespaceResource = ResourceLanguage;
 type DeferredLocale = Exclude<SupportedLocale, "en-US">;
 type NamespaceLoader = () => Promise<{ default: NamespaceResource }>;
 
@@ -142,7 +142,7 @@ function mergeLocaleResources(
   loadedLocales.add(locale);
 }
 
-export const fallbackLng: Record<string, string[]> = {
+export const fallbackLng = {
   default: [DEFAULT_LOCALE],
   ...Object.fromEntries(
     SUPPORTED_LOCALES.map((locale) => [

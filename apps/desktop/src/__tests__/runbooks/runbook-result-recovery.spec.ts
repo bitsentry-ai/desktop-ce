@@ -1,3 +1,4 @@
+import type { DbRow, WhereInput } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -53,12 +54,12 @@ function makeCompletedSnapshot(): RunbookExecutionRecord {
 }
 
 class InMemoryRunbookResultDatabase {
-  readonly updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = []
+  readonly updates: Array<{ where: { id: string }; data: DbRow }> = []
   control: { heartbeatAt?: string | null; cancelRequestedAt?: string | null; completedAt?: string | null } | null = null
-  readonly auditEntries: Array<Record<string, unknown>> = []
+  readonly auditEntries: Array<DbRow> = []
 
   readonly auditLog = {
-    create: async ({ data }: { data: Record<string, unknown> }) => {
+    create: async ({ data }: { data: DbRow }) => {
       this.auditEntries.push(data)
       return {}
     },
@@ -66,7 +67,7 @@ class InMemoryRunbookResultDatabase {
 
   readonly investigationSession = {
     create: async () => ({}),
-    update: async (input: { where: { id: string }; data: Record<string, unknown> }) => {
+    update: async (input: { where: { id: string }; data: DbRow }) => {
       this.updates.push(input)
       return {}
     },
@@ -84,14 +85,14 @@ class InMemoryRunbookResultDatabase {
     ],
   }
 
-  async $executeRawUnsafe(query: string): Promise<unknown> {
+  async $executeRawUnsafe(query: string): Promise<null> {
     if (query.includes('"completedAt" =')) {
       this.control = {
         ...this.control,
         completedAt: '2026-07-13T00:02:00.000Z',
       }
     }
-    return 1
+    return null
   }
 
   async $queryRawUnsafe<T>(): Promise<T[]> {
@@ -115,11 +116,11 @@ class EventJournalDatabase {
     executionSnapshotJson: JSON.stringify(this.snapshot),
   }
   readonly journal = new Set<string>()
-  readonly updates: Array<Record<string, unknown>> = []
-  readonly auditEntries: Array<Record<string, unknown>> = []
+  readonly updates: Array<DbRow> = []
+  readonly auditEntries: Array<DbRow> = []
 
   readonly auditLog = {
-    create: async ({ data }: { data: Record<string, unknown> }) => {
+    create: async ({ data }: { data: DbRow }) => {
       this.auditEntries.push(data)
       return {}
     },
@@ -127,27 +128,31 @@ class EventJournalDatabase {
 
   readonly investigationSession = {
     create: () => Promise.resolve({}),
-    update: ({ data }: { data: Record<string, unknown> }) => {
+    update: ({ data }: { data: DbRow }) => {
       this.updates.push(data)
       const saved = JSON.parse(String(data.executionSnapshotJson)) as RunbookExecutionRecord
       this.snapshot = saved
       Object.assign(this.row, data)
       return Promise.resolve({})
     },
-    updateMany: ({ data, where }: { data: Record<string, unknown>; where?: Record<string, unknown> }) => {
+    updateMany: ({ data, where }: { data: DbRow; where?: WhereInput }) => {
       if (where?.id !== this.row.id) return Promise.resolve({ count: 0 })
       const directStatus = where.status
-      const allowedStatuses = Array.isArray(where.OR)
-        ? where.OR
-          .filter((condition): condition is Record<string, unknown> =>
-            typeof condition === 'object' && condition !== null,
+      let allowedStatuses: Array<unknown> = []
+      if (Array.isArray(where.OR)) {
+        const conditions: unknown[] = where.OR
+        allowedStatuses = conditions
+          .filter((condition): condition is { status: unknown } =>
+            typeof condition === 'object' && condition !== null && 'status' in condition,
           )
           .map((condition) => condition.status)
-        : []
-      const statusMatches =
-        directStatus === undefined
-          ? allowedStatuses.length === 0 || allowedStatuses.includes(this.row.status)
-          : this.row.status === directStatus
+      }
+      let statusMatches: boolean
+      if (directStatus === undefined) {
+        statusMatches = allowedStatuses.length === 0 || allowedStatuses.includes(this.row.status)
+      } else {
+        statusMatches = this.row.status === directStatus
+      }
       if (!statusMatches) return Promise.resolve({ count: 0 })
 
       Object.assign(this.row, data)
@@ -162,10 +167,7 @@ class EventJournalDatabase {
       return Promise.resolve({
         ...this.row,
         startedAt: new Date(this.row.startedAt),
-        completedAt:
-          this.row.completedAt === null
-            ? null
-            : new Date(this.row.completedAt),
+        completedAt: this.row.completedAt === null ? null : new Date(this.row.completedAt),
         updatedAt: new Date(this.row.updatedAt),
       })
     },
@@ -173,7 +175,7 @@ class EventJournalDatabase {
     findMany: () => Promise.resolve([]),
   }
 
-  $executeRawUnsafe(query: string): Promise<unknown> {
+  $executeRawUnsafe(query: string): Promise<null> {
     const eventId = query.match(/VALUES \(\s*'[^']+',\s*'([^']+)'/)?.[1]
     if (eventId !== undefined) {
       this.journal.add(eventId)
@@ -212,12 +214,12 @@ class TerminalSnapshotRecoveryDatabase {
     updatedAt: this.snapshot.startedAt,
     executionSnapshotJson: JSON.stringify(this.snapshot),
   }
-  readonly updates: Array<Record<string, unknown>> = []
+  readonly updates: Array<DbRow> = []
 
   readonly investigationSession = {
     create: async () => ({}),
     update: async () => ({}),
-    updateMany: async ({ data, where }: { data: Record<string, unknown>; where?: Record<string, unknown> }) => {
+    updateMany: async ({ data, where }: { data: DbRow; where?: WhereInput }) => {
       if (where?.id !== this.row.id || where.status !== this.row.status) {
         return { count: 0 }
       }
@@ -228,18 +230,15 @@ class TerminalSnapshotRecoveryDatabase {
     findUnique: async () => ({
       ...this.row,
       startedAt: new Date(this.row.startedAt),
-      completedAt:
-        this.row.completedAt === null
-          ? null
-          : new Date(this.row.completedAt),
+      completedAt: this.row.completedAt === null ? null : new Date(this.row.completedAt),
       updatedAt: new Date(this.row.updatedAt),
     }),
     findFirst: async () => null,
     findMany: async () => this.row.status === 'running' ? [this.row] : [],
   }
 
-  async $executeRawUnsafe(): Promise<unknown> {
-    return 0
+  async $executeRawUnsafe(): Promise<null> {
+    return null
   }
 
   async $queryRawUnsafe<T>(): Promise<T[]> {

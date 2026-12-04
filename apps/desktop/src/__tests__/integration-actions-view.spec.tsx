@@ -4,10 +4,9 @@ import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IntegrationOperationWithPolicy as IntegrationOperation } from '@bitsentry-ce/components/services/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { spyOnTranslation } from './helpers/spyOnTranslation'
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}))
+spyOnTranslation((key) => key)
 
 import {
   IntegrationActionsView,

@@ -1,3 +1,4 @@
+import type { JsonInputObject } from '../json.types'
 import type {
   AgentIteration,
   AgentErrorCode,
@@ -30,7 +31,7 @@ export type RuntimeProjectionEvent =
       timestamp: string;
       toolName: string;
       toolCallId: string;
-      input: Record<string, unknown>;
+      input: JsonInputObject;
     }
   | {
       type: "tool_update";
@@ -221,9 +222,11 @@ export function appendSteerToThreadSnapshot(
   if (last?.kind === "agent") {
     // Work that has not shown anything yet continues after the steer instead
     // of leaving an empty agent message behind.
-    messages = hasVisibleAgentWork(last)
-      ? [...messages.slice(0, -1), closeAgentMessage(last, input.timestamp)]
-      : messages.slice(0, -1);
+    if (hasVisibleAgentWork(last)) {
+      messages = [...messages.slice(0, -1), closeAgentMessage(last, input.timestamp)];
+    } else {
+      messages = messages.slice(0, -1);
+    }
   }
 
   return {

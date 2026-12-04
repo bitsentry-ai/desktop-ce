@@ -2,19 +2,23 @@
 
 import React from "react";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { StructuredOutputDisplay } from "@bitsentry-ce/components/runbook/StructuredOutputDisplay";
 import {
   expandJsonWhitespaceEscapes,
   formatJsonBlockForDisplay,
   formatStructuredValue,
 } from "@bitsentry-ce/components/lib/jsonDisplay";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+function renderWithLocale(ui: React.ReactElement) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
+  return render(
+    <I18nProvider localeState={localeState}>
+      {ui}
+    </I18nProvider>,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -151,7 +155,7 @@ describe("formatJsonBlockForDisplay", () => {
 
 describe("StructuredOutputDisplay", () => {
   function renderEvidenceOutput() {
-    return render(
+    return renderWithLocale(
       <StructuredOutputDisplay
         structuredOutput={{
           verificationMethod: "source_evidence",
@@ -186,7 +190,7 @@ describe("StructuredOutputDisplay", () => {
   });
 
   it("leaves short values inline without a scroll region", () => {
-    const { container } = render(
+    const { container } = renderWithLocale(
       <StructuredOutputDisplay
         structuredOutput={{ verificationMethod: "source_evidence" }}
       />,
@@ -199,7 +203,7 @@ describe("StructuredOutputDisplay", () => {
 
 describe("StructuredOutputDisplay collapsing", () => {
   it("collapses extracted fields behind their heading when asked", () => {
-    const { container } = render(
+    const { container } = renderWithLocale(
       <StructuredOutputDisplay
         collapsed
         structuredOutput={{ verificationMethod: "source_evidence", count: 2 }}
@@ -209,12 +213,12 @@ describe("StructuredOutputDisplay collapsing", () => {
     expect(details).not.toBeNull();
     expect(details?.open).toBe(false);
     expect(details?.querySelector("summary")?.textContent).toContain(
-      "common.structuredOutputDisplay.structuredOutput",
+      "Structured output",
     );
   });
 
   it("keeps a log filter error visible", () => {
-    const { container } = render(
+    const { container } = renderWithLocale(
       <StructuredOutputDisplay
         collapsed
         metadata={{ logFilter: { error: "Bad pattern", matchCount: 0, groupNames: [] } }}
@@ -225,7 +229,7 @@ describe("StructuredOutputDisplay collapsing", () => {
   });
 
   it("stays open by default", () => {
-    const { container } = render(
+    const { container } = renderWithLocale(
       <StructuredOutputDisplay structuredOutput={{ a: 1 }} />,
     );
     expect(container.querySelector("details")).toBeNull();

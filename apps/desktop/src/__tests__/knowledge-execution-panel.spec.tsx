@@ -3,22 +3,18 @@
 import { webcrypto } from 'node:crypto'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { IntegrationResource } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnIncidentTranslation } from './helpers/spyOnIncidentTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // Keys are returned as they are, except where a value is interpolated: those use the real en-US text, so a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const english = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/i18n/src/locales/en-US/incidents.json'), 'utf8')) as Record<string, string>
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  return { useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => options === undefined ? key : fill(english[key] ?? key, options) }) }
-})
+spyOnIncidentTranslation()
 
 import { KnowledgeExecutionPanel } from '@bitsentry-ce/components/investigation/KnowledgeExecutionPanel'
 import IncidentIntegrationsRail from '@bitsentry-ce/components/investigation/IncidentIntegrationsRail'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
-import type { BitsentryServicePorts, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import type { BitsentryServicePorts, RunbookRecord, RunbookExecutionRecord } from '@bitsentry-ce/components/services/contracts'
+import { createRunbookServices } from './helpers/createRunbookServices'
 
 const label = (suffix: string) => `incidents.knowledge.${suffix}`
 
@@ -27,18 +23,26 @@ function runbook(revisionNumber: number, command = 'uptime'): RunbookRecord {
     id: 'rb-1', title: 'Check uptime', description: '', revisionNumber,
     createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z',
     actions: [{ id: 'a1', type: 'shell', title: 'Uptime', command }],
-  } as unknown as RunbookRecord
+  } satisfies RunbookRecord
 }
 
+type KnowledgeWorld = {
+  catalog: RunbookRecord[];
+  listFails: boolean;
+  executeFails: boolean;
+  executions: number;
+  execution: RunbookExecutionRecord;
+};
+
 function setup(initial: RunbookRecord[] = [runbook(1)]) {
-  const world = {
+  const world: KnowledgeWorld = {
     catalog: initial, listFails: false, executeFails: false, executions: 0,
     execution: {
-      runbookId: 'rb-1', runbookTitle: 'Check uptime', status: 'running', startedAt: '2026-09-30T09:10:00.000Z', source: 'manual',
+      executionId: 'exec-0', runbookId: 'rb-1', runbookTitle: 'Check uptime', status: 'running', startedAt: '2026-09-30T09:10:00.000Z', source: 'manual',
       steps: [{ actionId: 'a1', order: 1, type: 'shell', title: 'Uptime', status: 'completed', output: 'up 3 days' }],
-    } as Record<string, unknown>,
+    } satisfies RunbookExecutionRecord,
   }
-  const runbooks = {
+  const runbooks = createRunbookServices({
     list: vi.fn(async () => {
       if (world.listFails) {
         throw new Error('offline')
@@ -46,23 +50,27 @@ function setup(initial: RunbookRecord[] = [runbook(1)]) {
       return world.catalog
     }),
     getExecution: vi.fn(async (id: string) => ({ ...world.execution, executionId: id })),
-    execute: vi.fn(async (request: { requestKey: string }) => {
+    execute: vi.fn(async () => {
       if (world.executeFails) {
         throw new Error('unconfirmed')
       }
       world.executions += 1
-      return { executionId: `exec-${String(world.executions)}`, resultId: 'result', requestKey: request.requestKey }
+      return { executionId: `exec-${String(world.executions)}`, resultId: 'result' }
     }),
-  }
-  return { world, runbooks, services: { runbooks } as unknown as BitsentryServicePorts }
+  })
+  return { world, runbooks, services: { runbooks } }
 }
 
 function renderPanel(services: BitsentryServicePorts, props: { active?: boolean } = {}) {
-  return render(
-    <BitsentryServicesProvider services={services}>
-      <KnowledgeExecutionPanel threadId="thread-1" disabled={false} {...props} />
-    </BitsentryServicesProvider>,
+  const queryClient = new QueryClient()
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <KnowledgeExecutionPanel threadId="thread-1" disabled={false} {...props} />
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   )
+  return { ...view, queryClient }
 }
 
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -85,7 +93,10 @@ const approveBox = () => screen.getByLabelText(label('approveExecution')) as HTM
 
 beforeEach(() => {
   // jsdom lacks the pointer and scroll APIs the Radix Select uses.
-  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined, scrollIntoView: () => undefined })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = () => undefined
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
@@ -153,7 +164,7 @@ describe('KnowledgeExecutionPanel', () => {
     run()
     await waitFor(() => { expect(runbooks.execute).toHaveBeenCalledTimes(2) })
 
-    const keys = runbooks.execute.mock.calls.map(([request]) => request.requestKey)
+    const keys = vi.mocked(runbooks.execute).mock.calls.map(([request]) => request.requestKey)
     expect(keys[0]).not.toBe(keys[1])
   })
 
@@ -170,14 +181,14 @@ describe('KnowledgeExecutionPanel', () => {
     run()
     await waitFor(() => { expect(runbooks.execute).toHaveBeenCalledTimes(2) })
 
-    const [first, retry] = runbooks.execute.mock.calls.map(([request]) => request.requestKey)
+    const [first, retry] = vi.mocked(runbooks.execute).mock.calls.map(([request]) => request.requestKey)
     expect(retry).toBe(first)
 
     fireEvent.change(screen.getByLabelText(label('parameters')), { target: { value: '{"host":"sandbox"}' } })
     fireEvent.click(approveBox())
     run()
     await waitFor(() => { expect(runbooks.execute).toHaveBeenCalledTimes(3) })
-    expect(runbooks.execute.mock.calls[2]?.[0].requestKey).not.toBe(first)
+    expect(vi.mocked(runbooks.execute).mock.calls[2]?.[0].requestKey).not.toBe(first)
   })
 
   it('does not show the previous run while the next run is loading', async () => {
@@ -187,8 +198,8 @@ describe('KnowledgeExecutionPanel', () => {
     run()
     await waitFor(() => { expect(screen.getByText(/up 3 days/)).toBeTruthy() })
 
-    let finish!: (value: { executionId: string }) => void
-    runbooks.getExecution.mockImplementationOnce(() => new Promise<{ executionId: string }>((resolve) => { finish = resolve }))
+    let finish!: (value: RunbookExecutionRecord) => void
+    vi.mocked(runbooks.getExecution).mockImplementationOnce(() => new Promise<RunbookExecutionRecord>((resolve) => { finish = resolve }))
     fireEvent.click(approveBox())
     run()
     await waitFor(() => { expect(runbooks.execute).toHaveBeenCalledTimes(2) })
@@ -198,7 +209,7 @@ describe('KnowledgeExecutionPanel', () => {
     })
 
     expect(screen.queryByText(/up 3 days/)).toBeNull()
-    await act(async () => { finish({ ...world.execution, executionId: 'exec-2', status: 'completed', steps: [{ actionId: 'a1', order: 1, type: 'shell', title: 'Uptime', status: 'completed', output: 'up 4 days' }] } as { executionId: string }) })
+    await act(async () => { finish({ ...world.execution, executionId: 'exec-2', status: 'completed', steps: [{ actionId: 'a1', order: 1, type: 'shell', title: 'Uptime', status: 'completed', output: 'up 4 days' }] }) })
     expect(await screen.findByText(/up 4 days/)).toBeTruthy()
   })
 
@@ -289,16 +300,18 @@ describe('KnowledgeExecutionPanel', () => {
     await screen.findByText(/up 3 days/)
 
     view.rerender(
-      <BitsentryServicesProvider services={services}>
-        <KnowledgeExecutionPanel threadId="thread-1" disabled={false} active={false} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={view.queryClient}>
+        <BitsentryServicesProvider services={services}>
+          <KnowledgeExecutionPanel threadId="thread-1" disabled={false} active={false} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     )
 
     expect(screen.queryByRole('button', { name: new RegExp(`${label('picker.placeholder')}|Check uptime`) })).toBeNull()
     expect(screen.getByText(/up 3 days/)).toBeTruthy()
-    const before = runbooks.getExecution.mock.calls.length
+    const before = vi.mocked(runbooks.getExecution).mock.calls.length
     await tick(2200)
-    expect(runbooks.getExecution.mock.calls.length).toBeGreaterThan(before)
+    expect(vi.mocked(runbooks.getExecution).mock.calls.length).toBeGreaterThan(before)
   })
 })
 
@@ -313,9 +326,11 @@ describe('the integrations rail sources view', () => {
     const rows = { current: [resource(true)] }
     const resources = { list: vi.fn(async () => rows.current), select: vi.fn(async () => undefined) }
     render(
-      <BitsentryServicesProvider services={services}>
-        <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <BitsentryServicesProvider services={services}>
+          <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     )
     await review()
     run()
@@ -332,9 +347,11 @@ describe('the integrations rail sources view', () => {
     const { services } = setup()
     const resources = { list: vi.fn(async () => [resource(false)]), select: vi.fn(async () => undefined) }
     render(
-      <BitsentryServicesProvider services={services}>
-        <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <BitsentryServicesProvider services={services}>
+          <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     )
     await screen.findByText(/Failover guide/)
 

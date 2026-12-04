@@ -1,11 +1,12 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from "vitest";
 
 import { createDesktopStateHandlers } from "../src/features/desktop-state/desktop-state.handlers";
 import { DesktopRunbookStore } from "../src/features/runbooks/desktop-runbook.store";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject;
 
-function matches(row: Row, where: Record<string, unknown> | undefined): boolean {
+function matches(row: Row, where: JsonObject | undefined): boolean {
   if (where === undefined) return true;
   return Object.entries(where).every(([key, value]) => row[key] === value);
 }
@@ -13,13 +14,13 @@ function matches(row: Row, where: Record<string, unknown> | undefined): boolean 
 function table(rows: Row[]) {
   return {
     count: async () => rows.length,
-    findMany: async (args: { where?: Record<string, unknown> } = {}) =>
+    findMany: async (args: { where?: JsonObject } = {}) =>
       rows.filter((row) => matches(row, args.where)).map((row) => ({ ...row })),
-    findUnique: async (args: { where?: Record<string, unknown> }) => {
+    findUnique: async (args: { where?: JsonObject }) => {
       const row = rows.find((candidate) => matches(candidate, args.where));
       return row === undefined ? null : { ...row };
     },
-    deleteMany: async (args: { where?: Record<string, unknown> } = {}) => {
+    deleteMany: async (args: { where?: JsonObject } = {}) => {
       for (let index = rows.length - 1; index >= 0; index -= 1) {
         if (matches(rows[index], args.where)) rows.splice(index, 1);
       }
@@ -30,13 +31,13 @@ function table(rows: Row[]) {
       rows.push(row);
       return { ...row };
     },
-    updateMany: async (args: { where: Record<string, unknown>; data: Row }) => {
+    updateMany: async (args: { where: JsonObject; data: Row }) => {
       for (const row of rows) {
         if (matches(row, args.where)) Object.assign(row, args.data);
       }
       return { count: rows.filter((row) => matches(row, args.where)).length };
     },
-    upsert: async (args: { where: Record<string, unknown>; update: Row; create: Row }) => {
+    upsert: async (args: { where: JsonObject; update: Row; create: Row }) => {
       const existing = rows.find((row) => matches(row, args.where));
       if (existing !== undefined) {
         Object.assign(existing, args.update);

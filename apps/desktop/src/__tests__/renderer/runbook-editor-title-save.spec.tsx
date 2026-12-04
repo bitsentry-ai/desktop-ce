@@ -2,13 +2,15 @@
 import React, { type ComponentProps } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
+import { installI18n, I18nProvider, loadNamespaces } from "@bitsentry-ce/i18n";
 import DesktopRunbookPage from "@bitsentry-ce/components/desktop/DesktopRunbookPage";
+import { installRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/useRunbookCatalogFlow";
+import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
 import type { SortableItemProps } from "@bitsentry-ce/components/desktop/runbook/RunbookActionList";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { createDesktopLocalBitsentryServices } from "@bitsentry-ce/components/services/desktop-local-services";
@@ -17,11 +19,16 @@ import type { RunbookRecord } from "@bitsentry-ce/components/services";
 
 // jsdom has no layout APIs; drag and drop (on import) and the editor's scrolling use them.
 vi.hoisted(() => {
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  if (globalThis.ResizeObserver === undefined) {
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, writable: true, value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } });
+  }
+  if (globalThis.PointerEvent === undefined) {
+    Object.defineProperty(globalThis, "PointerEvent", { configurable: true, writable: true, value: MouseEvent });
+  }
   Element.prototype.scrollIntoView ??= () => {};
   // The preload bridge: nothing pushes events, and other calls have no data.
   const unsubscribe = () => {};
@@ -31,12 +38,12 @@ vi.hoisted(() => {
     {},
     { get: (_target, name) => (String(name).startsWith("on") ? subscribe : noData) },
   );
-  const namespaces: Record<string, unknown> = {
-    updater: { getState: async () => ({ status: "idle" }), onState: subscribe },
-  };
+  const namespaces = new Map<string, unknown>([
+    ["updater", { getState: async () => ({ status: "idle" }), onState: subscribe }],
+  ]);
   (window as { bitsentry?: unknown }).bitsentry = new Proxy(
     {},
-    { get: (_target, name) => namespaces[String(name)] ?? quietNamespace },
+    { get: (_target, name) => namespaces.get(String(name)) ?? quietNamespace },
   );
 });
 
@@ -57,9 +64,16 @@ const dragDropRuntime = {
 // The app loads the runbooks texts before it opens the screen; so does this test.
 beforeAll(() => loadNamespaces(["runbooks"]));
 
+let stopUpdates: Array<() => void> = [];
+let failMeta = false;
+
 afterEach(() => {
   cleanup();
+  for (const stop of stopUpdates) stop();
+  stopUpdates = [];
+  failMeta = false;
   localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 /**
@@ -76,6 +90,7 @@ function createMainProcess(initial: RunbookRecord) {
       case "runbooks:get":
         return structuredClone(stored) as T;
       case "runbooks:updateMeta":
+        if (failMeta) throw new Error("disk full");
         return new Promise<T>((resolve) => {
           pending.push(() => {
             // Like the real store: the details change, the revision does not.
@@ -113,20 +128,29 @@ function createMainProcess(initial: RunbookRecord) {
 
 function renderEditor(runbook: RunbookRecord) {
   const main = createMainProcess(runbook);
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
+  const queryClient = new QueryClient();
+  const services = createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke });
+  const navbar = installNavbar(queryClient, services);
+  const router = createMemoryRouter([{
+    path: "*",
+    element: <DesktopRunbookPage ipcInvoke={main.ipcInvoke} captureDesktopAnalyticsEvent={() => {}} dragDropRuntime={dragDropRuntime} />,
+  }], { initialEntries: ["/"] });
+  router.subscribe(() => { navbar.navigate(router.state.location.pathname, router.state.location.search); });
+  void router.navigate(`/runbooks?id=${runbook.id}`);
+  stopUpdates = [
+    installRunbookCatalogUpdates(queryClient, () => undefined),
+    navbar.dispose,
+    () => { router.dispose(); },
+  ];
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <BitsentryServicesProvider
-        services={createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke })}
+        services={services}
       >
-        <I18nProvider locale="en-US" detectLocale={false}>
+        <I18nProvider localeState={localeState}>
           <TooltipProvider>
-            <MemoryRouter initialEntries={[`/runbooks?id=${runbook.id}`]}>
-              <DesktopRunbookPage
-                ipcInvoke={main.ipcInvoke}
-                captureDesktopAnalyticsEvent={() => {}}
-                dragDropRuntime={dragDropRuntime}
-              />
-            </MemoryRouter>
+            <RouterProvider router={router} />
           </TooltipProvider>
         </I18nProvider>
       </BitsentryServicesProvider>
@@ -162,5 +186,26 @@ describe("runbook editor", () => {
     expect(screen.getByPlaceholderText("./scripts/fetch-logs.sh --since 1h")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add first action" })).toBeNull();
     expect(screen.getByPlaceholderText<HTMLInputElement>("Runbook title").value).toBe("Renamed");
+  });
+
+  it.each([false, true])("reverts the title when the metadata save fails (step opened first: %s)", async (openStep) => {
+    failMeta = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderEditor({
+      id: "rb-1", title: "Original", description: "", revisionNumber: 1,
+      createdAt: "2026-11-17T00:00:00.000Z", updatedAt: "2026-11-17T00:00:00.000Z",
+      actions: [{ id: "a", type: "shell", title: "Check disk", command: "df -h" }],
+    });
+    const title = await screen.findByPlaceholderText("Runbook title");
+    if (openStep) {
+      await user.click(screen.getByText("Check disk"));
+      await screen.findByDisplayValue("df -h");
+    }
+    await user.tripleClick(title);
+    await user.keyboard("Renamed");
+    await user.click(document.body);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByPlaceholderText<HTMLInputElement>("Runbook title").value).toBe("Original");
   });
 });

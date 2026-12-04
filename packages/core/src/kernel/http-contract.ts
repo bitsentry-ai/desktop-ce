@@ -1,5 +1,16 @@
-export type HttpMethod = "GET" | "POST";
-export type HttpRequestEncoding = "none" | "query" | "body";
+import { z } from "zod";
+
+export const httpMethodSchema = z.enum([
+  "GET",
+  "POST",
+]);
+export type HttpMethod = z.infer<typeof httpMethodSchema>;
+export const httpRequestEncodingSchema = z.enum([
+  "none",
+  "query",
+  "body",
+]);
+export type HttpRequestEncoding = z.infer<typeof httpRequestEncodingSchema>;
 
 export interface HttpSchema<TOutput = unknown> {
   parse(input: unknown): TOutput;

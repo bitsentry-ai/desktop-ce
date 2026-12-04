@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { useCallback, useState } from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { webcrypto } from 'node:crypto'
 import {
@@ -12,35 +13,29 @@ import {
   type IntegrationWriteRuntime,
 } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnIncidentTranslation } from '../helpers/spyOnIncidentTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // Keys are returned as they are, except where a value is interpolated: those use the real en-US text, so a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const english = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/i18n/src/locales/en-US/incidents.json'), 'utf8')) as Record<string, string>
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  return { useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => options === undefined ? key : fill(english[key] ?? key, options) }) }
-})
+spyOnIncidentTranslation()
 
 import IncidentIntegrationsRail, {
   IntegrationsRailTriggers,
   useIntegrationsRailState,
+  usePolledResourceRows,
 } from '@bitsentry-ce/components/investigation/IncidentIntegrationsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
 import type { IntegrationDelivery, IntegrationDeliveriesPort } from '@bitsentry-ce/components/investigation/IntegrationDeliveriesView'
 import type { IntegrationResourcesPort } from '@bitsentry-ce/components/investigation/IntegrationSourcesView'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
-import type { BitsentryServicePorts, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import type { RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import { createRunbookServices } from "../helpers/createRunbookServices";
 
 const connectionId = '11111111-1111-4111-8111-111111111111'
 const runbook = {
   id: 'rb-1', title: 'Check uptime', description: '', revisionNumber: 1,
   createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z',
   actions: [{ id: 'a1', type: 'shell', title: 'Uptime', command: 'uptime' }],
-} as unknown as RunbookRecord
-const services = {
-  runbooks: { list: async () => [runbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1' }) },
-} as unknown as BitsentryServicePorts
+} satisfies RunbookRecord
+const services = { runbooks: createRunbookServices({ list: async () => [runbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1', resultId: 'result-1' }) }) }
 
 function ticket(overrides: Partial<IntegrationResource> = {}): IntegrationResource {
   return {
@@ -66,9 +61,11 @@ function operation(overrides: Partial<IntegrationOperation> = {}): IntegrationOp
 }
 /** The rail of one conversation, open on its deliveries. */
 const deliveriesRail = (threadId: string, deliveries: IntegrationDeliveriesPort) => (
-  <BitsentryServicesProvider services={services}>
-    <IncidentIntegrationsRail threadId={threadId} disabled={false} isOpen view="deliveries" onViewChange={() => undefined} onClose={() => undefined} deliveries={deliveries} />
-  </BitsentryServicesProvider>
+  <QueryClientProvider client={new QueryClient()}>
+    <BitsentryServicesProvider services={services}>
+      <IncidentIntegrationsRail threadId={threadId} disabled={false} isOpen view="deliveries" onViewChange={() => undefined} onClose={() => undefined} deliveries={deliveries} />
+    </BitsentryServicesProvider>
+  </QueryClientProvider>
 )
 const resourcesPort = (rows: { current: IntegrationResource[] }): IntegrationResourcesPort => ({ list: vi.fn(async () => rows.current), select: vi.fn(async () => undefined) })
 const delivery = (overrides: Partial<IntegrationDelivery> = {}): IntegrationDelivery => ({
@@ -78,23 +75,29 @@ const deliveriesPort = (rows: { current: IntegrationDelivery[] }): IntegrationDe
 const operationsPort = (rows: { current: IntegrationOperation[] }): IntegrationOperationsPort => ({ list: vi.fn(async () => rows.current), approve: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) })
 
 /** An Incident host: its own Runbook rail flag, the two header entry points, the chat composer and the rail. */
-function Host({ resources, operations, deliveries, threadId = 'incident-1', runbookOpenAtStart = false, disabled = false }: {
+function RailHost({ resources, operations, deliveries, threadId = 'incident-1', runbookOpenAtStart = false, disabled = false }: {
   resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; deliveries?: IntegrationDeliveriesPort; threadId?: string; runbookOpenAtStart?: boolean; disabled?: boolean
 }) {
   const [runbookOpen, setRunbookOpen] = useState(runbookOpenAtStart)
   const closeRunbookRail = useCallback(() => { setRunbookOpen(false) }, [])
-  const rail = useIntegrationsRailState({ incidentId: threadId, runbookRailOpen: runbookOpen, closeRunbookRail })
+  const rail = useIntegrationsRailState({ incidentId: threadId, runbookRailOpen: runbookOpen, closeRunbookRail, resources, operations, deliveries })
   return (
-    <BitsentryServicesProvider services={services}>
+      <BitsentryServicesProvider services={services}>
       <button type="button" aria-pressed={runbookOpen} onClick={() => { setRunbookOpen((open) => !open) }}>Runbook Results</button>
+      <button type="button" onClick={() => { void rail.data.deliveryRows.refresh() }}>Refresh deliveries</button>
       <IntegrationsRailTriggers state={rail} />
       <textarea aria-label="Message" />
       <IncidentIntegrationsRail
-        threadId={threadId} disabled={disabled} isOpen={rail.open} view={rail.view} focusOnOpen={rail.openedByUser}
-        onViewChange={rail.setView} onClose={rail.close} resources={resources} operations={operations} deliveries={deliveries} onSummaryChange={rail.reportSummary}
+        threadId={threadId} disabled={disabled} isOpen={rail.open} view={rail.view}
+        onViewChange={rail.setView} onClose={rail.close} resources={resources} operations={operations} deliveries={deliveries} data={rail.data}
       />
-    </BitsentryServicesProvider>
+      </BitsentryServicesProvider>
   )
+}
+
+function Host(props: Parameters<typeof RailHost>[0]) {
+  const [queryClient] = useState(() => new QueryClient())
+  return <QueryClientProvider client={queryClient}><RailHost {...props} /></QueryClientProvider>
 }
 
 const railElement = () => document.querySelector('aside') as HTMLElement
@@ -108,7 +111,10 @@ const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 
 beforeEach(() => {
   // jsdom lacks the pointer and scroll APIs the Radix Select uses.
-  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined, scrollIntoView: () => undefined })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = () => undefined
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
@@ -118,6 +124,16 @@ afterEach(() => {
 })
 
 describe('the integrations rail beside the Incident chat', () => {
+  it('keeps one polling query over time', async () => {
+    const port = resourcesPort({ current: [ticket()] })
+    render(<Host resources={port} />)
+    await waitFor(() => { expect(port.list).toHaveBeenCalledTimes(1) })
+
+    await tick(20_000)
+
+    expect(port.list).toHaveBeenCalledTimes(5)
+  })
+
   it('stays closed until the engineer opens Sources, then stacks the linked resources with the saved-runbook review', async () => {
     render(<Host resources={resourcesPort({ current: [ticket({ selected: true }), document_()] })} />)
 
@@ -185,6 +201,32 @@ describe('the integrations rail beside the Incident chat', () => {
     expect((await actionsTrigger()).textContent).toContain('2 pending')
   })
 
+  it('reopens the rail for a pending proposal when the engineer returns to the incident', async () => {
+    const rows = { current: [] as IntegrationOperation[] }
+    const operations = operationsPort(rows)
+    const emptyOperations = operationsPort({ current: [] })
+    const host = (threadId: string, port: IntegrationOperationsPort) => (
+      <Host operations={port} threadId={threadId} />
+    )
+    const { rerender } = render(host('incident-1', operations))
+    const composer = screen.getByRole('textbox', { name: 'Message' })
+    composer.focus()
+    rows.current = [operation({ id: 'first' })]
+    await tick(2600)
+    expect(railIsOpen()).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'incidents.integrationRail.close' }))
+    expect(railIsOpen()).toBe(false)
+
+    rerender(host('incident-2', emptyOperations))
+    await tick(2600)
+    expect(railIsOpen()).toBe(false)
+
+    rerender(host('incident-1', operations))
+    await tick(2600)
+    expect(railIsOpen()).toBe(true)
+  })
+
   it('only raises the pending count when a proposal arrives while the Runbook rail is open', async () => {
     render(<Host operations={operationsPort({ current: [operation()] })} runbookOpenAtStart />)
 
@@ -231,7 +273,9 @@ describe('the integrations rail beside the Incident chat', () => {
     fireEvent.click(trigger)
     expect(railElement().contains(document.activeElement)).toBe(true)
 
-    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement)) throw new Error('Rail did not receive focus')
+    fireEvent.keyDown(active, { key: 'Escape' })
 
     expect(railIsOpen()).toBe(false)
     expect(document.activeElement).toBe(trigger)
@@ -323,6 +367,56 @@ describe('webhook deliveries in the rail', () => {
     expect(trigger.textContent).not.toContain('to review')
     fireEvent.click(trigger)
     expect(screen.queryByRole('button', { name: 'incidents.deliveries.retry' })).toBeNull()
+  })
+
+  it('keeps polling while a list call hangs without showing an error', async () => {
+    const port = resourcesPort({ current: [ticket()] })
+    vi.mocked(port.list).mockImplementation(() => new Promise<IntegrationResource[]>(() => undefined))
+    render(<QueryClientProvider client={new QueryClient()}><BitsentryServicesProvider services={services}>
+      <IncidentIntegrationsRail threadId="incident-1" disabled={false} isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} resources={port} />
+    </BitsentryServicesProvider></QueryClientProvider>)
+
+    await tick(9900)
+
+    expect(port.list).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows no error while an eight second first answer is pending', async () => {
+    const port = resourcesPort({ current: [ticket()] })
+    vi.mocked(port.list).mockImplementation(() => new Promise<IntegrationResource[]>((resolve) => { setTimeout(() => { resolve([ticket()]) }, 8000) }))
+    render(<QueryClientProvider client={new QueryClient()}><BitsentryServicesProvider services={services}>
+      <IncidentIntegrationsRail threadId="incident-1" disabled={false} isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} resources={port} />
+    </BitsentryServicesProvider></QueryClientProvider>)
+
+    await tick(6100)
+
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await tick(2000)
+
+    expect(screen.getByRole('article', { name: ticket().title })).toBeTruthy()
+  })
+
+  it('notifies listeners once when two polls return structurally equal rows', async () => {
+    vi.useFakeTimers()
+    const port = resourcesPort({ current: [] })
+    vi.mocked(port.list).mockImplementation(async () => [ticket()])
+    let renders = 0
+    const view = renderHook(() => {
+      renders += 1
+      return usePolledResourceRows('incident-equal-rows', port, 2500)
+    })
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(port.list).toHaveBeenCalledTimes(1)
+    expect(view.result.current.rows).toHaveLength(1)
+    const afterFirstNotification = renders
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500) })
+
+    expect(port.list).toHaveBeenCalledTimes(2)
+    expect(renders).toBe(afterFirstNotification)
   })
 
   it('shows the list when every answer takes longer than the polling interval', async () => {
@@ -474,8 +568,8 @@ describe('a refused approval in the rail', () => {
     const proposal = await service.propose('incident-1', { connectionId, actionId: 'create_document', input: { title: 'Exact approved title' } })
     const port: IntegrationOperationsPort = {
       list: (threadId) => service.list(threadId),
-      approve: (threadId, id, closeRequested) => service.approve(threadId, id, closeRequested),
-      cancel: (threadId, id) => service.cancel(threadId, id),
+      approve: async (threadId, id, closeRequested) => { await service.approve(threadId, id, closeRequested); },
+      cancel: async (threadId, id) => { await service.cancel(threadId, id); },
     }
     render(<Host operations={port} />)
     await waitFor(() => { expect(railIsOpen()).toBe(true) })

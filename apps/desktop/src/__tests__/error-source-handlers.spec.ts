@@ -1,7 +1,8 @@
+import { jsonObjectSchema, type JsonInputObject, type JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { DbClient } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
-import { createDesktopErrorSourcesHandlers } from "@bitsentry-ce/core/features/error-sources/desktop-error-sources.handlers";
+import type { DbRow } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
+import { createDesktopErrorSourcesHandlers, type DesktopErrorSourcesDatabase } from "@bitsentry-ce/core/features/error-sources/desktop-error-sources.handlers";
 import {
   createDesktopOauthManagerBindings,
   type OAuthProviderConfig,
@@ -37,7 +38,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
 
   override resolveErrorSourceSetup(input: {
     pluginId: string;
-    setupValues: Record<string, unknown>;
+    setupValues: JsonInputObject;
   }): Promise<DesktopPluginPersistedDataSourceSetup> {
     if (input.pluginId !== "posthog") {
       return super.resolveErrorSourceSetup(input);
@@ -49,7 +50,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   override buildErrorSourceAuth(input: {
     pluginId: string;
     source: DesktopPluginDataSourceRecord;
-  }): Promise<Record<string, unknown>> {
+  }): Promise<JsonInputObject> {
     if (input.pluginId !== "posthog") {
       return super.buildErrorSourceAuth(input);
     }
@@ -62,7 +63,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   override buildErrorSourceProbeAuth(input: {
     pluginId: string;
     persistedSetup: DesktopPluginPersistedDataSourceSetup;
-  }): Promise<Record<string, unknown>> {
+  }): Promise<JsonInputObject> {
     if (input.pluginId !== "posthog") {
       return super.buildErrorSourceProbeAuth(input);
     }
@@ -102,9 +103,9 @@ function readStringArray(value: unknown): string[] {
 }
 
 function buildPostHogPersistedSetup(
-  setupValues: Record<string, unknown>,
+  setupValues: JsonInputObject,
 ): DesktopPluginPersistedDataSourceSetup {
-  const configuration: Record<string, unknown> = {};
+  const configuration: JsonObject = {};
   const baseUrl = readString(setupValues.baseUrl);
   const orgSlug = readString(setupValues.orgSlug);
   const projectIds = readStringArray(setupValues.projectIds);
@@ -137,9 +138,9 @@ function buildPostHogPersistedSetup(
 
 function buildPostHogAuth(
   accessTokenRef: string | null | undefined,
-  configuration: Record<string, unknown> | undefined,
-): Record<string, unknown> {
-  const auth = { ...configuration };
+  configuration: unknown,
+) {
+  const auth = { ...jsonObjectSchema.optional().parse(configuration) };
   const accessToken = readString(accessTokenRef);
   if (accessToken.length > 0) {
     auth.accessToken = accessToken;
@@ -253,7 +254,7 @@ function createTestDb() {
     createdAt: now,
     updatedAt: now,
   };
-  const create = vi.fn(({ data }: { data: Record<string, unknown> }) =>
+  const create = vi.fn(({ data }: { data: DbRow }) =>
     Promise.resolve({
       ...data,
       lastSyncAt: null,
@@ -264,7 +265,7 @@ function createTestDb() {
     }),
   );
   const update = vi.fn(
-    ({ data }: { where: { id: string }; data: Record<string, unknown> }) =>
+    ({ data }: { where: { id: string }; data: DbRow }) =>
       Promise.resolve({
         ...existingSource,
         ...data,
@@ -272,11 +273,16 @@ function createTestDb() {
       }),
   );
 
-  const db: unknown = {
+  const db = {
     errorSource: {
       create,
       delete: vi.fn(),
+      deleteMany: vi.fn(),
+      groupBy: vi.fn(),
       findMany: vi.fn(),
+      findFirst: vi.fn(),
+      count: vi.fn(),
+      upsert: vi.fn(),
       findUnique: vi.fn().mockResolvedValue(existingSource),
       update,
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -295,11 +301,22 @@ function createTestDb() {
       upsert: vi.fn().mockResolvedValue({}),
       delete: vi.fn().mockResolvedValue({}),
     },
+    errorIssue: {
+      create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
+    },
+    errorEvent: {
+      create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
+    },
+    telemetryDaily: { upsert: vi.fn() },
+    telemetryEntry: { findUnique: vi.fn(), create: vi.fn() },
+    diagnosisEntry: { upsert: vi.fn() },
+    diagnosisEntrySourceRef: { upsert: vi.fn() },
+    $queryRawUnsafe: vi.fn(),
   };
-  return { db: db as DbClient, create, update };
+  return { db, create, update };
 }
 
-function createDb(): DbClient {
+function createDb(): DesktopErrorSourcesDatabase {
   return createTestDb().db;
 }
 
@@ -618,7 +635,7 @@ describe("desktop error source handlers", () => {
       pluginId: "posthog",
       sourceType: "posthog",
       name: "Protected PostHog",
-      setupValues: { authToken: "phx-token" },
+      setupValues: { authToken: "phx-token", baseUrl: undefined },
     });
 
     expect(credentialsStore.set).toHaveBeenCalledWith(expect.any(String), {

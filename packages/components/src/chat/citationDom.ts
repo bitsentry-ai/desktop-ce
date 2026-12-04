@@ -6,11 +6,12 @@
  * keeps them apart.
  */
 
-import { buildCitation, findCitationRange, type AssistantCitation } from "./citations";
+import { buildCitation, findCitationRange, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import { openDisclosure } from "./disclosureStore";
 import { deriveTurnTimeline, finalTextSourceId, iterationTextSourceId } from "./turnTimelineRows";
 import { isSelectionRectVisible, type SelectionRect } from "./selectionActions";
 import type { ChatMessage } from "./types";
+import { z } from "zod";
 
 export const CITATION_SOURCE_ATTRIBUTE = "data-citation-source";
 
@@ -288,11 +289,6 @@ const FOLDED_TABLE_SELECTOR = '[data-collapsed="true"]';
 // Frames to wait for an unfolded table to show its rows.
 const UNFOLD_FRAMES = 10;
 
-/**
- * The collapsed tables in a source to unfold for a quote not shown: those whose rows, folded ones included, hold the
- * quote's text, and those that leave their folded rows out of the page, which cannot be checked. Every collapsed table
- * when none of them can hold it, such as a quote that runs past a table's edge.
- */
 function foldedTablesToShow(source: Element, citation: AssistantCitation): Element[] {
   const folded = [...source.querySelectorAll(FOLDED_TABLE_SELECTOR)];
   const quote = citation.text.replace(/\s+/g, "");
@@ -305,7 +301,6 @@ function foldedTablesToShow(source: Element, citation: AssistantCitation): Eleme
   return holdsQuote.length > 0 ? holdsQuote : folded;
 }
 
-/** Whether any of the tables asked to unfold is still on the page and collapsed. */
 function anyStillFolded(tables: readonly Element[]): boolean {
   for (const table of tables) if (table.isConnected && table.matches(FOLDED_TABLE_SELECTOR)) return true;
   return false;
@@ -377,6 +372,12 @@ const HIGHLIGHT_FADE_MS = 450;
 const HIGHLIGHT_TOTAL_MS = 1.5 * PULSE_DURATION_MS + HIGHLIGHT_HOLD_MS + HIGHLIGHT_FADE_MS;
 const HIGHLIGHT_PEAK = 0.45;
 const HIGHLIGHT_OPACITY = "--bitsentry-citation-highlight-opacity";
+const citationRevealOutcomeSchema = z.enum([
+  "highlighted",
+  "changed",
+  "missing",
+  "cancelled",
+]);
 const HIGHLIGHT_NAME = "bitsentry-citation";
 
 function prefersReducedMotion(): boolean {
@@ -414,23 +415,25 @@ function pulseCitation(source: HTMLElement, citation: AssistantCitation, initial
   }
   const at = (milliseconds: number) => milliseconds / HIGHLIGHT_TOTAL_MS;
   const holdEnd = at(HIGHLIGHT_TOTAL_MS - HIGHLIGHT_FADE_MS);
-  const keyframes: Keyframe[] = prefersReducedMotion()
-    ? [
-        { offset: 0, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
-      ]
-    : [
-        { offset: 0, [HIGHLIGHT_OPACITY]: 0 },
-        { offset: at(PULSE_DURATION_MS * 0.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: at(PULSE_DURATION_MS), [HIGHLIGHT_OPACITY]: 0 },
-        { offset: at(PULSE_DURATION_MS * 1.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
-        { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
-      ];
-  const animation = typeof source.animate === "function"
-    ? source.animate(keyframes, { duration: HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" })
-    : null;
+  let keyframes: Keyframe[] = [
+    { offset: 0, [HIGHLIGHT_OPACITY]: 0 },
+    { offset: at(PULSE_DURATION_MS * 0.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+    { offset: at(PULSE_DURATION_MS), [HIGHLIGHT_OPACITY]: 0 },
+    { offset: at(PULSE_DURATION_MS * 1.5), [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+    { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+    { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
+  ];
+  if (prefersReducedMotion()) {
+    keyframes = [
+      { offset: 0, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+      { offset: holdEnd, [HIGHLIGHT_OPACITY]: HIGHLIGHT_PEAK },
+      { offset: 1, [HIGHLIGHT_OPACITY]: 0 },
+    ];
+  }
+  let animation: Animation | null = null;
+  if (typeof source.animate === "function") {
+    animation = source.animate(keyframes, { duration: HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" });
+  }
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -451,11 +454,11 @@ function pulseCitation(source: HTMLElement, citation: AssistantCitation, initial
 }
 
 /** How a reveal ended; "cancelled" when the engineer scrolled, clicked, pressed Escape or started another reveal first. */
-export type CitationRevealOutcome = "highlighted" | "changed" | "missing" | "cancelled";
+export type CitationRevealOutcome = z.infer<typeof citationRevealOutcomeSchema>;
 
 export interface CitationRevealList {
   /** The element that scrolls the messages. */
-  getScrollableNode: () => unknown;
+  getScrollableNode: () => HTMLElement | null;
   scrollToIndex: (params: { index: number; animated?: boolean; viewPosition?: number }) => Promise<void>;
   scrollToOffset: (params: { offset: number; animated?: boolean }) => Promise<void>;
 }
@@ -528,7 +531,7 @@ function shownMarkdown(message: Extract<ChatMessage, { kind: "agent" }>): string
  * the text around it, else the only one with the quote at all. Ambiguous when that is not one place, so nothing is
  * guessed. Letter case is ignored only when the exact text is in no message.
  */
-function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation): { index: number | null; ambiguous: boolean } {
+function findMovedSourceMessage(messages: readonly ChatMessage[], citation: AssistantCitation) {
   const lookup = (ignoreCase: boolean) => {
     const quote = looseText(citation.text, ignoreCase);
     const context = looseText(`${citation.prefix}${citation.text}${citation.suffix}`, ignoreCase);
@@ -588,7 +591,7 @@ export function revealCitationInList({
     // A newer reveal or the list going away also stops this one's scroll.
     stopScroll();
     stopped = true;
-    settle("cancelled");
+    settle(citationRevealOutcomeSchema.enum.cancelled);
     if (frame !== null) cancelAnimationFrame(frame);
     document.removeEventListener("keydown", onKeyDown);
     document.removeEventListener("pointerdown", onNavigation, true);
@@ -635,7 +638,6 @@ export function revealCitationInList({
       frame = requestAnimationFrame(() => {
         frame = null;
         if (stopped) return;
-        // The tables show their rows when they next render, which can be a few frames later.
         const waiting = anyStillFolded(folded) || !holdsQuoteInContext(readSourceText(source).text, citation);
         if (waiting && attempt < UNFOLD_FRAMES) retry(attempt + 1);
         else scrollTo(source);
@@ -646,9 +648,6 @@ export function revealCitationInList({
   };
 
   const highlight = (source: HTMLElement, range: Range | null) => {
-    // A quote not shown with its context may sit in a folded row, even when another row shows the same text. A quote
-    // shown once with its context is the one cited, even in a visible row of a collapsed table: unfolding would change
-    // that context (a folded twin row or the next row moves in next to it), so the quote is marked where it is.
     if ((range === null || !holdsQuoteInContext(readSourceText(source).text, citation)) && unfoldAndRetry(source)) return;
     // Screen readers follow focus, not scroll; leave someone already typing alone.
     const active = source.ownerDocument.activeElement;
@@ -657,11 +656,11 @@ export function revealCitationInList({
       source.focus({ preventScroll: true });
     }
     if (range === null) {
-      settle("changed");
+      settle(citationRevealOutcomeSchema.enum.changed);
       dispose();
       return;
     }
-    settle("highlighted");
+    settle(citationRevealOutcomeSchema.enum.highlighted);
     stopPulse = pulseCitation(source, citation, range, dispose);
   };
 
@@ -692,7 +691,7 @@ export function revealCitationInList({
         // The answer can re-render while the list scrolls; find the quote again in what is there now.
         const current = source.isConnected ? source : findSource(root);
         if (current === null) {
-          settle("missing");
+          settle(citationRevealOutcomeSchema.enum.missing);
           dispose();
           return;
         }
@@ -702,7 +701,7 @@ export function revealCitationInList({
         // A scroll cancelled on purpose rejects too; only a real failure reports the source missing.
         if (stopped || !scrolling) return;
         scrolling = false;
-        settle("missing");
+        settle(citationRevealOutcomeSchema.enum.missing);
         dispose();
       },
     );
@@ -731,7 +730,7 @@ export function revealCitationInList({
     unfoldMovedRow();
     if (attempt >= REVEAL_MOUNT_FRAMES) {
       scrolling = false;
-      settle("missing");
+      settle(citationRevealOutcomeSchema.enum.missing);
       dispose();
       return;
     }
@@ -765,7 +764,7 @@ export function revealCitationInList({
   const index = holder?.index ?? movedMessage?.index ?? null;
   if (holder === null && index !== null) movedRowId = messages[index]?.id ?? null;
   if (index === null || list === null) {
-    settle("missing");
+    settle(citationRevealOutcomeSchema.enum.missing);
     dispose();
     return dispose;
   }

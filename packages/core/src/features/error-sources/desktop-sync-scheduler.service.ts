@@ -38,7 +38,7 @@ export class SyncSchedulerService {
     ])
     clearTimeout(timer)
     if (!settled) {
-      log.warn(`[error-sources] Scheduled sync still running ${String(STOP_WAIT_MS)}ms after shutdown`)
+      log.warn('[error-sources] Scheduled sync still running after shutdown', { waitMs: STOP_WAIT_MS })
     }
   }
 
@@ -55,7 +55,7 @@ export class SyncSchedulerService {
       .then((results) => {
         const failed = results.filter((result) => result.error).length
         if (failed > 0) {
-          log.warn(`[error-sources] Scheduled sync completed with ${String(failed)} failures`)
+          log.warn('[error-sources] Scheduled sync completed with failures', { failed })
         }
       })
       .catch((error: unknown) => {

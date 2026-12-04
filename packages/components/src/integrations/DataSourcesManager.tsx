@@ -1,5 +1,6 @@
+import type { JsonObject } from '../json.types'
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
@@ -46,7 +47,7 @@ import { ProviderIcon, type ProviderIconKind } from "./icons";
 import InstallPluginDialog from "./InstallPluginDialog";
 
 type StatusKind = "info" | "success" | "error";
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = (key: string, options?: JsonObject) => string;
 
 function normalizeSyncErrorMessage(message: string): string {
   const normalized = message.trim();
@@ -166,7 +167,7 @@ function formatSyncStatus(
 
 function formatSyncSummary(
   source: ErrorSourceRow,
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: (key: string, options?: JsonObject) => string,
 ): string {
   const parts = [
     t("common.dataSourcesManager.lastSyncAt", {
@@ -192,6 +193,43 @@ function readPluginDataSourceType(
   plugin: PluginDescriptor,
 ): string | null {
   return plugin.metadata?.dataSource?.sourceType ?? null;
+}
+
+function syncProviderSelection(
+  providerCards: ProviderCard[],
+  selectedProviderCard: ProviderCard | null,
+  selectedProviderId: string,
+  sourceType: string,
+  setSelectedProviderId: (pluginId: string) => void,
+  setSourceType: (sourceType: string) => void,
+): void {
+  if (providerCards.length === 0) {
+    if (selectedProviderId.length > 0) {
+      setSelectedProviderId("");
+    }
+    if (sourceType.length > 0) {
+      setSourceType("");
+    }
+    return;
+  }
+
+  if (selectedProviderCard !== null) {
+    if (selectedProviderCard.sourceType !== sourceType) {
+      setSourceType(selectedProviderCard.sourceType);
+    }
+    return;
+  }
+
+  const fallbackCard =
+    providerCards.find((card) => card.sourceType === sourceType) ??
+    providerCards[0];
+  if (fallbackCard === undefined) return;
+  if (fallbackCard.pluginId !== selectedProviderId) {
+    setSelectedProviderId(fallbackCard.pluginId);
+  }
+  if (fallbackCard.sourceType !== sourceType) {
+    setSourceType(fallbackCard.sourceType);
+  }
 }
 
 function readProviderIconKind(pluginId: string): ProviderIconKind {
@@ -534,7 +572,7 @@ export default function DataSourcesManager({
     data: sources = [],
     isLoading,
     refetch: refetchSources,
-  } = useErrorSources();
+  } = useErrorSources(Object.keys(pendingSyncs).length > 0 ? 2_000 : false);
   const {
     data: plugins = [],
     isError: pluginsError,
@@ -602,47 +640,14 @@ export default function DataSourcesManager({
   const selectedSetupFields = selectedPlugin?.metadata?.dataSource?.setupFields ?? [];
   const editDialogPlugin = findEditDialogPlugin(plugins, editDialogSource);
 
-  useEffect(() => {
-    if (pendingSyncIds.size === 0) return;
-
-    void refetchSources();
-    const intervalId = window.setInterval(() => {
-      void refetchSources();
-    }, 2_000);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [pendingSyncIds, refetchSources]);
-
-  useEffect(() => {
-    if (providerCards.length === 0) {
-      if (selectedProviderId.length > 0) {
-        setSelectedProviderId("");
-      }
-      if (sourceType.length > 0) {
-        setSourceType("");
-      }
-      return;
-    }
-
-    if (selectedProviderCard !== null) {
-      if (selectedProviderCard.sourceType !== sourceType) {
-        setSourceType(selectedProviderCard.sourceType);
-      }
-      return;
-    }
-
-    const fallbackCard =
-      providerCards.find((card) => card.sourceType === sourceType) ??
-      providerCards[0];
-    if (fallbackCard !== undefined) {
-      setSelectedProviderId(fallbackCard.pluginId);
-      if (fallbackCard.sourceType !== sourceType) {
-        setSourceType(fallbackCard.sourceType);
-      }
-    }
-  }, [providerCards, selectedProviderCard, selectedProviderId, sourceType]);
+  syncProviderSelection(
+    providerCards,
+    selectedProviderCard,
+    selectedProviderId,
+    sourceType,
+    setSelectedProviderId,
+    setSourceType,
+  );
 
   function resetCreateDialog() {
     setCustomSetupFieldValues({});
@@ -710,7 +715,7 @@ export default function DataSourcesManager({
   }
 
   function buildCreateSourceInput(trimmedName: string): CreateErrorSourceInput {
-    const setupValues: Record<string, unknown> = {};
+    const setupValues: JsonObject = {};
     const input: CreateErrorSourceInput = {
       pluginId:
         selectedPlugin?.id ?? selectedProviderCard?.pluginId ?? sourceType,
@@ -867,7 +872,7 @@ export default function DataSourcesManager({
     }
 
     const setupFields = plugin?.metadata?.dataSource?.setupFields ?? [];
-    const setupValues: Record<string, unknown> = {};
+    const setupValues: JsonObject = {};
     for (const field of setupFields) {
       if (field.control === "password") {
         const value = readEditSetupFieldTextValue(field);
@@ -910,6 +915,7 @@ export default function DataSourcesManager({
       [source.id]: { name: source.name },
     }));
 
+    void refetchSources();
     syncMutation.mutate(
       {
         id: source.id,

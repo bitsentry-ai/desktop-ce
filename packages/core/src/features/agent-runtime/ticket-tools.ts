@@ -1,8 +1,10 @@
+import { jsonValueSchema } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
 import { runIntegrationTool } from "./integration-tools";
 import { customerReportOrigin, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
-import { readItopTicketState } from "../plugins/itop-ticket-state";
+import { readItopTicketState } from "../plugins/read-itop-ticket-state";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
 import type { ToolResult } from "./types";
 
@@ -24,7 +26,7 @@ function clarification(message: string, fields: string[] = []): ToolResult {
 function stateUnavailable(cause: string): ToolResult {
   return { error: JSON.stringify({ code: "TICKET_STATE_UNAVAILABLE", cause, message: "Could not read the ticket's current state, so no proposal was created. Check the connection and ticket ID, then retry." }) };
 }
-type TicketMutation = { actionId: string; input: Record<string, unknown>; allowedStates?: string[] };
+type TicketMutation = { actionId: string; input: JsonObject; allowedStates?: string[] };
 function oqlString(value: string): string {
   return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
@@ -34,9 +36,10 @@ function readRequest(input: TicketOperationInput, mapping: ItopTicketMapping) {
     return { actionId: "get_object", input: { ...common, id: Number(input.ticketId) } };
   }
   const titleQuery = oqlString("%" + (input.query ?? "") + "%");
-  const predicate = input.operation === "read"
-    ? `${mapping.referenceField} = ${oqlString(input.ticketId ?? "")}`
-    : `(${mapping.titleField} LIKE ${titleQuery} OR ${mapping.referenceField} = ${oqlString(input.query ?? "")})`;
+  let predicate = `(${mapping.titleField} LIKE ${titleQuery} OR ${mapping.referenceField} = ${oqlString(input.query ?? "")})`;
+  if (input.operation === "read") {
+    predicate = `${mapping.referenceField} = ${oqlString(input.ticketId ?? "")}`;
+  }
   return { actionId: "list_objects", input: { ...common, query: `SELECT ${mapping.className} WHERE ${predicate}`, limit: input.operation === "read" ? 2 : input.limit, page: 1 } };
 }
 
@@ -44,7 +47,7 @@ function readRequest(input: TicketOperationInput, mapping: ItopTicketMapping) {
  * A new ticket. With a customer report, the original report and its source stay internal (private log only), and the
  * channel sets the ticket origin when the connection maps one, so iTop does not record its default.
  */
-function createRequest(common: { class: string; fields: Record<string, unknown>; outputFields: string; comment: string }, mapping: ItopTicketMapping, report?: CustomerReport): TicketMutation {
+function createRequest(common: { class: string; fields: JsonObject; outputFields: string; comment: string }, mapping: ItopTicketMapping, report?: CustomerReport): TicketMutation {
   if (report === undefined) return { actionId: "create_object", input: common };
   const origin = customerReportOrigin(mapping, report.channel);
   return { actionId: "create_object", input: { ...common, fields: {
@@ -82,7 +85,7 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
 /** Reads the mapped status field of one ticket through the selected connection's read path. */
 async function readTicketState(context: HostToolContext, connectionId: string, mapping: ItopTicketMapping, id: unknown, plugins: Parameters<typeof runIntegrationTool>[1]): Promise<{ state: string } | ToolResult> {
   const read = await runIntegrationTool(context.integrationConnections, plugins, {
-    connectionId, actionId: "get_object", input: { class: mapping.className, id, outputFields: mapping.statusField },
+    connectionId, actionId: "get_object", input: { class: mapping.className, id: jsonValueSchema.parse(id), outputFields: mapping.statusField },
   }, "read", { capture: false });
   if (read.output === undefined) {
     const code = (JSON.parse(read.error ?? "{}") as { code?: unknown }).code;
@@ -172,7 +175,7 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
     ticketOperation: ticketWriteOperationSchema.parse(input.operation), ...(report === undefined ? {} : { customerReportId: report.id }),
   });
   if (result.output !== undefined) {
-    const preview = JSON.parse(result.output) as Record<string, unknown>;
+    const preview = JSON.parse(result.output) as JsonObject;
     result.output = JSON.stringify({
       ...preview, ticketOperation: input.operation, publicUpdate: input.operation === "public_log", requiresExplicitCloseRequest: input.operation === "close",
       ...(observedTicketState === undefined ? {} : { observedTicketState }),

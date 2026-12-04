@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import {
   getCatalogModelIds,
   getModelDisplayName,
+  modelCatalogProviderKeySchema,
   type ModelCatalogProviderKey,
-} from "../../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   DesktopRpcChannel,
   ErrorSourceRow,
@@ -12,17 +15,16 @@ import type {
   PluginDescriptor,
   RunbookLlmProviderKey,
 } from "../../services";
-import { getDesktopApi } from "../../services/desktop-api";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
+import { useDesktopProviderConfigs, type DesktopProviderConfigMap } from "../useDesktopProviderConfigs";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,
   payload?: unknown,
 ) => Promise<T>;
 
-const LLM_PROVIDERS_UPDATED_EVENT = "bitsentry:llm-providers-updated";
+const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
-/** A self-hosted server offers only its saved model; hosted providers merge the catalog. */
 function providerModelIds(provider: LLMProviderDto): string[] {
   if (provider.providerKey !== "openai_compatible") {
     return mergeProviderModels(
@@ -31,7 +33,64 @@ function providerModelIds(provider: LLMProviderDto): string[] {
       provider.model,
     );
   }
-  return provider.model ? [provider.model] : [];
+  return provider.model === null ? [] : [provider.model];
+}
+
+function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
+  const displayNames = new Map<string, string>(Object.entries({
+    groq: "Groq",
+    kilocode: "KiloCode",
+    openai: "OpenAI",
+    anthropic: "Anthropic",
+    gemini: "Gemini",
+    openrouter: "OpenRouter",
+    claude_code: "Claude Code",
+    codex: "Codex",
+    opencode: "OpenCode",
+    cursor: "Cursor",
+  } satisfies Record<string, string>));
+  const providerTypes = new Map<string, LLMProviderDto["providerType"]>(Object.entries({
+    groq: "third_party",
+    kilocode: "third_party",
+    openai: "research_lab",
+    anthropic: "research_lab",
+    gemini: "research_lab",
+    openrouter: "third_party",
+    claude_code: "research_lab",
+    codex: "research_lab",
+    opencode: "research_lab",
+    cursor: "research_lab",
+  } satisfies Record<string, LLMProviderDto["providerType"]>));
+
+  return Object.entries(providers).map(([providerKey, config]) => {
+    let model: string | null = null;
+    if (config.model !== null && config.model.length > 0) {
+      model = config.model;
+    }
+    const catalogProviderKey = modelCatalogProviderKeySchema.safeParse(providerKey).data;
+    let availableModels = Array.from(new Set([...config.availableModels, config.model].filter((modelId): modelId is string => typeof modelId === "string" && modelId.length > 0)));
+    if (catalogProviderKey !== undefined) {
+      availableModels = mergeProviderModels(catalogProviderKey, config.availableModels, config.model);
+    }
+
+    return {
+      id: providerKey,
+      providerKey: catalogProviderKey ?? "openai_compatible",
+      displayName: displayNames.get(providerKey) ?? providerKey,
+      providerType: providerTypes.get(providerKey) ?? "third_party",
+      baseUrl: config.baseUrl,
+      hasApiKey: config.hasApiKey,
+      isConfigured: config.hasApiKey,
+      model,
+      availableModels,
+      isPrimary: config.isPrimary,
+      isSelectable: config.isSelectable,
+      lastTestedAt: null,
+      testStatus: null,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    };
+  });
 }
 
 export function useRunbookResourceData({
@@ -39,11 +98,24 @@ export function useRunbookResourceData({
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
-  const [errorSources, setErrorSources] = useState<ErrorSourceRow[]>([]);
-  const [errorSourcesLoading, setErrorSourcesLoading] = useState(true);
-  const [llmProviders, setLlmProviders] = useState<LLMProviderDto[]>([]);
-  const [pluginDescriptors, setPluginDescriptors] = useState<PluginDescriptor[]>([]);
-  const [pluginsLoading, setPluginsLoading] = useState(true);
+  const { data: errorSources = [], isPending: errorSourcesLoading } = useQuery({
+    ...resourceOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-error-sources"],
+    queryFn: () => ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {}).then(
+      (result) => result.data,
+      (error: unknown) => { console.error("Failed to load external sources:", error); return []; },
+    ),
+  });
+  const { data: pluginDescriptors = [], isPending: pluginsLoading } = useQuery({
+    ...resourceOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-plugins"],
+    queryFn: () => ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {}).then(
+      (result) => result.data,
+      (error: unknown) => { console.error("Failed to load plugins:", error); return []; },
+    ),
+  });
+  const { providers } = useDesktopProviderConfigs();
+  const llmProviders = useMemo(() => toLlmProviders(providers), [providers]);
 
   const errorSourceNameCounts = errorSources.reduce<Record<string, number>>(
     (counts, source) => {
@@ -110,9 +182,7 @@ export function useRunbookResourceData({
         options.push({
           providerKey: provider.providerKey,
           modelId: normalized,
-          label: providerKey === "openai_compatible"
-            ? normalized
-            : getModelDisplayName(providerKey, normalized),
+          label: providerKey === "openai_compatible" ? normalized : getModelDisplayName(providerKey, normalized),
         });
       });
     });
@@ -139,164 +209,6 @@ export function useRunbookResourceData({
       ),
     [pluginDescriptors],
   );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadErrorSources = async () => {
-      setErrorSourcesLoading(true);
-      try {
-        const response = await ipcInvoke<{ data: ErrorSourceRow[] }>(
-          "errorSources:getAll",
-          {},
-        );
-        if (!cancelled) {
-          setErrorSources(response.data);
-        }
-      } catch (error) {
-        console.error("Failed to load external sources:", error);
-        if (!cancelled) {
-          setErrorSources([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setErrorSourcesLoading(false);
-        }
-      }
-    };
-
-    void loadErrorSources();
-    return () => {
-      cancelled = true;
-    };
-  }, [ipcInvoke]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadPlugins = async () => {
-      setPluginsLoading(true);
-      try {
-        const response = await ipcInvoke<{ data: PluginDescriptor[] }>(
-          "plugins:list",
-          {},
-        );
-        if (!cancelled) {
-          setPluginDescriptors(response.data);
-        }
-      } catch (error) {
-        console.error("Failed to load plugins:", error);
-        if (!cancelled) {
-          setPluginDescriptors([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setPluginsLoading(false);
-        }
-      }
-    };
-
-    void loadPlugins();
-    return () => {
-      cancelled = true;
-    };
-  }, [ipcInvoke]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadLlmProviders = async () => {
-      try {
-        const desktopApi = getDesktopApi();
-        if (desktopApi?.llm === undefined) {
-          throw new Error("Desktop API bridge unavailable");
-        }
-
-        const providers = await desktopApi.llm.getProviders();
-        if (cancelled) {
-          return;
-        }
-
-        const displayNames: Record<string, string> = {
-          groq: "Groq",
-          kilocode: "KiloCode",
-          openai: "OpenAI",
-          anthropic: "Anthropic",
-          gemini: "Gemini",
-          openrouter: "OpenRouter",
-          claude_code: "Claude Code",
-          codex: "Codex",
-          opencode: "OpenCode",
-          cursor: "Cursor",
-        };
-        const providerTypes: Record<string, LLMProviderDto["providerType"]> = {
-          groq: "third_party",
-          kilocode: "third_party",
-          openai: "research_lab",
-          anthropic: "research_lab",
-          gemini: "research_lab",
-          openrouter: "third_party",
-          claude_code: "research_lab",
-          codex: "research_lab",
-          opencode: "research_lab",
-          cursor: "research_lab",
-        };
-
-        setLlmProviders(
-          Object.entries(providers).map(([providerKey, config]) => {
-            let model: string | null = null;
-            if (config.model.length > 0) {
-              model = config.model;
-            }
-
-            return {
-              id: providerKey,
-              providerKey: providerKey as LLMProviderDto["providerKey"],
-              displayName: displayNames[providerKey] ?? providerKey,
-              providerType: providerTypes[providerKey] ?? "third_party",
-              baseUrl: config.baseUrl,
-              hasApiKey: config.hasApiKey,
-              isConfigured: config.hasApiKey,
-              model,
-              availableModels: mergeProviderModels(
-                providerKey as ModelCatalogProviderKey,
-                config.availableModels,
-                config.model,
-              ),
-              isPrimary: config.isPrimary,
-              isSelectable: config.isSelectable,
-              lastTestedAt: null,
-              testStatus: null,
-              createdAt: new Date(0).toISOString(),
-              updatedAt: new Date(0).toISOString(),
-            };
-          }),
-        );
-      } catch (error) {
-        console.error("Failed to load LLM providers:", error);
-        if (!cancelled) {
-          setLlmProviders([]);
-        }
-      }
-    };
-
-    const handleLlmProvidersUpdated = () => {
-      void loadLlmProviders();
-    };
-
-    void loadLlmProviders();
-    window.addEventListener(
-      LLM_PROVIDERS_UPDATED_EVENT,
-      handleLlmProvidersUpdated,
-    );
-    return () => {
-      cancelled = true;
-      window.removeEventListener(
-        LLM_PROVIDERS_UPDATED_EVENT,
-        handleLlmProvidersUpdated,
-      );
-    };
-  }, []);
 
   return {
     errorSourceOptions,

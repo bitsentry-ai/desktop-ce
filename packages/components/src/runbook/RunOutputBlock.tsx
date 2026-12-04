@@ -1,10 +1,9 @@
+import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import {
-  useEffect,
+  useCallback,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { Check, Copy, WrapText } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -34,29 +33,10 @@ const SCROLL_SHADOW_CLASS =
 
 export function RunOutputCopyButton({ text }: { text: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current != null) clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
+  const { copied, confirmCopy } = useCopyFeedback(COPIED_FEEDBACK_MS);
   const handleCopy = () => {
     if (typeof navigator === "undefined" || navigator.clipboard == null) return;
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        if (timerRef.current != null) clearTimeout(timerRef.current);
-        setCopied(true);
-        timerRef.current = setTimeout(() => {
-          setCopied(false);
-          timerRef.current = null;
-        }, COPIED_FEEDBACK_MS);
-      })
-      .catch(() => {});
+    void navigator.clipboard.writeText(text).then(confirmCopy).catch(() => {});
   };
 
   const Icon = copied ? Check : Copy;
@@ -117,13 +97,12 @@ function BlockToolbar({
 }) {
   return (
     <div className="flex items-center justify-between gap-2 px-3 pt-2 pb-1.5">
-      {typeof label === "string" ? (
+      {typeof label === "string" && (
         <span className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
           {label}
         </span>
-      ) : (
-        label
       )}
+      {typeof label !== "string" && label}
       <div className="flex shrink-0 items-center gap-1.5">
         {children}
         <RunOutputCopyButton text={copyText} />
@@ -137,15 +116,10 @@ function BlockToolbar({
  * `data-scroll-start` / `data-scroll-end` on `frame`. Written straight to the
  * DOM so scrolling never re-renders the output.
  */
-function useHorizontalScrollEdges(
-  frameRef: RefObject<HTMLDivElement | null>,
-  scrollerRef: RefObject<HTMLDivElement | null>,
-  contentRef: RefObject<HTMLPreElement | null>,
-) {
-  useEffect(() => {
-    const frame = frameRef.current;
-    const scroller = scrollerRef.current;
-    if (frame === null || scroller === null) return undefined;
+function useHorizontalScrollEdges() {
+  return useCallback((scroller: HTMLDivElement) => {
+    const frame = scroller.parentElement;
+    if (frame === null) return;
 
     const update = () => {
       const maxScroll = scroller.scrollWidth - scroller.clientWidth;
@@ -161,14 +135,14 @@ function useHorizontalScrollEdges(
     if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(update);
       observer.observe(scroller);
-      if (contentRef.current !== null) observer.observe(contentRef.current);
+      if (scroller.firstElementChild !== null) observer.observe(scroller.firstElementChild);
     }
 
     return () => {
       scroller.removeEventListener("scroll", update);
       observer?.disconnect();
     };
-  }, [frameRef, scrollerRef, contentRef]);
+  }, []);
 }
 
 /**
@@ -185,16 +159,12 @@ function MonospaceScrollArea({
   json: boolean;
   wrap: boolean;
 }) {
-  const frameRef = useRef<HTMLDivElement>(null);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLPreElement>(null);
-  useHorizontalScrollEdges(frameRef, scrollerRef, contentRef);
+  const scrollerRef = useHorizontalScrollEdges();
 
   return (
-    <div ref={frameRef} className="group/json relative min-w-0">
+    <div className="group/json relative min-w-0">
       <div ref={scrollerRef} className="overflow-x-auto overscroll-x-contain">
         <pre
-          ref={contentRef}
           className={cn(
             RUN_OUTPUT_MONO_CLASS,
             "px-3 pb-3",
@@ -253,9 +223,8 @@ function TruncatedMonospace({
           }}
           className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 rounded-sm"
         >
-          {expanded
-            ? t("common.results.showFewerLines")
-            : t("common.results.showAllLines", { count: truncated.totalLines })}
+          {!expanded && t("common.results.showAllLines", { count: truncated.totalLines })}
+          {expanded && t("common.results.showFewerLines")}
         </button>
       </div>
     );
@@ -367,13 +336,12 @@ export function RunOutputBlock({
           {format.lead.length > 0 && (
             <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{format.lead}</p>
           )}
-          {table === null ? (
+          {table === null && (
             <div className="px-3 pb-3">
               <StructuredValue value={format.value} />
             </div>
-          ) : (
-            <RecordTableView table={table} />
           )}
+          {table !== null && <RecordTableView table={table} />}
         </div>
       );
     case "text":

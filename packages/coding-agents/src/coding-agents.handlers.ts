@@ -1,18 +1,24 @@
-import type { LocalAiProviderKey, LocalAiSettings } from './types.js'
+import type { CLIProbeResult, LocalAiProviderKey, LocalAiSettings } from './types.js'
+import type { DoctorResult } from './cli-probe.service.js'
 
 export type CodingAgentsHandlerProvider = {
   getSettings(): LocalAiSettings
   saveSettings(patch: Partial<LocalAiSettings>): Promise<LocalAiSettings>
-  probe(provider: LocalAiProviderKey): Promise<unknown>
+  probe(provider: LocalAiProviderKey): Promise<CLIProbeResult>
   detect(provider: LocalAiProviderKey, preferredBinaryPath?: string): Promise<string | null>
   listModels(provider: LocalAiProviderKey): Promise<string[]>
-  runDoctor(provider: LocalAiProviderKey): Promise<unknown>
+  runDoctor(provider: LocalAiProviderKey): Promise<DoctorResult>
 }
+
+export type CodingAgentsIpcResult = undefined | LocalAiSettings | CLIProbeResult | DoctorResult | string[] | string | null
 
 export type CodingAgentsIpcMain = {
   handle(
     channel: string,
-    listener: (_event: unknown, ...args: unknown[]) => unknown,
+    listener: (
+      _event: unknown,
+      ...args: unknown[]
+    ) => CodingAgentsIpcResult | Promise<CodingAgentsIpcResult>,
   ): void
   removeHandler(channel: string): void
 }

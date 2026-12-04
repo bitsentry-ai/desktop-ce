@@ -6,14 +6,15 @@
  * Hidden entirely if the model has no composerOptions.
  */
 
-import { useState, useRef, useEffect } from "react";
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
+import { useState, useCallback } from "react";
 import { cn } from "../lib/utils";
 import { Check, ChevronDown } from "lucide-react";
 import type {
   ComposerOptionDescriptor,
   ComposerSelectOption,
   ComposerBooleanOption,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 interface TraitsDropdownProps {
@@ -82,9 +83,12 @@ function buildSummary(
   const parts: string[] = [];
   for (const option of options) {
     const rawValue = values[option.id];
-    const label = option.type === "select"
-      ? getSelectSummaryLabel(option, rawValue, t)
-      : getBooleanSummaryLabel(option, rawValue, t);
+    let label: string;
+    if (option.type === "select") {
+      label = getSelectSummaryLabel(option, rawValue, t);
+    } else {
+      label = getBooleanSummaryLabel(option, rawValue, t);
+    }
     if (label.length > 0) parts.push(label);
   }
   if (parts.length > 0) {
@@ -102,23 +106,7 @@ export function TraitsDropdown({
 }: TraitsDropdownProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target;
-      if (
-        open &&
-        ref.current !== null &&
-        target instanceof Node &&
-        !ref.current.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => { document.removeEventListener("mousedown", handleClickOutside); };
-  }, [open]);
+  const ref = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setOpen(false); }), []);
 
   if (options.length === 0) return null;
 

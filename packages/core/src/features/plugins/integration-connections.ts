@@ -1,3 +1,4 @@
+import { jsonInputObjectSchema, jsonObjectSchema } from "../../shared/json";
 import { hasPluginCredentials, requirePluginPersistence, validatePluginConnectionShape } from "@bitsentry/plugin-sdk";
 import { itopTicketMappingSchema } from "./itop-ticket-mapping";
 import { z } from "zod";
@@ -10,12 +11,16 @@ export const integrationConnectionInputSchema = z.object({
   pluginId: integrationPluginIdSchema,
   enabled: z.boolean().default(true),
   configVersion: z.number().int().positive().optional(),
-  config: z.record(z.string(), z.unknown()).optional(),
+  config: jsonObjectSchema.optional(),
   ticketMapping: itopTicketMappingSchema.optional(),
   /** Changes on every save of a stored connection, so an approval can tell that credentials or settings were edited. */
   revision: z.string().max(100).optional(),
   auth: z.record(z.string(), z.string().max(16_384)),
 }).strict();
+export const desktopIntegrationConnectionInputSchema = integrationConnectionInputSchema.extend({
+  config: jsonInputObjectSchema.optional(),
+});
+export type DesktopIntegrationConnectionInput = z.infer<typeof desktopIntegrationConnectionInputSchema>;
 export type IntegrationConnectionInput = z.infer<typeof integrationConnectionInputSchema>;
 
 export const integrationConnectionSchema = integrationConnectionInputSchema.omit({ auth: true }).extend({
@@ -28,7 +33,7 @@ export type IntegrationConnection = z.infer<typeof integrationConnectionSchema>;
 
 function validateVersionedConnection(connection: IntegrationConnectionInput, plugin?: DesktopPluginDescriptor | null): IntegrationConnectionInput {
   if (!plugin || plugin.id !== connection.pluginId) throw new Error("Plugin configuration is unavailable.");
-  const config = validatePluginConnectionShape(plugin, connection.configVersion ?? 0, connection.config);
+  const config = jsonObjectSchema.parse(validatePluginConnectionShape(plugin, connection.configVersion ?? 0, connection.config));
   const contract = requirePluginPersistence(plugin);
   config[contract.destinationField] = normalizeIntegrationTarget(config[contract.destinationField]);
   const fields = new Map(plugin.auth.fields.map((field) => [field.key, field]));
@@ -56,9 +61,10 @@ export function validateIntegrationConnection(input: unknown, plugin?: DesktopPl
   if (connection.config !== undefined) return validateVersionedConnection(connection, plugin);
   // Compatibility decoder for connections from the original chat stack; removed after backfill.
   if (!["itop", "outline"].includes(connection.pluginId)) throw new Error("Versioned plugin configuration is required.");
-  const allowed = connection.pluginId === "itop"
-    ? ["baseUrl", "authToken", "username", "password"]
-    : ["apiBase", "accessToken"];
+  let allowed = ["apiBase", "accessToken"];
+  if (connection.pluginId === "itop") {
+    allowed = ["baseUrl", "authToken", "username", "password"];
+  }
   if (Object.keys(connection.auth).some((key) => !allowed.includes(key))) {
     throw new Error("Connection contains an unsupported credential field.");
   }
@@ -74,9 +80,10 @@ export function validateIntegrationConnection(input: unknown, plugin?: DesktopPl
 export function hasIntegrationCredentials(connection: IntegrationConnectionInput, plugin?: DesktopPluginDescriptor | null): boolean {
   if (connection.config !== undefined) return plugin != null ? hasPluginCredentials(plugin, connection.auth) : Object.values(connection.auth).some((value) => value.trim().length > 0);
   const present = (key: string) => (connection.auth[key]?.trim().length ?? 0) > 0;
-  return connection.pluginId === "itop"
-    ? present("baseUrl") && (present("authToken") || (present("username") && present("password")))
-    : present("apiBase") && present("accessToken");
+  if (connection.pluginId === "itop") {
+      return present("baseUrl") && (present("authToken") || (present("username") && present("password")));
+    }
+    return present("apiBase") && present("accessToken");
 }
 
 function integrationAvailability(
@@ -98,23 +105,29 @@ export function describeIntegrationConnection(
   try {
     // The target is read from the endpoint that requests really use, never from a stored copy.
     const authDestinationField = connection.pluginId === "itop" ? "baseUrl" : "apiBase";
-    const destination = connection.config === undefined
-      ? connection.auth[authDestinationField]
-      : connection.config[plugin?.metadata?.persistence?.destinationField ?? "endpoint"];
+    let destination: unknown = connection.auth[authDestinationField];
+    if (connection.config !== undefined) {
+      const destinationField = plugin?.metadata?.persistence?.destinationField ?? "endpoint";
+      destination = connection.config[destinationField];
+    }
     const url = new URL(typeof destination === "string" ? destination : "");
     target = `${url.origin}${url.pathname}`;
   } catch { /* Invalid endpoints are reported as unavailable. */ }
+  const usesUsernamePassword =
+    connection.pluginId === "itop" &&
+    !(connection.auth.authToken?.trim()) &&
+    Boolean(connection.auth.username?.trim() && connection.auth.password?.trim());
+  let authMode: "token" | "username_password" = "token";
+  if (usesUsernamePassword) {
+    authMode = "username_password";
+  }
   return {
     id: connection.id,
     name: connection.name,
     pluginId: connection.pluginId,
     enabled: connection.enabled,
     target,
-    authMode: connection.pluginId === "itop" &&
-        !(connection.auth.authToken?.trim()) &&
-        Boolean(connection.auth.username?.trim() && connection.auth.password?.trim())
-      ? "username_password"
-      : "token",
+    authMode,
     config: connection.config ?? { endpoint: target, ...(connection.ticketMapping ? { ticketMapping: connection.ticketMapping } : {}) },
     configVersion: connection.configVersion ?? 1,
     ticketMapping: connection.ticketMapping,

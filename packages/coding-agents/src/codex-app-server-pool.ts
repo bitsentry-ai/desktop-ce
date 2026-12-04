@@ -1,9 +1,9 @@
 import { CodexAppServerClient } from './codex-app-server-client.js'
-import { createCodingAgentsProcessEnv } from './coding-agents-process-env.js'
+import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import {
   createIsolatedCodexIncidentHome,
   type IsolatedCodexIncidentHome,
-} from './codex-incident-home.js'
+} from './createIsolatedCodexIncidentHome.js'
 import { createProcessPool } from './process-pool.js'
 
 export interface CodexAppServerSpec {

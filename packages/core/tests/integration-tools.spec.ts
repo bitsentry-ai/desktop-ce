@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runIntegrationTool } from '../src/features/agent-runtime/integration-tools'
+import type { IntegrationActionInput } from '../src/features/agent-runtime/integration-tools'
 import type { DesktopPluginDescriptor } from '../src/features/plugins'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 import type { IntegrationConnection } from '../src/features/plugins/integration-connections'
@@ -66,8 +67,8 @@ describe('ticket deadline evidence on every read path', () => {
       id: 'get_object', title: 'Read ticket', description: 'Read', riskLevel: 'read',
       fields: [
         { key: 'id', label: 'ID', type: 'number', required: true },
-        { key: 'class', label: 'Class', type: 'string', defaultValue: 'UserRequest' },
-        { key: 'outputFields', label: 'Fields', type: 'string', defaultValue: 'id' },
+        { key: 'class', label: 'Class', type: 'string', required: false, defaultValue: 'UserRequest' },
+        { key: 'outputFields', label: 'Fields', type: 'string', required: false, defaultValue: 'id' },
       ],
     }],
   }
@@ -78,7 +79,7 @@ describe('ticket deadline evidence on every read path', () => {
   const read = { connectionId: connection.id, actionId: 'get_object', input: { class: 'UserRequest', id: 32, outputFields: '*' } }
   const runtime = () => ({
     list: async () => [ticketConnection],
-    executeRead: vi.fn(async (request: typeof read) => ({ ok: true as const, status: 200, data: { objects: { 'UserRequest::32': {
+    executeRead: vi.fn(async (request: IntegrationActionInput) => ({ pluginId: 'itop', actionId: request.actionId, ok: true as const, status: 200, summary: 'ok', data: { objects: { 'UserRequest::32': {
       class: 'UserRequest', key: '32', fields: request.input.outputFields === '*' ? fields : {},
     } } } })),
   })

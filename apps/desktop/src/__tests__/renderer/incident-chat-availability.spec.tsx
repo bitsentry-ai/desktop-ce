@@ -6,26 +6,26 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { createRunbookServices } from "../helpers/createRunbookServices";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
+import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
+import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-vi.mock("@bitsentry-ce/components/layout/Navbar", () => ({
-  default: () => null,
-}));
-
-vi.mock("@bitsentry-ce/components/layout/TopBar", () => ({
-  default: () => null,
-}));
+spyOnRelativeTime();
+spyOnTranslation((key) => key);
+vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
+vi.spyOn(TopBarModule, "default").mockReturnValue(<></>);
 
 const incident = {
   id: "incident-1",
@@ -61,25 +61,34 @@ function createStorage() {
   };
 }
 
+let stopSessions: (() => void) | undefined;
+let stopExecutionEvents: (() => void) | undefined;
+
 function renderIncidents(path: string) {
   const services = {
-    agent: {
+    runbooks: createRunbookServices(),
+    agent: createAgentServicePort({
       start: vi.fn(async () => ({ sessionId: "session-1" })),
       send: vi.fn(async () => ({ sessionId: "session-1" })),
       cancel: vi.fn(async () => undefined),
       getStatus: vi.fn(async () => null),
       onEvent: vi.fn(() => () => undefined),
-    },
-  } as never;
+    }),
+  };
+  const queryClient = new QueryClient();
+  stopSessions = installIncidentSessions(services.agent, queryClient);
+  stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
 
   return render(
-    <BitsentryServicesProvider services={services}>
-      <TooltipProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <IncidentsPage />
-        </MemoryRouter>
-      </TooltipProvider>
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <IncidentsPage />
+          </MemoryRouter>
+        </TooltipProvider>
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -106,12 +115,25 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stopSessions?.();
+  stopExecutionEvents?.();
+  stopExecutionEvents = undefined;
   window.localStorage.clear();
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
 });
 
 describe("incident chat availability", () => {
+  it("requires the incident session installer at startup", () => {
+    expect(() => render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <IncidentsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )).toThrow("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
+  });
+
   it("lets a configured provider start a chat with no saved runbooks", async () => {
     renderIncidents("/incidents?id=incident-1");
 
@@ -141,17 +163,8 @@ describe("incident chat availability", () => {
     desktopWindow.bitsentry!.llm!.getProviders = vi.fn(async () => ({}));
     renderIncidents("/incidents?id=incident-1");
 
-    await waitFor(() => {
-      expect(
-        (
-          screen.getByRole("button", {
-            name: "common.incidents.sendMessage",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
-    });
-    expect(screen.getByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
-    // The composer states the failure once, with the way to fix it.
+    expect(await screen.findByText("common.incidents.addAnApiKeyIn")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "common.incidents.sendMessage" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "common.incidents.openSettings" }),
     ).toBeTruthy();

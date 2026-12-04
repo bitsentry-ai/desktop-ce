@@ -1,19 +1,13 @@
 import "@bitsentry-ce/components/desktop/desktop-index.css";
 import type { ReactNode } from "react";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { Button } from "@bitsentry-ce/components/ui/button";
 import { Input } from "@bitsentry-ce/components/ui/input";
 import { FieldError } from "@bitsentry-ce/components/ui/field-error";
 import { SidebarRow, SidebarRunStatus } from "@bitsentry-ce/components/layout/SidebarRows";
-
-// Sidebar rows render router links; a plain anchor is enough to show their states.
-vi.mock("react-router-dom", () => ({
-  Link: ({ to, children, ...props }: { to: string; children: ReactNode } & Record<string, unknown>) => (
-    <a href={to} {...props}>{children}</a>
-  ),
-}));
+import { MemoryRouter } from "react-router-dom";
 
 // The desktop app does not depend on lucide-react, so the sheet draws its two icons inline.
 function Play({ className }: { className?: string }) {
@@ -50,7 +44,7 @@ function Caption({ children }: { children: ReactNode }) {
 /** Every common control in its visible states, side by side, so the states can be judged from one picture. */
 function StatesSheet() {
   return (
-    <>
+    <MemoryRouter>
       <div className="w-[880px] space-y-6 bg-background p-6 text-foreground">
         <Row label="Primary">
           <div><Button data-testid="primary"><Play className="fill-current" />Run</Button><Caption>default</Caption></div>
@@ -80,7 +74,7 @@ function StatesSheet() {
           </div>
         </Row>
       </div>
-    </>
+    </MemoryRouter>
   );
 }
 

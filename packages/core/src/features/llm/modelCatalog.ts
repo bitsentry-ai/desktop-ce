@@ -1,12 +1,51 @@
 import catalogJson from './model-catalog.json'
 import { isChatCompletionModelId } from '../../shared/model-capabilities'
+import { z } from "zod";
 
-export type ModelCatalogProviderKey = 'groq' | 'kilocode' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'claude_code' | 'codex' | 'opencode' | 'cursor'
-export type ModelThinkingMode = 'unsupported' | 'toggle' | 'always_on'
-export type ModelReasoningOption = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+export const modelCatalogProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
+
+export type ModelCatalogProviderKey = z.infer<typeof modelCatalogProviderKeySchema>
+export const modelThinkingModeSchema = z.enum([
+  "unsupported",
+  "toggle",
+  "always_on",
+]);
+export type ModelThinkingMode = z.infer<typeof modelThinkingModeSchema>
+export const modelReasoningOptionSchema = z.enum([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]);
+export type ModelReasoningOption = z.infer<typeof modelReasoningOptionSchema>
+export const composerTraitKeySchema = z.enum([
+  "contextWindow",
+  "effort",
+  "fastMode",
+  "thinking",
+  "thinkingLevel",
+]);
+export type ComposerTraitKey = z.infer<typeof composerTraitKeySchema>
+export const providerTypeSchema = z.enum([
+  "api",
+  "cli",
+]);
 
 /** Provider type: 'api' for cloud LLMs, 'cli' for local CLI agents */
-export type ProviderType = 'api' | 'cli'
+export type ProviderType = z.infer<typeof providerTypeSchema>
 
 export const DESKTOP_ENABLED_API_PROVIDERS_ENV = 'BITSENTRY_ENABLED_API_PROVIDERS'
 export const DEFAULT_DESKTOP_ENABLED_API_PROVIDERS = ['openai'] as const
@@ -45,9 +84,8 @@ export function isApiProviderEnabled(
       API_PROVIDER_KEYS.has(value as ModelCatalogProviderKey),
     )
 
-  const enabled: readonly ModelCatalogProviderKey[] = configured.length === 0
-    ? DEFAULT_DESKTOP_ENABLED_API_PROVIDERS
-    : [...new Set(configured)]
+  let enabled: readonly ModelCatalogProviderKey[] = DEFAULT_DESKTOP_ENABLED_API_PROVIDERS
+  if (configured.length > 0) enabled = [...new Set(configured)]
   return enabled.includes(providerKey)
 }
 
@@ -64,14 +102,14 @@ export interface ComposerSelectChoice {
 }
 
 export interface ComposerSelectOption {
-  id: string
+  id: ComposerTraitKey
   label: string
   type: 'select'
   options: ComposerSelectChoice[]
 }
 
 export interface ComposerBooleanOption {
-  id: string
+  id: ComposerTraitKey
   label: string
   type: 'boolean'
   defaultValue?: boolean
@@ -176,9 +214,10 @@ function resolveCatalogModelInProvider(
     model.aliases?.some((alias) => slugModelText(alias) === sluggedValue),
   )
   const model = exactIdMatch ?? sluggedIdMatch ?? aliasMatch ?? displayNameMatch
-  return model === undefined
-    ? undefined
-    : { providerKey: provider.providerKey, modelId: model.id }
+  if (model === undefined) {
+      return undefined;
+    }
+    return { providerKey: provider.providerKey, modelId: model.id };
 }
 
 export function resolveCatalogModelForProvider(
@@ -285,16 +324,16 @@ function resolveLegacyCatalogModelId(
 }
 
 const CONTEXT_WINDOW_OPTION_ID = 'contextWindow'
-const MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS: Readonly<Record<string, number>> = {
+const MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS = new Map<string, number>([
   // Official OpenAI model docs show 1M for gpt-5.4 and 400K for gpt-5.4-mini.
   // GPT-5.2 docs also show 400K, so use that fallback when the app-server
   // omits the live `modelContextWindow` field.
-  'gpt-5.4': 1_000_000,
-  'gpt-5.4-mini': 400_000,
-  'gpt-5.3-codex': 400_000,
-  'gpt-5.3-codex-spark': 400_000,
-  'gpt-5.2': 400_000,
-}
+  ['gpt-5.4', 1_000_000],
+  ['gpt-5.4-mini', 400_000],
+  ['gpt-5.3-codex', 400_000],
+  ['gpt-5.3-codex-spark', 400_000],
+  ['gpt-5.2', 400_000],
+])
 const CLI_FALLBACK_EFFORT_OPTIONS: Partial<
   Record<ModelCatalogProviderKey, ComposerSelectOption>
 > = {
@@ -528,6 +567,14 @@ const LEGACY_RUNTIME_SELECTIONS: Partial<Record<
   },
 }
 
+function legacyRuntimeSelection(
+  providerKey: ModelCatalogProviderKey,
+  modelId: string | undefined,
+) {
+  if (modelId === undefined) return undefined
+  return LEGACY_RUNTIME_SELECTIONS[providerKey]?.[modelId]
+}
+
 /**
  * Resolve a UI catalog selection into the provider-facing model and traits.
  * Explicit runtime traits override catalog defaults so user controls remain
@@ -539,9 +586,7 @@ export function resolveCatalogModelRuntimeSelection(
   traitValues: Record<string, string | boolean> = {},
 ): CatalogModelRuntimeSelection {
   const model = getCatalogModel(providerKey, modelId)
-  const legacySelection = modelId === undefined
-    ? undefined
-    : LEGACY_RUNTIME_SELECTIONS[providerKey]?.[modelId]
+  const legacySelection = legacyRuntimeSelection(providerKey, modelId)
   return {
     modelId: model?.runtimeModelId ?? legacySelection?.modelId ?? modelId,
     traitValues: {
@@ -586,14 +631,14 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
 
   // Derive effort selector from reasoningOptions
   if (model.reasoningOptions.length > 0) {
-    const REASONING_LABELS: Record<string, string> = {
-      none: 'common.traitsDropdown.reasoningNone',
-      minimal: 'common.traitsDropdown.reasoningMinimal',
-      low: 'common.traitsDropdown.reasoningLow',
-      medium: 'common.traitsDropdown.reasoningMedium',
-      high: 'common.traitsDropdown.reasoningHigh',
-      xhigh: 'common.traitsDropdown.reasoningExtraHigh',
-    }
+    const REASONING_LABELS = new Map<string, string>([
+      ['none', 'common.traitsDropdown.reasoningNone'],
+      ['minimal', 'common.traitsDropdown.reasoningMinimal'],
+      ['low', 'common.traitsDropdown.reasoningLow'],
+      ['medium', 'common.traitsDropdown.reasoningMedium'],
+      ['high', 'common.traitsDropdown.reasoningHigh'],
+      ['xhigh', 'common.traitsDropdown.reasoningExtraHigh'],
+    ])
 
     options.push({
       id: 'effort',
@@ -601,7 +646,7 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
       type: 'select',
       options: model.reasoningOptions.map((opt) => ({
         value: opt,
-        label: REASONING_LABELS[opt] ?? opt,
+        label: REASONING_LABELS.get(opt) ?? opt,
         isDefault: opt === model.defaultReasoningOption,
       })),
     })
@@ -621,10 +666,10 @@ export function getEffectiveComposerOptions(model: ModelCatalogEntry): ComposerO
 
 export function getComposerDefaultTraitValues(
   model: ModelCatalogEntry | undefined,
-): Record<string, string | boolean> {
+): Partial<Record<ComposerTraitKey, string | boolean>> {
   if (model === undefined) return {}
 
-  const defaults: Record<string, string | boolean> = {}
+  const defaults: Partial<Record<ComposerTraitKey, string | boolean>> = {}
   for (const option of getEffectiveComposerOptions(model)) {
     if (option.type === 'select') {
       const defaultChoice = option.options.find((choice) => choice.isDefault === true)
@@ -657,7 +702,7 @@ function getFallbackModelContextWindowLimit(
 ): number | undefined {
   if (model === undefined) return undefined
   return model.contextWindowTokens
-    ?? MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS[normalizeValue(model.id)]
+    ?? MODEL_CONTEXT_WINDOW_LIMIT_FALLBACKS.get(normalizeValue(model.id))
 }
 
 export function getModelContextWindowLimit(

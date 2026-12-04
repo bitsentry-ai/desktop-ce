@@ -15,7 +15,8 @@
     "changelog:desktop:unreleased": "git-cliff -c cliff.toml --tag-pattern '^desktop-v[0-9].*' --unreleased",
     "build": "pnpm run build:packages && pnpm run desktop:build",
     "lint": "pnpm run lint:ts6 && pnpm --dir packages/electron-trpc run lint",
-    "lint:ts6": "node scripts/eslint/verify-ts6-linter.mjs && eslint .",
+    "lint:rules:test": "node --test scripts/eslint/__tests__/*.test.mjs scripts/eslint/rules/__tests__/*.test.mjs",
+    "lint:ts6": "node scripts/eslint/check-no-lint-escapes.mjs && pnpm run lint:rules:test && node scripts/eslint/verify-ts6-linter.mjs && eslint . --max-warnings 0",
     "lint:fix": "pnpm --filter @bitsentry-ce/desktop lint:fix && pnpm --filter @bitsentry/plugin-sdk lint:fix && pnpm --filter @bitsentry-ce/core lint:fix && pnpm --filter './packages/plugins/*' lint:fix && pnpm --filter @bitsentry-ce/components lint:fix && pnpm --filter @bitsentry-ce/coding-agents lint:fix && pnpm --filter @bitsentry-ce/desktop-cli lint:fix && pnpm --filter @bitsentry-ce/i18n lint:fix && pnpm --dir packages/electron-trpc run lint:fix",
     "format": "pnpm --dir packages/electron-trpc run lint:fix",
     "format:check": "pnpm --dir packages/electron-trpc run lint",
@@ -75,7 +76,10 @@
   "author": "BitSentry Team",
   "license": "Apache-2.0",
   "devDependencies": {
+    "@anthropic-ai/sdk": "^0.95.1",
+    "@eslint-community/eslint-utils": "^4.9.1",
     "@eslint/js": "^10.0.1",
+    "@nkzw/oxlint-config": "4.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/eslint-plugin": "^1.6.28",
     "esbuild": "0.27.7",
@@ -86,10 +90,9 @@
     "eslint-plugin-unicorn": "^68.0.0",
     "git-cliff": "^2.13.1",
     "globals": "^17.3.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.63.0",
     "knip": "6.42.1",
-    "@anthropic-ai/sdk": "^0.95.1",
-    "ts-morph": "^24.0.0"
+    "ts-morph": "^24.0.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.63.0"
   }
 }

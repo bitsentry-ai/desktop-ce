@@ -1,34 +1,11 @@
 import { z } from "zod";
+import type { DbClient } from "../desktop/desktop-database-client";
 import type { SettingRecord } from "./contracts";
+import { jsonValueSchema, type JsonValue } from '../../shared/json'
 import type { SettingsRepositoryPort } from "./application/ports/outbound";
 
 export interface DesktopSettingsRepositoryDatabase {
-  setting: {
-    findUnique(args: { where: { key: string } }): Promise<unknown>;
-    findMany(args: {
-      where: { key: { in?: string[]; startsWith?: string } };
-    }): Promise<unknown[]>;
-    upsert(args: {
-      where: { key: string };
-      create: {
-        key: string;
-        value: string;
-        type: string;
-        userId: number;
-        description: string | null;
-      };
-      update: {
-        value: string;
-        type: string;
-        userId: number;
-        description?: string;
-      };
-    }): Promise<unknown>;
-    delete(args: { where: { key: string } }): Promise<unknown>;
-    deleteMany(args: {
-      where: { key: { startsWith: string } };
-    }): Promise<unknown>;
-  };
+  setting: DbClient['setting'];
 }
 
 const settingRecordRowSchema = z.looseObject({
@@ -155,7 +132,7 @@ export class DesktopSqliteSettingsRepositoryAdapter
     return JSON.stringify(value);
   }
 
-  private deserializeValue(raw: string, type?: string): unknown {
+  private deserializeValue(raw: string, type?: string): JsonValue {
     switch (type) {
       case "boolean":
         return raw === "true";
@@ -163,7 +140,7 @@ export class DesktopSqliteSettingsRepositoryAdapter
         return Number(raw);
       case "json":
         try {
-          return JSON.parse(raw);
+          return jsonValueSchema.parse(JSON.parse(raw));
         } catch {
           return raw;
         }

@@ -1,19 +1,8 @@
 import { app } from 'electron'
 import { enableCompileCache } from 'node:module'
-import { join, resolve } from 'node:path'
-import { getDesktopEditionIdentity } from '@bitsentry-ce/core/features/desktop/desktop-edition-identity'
+import { configureDesktopCompileCache } from './configure-desktop-compile-cache'
 
-// A profile chosen with --user-data-dir owns the cache. Otherwise use the edition folder: main.ts renames the app
-// later, so the default userData folder is not the app's own folder yet.
-try {
-  const chosenUserData = app.commandLine.getSwitchValue('user-data-dir')
-  const profileDir = chosenUserData === ''
-    ? join(app.getPath('appData'), getDesktopEditionIdentity('ce').appDataName)
-    : resolve(chosenUserData)
-  enableCompileCache(join(profileDir, 'compile-cache'))
-} catch {
-  // Cache availability must not prevent startup.
-}
+configureDesktopCompileCache({ app, enableCompileCache })
 
 // macOS can deliver a launch deep link (OAuth callback) before main.ts has
 // registered its handler, so hold those URLs until it has.

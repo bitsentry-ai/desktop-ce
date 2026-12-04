@@ -1,8 +1,9 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { EventEmitter } from 'events'
 import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const childProcessMocks = vi.hoisted(() => ({
+const childProcessMocks = {
   spawnMock: vi.fn(() => {
     const child = new EventEmitter() as EventEmitter & { unref: () => void }
     child.unref = vi.fn()
@@ -11,11 +12,7 @@ const childProcessMocks = vi.hoisted(() => ({
     })
     return child
   }),
-}))
-
-vi.mock('child_process', () => ({
-  spawn: childProcessMocks.spawnMock,
-}))
+}
 
 import {
   createErrorSourceSchema,
@@ -24,6 +21,7 @@ import {
   OauthManagerService,
 } from '../main/features/error-sources/services/oauth-manager.service'
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import type { DesktopOAuthSettingsDatabase } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-manager'
 import type { OAuthProviderConfig } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-manager'
 import {
   DesktopPluginRuntimeService,
@@ -33,15 +31,29 @@ import {
 } from '@bitsentry-ce/core/features/plugins'
 import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/features/plugins/node'
 
-function asRecord(value: unknown): Record<string, unknown> {
+function settingDb(
+  options: { upsert?: DbClient['setting']['upsert']; findUnique?: DbClient['setting']['findUnique'] } = {},
+): DesktopOAuthSettingsDatabase {
+  return {
+    setting: {
+      findMany: vi.fn().mockResolvedValue([]),
+      upsert: options.upsert ?? vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({}),
+      findUnique: options.findUnique ?? vi.fn<DbClient['setting']['findUnique']>().mockResolvedValue(null),
+      delete: vi.fn().mockResolvedValue({}),
+    },
+  }
+}
+
+
+function asRecord(value: unknown): JsonObject {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return {}
   }
 
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
-function getOpenExternalInvocation(urlMatcher: unknown): { command: string; args: unknown[] } {
+function getOpenExternalInvocation(urlMatcher: unknown) {
   if (process.platform === 'darwin') {
     return { command: 'open', args: [urlMatcher] }
   }
@@ -325,14 +337,7 @@ describe('posthog error source support', () => {
 
   it('starts OAuth for index-installed plugin source types', async () => {
     const upsertSetting = vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({})
-    const db = {
-      setting: {
-        findMany: vi.fn().mockResolvedValue([]),
-        upsert: upsertSetting,
-        findUnique: vi.fn().mockResolvedValue(null),
-        delete: vi.fn().mockResolvedValue({}),
-      },
-    }
+    const db = settingDb({ upsert: upsertSetting })
     const executeAction = vi.fn(
       (_input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> =>
         Promise.resolve({
@@ -392,14 +397,7 @@ describe('posthog error source support', () => {
 
   it('starts OAuth for code plugins without host-owned base URL restrictions', async () => {
     const upsertSetting = vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({})
-    const db = {
-      setting: {
-        findMany: vi.fn().mockResolvedValue([]),
-        upsert: upsertSetting,
-        findUnique: vi.fn().mockResolvedValue(null),
-        delete: vi.fn().mockResolvedValue({}),
-      },
-    }
+    const db = settingDb({ upsert: upsertSetting })
     const executeAction = vi.fn(
       (_input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> =>
         Promise.resolve({
@@ -453,14 +451,7 @@ describe('posthog error source support', () => {
   })
 
   it('rejects code plugins without plugin OAuth metadata', async () => {
-    const db = {
-      setting: {
-        findMany: vi.fn().mockResolvedValue([]),
-        upsert: vi.fn().mockResolvedValue({}),
-        findUnique: vi.fn().mockResolvedValue(null),
-        delete: vi.fn().mockResolvedValue({}),
-      },
-    }
+    const db = settingDb()
     const executeAction = vi.fn()
     const manager = new OauthManagerService(
       db,
@@ -484,26 +475,23 @@ describe('posthog error source support', () => {
 
   it('preserves the selected PostHog base URL across OAuth state and token exchange', async () => {
     const upsertSetting = vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({})
-    const db = {
-      setting: {
-        findMany: vi.fn().mockResolvedValue([]),
-        upsert: upsertSetting,
-        findUnique: vi.fn().mockResolvedValue({
-          key: 'errorSources.oauth.state-1',
-          value: JSON.stringify({
-            sourceType: 'posthog',
-            pluginId: 'posthog',
-            codeVerifier: 'verifier-1',
-            createdAt: new Date().toISOString(),
-            providerBaseUrl: 'https://eu.posthog.com',
-          }),
+    const db = settingDb({
+      upsert: upsertSetting,
+      findUnique: vi.fn<DbClient['setting']['findUnique']>().mockResolvedValue({
+        key: 'errorSources.oauth.state-1',
+        value: JSON.stringify({
+          sourceType: 'posthog',
+          pluginId: 'posthog',
+          codeVerifier: 'verifier-1',
+          createdAt: new Date().toISOString(),
+          providerBaseUrl: 'https://eu.posthog.com',
         }),
-        delete: vi.fn().mockResolvedValue({}),
-      },
-    }
+      }),
+    })
     const manager = new OauthManagerService(
       db,
       createRepoPluginRuntime(),
+      { spawnProcess: childProcessMocks.spawnMock },
     )
 
     const initiated = await manager.initiateOAuth('posthog', {

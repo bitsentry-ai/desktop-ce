@@ -3,9 +3,10 @@ import {
   DesktopJobRuntime,
   type DesktopJobRuntimeDatabase,
 } from "../src/features/jobs/desktop-job-runtime";
+import type { DbRow, WhereInput } from '../src/features/desktop/desktop-database-client';
 
 function harness() {
-  const row: Record<string, unknown> = {
+  const row = {
     id: "job-1",
     type: "test",
     status: "queued",
@@ -15,19 +16,33 @@ function harness() {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+  const rowKeys = [
+    "id",
+    "type",
+    "status",
+    "attempt",
+    "maxAttempts",
+    "timeoutMs",
+    "createdAt",
+    "updatedAt",
+  ] as const;
+  type RowKey = (typeof rowKeys)[number];
+  const isRowKey = (key: string): key is RowKey =>
+    rowKeys.includes(key as RowKey);
   const table = {
     create: async () => row,
     findUnique: async () => ({ ...row }),
-    update: async ({ data }: { data: Record<string, unknown> }) =>
+    update: async ({ data }: { data: DbRow }) =>
       Object.assign(row, data),
     updateMany: async ({
       where,
       data,
     }: {
-      where: Record<string, unknown>;
-      data: Record<string, unknown>;
+      where: WhereInput;
+      data: DbRow;
     }) => {
       const matches = Object.entries(where).every(([key, value]) => {
+        if (!isRowKey(key)) return false;
         if (value !== null && typeof value === "object" && "in" in value)
           return (value.in as unknown[]).includes(row[key]);
         return row[key] === value;
@@ -44,12 +59,7 @@ function harness() {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     cron: { validate: () => true, schedule: () => ({ stop: () => {} }) },
   });
-  const execute = () =>
-    (
-      runtime as unknown as {
-        executeJob(row: Record<string, unknown>): Promise<void>;
-      }
-    ).executeJob({ ...row });
+  const execute = () => runtime["executeJob"]({ ...row });
   return { row, runtime, execute };
 }
 

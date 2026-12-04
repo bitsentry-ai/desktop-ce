@@ -10,7 +10,7 @@ import {
   RunbookProposalValidationError,
 } from "../src/features/runbooks";
 import { validateRunbook } from "../src/features/runbooks/authoring";
-import type { RunbookRecord } from "../src/features/runbooks/desktop-runbook.types";
+import type { RunbookActionRecord, RunbookRecord } from "../src/features/runbooks/desktop-runbook.types";
 
 function makeBaseRunbook(): RunbookRecord {
   return {
@@ -1135,18 +1135,25 @@ describe("runbook authoring", () => {
     ["plugin", "docker ps --format '{{.Names}} {{.Image}} {{.Status}}'"],
     ["plugin", "docker inspect --type container --format '{{.Name}} {{with .State.Health}}{{.Status}}{{else}}none{{end}}' app"],
   ] as const)("preserves literal Docker fields in a %s action: %s", (type, command) => {
-    const action = type === "shell"
-      ? { id: "containers", type, title: "List containers", command }
-      : {
-          id: "containers", type, title: "List containers",
-          pluginId: "dashboard-ssh", pluginActionId: "execute",
-          pluginInput: JSON.stringify({ connectionId: "saved-connection", command }),
-        };
+    const shellAction = { id: "containers", type, title: "List containers", command };
+    const pluginAction = {
+      id: "containers", type, title: "List containers",
+      pluginId: "dashboard-ssh", pluginActionId: "execute",
+      pluginInput: JSON.stringify({ connectionId: "saved-connection", command }),
+    };
+    let action: RunbookActionRecord = pluginAction;
+    if (type === "shell") {
+      action = shellAction;
+    }
     expect(validateRunbook({ ...makeBaseRunbook(), actions: [action] }).valid).toBe(true);
 
-    const unknownParameter = type === "shell"
-      ? { ...action, command: `${command} {{container}}` }
-      : { ...action, pluginInput: JSON.stringify({ command: `${command} {{container}}` }) };
+    let unknownParameter: RunbookActionRecord = {
+      ...action,
+      pluginInput: JSON.stringify({ command: `${command} {{container}}` }),
+    };
+    if (type === "shell") {
+      unknownParameter = { ...action, command: `${command} {{container}}` };
+    }
     expect(validateRunbook({ ...makeBaseRunbook(), actions: [unknownParameter] }).errors).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Unknown runbook placeholder "{{container}}". Declare it as an action parameter.'),

@@ -1,20 +1,17 @@
-import type {
-  RunbookExecutionRecord,
-  RunbookExecutionStepRecord,
-} from "../runbooks.schemas";
+import type { RunbookExecutionSnapshot, RunbookExecutionSnapshotStep } from "../runbooks.schemas";
 
 export interface CompletedStepUpdate {
   completedAt: string;
-  output?: RunbookExecutionStepRecord["output"];
-  metadata?: RunbookExecutionStepRecord["metadata"];
-  structuredOutput?: RunbookExecutionStepRecord["structuredOutput"];
+  output?: RunbookExecutionSnapshotStep["output"];
+  metadata?: RunbookExecutionSnapshotStep["metadata"];
+  structuredOutput?: RunbookExecutionSnapshotStep["structuredOutput"];
   exitCode?: number;
   statusCode?: number;
 }
 
 export interface FailedStepUpdate extends CompletedStepUpdate {
   error: string;
-  completionReason: NonNullable<RunbookExecutionRecord["completionReason"]>;
+  completionReason: NonNullable<RunbookExecutionSnapshot["completionReason"]>;
 }
 
 const TERMINAL_EXECUTION_STATUSES = new Set([
@@ -25,14 +22,14 @@ const TERMINAL_EXECUTION_STATUSES = new Set([
 ]);
 
 export function recordExecutionActivity(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   timestamp: string,
 ): void {
   snapshot.lastActivityAt = timestamp;
 }
 
 export function bumpExecutionSnapshotVersion(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
 ): number {
   const nextVersion = nextSnapshotVersion(snapshot.snapshotVersion);
   snapshot.snapshotVersion = nextVersion;
@@ -52,7 +49,7 @@ function nextSnapshotVersion(currentVersion: unknown): number {
 }
 
 export function markExecutionRunning(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   timestamp: string,
 ): void {
   snapshot.status = "running";
@@ -60,10 +57,10 @@ export function markExecutionRunning(
 }
 
 export function markStepRunning(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   stepIndex: number,
   startedAt: string,
-): RunbookExecutionStepRecord {
+): RunbookExecutionSnapshotStep {
   const step = snapshot.steps[stepIndex];
   step.status = "running";
   step.startedAt = startedAt;
@@ -78,10 +75,10 @@ export function markStepRunning(
 }
 
 export function markStepCompleted(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   stepIndex: number,
   update: CompletedStepUpdate,
-): RunbookExecutionStepRecord {
+): RunbookExecutionSnapshotStep {
   const step = snapshot.steps[stepIndex];
   step.status = "completed";
   step.completedAt = update.completedAt;
@@ -96,10 +93,10 @@ export function markStepCompleted(
 }
 
 export function markStepFailed(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   stepIndex: number,
   update: FailedStepUpdate,
-): RunbookExecutionStepRecord {
+): RunbookExecutionSnapshotStep {
   const step = snapshot.steps[stepIndex];
   step.status = "failed";
   step.completedAt = update.completedAt;
@@ -117,9 +114,9 @@ export function markStepFailed(
 }
 
 export function markExecutionCompleted(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   completedAt: string,
-  completionReason: NonNullable<RunbookExecutionRecord["completionReason"]> = "success",
+  completionReason: NonNullable<RunbookExecutionSnapshot["completionReason"]> = "success",
 ): void {
   snapshot.status = "completed";
   snapshot.completedAt = completedAt;
@@ -132,9 +129,9 @@ export function isTerminalExecutionStatus(status: string): boolean {
 }
 
 export function findCurrentExecutionStep(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   options?: { includePending?: boolean },
-): RunbookExecutionStepRecord | undefined {
+): RunbookExecutionSnapshotStep | undefined {
   const runningStep = snapshot.steps.find((step) => step.status === "running");
   if (runningStep !== undefined) return runningStep;
 
@@ -151,7 +148,7 @@ export function findCurrentExecutionStep(
 }
 
 export function findNextExecutableStepIndex(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
 ): number | null {
   const runningIndex = snapshot.steps.findIndex((step) => step.status === "running");
   if (runningIndex >= 0) {
@@ -167,10 +164,10 @@ export function findNextExecutableStepIndex(
 }
 
 export function markExecutionCancelled(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   input: {
     completedAt: string;
-    completionReason: NonNullable<RunbookExecutionRecord["completionReason"]>;
+    completionReason: NonNullable<RunbookExecutionSnapshot["completionReason"]>;
     errorMessage?: string;
     includePendingStep?: boolean;
     preserveCompletedAt?: boolean;
@@ -193,7 +190,7 @@ export function markExecutionCancelled(
 }
 
 function cancelledCompletedAt(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   input: { completedAt: string; preserveCompletedAt?: boolean },
 ): string {
   if (input.preserveCompletedAt === true) {
@@ -204,10 +201,10 @@ function cancelledCompletedAt(
 }
 
 export function markExecutionInterrupted(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   input: {
     completedAt: string;
-    completionReason: NonNullable<RunbookExecutionRecord["completionReason"]>;
+    completionReason: NonNullable<RunbookExecutionSnapshot["completionReason"]>;
     errorMessage: string;
     includePendingStep?: boolean;
   },
@@ -230,7 +227,7 @@ export function markExecutionInterrupted(
 }
 
 export function calculateRemainingIdleTimeoutMs(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   idleTimeoutMs: number,
   nowMs: number,
 ): number {
@@ -250,7 +247,7 @@ function elapsedSinceLastActivity(lastActivityMs: number, nowMs: number): number
 }
 
 export function hasExecutionExceededIdleTimeout(
-  snapshot: RunbookExecutionRecord,
+  snapshot: RunbookExecutionSnapshot,
   idleTimeoutMs: number,
   nowMs: number,
 ): boolean {

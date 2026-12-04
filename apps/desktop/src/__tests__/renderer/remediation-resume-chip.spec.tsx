@@ -4,10 +4,7 @@ import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RemediationResumeChip, type ComposerRemediationFlow } from "@bitsentry-ce/components/chat/RemediationQuestionPanel";
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 afterEach(() => {
   cleanup();
@@ -28,21 +25,30 @@ function flow(): ComposerRemediationFlow {
   };
 }
 
+function renderChip(flow_: ComposerRemediationFlow, disabled: boolean) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
+  return render(
+    <I18nProvider localeState={localeState}>
+      <RemediationResumeChip flow={flow_} disabled={disabled} />
+    </I18nProvider>,
+  );
+}
+
 describe("the closed remediation row", () => {
   it("offers a green Resume and no blocked note while chat is available", () => {
-    render(<RemediationResumeChip flow={flow()} disabled={false} />);
-    const resume = screen.getByRole("button", { name: /common.incidents.remediation.resume/ });
+    renderChip(flow(), false);
+    const resume = screen.getByRole("button", { name: /Resume/ });
     expect((resume as HTMLButtonElement).disabled).toBe(false);
     expect(resume.className).toContain("bg-primary");
-    expect(screen.queryByText("common.incidents.remediation.resumeBlocked")).toBeNull();
+    expect(screen.queryByText("Resume once chat is available again.")).toBeNull();
   });
 
   it("says why Resume is unavailable and shows it as a neutral control while chat is blocked", () => {
-    render(<RemediationResumeChip flow={flow()} disabled />);
-    const resume = screen.getByRole("button", { name: /common.incidents.remediation.resume/ });
+    renderChip(flow(), true);
+    const resume = screen.getByRole("button", { name: /Resume/ });
     expect((resume as HTMLButtonElement).disabled).toBe(true);
     expect(resume.className).not.toContain("bg-primary");
-    expect(screen.getByText("common.incidents.remediation.resumeBlocked")).toBeTruthy();
+    expect(screen.getByText("Resume once chat is available again.")).toBeTruthy();
     expect(screen.getByText("Which SSH connection should run the fix?")).toBeTruthy();
   });
 });

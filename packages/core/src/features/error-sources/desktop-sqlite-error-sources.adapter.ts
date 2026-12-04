@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import type { DbClient, DbRow } from "../desktop/desktop-database-client";
 import type {
   CreateErrorSourceInput,
   ErrorSource,
@@ -27,20 +28,7 @@ import {
 } from "./desktop-sqlite-row";
 
 export interface ErrorSourceDatabase {
-  errorSource: {
-    create(args: { data: Record<string, unknown> }): Promise<SqliteRow>;
-    delete(args: { where: { id: string } }): Promise<unknown>;
-    findMany(args?: Record<string, unknown>): Promise<SqliteRow[]>;
-    findUnique(args: { where: { id: string } }): Promise<SqliteRow | null>;
-    update(args: {
-      where: { id: string };
-      data: Record<string, unknown>;
-    }): Promise<SqliteRow>;
-    updateMany(args: {
-      where: Record<string, unknown>;
-      data: Record<string, unknown>;
-    }): Promise<{ count: number }>;
-  };
+  errorSource: Pick<DbClient['errorSource'], 'create' | 'findUnique' | 'findFirst' | 'findMany' | 'count' | 'update' | 'updateMany' | 'upsert' | 'delete' | 'deleteMany' | 'groupBy'>;
 }
 
 export class SqliteErrorSourcesRepositoryAdapter {
@@ -123,7 +111,7 @@ export class SqliteErrorSourcesRepositoryAdapter {
     await this.db.errorSource.delete({ where: { id } });
   }
 
-  private toCreateData(input: CreateErrorSourceInput): Record<string, unknown> {
+  private toCreateData(input: CreateErrorSourceInput): DbRow {
     return {
       id: input.id ?? randomUUID(),
       sourceType: input.sourceType,
@@ -142,8 +130,8 @@ export class SqliteErrorSourcesRepositoryAdapter {
 
   private toUpdateData(
     changes: Omit<UpdateErrorSourceInput, "id">,
-  ): Record<string, unknown> {
-    const data: Record<string, unknown> = {};
+  ): DbRow {
+    const data: DbRow = {};
     this.addDefinedUpdateValue(data, "name", changes.name);
     this.addDefinedUpdateValue(data, "accessTokenRef", changes.accessTokenRef);
     this.addDefinedUpdateValue(
@@ -176,9 +164,9 @@ export class SqliteErrorSourcesRepositoryAdapter {
   }
 
   private addDefinedUpdateValue(
-    data: Record<string, unknown>,
+    data: DbRow,
     key: string,
-    value: unknown,
+    value: import("../desktop/desktop-database-client").SqliteCellValue | undefined,
   ): void {
     if (value === undefined) {
       return;

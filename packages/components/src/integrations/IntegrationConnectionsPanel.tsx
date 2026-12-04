@@ -1,7 +1,10 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
+import type { JsonObject, JsonValue } from '../json.types'
 import type { PluginDescriptor } from "../services/contracts";
 import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useMemo, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
@@ -19,8 +22,8 @@ export interface IntegrationConnectionsPort {
   list(): Promise<IntegrationConnection[]>;
   /** Every plugin the host offers; only those that declare a connection contract are shown. */
   listPlugins(): Promise<PluginDescriptor[]>;
-  save(input: IntegrationConnectionInput): Promise<unknown>;
-  remove(id: string): Promise<unknown>;
+  save(input: IntegrationConnectionInput): Promise<void>;
+  remove(id: string): Promise<void>;
 }
 
 /** A save the host refuses for a reason the user can fix, such as an invalid mapping; its message is shown as is. */
@@ -38,25 +41,23 @@ export interface IntegrationConnectionsPanelProps {
   onEditConnectionChange?: (id: string | null) => void;
 }
 
-type PluginState = { status: "loading" } | { status: "failed" } | { status: "ready"; plugins: PluginDescriptor[] };
-
 const invalidJson = Symbol("invalid JSON");
 
-function parseJson(text: string): unknown {
+function parseJson(text: string): JsonValue | typeof invalidJson {
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text) as JsonValue
   } catch {
     return invalidJson;
   }
 }
 
 /** Converts the form's text values to the types the plugin declares; returns the label of the first field that is not valid JSON. */
-function parseFields(fields: DesktopPluginFieldDefinition[], values: Record<string, string>): { config: Record<string, unknown> } | { invalidField: string } {
-  const config: Record<string, unknown> = {};
+function parseFields(fields: DesktopPluginFieldDefinition[], values: Record<string, string>): { config: JsonObject } | { invalidField: string } {
+  const config: JsonObject = {};
   for (const field of fields) {
     const value = values[field.key];
     if (value === undefined || value === "") {
-      if (field.defaultValue !== undefined) config[field.key] = field.defaultValue;
+      if (field.defaultValue !== undefined) config[field.key] = field.defaultValue as JsonValue;
     } else if (field.type === "json" || field.type === "string_array") {
       const parsed = parseJson(value);
       if (parsed === invalidJson) return { invalidField: field.label };
@@ -90,7 +91,7 @@ function isAdvancedField(field: DesktopPluginFieldDefinition): boolean {
   return field.required !== true && field.type === "json";
 }
 
-function hasAdvancedValue(plugin: PluginDescriptor | undefined, config: Record<string, unknown> | undefined): boolean {
+function hasAdvancedValue(plugin: PluginDescriptor | undefined, config: IntegrationConnection["config"] | undefined): boolean {
   const fields = plugin?.metadata?.persistence?.configFields ?? [];
   return fields.some((field) => isAdvancedField(field) && config?.[field.key] !== undefined);
 }
@@ -207,162 +208,88 @@ function useConnectionForm(rowCount: number, editing: boolean, startNew: boolean
   return { addOpen, setAddOpen, formVisible, showCancel };
 }
 
-export function IntegrationConnectionsPanel({ service, emptyAction, editConnectionId = null, startNew = false, onEditConnectionChange }: IntegrationConnectionsPanelProps) {
+function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBusy, showCancel, focusName, initialPluginId, onPluginChange, onFinish, onSaved }: {
+  connection: IntegrationConnection | undefined;
+  plugins: PluginDescriptor[];
+  service: IntegrationConnectionsPort;
+  formId: string;
+  busy: boolean;
+  setBusy: Dispatch<SetStateAction<boolean>>;
+  showCancel: boolean;
+  focusName: boolean;
+  initialPluginId: string;
+  onPluginChange: (pluginId: string) => void;
+  onFinish: () => void;
+  onSaved: () => Promise<void>;
+}) {
   const { t } = useTranslation();
-  const formId = useId();
-  const [rows, setRows] = useState<IntegrationConnection[]>([]);
-  const [pluginState, setPluginState] = useState<PluginState>({ status: "loading" });
-  const [listFailed, setListFailed] = useState(false);
-  const [listLoaded, setListLoaded] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pluginId, setPluginId] = useState("");
-  const [name, setName] = useState("");
-  const [config, setConfig] = useState<Record<string, string>>({});
+  const [pluginId, setPluginId] = useState(connection?.pluginId ?? initialPluginId);
+  const [name, setName] = useState(connection?.name ?? "");
+  const [config, setConfig] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(connection?.config ?? {}).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value, null, 2)])));
   const [auth, setAuth] = useState<Record<string, string>>({});
   const [credentialSet, setCredentialSet] = useState(0);
-  const [connectionEnabled, setConnectionEnabled] = useState(true);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const { addOpen, setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
-  const listRequestVersion = useRef(0);
-  const nameInputRef = useRef<HTMLInputElement>(null);
-  // The deep-linked connection already loaded into the form; a later list refresh must not overwrite edits.
-  const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
-  const [seenStartNew, setSeenStartNew] = useState(false);
+  const [connectionEnabled, setConnectionEnabled] = useState(connection?.enabled ?? true);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedInitialized, setAdvancedInitialized] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!advancedInitialized && plugins.length > 0) {
+    setAdvancedInitialized(true);
+    setAdvancedOpen(hasAdvancedValue(plugins.find((item) => item.id === connection?.pluginId), connection?.config));
+  }
 
-  const plugins = pluginState.status === "ready" ? pluginState.plugins : [];
-  // Without an explicit choice the first eligible plugin is selected, so the form is never blank.
   const selectedPluginId = pluginId !== "" ? pluginId : (plugins[0]?.id ?? "");
   const plugin = plugins.find((item) => item.id === selectedPluginId);
   const contract = plugin?.metadata?.persistence;
   const sets = credentialSets(plugin);
   const chosenSet = new Set(sets[credentialSet] ?? sets[0] ?? []);
-  // Asked for: the chosen credential set, plus required fields. An optional field with a declared default is not
-  // asked for (the plugin uses its default); such fields are legacy settings, like a base URL the connection's
-  // destination already gives.
   const authFields = (plugin?.auth.fields ?? []).filter((field) => {
     if (chosenSet.has(field.key) || field.required === true) return true;
     return sets.length === 0 && field.defaultValue === undefined;
   });
+  const configFields = contract?.configFields ?? [];
+  const advancedFields = configFields.filter(isAdvancedField);
+  const errorAlert = error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>;
 
-  useEffect(() => {
-    const requestVersion = ++listRequestVersion.current;
-    void service.list().then((result) => {
-      if (requestVersion === listRequestVersion.current) { setRows(result); setListFailed(false); setListLoaded(true); }
-    }, () => {
-      if (requestVersion === listRequestVersion.current) setListFailed(true);
-    });
-    return () => { listRequestVersion.current += 1; };
-  }, [service, reloadKey]);
-  // The plugin choices do not wait for the connection list: a slow list must not leave the form empty.
-  useEffect(() => {
-    let active = true;
-    void service.listPlugins().then((available) => {
-      if (active) setPluginState({ status: "ready", plugins: eligiblePlugins(available) });
-    }, () => { if (active) setPluginState({ status: "failed" }); });
-    return () => { active = false; };
-  }, [service, reloadKey]);
-
-  function refreshRows(): Promise<void> {
-    const requestVersion = ++listRequestVersion.current;
-    return service.list().then((result) => {
-      if (requestVersion === listRequestVersion.current) { setRows(result); setListFailed(false); setListLoaded(true); }
-    }, () => {
-      if (requestVersion === listRequestVersion.current) setListFailed(true);
-    });
+  function resetFields() {
+    setName("");
+    setConfig({});
+    setAuth({});
+    setCredentialSet(0);
+    setConnectionEnabled(true);
+    setAdvancedOpen(false);
   }
-
-  function reset() { setEditingId(null); setName(""); setConfig({}); setAuth({}); setCredentialSet(0); setConnectionEnabled(true); setAdvancedOpen(false); }
-
-  function startEdit(row: IntegrationConnection) {
-    setEditingId(row.id); setName(row.name); setPluginId(row.pluginId); setAuth({}); setCredentialSet(0); setConnectionEnabled(row.enabled);
-    setAdvancedOpen(hasAdvancedValue(plugins.find((item) => item.id === row.pluginId), row.config));
-    setConfig(Object.fromEntries(Object.entries(row.config ?? {}).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value, null, 2)])));
-  }
-
-  // Deep links are applied while rendering, once per requested value, so a list refresh never overwrites edits.
-  if (editConnectionId === null && appliedEditId !== null) {
-    setAppliedEditId(null);
-  } else if (editConnectionId !== null && editConnectionId !== appliedEditId) {
-    const row = rows.find((item) => item.id === editConnectionId);
-    if (row !== undefined) {
-      setAppliedEditId(editConnectionId);
-      startEdit(row);
-    }
-  }
-  if (startNew !== seenStartNew) {
-    setSeenStartNew(startNew);
-    if (startNew) reset();
-  }
-  useEffect(() => {
-    if (startNew) nameInputRef.current?.focus();
-  }, [startNew]);
-
-  function finishEdit() {
-    reset();
-    setAddOpen(false);
-    onEditConnectionChange?.(null);
-  }
-
-  function openAdd() {
-    reset();
-    setAddOpen(true);
-    onEditConnectionChange?.(null);
-  }
-  useEffect(() => {
-    if (addOpen) nameInputRef.current?.focus();
-  }, [addOpen]);
 
   function save(event: FormEvent) {
     event.preventDefault();
     if (busy || plugin === undefined || contract === undefined) return;
     const parsed = parseFields(contract.configFields, config);
     if ("invalidField" in parsed) {
-      // A field that does not parse may sit under "Advanced"; open it so the user can see what to fix.
       if (contract.configFields.some((field) => field.label === parsed.invalidField && isAdvancedField(field))) setAdvancedOpen(true);
       setError(t("settings.integrationConnections.invalidJson", { field: parsed.invalidField }));
       return;
     }
-    setBusy(true); setError(null);
+    setBusy(true);
+    setError(null);
     const input: IntegrationConnectionInput = {
-      id: editingId ?? crypto.randomUUID(), name, pluginId: plugin.id, enabled: connectionEnabled,
+      id: connection?.id ?? crypto.randomUUID(), name, pluginId: plugin.id, enabled: connectionEnabled,
       configVersion: contract.configVersion, config: parsed.config,
-      // Blank credentials on an edit keep what is stored; the host never receives an empty value as a credential.
       auth: Object.fromEntries(Object.entries(auth).filter(([key, value]) => value !== "" && authFields.some((field) => field.key === key))),
     };
     void service.save(input).then(() => {
-      finishEdit();
-      return refreshRows();
+      if (connection === undefined) onPluginChange(plugin.id);
+      onFinish();
+      return onSaved();
     }, (reason: unknown) => {
       setError(reason instanceof IntegrationConnectionInputError ? reason.message : t("settings.integrationConnections.saveFailed"));
     }).finally(() => { setBusy(false); });
-  }
-
-  function remove(id: string) {
-    if (busy) return;
-    setBusy(true); setError(null);
-    void service.remove(id).then(() => {
-      if (editingId === id) finishEdit();
-      return refreshRows();
-    }, () => { setError(t("settings.integrationConnections.removeFailed")); }).finally(() => { setBusy(false); });
-  }
-
-  function retry() {
-    setError(null);
-    setListFailed(false);
-    setPluginState({ status: "loading" });
-    setReloadKey((value) => value + 1);
   }
 
   function fieldInput(field: DesktopPluginFieldDefinition, secret: boolean, id: string) {
     const values = secret ? auth : config;
     const value = values[field.key] ?? "";
     const change = (next: string) => { (secret ? setAuth : setConfig)((old) => ({ ...old, [field.key]: next })); };
-    // A stored credential stays when the field is left blank, so only a new connection must fill the required ones.
-    const required = (field.required === true || (secret && chosenSet.has(field.key))) && !(secret && editingId !== null);
-    const targetLocked = !secret && editingId !== null && field.key === contract?.destinationField;
+    const required = (field.required === true || (secret && chosenSet.has(field.key))) && !(secret && connection !== undefined);
+    const targetLocked = !secret && connection !== undefined && field.key === contract?.destinationField;
     const disabled = busy || targetLocked;
     if (field.type === "json" || field.type === "string_array") {
       return <Textarea id={id} value={value} required={required} disabled={disabled} spellCheck={false} onChange={(event) => { change(event.target.value); }} className="min-h-32 font-mono text-xs" />;
@@ -386,28 +313,144 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     </div>;
   }
 
+  if (plugin === undefined || contract === undefined) return null;
+  return <section aria-labelledby={`${formId}-form-title`} className={cn(cardClass, "p-4 sm:p-6")}>
+    <div className="mb-4">
+      <h2 id={`${formId}-form-title`} className={settingsSectionTitleClass}>{connection === undefined ? t("settings.integrationConnections.addHeading") : t("settings.integrationConnections.editHeading")}</h2>
+      <p className={settingsDescriptionClass}>{t("settings.integrationConnections.credentialHint")}</p>
+    </div>
+    <form onSubmit={save} className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor={`${formId}-plugin`}>{t("settings.integrationConnections.plugin")}</Label>
+          <Select value={selectedPluginId} disabled={busy || connection !== undefined} onValueChange={(value) => { setPluginId(value); onPluginChange(value); resetFields(); }}>
+            <SelectTrigger id={`${formId}-plugin`}><SelectValue /></SelectTrigger>
+            <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        {sets.length > 1 && <div className="space-y-2">
+          <Label htmlFor={`${formId}-credentials`}>{t("settings.integrationConnections.authMethod")}</Label>
+          <Select value={String(credentialSet)} disabled={busy} onValueChange={(value) => { setCredentialSet(Number(value)); setAuth({}); }}>
+            <SelectTrigger id={`${formId}-credentials`}><SelectValue /></SelectTrigger>
+            <SelectContent>{sets.map((keys, index) => <SelectItem key={keys.join("+")} value={String(index)}>{setLabel(plugin, keys)}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>}
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${formId}-name`}>{t("settings.integrationConnections.name")}</Label>
+        <Input id={`${formId}-name`} autoFocus={focusName} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
+      </div>
+      {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
+      {authFields.map((field) => <div key={field.key} className="space-y-2">
+        <Label htmlFor={`${formId}-auth-${field.key}`}>{field.label}</Label>
+        {fieldInput(field, true, `${formId}-auth-${field.key}`)}
+      </div>)}
+      {advancedFields.length > 0 && <AdvancedFields open={advancedOpen} onOpenChange={setAdvancedOpen}>{advancedFields.map(configField)}</AdvancedFields>}
+      <label className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2.5">
+        <span className="min-w-0">
+          <span className={settingsLabelClass}>{t("settings.integrationConnections.active")}</span>
+          <span className={`block ${settingsDescriptionClass}`}>{t("settings.integrationConnections.activeHint")}</span>
+        </span>
+        <input type="checkbox" className="h-4 w-4 accent-primary" checked={connectionEnabled} disabled={busy} onChange={(event) => { setConnectionEnabled(event.target.checked); }} />
+      </label>
+      {connection !== undefined && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.targetImmutable")}</p>}
+      {errorAlert}
+      <div className="flex justify-end gap-2">
+        {showCancel && <Button type="button" variant="outline" disabled={busy} onClick={onFinish}>{t("settings.integrationConnections.cancel")}</Button>}
+        <Button type="submit" disabled={busy}>{t("settings.integrationConnections.save")}</Button>
+      </div>
+    </form>
+  </section>;
+}
+
+export function IntegrationConnectionsPanel({ service, emptyAction, editConnectionId = null, startNew = false, onEditConnectionChange }: IntegrationConnectionsPanelProps) {
+  const { t } = useTranslation();
+  const formId = useId();
+  const client = useQueryClient();
+  const queryOptions = { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } as const;
+  const { list, listPlugins } = useMemo(() => ({ list: () => service.list(), listPlugins: () => service.listPlugins() }), [service]);
+  const connections = useQuery({ ...queryOptions, queryKey: [CE_QUERY_KEY_PREFIX, "connections", formId], queryFn: list });
+  const catalog = useQuery({ ...queryOptions, queryKey: [CE_QUERY_KEY_PREFIX, "plugins", formId], queryFn: listPlugins, select: eligiblePlugins });
+  const rows = connections.data ?? [];
+  const listLoaded = connections.data !== undefined;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [draftPluginId, setDraftPluginId] = useState("");
+  const [draft, setDraft] = useState<{ id: number; connectionId: string | null; focusName: boolean }>({ id: 0, connectionId: null, focusName: false });
+  const editingId = draft.connectionId;
+  const { setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
+  const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
+  const [seenStartNew, setSeenStartNew] = useState(false);
+  const plugins = catalog.data ?? [];
+
+  const startDraft = (connectionId: string | null, focusName = false) => {
+    setDraft((current) => ({ id: current.id + 1, connectionId, focusName }));
+  };
+
+  async function refreshRows(): Promise<void> {
+    await client.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "connections", formId] });
+    await connections.refetch();
+  }
+
+  if (editConnectionId === null && appliedEditId !== null) {
+    setAppliedEditId(null);
+  } else if (editConnectionId !== null && editConnectionId !== appliedEditId) {
+    const row = rows.find((item) => item.id === editConnectionId);
+    if (row !== undefined) {
+      setAppliedEditId(editConnectionId);
+      startDraft(row.id);
+    }
+  }
+  if (startNew !== seenStartNew) {
+    setSeenStartNew(startNew);
+    if (startNew) startDraft(null, true);
+  }
+
+  function finishEdit() {
+    startDraft(null);
+    setAddOpen(false);
+    onEditConnectionChange?.(null);
+  }
+
+  function openAdd() {
+    startDraft(null, true);
+    setAddOpen(true);
+    onEditConnectionChange?.(null);
+  }
+
+  function remove(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    void service.remove(id).then(() => {
+      if (editingId === id) finishEdit();
+      return refreshRows();
+    }, () => { setError(t("settings.integrationConnections.removeFailed")); }).finally(() => { setBusy(false); });
+  }
+
+  function retry() {
+    setError(null);
+    void client.resetQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "connections", formId] });
+    void client.resetQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "plugins", formId] });
+  }
+
   function editRow(row: IntegrationConnection) {
     setAppliedEditId(row.id);
-    startEdit(row);
+    startDraft(row.id);
     onEditConnectionChange?.(row.id);
   }
 
-  const loadFailed = listFailed || pluginState.status === "failed";
-  const noPlugins = pluginState.status === "ready" && plugins.length === 0;
-  const configFields = contract?.configFields ?? [];
-  const advancedFields = configFields.filter(isAdvancedField);
+  const loadFailed = connections.isError || catalog.isError;
+  const noPlugins = catalog.isSuccess && plugins.length === 0;
   const errorAlert = error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>;
-  const formHeading = editingId === null ? t("settings.integrationConnections.addHeading") : t("settings.integrationConnections.editHeading");
+  const editing = rows.find((row) => row.id === editingId);
 
-  // Existing connections and the form that adds one are separate cards; with no plugin to connect, one compact
-  // empty state takes their place.
   return <div className="space-y-6">
     {loadFailed && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">
       <span>{t("settings.integrationConnections.loadFailed")}</span>
       <Button type="button" size="sm" variant="outline" onClick={retry}>{t("settings.integrationConnections.retry")}</Button>
     </div>}
-    {contract === undefined && errorAlert}
-
+    {errorAlert}
     {(rows.length > 0 || (listLoaded && plugins.length > 0)) && <ConnectionList
       titleId={`${formId}-connections`}
       rows={rows}
@@ -417,71 +460,26 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       onEdit={editRow}
       onRemove={remove}
       onAdd={openAdd}
-      formOpen={formVisible}
+      formOpen={formVisible && editingId === null}
     />}
-
-    {pluginState.status === "loading" && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
-
+    {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
     {noPlugins && <div className={cardClass}>
-      <EmptyState
-        icon={Plug}
-        title={t("settings.integrationConnections.emptyTitle")}
-        description={t("settings.integrationConnections.emptyDescription")}
-        action={emptyAction}
-        className="py-10"
-      />
+      <EmptyState icon={Plug} title={t("settings.integrationConnections.emptyTitle")} description={t("settings.integrationConnections.emptyDescription")} action={emptyAction} className="py-10" />
     </div>}
-
-    {formVisible && plugin !== undefined && contract !== undefined && <section aria-labelledby={`${formId}-form-title`} className={cn(cardClass, "p-4 sm:p-6")}>
-      <div className="mb-4">
-        <h2 id={`${formId}-form-title`} className={settingsSectionTitleClass}>{formHeading}</h2>
-        <p className={settingsDescriptionClass}>{t("settings.integrationConnections.credentialHint")}</p>
-      </div>
-      <form onSubmit={save} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor={`${formId}-plugin`}>{t("settings.integrationConnections.plugin")}</Label>
-            <Select value={selectedPluginId} disabled={busy || editingId !== null} onValueChange={(value) => { setPluginId(value); reset(); }}>
-              <SelectTrigger id={`${formId}-plugin`}><SelectValue /></SelectTrigger>
-              <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          {sets.length > 1 && <div className="space-y-2">
-            <Label htmlFor={`${formId}-credentials`}>{t("settings.integrationConnections.authMethod")}</Label>
-            <Select value={String(credentialSet)} disabled={busy} onValueChange={(value) => { setCredentialSet(Number(value)); setAuth({}); }}>
-              <SelectTrigger id={`${formId}-credentials`}><SelectValue /></SelectTrigger>
-              <SelectContent>{sets.map((keys, index) => <SelectItem key={keys.join("+")} value={String(index)}>{setLabel(plugin, keys)}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>}
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor={`${formId}-name`}>{t("settings.integrationConnections.name")}</Label>
-          <Input id={`${formId}-name`} ref={nameInputRef} value={name} maxLength={100} required disabled={busy} onChange={(event) => { setName(event.target.value); }} />
-        </div>
-        {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
-        {authFields.map((field) => <div key={field.key} className="space-y-2">
-          <Label htmlFor={`${formId}-auth-${field.key}`}>{field.label}</Label>
-          {fieldInput(field, true, `${formId}-auth-${field.key}`)}
-        </div>)}
-
-        {advancedFields.length > 0 && <AdvancedFields open={advancedOpen} onOpenChange={setAdvancedOpen}>{advancedFields.map(configField)}</AdvancedFields>}
-
-        <label className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2.5">
-          <span className="min-w-0">
-            <span className={settingsLabelClass}>{t("settings.integrationConnections.active")}</span>
-            <span className={`block ${settingsDescriptionClass}`}>{t("settings.integrationConnections.activeHint")}</span>
-          </span>
-          <input type="checkbox" className="h-4 w-4 accent-primary" checked={connectionEnabled} disabled={busy} onChange={(event) => { setConnectionEnabled(event.target.checked); }} />
-        </label>
-
-        {editingId !== null && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.targetImmutable")}</p>}
-        {errorAlert}
-        <div className="flex justify-end gap-2">
-          {showCancel && <Button type="button" variant="outline" disabled={busy} onClick={finishEdit}>{t("settings.integrationConnections.cancel")}</Button>}
-          <Button type="submit" disabled={busy}>{t("settings.integrationConnections.save")}</Button>
-        </div>
-      </form>
-    </section>}
+    {formVisible && <ConnectionDraftForm
+      key={draft.id}
+      connection={editing}
+      plugins={plugins}
+      service={service}
+      formId={formId}
+      busy={busy}
+      setBusy={setBusy}
+      showCancel={showCancel}
+      focusName={draft.focusName || (listLoaded && rows.length === 0 && editingId === null)}
+      initialPluginId={draftPluginId}
+      onPluginChange={setDraftPluginId}
+      onFinish={finishEdit}
+      onSaved={refreshRows}
+    />}
   </div>;
 }

@@ -1,29 +1,46 @@
-export type DiagnosisLogLevel = "infrastructure" | "application" | "unknown";
+import type { JsonObject } from "../../../shared/json";
+import { z } from "zod";
+
+export const diagnosisLogLevelSchema = z.enum([
+  "infrastructure",
+  "application",
+  "unknown",
+]);
+export type DiagnosisLogLevel = z.infer<typeof diagnosisLogLevelSchema>;
+export const diagnosisSeveritySchema = z.enum([
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "info",
+  "unknown",
+]);
 
 export type DiagnosisSeverity =
-  | "critical"
-  | "high"
-  | "medium"
-  | "low"
-  | "info"
-  | "unknown";
+  z.infer<typeof diagnosisSeveritySchema>;
+export const diagnosisStateValueSchema = z.enum([
+  "pending",
+  "llm_assessed",
+  "verification_pending",
+  "verified",
+  "completed",
+  "failed",
+]);
 
 export type DiagnosisStateValue =
-  | "pending"
-  | "llm_assessed"
-  | "verification_pending"
-  | "verified"
-  | "completed"
-  | "failed";
+  z.infer<typeof diagnosisStateValueSchema>;
+export const diagnosisLlmProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "openai_compatible",
+  "anthropic",
+  "gemini",
+  "openrouter",
+]);
 
 export type DiagnosisLlmProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter";
+  z.infer<typeof diagnosisLlmProviderKeySchema>;
 
 export interface DiagnosisQuery {
   record_ids?: string;
@@ -39,7 +56,7 @@ export interface StateHistoryItem {
   fromState: string | null;
   toState: string;
   transitionedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface DiagnosisRecord {
@@ -56,8 +73,8 @@ export interface DiagnosisRecord {
   category_confidence?: number;
   description?: string;
   environment?: string;
-  source_metadata?: Record<string, unknown>;
-  normalized_data?: Record<string, unknown>;
+  source_metadata?: JsonObject;
+  normalized_data?: JsonObject;
   state_history: StateHistoryItem[];
   state_texts: string;
   created_at: string;
@@ -75,22 +92,28 @@ export interface DiagnosisResultsResponse {
   records: DiagnosisRecord[];
   total_count: number;
 }
+export const diagnosisTicketPrioritySchema = z.enum([
+  "LOW",
+  "MEDIUM",
+  "HIGH",
+  "URGENT",
+  "CRITICAL",
+]);
 
 export type DiagnosisTicketPriority =
-  | "LOW"
-  | "MEDIUM"
-  | "HIGH"
-  | "URGENT"
-  | "CRITICAL";
+  z.infer<typeof diagnosisTicketPrioritySchema>;
+export const diagnosisTicketStatusSchema = z.enum([
+  "NEW",
+  "OPEN",
+  "PENDING",
+  "IN_PROGRESS",
+  "RESOLVED",
+  "CLOSED",
+  "CANCELLED",
+]);
 
 export type DiagnosisTicketStatus =
-  | "NEW"
-  | "OPEN"
-  | "PENDING"
-  | "IN_PROGRESS"
-  | "RESOLVED"
-  | "CLOSED"
-  | "CANCELLED";
+  z.infer<typeof diagnosisTicketStatusSchema>;
 
 export interface CreateTicketFromDiagnosisInput {
   diagnosisId: number;
@@ -128,7 +151,7 @@ export interface TelemetryEntry {
   telemetry_id: number;
   entry_id: string;
   entry_index: string;
-  entry_source: Record<string, unknown>;
+  entry_source: JsonObject;
   entry_timestamp: string;
   agent_name: string;
   agent_ip: string;
@@ -202,7 +225,7 @@ export interface UpdateDiagnosisStateRequest {
   entryId: number;
   toState: DiagnosisStateValue;
   text?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface UpdateDiagnosisStateResponse {

@@ -1,5 +1,6 @@
+import type { JsonObject } from '../json.types'
 import { useActionPermissions } from "../services/context";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AlertCircle, FileText, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -17,11 +18,11 @@ import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { StructuredValue } from "../runbook/StructuredValue";
 export interface IntegrationOperationsPort {
   currentUserId?: number;
-  renew?(threadId: string, id: string): Promise<unknown>;
-  reconcile?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<unknown>;
+  renew?(threadId: string, id: string): Promise<void>;
+  reconcile?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<void>;
   list(threadId: string): Promise<IntegrationOperation[]>;
-  approve(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<unknown>;
-  cancel(threadId: string, id: string): Promise<unknown>;
+  approve(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<void>;
+  cancel(threadId: string, id: string): Promise<void>;
 }
 type StatusVariant = "warning" | "info" | "success" | "destructive" | "secondary";
 const STATUS_VARIANTS: Record<IntegrationOperation["status"], StatusVariant> = {
@@ -29,7 +30,12 @@ const STATUS_VARIANTS: Record<IntegrationOperation["status"], StatusVariant> = {
 };
 const MAX_REFUSAL_LENGTH = 300;
 /** What the remote system refused for, set when a write definitely did not apply. An unknown outcome never gets one. */
-const REFUSAL_KEYS: Record<string, string> = { credentials_rejected: "incidents.integrationRecovery.credentials", stale_resource: "incidents.integrationRecovery.stale", remote_rejected: "incidents.integrationRecovery.rejected", refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite" };
+const REFUSAL_KEYS = new Map<string, string>(Object.entries({
+  credentials_rejected: "incidents.integrationRecovery.credentials",
+  stale_resource: "incidents.integrationRecovery.stale",
+  remote_rejected: "incidents.integrationRecovery.rejected",
+  refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite",
+} satisfies Record<string, string>));
 const ITOP_FACT_KEYS = ["class", "id", "stimulus"] as const;
 const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value);
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -38,7 +44,7 @@ interface Change { key: string; value: string }
 /** Readable view of what the request changes; the raw input stays available under technical details. */
 export function summarizeOperation(row: IntegrationOperation) {
   const listedFields = typeof row.input.fields === "object" && row.input.fields !== null && !Array.isArray(row.input.fields);
-  const fields = listedFields ? row.input.fields as Record<string, unknown> : {};
+  const fields = listedFields ? row.input.fields as JsonObject : {};
   // `class`, `id` and `stimulus` only mean a ticket, ticket ID and transition for iTop; other plugins list them like any input.
   const factKeys: readonly string[] = row.pluginId === "itop" ? ITOP_FACT_KEYS : [];
   const hiddenKeys = new Set(["outputFields", ...(listedFields ? ["fields"] : []), ...factKeys]);
@@ -53,12 +59,12 @@ export function summarizeOperation(row: IntegrationOperation) {
   return { changes, facts };
 }
 /** Newest first, so the request that just arrived is at the top of the list. */
-export const orderOperations = (rows: IntegrationOperation[]) => [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+export function orderOperations(rows: IntegrationOperation[]) { return [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt)); }
 /** What deserves attention first: a request awaiting approval, then an uncertain outcome, then the newest. */
 export function preferredOperation(rows: IntegrationOperation[]): IntegrationOperation | null {
   return rows.find((row) => row.status === "proposed") ?? rows.find((row) => row.status === "uncertain") ?? rows[0] ?? null;
 }
-export const operationLabel = (row: IntegrationOperation, t: Translate) => row.ticketOperation === undefined ? row.actionId : t(`incidents.integrationWrites.operation.${row.ticketOperation}`);
+export function operationLabel(row: IntegrationOperation, t: Translate) { return row.ticketOperation === undefined ? row.actionId : t(`incidents.integrationWrites.operation.${row.ticketOperation}`); }
 
 function CustomerReportSource({ report }: { report: NonNullable<IntegrationOperation["customerReport"]> }) {
   const { t, i18n } = useTranslation();
@@ -138,16 +144,15 @@ export function OperationBody({ row, disabled, busy, refusal, closeRequested, on
     {row.customerReport !== undefined && <CustomerReportSource report={row.customerReport} />}
     <div>
       <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("incidents.integrationWrites.changes")}</h4>
-      {changes.length === 0
-        ? <p className="text-sm text-muted-foreground">{t("incidents.integrationWrites.noChanges")}</p>
-        : <ul className="divide-y divide-border rounded-md border border-border">
+      {changes.length === 0 && <p className="text-sm text-muted-foreground">{t("incidents.integrationWrites.noChanges")}</p>}
+      {changes.length > 0 && <ul className="divide-y divide-border rounded-md border border-border">
           {changes.map((change) => <li key={change.key} className="px-3 py-2 text-sm">
             <code className="block break-all text-xs text-muted-foreground">{change.key}</code>
             <span className="mt-0.5 block whitespace-pre-wrap break-words">{change.value}</span>
           </li>)}
         </ul>}
     </div>
-    {row.status === "failed" && row.message !== undefined && REFUSAL_KEYS[row.message] !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS[row.message])}</p>}
+    {row.status === "failed" && row.message !== undefined && REFUSAL_KEYS.get(row.message) !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS.get(row.message) ?? "")}</p>}
     {(row.status === "uncertain" || row.status === "executing") && <p className="text-sm text-muted-foreground">{row.message ?? t("incidents.integrationWrites.inspect")}</p>}
     <details className="text-xs">
       <summary className="cursor-pointer text-muted-foreground">{t("incidents.integrationWrites.details")}</summary>
@@ -243,16 +248,17 @@ export function IntegrationActionsView({ threadId, rows, failed, disabled, servi
   const ordered = useMemo(() => orderOperations(rows), [rows]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const decisions = useOperationDecisions({ threadId, service, onRefresh });
-  const knownIdsRef = useRef(new Set<string>());
-  useEffect(() => {
-    const known = knownIdsRef.current;
-    const arrived = ordered.filter((row) => !known.has(row.id));
-    arrived.forEach((row) => known.add(row.id));
+  const [knownIds, setKnownIds] = useState<ReadonlySet<string>>(() => new Set());
+  const arrived = ordered.filter((row) => !knownIds.has(row.id));
+  if (arrived.length > 0) {
+    setKnownIds(new Set([...knownIds, ...arrived.map((row) => row.id)]));
     const awaiting = arrived.find((row) => row.status === "proposed");
-    if (awaiting !== undefined) { setSelectedId(awaiting.id); return; }
-    if (ordered.some((row) => row.id === selectedId)) return;
-    setSelectedId(preferredOperation(ordered)?.id ?? null);
-  }, [ordered, selectedId]);
+    if (awaiting !== undefined) setSelectedId(awaiting.id);
+  }
+  if (arrived.every((row) => row.status !== "proposed") && !ordered.some((row) => row.id === selectedId)) {
+    const preferredId = preferredOperation(ordered)?.id ?? null;
+    if (selectedId !== preferredId) setSelectedId(preferredId);
+  }
   const selected = ordered.find((row) => row.id === selectedId) ?? null;
   return <div className="flex min-h-0 flex-1 flex-col">
     {(failed || decisions.failed) && <p role="alert" className="mx-4 mt-4 shrink-0 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t("incidents.integrationWrites.error")}</p>}
@@ -278,7 +284,7 @@ function OperationRecoveryControls({ row, service, disabled, onRefresh }: { row:
   const [externalId, setExternalId] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  async function perform(action: () => Promise<unknown>) {
+  async function perform(action: () => Promise<void> | undefined) {
     setBusy(true);
     setFailure(null);
     try {

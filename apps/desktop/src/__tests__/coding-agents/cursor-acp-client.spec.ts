@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, chmod } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { jsonValueSchema, type JsonObject, type JsonValue } from '@bitsentry-ce/core/shared/json'
 import { CursorAcpClient } from '@bitsentry-ce/coding-agents'
 
 const tmpDirs: string[] = []
@@ -24,10 +25,12 @@ interface LoggedCursorMessage {
   argv?: string[]
 }
 
-function parseJsonLine(line: string): unknown {
-  return JSON.parse(line) as unknown
+function parseJsonLine(line: string): JsonValue {
+  return jsonValueSchema.parse(JSON.parse(line))
 }
 
+function isRecord(value: JsonValue): value is JsonObject;
+function isRecord(value: unknown): value is Record<string, unknown>;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }

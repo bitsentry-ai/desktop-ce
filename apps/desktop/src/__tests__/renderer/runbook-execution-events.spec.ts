@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { subscribeToFullExecutions } from '@bitsentry-ce/components/services/runbookExecutionEvents'
+import { subscribeToFullExecutions } from '@bitsentry-ce/components/services/subscribeToFullExecutions'
 
 type Execution = { status: string; snapshotVersion?: number; steps: Array<{ output: string }> }
 type Event = { resultId: string; executionId: string; execution: Execution; step?: { index: number; record: unknown } }

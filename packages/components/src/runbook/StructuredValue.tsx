@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
@@ -12,8 +13,6 @@ const MAX_DEPTH = 3;
 
 /** A lower-case snake_case token such as `vendor_fix_pending`: a state name, which reads better as words. */
 const ENUM_VALUE = /^[a-z]+(?:_[a-z]+)+$/;
-
-type JsonObject = Record<string, unknown>;
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -105,9 +104,12 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
   const capped = entries.length > LIST_PREVIEW + 1;
   const folded = (grouped || capped) && !showAll;
   const foldedCount = capped ? LIST_PREVIEW : entries.length;
-  const visible: ListEntry[] = folded
-    ? entries.slice(0, foldedCount)
-    : items.map((item, index) => ({ item, count: 1, index }));
+  let visible: ListEntry[];
+  if (folded) {
+    visible = entries.slice(0, foldedCount);
+  } else {
+    visible = items.map((item, index) => ({ item, count: 1, index }));
+  }
   return (
     <div className="min-w-0 space-y-1.5">
       <ol className="space-y-2">
@@ -134,9 +136,8 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
           }}
           className={LIST_TOGGLE_CLASS}
         >
-          {showAll
-            ? t("common.structured.showFewer")
-            : t("common.structured.showAllItems", { count: items.length })}
+          {!showAll && t("common.structured.showAllItems", { count: items.length })}
+          {showAll && t("common.structured.showFewer")}
         </button>
       )}
     </div>

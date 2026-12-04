@@ -1,4 +1,6 @@
-import type { ReactNode, RefObject } from "react";
+import type { RunbookLogFilterPreviewResult } from "@bitsentry-ce/core/features/runbooks";
+import type { ReactNode, Ref } from "react";
+import { useCallback, useRef } from "react";
 
 import { Check, GripVertical, Loader2, Trash2 } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -22,6 +24,24 @@ import type { TranslationFn } from "./types";
 
 type ActionTypeMeta = Pick<ActionMeta, "icon" | "labelKey">;
 
+function recordExternalTitleRef(ref: Ref<HTMLInputElement> | undefined, node: HTMLInputElement | null): void {
+  if (typeof ref === "function") ref(node);
+  else if (ref !== undefined && ref !== null) ref.current = node;
+}
+
+function useTitleInputRef(externalRef: Ref<HTMLInputElement> | undefined) {
+  const internalRef = useRef<HTMLInputElement>(null);
+  const ref = useCallback((node: HTMLInputElement | null) => {
+    internalRef.current = node;
+    recordExternalTitleRef(externalRef, node);
+  }, [externalRef]);
+  const focus = useCallback(() => {
+    internalRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    internalRef.current?.focus({ preventScroll: true });
+  }, []);
+  return { ref, focus };
+}
+
 type RunbookActionTypeSelectorProps<T extends RunbookActionType> = {
   action: RunbookActionRecord;
   actionTypes: readonly T[];
@@ -44,10 +64,10 @@ export function RunbookActionTypeSelector<T extends RunbookActionType>({
     >
       {actionTypes.map((type) => {
         const { labelKey, icon: Icon } = actionMeta[type];
-        const actionTypeButtonClass =
-          action.type === type
-            ? "border-primary bg-primary/5 text-foreground"
-            : "border-border text-muted-foreground hover:bg-muted/50";
+        let actionTypeButtonClass = "border-border text-muted-foreground hover:bg-muted/50";
+        if (action.type === type) {
+          actionTypeButtonClass = "border-primary bg-primary/5 text-foreground";
+        }
 
         return (
           <button
@@ -74,10 +94,12 @@ export function RunbookActionTypeSelector<T extends RunbookActionType>({
 
 type RunbookExpandedActionCardProps = {
   action: RunbookActionRecord;
-  expandedCardRef: RefObject<HTMLDivElement | null>;
+  expandedCardRef: Ref<HTMLDivElement>;
   actionTypes: readonly SupportedActionType[];
   actionMeta: Record<SupportedActionType, ActionMeta>;
   titlePlaceholder: string;
+  /** The step title input for hosts that focus it. */
+  titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   headers: RunbookHttpHeader[];
   httpMethods: RunbookHttpMethod[];
@@ -89,7 +111,7 @@ type RunbookExpandedActionCardProps = {
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
   modelBorderClass: string;
   modelDropdownOpen: boolean;
-  modelDropdownRef: RefObject<HTMLDivElement | null>;
+  modelDropdownRef: Ref<HTMLDivElement>;
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourcesLoading: boolean;
@@ -106,13 +128,7 @@ type RunbookExpandedActionCardProps = {
   parameterErrors: string[];
   globalVariables: GlobalVariable[];
   logFilterErrors: string[];
-  logFilterPreview: {
-    error?: string;
-    groupNames?: string[];
-    matchCount?: number;
-    matched?: boolean;
-    structuredOutput?: Record<string, unknown>;
-  };
+  logFilterPreview: RunbookLogFilterPreviewResult;
   logFilterSample: string;
   logFilterToggleText: string;
   onCollapse: () => void;
@@ -134,7 +150,9 @@ type RunbookExpandedActionCardProps = {
 export type RunbookExpandedActionCardShellProps = {
   action: RunbookActionRecord;
   index: number;
-  expandedCardRef: RefObject<HTMLDivElement | null>;
+  expandedCardRef: Ref<HTMLDivElement>;
+  /** The step title input for hosts that focus it. */
+  titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   typeBadge: ReactNode;
   children: ReactNode;
@@ -179,14 +197,10 @@ function DraftFooterNotice({
       data-testid="runbook-unsaved-draft"
       className={cn(
         "flex items-center gap-2 text-xs",
-        unsavedNudge > 0
-          ? "animate-in fade-in-0 font-medium text-foreground duration-300"
-          : "text-muted-foreground",
+        unsavedNudge > 0 ? "animate-in fade-in-0 font-medium text-foreground duration-300" : "text-muted-foreground",
       )}
     >
-      {unsavedNudge > 0
-        ? t("runbooks.runbook.unsavedChangesNudge")
-        : t("runbooks.runbook.unsavedChanges")}
+      {unsavedNudge > 0 ? t("runbooks.runbook.unsavedChangesNudge") : t("runbooks.runbook.unsavedChanges")}
       <span aria-hidden="true">·</span>
       <button
         type="button"
@@ -203,13 +217,13 @@ function DraftFooterNotice({
 function SaveBlockedReason({
   action,
   canSaveAction,
-  cardRef,
   t,
+  onFocusTitle,
 }: {
   action: Pick<RunbookActionRecord, "title">;
   canSaveAction: boolean;
-  cardRef: RefObject<HTMLDivElement | null>;
   t: (key: string) => string;
+  onFocusTitle: () => void;
 }) {
   const reason = saveBlockedReasonKey(action, canSaveAction);
   if (reason === null) return null;
@@ -218,11 +232,7 @@ function SaveBlockedReason({
       <button
         type="button"
         data-testid="runbook-save-blocked"
-        onClick={() => {
-          const title = cardRef.current?.querySelector<HTMLInputElement>("[data-step-title]");
-          title?.scrollIntoView({ block: "center", behavior: "smooth" });
-          title?.focus({ preventScroll: true });
-        }}
+        onClick={onFocusTitle}
         className="rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2"
       >
         {t(reason)}
@@ -270,6 +280,7 @@ export function RunbookExpandedActionCardShell({
   action,
   index,
   expandedCardRef,
+  titleInputRef: externalTitleInputRef,
   canSaveAction,
   typeBadge,
   children,
@@ -285,6 +296,7 @@ export function RunbookExpandedActionCardShell({
 }: RunbookExpandedActionCardShellProps) {
   // Without write permission the step reads as is: fields are disabled and Done only closes it.
   const { canWrite, writeTitle } = useRunbookPermissions();
+  const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef(externalTitleInputRef);
   return (
     <div
       ref={expandedCardRef}
@@ -307,6 +319,7 @@ export function RunbookExpandedActionCardShell({
         </span>
         <div className="flex-1">
           <input
+            ref={titleInputRef}
             type="text"
             value={action.title}
             onChange={(event) => {
@@ -334,7 +347,7 @@ export function RunbookExpandedActionCardShell({
       </fieldset>
 
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3">
-        {canWrite ? (
+        {canWrite && (
           <button
             onClick={() => {
               onDeleteAction(action.id);
@@ -344,9 +357,8 @@ export function RunbookExpandedActionCardShell({
             <Trash2 size={11} />
             {t("runbooks.runbooks.deleteAction")}
           </button>
-        ) : (
-          <span className="text-xs text-muted-foreground">{writeTitle}</span>
         )}
+        {!canWrite && <span className="text-xs text-muted-foreground">{writeTitle}</span>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {canWrite && (
             <DraftFooterNotice
@@ -357,7 +369,7 @@ export function RunbookExpandedActionCardShell({
             />
           )}
           {canWrite && (
-            <SaveBlockedReason action={action} canSaveAction={canSaveAction} cardRef={expandedCardRef} t={t} />
+            <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} onFocusTitle={focusTitle} />
           )}
           <DoneButton
             saving={saving}
@@ -380,6 +392,7 @@ export function RunbookExpandedActionCard({
   actionTypes,
   actionMeta,
   titlePlaceholder,
+  titleInputRef: externalTitleInputRef,
   canSaveAction,
   headers,
   httpMethods,
@@ -422,6 +435,7 @@ export function RunbookExpandedActionCard({
   onSaveAction,
   t,
 }: RunbookExpandedActionCardProps) {
+  const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef(externalTitleInputRef);
   return (
     <div
       data-tour="runbooks-action-card"
@@ -447,6 +461,7 @@ export function RunbookExpandedActionCard({
             {t("runbooks.runbook.title")}
           </label>
           <input
+            ref={titleInputRef}
             autoFocus
             data-step-title=""
             value={action.title}
@@ -529,7 +544,7 @@ export function RunbookExpandedActionCard({
             onDiscardDraft={onDiscardDraft}
             t={t}
           />
-          <SaveBlockedReason action={action} canSaveAction={canSaveAction} cardRef={expandedCardRef} t={t} />
+          <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} onFocusTitle={focusTitle} />
           <DoneButton
             saving={saving}
             disabled={!canSaveAction}

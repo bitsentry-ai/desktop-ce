@@ -1,3 +1,4 @@
+import { jsonObjectSchema, type JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 
 import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/error-sources'
@@ -171,7 +172,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   override buildErrorSourceAuth(input: {
     pluginId: string
     source: DesktopPluginDataSourceRecord
-  }): Promise<Record<string, unknown>> {
+  }): Promise<JsonInputObject> {
     if (input.pluginId === 'sentry') {
       return Promise.resolve(buildSentryAuth(input.source))
     }
@@ -199,8 +200,8 @@ function readString(value: unknown): string {
 
 function buildSentryAuth(
   source: DesktopPluginDataSourceRecord,
-): Record<string, unknown> {
-  const auth: Record<string, unknown> = { ...source.configuration }
+) {
+  const auth = { ...jsonObjectSchema.parse(source.configuration) }
   const accessToken = readString(source.accessTokenRef)
   if (accessToken.length > 0) {
     auth.accessToken = accessToken
@@ -211,9 +212,9 @@ function buildSentryAuth(
 
 function buildWazuhAuth(
   source: DesktopPluginDataSourceRecord,
-): Record<string, unknown> {
-  const auth: Record<string, unknown> = { ...source.configuration }
-  const baseUrl = readString(source.configuration.baseUrl)
+) {
+  const auth = { ...jsonObjectSchema.parse(source.configuration) }
+  const baseUrl = readString(jsonObjectSchema.parse(source.configuration).baseUrl)
   if (baseUrl.length > 0) {
     auth.indexUrl = baseUrl
   }

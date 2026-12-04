@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import { captureIncidentException, loadDesktopIncidentPreviews, loadDesktopIncidents, saveDesktopIncidentThread } from "./incidentDesktopApi";
 import { stopTrackingAddedIncidents, trackAddedIncidents, useIncidentListStore } from "./incidentListStore";
 import type { IncidentThread } from "./types";
@@ -13,8 +14,8 @@ function threadArchivedAt(incident: IncidentThread): string | null {
  * thread; null when nothing changed. The preview follows messages, which main
  * persists.
  */
-function threadMetadataPatch(saved: IncidentThread | undefined, incident: IncidentThread): ({ id: string } & Record<string, unknown>) | null {
-  const patch: { id: string } & Record<string, unknown> = { id: incident.id };
+function threadMetadataPatch(saved: IncidentThread | undefined, incident: IncidentThread): ({ id: string } & JsonObject) | null {
+  const patch: { id: string } & JsonObject = { id: incident.id };
   if (saved === undefined || saved.title !== incident.title) patch.title = incident.title;
   if (saved === undefined || saved.prompt !== incident.prompt) patch.prompt = incident.prompt;
   if (saved === undefined || saved.state !== incident.state) patch.state = incident.state;
@@ -85,6 +86,15 @@ function startDesktopIncidentPersistence(): void {
 }
 
 let desktopLoad: Promise<IncidentThread[]> | null = null;
+let incidentListReconciler: ((incidents: IncidentThread[]) => void) | undefined;
+
+/** Registers the session installer's reconciliation for every successful desktop list load. */
+export function installIncidentListReconciliation(reconciler: (incidents: IncidentThread[]) => void): () => void {
+  incidentListReconciler = reconciler;
+  return () => {
+    if (incidentListReconciler === reconciler) incidentListReconciler = undefined;
+  };
+}
 
 /**
  * Loads the desktop list from main into the store until one load succeeds; concurrent callers share the request.
@@ -102,7 +112,9 @@ export function loadDesktopIncidentList(): Promise<IncidentThread[]> {
       persisted = new Map(list.map((row) => [row.id, row]));
       useIncidentListStore.getState().setAll([...kept, ...list], "desktop");
       startDesktopIncidentPersistence();
-      return useIncidentListStore.getState().incidents;
+      const incidents = useIncidentListStore.getState().incidents;
+      incidentListReconciler?.(incidents);
+      return incidents;
     })
     .finally(() => {
       stopTrackingAddedIncidents();

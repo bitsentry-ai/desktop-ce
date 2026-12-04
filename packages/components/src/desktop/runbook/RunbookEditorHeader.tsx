@@ -1,8 +1,9 @@
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
 import {
-  useLayoutEffect,
+  useCallback,
   useRef,
   useState,
+  type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -84,43 +85,12 @@ function preventLineBreak(event: KeyboardEvent<HTMLTextAreaElement>) {
   }
 }
 
-/**
- * Grows a one-line textarea with its content so a long title or description
- * wraps instead of being cut off; CSS max-height caps it at two lines.
- */
-function useAutoHeight(value: string) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element === null) {
-      return;
-    }
-
-    const resize = () => {
-      element.style.height = "auto";
-      element.style.height = `${String(element.scrollHeight)}px`;
-    };
-    resize();
-
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
-
-    let lastWidth = element.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth !== lastWidth) {
-        lastWidth = element.clientWidth;
-        resize();
-      }
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [value]);
-
-  return ref;
+function AutoGrowTextarea({ className, mirrorClassName, value, ...props }: ComponentProps<"textarea"> & { mirrorClassName?: string }) {
+  const mirrorValue = String(value ?? "") + "\n";
+  return <span className="grid min-w-0">
+    <textarea {...props} value={value} className={cn("col-start-1 row-start-1 min-w-0 resize-none", className)} />
+    <span aria-hidden className={cn("pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words", mirrorClassName ?? className)}>{mirrorValue}</span>
+  </span>;
 }
 
 function MetadataWarning({
@@ -392,34 +362,33 @@ function DescriptionField({
   readOnly?: boolean;
   t: TranslationFn;
 }) {
-  const ref = useAutoHeight(value);
-  const previewRef = useRef<HTMLParagraphElement>(null);
+  const ref = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const showPreview = !editing && value.length > 0;
 
-  useLayoutEffect(() => {
-    const preview = previewRef.current;
-    if (preview === null || expanded) return;
+  const previewRef = useCallback((mirror: HTMLSpanElement | null) => {
+    if (mirror === null) return;
     const measure = () => {
-      setClamped(preview.scrollHeight > preview.clientHeight + 1);
+      const preview = mirror.previousElementSibling;
+      if (!(preview instanceof HTMLElement) || !preview.classList.contains("line-clamp-2")) return;
+      setClamped(mirror.scrollHeight > preview.clientHeight + 1);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(preview);
-    return () => {
-      observer.disconnect();
-    };
-  }, [value, expanded, showPreview]);
+    const size = new ResizeObserver(measure);
+    size.observe(mirror);
+    const preview = mirror.previousElementSibling;
+    if (preview instanceof HTMLElement) size.observe(preview);
+    return () => { size.disconnect(); };
+  }, []);
 
   return (
     <div className="relative mt-0.5">
       {showPreview && (
         <div className="relative">
           <p
-            ref={previewRef}
             aria-hidden="true"
             title={expanded ? undefined : value}
             onClick={() => {
@@ -432,6 +401,7 @@ function DescriptionField({
           >
             {value}
           </p>
+          <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{value}</span>
           {!expanded && clamped && (
             <button
               type="button"
@@ -458,7 +428,7 @@ function DescriptionField({
           {t("runbooks.runbook.showShortDescription")}
         </button>
       )}
-      <textarea
+      <AutoGrowTextarea
         ref={ref}
         rows={1}
         value={value}
@@ -476,9 +446,10 @@ function DescriptionField({
         }}
         aria-label={t("runbooks.runbook.addADescription")}
         className={cn(
-          "block max-h-10 w-full max-w-[48rem] resize-none overflow-hidden break-words bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto",
+          "block max-h-10 w-full max-w-[48rem] overflow-hidden bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto",
           showPreview && "sr-only",
         )}
+        mirrorClassName={cn("max-h-10 max-w-[48rem] text-sm leading-5", showPreview && "hidden")}
         placeholder={t("runbooks.runbook.addADescription")}
       />
     </div>
@@ -510,13 +481,10 @@ export function RunbookEditorHeader({
   const { canOperate, operatorTitle } = useActionPermissions();
   const runbookPermissions = useRunbookPermissions();
   // Without write permission the runbook reads as is: nothing here can change it.
-  const writeDisabledTitle = runbookPermissions.canWrite
-    ? undefined
-    : (runbookPermissions.writeTitle ?? "");
+  const writeDisabledTitle = runbookPermissions.canWrite ? undefined : (runbookPermissions.writeTitle ?? "");
   const readOnly = !runbookPermissions.canWrite;
   const hasMetaIssue =
     metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
-  const titleRef = useAutoHeight(runbook.title);
 
   return (
     <div
@@ -531,8 +499,7 @@ export function RunbookEditorHeader({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5">
         <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
-            <textarea
-              ref={titleRef}
+            <AutoGrowTextarea
               rows={1}
               value={runbook.title}
               onChange={(event) => {
@@ -543,7 +510,8 @@ export function RunbookEditorHeader({
               readOnly={readOnly}
               title={writeDisabledTitle}
               aria-label={t("runbooks.runbook.runbookTitle")}
-              className="block max-h-[48px] w-full resize-none overflow-hidden break-words bg-transparent text-lg font-semibold leading-6 tracking-[-0.015em] text-foreground outline-none placeholder:text-muted-foreground focus:overflow-y-auto"
+              className="block max-h-[48px] w-full overflow-hidden bg-transparent text-lg font-semibold leading-6 tracking-[-0.015em] text-foreground outline-none placeholder:text-muted-foreground focus:overflow-y-auto"
+              mirrorClassName="max-h-[48px] text-lg font-semibold leading-6 tracking-[-0.015em]"
               placeholder={t("runbooks.runbook.runbookTitle")}
             />
             <DescriptionField

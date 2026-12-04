@@ -80,10 +80,8 @@ export function markdownToPlainText(value: string): string {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
-export type StatusTone = "neutral" | "running" | "success" | "danger";
-
 /** Shared pill classes for agent/run states, built on the theme status tokens. */
-export const statusToneClass: Record<StatusTone, string> = {
+export const statusToneClass = {
   neutral: "bg-muted text-muted-foreground before:bg-muted-foreground/60",
   running:
     "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))] before:bg-[hsl(var(--warning))] before:animate-pulse",

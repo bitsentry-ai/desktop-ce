@@ -14,6 +14,7 @@ import {
   dialog,
   ipcMain,
   powerMonitor,
+  safeStorage,
   session,
   shell,
   type BrowserWindowConstructorOptions,
@@ -21,8 +22,8 @@ import {
 import { createIPCHandler } from 'electron-trpc/main'
 import log from 'electron-log'
 import MenuBuilder from './menu'
-import { DesktopIpcDispatcher, createDesktopTrpcRouter } from '@bitsentry-ce/components/services'
-import { getCatalogModel, getCatalogModelIds } from '@bitsentry-ce/components/llm/modelCatalog'
+import { DesktopIpcDispatcher, createDesktopTrpcRouter } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
+import { getCatalogModel, getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import {
   createDesktopElectronShell,
   createDesktopMainWindow,
@@ -52,7 +53,7 @@ import {
   createDesktopNodePluginRuntimeService,
   createDesktopPluginHandlers,
 } from '@bitsentry-ce/core/features/plugins/node'
-import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-handler-yaml-bindings'
+import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/create-desktop-yaml-runbook-handlers'
 import { createDesktopStateHandlers, loadIncidentThreadMessages, saveIncidentThreadMessages } from '@bitsentry-ce/core/features/desktop-state/desktop-state.handlers'
 import {
   approveRunbookExportPath,
@@ -60,7 +61,7 @@ import {
 } from '@bitsentry-ce/core/features/runbooks/desktop-trusted-runbook-paths'
 import {
   createDesktopDialogHandlers,
-} from '@bitsentry-ce/core/features/runbooks/desktop-dialog.handlers'
+} from '@bitsentry-ce/core/features/runbooks/create-desktop-dialog-handlers'
 import {
   createDesktopAgentHandlers as createAgentHandlers,
   createDesktopAgentService,
@@ -95,8 +96,8 @@ import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/p
 import { ErrorSourceCredentialsStore } from './error-source-credentials-store'
 import { LocalRunbookExecutionHost } from '@bitsentry-ce/desktop-cli/runtime/local-runbook-execution-host'
 import { DesktopShutdownCoordinator } from './shutdown-coordinator'
-import { formatDesktopStartupFingerprint } from './startup-fingerprint'
-import { registerDesktopManagedLlmModelHandler } from './llm-models'
+import { formatDesktopStartupFingerprint } from './format-desktop-startup-fingerprint'
+import { registerDesktopManagedLlmModelHandler } from './register-desktop-managed-llm-model-handler'
 
 type UpdaterController = ReturnType<typeof startAutoUpdater> | null
 type LocalAiProviderService = InstanceType<typeof CodingAgentsProviderService>
@@ -230,11 +231,13 @@ function publishRunbooksChanged(): void {
 
 function handleDeepLink(rawUrl: string, source: string): void {
   const payload = parseOAuthCallbackUrl(rawUrl)
-  log.info(
-    `[oauth] Received deep link via ${source}: valid=${String(payload.valid)} url=${payload.url}`,
-  )
+  log.info("[oauth] Received deep link", {
+    source,
+    valid: payload.valid,
+    url: payload.url,
+  })
   if (!payload.valid) {
-    log.warn(`[oauth] Deep link rejected: ${payload.error ?? 'unknown reason'}`)
+    log.warn("[oauth] Deep link rejected", { error: payload.error ?? "unknown reason" })
   }
 
   publishOAuthCallback(payload)
@@ -313,7 +316,7 @@ function writeSmokeMarker(marker: string): void {
   try {
     appendFileSync(smokeMarkerFilePath, `${marker}\n`, 'utf8')
   } catch (error) {
-    log.error(`[smoke] Failed to write marker ${marker}:`, error)
+    log.error("[smoke] Failed to write marker", { marker }, error)
   }
 }
 
@@ -443,7 +446,7 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
   },
   closeDatabase,
   onShutdownError: (step, error) => {
-    log.error(`[main] Failed to release ${step} during shutdown`, error)
+    log.error("[main] Failed to release resource during shutdown", { step }, error)
   },
 })
 
@@ -481,7 +484,7 @@ app
       services = await composeServices(db)
       const desktopServices = services
       const userDataPath = app.getPath('userData')
-      const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath)
+      const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath, safeStorage)
       const pluginCredentialsStore = new LocalPluginCredentialsStore(userDataPath)
       const pluginRuntime = createDesktopNodePluginRuntimeService(
         [path.join(userDataPath, 'plugins')],
@@ -521,7 +524,8 @@ app
         await runbookResultStore.markStaleRunningSessionsFailed({
           onRowError: (error, context) => {
             log.error(
-              `[runbooks] Stale-session recovery skipped result ${context.resultId} (execution ${context.executionId}):`,
+              "[runbooks] Stale-session recovery skipped result",
+              { resultId: context.resultId, executionId: context.executionId },
               error,
             )
           },
@@ -582,9 +586,8 @@ app
             await runbookHandlers['runbooks:cancelExecution']({ executionId })
           },
           async waitForExecution(executionId, options) {
-            const deadline = options?.timeoutMs === undefined || options.timeoutMs <= 0
-              ? null
-              : Date.now() + options.timeoutMs
+            const hasTimeout = options?.timeoutMs !== undefined && options.timeoutMs > 0
+            const deadline = hasTimeout ? Date.now() + (options?.timeoutMs ?? 0) : null
             const pollIntervalMs = Math.max(250, options?.pollIntervalMs ?? 1_000)
             for (;;) {
               const execution = await runbookHandlers['runbooks:getExecution']({ executionId })
@@ -715,7 +718,9 @@ app
         services?.jobRuntime.resume()
       })
 
-      log.debug(`[main] Registered ${String(dispatcher.getRegisteredChannels().length)} IPC channels`)
+      log.debug("[main] Registered IPC channels", {
+        count: dispatcher.getRegisteredChannels().length,
+      })
       await writeStartupDiagnosticsArtifact(desktopServices, dispatcher)
 
       ipcMain.handle('bitsentry:llm:getProviders', async () => {

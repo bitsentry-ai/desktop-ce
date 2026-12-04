@@ -1,17 +1,19 @@
+import { useCopyFeedback } from "../hooks/useCopyFeedback";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { useNow } from "../hooks/useNow";
+import type { JsonObject } from '../json.types'
 import {
   memo,
-  useEffect,
-  useLayoutEffect,
   useRef,
-  useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type { ChatMessage, AgentIteration } from "./types";
 import { TurnTimeline } from "./TurnTimeline";
 import { isInterruptedAgentTurn } from "./runtimeProjection";
 import { isTurnStalled } from "./turnTimelineRows";
 import { CitationCard } from "./CitationControls";
-import { splitCitations, type MessageSegment } from "./citations";
+import { splitCitations, type MessageSegment } from "@bitsentry-ce/core/features/chat/citations";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
   CheckIcon,
@@ -35,7 +37,6 @@ import { CustomerReportInternalBadge } from "./CustomerReportPanel";
 import { formatReceivedAt, intakeQuestionTitle } from "./customerReport";
 import { useCustomerReportIntakeChat } from "./useCustomerReportIntake";
 import { getProviderLogo } from "./ProviderLogos";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "../lib/utils";
 
 type AgentMessage = Extract<ChatMessage, { kind: "agent" }>;
@@ -56,9 +57,10 @@ function CustomerReportChip({ header }: { header: CustomerReportMessageHeader })
   const { t, i18n } = useTranslation();
   const chat = useCustomerReportIntakeChat();
   const intake = chat?.intake;
-  const current = intake !== null && intake !== undefined && header.intakeId === intake.id && intake.status === "saved" && intake.answers.channel !== undefined
-    ? { ...header, channel: intake.answers.channel, sender: intake.answers.sender ?? null, receivedAt: intake.answers.receivedAt ?? null, subject: intake.answers.subject ?? undefined }
-    : header;
+  let current = header;
+  if (intake != null && header.intakeId === intake.id && intake.status === "saved" && intake.answers.channel !== undefined) {
+    current = { ...header, channel: intake.answers.channel, sender: intake.answers.sender ?? null, receivedAt: intake.answers.receivedAt ?? null, subject: intake.answers.subject ?? undefined };
+  }
   const receivedAt = formatCustomerReportReceivedAt(current, i18n?.language);
   const source = [
     current.sender === null ? t("common.incidents.customerReport.senderNotProvided") : t("common.incidents.customerReport.fromSender", { sender: current.sender }),
@@ -164,56 +166,70 @@ function UserChatBubble({ msg }: { msg: UserMessage }) {
   return <UserTextBubble msg={msg} t={t} />;
 }
 
-function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?: Record<string, unknown>) => string }) {
+function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?: JsonObject) => string }) {
   const report = parseCustomerReportMessage(msg.text);
-  const attachmentsContent: ReactNode = msg.attachments !== undefined && msg.attachments.length > 0
-    ? (
-        <div className="flex flex-wrap gap-2">
-          {msg.attachments.map((attachment) =>
-            attachment.type === "image" ? (
+  const attachments = msg.attachments ?? [];
+  let attachmentsContent: ReactNode = null;
+  if (attachments.length > 0) {
+    attachmentsContent = (
+      <div className="flex flex-wrap gap-2">
+        {attachments.map((attachment) => {
+          if (attachment.type === "image") {
+            return (
               <img
                 key={attachment.id}
                 src={attachment.dataUrl}
                 alt={attachment.name}
                 className="max-h-40 w-[calc(50%-0.25rem)] grow rounded-xl border border-border/60 object-cover"
               />
-            ) : (
-              <div
-                key={attachment.id}
-                className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-background/50 py-2 pl-2 pr-3"
-              >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                  <FileText size={14} />
+            );
+          }
+          return (
+            <div
+              key={attachment.id}
+              className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-background/50 py-2 pl-2 pr-3"
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <FileText size={14} />
+              </span>
+              <span className="min-w-0 truncate text-xs font-medium">
+                {attachment.name}
+              </span>
+              {attachment.type === "csv" && (
+                <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                  {t("common.incidents.attachmentRows", {
+                    rowCount: attachment.rowCount,
+                    totalRowCount: attachment.totalRowCount,
+                  })}
                 </span>
-                <span className="min-w-0 truncate text-xs font-medium">
-                  {attachment.name}
-                </span>
-                {attachment.type === "csv" && (
-                  <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {t("common.incidents.attachmentRows", {
-                      rowCount: attachment.rowCount,
-                      totalRowCount: attachment.totalRowCount,
-                    })}
-                  </span>
-                )}
-              </div>
-            ),
-          )}
-        </div>
-      )
-    : null;
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
   const bodyText = report === null ? msg.text : report.body;
-  const textContent = bodyText.length > 0
-    ? (
-        <div className="whitespace-pre-wrap break-words">
-          {messageBlocks(bodyText).map((segment, index, segments) =>
-            segment.kind === "text"
-              ? <span key={index}>{segment.text}</span>
-              : <CitationCard key={index} citation={segment.citation} leading={index === 0} trailing={index === segments.length - 1} />,
-          )}
-        </div>
-      )
-    : null;
+  let textContent: ReactNode = null;
+  if (bodyText.length > 0) {
+    textContent = (
+      <div className="whitespace-pre-wrap break-words">
+        {messageBlocks(bodyText).map((segment, index, segments) => {
+          if (segment.kind === "text") {
+            return <span key={index}>{segment.text}</span>;
+          }
+          return (
+            <CitationCard
+              key={index}
+              citation={segment.citation}
+              leading={index === 0}
+              trailing={index === segments.length - 1}
+            />
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="flex justify-end">
@@ -290,79 +306,38 @@ export function getCopyableMarkdown(msg: AgentMessage): string {
 export const answerActionButtonClassName =
   "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
-function CopyMarkdownResponseButton({ content }: { content: string }) {
-  const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Read on click, so a streaming reply keeps the button's props unchanged. New props would re-render the Radix
-  // trigger, whose Slot passes a new ref callback each render and so re-sets the tooltip trigger in a nested commit.
-  const contentRef = useRef(content);
-  useLayoutEffect(() => {
-    contentRef.current = content;
-  }, [content]);
-
-  let label = t("common.markdown.copyResponseMarkdown");
-  let Icon = CopyIcon;
-  if (copied) {
-    label = t("common.markdown.copied");
-    Icon = CheckIcon;
-  }
-
-  const handleCopy = () => {
-    if (typeof navigator === "undefined" || navigator.clipboard == null) return;
-
-    void navigator.clipboard
-      .writeText(contentRef.current)
-      .then(() => {
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch(() => {});
-  };
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
-
+const CopyResponseTooltip = memo(function CopyResponseTooltip({ label, copied, buttonRef }: { label: string; copied: boolean; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className={answerActionButtonClassName}
-          aria-label={label}
-        >
+        <button ref={buttonRef} type="button" aria-label={label} className={answerActionButtonClassName}>
           <Icon className="size-3.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">
-        {label}
-      </TooltipContent>
+      <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
     </Tooltip>
   );
-}
+});
 
 /** Whether the turn is working: running and not stalled. A stalled turn's row carries the warning instead. */
 function isWorkingTurn(msg: AgentMessage, nowMs: number): boolean {
   return (msg.status === "thinking" || msg.status === "streaming") && !isTurnStalled(msg, nowMs);
 }
 
+function renderProviderLogo(providerKey: string | null | undefined): ReactNode {
+  if (providerKey === undefined || providerKey === null) {
+    return <ShieldAlert size={14} className="text-muted-foreground" />;
+  }
+  const ProviderLogo = getProviderLogo(providerKey);
+  if (ProviderLogo === null) {
+    return <ShieldAlert size={14} className="text-muted-foreground" />;
+  }
+  return <ProviderLogo size={14} />;
+}
+
 /** The provider's logo, with an activity dot while the turn works. */
 function AgentAvatar({ providerKey, working }: { providerKey: string | null | undefined; working: boolean }) {
-  const ProviderLogo = providerKey === undefined || providerKey === null ? null : getProviderLogo(providerKey);
   return (
     <div
       className={cn(
@@ -370,7 +345,7 @@ function AgentAvatar({ providerKey, working }: { providerKey: string | null | un
         working && "border-primary/25 bg-primary/5",
       )}
     >
-      {ProviderLogo === null ? <ShieldAlert size={14} className="text-muted-foreground" /> : <ProviderLogo size={14} />}
+      {renderProviderLogo(providerKey)}
       {working && (
         <span
           className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary/70 shadow-[0_0_0_3px_hsl(var(--background))]"
@@ -397,24 +372,14 @@ export const ChatBubble = memo(function ChatBubble({
   actions?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const shouldTickElapsed =
     msg.kind === "agent" &&
     (msg.status === "thinking" ||
       msg.status === "streaming" ||
       msg.iterations.some((iter) => iter.status === "thinking"));
-
-  useEffect(() => {
-    if (!shouldTickElapsed) return;
-
-    setNowMs(Date.now());
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(interval);
-    };
-  }, [shouldTickElapsed]);
+  const nowMs = useNow(shouldTickElapsed ? 1000 : null);
+  const { copied, confirmCopy } = useCopyFeedback(1200);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
 
   if (msg.kind === "user") {
     return <UserChatBubble msg={msg} />;
@@ -424,7 +389,7 @@ export const ChatBubble = memo(function ChatBubble({
 
   let copyResponseButton: ReactNode = null;
   if (copyableMarkdown.length > 0) {
-    copyResponseButton = <CopyMarkdownResponseButton content={copyableMarkdown} />;
+    copyResponseButton = <CopyResponseTooltip label={t(copied ? "common.markdown.copied" : "common.markdown.copyResponseMarkdown")} copied={copied} buttonRef={copyButtonRef} />;
   }
 
   let errorStatusContent: ReactNode = null;
@@ -433,9 +398,10 @@ export const ChatBubble = memo(function ChatBubble({
       message: msg.errorMsg,
     });
     if (msg.status === "cancelled") {
-      statusText = isInterruptedAgentTurn(msg)
-        ? t("common.incidents.sessionInterrupted")
-        : t("common.incidents.sessionCancelled");
+      statusText = t("common.incidents.sessionCancelled");
+      if (isInterruptedAgentTurn(msg)) {
+        statusText = t("common.incidents.sessionInterrupted");
+      }
     }
 
     errorStatusContent = (
@@ -453,7 +419,11 @@ export const ChatBubble = memo(function ChatBubble({
           {errorStatusContent}
 
           {(copyResponseButton !== null || actions !== undefined) && (
-            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5">
+            <div className="-ml-1.5 flex flex-wrap items-center gap-0.5" onClick={(event) => {
+              const button = copyButtonRef.current;
+              if (button === null || !(event.target instanceof Node) || !button.contains(event.target)) return;
+              void navigator.clipboard?.writeText(copyableMarkdown).then(confirmCopy).catch(() => {});
+            }}>
               {copyResponseButton}
               {actions}
             </div>

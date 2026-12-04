@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 /**
  * Finds a list of records in a step's JSON output and picks the columns worth
  * showing, so the Output pane can lead with a table of findings instead of the
@@ -10,7 +11,7 @@ export interface RecordTable {
   /** Total records in the list. */
   total: number;
   /** Records flattened to dotted keys, capped at {@link RECORD_TABLE_MAX_ROWS}. */
-  rows: Record<string, unknown>[];
+  rows: JsonObject[];
   /** Dotted keys, in display order. */
   columns: string[];
 }
@@ -48,7 +49,7 @@ const GENERIC_SEGMENTS = new Set([
   "key",
 ]);
 
-type PlainObject = Record<string, unknown>;
+type PlainObject = JsonObject;
 
 function isPlainObject(value: unknown): value is PlainObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

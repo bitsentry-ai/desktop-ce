@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 const DOWNLOADS_HOST = 'downloads.bitsentry.ai'
 const PRODUCT_UPDATE_PATH = {
   ce: 'desktop-ce',
@@ -18,14 +20,26 @@ const STABLE_FEED_PATHS: Partial<Record<NodeJS.Platform, Partial<Record<string, 
     x64: 'linux/x64',
   },
 }
+export const updateDownloadPolicySchema = z.enum([
+  "auto",
+  "manual",
+]);
 
-export type UpdateDownloadPolicy = 'auto' | 'manual'
-export type DesktopReleaseChannel = 'stable' | 'beta' | 'preview'
+export type UpdateDownloadPolicy = z.infer<typeof updateDownloadPolicySchema>
+export const desktopReleaseChannelSchema = z.enum([
+  "stable",
+  "beta",
+  "preview",
+]);
+export type DesktopReleaseChannel = z.infer<typeof desktopReleaseChannelSchema>
 export type DesktopProduct = keyof typeof PRODUCT_UPDATE_PATH
+export const autoUpdaterDisabledReasonCodeSchema = z.enum([
+  "not-packaged",
+  "smoke-test",
+  "unsupported-feed",
+]);
 export type AutoUpdaterDisabledReasonCode =
-  | 'not-packaged'
-  | 'smoke-test'
-  | 'unsupported-feed'
+  z.infer<typeof autoUpdaterDisabledReasonCodeSchema>
 
 export interface AutoUpdaterEnablement {
   enabled: boolean

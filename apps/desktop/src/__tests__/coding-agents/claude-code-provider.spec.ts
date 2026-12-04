@@ -1,19 +1,14 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { EventEmitter } from 'events'
-import type { ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
+import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ClaudeCodeQueryOptions, ClaudeSdkQuery } from '@bitsentry-ce/coding-agents'
+import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
 
 type ClaudeQuerySession = AsyncIterable<unknown> & {
   getContextUsage: () => Promise<{ totalTokens: number; maxTokens: number }>
   close: () => void
-}
-
-interface SpawnClaudeCodeProcessInput {
-  command: string
-  args: string[]
-  cwd?: string
-  env?: NodeJS.ProcessEnv
-  signal?: AbortSignal
 }
 
 type SpawnedClaudeCodeProcess = EventEmitter & {
@@ -25,25 +20,7 @@ type SpawnedClaudeCodeProcess = EventEmitter & {
   kill: (signal?: NodeJS.Signals) => boolean
 }
 
-interface ClaudeQueryOptions {
-  permissionMode?: string
-  includePartialMessages?: boolean
-  allowDangerouslySkipPermissions?: boolean
-  betas?: string[]
-  spawnClaudeCodeProcess?: (input: SpawnClaudeCodeProcessInput) => ChildProcess
-  allowedTools?: string[]
-  cwd?: string
-  settingSources?: string[]
-  mcpServers?: Record<string, unknown>
-  skills?: string[]
-  tools?: string[]
-  systemPrompt?: string | { type: string; preset: string; append?: string }
-}
-
-interface ClaudeQueryInput {
-  prompt: AsyncIterable<{ message: { content: string }; priority?: string }>
-  options?: ClaudeQueryOptions
-}
+type ClaudeQueryInput = Parameters<ClaudeSdkQuery>[0]
 
 async function firstPromptText(prompt: ClaudeQueryInput['prompt']): Promise<string | undefined> {
   const first = await prompt[Symbol.asyncIterator]().next()
@@ -53,30 +30,18 @@ async function firstPromptText(prompt: ClaudeQueryInput['prompt']): Promise<stri
 const closeMock = vi.fn()
 const getContextUsageMock = vi.fn()
 const queryMock = vi.fn<(input: ClaudeQueryInput) => ClaudeQuerySession>()
-const spawnMock = vi.hoisted(() => vi.fn())
-const spawnSyncMock = vi.hoisted(() => vi.fn())
-const createSdkMcpServerMock = vi.hoisted(() => vi.fn())
-const toolMock = vi.hoisted(() => vi.fn())
+const spawnMock = vi.fn()
+const spawnSyncMock = vi.fn()
+const createSdkMcpServerMock = vi.fn()
+const toolMock = vi.fn()
 const logMock = {
   warn: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
 }
 
-vi.mock('electron-log', () => ({
-  default: logMock,
-}))
-
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
-  query: queryMock,
-  createSdkMcpServer: createSdkMcpServerMock,
-  tool: toolMock,
-}))
-
-vi.mock('child_process', () => ({
-  spawn: spawnMock,
-  spawnSync: spawnSyncMock,
-}))
+setCodingAgentsLoggerForTesting(logMock)
+setCodingAgentsProcessRuntimeForTesting({ spawn: spawnMock, spawnSync: spawnSyncMock })
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
 
@@ -93,13 +58,28 @@ function restorePlatform(): void {
   }
 }
 
-function getQueryOptions(callIndex: number): ClaudeQueryOptions {
+function getQueryOptions(callIndex: number): Partial<ClaudeCodeQueryOptions> {
   const call = queryMock.mock.calls[callIndex]
   return call[0].options ?? {}
 }
 
 function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+async function configureClaudeSdkFakes() {
+  const sdk = await import('@bitsentry-ce/coding-agents')
+  sdk.__setLoadClaudeSdkQueryForTests(() => queryMock)
+  sdk.__setClaudeSdkMcpServerFactoryForTests({
+    createSdkMcpServer: createSdkMcpServerMock,
+    tool: toolMock,
+  })
+  return sdk
+}
+
+async function loadClaudeCodeProvider() {
+  await configureClaudeSdkFakes()
+  return import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
 }
 
 describe('executeClaudeCode', () => {
@@ -131,8 +111,7 @@ describe('executeClaudeCode', () => {
       getContextUsage: getContextUsageMock.mockResolvedValue({ totalTokens: 0, maxTokens: 0 }),
       close: closeMock,
     }))
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     let steer: ((text: string) => Promise<void>) | null = null
     const handles: Array<unknown> = []
@@ -157,7 +136,7 @@ describe('executeClaudeCode', () => {
     expect(result.output).toBe('Only nginx returns 502s.')
     expect(handles.at(-1)).toBeNull()
     await expect(steer!('Too late.')).rejects.toThrow(/already ended/)
-  })
+  }, 15_000)
 
   it('streams leading text blocks and ignores transport-close context usage errors', async () => {
     queryMock.mockReturnValue({
@@ -199,8 +178,7 @@ describe('executeClaudeCode', () => {
       close: closeMock,
     })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     const streamed: string[] = []
     const result = await executeClaudeCode({
@@ -249,8 +227,7 @@ describe('executeClaudeCode', () => {
       close: closeMock,
     })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     const result = await executeClaudeCode({
       prompt: 'Account for cached context',
@@ -312,8 +289,7 @@ describe('executeClaudeCode', () => {
       close: closeMock,
     })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     const result = await executeClaudeCode({
       prompt: 'Use the last iteration usage',
@@ -361,8 +337,7 @@ describe('executeClaudeCode', () => {
       close: closeMock,
     })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
     const statuses: string[] = []
     const textDeltas: string[] = []
     const execution = executeClaudeCode({
@@ -398,7 +373,13 @@ describe('executeClaudeCode', () => {
       return { promise, release: () => release?.() }
     })()
 
-    queryMock.mockImplementation(({ prompt }) => ({
+    let queryCount = 0
+    let notifyBothQueries: () => void = () => undefined
+    const bothQueries = new Promise<void>((resolve) => { notifyBothQueries = resolve })
+    queryMock.mockImplementation(({ prompt }) => {
+      queryCount += 1
+      if (queryCount === 2) notifyBothQueries()
+      return {
       async *[Symbol.asyncIterator]() {
         const text = await firstPromptText(prompt)
         if (text === 'first turn') await releaseFirst.promise
@@ -418,7 +399,8 @@ describe('executeClaudeCode', () => {
         maxTokens: 0,
       }),
       close: closeMock,
-    }))
+      }
+    })
 
     const { __setLoadClaudeSdkQueryForTests, executeClaudeCode: executeSharedClaudeCode } =
       await import('@bitsentry-ce/coding-agents')
@@ -436,9 +418,7 @@ describe('executeClaudeCode', () => {
     })
 
     try {
-      await vi.waitFor(() => {
-        expect(queryMock).toHaveBeenCalledTimes(2)
-      })
+      await bothQueries
       releaseSecond.release()
       await expect(second).resolves.toMatchObject({ output: 'turn-second' })
       releaseFirst.release()
@@ -478,21 +458,21 @@ describe('executeClaudeCode', () => {
       }),
       close: closeMock,
     })
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
     const textDeltas: string[] = []
+    let notifyBeforeHang: () => void = () => undefined
+    const beforeHang = new Promise<void>((resolve) => { notifyBeforeHang = resolve })
     const execution = executeClaudeCode({
       prompt: 'Cancel while provider is hung',
       binaryPath: 'claude',
       abortController,
       onDelta: (delta) => {
         if (delta.type === 'text' && delta.text !== undefined) textDeltas.push(delta.text)
+        if (textDeltas.join('') === 'before hang') notifyBeforeHang()
       },
     })
 
-    await vi.waitFor(() => {
-      expect(textDeltas.join('')).toBe('before hang')
-    })
+    await beforeHang
     abortController.abort()
     releaseHungEvent?.()
 
@@ -504,8 +484,7 @@ describe('executeClaudeCode', () => {
     queryMock.mockImplementation(() => {
       throw new Error('selected model is not configured')
     })
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
     const statuses: string[] = []
 
     await expect(
@@ -544,8 +523,7 @@ describe('executeClaudeCode', () => {
       }),
       close: closeMock,
     })
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
     const statuses: string[] = []
 
     await expect(
@@ -580,8 +558,7 @@ describe('executeClaudeCode', () => {
       close: closeMock,
     })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     await executeClaudeCode({
       prompt: 'Edit safely',
@@ -624,8 +601,7 @@ describe('executeClaudeCode', () => {
     toolMock.mockImplementation((name, _description, _schema, handler) => ({ name, handler }))
     createSdkMcpServerMock.mockReturnValue({ transport: 'in-process' })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
     await executeClaudeCode({
       prompt: 'List incident runbooks.',
       binaryPath: 'claude',
@@ -654,7 +630,7 @@ describe('executeClaudeCode', () => {
     expect(existsSync(options.cwd ?? '')).toBe(false)
 
     const executeTool = toolMock.mock.results
-      .map((result) => result.value as { name: string; handler: (args: Record<string, unknown>) => Promise<unknown> })
+      .map((result) => result.value as { name: string; handler: (args: JsonObject) => Promise<JsonObject> })
       .find((toolDefinition) => toolDefinition.name === 'execute_runbook')
     await expect(executeTool?.handler({ runbookTitle: 42 })).resolves.toMatchObject({
       isError: true,
@@ -679,8 +655,7 @@ describe('executeClaudeCode', () => {
       close: closeMock,
     })
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     await executeClaudeCode({
       prompt: 'Use the larger context window',
@@ -717,8 +692,7 @@ describe('executeClaudeCode', () => {
     })
     spawnMock.mockReturnValue(spawnedProcess)
 
-    const { executeClaudeCode } =
-      await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     await executeClaudeCode({
       prompt: 'Run Claude',

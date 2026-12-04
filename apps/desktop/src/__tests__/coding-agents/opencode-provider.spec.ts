@@ -1,6 +1,9 @@
 import { EventEmitter } from 'events'
 import { readFile } from 'fs/promises'
 import { PassThrough } from 'stream'
+import os from 'os'
+import path from 'path'
+import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentLlmAdapterService,
@@ -9,7 +12,9 @@ import {
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
 
-const mocks = vi.hoisted(() => ({
+const HOST_MCP_SHIM_PATH = path.join(os.tmpdir(), 'host-mcp-shim.cjs')
+
+const mocks = {
   execFile: vi.fn(),
   spawn: vi.fn(),
   spawnSync: vi.fn(),
@@ -18,17 +23,12 @@ const mocks = vi.hoisted(() => ({
     error: vi.fn(),
     info: vi.fn(),
   },
-}))
-
-vi.mock('child_process', () => ({
+}
+setCodingAgentsProcessRuntimeForTesting({
   execFile: mocks.execFile,
   spawn: mocks.spawn,
   spawnSync: mocks.spawnSync,
-}))
-
-vi.mock('electron-log', () => ({
-  default: mocks.log,
-}))
+})
 
 // Fake PIDs far above any real one; process.kill is mocked below as well.
 let nextFakePid = 900_000
@@ -46,7 +46,7 @@ class MockChildProcess extends EventEmitter {
 }
 
 /** OpenCode 2 spawns one `serve` per server and one `run --server` client per turn. */
-function mockOpenCode2Processes(listen = true): { servers: MockChildProcess[]; clients: MockChildProcess[] } {
+function mockOpenCode2Processes(listen = true) {
   const servers: MockChildProcess[] = []
   const clients: MockChildProcess[] = []
   mocks.spawn.mockImplementation((_command: string, args: string[]) => {
@@ -95,7 +95,7 @@ async function waitForSpawn(count = 1): Promise<void> {
   await vi.waitFor(() => { expect(mocks.spawn).toHaveBeenCalledTimes(count) })
 }
 
-function spawnCall(index = 0): { args: string[]; env: Record<string, string | undefined> } {
+function spawnCall(index = 0) {
   const [, args, options] = mocks.spawn.mock.calls[index] as [string, string[], { env: Record<string, string | undefined> }]
   return { args, env: options.env }
 }
@@ -105,7 +105,7 @@ const MCP_ENDPOINT = {
   token: 'token',
   contextId: 'context-opencode',
   command: process.execPath,
-  args: ['/tmp/host-mcp-shim.cjs'], // eslint-disable-line sonarjs/publicly-writable-directories -- Mock MCP shim argument; the test never executes this path.
+  args: [HOST_MCP_SHIM_PATH],
   env: {
     BITSENTRY_MCP_URL: 'http://127.0.0.1:40123/mcp',
     BITSENTRY_MCP_TOKEN: 'token',
@@ -128,8 +128,13 @@ const LEGACY_OPENCODE_EXECUTION_CASES = [
 ]
 
 describe('executeOpenCode', () => {
-  beforeEach(() => {
+  let executeOpenCode: typeof import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')['executeOpenCode']
+
+  beforeEach(async () => {
+    setCodingAgentsLoggerForTesting(mocks.log)
     mockOpenCodeVersion('1.14.20')
+    const runtime = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    executeOpenCode = runtime.executeOpenCode
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
     })
@@ -152,10 +157,12 @@ describe('executeOpenCode', () => {
     'migrates the $branch legacy model before passing the final --model argument ($legacyId)',
     async ({ legacyId, baseId, branch }) => {
       const child = new MockChildProcess()
-      mocks.spawn.mockReturnValue(child)
-      const { executeOpenCode } = await import(
-        '@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents'
-      )
+      let notifySpawn: () => void = () => undefined
+      const spawned = new Promise<void>((resolve) => { notifySpawn = resolve })
+      mocks.spawn.mockImplementation(() => {
+        notifySpawn()
+        return child
+      })
       const settingsStore: AgentLlmSettingsStore = {
         setting: {
           findUnique: vi.fn().mockResolvedValue(
@@ -189,7 +196,7 @@ describe('executeOpenCode', () => {
         },
       })
 
-      await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1))
+      await spawned
       const [, args] = mocks.spawn.mock.calls[0] as [string, string[]]
       const modelFlagIndex = args.indexOf('--model')
       expect(args.slice(modelFlagIndex, modelFlagIndex + 2)).toEqual(['--model', baseId])
@@ -238,7 +245,7 @@ describe('executeOpenCode', () => {
       mcp: {
         bitsentry: {
           type: 'local',
-          command: [process.execPath, '/tmp/host-mcp-shim.cjs'], // eslint-disable-line sonarjs/publicly-writable-directories -- Asserted mock config, not an executed filesystem path.
+          command: [process.execPath, HOST_MCP_SHIM_PATH],
         },
       },
     })
@@ -724,9 +731,13 @@ describe('OpenCode 2 server reuse', () => {
     }
   }
 
-  beforeEach(() => {
+  let executeOpenCode: typeof import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')['executeOpenCode']
+
+  beforeEach(async () => {
     bound.length = 0
     mockOpenCodeVersion('opencode v2.3.0')
+    const runtime = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    executeOpenCode = runtime.executeOpenCode
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
     })
@@ -747,7 +758,6 @@ describe('OpenCode 2 server reuse', () => {
     accessLevel?: 'auto-accept-edits' | 'full-access'
     abortController?: AbortController
   }) {
-    const { executeOpenCode } = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
     const clientCount = options.clients.length
     const result = executeOpenCode({
       prompt: 'Investigate',

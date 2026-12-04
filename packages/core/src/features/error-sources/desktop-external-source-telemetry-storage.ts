@@ -1,4 +1,5 @@
-import { z } from 'zod'
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import type {
   ErrorEvent,
   ErrorIssue,
@@ -9,10 +10,8 @@ const COMPACT_EXTERNAL_SOURCE_PAYLOAD_SCHEMA = 'external-source-ref'
 const COMPACT_EXTERNAL_SOURCE_PAYLOAD_VERSION = 1
 const FULL_LOG_SUMMARY_MAX_LENGTH = 1024
 
-type JsonObject = Record<string, unknown>
-const jsonObjectSchema = z.record(z.string(), z.unknown())
 type CompactPayloadEntry = {
-  parsed: Record<string, unknown>
+  parsed: JsonObject
   compact: CompactExternalSourceTelemetryPayload
 }
 type CompactPayloadCollection = {
@@ -135,12 +134,12 @@ export function parseTelemetryEntrySource(value: unknown): JsonObject | null {
 }
 
 export function isCompactExternalSourceTelemetryPayload(
-  value: unknown,
+  value: JsonObject | CompactExternalSourceTelemetryPayload | null,
 ): value is CompactExternalSourceTelemetryPayload {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false
   }
-  const payload = value as Record<string, unknown>
+  const payload = value
   return (
     payload.schema === COMPACT_EXTERNAL_SOURCE_PAYLOAD_SCHEMA &&
     Number(payload.version) === COMPACT_EXTERNAL_SOURCE_PAYLOAD_VERSION &&
@@ -179,7 +178,7 @@ export function buildCompactExternalSourceTelemetryPayload(params: {
 
 export function buildCompactExternalSourceIssueFallback(
   payload: CompactExternalSourceTelemetryPayload,
-): Record<string, unknown> | null {
+): JsonObject | null {
   if (
     payload.issueId === null &&
     payload.issueExternalId === null &&
@@ -199,7 +198,7 @@ export function buildCompactExternalSourceIssueFallback(
 
 export function buildCompactExternalSourceEventFallback(
   payload: CompactExternalSourceTelemetryPayload,
-): Record<string, unknown> | null {
+): JsonObject | null {
   if (
     payload.eventId === null &&
     payload.eventExternalId === null &&
@@ -251,7 +250,7 @@ function mapIssueRow(row: unknown): ErrorIssue {
     title: primitiveString(record.title),
     culprit: trimOrNull(record.culprit),
     type: trimOrNull(record.type),
-    metadata: parseJson<Record<string, unknown> | null>(record.metadata, null),
+    metadata: parseJson<JsonObject | null>(record.metadata, null),
     projectIdentifier: trimOrNull(record.projectIdentifier),
     level: primitiveString(record.level, 'error'),
     status: primitiveString(record.status, 'unresolved'),
@@ -260,16 +259,16 @@ function mapIssueRow(row: unknown): ErrorIssue {
     lastSeen: toIso(record.lastSeen),
     eventCount: Number(record.eventCount ?? 0),
     userCount: nullableNumber(record.userCount),
-    tags: parseJson<Record<string, unknown> | null>(record.tags, null),
+    tags: parseJson<JsonObject | null>(record.tags, null),
     environment: trimOrNull(record.environment),
     release: trimOrNull(record.release),
     platform: trimOrNull(record.platform),
-    additionalMetadata: parseJson<Record<string, unknown> | null>(
+    additionalMetadata: parseJson<JsonObject | null>(
       record.additionalMetadata,
       null,
     ),
     diagnosisStatus: trimOrNull(record.diagnosisStatus),
-    diagnosisResult: parseJson<Record<string, unknown> | null>(record.diagnosisResult, null),
+    diagnosisResult: parseJson<JsonObject | null>(record.diagnosisResult, null),
     createdAt: toIso(record.createdAt),
     updatedAt: toIso(record.updatedAt),
   }
@@ -286,23 +285,23 @@ function mapEventRow(row: unknown): ErrorEvent {
     message: trimOrNull(record.message),
     exceptionType: trimOrNull(record.exceptionType),
     exceptionValue: trimOrNull(record.exceptionValue),
-    exceptionMechanism: parseJson<Record<string, unknown> | null>(
+    exceptionMechanism: parseJson<JsonObject | null>(
       record.exceptionMechanism,
       null,
     ),
-    stacktrace: parseJson<Record<string, unknown> | null>(record.stacktrace, null),
-    inAppFrames: parseJson<Array<Record<string, unknown>> | null>(record.inAppFrames, null),
-    tags: parseJson<Record<string, unknown> | null>(record.tags, null),
-    contexts: parseJson<Record<string, unknown> | null>(record.contexts, null),
-    userContext: parseJson<Record<string, unknown> | null>(record.userContext, null),
-    requestContext: parseJson<Record<string, unknown> | null>(record.requestContext, null),
+    stacktrace: parseJson<JsonObject | null>(record.stacktrace, null),
+    inAppFrames: parseJson<Array<JsonObject> | null>(record.inAppFrames, null),
+    tags: parseJson<JsonObject | null>(record.tags, null),
+    contexts: parseJson<JsonObject | null>(record.contexts, null),
+    userContext: parseJson<JsonObject | null>(record.userContext, null),
+    requestContext: parseJson<JsonObject | null>(record.requestContext, null),
     environment: trimOrNull(record.environment),
     release: trimOrNull(record.release),
     serverName: trimOrNull(record.serverName),
     traceId: trimOrNull(record.traceId),
     requestId: trimOrNull(record.requestId),
     transactionName: trimOrNull(record.transactionName),
-    additionalMetadata: parseJson<Record<string, unknown> | null>(
+    additionalMetadata: parseJson<JsonObject | null>(
       record.additionalMetadata,
       null,
     ),
@@ -312,7 +311,7 @@ function mapEventRow(row: unknown): ErrorEvent {
 }
 
 function collectCompactPayloads(
-  rows: Array<Record<string, unknown>>,
+  rows: Array<JsonObject>,
 ): CompactPayloadCollection {
   const compactPayloads = new Map<number, CompactPayloadEntry>()
   const sourceIds = new Set<string>()
@@ -424,8 +423,8 @@ function hydrateCompactPayloadEntries(
   sourceMap: Map<string, { id: string; sourceType: string; name: string | null }>,
   issueMap: Map<string, ErrorIssue>,
   eventMap: Map<string, ErrorEvent>,
-): Map<number, Record<string, unknown>> {
-  const hydrated = new Map<number, Record<string, unknown>>()
+): Map<number, JsonObject> {
+  const hydrated = new Map<number, JsonObject>()
 
   for (const [telemetryEntryId, { parsed, compact }] of compactPayloads) {
     const source = sourceMap.get(compact.sourceId)
@@ -447,8 +446,8 @@ function hydrateCompactPayloadEntries(
 
 export async function hydrateCompactExternalSourcePayloads(
   db: ExternalSourceTelemetryStorageDb,
-  rows: Array<Record<string, unknown>>,
-): Promise<Map<number, Record<string, unknown>>> {
+  rows: Array<JsonObject>,
+): Promise<Map<number, JsonObject>> {
   const { compactPayloads, sourceIds, issueIds, eventIds } =
     collectCompactPayloads(rows)
 

@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react'
-import { useLocation } from 'react-router-dom'
+import type { JsonInputObject } from '../json.types'
+type DesktopSentryClient = ReturnType<typeof import('@sentry/react').getClient>
+type DesktopSentryTracingIntegration = ReturnType<typeof import('@sentry/react').browserTracingIntegration>
+type DesktopSentryProfilingIntegration = ReturnType<typeof import('@sentry/react').browserProfilingIntegration>
 import { captureDesktopAnalyticsException } from './DesktopPosthogRenderer'
 
 let initialized = false
@@ -16,20 +18,20 @@ type DesktopSentryRuntime = {
     },
     reactInit: DesktopReactInit,
   ) => void
-  browserTracingIntegration: () => unknown
-  browserProfilingIntegration: () => unknown
+  browserTracingIntegration: () => DesktopSentryTracingIntegration
+  browserProfilingIntegration: () => DesktopSentryProfilingIntegration
   setTag: (key: string, value: string) => void
-  setContext: (name: string, context: Record<string, unknown>) => void
+  setContext: (name: string, context: JsonInputObject) => void
   setUser: (user: { id: string; email?: string } | null) => void
   captureException: (
     error: unknown,
-    options?: { extra: Record<string, unknown> },
+    options?: { extra: JsonInputObject },
   ) => void
   captureMessage: (
     message: string,
-    options: { level: 'info' | 'warning' | 'error'; extra?: Record<string, unknown> },
+    options: { level: 'info' | 'warning' | 'error'; extra?: JsonInputObject },
   ) => void
-  getClient: () => unknown
+  getClient: () => DesktopSentryClient
   startBrowserTracingNavigationSpan: (
     client: unknown,
     span: { name: string; op: string },
@@ -44,14 +46,14 @@ export type DesktopSentryApi = {
   syncSentryUser: (user: { id: number; email: string | null } | null) => void
   captureRendererException: (
     error: unknown,
-    context?: Record<string, unknown>,
+    context?: JsonInputObject,
   ) => void
   captureRendererMessage: (
     message: string,
     level?: 'info' | 'warning' | 'error',
-    context?: Record<string, unknown>,
+    context?: JsonInputObject,
   ) => void
-  DesktopRouteTracing: () => null
+  traceDesktopNavigation: (routeName: string) => void
 }
 
 export type DesktopSentryRuntimeModule = {
@@ -87,7 +89,7 @@ export function configureDesktopSentryRuntime({
     syncSentryUser,
     captureRendererException,
     captureRendererMessage,
-    DesktopRouteTracing,
+    traceDesktopNavigation,
   }
 }
 
@@ -114,7 +116,7 @@ function warnSentryFailure(action: string, error: unknown): void {
   console.warn(`[sentry] Failed to ${action}`, error)
 }
 
-function logSentry(message: string, details?: Record<string, unknown>): void {
+function logSentry(message: string, details?: JsonInputObject): void {
   if (details !== undefined) {
     console.info('[sentry]', message, JSON.stringify(details))
     return
@@ -260,7 +262,7 @@ function syncSentryUser(user: { id: number; email: string | null } | null): void
 
 export function captureRendererException(
   error: unknown,
-  context?: Record<string, unknown>,
+  context?: JsonInputObject,
 ): void {
   try {
     captureDesktopAnalyticsException(error)
@@ -292,7 +294,7 @@ export function captureRendererException(
 function captureRendererMessage(
   message: string,
   level: 'info' | 'warning' | 'error' = 'info',
-  context?: Record<string, unknown>,
+  context?: JsonInputObject,
 ): void {
   if (!initialized) {
     return
@@ -313,50 +315,28 @@ function captureRendererMessage(
   }
 }
 
-function DesktopRouteTracing(): null {
-  const location = useLocation()
-  const previousRouteRef = useRef<string | null>(null)
+function traceDesktopNavigation(routeName: string): void {
+  if (!initialized) return
+  const sentryRuntime = getSentryRuntime()
+  if (sentryRuntime === null) {
+    return
+  }
 
-  useEffect(() => {
-    if (!initialized) {
-      return
+  const client = sentryRuntime.getClient()
+  if (client !== undefined && typeof window !== 'undefined') {
+    try {
+      sentryRuntime.startBrowserTracingNavigationSpan(
+        client,
+        {
+          name: routeName,
+          op: 'navigation',
+        },
+        {
+          url: window.location.origin + routeName,
+        },
+      )
+    } catch (error: unknown) {
+      warnSentryFailure('record route navigation span', error)
     }
-
-    const routeName = location.pathname
-    if (previousRouteRef.current === null) {
-      previousRouteRef.current = routeName
-      return
-    }
-
-    if (previousRouteRef.current === routeName) {
-      return
-    }
-
-    const sentryRuntime = getSentryRuntime()
-    if (sentryRuntime === null) {
-      return
-    }
-
-    const client = sentryRuntime.getClient()
-    if (client !== undefined && typeof window !== 'undefined') {
-      try {
-        sentryRuntime.startBrowserTracingNavigationSpan(
-          client,
-          {
-            name: routeName,
-            op: 'navigation',
-          },
-          {
-            url: window.location.origin + routeName,
-          },
-        )
-      } catch (error: unknown) {
-        warnSentryFailure('record route navigation span', error)
-      }
-    }
-
-    previousRouteRef.current = routeName
-  }, [location.pathname])
-
-  return null
+  }
 }

@@ -1,3 +1,4 @@
+import { isJsonInputObject, type JsonInputObject } from "../../../../shared/json";
 import type { SettingsUseCases } from "../ports/inbound";
 import type { SettingsRepositoryPort } from "../ports/outbound";
 import type {
@@ -13,7 +14,6 @@ import type {
 } from "../../contracts";
 import {
   booleanValue,
-  isRecord,
   numberValue,
   stringArrayValue,
   stringValue,
@@ -74,7 +74,10 @@ function normalizeLastUsedExternalSourceId(value: unknown): string | undefined {
 
 function settingUpdates(
   prefix: string,
-  input: object,
+  input:
+    | UpdateGeneralSettingsInput
+    | UpdateSecurityPolicyInput
+    | UpdateNotificationSettingsInput,
   userId: number,
 ): SettingUpdate[] {
   const updates: SettingUpdate[] = [];
@@ -113,9 +116,7 @@ function assignStringArrayValue(
   if (normalized !== undefined) assign(normalized);
 }
 
-const GENERAL_SETTING_ASSIGNERS: Readonly<
-  Partial<Record<string, GeneralSettingAssigner>>
-> = {
+const GENERAL_SETTING_ASSIGNERS = new Map<string, GeneralSettingAssigner>(Object.entries({
   defaultDashboard: (settings, value) =>
     { assignStringValue(value, (normalized) => {
       settings.defaultDashboard = normalized;
@@ -148,11 +149,9 @@ const GENERAL_SETTING_ASSIGNERS: Readonly<
     { assignStringValue(value, (normalized) => {
       settings.timezone = normalized;
     }); },
-};
+} satisfies Record<string, GeneralSettingAssigner>));
 
-const SECURITY_POLICY_ASSIGNERS: Readonly<
-  Partial<Record<string, SecurityPolicyAssigner>>
-> = {
+const SECURITY_POLICY_ASSIGNERS = new Map<string, SecurityPolicyAssigner>(Object.entries({
   ipWhitelist: (policy, value) =>
     { assignStringArrayValue(value, (normalized) => {
       policy.ipWhitelist = normalized;
@@ -217,11 +216,9 @@ const SECURITY_POLICY_ASSIGNERS: Readonly<
     { assignBooleanValue(value, (normalized) => {
       policy.twoFactorRequired = normalized;
     }); },
-};
+} satisfies Record<string, SecurityPolicyAssigner>));
 
-const NOTIFICATION_SETTING_ASSIGNERS: Readonly<
-  Partial<Record<string, NotificationSettingAssigner>>
-> = {
+const NOTIFICATION_SETTING_ASSIGNERS = new Map<string, NotificationSettingAssigner>(Object.entries({
   emailEnabled: (settings, value) =>
     { assignBooleanValue(value, (normalized) => {
       settings.emailEnabled = normalized;
@@ -269,14 +266,14 @@ const NOTIFICATION_SETTING_ASSIGNERS: Readonly<
     { assignStringValue(value, (normalized) => {
       settings.webhookUrl = normalized;
     }); },
-};
+} satisfies Record<string, NotificationSettingAssigner>));
 
 function assignGeneralSetting(
   settings: GeneralSettings,
   key: string,
   value: unknown,
 ): void {
-  const assign = GENERAL_SETTING_ASSIGNERS[key];
+  const assign = GENERAL_SETTING_ASSIGNERS.get(key);
   if (assign !== undefined) assign(settings, value);
 }
 
@@ -285,7 +282,7 @@ function assignSecurityPolicySetting(
   key: string,
   value: unknown,
 ): void {
-  const assign = SECURITY_POLICY_ASSIGNERS[key];
+  const assign = SECURITY_POLICY_ASSIGNERS.get(key);
   if (assign !== undefined) assign(policy, value);
 }
 
@@ -294,7 +291,7 @@ function assignNotificationSetting(
   key: string,
   value: unknown,
 ): void {
-  const assign = NOTIFICATION_SETTING_ASSIGNERS[key];
+  const assign = NOTIFICATION_SETTING_ASSIGNERS.get(key);
   if (assign !== undefined) assign(settings, value);
 }
 
@@ -308,7 +305,7 @@ interface AlertRuleFields {
   recipients: string[];
 }
 
-function alertRuleFields(value: Record<string, unknown>): AlertRuleFields | undefined {
+function alertRuleFields(value: JsonInputObject): AlertRuleFields | undefined {
   const id = stringValue(value.id);
   const name = stringValue(value.name);
   const type = alertRuleType(value.type);
@@ -341,7 +338,7 @@ function alertRuleFields(value: Record<string, unknown>): AlertRuleFields | unde
 }
 
 function alertRuleValue(value: unknown): AlertRule | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isJsonInputObject(value)) return undefined;
   const fields = alertRuleFields(value);
   if (fields === undefined) return undefined;
 

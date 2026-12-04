@@ -1,6 +1,6 @@
 import type { SavedProviderConfig } from "../chat/types";
 import { getProviderModelOptions } from "../chat/utils";
-import type { ModelCatalogProviderKey } from "../llm/modelCatalog";
+import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 
 export interface IncidentModelSelection {
   modelId: string;
@@ -44,10 +44,7 @@ export function resolveIncidentModelSelection(
   }
 
   const preferredModel = providerConfigs[providerKey]?.model?.trim();
-  const modelId =
-    preferredModel !== undefined && options.includes(preferredModel)
-      ? preferredModel
-      : options[0] ?? "";
+  const modelId = preferredModel !== undefined && options.includes(preferredModel) ? preferredModel : options[0] ?? "";
 
   return {
     modelId,

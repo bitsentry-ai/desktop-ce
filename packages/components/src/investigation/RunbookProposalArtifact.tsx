@@ -127,16 +127,14 @@ export function RunbookProposalListItem({
 }) {
   const { t } = useTranslation();
 
+  let selectionClass = "border-border bg-background hover:bg-muted/40";
+  if (isSelected) selectionClass = SELECTED_ARTIFACT_CARD_CLASS;
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-current={isSelected ? "true" : undefined}
-      className={`w-full rounded-2xl border px-3 py-3 text-left transition-colors ${
-        isSelected
-          ? SELECTED_ARTIFACT_CARD_CLASS
-          : "border-border bg-background hover:bg-muted/40"
-      }`}
+      className={`w-full rounded-2xl border px-3 py-3 text-left transition-colors ${selectionClass}`}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
@@ -147,9 +145,7 @@ export function RunbookProposalListItem({
             {t("common.incidentArtifactsRail.proposal.versionSummary", {
               version: proposal.artifactVersion,
             })}
-            {proposal.isLatest
-              ? t("common.incidentArtifactsRail.proposal.latestSuffix")
-              : ""}
+            {proposal.isLatest && t("common.incidentArtifactsRail.proposal.latestSuffix")}
           </div>
         </div>
         <span className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-center text-xs capitalize text-muted-foreground">
@@ -161,7 +157,7 @@ export function RunbookProposalListItem({
 }
 
 
-const RISK_NOTE_KEYS: Readonly<Record<string, string>> = {
+const RISK_NOTE_KEYS = new Map<string, string>(Object.entries({
   shell: "common.incidentArtifactsRail.proposal.risk.shell",
   http_write: "common.incidentArtifactsRail.proposal.risk.httpWrite",
   webhook: "common.incidentArtifactsRail.proposal.risk.webhook",
@@ -169,11 +165,11 @@ const RISK_NOTE_KEYS: Readonly<Record<string, string>> = {
   secret_consuming: "common.incidentArtifactsRail.proposal.risk.secretConsuming",
   local_ai: "common.incidentArtifactsRail.proposal.risk.localAi",
   unsupported: "common.incidentArtifactsRail.proposal.risk.unsupported",
-};
+} satisfies Record<string, string>));
 
 /** What a risk label means for the reviewer, in a sentence; a label this build doesn't know reads as words. */
 function riskNote(risk: string, t: ReturnType<typeof useTranslation>["t"]): string {
-  const key = RISK_NOTE_KEYS[risk];
+  const key = RISK_NOTE_KEYS.get(risk);
   return key === undefined ? t("common.incidentArtifactsRail.proposal.risks", { risks: readableKey(risk) }) : t(key);
 }
 
@@ -226,11 +222,12 @@ export default function RunbookProposalArtifact({
     (selectedProposal.kind === "edit_existing_runbook" ||
       selectedProposal.parentProposalId !== undefined);
   const toggleOperation = (operationId: string) => {
-    setSelectedOperationIds((current) =>
-      current.includes(operationId)
-        ? current.filter((id) => id !== operationId)
-        : [...current, operationId],
-    );
+    setSelectedOperationIds((current) => {
+      if (current.includes(operationId)) {
+        return current.filter((id) => id !== operationId);
+      }
+      return [...current, operationId];
+    });
   };
   const riskLabels = [
     ...new Set(
@@ -257,17 +254,14 @@ export default function RunbookProposalArtifact({
                 {t("common.incidentArtifactsRail.proposal.versionOption", {
                   version: proposal.artifactVersion,
                 })}
-                {proposal.isLatest
-                  ? t("common.incidentArtifactsRail.proposal.latestSuffix")
-                  : ""}
+                {proposal.isLatest && t("common.incidentArtifactsRail.proposal.latestSuffix")}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {selectedProposal.kind === "create_new_runbook"
-            ? t("common.incidentArtifactsRail.proposal.newRunbook")
-            : t("common.incidentArtifactsRail.proposal.runbookUpdate")}
+          {selectedProposal.kind === "create_new_runbook" && t("common.incidentArtifactsRail.proposal.newRunbook")}
+          {selectedProposal.kind !== "create_new_runbook" && t("common.incidentArtifactsRail.proposal.runbookUpdate")}
         </div>
         {!selectedProposal.isLatest && (
           <button
@@ -370,13 +364,13 @@ export default function RunbookProposalArtifact({
                 title={!runbookPermissions.canWrite ? runbookPermissions.writeTitle : operatorTitle}
                 disabled={!canOperate || !runbookPermissions.canWrite || busy || (supportsOperationApproval && selectedOperationIds.length === 0)}
                 onClick={() => void runDecision(async () => {
+                  let approvedOperationIds: string[] | undefined;
+                  if (supportsOperationApproval) approvedOperationIds = selectedOperationIds;
                   await agent.approveRunbookAuthoringProposal({
                     sessionId,
                     incidentThreadId: incidentId,
                     proposalId: selectedProposal.proposalId,
-                    approvedOperationIds: supportsOperationApproval
-                      ? selectedOperationIds
-                      : undefined,
+                    approvedOperationIds,
                   });
                 })}
                 className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"

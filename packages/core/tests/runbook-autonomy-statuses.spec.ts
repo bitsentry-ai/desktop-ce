@@ -1,7 +1,9 @@
-import { expect, it } from "vitest";
+import type { z } from "zod";
+import { expect, expectTypeOf, it } from "vitest";
 import {
   createInitialExecutionSnapshot,
   markExecutionCancelled,
+  type executionDetailSchema,
 } from "../src/features/runbooks";
 
 it("cancels the step awaiting approval", () => {
@@ -23,6 +25,7 @@ it("cancels the step awaiting approval", () => {
       },
     ],
   });
+  expectTypeOf(snapshot).toEqualTypeOf<z.infer<typeof executionDetailSchema>>();
   markExecutionCancelled(snapshot, {
     completedAt: "2026-10-17",
     completionReason: "user_cancelled",

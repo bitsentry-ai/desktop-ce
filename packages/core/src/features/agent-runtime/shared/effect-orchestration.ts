@@ -1,15 +1,20 @@
 import { Effect } from "effect";
+import { z } from "zod";
+
+export const orchestrationFailureKindSchema = z.enum([
+  "cancelled",
+  "timeout",
+  "rate_limited",
+  "retry_exhausted",
+  "remote_unavailable",
+  "process_exit",
+  "protocol_violation",
+  "validation_failure",
+  "operation",
+]);
 
 export type OrchestrationFailureKind =
-  | "cancelled"
-  | "timeout"
-  | "rate_limited"
-  | "retry_exhausted"
-  | "remote_unavailable"
-  | "process_exit"
-  | "protocol_violation"
-  | "validation_failure"
-  | "operation";
+  z.infer<typeof orchestrationFailureKindSchema>;
 
 export class OrchestrationError extends Error {
   readonly name = "OrchestrationError";
@@ -158,16 +163,16 @@ export async function runOrchestratedOperation<T>(
     catch: (cause) => toOrchestrationError(cause, options),
   });
 
-  const boundedOperation =
-    options.timeoutMs === undefined || options.timeoutMs === null
-      ? operation
-      : operation.pipe(
-          Effect.timeoutFail({
-            duration: options.timeoutMs,
-            onTimeout: () =>
-              new OrchestrationError("timeout", options.operation),
-          }),
-        );
+  let boundedOperation = operation;
+  if (options.timeoutMs !== undefined && options.timeoutMs !== null) {
+    boundedOperation = operation.pipe(
+      Effect.timeoutFail({
+        duration: options.timeoutMs,
+        onTimeout: () =>
+          new OrchestrationError("timeout", options.operation),
+      }),
+    );
+  }
 
   const outcome = await Effect.runPromise(Effect.either(boundedOperation));
   if (outcome._tag === "Left") {

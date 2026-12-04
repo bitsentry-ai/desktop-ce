@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { BookOpen, Plus } from "../../icons";
 import { Button } from "../../ui/button";
@@ -67,9 +67,12 @@ type RunbookEditorViewProps = {
   DragDropProvider: DragDropProviderComponent;
   SortableItem: SortableItemComponent;
   expandedId: string | null;
-  expandedCardRef: RefObject<HTMLDivElement | null>;
+  actionOrderRevision: number;
+  expandedCardRef: Ref<HTMLDivElement>;
+  actionEditorRootRef?: Ref<HTMLDivElement>;
+  onActionEditorMouseDown?: () => void;
   modelDropdownOpen: boolean;
-  modelDropdownRef: RefObject<HTMLDivElement | null>;
+  modelDropdownRef: Ref<HTMLDivElement>;
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourceLabelsById: Record<string, string>;
@@ -127,7 +130,10 @@ export function RunbookEditorView({
   DragDropProvider,
   SortableItem,
   expandedId,
+  actionOrderRevision,
   expandedCardRef,
+  actionEditorRootRef,
+  onActionEditorMouseDown,
   modelDropdownOpen,
   modelDropdownRef,
   onModelDropdownOpenChange,
@@ -175,7 +181,7 @@ export function RunbookEditorView({
       ?.label ?? `${String(currentTimeoutMinutes)}m`;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div ref={actionEditorRootRef} onMouseDownCapture={onActionEditorMouseDown} className="flex flex-1 flex-col overflow-hidden">
       <RunbookEditorHeader
         runbook={runbook}
         metaIssues={getRunbookMetadataIssues(runbook)}
@@ -231,6 +237,7 @@ export function RunbookEditorView({
             onDragEnd={onActionDragEnd}
           >
             <RunbookActionList
+              key={actionOrderRevision}
               className="max-w-[960px]"
               actions={runbook.actions}
               SortableItem={SortableItem}

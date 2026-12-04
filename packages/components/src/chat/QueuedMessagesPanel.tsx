@@ -18,7 +18,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import type { AgentQueuedMessage } from "./types";
-import { citationsToPlainText } from "./citations";
+import { citationsToPlainText } from "@bitsentry-ce/core/features/chat/citations";
 
 export interface ComposerQueue {
   messages: AgentQueuedMessage[];
@@ -216,7 +216,7 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                     <QueuedRowText message={message} />
                   </span>
                   <span className="flex items-center justify-end gap-1">
-                    {isEditing ? (
+                    {isEditing && (
                       <button
                         type="button"
                         aria-label={t("common.incidents.queue.cancelEdit")}
@@ -225,7 +225,8 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                       >
                         {t("common.actions.cancel")}
                       </button>
-                    ) : (
+                    )}
+                    {!isEditing && (
                       <>
                         <QueueTooltip label={t("common.incidents.queue.editTooltip")}>
                           <button

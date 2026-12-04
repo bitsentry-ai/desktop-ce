@@ -10,12 +10,15 @@
  * Attachments: plus icon left of textarea for images/files.
  */
 
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
 import {
-  useEffect,
-  useEffectEvent,
+  useCallback,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import type {
   AgentThreadTokenUsage,
@@ -31,7 +34,7 @@ import {
   getEffectiveComposerOptions,
   getModelContextWindowLimit,
   providerSupportsPlanMode,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import {
   FileText,
@@ -48,7 +51,9 @@ import {
   RemediationQuestionPanel,
   moveRemediationSelection,
   RemediationResumeChip,
+  handleRemediationKeyDown,
   type ComposerRemediationFlow,
+  type RemediationKeyControls,
 } from "./RemediationQuestionPanel";
 import { ModelPicker } from "./ModelPicker";
 import type { AccessLevel, InteractionMode } from "./types";
@@ -61,7 +66,7 @@ import { ContextIndicator } from "./ContextIndicator";
 import { QueuedMessagesPanel, type ComposerQueue } from "./QueuedMessagesPanel";
 import { resolveComposerDispatchMode } from "./composerDispatch";
 import { CitationChip, type CitationCommentEditorState } from "./CitationControls";
-import { CHAT_MESSAGE_MAX_LENGTH, joinCitations, withCitationComment, type AssistantCitation } from "./citations";
+import { CHAT_MESSAGE_MAX_LENGTH, CITATION_MAX_COMMENT_LENGTH, joinCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import type { AgentMessageDelivery } from "../services/contracts";
 
 /** A stable key per citation: where it quotes from, and which repeat of the same quote it is. */
@@ -108,6 +113,8 @@ export interface ComposerProps {
   onPickFiles: () => void;
   onImageFilesSelected: (files: FileList | null) => void;
   onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  /** The textarea node for hosts that focus it; keep the ref stable while the Composer is mounted. */
+  textareaRef?: Ref<HTMLTextAreaElement>;
   imageInputRef: React.RefObject<HTMLInputElement | null>;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   // Model selection
@@ -160,6 +167,10 @@ export interface ComposerHostPanel {
   buttons?: { back?: ComposerHostButton; primary: ComposerHostButton };
 }
 
+
+const remediationRegionStack: Array<(event: KeyboardEvent) => void> = [];
+const remediationComposerRoots = new Set<HTMLDivElement>();
+
 /** The host card shows while no question or step is open and the composer is idle; otherwise its chip shows. */
 function hostPanelParts(
   hostPanel: ComposerHostPanel | undefined,
@@ -169,19 +180,19 @@ function hostPanelParts(
   return !busy && hostPanel.card !== undefined ? { card: hostPanel.card, buttons: hostPanel.buttons } : { chip: hostPanel.chip };
 }
 
-function HostPanelButtons({ buttons }: { buttons: NonNullable<ComposerHostPanel["buttons"]> }) {
+function HostPanelButtons({ buttons, beforeRun }: { buttons: NonNullable<ComposerHostPanel["buttons"]>; beforeRun: () => void }) {
   return (
     <div className="flex items-center gap-1.5">
       {buttons.back !== undefined && (
         <button
           type="button"
-          onClick={buttons.back.run}
+          onClick={() => { beforeRun(); buttons.back?.run(); }}
           className="h-8 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           {buttons.back.label}
         </button>
       )}
-      <QuestionPrimaryButton label={buttons.primary.label} run={buttons.primary.run} disabled={false} submitting={false} />
+      <QuestionPrimaryButton label={buttons.primary.label} run={() => { beforeRun(); buttons.primary.run(); }} disabled={false} submitting={false} />
     </div>
   );
 }
@@ -189,7 +200,7 @@ function HostPanelButtons({ buttons }: { buttons: NonNullable<ComposerHostPanel[
 function getSeededTraitValues(
   model: ModelCatalogEntry | undefined,
   thinkingEnabled: boolean,
-): Record<string, string | boolean> {
+) {
   const defaults = getComposerDefaultTraitValues(model);
   if (defaults.thinking === undefined) return defaults;
 
@@ -207,10 +218,10 @@ function composerTextBinding(question: ComposerCustomerReportIntake | undefined,
   return { rows: 3, value: prompt, onChange: onPromptChange, onPaste, disabled };
 }
 
-function QuestionSubmitButton({ question }: { question: ComposerCustomerReportIntake }) {
+function QuestionSubmitButton({ question, onSubmit }: { question: ComposerCustomerReportIntake; onSubmit: () => void }) {
   const { t } = useTranslation();
   const label = t(question.editing ? "common.incidents.customerReport.update" : "common.incidents.customerReport.submit");
-  return <QuestionPrimaryButton label={label} run={question.submit} disabled={!question.canSubmit} submitting={question.submitting} />;
+  return <QuestionPrimaryButton label={label} run={onSubmit} disabled={!question.canSubmit} submitting={question.submitting} />;
 }
 
 /** Alt+↑ edits the last queued message; Ctrl/⌘+Shift+Enter steers the next one. True when the key was handled. */
@@ -266,6 +277,43 @@ function composerPlaceholder(t: (key: string) => string, isBlocked: boolean, thr
   return placeholder ?? t("common.incidents.describeTheSecurityIssueTo");
 }
 
+type ComposerTraitValues = ReturnType<typeof getComposerDefaultTraitValues>;
+
+function useExternalThinkingEnabled(
+  thinkingEnabled: boolean,
+  setTraitValues: Dispatch<SetStateAction<ComposerTraitValues>>,
+): void {
+  const [previousThinkingEnabled, setPreviousThinkingEnabled] = useState(thinkingEnabled);
+  if (previousThinkingEnabled === thinkingEnabled) return;
+  setPreviousThinkingEnabled(thinkingEnabled);
+  setTraitValues((prev) => {
+    if (prev.thinking === undefined || prev.thinking === thinkingEnabled) return prev;
+    return { ...prev, thinking: thinkingEnabled };
+  });
+}
+
+function useComposerTraits(selectedModelCapability: ModelCatalogEntry | undefined, thinkingEnabled: boolean, onThinkingToggle: () => void) {
+  const [traitValues, setTraitValues] = useState<Record<string, string | boolean>>(() =>
+    getSeededTraitValues(selectedModelCapability, thinkingEnabled),
+  );
+  const [previousCapability, setPreviousCapability] = useState(selectedModelCapability);
+  if (previousCapability !== selectedModelCapability) {
+    setPreviousCapability(selectedModelCapability);
+    setTraitValues(getSeededTraitValues(selectedModelCapability, thinkingEnabled));
+  }
+  useExternalThinkingEnabled(thinkingEnabled, setTraitValues);
+  const handleTraitChange = (id: string, value: string | boolean) => {
+    setTraitValues((prev) => ({ ...prev, [id]: value }));
+    if (id === "thinking" && typeof value === "boolean" && value !== thinkingEnabled) onThinkingToggle();
+  };
+  return { traitValues, handleTraitChange };
+}
+
+function recordRefNode<T>(ref: Ref<T> | undefined, node: T | null): void {
+  if (typeof ref === "function") ref(node);
+  else if (ref !== undefined && ref !== null) ref.current = node;
+}
+
 export function Composer({
   prompt,
   onPromptChange,
@@ -281,6 +329,7 @@ export function Composer({
   onPickFiles,
   onImageFilesSelected,
   onPaste,
+  textareaRef: externalTextareaRef,
   imageInputRef,
   fileInputRef,
   selectedProviderKey,
@@ -313,10 +362,14 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaNodeRef = useCallback((node: HTMLTextAreaElement | null) => {
+    textareaRef.current = node;
+    recordRefNode(externalTextareaRef, node);
+  }, [externalTextareaRef]);
 
   // ── Local state ────────────────────────────────────────────────────────────
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const attachMenuRef = useCallback((element: HTMLDivElement | null) => element === null ? undefined : listenForOutsideMouseDown(element, () => { setAttachMenuOpen(false); }), [setAttachMenuOpen]);
 
   // Access level: use controlled prop when provided, otherwise internal state.
   const [accessLevelInternal, setAccessLevelInternal] = useState<AccessLevel>(DEFAULT_ACCESS_LEVEL);
@@ -326,15 +379,54 @@ export function Composer({
     onAccessLevelChange?.(level);
   };
   const [interactionMode, setInteractionMode] = useState<InteractionMode>(DEFAULT_INTERACTION_MODE);
-  const [traitValues, setTraitValues] = useState<Record<string, string | boolean>>(() =>
-    getSeededTraitValues(selectedModelCapability, thinkingEnabled),
-  );
+  const { traitValues, handleTraitChange } = useComposerTraits(selectedModelCapability, thinkingEnabled, onThinkingToggle);
 
   // ── Derived ────────────────────────────────────────────────────────────────
   const composerSupportsPhotos = Boolean(selectedModelCapability?.supportsImageInput);
   const question = isBlocked ? undefined : customerReportIntake;
+  const focusTextarea = useCallback(() => { textareaRef.current?.focus({ preventScroll: true }); }, []);
+  const questionPanelRef = useCallback((panel: HTMLElement | null) => {
+    if (panel !== null) focusTextarea();
+  }, [focusTextarea]);
   // The remediation card waits while the agent works and while a customer report question is open.
   const remediation = question === undefined && !isBlocked && !isProcessing && remediationFlow?.open === true ? remediationFlow : undefined;
+  const remediationControlsRef = useRef<RemediationKeyControls>({ root: null, options: null, dismiss: null, primary: null, compact: false });
+  const remediationRootRef = useCallback((node: HTMLDivElement | null) => {
+    if (node === null) return;
+    remediationControlsRef.current.root = node;
+    remediationComposerRoots.add(node);
+    return () => {
+      remediationControlsRef.current.root = null;
+      remediationComposerRoots.delete(node);
+    };
+  }, []);
+  const remediationOptionsRef = useCallback((node: HTMLDivElement | null) => {
+    remediationControlsRef.current.options = node;
+    remediationControlsRef.current.compact = false;
+  }, []);
+  const remediationCompactOptionsRef = useCallback((node: HTMLDivElement | null) => {
+    remediationControlsRef.current.options = node;
+    remediationControlsRef.current.compact = true;
+  }, []);
+  const remediationDismissRef = useCallback((node: HTMLButtonElement | null) => { remediationControlsRef.current.dismiss = node; }, []);
+  const remediationPrimaryRef = useCallback((node: HTMLButtonElement | null) => { remediationControlsRef.current.primary = node; }, []);
+  const remediationPanelRef = useCallback((node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const owner = node.ownerDocument;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      const insideComposer = target instanceof Node && [...remediationComposerRoots].some((root) => root.contains(target));
+      if (!insideComposer && remediationRegionStack[remediationRegionStack.length - 1] !== onKeyDown) return;
+      handleRemediationKeyDown(node, remediationControlsRef.current, event, !insideComposer);
+    };
+    remediationRegionStack.push(onKeyDown);
+    owner.addEventListener("keydown", onKeyDown);
+    return () => {
+      owner.removeEventListener("keydown", onKeyDown);
+      const index = remediationRegionStack.indexOf(onKeyDown);
+      if (index >= 0) remediationRegionStack.splice(index, 1);
+    };
+  }, []);
   const showResumeChip = remediationFlow !== undefined && question === undefined && remediation === undefined;
   const asking = question !== undefined;
   const host = hostPanelParts(hostPanel, { open: question ?? remediation, busy: isBlocked || isProcessing });
@@ -360,61 +452,11 @@ export function Composer({
   // Access level is controlled by Incidents.tsx (persisted/restored per incident).
   // No clamping needed here — the parent handles Codex-specific minimum.
 
-  // Reset traitValues to new model's defaults when selectedModelCapability changes
-  const prevCapabilityRef = useRef(selectedModelCapability);
-  const seedTraitValues = useEffectEvent((capability: typeof selectedModelCapability) => {
-    setTraitValues(getSeededTraitValues(capability, thinkingEnabled));
-  });
-  useEffect(() => {
-    if (prevCapabilityRef.current === selectedModelCapability) return;
-    prevCapabilityRef.current = selectedModelCapability;
-    seedTraitValues(selectedModelCapability);
-  }, [selectedModelCapability]);
-
-  // traitValues.thinking → onThinkingToggle (user changes via TraitsDropdown)
-  const syncThinkingToggle = useEffectEvent((thinking: typeof traitValues.thinking) => {
-    if (thinking !== undefined && thinking !== thinkingEnabled) {
-      onThinkingToggle();
-    }
-  });
-  useEffect(() => {
-    syncThinkingToggle(traitValues.thinking);
-  }, [traitValues.thinking]);
-
-  // thinkingEnabled prop → traitValues.thinking (external reset on model switch)
-  useEffect(() => {
-    setTraitValues((prev) => {
-      if (prev.thinking === undefined || prev.thinking === thinkingEnabled) return prev;
-      return { ...prev, thinking: thinkingEnabled };
-    });
-  }, [thinkingEnabled]);
-
-  // A new customer report question takes the focus, so the engineer can type the answer at once.
-  const questionKey = question?.question.key;
-  useEffect(() => {
-    if (questionKey !== undefined) textareaRef.current?.focus({ preventScroll: true });
-  }, [questionKey]);
-
-  // ── Close popovers on outside click ────────────────────────────────────────
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target;
-      if (
-        attachMenuOpen &&
-        attachMenuRef.current !== null &&
-        target instanceof Node &&
-        !attachMenuRef.current.contains(target)
-      ) {
-        setAttachMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => { document.removeEventListener("mousedown", handleClickOutside); };
-  }, [attachMenuOpen]);
 
   const isEditingQueuedMessage = queue?.editingId != null;
   const canSteer = queue?.canSteer === true;
   const submit = (alternate: boolean) => {
+    commitHiddenCitationDrafts();
     let delivery: AgentMessageDelivery | undefined;
     if (isProcessing && !isEditingQueuedMessage) {
       const mode = resolveComposerDispatchMode({ running: true, canSteer, alternateModifier: alternate });
@@ -427,8 +469,17 @@ export function Composer({
   const citationKeys = citationChipKeys(citations);
   // Without a host that tracks it, the composer keeps which citation's comment editor is open.
   const [openCommentIndex, setOpenCommentIndex] = useState<number | null>(null);
+  const [citationDrafts, setCitationDrafts] = useState<Array<string | null>>([]);
+  const setCitationDraft = (index: number, draft: string | null) => {
+    setCitationDrafts((current) => {
+      const next = [...current];
+      next[index] = draft;
+      return next;
+    });
+  };
   const removeCitation = (index: number) => {
     onRemoveCitation?.(index);
+    setCitationDrafts((current) => current.filter((_, position) => position !== index));
     setOpenCommentIndex((current) => {
       if (current === null || current === index) return null;
       return current > index ? current - 1 : current;
@@ -442,8 +493,22 @@ export function Composer({
       onOpenChange: (open: boolean) => { if (open) setOpenCommentIndex(index); else closeLocal(); },
       onCancel: closeLocal,
     };
+    const draft = citationDrafts[index] ?? null;
     return {
       ...hosted,
+      draft,
+      onDraftChange: (comment) => { setCitationDraft(index, comment); },
+      settleDraft: () => {
+        if (draft === null || draft.trim() === (citations[index]?.comment ?? "").trim()) {
+          setCitationDraft(index, null);
+          return true;
+        }
+        if (draft.length > CITATION_MAX_COMMENT_LENGTH) return false;
+        const trimmed = draft.trim();
+        onCitationCommentChange(index, trimmed.length > 0 ? trimmed : undefined);
+        setCitationDraft(index, null);
+        return true;
+      },
       restoreFocusRef: textareaRef,
       onSave: (comment) => { onCitationCommentChange(index, comment); },
       // Command/Ctrl+Enter in the comment saves it and sends the message, when the message could be sent.
@@ -459,6 +524,13 @@ export function Composer({
       },
     };
   };
+  const commitHiddenCitationDrafts = () => {
+    citations.forEach((_, index) => {
+      const editor = commentEditorFor(index);
+      if (editor?.open !== true) return;
+      if (editor.settleDraft?.() === true) editor.onOpenChange(false);
+    });
+  };
 
   // ── Keyboard: Enter sends, Shift+Enter newline ─────────────────────────────
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -473,12 +545,19 @@ export function Composer({
     if (e.key !== "Enter" || e.shiftKey) return;
     if (question !== undefined) {
       e.preventDefault();
-      if (question.canSubmit) question.submit();
+      if (question.canSubmit) {
+        commitHiddenCitationDrafts();
+        question.submit();
+        focusTextarea();
+      }
       return;
     }
     if (remediation !== undefined) {
       e.preventDefault();
-      if (remediation.primary !== undefined && remediation.primary.disabled !== true && !remediation.submitting) remediation.primary.run();
+      if (remediation.primary !== undefined && remediation.primary.disabled !== true && !remediation.submitting) {
+        commitHiddenCitationDrafts();
+        remediation.primary.run();
+      }
       return;
     }
     if (canSend) {
@@ -487,9 +566,6 @@ export function Composer({
     }
   };
 
-  const handleTraitChange = (id: string, value: string | boolean) => {
-    setTraitValues((prev) => ({ ...prev, [id]: value }));
-  };
 
   if (isArchived) return null;
 
@@ -565,6 +641,7 @@ export function Composer({
       />
       {queue !== undefined && question === undefined && remediation === undefined && <QueuedMessagesPanel queue={queue} />}
       <div
+        ref={remediationRootRef}
         data-tour="incidents-composer"
         className={cn(
           "group relative z-10 rounded-[20px] border bg-card transition-[border-color,box-shadow] duration-200",
@@ -573,13 +650,12 @@ export function Composer({
         )}
       >
         {notice}
-        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} />}
-        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} />}
+        {question !== undefined && <CustomerReportQuestionPanel key={question.question.key} intake={question} onAction={() => { commitHiddenCitationDrafts(); focusTextarea(); }} rootRef={questionPanelRef} />}
+        {remediation !== undefined && <RemediationQuestionPanel flow={remediation} panelRef={remediationPanelRef} optionsRef={remediationOptionsRef} compactOptionsRef={remediationCompactOptionsRef} dismissRef={remediationDismissRef} />}
         {host.card}
         {/* Textarea area with optional attach button */}
         <div className="relative px-3 pb-2 pt-3.5 sm:px-4 sm:pt-4" hidden={hidesText}>
           {citations.length > 0 && (
-            // Kept mounted while a question is up, so a comment being written is saved rather than lost.
             <div className={cn("mb-2 flex flex-wrap gap-1.5", { hidden: question !== undefined })}>
               {citations.map((citation, index) => (
                 <CitationChip
@@ -597,29 +673,32 @@ export function Composer({
           )}
           {composerImages.length > 0 && (
             <div className="mb-3 flex flex-wrap gap-2">
-              {composerImages.map((image) =>
-                image.type === "image" ? (
-                  <div
-                    key={image.id}
-                    className="relative size-16 overflow-hidden rounded-lg border border-border/80 bg-background"
-                  >
-                    <img
-                      src={image.dataUrl}
-                      alt={image.name}
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => { onRemoveImage(image.id); }}
-                      className="absolute right-1 top-1 rounded-full bg-background/80 p-0.5 text-muted-foreground hover:bg-background/90"
-                      aria-label={t("common.incidents.removeAttachment", {
-                        name: image.name,
-                      })}
+              {composerImages.map((image) => {
+                if (image.type === "image") {
+                  return (
+                    <div
+                      key={image.id}
+                      className="relative size-16 overflow-hidden rounded-lg border border-border/80 bg-background"
                     >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ) : (
+                      <img
+                        src={image.dataUrl}
+                        alt={image.name}
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => { onRemoveImage(image.id); }}
+                        className="absolute right-1 top-1 rounded-full bg-background/80 p-0.5 text-muted-foreground hover:bg-background/90"
+                        aria-label={t("common.incidents.removeAttachment", {
+                          name: image.name,
+                        })}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                }
+                return (
                   <div
                     key={image.id}
                     className="flex max-w-72 items-center gap-2.5 rounded-lg border border-border/80 bg-background py-1.5 pl-2 pr-1.5 transition-colors hover:border-border"
@@ -649,8 +728,8 @@ export function Composer({
                       <X size={12} />
                     </button>
                   </div>
-                ),
-              )}
+                );
+              })}
             </div>
           )}
           <div className="flex items-start gap-2">
@@ -709,7 +788,7 @@ export function Composer({
               </div>
             )}
             <textarea
-              ref={textareaRef}
+              ref={textareaNodeRef}
               rows={textBinding.rows}
               value={textBinding.value}
               onChange={(e) => { textBinding.onChange(e.target.value); }}
@@ -771,9 +850,9 @@ export function Composer({
           {/* Right: context + send / stop */}
           <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
             {contextIndicator}
-            {question !== undefined && <QuestionSubmitButton question={question} />}
-            {remediation !== undefined && <RemediationFlowButtons flow={remediation} />}
-            {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} />}
+            {question !== undefined && <QuestionSubmitButton question={question} onSubmit={() => { commitHiddenCitationDrafts(); question.submit(); focusTextarea(); }} />}
+            {remediation !== undefined && <RemediationFlowButtons flow={remediation} beforeRun={commitHiddenCitationDrafts} primaryRef={remediationPrimaryRef} />}
+            {host.buttons !== undefined && <HostPanelButtons buttons={host.buttons} beforeRun={commitHiddenCitationDrafts} />}
             {question === undefined && remediation === undefined && host.buttons === undefined && (
               <SendButton
                 isRunning={isProcessing}

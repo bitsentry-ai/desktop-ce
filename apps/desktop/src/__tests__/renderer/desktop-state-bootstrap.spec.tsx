@@ -3,23 +3,19 @@
 import React, { act } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapRuntime";
+import { installDesktopWorkspace } from "@bitsentry-ce/components/desktop/desktop-state/installDesktopWorkspace";
+import { DesktopStateBootstrapView as DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapView";
+import * as DesktopIpcRuntime from "@bitsentry-ce/components/desktop/DesktopIpcRuntime";
+import * as DesktopPosthogRenderer from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
+import { publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
+import { publishRunbookCatalogUpdate } from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+
+spyOnTranslation((key) => key);
 
 const mockIpcInvoke = vi.fn();
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
-
-vi.mock("@bitsentry-ce/components/desktop/DesktopIpcRuntime", () => ({
-  ipcInvoke: (...args: unknown[]): unknown => mockIpcInvoke(...args) as unknown,
-}));
-
-vi.mock("@bitsentry-ce/components/desktop/DesktopPosthogRenderer", () => ({
-  captureDesktopAnalyticsEvent: () => {},
-}));
+vi.spyOn(DesktopIpcRuntime, "ipcInvoke").mockImplementation((...args) => mockIpcInvoke(...args));
+vi.spyOn(DesktopPosthogRenderer, "captureDesktopAnalyticsEvent").mockImplementation(() => undefined);
 
 type RunbookExecutionEvent = {
   resultId: string;
@@ -54,6 +50,8 @@ let executionCallback:
   | undefined;
 let runbookChangeCallback: (() => void) | undefined;
 
+let workspace: ReturnType<typeof installDesktopWorkspace> | undefined;
+
 beforeEach(() => {
   mockIpcInvoke.mockReset();
   executionCallback = undefined;
@@ -82,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  workspace?.dispose();
   vi.useRealTimers();
   localStorage.clear();
   Reflect.deleteProperty(window, "bitsentry");
@@ -111,8 +110,9 @@ describe("DesktopStateBootstrap", () => {
       throw new Error(`Unexpected channel: ${channel}`);
     });
 
+    workspace = installDesktopWorkspace();
     render(
-      <DesktopStateBootstrap>
+      <DesktopStateBootstrap workspace={workspace}>
         <div>workspace-ready</div>
       </DesktopStateBootstrap>,
     );
@@ -125,7 +125,7 @@ describe("DesktopStateBootstrap", () => {
 
     vi.useFakeTimers();
     await act(async () => {
-      window.dispatchEvent(new Event("bitsentry:runbooks-updated"));
+      publishRunbookCatalogUpdate({});
       vi.advanceTimersByTime(200);
       await Promise.resolve();
     });
@@ -155,8 +155,9 @@ describe("DesktopStateBootstrap", () => {
       throw new Error(`Unexpected channel: ${channel}`);
     });
 
+    workspace = installDesktopWorkspace();
     render(
-      <DesktopStateBootstrap>
+      <DesktopStateBootstrap workspace={workspace}>
         <div>workspace-ready</div>
       </DesktopStateBootstrap>,
     );
@@ -209,8 +210,9 @@ describe("DesktopStateBootstrap", () => {
       throw new Error(`Unexpected channel: ${channel}`);
     });
 
+    workspace = installDesktopWorkspace();
     render(
-      <DesktopStateBootstrap>
+      <DesktopStateBootstrap workspace={workspace}>
         <div>workspace-ready</div>
       </DesktopStateBootstrap>,
     );
@@ -314,7 +316,7 @@ describe("DesktopStateBootstrap", () => {
     ).toHaveLength(0);
 
     await act(async () => {
-      window.dispatchEvent(new Event("bitsentry:results-updated"));
+      publishRunbookResultsUpdated();
       vi.advanceTimersByTime(200);
       await Promise.resolve();
     });

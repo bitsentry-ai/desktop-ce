@@ -1,3 +1,4 @@
+import type { JsonInputObject } from "../../../../../shared/json";
 import type { LogCategory } from "../../../domain/entities/DiagnosisRecord";
 import type { DiagnosisLlmProviderKey } from "../../../../diagnosis/contracts";
 
@@ -8,7 +9,7 @@ import type { DiagnosisLlmProviderKey } from "../../../../diagnosis/contracts";
 
 export interface LLMAnalysisRequest {
   ruleDescription: string;
-  entrySource: Record<string, unknown>;
+  entrySource: JsonInputObject;
   ruleGroups?: string[];
   initialCategory?: LogCategory;
   llmProviderKey?: DiagnosisLlmProviderKey;

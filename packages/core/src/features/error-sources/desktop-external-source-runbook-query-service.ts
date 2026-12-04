@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import {
   DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT,
 } from "./external-source-query.schemas";
@@ -13,14 +14,15 @@ import type {
 } from "../plugins/desktop-plugin-registry";
 import type { DesktopPluginDataSourceRecord } from "../plugins/plugins.types";
 import {
+  errorSourceProviderActionKeySchema,
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
 } from "./desktop-plugin-error-source-actions";
-import { refreshSourceAccessToken } from "./desktop-oauth-token-refresher";
+import { refreshSourceAccessToken } from "./refresh-source-access-token";
 import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
-} from "./desktop-error-source-credentials";
+} from "./resolve-error-source-credentials";
 
 export interface ExternalSourceRunbookQueryInput {
   sourceId: string;
@@ -41,13 +43,10 @@ type DesktopExternalSourceSourcesRepository = {
     expiresAt?: string | null;
     grantedScopes?: string[];
     configuration?: ErrorSourceConfiguration;
-  }): Promise<unknown>;
+  }): Promise<ErrorSource | null>;
 };
 
-function readQueryInput(input: ExternalSourceRunbookQueryInput): {
-  sourceId: string;
-  query: string;
-} {
+function readQueryInput(input: ExternalSourceRunbookQueryInput) {
   const sourceId = input.sourceId.trim();
   const query = input.query.trim();
 
@@ -123,7 +122,7 @@ function pluginSourceRecord(source: ErrorSource): DesktopPluginDataSourceRecord 
 function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<Record<string, unknown>> {
+): Promise<JsonInputObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,
@@ -135,8 +134,8 @@ function buildGenericPluginQueryInput(
   source: ErrorSource,
   query: string,
   limit: number,
-): Record<string, unknown> {
-  const input: Record<string, unknown> = {
+) {
+  const input: JsonObject = {
     query,
     limit,
     sourceId: source.id,
@@ -172,9 +171,9 @@ function buildGenericPluginQueryInput(
 }
 
 function readPluginIssueBatch(data: unknown): {
-  issues: unknown[];
-  hasMore: boolean;
-} | null {
+      issues: unknown[];
+      hasMore: boolean;
+    } | null {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return null;
   }
@@ -191,7 +190,7 @@ function readPluginIssueBatch(data: unknown): {
 }
 
 function readTrimmedRecordString(
-  record: Record<string, unknown>,
+  record: JsonObject,
   key: string,
 ): string | null {
   const value = record[key];
@@ -208,7 +207,7 @@ function readTrimmedRecordString(
 }
 
 function readFirstTrimmedRecordString(
-  record: Record<string, unknown>,
+  record: JsonObject,
   keys: string[],
 ): string | null {
   for (const key of keys) {
@@ -222,7 +221,7 @@ function readFirstTrimmedRecordString(
 }
 
 function readGenericPluginIssueTitle(
-  record: Record<string, unknown>,
+  record: JsonObject,
   index: number,
 ): string {
   const title = readFirstTrimmedRecordString(record, [
@@ -242,7 +241,7 @@ function formatGenericPluginIssueLine(issue: unknown, index: number): string {
     return `${String(index + 1)}. ${JSON.stringify(issue)}`;
   }
 
-  const record = issue as Record<string, unknown>;
+  const record = issue as JsonObject;
   const fragments = [readGenericPluginIssueTitle(record, index)];
   const identifier = readFirstTrimmedRecordString(record, ["id", "issueId"]);
   if (identifier !== null) {
@@ -312,10 +311,10 @@ async function executeCustomPluginQuery(args: {
   credentialsStore?: ErrorSourceCredentialsStore;
   signal?: AbortSignal;
 }): Promise<{
-  output?: string;
-  issues?: unknown[];
-  hasMore?: boolean;
-}> {
+      output?: string;
+      issues?: unknown[];
+      hasMore?: boolean;
+    }> {
   const { source, query, limit, sourcesRepository, pluginRuntime, credentialsStore, signal } =
     args;
   const pluginId = readSourcePluginId(source);
@@ -338,7 +337,7 @@ async function executeCustomPluginQuery(args: {
   const auth = await buildPluginAuthFromSource(refreshedSource, pluginRuntime);
   const input = buildGenericPluginQueryInput(refreshedSource, query, limit);
 
-  if (hasErrorSourceProviderAction(plugin, "queryIssues")) {
+  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.queryIssues)) {
     const request = {
       pluginId,
       actionId: resolveErrorSourceProviderActionId({
@@ -350,9 +349,8 @@ async function executeCustomPluginQuery(args: {
       auth,
       input,
     };
-    const execution = signal === undefined
-      ? pluginRuntime.executeAction(request)
-      : pluginRuntime.executeAction(request, { signal });
+    const operation = signal === undefined ? undefined : { signal }
+    const execution = pluginRuntime.executeAction(request, operation)
 
     return execution.then((result) => {
       if (!result.ok) {
@@ -370,7 +368,7 @@ async function executeCustomPluginQuery(args: {
     });
   }
 
-  if (hasErrorSourceProviderAction(plugin, "searchAlerts")) {
+  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.searchAlerts)) {
     const request = {
       pluginId,
       actionId: resolveErrorSourceProviderActionId({
@@ -382,9 +380,8 @@ async function executeCustomPluginQuery(args: {
       auth,
       input,
     };
-    const execution = signal === undefined
-      ? pluginRuntime.executeAction(request)
-      : pluginRuntime.executeAction(request, { signal });
+    const operation = signal === undefined ? undefined : { signal }
+    const execution = pluginRuntime.executeAction(request, operation)
 
     return execution.then((result) => {
       if (!result.ok) {
@@ -418,10 +415,10 @@ export class ExternalSourceRunbookQueryService
     const { sourceId, query } = readQueryInput(input);
 
     const storedSource = await this.sourcesRepository.findById(sourceId);
-    const source =
-      storedSource === null
-        ? null
-        : await resolveErrorSourceCredentials(storedSource, this.credentialsStore);
+    let source: ErrorSource | null = null;
+    if (storedSource !== null) {
+      source = await resolveErrorSourceCredentials(storedSource, this.credentialsStore);
+    }
     if (source === null) {
       throw new Error(`Selected external source ${sourceId} was not found`);
     }

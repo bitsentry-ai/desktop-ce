@@ -1,28 +1,32 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
 import userEvent from '@testing-library/user-event'
 import type { IntegrationConnection, IntegrationConnectionInput } from '@bitsentry-ce/core/features/plugins'
 import { describeIntegrationConnection } from '@bitsentry-ce/core/features/plugins'
 import type { PluginDescriptor } from '@bitsentry-ce/components/services/contracts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-const mocks = vi.hoisted(() => ({
-  t: (key: string, values?: Record<string, string>) => (values?.field === undefined ? key : `${key}:${values.field}`),
-}))
-
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({ t: mocks.t }),
-}))
+spyOnTranslation((key, values) => values?.field === undefined ? key : `${key}:${String(values.field)}`)
 
 import { IntegrationConnectionInputError, IntegrationConnectionsPanel, type IntegrationConnectionsPort } from '@bitsentry-ce/components/integrations/IntegrationConnectionsPanel'
 
 beforeAll(() => {
   // Radix Select needs pointer capture and scrolling, which jsdom does not provide.
-  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined, scrollIntoView: () => undefined })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = () => undefined
 })
 
 afterEach(cleanup)
+
+function render(ui: ReactElement) {
+  return rtlRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
+}
 
 /** A ticketing plugin that is not iTop: the form must be built from what the plugin declares. */
 const ticketing: PluginDescriptor = {
@@ -119,6 +123,23 @@ const storedConnection: IntegrationConnectionInput = {
 }
 
 describe('IntegrationConnectionsPanel', () => {
+  it('keeps query caches apart for different connection services', async () => {
+    const first = createConnectionService()
+    first.rows.push({ ...storedConnection, name: 'First service' })
+    const second = createConnectionService()
+    second.rows.push({ ...storedConnection, id: '55555555-5555-4555-8555-555555555555', name: 'Second service' })
+    const client = new QueryClient()
+    rtlRender(<QueryClientProvider client={client}>
+      <IntegrationConnectionsPanel service={first.service} />
+      <IntegrationConnectionsPanel service={second.service} />
+    </QueryClientProvider>)
+
+    expect(await screen.findByText('First service')).toBeTruthy()
+    expect(await screen.findByText('Second service')).toBeTruthy()
+    expect(first.rows).toHaveLength(1)
+    expect(second.rows).toHaveLength(1)
+  })
+
   it('shows a loading state, then the form for the first eligible plugin', async () => {
     const plugins = deferred<PluginDescriptor[]>()
     const { service } = createConnectionService()
@@ -128,7 +149,7 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.queryByRole('button', { name: 'settings.integrationConnections.save' })).toBeNull()
     await act(async () => { plugins.resolve([ticketing]) })
 
-    expect(screen.queryByRole('status')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
     expect(screen.getByLabelText('settings.integrationConnections.plugin').textContent).toBe('Acme tickets')
     expect((screen.getByRole('button', { name: 'settings.integrationConnections.save' }) as HTMLButtonElement).disabled).toBe(false)
   })
@@ -377,7 +398,7 @@ describe('IntegrationConnectionsPanel', () => {
     expect(advanced.contains(screen.getByLabelText('Service URL'))).toBe(false)
 
     fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
-    expect(advanced.open).toBe(true)
+    expect(screen.getByText('settings.integrationConnections.advanced').closest('details')).toHaveProperty('open', true)
     expect(screen.getByRole('region', { name: 'settings.integrationConnections.editHeading' })).toBeTruthy()
     expect(screen.getByText('settings.integrationConnections.targetImmutable')).toBeTruthy()
   })
@@ -397,6 +418,50 @@ describe('IntegrationConnectionsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' }))
     expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', '')
   })
+
+  it('focuses the name on a URL new request while the empty-state form is already shown', async () => {
+    const { service } = createConnectionService()
+    const client = new QueryClient()
+    const panel = (startNew: boolean) => <QueryClientProvider client={client}><IntegrationConnectionsPanel service={service} startNew={startNew} /></QueryClientProvider>
+    const view = rtlRender(panel(false))
+    await screen.findByLabelText('settings.integrationConnections.name')
+
+    view.rerender(panel(true))
+
+    const input = screen.getByLabelText('settings.integrationConnections.name')
+    expect(input).toHaveProperty('value', '')
+    expect(document.activeElement).toBe(input)
+  });
+
+  it('focuses a fresh name input when a URL new-connection request replaces an editor', async () => {
+    const { rows, service } = createConnectionService()
+    rows.push({ ...storedConnection, enabled: true })
+    const client = new QueryClient()
+    const panel = (startNew: boolean) => <QueryClientProvider client={client}><IntegrationConnectionsPanel service={service} startNew={startNew} /></QueryClientProvider>
+    const view = rtlRender(panel(false))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
+    expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', 'Disabled')
+    view.rerender(panel(true))
+
+    const input = screen.getByLabelText('settings.integrationConnections.name')
+    expect(input).toHaveProperty('value', '')
+    expect(document.activeElement).toBe(input)
+  });
+
+  it('focuses the name input when adding from an existing connection editor', async () => {
+    const { rows, service } = createConnectionService()
+    rows.push({ ...storedConnection, enabled: true })
+    render(<IntegrationConnectionsPanel service={service} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.edit' }))
+    expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', 'Disabled')
+    fireEvent.click(screen.getByRole('button', { name: 'settings.integrationConnections.addHeading' }))
+
+    const input = screen.getByLabelText('settings.integrationConnections.name')
+    expect(input).toHaveProperty('value', '')
+    expect(document.activeElement).toBe(input)
+  });
 
   it('opens the add form from the Connections heading once connections exist, and cancels it', async () => {
     const { rows, service } = createConnectionService()

@@ -1,4 +1,5 @@
-import { spawn } from 'child_process'
+import type { JsonObject } from './json.types.js'
+import { getCodingAgentsProcessRuntime } from './process-runtime.js'
 import { randomBytes } from 'crypto'
 import os from 'os'
 import path from 'path'
@@ -8,7 +9,7 @@ import { codingAgentsLogger as log } from './logger.js'
 import type { ChildProcess } from 'child_process'
 import type { Readable } from 'stream'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
-import { createCodingAgentsProcessEnv } from './coding-agents-process-env.js'
+import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import { createCommandInvocation, resolveOpenCodeWindowsBinary } from './cli-binary-resolution.js'
 import { getOpenCodeMajorVersion } from './cli-probe.service.js'
 import {
@@ -23,8 +24,8 @@ import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import { prependRunbookOnlyScope } from './runbook-only-scope.js'
 
 export interface OpenCodeDebugRecorder {
-  recordEvent(stage: string, data: Record<string, unknown>): void
-  recordAnomaly(stage: string, data: Record<string, unknown>): void
+  recordEvent(stage: string, data: JsonObject): void
+  recordAnomaly(stage: string, data: JsonObject): void
 }
 
 export interface OpenCodeExecutionOptions {
@@ -69,11 +70,11 @@ const CONTEXT_TOKEN_FIELDS = ['contextTokens', 'context_tokens', 'totalTokens', 
 const CONTEXT_LIMIT_FIELDS = ['contextLimit', 'context_limit', 'modelContextWindow', 'model_context_window'] as const
 const ERROR_MESSAGE_FIELDS = ['message', 'description', 'reason'] as const
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
 function asNumber(value: unknown): number | undefined {
@@ -94,7 +95,7 @@ function asNonEmptyString(value: unknown): string | undefined {
   return trimmed
 }
 
-function firstNumberField(record: Record<string, unknown>, fields: readonly string[]): number | undefined {
+function firstNumberField(record: JsonObject, fields: readonly string[]): number | undefined {
   for (const field of fields) {
     const value = asNumber(record[field])
     if (value !== undefined) {
@@ -105,7 +106,7 @@ function firstNumberField(record: Record<string, unknown>, fields: readonly stri
   return undefined
 }
 
-function firstStringField(record: Record<string, unknown> | undefined, fields: readonly string[]): string | undefined {
+function firstStringField(record: JsonObject | undefined, fields: readonly string[]): string | undefined {
   if (record === undefined) {
     return undefined
   }
@@ -120,7 +121,7 @@ function firstStringField(record: Record<string, unknown> | undefined, fields: r
   return undefined
 }
 
-function stringField(record: Record<string, unknown> | undefined, field: string): string | undefined {
+function stringField(record: JsonObject | undefined, field: string): string | undefined {
   if (record === undefined || typeof record[field] !== 'string') {
     return undefined
   }
@@ -150,7 +151,7 @@ const OPENCODE_2_RESTRICTED_PERMISSION = {
   browser: 'deny',
 } as const
 
-export function createOpenCodePermissionEnv(accessLevel: AccessLevel): Record<string, string> {
+export function createOpenCodePermissionEnv(accessLevel: AccessLevel): NodeJS.ProcessEnv {
   if (accessLevel === 'full-access') {
     return {}
   }
@@ -170,9 +171,7 @@ function buildOpenCodePrompt(
   mcpEndpoint: HostMcpEndpoint | undefined,
 ): string {
   const hasRunbookTools = mcpEndpoint !== undefined
-  const scopedPrompt = mcpEndpoint === undefined
-    ? prompt
-    : prependRunbookOnlyScope(prompt, mcpEndpoint.scopeOptions)
+  const scopedPrompt = mcpEndpoint === undefined ? prompt : prependRunbookOnlyScope(prompt, mcpEndpoint.scopeOptions)
   if (accessLevel === 'full-access') {
     return scopedPrompt
   }
@@ -215,7 +214,7 @@ function extractSessionId(value: unknown): string | undefined {
   return undefined
 }
 
-function findNestedTokenUsage(record: Record<string, unknown>): LocalAiExecutionResult['tokenUsage'] | undefined {
+function findNestedTokenUsage(record: JsonObject): LocalAiExecutionResult['tokenUsage'] | undefined {
   for (const raw of Object.values(record)) {
     const nested = extractTokenUsage(raw)
     if (nested !== undefined) return nested
@@ -258,14 +257,14 @@ function extractTokenUsage(value: unknown): LocalAiExecutionResult['tokenUsage']
   return createTokenUsage(inputTokens, outputTokens, contextTokens, contextLimit) ?? findNestedTokenUsage(record)
 }
 
-function getPartStreamKind(part: Record<string, unknown> | undefined): OpenCodeAssistantDelta['type'] | undefined {
+function getPartStreamKind(part: JsonObject | undefined): OpenCodeAssistantDelta['type'] | undefined {
   if (part?.type === 'text') return 'text'
   if (part?.type === 'reasoning') return 'reasoning'
   return undefined
 }
 
 function getPartTextDelta(
-  part: Record<string, unknown> | undefined,
+  part: JsonObject | undefined,
   previousTextByPartId: Map<string, string>,
 ): OpenCodeAssistantDelta | undefined {
   if (part === undefined || typeof part.text !== 'string') return undefined
@@ -289,8 +288,8 @@ function getPartTextDelta(
 }
 
 function extractMessagePartDelta(
-  properties: Record<string, unknown> | undefined,
-  part: Record<string, unknown> | undefined,
+  properties: JsonObject | undefined,
+  part: JsonObject | undefined,
 ): OpenCodeAssistantDelta | undefined {
   if (typeof properties?.delta !== 'string') {
     return undefined
@@ -307,7 +306,7 @@ function extractMessagePartDelta(
 
 function updatePreviousPartText(
   partId: string,
-  updatedPart: Record<string, unknown> | undefined,
+  updatedPart: JsonObject | undefined,
   delta: string,
   previousTextByPartId: Map<string, string>,
 ): void {
@@ -323,7 +322,7 @@ function updatePreviousPartText(
 }
 
 function extractUpdatedPartDelta(
-  properties: Record<string, unknown> | undefined,
+  properties: JsonObject | undefined,
   previousTextByPartId: Map<string, string>,
 ): OpenCodeAssistantDelta | undefined {
   const updatedPart = asRecord(properties?.part)
@@ -598,7 +597,7 @@ function createOpenCodeProcess(
 ): OpenCodeChildProcess {
   const invocation = createCommandInvocation(binaryPath, args)
 
-  const child = spawn(invocation.command, invocation.args, {
+  const child = getCodingAgentsProcessRuntime().spawn(invocation.command, invocation.args, {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     // POSIX process group so termination reaches OpenCode's own children.
@@ -612,7 +611,7 @@ function createOpenCodeProcess(
   return child
 }
 
-function createHostMcpConfig(endpoint: HostMcpEndpoint): Record<string, unknown> {
+function createHostMcpConfig(endpoint: HostMcpEndpoint): JsonObject {
   return {
     [HOST_MCP_SERVER_NAME]: {
       type: 'local',
@@ -659,7 +658,7 @@ async function createOpenCodeMcpConfig(
 function createOpenCode2Env(
   endpoint: HostMcpEndpoint | undefined,
   accessLevel: AccessLevel,
-): Record<string, string | undefined> {
+): NodeJS.ProcessEnv {
   const restrictions = accessLevel === 'full-access' ? {} : OPENCODE_2_RESTRICTED_PERMISSION
   if (endpoint === undefined) {
     if (accessLevel === 'full-access') return {}
@@ -679,7 +678,7 @@ function createOpenCode1Env(
   endpoint: HostMcpEndpoint | undefined,
   accessLevel: AccessLevel,
   configPath: string | undefined,
-): Record<string, string | undefined> {
+): NodeJS.ProcessEnv {
   return {
     ...createOpenCodePermissionEnv(accessLevel),
     ...endpoint?.env,
@@ -740,11 +739,9 @@ function buildAbortedOpenCodeResult(
 }
 
 function getOpenCodeFailureDetail(state: OpenCodeExecutionState): string {
-  const dataHome = process.env.XDG_DATA_HOME ?? (
-    process.platform === 'win32'
-      ? process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming')
-      : path.join(os.homedir(), '.local', 'share')
-  )
+  const windowsDataHome = process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming')
+  const unixDataHome = path.join(os.homedir(), '.local', 'share')
+  const dataHome = process.env.XDG_DATA_HOME ?? (process.platform === 'win32' ? windowsDataHome : unixDataHome)
   const logDirectory = path.join(dataHome, 'opencode', 'log')
   const logHint = `OpenCode logs: ${logDirectory}`
 
@@ -790,16 +787,18 @@ function recordOpenCodeCompletionAnomaly(
   }
 }
 
+type OpenCodeProcessWiring = {
+  stdoutLines: readline.Interface
+  onAbort: () => void
+}
+
 function wireOpenCodeProcess(
   child: OpenCodeChildProcess,
   state: OpenCodeExecutionState,
   options: OpenCodeExecutionOptions,
   appendOutput: AppendOpenCodeOutput,
   accessLevel: AccessLevel,
-): {
-  stdoutLines: readline.Interface
-  onAbort: () => void
-} {
+): OpenCodeProcessWiring {
   const stdoutLines = readline.createInterface({ input: child.stdout })
   stdoutLines.on('line', (line) => {
     if (state.wasAborted) return

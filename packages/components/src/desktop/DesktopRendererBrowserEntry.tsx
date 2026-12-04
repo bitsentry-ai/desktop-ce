@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import App from '@bitsentry-desktop/renderer-app'
-import { runDesktopRendererMain } from './DesktopRendererMain'
+import { runDesktopRendererMain } from './runDesktopRendererMain'
 import './desktop-index.css'
 
 const RendererApp = App as ComponentType

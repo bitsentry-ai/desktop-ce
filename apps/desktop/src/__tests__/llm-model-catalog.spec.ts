@@ -20,11 +20,11 @@ import {
   isApiProviderEnabled,
   filterSelectableModelIds,
   resolveCatalogModelRuntimeSelection,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { getProviderModelOptions } from '@bitsentry-ce/components/chat/utils'
 import { resolveIncidentModelSelection } from '@bitsentry-ce/components/investigation/provider-selection'
 import { buildDesktopLocalProviderRecords } from '@bitsentry-ce/core/features/desktop/desktop-llm-provider-settings'
-import { resolveSyncedDefaultModel } from '@bitsentry-ce/components/settings/model-selection'
+import { resolveSyncedDefaultModel } from '@bitsentry-ce/components/settings/resolveSyncedDefaultModel'
 
 function providerConfig(
   model: string,
@@ -40,7 +40,7 @@ function providerConfig(
   }
 }
 
-const commonTranslationsByLocale: Record<string, Record<string, string>> = {
+const commonTranslationsByLocale = {
   'en-US': enUSCommon,
   'en-GB': enGBCommon,
   'en-AU': enAUCommon,
@@ -163,9 +163,10 @@ describe('local model catalog selection', () => {
     }
 
     for (const translations of Object.values(commonTranslationsByLocale)) {
+      const translationsByKey = new Map(Object.entries(translations))
       for (const key of labelKeys) {
-        expect(translations[key]).toEqual(expect.any(String))
-        expect(translations[key]).not.toBe(key)
+        expect(translationsByKey.get(key)).toEqual(expect.any(String))
+        expect(translationsByKey.get(key)).not.toBe(key)
       }
     }
   })

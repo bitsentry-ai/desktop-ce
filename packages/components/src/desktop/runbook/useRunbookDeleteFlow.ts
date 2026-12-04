@@ -1,3 +1,4 @@
+import type { JsonInputObject } from '../../json.types'
 import { useCallback, useRef, useState } from "react";
 
 import type { DesktopRpcChannel, RunbookRecord } from "../../services";
@@ -9,7 +10,7 @@ type DesktopIpcInvoke = <T>(
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ) => void;
 
 type UseRunbookDeleteFlowOptions = {
@@ -17,7 +18,7 @@ type UseRunbookDeleteFlowOptions = {
   runbooks: RunbookRecord[];
   ipcInvoke: DesktopIpcInvoke;
   captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
-  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => Record<string, unknown>;
+  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => JsonInputObject;
   onDeleteSuccess: (nextRunbooks: RunbookRecord[], nextRunbook: RunbookRecord | null) => void;
 };
 

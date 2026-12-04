@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { getErrorMessage } from "../../shared/errors";
-import { readBoundedResponseText } from "../../shared/bounded-response";
+import { jsonValueSchema, type JsonInputObject, type JsonObject } from "../../shared/json";
+import { readBoundedResponseText } from "../../shared/read-bounded-response-text";
 import {
   addStepTemplateWarnings as addSharedStepTemplateWarnings,
   bumpExecutionSnapshotVersion,
@@ -66,6 +67,7 @@ import {
   type RunbookParameterValues,
   type RunbookRecord,
 } from "./desktop-runbook.types";
+import { z } from "zod";
 
 const RUNBOOK_EXECUTION_EVENT_CHANNEL = "bitsentry:runbooks:execution";
 const MAX_AI_TOOL_ITERATIONS = 8;
@@ -77,13 +79,20 @@ const RUNBOOK_SHELL_STEP_TIMEOUT_MS = 300_000;
 const RUNBOOK_LLM_STEP_TIMEOUT_MS = 300_000;
 const SHELL_STEP_EMIT_THROTTLE_MS = 250;
 const EXECUTION_CONTROL_HEARTBEAT_INTERVAL_MS = 2_000;
+export const runbookExecutionEditionSchema = z.enum([
+  "pro",
+  "ce",
+]);
 
-export type RunbookExecutionEdition = "pro" | "ce";
+export type RunbookExecutionEdition = z.infer<typeof runbookExecutionEditionSchema>;
+export const localAiProviderKeySchema = z.enum([
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
 export type LocalAiProviderKey =
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
+  z.infer<typeof localAiProviderKeySchema>;
 
 export interface LocalAiTokenUsage {
   inputTokens: number;
@@ -119,15 +128,15 @@ export interface LocalAiExecutionResult {
   resumeCursor?: unknown;
   exitCode?: number;
   tokenUsage?: LocalAiTokenUsage;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonInputObject;
+  structuredOutput?: JsonObject;
   error?: string;
 }
 
 export interface RunbookExecutionToolCall {
   id: string;
   name: string;
-  args: Record<string, unknown>;
+  args: JsonInputObject;
 }
 
 export interface RunbookExecutionServiceEvent {
@@ -165,7 +174,7 @@ export interface ChatMessage {
 export interface LlmToolDefinition {
   name: string;
   description: string;
-  inputSchema: Record<string, unknown>;
+  inputSchema: JsonObject;
 }
 
 export interface LlmSelection {
@@ -449,7 +458,7 @@ interface ResolvedTemplate {
 }
 
 interface ResolvedJsonTemplate {
-  value: Record<string, unknown>;
+  value: JsonObject;
   warnings: string[];
 }
 
@@ -491,8 +500,8 @@ interface LocalAiSnapshotThrottleState {
 
 interface ExecutedStepResult {
   output: string;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonInputObject;
+  structuredOutput?: JsonObject;
 }
 
 export class RunbookExecutionService {
@@ -695,10 +704,10 @@ export class RunbookExecutionService {
     options: WaitForCompletionOptions | undefined,
   ): Promise<RunbookExecutionRecord | null> {
     const callerSignal = options?.signal ?? new AbortController().signal;
-    const timeoutMs =
-      typeof options?.timeoutMs === "number" && options.timeoutMs > 0
-        ? options.timeoutMs
-        : undefined;
+    let timeoutMs: number | undefined;
+    if (typeof options?.timeoutMs === "number" && options.timeoutMs > 0) {
+      timeoutMs = options.timeoutMs;
+    }
 
     try {
       return await runOrchestratedOperation({
@@ -1267,8 +1276,8 @@ export class RunbookExecutionService {
 
   private redactStructuredOutput(
     session: RunbookExecutionSession,
-    structuredOutput: Record<string, unknown> | undefined,
-  ): Record<string, unknown> | undefined {
+    structuredOutput: JsonObject | undefined,
+  ): JsonObject | undefined {
     if (structuredOutput === undefined) {
       return undefined;
     }
@@ -1717,7 +1726,7 @@ export class RunbookExecutionService {
     }
 
     return {
-      value: parsed as Record<string, unknown>,
+      value: parsed as JsonObject,
       warnings: resolved.warnings,
     };
   }
@@ -1775,12 +1784,12 @@ export class RunbookExecutionService {
 
   private structuredPluginOutput(
     data: unknown,
-  ): Record<string, unknown> | undefined {
+  ): JsonObject | undefined {
     if (data === null || typeof data !== "object" || Array.isArray(data)) {
       return undefined;
     }
 
-    return data as Record<string, unknown>;
+    return data as JsonObject;
   }
 
   private async executeAiStep(
@@ -1854,10 +1863,12 @@ export class RunbookExecutionService {
     }
     let providerKey: LlmSelection["providerKey"] = action.llmProviderKey;
     if (model !== undefined && model.trim().length > 0) {
-      const resolved =
-        providerKey === undefined
-          ? resolveCatalogModel(model)
-          : resolveCatalogModelForProvider(providerKey, model);
+      let resolved: ReturnType<typeof resolveCatalogModel>;
+      if (providerKey === undefined) {
+        resolved = resolveCatalogModel(model);
+      } else {
+        resolved = resolveCatalogModelForProvider(providerKey, model);
+      }
       if (resolved === undefined && providerKey === undefined) {
         throw new Error(
           `Unknown LLM model "${model}". Use a model ID or display name from the catalog.`,
@@ -2346,11 +2357,11 @@ export class RunbookExecutionService {
   }
 
   private createLocalAiMetadata(
-    previousMetadata: Record<string, unknown> | undefined,
+    previousMetadata: JsonInputObject | undefined,
     providerKey: LocalAiProviderKey,
     result: LocalAiExecutionResult,
-  ): Record<string, unknown> {
-    const metadata: Record<string, unknown> = {
+  ): JsonObject {
+    const metadata: JsonObject = {
       ...previousMetadata,
       providerKey,
     };
@@ -2368,7 +2379,7 @@ export class RunbookExecutionService {
   }
 
   private addNonEmptyLocalAiMetadata(
-    metadata: Record<string, unknown>,
+    metadata: JsonObject,
     key: "sessionId" | "threadId",
     value: string | undefined,
   ): void {
@@ -2383,7 +2394,7 @@ export class RunbookExecutionService {
   }
 
   private addDefinedLocalAiMetadata(
-    metadata: Record<string, unknown>,
+    metadata: JsonObject,
     key: "resumeCursor" | "cliExitCode",
     value: unknown,
   ): void {
@@ -2391,7 +2402,7 @@ export class RunbookExecutionService {
       return;
     }
 
-    metadata[key] = value;
+    metadata[key] = jsonValueSchema.parse(value);
   }
 
   private buildAiTools(): LlmToolDefinition[] {
@@ -2446,7 +2457,7 @@ export class RunbookExecutionService {
     runbook: RunbookRecord,
     actionIndex: number,
     toolName: string,
-    args: Record<string, unknown>,
+    args: JsonInputObject,
   ): string {
     switch (toolName) {
       case "get_previous_result": {
@@ -2582,7 +2593,7 @@ export class RunbookExecutionService {
     );
     const globalReferences = referencedKeys.map((key: string) => {
       const globalDefinition = globalDefinitionsByKey.get(key);
-      const reference: { key: string; secure?: true; description?: string } = {
+      const reference: NonNullable<RunbookContextV1["globalReferences"]>[number] = {
         key,
       };
 
@@ -3274,7 +3285,7 @@ export class RunbookExecutionService {
   private setStepInput(
     session: RunbookExecutionSession,
     actionIndex: number,
-    input: Record<string, unknown>,
+    input: JsonInputObject,
   ): void {
     session.snapshot.steps[actionIndex].input = session.redactor.redact(input);
   }

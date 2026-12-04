@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import { isIanaTimeZone, zonedLocalToIso } from "./customer-reports";
 
@@ -54,7 +55,7 @@ function scalar(value: unknown): string {
 }
 
 /** Records the deadlines of a ticket from the fields iTop returned. */
-export function observeTicketDeadlines(fields: Record<string, unknown>, status: string, config: TicketDeadlines): ObservedTicketDeadlines {
+export function observeTicketDeadlines(fields: JsonObject, status: string, config: TicketDeadlines): ObservedTicketDeadlines {
   const priority = scalar(fields[config.priorityField]) || null;
   const level = (key: DeadlineLevel) => {
     const rule = config[key];
@@ -87,13 +88,14 @@ function levelStatus(level: ObservedTicketDeadlines["l1"], priority: string | nu
   if (level.dueAt === null || level.target === null) return { kind: "no_target", priority };
   // Time left rounds up and time overdue rounds down, so neither claims a minute that has not passed.
   const left = Date.parse(level.dueAt) - now;
-  return left >= 0
-    ? { kind: "pending", targetMinutes: level.target, dueAt: level.dueAt, minutesLeft: Math.ceil(left / 60_000) }
-    : { kind: "overdue", targetMinutes: level.target, dueAt: level.dueAt, minutesOverdue: Math.max(1, Math.floor(-left / 60_000)) };
+  if (left >= 0) {
+      return { kind: "pending", targetMinutes: level.target, dueAt: level.dueAt, minutesLeft: Math.ceil(left / 60_000) };
+    }
+    return { kind: "overdue", targetMinutes: level.target, dueAt: level.dueAt, minutesOverdue: Math.max(1, Math.floor(-left / 60_000)) };
 }
 
 /** Where a ticket stands against its deadlines now, or null when its connection tracks no deadlines. */
-export function ticketDeadlineStatus(state: Record<string, unknown>, now: number = Date.now()): { priority: string | null; l1: DeadlineStatus; l2: DeadlineStatus } | null {
+export function ticketDeadlineStatus(state: JsonObject, now: number = Date.now()): { priority: string | null; l1: DeadlineStatus; l2: DeadlineStatus } | null {
   const parsed = observedDeadlinesSchema.safeParse(state.deadlines);
   if (!parsed.success) return null;
   const { priority, l1, l2 } = parsed.data;
@@ -101,4 +103,4 @@ export function ticketDeadlineStatus(state: Record<string, unknown>, now: number
 }
 
 /** A deadline the engineer has to act on: its clock runs and it is not met yet. */
-export const needsAction = (status: DeadlineStatus) => status.kind === "pending" || status.kind === "overdue";
+export function needsAction(status: DeadlineStatus) { return status.kind === "pending" || status.kind === "overdue"; }

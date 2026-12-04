@@ -59,14 +59,16 @@ function asking(intake: CustomerReportIntake): ToolResult {
 }
 
 function closed(intake: CustomerReportIntake): ToolResult {
+  let instructions = "This customer report is already saved. Do not ask for it again; continue the incident. Only a report from a different, named customer starts a new one (newReport true with the sender's words quoted).";
+  if (intake.status === "dismissed") {
+    instructions = "The engineer dismissed the customer report in this conversation. Do not ask about it again; continue the incident. Only a report from a different, named customer starts a new one (newReport true with the sender's words quoted).";
+  }
   return {
     output: JSON.stringify({
       status: intake.status,
       intakeId: intake.id,
       ...(intake.customerReportId === null ? {} : { customerReportId: intake.customerReportId }),
-      instructions: intake.status === "dismissed"
-        ? "The engineer dismissed the customer report in this conversation. Do not ask about it again; continue the incident. Only a report from a different, named customer starts a new one (newReport true with the sender's words quoted)."
-        : "This customer report is already saved. Do not ask for it again; continue the incident. Only a report from a different, named customer starts a new one (newReport true with the sender's words quoted).",
+      instructions,
     }),
   };
 }

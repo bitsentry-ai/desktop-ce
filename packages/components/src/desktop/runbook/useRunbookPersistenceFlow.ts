@@ -9,7 +9,6 @@ import {
 } from "./storageHelpers";
 import {
   applyRunbookMetaPatch,
-  cloneRunbook,
   hasRunbookMetaChanged,
   toErrorMessage,
   type RunbookMetaPatch,
@@ -50,6 +49,15 @@ type UseRunbookPersistenceFlowOptions = {
   toast: ToastFn;
 };
 
+function revertFailedMeta(current: RunbookRecord | null, attempted: Pick<RunbookRecord, "title" | "description" | "idleTimeout">, persisted: RunbookRecord, patch: RunbookMetaPatch): RunbookRecord | null {
+  if (current === null || current.id !== persisted.id) return current;
+  let next = current;
+  if (patch.title !== undefined && current.title === attempted.title) next = { ...next, title: persisted.title };
+  if (patch.description !== undefined && current.description === attempted.description) next = { ...next, description: persisted.description };
+  if (patch.idleTimeout !== undefined && current.idleTimeout === attempted.idleTimeout) next = { ...next, idleTimeout: persisted.idleTimeout };
+  return next;
+}
+
 export function useRunbookPersistenceFlow({
   activeRunbook,
   editingRunbook,
@@ -83,9 +91,7 @@ export function useRunbookPersistenceFlow({
         replaceRunbook(updated, "keep-actions");
       } catch (error) {
         console.error("Failed to update runbook metadata:", error);
-        setEditingRunbook((current) =>
-          current === editingRunbook ? cloneRunbook(activeRunbook) : current,
-        );
+        setEditingRunbook((current) => revertFailedMeta(current, next, activeRunbook, patch));
         toast({
           variant: "destructive",
           title: t("runbooks.runbook.saveFailed"),

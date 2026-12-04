@@ -1,32 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setCodingAgentsProcessRuntimeForTesting } from "@bitsentry-ce/coding-agents/process-runtime";
 
-vi.mock("child_process", async () => {
-  const actual =
-    await vi.importActual<typeof import("child_process")>("child_process");
-  return {
-    ...actual,
-    execFile: vi.fn(),
-  };
-});
+const execFileMock = vi.fn();
+setCodingAgentsProcessRuntimeForTesting({ execFile: execFileMock });
 
-vi.mock("@bitsentry-ce/desktop-cli/runtime/desktop-sentry", () => ({
-  addBreadcrumb: vi.fn(),
-  captureException: vi.fn(),
-  captureMessage: vi.fn(),
-}));
-
-vi.mock("../../../../../packages/coding-agents/src/cli-probe.service", () => ({
-  parseOpenCodeModelIds: (stdout: string, stderr: string): string[] => [
-    ...new Set(
-      `${stdout}\n${stderr}`
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-    ),
-  ],
-}));
-
-import { ChildProcess, execFile } from "child_process";
+import { ChildProcess } from "child_process";
 import {
   CodingAgentsProviderService,
   type CodingAgentsProviderDependencies,
@@ -35,7 +13,7 @@ import {
 import {
   getCatalogModel,
   getCatalogModelIds,
-} from "@bitsentry-ce/components/llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 
 const cli = {
   detectBinary: vi.fn(),
@@ -155,7 +133,7 @@ describe("CodingAgentsProviderService", () => {
 
   it("uses the detected OpenCode binary when syncing models", async () => {
     vi.mocked(detectBinary).mockResolvedValue("/opt/homebrew/bin/opencode");
-    vi.mocked(execFile).mockImplementation(
+    execFileMock.mockImplementation(
       (command, args, options, callback) => {
         let cb = callback;
         if (typeof options === "function") {
@@ -266,7 +244,7 @@ describe("CodingAgentsProviderService", () => {
   it('retries OpenCode model sync when its database is briefly locked', async () => {
     vi.mocked(detectBinary).mockResolvedValue(null)
     let attempts = 0
-    vi.mocked(execFile).mockImplementation((_command, _args, options, callback) => {
+    execFileMock.mockImplementation((_command, _args, options, callback) => {
       let cb = callback
       if (typeof options === 'function') {
         cb = options
@@ -299,13 +277,13 @@ describe("CodingAgentsProviderService", () => {
     const models = await service.listModels('opencode')
 
     expect(models).toEqual(['opencode/big-pickle'])
-    expect(execFile).toHaveBeenCalledTimes(2)
+    expect(execFileMock).toHaveBeenCalledTimes(2)
   })
 
   it('dedupes concurrent OpenCode model sync requests', async () => {
     vi.mocked(detectBinary).mockResolvedValue(null)
     let completeModelsCommand: ((stdout: string) => void) | undefined
-    vi.mocked(execFile).mockImplementation((_command, _args, options, callback) => {
+    execFileMock.mockImplementation((_command, _args, options, callback) => {
       let cb = callback
       if (typeof options === 'function') {
         cb = options
@@ -332,11 +310,65 @@ describe("CodingAgentsProviderService", () => {
     const second = service.listModels('opencode')
     await Promise.resolve()
 
-    expect(execFile).toHaveBeenCalledTimes(1)
+    expect(execFileMock).toHaveBeenCalledTimes(1)
     completeModelsCommand?.('opencode/big-pickle\n')
     await expect(Promise.all([first, second])).resolves.toEqual([
       ['opencode/big-pickle'],
       ['opencode/big-pickle'],
     ])
   })
+
+  it('passes persisted non-array provider args to doctor as undefined', async () => {
+    const db = createDbMock();
+    vi.mocked(db.setting.findUnique).mockResolvedValue({
+      value: JSON.stringify({
+        codex: { enabled: true, binaryPath: 'codex', codexArgs: '--model' },
+      }),
+    });
+    const service = createService(db);
+    await service.loadSettings();
+    vi.mocked(cli.doctor).mockResolvedValue({
+      provider: 'codex',
+      binaryPath: 'codex',
+      probe: {
+        installed: true,
+        version: '0.42.0',
+        auth: { status: 'authenticated' },
+        status: 'ready',
+      },
+    });
+
+    await service.runDoctor('codex');
+
+    expect(cli.doctor).toHaveBeenCalledWith('codex', 'codex', undefined);
+  });
+
+  it('passes persisted mixed-element provider args through to doctor', async () => {
+    const db = createDbMock();
+    vi.mocked(db.setting.findUnique).mockResolvedValue({
+      value: JSON.stringify({
+        codex: {
+          enabled: true,
+          binaryPath: 'codex',
+          codexArgs: ['--model', 5],
+        },
+      }),
+    });
+    const service = createService(db);
+    await service.loadSettings();
+    vi.mocked(cli.doctor).mockResolvedValue({
+      provider: 'codex',
+      binaryPath: 'codex',
+      probe: {
+        installed: true,
+        version: '0.42.0',
+        auth: { status: 'authenticated' },
+        status: 'ready',
+      },
+    });
+
+    await service.runDoctor('codex');
+
+    expect(cli.doctor).toHaveBeenCalledWith('codex', 'codex', ['--model', 5]);
+  });
 });

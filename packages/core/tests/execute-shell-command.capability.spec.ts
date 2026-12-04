@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
+import type { ChildProcess } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createExecuteShellCommandTool } from '../src/features/agent-runtime/capabilities/execute-shell-command.capability'
 
-const spawnMock = vi.hoisted(() => vi.fn())
-
-vi.mock('child_process', () => ({ spawn: spawnMock }))
-
-import { executeShellCommandTool } from '../src/features/agent-runtime/capabilities/execute-shell-command.capability'
+const spawnMock = vi.fn()
+const executeShellCommandTool = createExecuteShellCommandTool(spawnMock)
 
 type SpawnedShell = EventEmitter & {
   pid: number
@@ -63,7 +62,7 @@ describe('executeShellCommandTool', () => {
   it('starts shell commands detached with a non-interactive environment', async () => {
     const child = createSpawnedShell()
     const command = `command-${randomUUID()}`
-    spawnMock.mockReturnValue(child)
+    spawnMock.mockReturnValue(child as ChildProcess)
 
     const result = executeShellCommandTool.execute({ command }, context())
     queueMicrotask(() => exitChild(child, 0, null))
@@ -80,7 +79,7 @@ describe('executeShellCommandTool', () => {
   async function runAbortedShell() {
     const child = createSpawnedShell()
     const controller = new AbortController()
-    spawnMock.mockReturnValue(child)
+    spawnMock.mockReturnValue(child as ChildProcess)
     const groupKill = vi.spyOn(process, 'kill').mockImplementation(((pid: number) => {
       if (pid === -child.pid) setImmediate(() => exitChild(child, 143, 'SIGTERM'))
       return true
@@ -96,7 +95,7 @@ describe('executeShellCommandTool', () => {
   async function runTimedOutShell() {
     const child = createSpawnedShell()
     let groupTerminated = false
-    spawnMock.mockReturnValue(child)
+    spawnMock.mockReturnValue(child as ChildProcess)
     const groupKill = vi.spyOn(process, 'kill').mockImplementation(((pid: number) => {
       if (pid === -child.pid) {
         groupTerminated = true

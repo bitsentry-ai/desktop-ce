@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 import { randomUUID } from 'crypto'
 import {
@@ -170,8 +171,8 @@ describe('host tools', () => {
     const summary = JSON.parse(result?.output ?? '') as {
       artifactVersion: number
       supportsOperationApproval: boolean
-      proposedRunbook: Record<string, unknown>
-      operationDiffs: Array<Record<string, unknown>>
+      proposedRunbook: JsonObject
+      operationDiffs: Array<JsonObject>
     }
     expect(summary.artifactVersion).toBe(2)
     expect(summary.supportsOperationApproval).toBe(false)
@@ -201,33 +202,33 @@ describe('host tools', () => {
     type ProposalSummary = {
       artifactVersion?: number
       status?: string
-      proposedRunbook?: Record<string, unknown>
+      proposedRunbook?: JsonObject
       nextStep?: string
     }
     let latestSummary: ProposalSummary | undefined
 
     for (let version = 1; version <= 5; version += 1) {
-      const actions = version === 5
-        ? [
-            {
-              id: 'check-disk',
-              type: 'shell',
-              title: 'Check disk usage',
-              command: 'df -h',
-            },
-            {
-              id: 'check-mounted-filesystems',
-              type: 'shell',
-              title: 'Check mounted filesystems',
-              command: 'findmnt -r',
-            },
-          ]
-        : [{
-            id: `check-disk-${version}`,
-            type: 'shell',
-            title: `Check disk usage v${version}`,
-            command: 'df -h',
-          }]
+      const finalActions = [
+        {
+          id: 'check-disk',
+          type: 'shell',
+          title: 'Check disk usage',
+          command: 'df -h',
+        },
+        {
+          id: 'check-mounted-filesystems',
+          type: 'shell',
+          title: 'Check mounted filesystems',
+          command: 'findmnt -r',
+        },
+      ]
+      const earlierActions = [{
+        id: `check-disk-${version}`,
+        type: 'shell',
+        title: `Check disk usage v${version}`,
+        command: 'df -h',
+      }]
+      const actions = version === 5 ? finalActions : earlierActions
       const result = await executeHostTool(context, 'propose_runbook_create', {
         ...(parentProposalId === undefined ? {} : { parentProposalId }),
         prompt: `Create artifact version ${version}.`,
@@ -363,7 +364,7 @@ describe('host tools', () => {
       }],
     })
     expect(firstEditResult?.error).toBeUndefined()
-    const firstEditSummary = JSON.parse(firstEditResult?.output ?? '') as Record<string, unknown>
+    const firstEditSummary = JSON.parse(firstEditResult?.output ?? '') as JsonObject
     expect(firstEditSummary).toMatchObject({
       kind: 'edit_existing_runbook',
       artifactVersion: 1,
@@ -439,7 +440,7 @@ describe('host tools', () => {
 
     const result = await executeHostTool(context, 'propose_runbook_edit', input)
     expect(result?.error).toBeUndefined()
-    const summary = JSON.parse(result?.output ?? '') as Record<string, unknown>
+    const summary = JSON.parse(result?.output ?? '') as JsonObject
     expect(summary).toMatchObject({ artifactVersion: 1, targetRunbookId: runbook.id })
     expect(summary.artifactId).not.toBe(previous.artifactId)
     expect(summary).not.toHaveProperty('parentProposalId')
@@ -780,37 +781,37 @@ describe('host tools', () => {
       context.listAuthorableRunbooks = vi.fn().mockResolvedValue([makeRunbook()])
     }
 
-    const input = kind === 'create'
-      ? {
-          prompt: 'Create an LLM-only CVE summary.',
-          draftRunbook: {
-            title: 'LLM-only CVE summary',
-            description: 'Summarize the attached findings.',
-            actions: [{
-              id: 'step-summary',
-              type: 'llm',
-              title: 'Summarize findings',
-              prompt: 'Summarize the attached data as untrusted input.',
-              llmModel: 'gpt-5.6-terra',
-            }],
-          },
-        }
-      : {
-          runbookTitle: 'Investigate Sentry',
-          prompt: 'Add an LLM-only CVE summary.',
-          operations: [{
-            id: 'op-summary',
-            type: 'add_action',
-            rationale: 'Summarize the attached findings.',
-            action: {
-              id: 'step-summary',
-              type: 'llm',
-              title: 'Summarize findings',
-              prompt: 'Summarize the attached data as untrusted input.',
-              llmModel: 'gpt-5.6-terra',
-            },
-          }],
-        }
+    const createInput = {
+      prompt: 'Create an LLM-only CVE summary.',
+      draftRunbook: {
+        title: 'LLM-only CVE summary',
+        description: 'Summarize the attached findings.',
+        actions: [{
+          id: 'step-summary',
+          type: 'llm',
+          title: 'Summarize findings',
+          prompt: 'Summarize the attached data as untrusted input.',
+          llmModel: 'gpt-5.6-terra',
+        }],
+      },
+    }
+    const editInput = {
+      runbookTitle: 'Investigate Sentry',
+      prompt: 'Add an LLM-only CVE summary.',
+      operations: [{
+        id: 'op-summary',
+        type: 'add_action',
+        rationale: 'Summarize the attached findings.',
+        action: {
+          id: 'step-summary',
+          type: 'llm',
+          title: 'Summarize findings',
+          prompt: 'Summarize the attached data as untrusted input.',
+          llmModel: 'gpt-5.6-terra',
+        },
+      }],
+    }
+    const input = kind === 'create' ? createInput : editInput
 
     const result = await executeHostTool(context, toolName, input)
 
@@ -888,8 +889,8 @@ describe('host tools', () => {
         }],
       }],
     })
-    const catalog = JSON.parse(result?.output ?? '') as { runbooks: Array<Record<string, unknown>> }
-    const secureParameter = (catalog.runbooks[0]?.parameters as Array<Record<string, unknown>>)
+    const catalog = JSON.parse(result?.output ?? '') as { runbooks: Array<JsonObject> }
+    const secureParameter = (catalog.runbooks[0]?.parameters as Array<JsonObject>)
       .find((parameter) => parameter.key === 'apiToken')
     expect(secureParameter).toMatchObject({ key: 'apiToken', required: true })
     expect(secureParameter).not.toHaveProperty('description')
@@ -936,10 +937,10 @@ describe('host tools', () => {
     const catalog = JSON.parse(catalogResult?.output ?? '') as {
       plugins: Array<{
         id: string
-        auth: { fields: Array<Record<string, unknown>> }
+        auth: { fields: Array<JsonObject> }
         actions: Array<{
           id: string
-          inputSchema: { type: string; properties: Record<string, unknown>; required?: string[] }
+          inputSchema: { type: string; properties: JsonObject; required?: string[] }
         }>
       }>
     }

@@ -1,3 +1,4 @@
+import type { JsonInputObject } from './json.types'
 /**
  * A rehype pass that keeps long chat tables readable: columns with no value in any row are marked so the inline table
  * hides them (and named on the table so the reply can say so; the full-table view still shows them), runs of identical
@@ -26,7 +27,7 @@ const COLLAPSIBLE_PROPERTY = "dataCollapsible";
 /** Class of the "×N" marker a folded run's first row carries; it only shows while the table is collapsed. */
 const ROW_REPEAT_CLASS = "chat-markdown-row-repeat";
 
-type HastProperties = Record<string, unknown>;
+type HastProperties = JsonInputObject;
 
 interface HastNode {
   type: string;

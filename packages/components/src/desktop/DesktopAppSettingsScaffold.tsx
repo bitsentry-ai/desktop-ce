@@ -1,6 +1,6 @@
+import type { JsonInputObject } from '../json.types'
+import { scrollSettingsTarget } from "../settings/SettingsRow";
 import {
-  useEffect,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -102,15 +102,15 @@ const TRAILING_SECTIONS: readonly SettingsSectionMeta[] = [
   },
 ];
 
-const EXTRA_SECTION_ICONS: Record<string, LucideIcon> = {
+const EXTRA_SECTION_ICONS = new Map<string, LucideIcon>(Object.entries({
   "llm-providers": Cpu,
   "data-policy": ShieldCheck,
-};
+} satisfies Record<string, LucideIcon>));
 
 /** Hashes that used to point inside a section on the long page. */
-const NESTED_HASH_SECTIONS: Record<string, string> = {
+const NESTED_HASH_SECTIONS = new Map<string, string>(Object.entries({
   updates: "appearance",
-};
+} satisfies Record<string, string>));
 
 function hashId(hash: string): string {
   if (hash.length === 0) return "";
@@ -122,7 +122,7 @@ function resolveActiveSectionId(
   sectionIds: readonly string[],
 ): string {
   if (sectionIds.includes(targetId)) return targetId;
-  return NESTED_HASH_SECTIONS[targetId] ?? sectionIds[0] ?? "appearance";
+  return NESTED_HASH_SECTIONS.get(targetId) ?? sectionIds[0] ?? "appearance";
 }
 
 function SectionHeader({
@@ -142,12 +142,12 @@ function SectionHeader({
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ) => void;
 
 type CaptureRendererException = (
   error: unknown,
-  context?: Record<string, unknown>,
+  context?: JsonInputObject,
 ) => void;
 
 export type DesktopAppSettingsScaffoldProps = {
@@ -223,6 +223,11 @@ async function resetDesktopDatabase({
   }
 }
 
+function SettingsSectionFrame({ targetId, activeId, children }: { targetId: string; activeId: string; children: ReactNode }) {
+  const targeted = targetId.length > 0 && targetId === activeId;
+  return <div className="min-w-0 max-w-[760px] flex-1"><div key={activeId} ref={targeted ? scrollSettingsTarget : undefined}>{children}</div></div>;
+}
+
 export function DesktopAppSettingsScaffold({
   primaryAgent,
   isPrimarySelectionPending,
@@ -238,23 +243,9 @@ export function DesktopAppSettingsScaffold({
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
-  const viewedSettingsSectionRef = useRef<string | null>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const [resetConfirmationText, setResetConfirmationText] = useState("");
   const [isResettingDatabase, setIsResettingDatabase] = useState(false);
-
-  useEffect(() => {
-    let section = "overview";
-    if (location.hash.length > 0) {
-      section = decodeURIComponent(location.hash.slice(1));
-    }
-    if (viewedSettingsSectionRef.current === section) return;
-    viewedSettingsSectionRef.current = section;
-    captureDesktopAnalyticsEvent("desktop_settings_section_viewed", {
-      section,
-    });
-  }, [captureDesktopAnalyticsEvent, location.hash]);
 
   const extraSectionIds = (appSettingsExtraSections ?? []).map(
     (section) => section.hash,
@@ -264,7 +255,7 @@ export function DesktopAppSettingsScaffold({
     ...(appSettingsExtraSections ?? []).map((section) => ({
       id: section.hash,
       labelKey: section.labelKey,
-      icon: EXTRA_SECTION_ICONS[section.hash] ?? SlidersHorizontal,
+      icon: EXTRA_SECTION_ICONS.get(section.hash) ?? SlidersHorizontal,
     })),
     ...TRAILING_SECTIONS,
   ];
@@ -273,39 +264,10 @@ export function DesktopAppSettingsScaffold({
     targetId,
     sections.map((section) => section.id),
   );
-  // Host sections share one panel, so their hashes still scroll to the matching part of it.
-  const scrollsToTarget =
-    targetId !== activeId || extraSectionIds.includes(targetId);
-
-  useEffect(() => {
-    if (targetId.length === 0) return;
-    if (!scrollsToTarget) {
-      // A section switch shows the new section from its top.
-      headerRef.current?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    let frameId: number | null = null;
-    let attempts = 0;
-
-    const scrollToHash = () => {
-      const element = document.getElementById(targetId);
-      if (element !== null) {
-        element.scrollIntoView({ behavior: "smooth", block: "start" });
-        return;
-      }
-
-      if (attempts >= 10) return;
-      attempts += 1;
-      frameId = window.requestAnimationFrame(scrollToHash);
-    };
-
-    frameId = window.requestAnimationFrame(scrollToHash);
-    return () => {
-      if (frameId !== null) {
-        window.cancelAnimationFrame(frameId);
-      }
-    };
-  }, [scrollsToTarget, targetId]);
+  const selectSection = (id: string) => {
+    void navigate({ pathname: location.pathname, hash: `#${id}` });
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const handleResetDatabaseDialogChange = (open: boolean) => {
     if (open) {
@@ -348,7 +310,7 @@ export function DesktopAppSettingsScaffold({
     codingAgentsExtra = additionalSections;
   }
 
-  const sectionContent: Record<string, ReactNode> = {
+  const sectionContent = new Map<string, ReactNode>(Object.entries({
     appearance: (
       <section id="appearance" className="scroll-mt-24">
         <SectionHeader
@@ -358,7 +320,7 @@ export function DesktopAppSettingsScaffold({
           )}
         />
         <AppearanceSettingsSection
-          extraRows={<UpdateSettingsSection mode="row" />}
+          extraRows={<UpdateSettingsSection mode="row" scrollOnMount={targetId === "updates"} />}
         />
       </section>
     ),
@@ -438,9 +400,9 @@ export function DesktopAppSettingsScaffold({
         </div>
       </section>
     ),
-  };
+  } satisfies Record<string, ReactNode>));
   for (const id of extraSectionIds) {
-    sectionContent[id] = <div className="space-y-8">{additionalSections}</div>;
+    sectionContent.set(id, <div className="space-y-8">{additionalSections}</div>);
   }
 
   const navItems: SettingsSectionNavItem[] = sections.map((section) => ({
@@ -461,7 +423,6 @@ export function DesktopAppSettingsScaffold({
         this list stay in sync. The body is capped at 880px.
       */}
       <div
-        ref={headerRef}
         className="flex scroll-mt-3 flex-col gap-6 min-[900px]:flex-row min-[900px]:gap-8"
       >
         <SettingsSectionNav
@@ -471,10 +432,11 @@ export function DesktopAppSettingsScaffold({
           label={t("settings.appSettings.settings")}
           heading={t("settings.appSettings.settings")}
           selectLabel={t("settings.sectionNav.label")}
+          onSelect={selectSection}
         />
-        <div key={activeId} className="min-w-0 max-w-[760px] flex-1">
-          {sectionContent[activeId]}
-        </div>
+        <SettingsSectionFrame targetId={targetId} activeId={activeId}>
+          {sectionContent.get(activeId)}
+        </SettingsSectionFrame>
       </div>
 
       {additionalDialogs}

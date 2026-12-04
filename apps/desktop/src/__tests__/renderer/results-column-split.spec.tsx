@@ -15,13 +15,12 @@ import {
   writeColumnSplit,
 } from "@bitsentry-ce/components/runbook/resultsColumnSplit";
 import { ResultsDetailPanels } from "@bitsentry-ce/components/runbook/ResultsDetailPanels";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, string>) =>
-      options === undefined ? key : `${key}:${Object.values(options).join("|")}`,
-  }),
-}));
+
+spyOnTranslation((key, options) =>
+  options === undefined ? key : `${key}:${Object.values(options).join("|")}`,
+);
 
 // jsdom has no PointerEvent, so pointer events would arrive without a pointerId.
 class TestPointerEvent extends MouseEvent {
@@ -54,7 +53,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 

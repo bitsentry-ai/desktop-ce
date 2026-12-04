@@ -1,18 +1,19 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 import { draftOutlinePostmortem, readSelectedKnowledge, knowledgeReferences, searchKnowledge, knowledgeSearchSchema } from '../src/features/agent-runtime/knowledge-tools'
 import type { IntegrationActionInput } from '../src/features/agent-runtime/integration-tools'
 import { executeHostTool } from '../src/features/agent-runtime/host-tools'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 import type { DesktopPluginDescriptor } from '../src/features/plugins'
-import type { HostToolContext } from '../src/features/agent-runtime/host-tools'
 import type { IntegrationResource } from '../src/features/plugins/integration-resources'
+import { hostToolContext } from "./hostToolContext"
 const source: IntegrationResource = { threadId: 'thread', connectionId: '11111111-1111-4111-8111-111111111111', connectionName: 'Knowledge', resourceType: 'document', externalId: 'doc', title: 'Evidence', url: 'https://outline.example/doc/evidence', state: {}, observedAt: '2026-09-26T00:00:00.000Z', selected: true }
 describe('knowledge to runbook evidence boundaries', () => {
-  const runbookContext = (description: string, start: ReturnType<typeof vi.fn>) => ({
+  const runbookContext = (description: string, start: ReturnType<typeof vi.fn>) => hostToolContext(({
     session: { id: 'session', incidentThreadId: 'thread' },
     integrationConnections: { listResources: async () => [{ ...source, selected: true }] },
     gateway: { start, listExecutable: async () => [{ id: 'runbook', title: 'Check', description, actions: [] }] },
-  }) as unknown as HostToolContext
+  }))
 
   it('blocks model execution of a runbook that was created from selected knowledge', async () => {
     const start = vi.fn()
@@ -36,7 +37,7 @@ describe('knowledge to runbook evidence boundaries', () => {
 
   it('requires engineer-selected sources before retrieving knowledge', async () => {
     const executeRead = vi.fn()
-    const context = { integrationConnections: { listResources: async () => [], executeRead } } as unknown as HostToolContext
+    const context = hostToolContext({ integrationConnections: { listResources: async () => [], executeRead } })
     expect((await readSelectedKnowledge(context)).error).toContain('Select')
     expect(executeRead).not.toHaveBeenCalled()
     expect(knowledgeReferences([source])).toContain(source.url)
@@ -47,9 +48,9 @@ describe('knowledge to runbook evidence boundaries', () => {
       id: 'third-party.time', name: 'Timer', version: '1', description: 'Time entries', type: 'data_source', auth: { fields: [] },
       metadata: { persistence: { configVersion: 1, destinationField: 'serviceUrl', configFields: [], resources: [{ type: 'time_entry', stateVersion: 1, readActionId: 'read_entry' }], eventChannels: [] } },
       actions: [{ id: 'read_entry', title: 'Read entry', description: 'Read entry', riskLevel: 'read', fields: [{ key: 'id', label: 'ID', type: 'number', required: true }] }],
-    } as unknown as DesktopPluginDescriptor
+    } satisfies DesktopPluginDescriptor
     const reads: IntegrationActionInput[] = []
-    const context = {
+    const context = hostToolContext({
       session: { id: 'session', incidentThreadId: 'thread' },
       pluginRuntime: { listPlugins: () => [timer] },
       integrationConnections: {
@@ -57,7 +58,7 @@ describe('knowledge to runbook evidence boundaries', () => {
         list: async () => [{ id: entry.connectionId, name: 'Timer', pluginId: timer.id, enabled: true, authMode: 'token', availability: 'configured', target: 'https://timer.example.test', actions: timer.actions }],
         executeRead: async (request: IntegrationActionInput) => { reads.push(request); return { ok: true, status: 200, summary: 'ok', data: { seconds: 15 } } },
       },
-    } as unknown as HostToolContext
+    })
 
     const result = await readSelectedKnowledge(context)
 
@@ -67,12 +68,12 @@ describe('knowledge to runbook evidence boundaries', () => {
   })
   it('proposes an unpublished postmortem with actual failed execution evidence and source references', async () => {
     const proposeWrite = vi.fn(async (request: IntegrationActionInput) => ({ id: 'proposal', ...request, status: 'proposed' }))
-    const context = {
+    const context = hostToolContext({
       session: { incidentThreadId: 'thread' },
       integrationConnections: { listResources: async () => [source], list: async () => [{ id: source.connectionId, pluginId: 'outline', name: 'Knowledge', target: 'https://outline.example/api', availability: 'configured' }], proposeWrite },
       pluginRuntime: { listPlugins: () => [{ id: 'outline', actions: [{ id: 'create_document', riskLevel: 'write', fields: [...['collectionId', 'title', 'text'].map((key) => ({ key, label: key, type: 'string', required: true })), { key: 'publish', label: 'Publish', type: 'boolean', required: false }] }] }] },
       gateway: { getLatestForIncidentThread: async () => ({ executionId: 'execution', runbookId: 'runbook', runbookTitle: 'Diagnosis', status: 'failed', steps: [{ title: 'Check', type: 'shell', status: 'failed', exitCode: 1 }] }) },
-    } as unknown as HostToolContext
+    })
     const result = await draftOutlinePostmortem(context, { connectionId: source.connectionId, collectionId: 'collection', title: 'Postmortem', markdown: 'Draft findings' })
     expect(result.error).toBeUndefined()
     expect(proposeWrite).toHaveBeenCalledTimes(1)
@@ -86,7 +87,7 @@ describe('knowledge to runbook evidence boundaries', () => {
 const itopConnection = '22222222-2222-4222-8222-222222222222'
 const outlineConnection = '11111111-1111-4111-8111-111111111111'
 const noRequiredFields = { create: [], acknowledge: [], assign: [], internal_log: [], public_log: [], resolve: [], close: [] }
-const mappingWith = (overrides: Record<string, unknown> = {}) => itopTicketMappingSchema.parse({
+const mappingWith = (overrides: JsonObject = {}) => itopTicketMappingSchema.parse({
   className: 'UserRequest', fields: { title: 'title', solution: 'solution', rootCause: 'root_cause' }, requiredFields: noRequiredFields, stimuli: {}, ...overrides,
 })
 const readPlugin = (id: 'itop' | 'outline', actionId: string): DesktopPluginDescriptor => ({
@@ -98,14 +99,14 @@ const readPlugin = (id: 'itop' | 'outline', actionId: string): DesktopPluginDesc
 async function search(query: string, mapping: ReturnType<typeof mappingWith> | undefined, connection: 'itop' | 'outline' = 'itop') {
   const reads: IntegrationActionInput[] = []
   const id = connection === 'itop' ? itopConnection : outlineConnection
-  const context = {
+  const context = hostToolContext({
     session: { id: 'session', incidentThreadId: 'thread' },
     pluginRuntime: { listPlugins: () => [readPlugin(connection, connection === 'itop' ? 'list_objects' : 'search_documents')] },
     integrationConnections: {
       list: async () => [{ id, name: 'Source', pluginId: connection, enabled: true, authMode: 'token', availability: 'configured', target: 'https://example.test', actions: [], ticketMapping: mapping }],
       executeRead: async (request: IntegrationActionInput) => { reads.push(request); return { ok: true, status: 200, data: {} } },
     },
-  } as unknown as HostToolContext
+  })
   const result = await searchKnowledge(context, knowledgeSearchSchema.parse({ connectionId: id, query }))
   return { reads, result }
 }

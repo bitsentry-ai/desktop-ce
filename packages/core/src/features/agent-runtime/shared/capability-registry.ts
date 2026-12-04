@@ -7,6 +7,7 @@
  */
 
 import type { ToolDefinition } from '../types'
+import { jsonValueSchema, type JsonValue } from '../../../shared/json'
 import { sshJournalQueryTool } from '../capabilities/ssh-journal-query.capability'
 import { listLogSourcesTool } from '../capabilities/list-log-sources.capability'
 import { getCheckpointTool } from '../capabilities/get-checkpoint.capability'
@@ -23,13 +24,13 @@ export type { ToolDefinition } from '../types'
  * - All tool inputs are schema-validated before execution
  * - All tools execute in main process only
  */
-const toolRegistry: Record<string, ToolDefinition> = {
+const toolRegistry = new Map<string, ToolDefinition>(Object.entries({
   ssh_journal_query: sshJournalQueryTool as ToolDefinition,
   list_log_sources: listLogSourcesTool,
   get_checkpoint: getCheckpointTool,
   execute_shell_command: executeShellCommandTool as ToolDefinition,
   execute_http_request: executeHttpRequestTool as ToolDefinition,
-}
+}))
 
 /**
  * Get a tool by name.
@@ -38,7 +39,7 @@ const toolRegistry: Record<string, ToolDefinition> = {
  * @returns Tool definition or undefined if not found
  */
 export function getTool(name: string): ToolDefinition | undefined {
-  return toolRegistry[name]
+  return toolRegistry.get(name)
 }
 
 /**
@@ -47,7 +48,7 @@ export function getTool(name: string): ToolDefinition | undefined {
  * @returns Array of tool names
  */
 export function getToolNames(): string[] {
-  return Object.keys(toolRegistry)
+  return Array.from(toolRegistry.keys())
 }
 
 /**
@@ -60,7 +61,7 @@ export function getAllToolDefinitions(): Array<{
   description: string
   inputSchema: ToolDefinition['inputSchema']
 }> {
-  return Object.values(toolRegistry).map((tool) => ({
+  return Array.from(toolRegistry.values()).map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: tool.inputSchema,
@@ -74,12 +75,12 @@ export function getAllToolDefinitions(): Array<{
  * @param input - Raw input to validate
  * @returns Validated input or throws error
  */
-export function validateToolInput(toolName: string, input: unknown): unknown {
+export function validateToolInput(toolName: string, input: unknown): JsonValue {
   const tool = getTool(toolName)
   if (tool === undefined) {
     throw new Error(`Unknown tool: ${toolName}`)
   }
-  return tool.inputSchema.parse(input)
+  return jsonValueSchema.parse(tool.inputSchema.parse(input))
 }
 
 /**
@@ -89,5 +90,5 @@ export function validateToolInput(toolName: string, input: unknown): unknown {
  * @returns True if tool exists
  */
 export function hasTool(name: string): boolean {
-  return name in toolRegistry
+  return toolRegistry.has(name)
 }

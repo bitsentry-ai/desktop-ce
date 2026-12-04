@@ -1,6 +1,6 @@
-import { archiveRetiredDesktopData } from './retirement-archive.js'
+import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
-import { ensureIntegrationStorageSchema } from './integration-storage-schema.js'
+import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
 import { mkdir } from 'fs/promises'
 import path from 'path'
 import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
@@ -85,7 +85,7 @@ export async function initializeDatabase(): Promise<DbClient> {
   if (isDatabaseBackupEnabled()) {
     backupPath = await createDatabaseSnapshot(databasePath)
   }
-  log.info(`[database] Initializing SQLite at ${databasePath}`)
+  log.info('[database] Initializing SQLite', { databasePath })
 
   let logLevels = ['error']
   if (process.env.NODE_ENV === 'development') {
@@ -194,10 +194,10 @@ function isDuplicateColumnError(error: unknown): boolean {
 }
 
 async function getTableColumns(tableName: string): Promise<Set<string>> {
-  const rows = await getDb().$queryRawUnsafe<{ name?: unknown }>(
+  const rows = await getDb().$queryRawUnsafe<{ name?: string }>(
     `PRAGMA table_info("${tableName.replace(/"/g, '""')}")`,
   )
-  const names = rows.flatMap((row: { name?: unknown }) => {
+  const names = rows.flatMap((row: { name?: string }) => {
     if (typeof row.name !== 'string') {
       return []
     }
@@ -212,15 +212,7 @@ async function getTableColumns(tableName: string): Promise<Set<string>> {
   return new Set(names)
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Migration ordering and idempotent schema recovery must remain in one auditable startup boundary.
-async function runMigrations(): Promise<void> {
-  await ensureMigrationLedger()
-  const appliedVersions = await getAppliedMigrationVersions()
-  if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
-
-  // Desktop ships with Drizzle + better-sqlite3. We keep startup schema sync
-  // lightweight by running idempotent SQL at app boot.
-  try {
+async function migrateCoreSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "Setting" (
         "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -436,7 +428,9 @@ async function runMigrations(): Promise<void> {
     // Phase 5: Report table
 
     // Phase 5: Scan table
+}
 
+async function createTelemetrySchema(): Promise<void> {
     // Gate 3: Telemetry + diagnosis + CVE persistence
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "TelemetryDaily" (
@@ -596,7 +590,9 @@ async function runMigrations(): Promise<void> {
         }
       }
     }
+}
 
+async function backfillTelemetrySchema(): Promise<Set<string>> {
     const telemetryColumns = await getTableColumns('TelemetryEntry')
     if (telemetryColumns.has('entryId')) {
       await getDb().$executeRawUnsafe(`
@@ -652,7 +648,10 @@ async function runMigrations(): Promise<void> {
         WHERE td."telemetryDate" = date("TelemetryEntry"."entryTimestamp")
       )
     `)
+    return telemetryColumns
+}
 
+async function normalizeDiagnosisSchema(): Promise<Set<string>> {
     const diagnosisColumns = await getTableColumns('DiagnosisEntry')
     if (diagnosisColumns.has('currentState')) {
       await getDb().$executeRawUnsafe(`
@@ -701,7 +700,13 @@ async function runMigrations(): Promise<void> {
       SET "stateTexts" = COALESCE(NULLIF("stateTexts", ''), '{}')
       WHERE "stateTexts" IS NULL OR "stateTexts" = ''
     `)
+    return diagnosisColumns
+}
 
+async function createDiagnosisSourceRefsAndIndexes(
+  telemetryColumns: Set<string>,
+  diagnosisColumns: Set<string>,
+): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "DiagnosisEntrySourceRef" (
         "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -770,7 +775,9 @@ async function runMigrations(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "DiagnosisEntrySourceRef_lookup_idx" ON "DiagnosisEntrySourceRef"("sourceTableName", "sourceFieldName", "sourceKeyValue")
     `)
+}
 
+async function migrateIncidentSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "IncidentThread" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -872,6 +879,9 @@ async function runMigrations(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE UNIQUE INDEX IF NOT EXISTS "GlobalVariable_key_key" ON "GlobalVariable"("key")
     `)
+}
+
+async function migrateRunbookSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "Runbook" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -885,24 +895,8 @@ async function runMigrations(): Promise<void> {
       )
     `)
     const runbookColumns = await getTableColumns('Runbook')
-    if (!runbookColumns.has('revisionNumber')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "Runbook" ADD COLUMN "revisionNumber" INTEGER NOT NULL DEFAULT 1
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
-    if (!runbookColumns.has('idleTimeout')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "Runbook" ADD COLUMN "idleTimeout" INTEGER
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
+    await addColumnIfMissing(runbookColumns, 'Runbook', 'revisionNumber', '"revisionNumber" INTEGER NOT NULL DEFAULT 1')
+    await addColumnIfMissing(runbookColumns, 'Runbook', 'idleTimeout', '"idleTimeout" INTEGER')
     await getDb().$executeRawUnsafe(`
       UPDATE "Runbook"
       SET "revisionNumber" = COALESCE("revisionNumber", 1)
@@ -966,6 +960,9 @@ async function runMigrations(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "RunbookVersion_runbookId_idx" ON "RunbookVersion"("runbookId", "versionNumber" DESC)
     `)
+}
+
+async function migrateInvestigationSessionSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "InvestigationSession" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -987,24 +984,8 @@ async function runMigrations(): Promise<void> {
       )
     `)
     const investigationSessionColumns = await getTableColumns('InvestigationSession')
-    if (!investigationSessionColumns.has('runbookRevisionNumber')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "runbookRevisionNumber" INTEGER
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
-    if (!investigationSessionColumns.has('runbookContextJson')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "runbookContextJson" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookRevisionNumber', '"runbookRevisionNumber" INTEGER')
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookContextJson', '"runbookContextJson" TEXT')
     if (!investigationSessionColumns.has('runbookRequestKey')) {
       try {
         await getDb().$executeRawUnsafe(`
@@ -1019,33 +1000,9 @@ async function runMigrations(): Promise<void> {
       ON "InvestigationSession"("runbookId", "runbookRequestKey")
       WHERE "runbookRequestKey" IS NOT NULL
     `)
-    if (!investigationSessionColumns.has('executionId')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "executionId" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
-    if (!investigationSessionColumns.has('incidentThreadId')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "incidentThreadId" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
-    if (!investigationSessionColumns.has('executionSnapshotJson')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "executionSnapshotJson" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'executionId', '"executionId" TEXT')
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'incidentThreadId', '"incidentThreadId" TEXT')
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'executionSnapshotJson', '"executionSnapshotJson" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "InvestigationSession_runbookId_idx" ON "InvestigationSession"("runbookId", "startedAt" DESC)
     `)
@@ -1069,6 +1026,9 @@ async function runMigrations(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "RunbookExecutionControl_heartbeatAt_idx" ON "RunbookExecutionControl"("heartbeatAt")
     `)
+}
+
+async function migrateInvestigationRecordSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "InvestigationTraceEntry" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -1120,49 +1080,9 @@ async function runMigrations(): Promise<void> {
         "payloadJson" TEXT
       )
     `)
+}
 
-    if (!appliedVersions.has(1)) {
-      await markMigrationApplied(1, 'baseline_core_schema')
-    }
-    if (!appliedVersions.has(2)) {
-      await markMigrationApplied(2, 'telemetry_diagnosis_cve_schema')
-    }
-    if (!appliedVersions.has(3)) {
-      await markMigrationApplied(3, 'job_schedule_registry_and_durability')
-    }
-    if (!appliedVersions.has(4)) {
-      await markMigrationApplied(4, 'worker_core_parity_alignment')
-    }
-    if (!appliedVersions.has(5)) {
-      await markMigrationApplied(5, 'error_source_integration_schema')
-    }
-    if (!appliedVersions.has(6)) {
-      await markMigrationApplied(6, 'error_source_log_level_threshold')
-    }
-    if (!appliedVersions.has(7)) {
-      await markMigrationApplied(7, 'diagnosis_multi_source_generalization')
-    }
-    if (!appliedVersions.has(8)) {
-      await markMigrationApplied(8, 'desktop_phase1_product_state')
-    }
-    if (!appliedVersions.has(9)) {
-      await markMigrationApplied(9, 'runbook_single_live_version_schema')
-    }
-    if (!appliedVersions.has(10)) {
-      await markMigrationApplied(10, 'runbook_external_source_action_type')
-    }
-    if (!appliedVersions.has(11)) {
-      await markMigrationApplied(11, 'runbook_diagnosis_durable_snapshots')
-    }
-    if (!appliedVersions.has(12)) {
-      await markMigrationApplied(12, 'runbook_investigation_slice_rename')
-    }
-    if (!appliedVersions.has(13)) {
-      await markMigrationApplied(13, 'runbook_global_variables')
-    }
-    if (!appliedVersions.has(14)) {
-      await markMigrationApplied(14, 'runbook_idle_timeout')
-    }
+async function migrateCompactExternalSourcePayloads(appliedVersions: Set<number>): Promise<void> {
     if (!appliedVersions.has(15)) {
       await getDb().$executeRawUnsafe(`
         UPDATE "ErrorIssue"
@@ -1252,6 +1172,62 @@ async function runMigrations(): Promise<void> {
       `)
       await markMigrationApplied(15, 'compact_external_source_payloads')
     }
+}
+const BASE_MIGRATIONS = [
+  [1, 'baseline_core_schema'],
+  [2, 'telemetry_diagnosis_cve_schema'],
+  [3, 'job_schedule_registry_and_durability'],
+  [4, 'worker_core_parity_alignment'],
+  [5, 'error_source_integration_schema'],
+  [6, 'error_source_log_level_threshold'],
+  [7, 'diagnosis_multi_source_generalization'],
+  [8, 'desktop_phase1_product_state'],
+  [9, 'runbook_single_live_version_schema'],
+  [10, 'runbook_external_source_action_type'],
+  [11, 'runbook_diagnosis_durable_snapshots'],
+  [12, 'runbook_investigation_slice_rename'],
+  [13, 'runbook_global_variables'],
+  [14, 'runbook_idle_timeout'],
+] as const
+
+async function markBaseMigrationsApplied(appliedVersions: Set<number>): Promise<void> {
+  for (const [version, name] of BASE_MIGRATIONS) {
+    if (!appliedVersions.has(version)) await markMigrationApplied(version, name)
+  }
+}
+
+async function addColumnIfMissing(
+  columns: Set<string>,
+  tableName: string,
+  columnName: string,
+  definition: string,
+): Promise<void> {
+  if (columns.has(columnName)) return
+  try {
+    await getDb().$executeRawUnsafe(`
+      ALTER TABLE "${tableName.replace(/"/g, '""')}" ADD COLUMN ${definition}
+    `)
+  } catch (error) {
+    if (!isDuplicateColumnError(error)) throw error
+  }
+}
+
+async function runMigrations(): Promise<void> {
+  await ensureMigrationLedger()
+  const appliedVersions = await getAppliedMigrationVersions()
+  if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
+  try {
+    await migrateCoreSchema()
+    await createTelemetrySchema()
+    const telemetryColumns = await backfillTelemetrySchema()
+    const diagnosisColumns = await normalizeDiagnosisSchema()
+    await createDiagnosisSourceRefsAndIndexes(telemetryColumns, diagnosisColumns)
+    await migrateIncidentSchema()
+    await migrateRunbookSchema()
+    await migrateInvestigationSessionSchema()
+    await migrateInvestigationRecordSchema()
+    await markBaseMigrationsApplied(appliedVersions)
+    await migrateCompactExternalSourcePayloads(appliedVersions)
     if (!appliedVersions.has(16)) {
       await markMigrationApplied(16, 'runbook_execution_control_plane')
     }
@@ -1333,7 +1309,7 @@ export async function resetDatabase(): Promise<void> {
 
   await seeders.seedDefaults(client)
   await client.$executeRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)')
-  log.warn(`[database] Reset local SQLite data in-place at ${getDatabasePath()}`)
+  log.warn('[database] Reset local SQLite data in-place', { databasePath: getDatabasePath() })
 }
 
 export async function closeDatabase(): Promise<void> {

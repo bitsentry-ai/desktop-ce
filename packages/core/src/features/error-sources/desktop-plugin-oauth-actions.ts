@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 
 import type { DesktopPluginRuntimeService } from "../plugins";
@@ -6,18 +7,8 @@ import type {
   DesktopOAuthAuthorizeInput,
   DesktopOAuthTokenExchangeInput,
   DesktopOAuthTokenResponse,
-  OAuthProviderConfig,
 } from "./desktop-oauth-manager";
 import { resolveErrorSourceProviderActionId } from "./desktop-plugin-error-source-actions";
-
-type OAuthPluginDescriptor = {
-  metadata?: {
-    dataSource?: {
-      sourceType?: ErrorSourceType;
-      oauth?: Partial<OAuthProviderConfig>;
-    };
-  };
-};
 
 const oauthAuthorizeUrlResponseSchema = z.object({
   authUrl: z.string().min(1),
@@ -58,8 +49,8 @@ function readPluginId(additionalMetadata: unknown): string | undefined {
   );
 }
 
-function buildOAuthAuth(baseUrl: string | undefined): Record<string, unknown> {
-  const auth: Record<string, unknown> = {};
+function buildOAuthAuth(baseUrl: string | undefined) {
+  const auth: JsonObject = {};
   const normalizedBaseUrl = readOptionalString(baseUrl);
   if (normalizedBaseUrl !== undefined) {
     auth.baseUrl = normalizedBaseUrl;
@@ -85,11 +76,7 @@ export function resolvePluginOAuthConfig(input: {
   sourceType: ErrorSourceType;
   pluginId?: string;
   additionalMetadata?: unknown;
-}): {
-  pluginId: string;
-  plugin: OAuthPluginDescriptor | null;
-  oauth?: Partial<OAuthProviderConfig>;
-} {
+}){
   const pluginId = resolveErrorSourcePluginId(input);
   const plugin = input.runtime.getPlugin(pluginId);
   if (plugin?.metadata?.dataSource?.sourceType !== input.sourceType) {

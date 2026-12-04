@@ -79,6 +79,7 @@ function appendBoundedOutput(
 async function executeSshJournalQuery(
   input: SshJournalQueryInput,
   context: ToolContext,
+  spawnProcess: typeof spawn = spawn,
 ): Promise<ToolResult> {
   const { sessionId, toolCallId, signal, onChunk } = context
 
@@ -97,7 +98,7 @@ async function executeSshJournalQuery(
 
   // Spawn SSH process (main process only, never renderer)
   const spawnSsh = () => {
-    const sshProcess = spawn('/usr/bin/ssh', command.args, {
+    const sshProcess = spawnProcess('/usr/bin/ssh', command.args, {
       shell: false,  // Prevent command injection
       env: process.env,  // Inherit user environment (ssh-agent, HOME, etc.)
       // Prevent interactive SSH prompts from attaching to the desktop terminal
@@ -249,4 +250,13 @@ Important notes:
   async execute(input: SshJournalQueryInput, context: ToolContext): Promise<ToolResult> {
     return executeSshJournalQuery(input, context)
   },
+}
+
+export function createSshJournalQueryTool(
+  spawnProcess: typeof spawn,
+): ToolDefinition<SshJournalQueryInput> {
+  return {
+    ...sshJournalQueryTool,
+    execute: (input, context) => executeSshJournalQuery(input, context, spawnProcess),
+  }
 }

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'url'
 import {
   runRunbooksCli,
   type RunbookCliRuntimeFactory,
-} from '../src/cli/runbooks-cli'
+} from '../src/cli/runRunbooksCli'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const unusedRunbookRuntimeFactory: RunbookCliRuntimeFactory = () =>
@@ -134,8 +134,8 @@ exports.plugin = {
     }
   }
 
-  function parseJson(output: string): unknown {
-    return JSON.parse(output) as unknown
+  function parseJson<T>(output: string): T {
+    return JSON.parse(output) as T
   }
 
   it('installs, lists, configures, executes, updates, and removes an indexed single-file plugin', async () => {

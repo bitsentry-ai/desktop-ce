@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { DesktopIpcDispatcher } from '@bitsentry-ce/components/services'
+import { DesktopIpcDispatcher, type DesktopIpcHandler } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
+import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
+import os from 'node:os'
+import path from 'node:path'
+
+const TEST_RUNBOOK_FILE_PATH = path.join(os.tmpdir(), 'runbooks.json')
 import { validateIpcPayload } from '../main/platform/app/ipc/schemas'
 
 function createDispatcher(): DesktopIpcDispatcher {
@@ -14,7 +19,7 @@ function createDispatcher(): DesktopIpcDispatcher {
 describe('desktop IPC dispatch boundary', () => {
   it('accepts a valid runbook execution request and passes only the validated payload', async () => {
     const dispatcher = createDispatcher()
-    const handler = vi.fn((payload: unknown) => Promise.resolve(payload))
+    const handler = vi.fn<DesktopIpcHandler>((payload) => Promise.resolve(jsonValueSchema.parse(payload)))
     dispatcher.register('runbooks:execute', handler)
 
     const result = await dispatcher.dispatch('runbooks:execute', {
@@ -63,14 +68,14 @@ describe('desktop IPC dispatch boundary', () => {
         trustScope: 'runbooks-export',
       },
     ],
-    ['runbooks:exportToFile', { ids: ['runbook-1'], filePath: '/tmp/runbooks.json' }], // eslint-disable-line sonarjs/publicly-writable-directories -- Validated mock payload only; no file is opened.
-    ['runbooks:importFromFile', { filePath: '/tmp/runbooks.json', options: {} }], // eslint-disable-line sonarjs/publicly-writable-directories -- Validated mock payload only; no file is opened.
+    ['runbooks:exportToFile', { ids: ['runbook-1'], filePath: TEST_RUNBOOK_FILE_PATH }],
+    ['runbooks:importFromFile', { filePath: TEST_RUNBOOK_FILE_PATH, options: {} }],
     ['runbooks:cancelExecution', { executionId: '11111111-1111-4111-8111-111111111111' }],
   ] as const)(
     'passes only validated %s payloads to its high-risk handler',
     async (channel, payload) => {
       const dispatcher = createDispatcher()
-      const handler = vi.fn((received: unknown) => Promise.resolve(received))
+      const handler = vi.fn<DesktopIpcHandler>((received) => Promise.resolve(jsonValueSchema.parse(received)))
       dispatcher.register(channel, handler)
 
       await expect(dispatcher.dispatch(channel, payload)).resolves.toEqual(payload)

@@ -1,79 +1,66 @@
 // @vitest-environment jsdom
 
-import { createElement, type ReactNode } from 'react'
+import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import * as DashboardLayoutModule from '@bitsentry-ce/components/layout/DashboardLayout'
+import * as AppearanceSettingsModule from '@bitsentry-ce/components/settings/AppearanceSettingsSection'
+import * as UpdateSettingsModule from '@bitsentry-ce/components/settings/UpdateSettingsSection'
+import * as PluginsSettingsModule from '@bitsentry-ce/components/settings/PluginsSettingsSection'
+import * as GlobalVariablesSettingsModule from '@bitsentry-ce/components/settings/GlobalVariablesSettingsSection'
+import * as CodingAgentProvidersModule from '@bitsentry-ce/components/settings/CodingAgentProvidersSection'
+import * as TelemetrySettingsModule from '@bitsentry-ce/components/settings/TelemetrySection'
+import * as HelpSectionModule from '@bitsentry-ce/components/tutorial/HelpSection'
+import * as ShortcutsModule from '@bitsentry-ce/components/shortcuts'
+import * as ToastModule from '@bitsentry-ce/components/hooks/use-toast'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}))
-
-vi.mock('@bitsentry-ce/components/layout/DashboardLayout', () => ({
-  default: ({ children }: { children: ReactNode }) => createElement('main', null, children),
-}))
+spyOnTranslation((key) => key)
+vi.spyOn(DashboardLayoutModule, 'default').mockImplementation(({ children }) => createElement('main', null, children))
 
 function stubSection(id: string) {
   return () => createElement('section', { id, 'data-testid': `section-${id}` }, id)
 }
 
-vi.mock('@bitsentry-ce/components/settings/AppearanceSettingsSection', () => ({
-  AppearanceSettingsSection: () => createElement('div', { 'data-testid': 'appearance-rows' }),
-}))
-vi.mock('@bitsentry-ce/components/settings/UpdateSettingsSection', () => ({
-  UpdateSettingsSection: () => null,
-}))
-vi.mock('@bitsentry-ce/components/settings/PluginsSettingsSection', () => ({
-  PluginsSettingsSection: stubSection('plugins'),
-}))
-vi.mock('@bitsentry-ce/components/settings/GlobalVariablesSettingsSection', () => ({
-  GlobalVariablesSettingsSection: stubSection('global-variables'),
-}))
-vi.mock('@bitsentry-ce/components/settings/CodingAgentProvidersSection', () => ({
-  CodingAgentProvidersSection: stubSection('coding-agents'),
-}))
-vi.mock('@bitsentry-ce/components/settings/TelemetrySection', () => ({
-  TelemetrySection: stubSection('telemetry'),
-}))
-vi.mock('@bitsentry-ce/components/tutorial/HelpSection', () => ({
-  HelpSection: () => createElement('div', { 'data-testid': 'help-tours' }),
-}))
-vi.mock('@bitsentry-ce/components/shortcuts', () => ({
-  defaultNavigationCommands: () => [],
-  KeyboardShortcutsList: () => createElement('div', { 'data-testid': 'shortcut-list' }),
-}))
-const toast = vi.hoisted(() => vi.fn())
-vi.mock('@bitsentry-ce/components/hooks/use-toast', () => ({
-  useToast: () => ({ toast }),
-}))
+const extraSections = [{ labelKey: 'navigation.navbar.llmProviders', hash: 'llm-providers' }];
+const additionalSection = createElement('section', { id: 'llm-providers', 'data-testid': 'section-llm-providers' });
+
+vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('div', { 'data-testid': 'appearance-rows' }))
+vi.spyOn(UpdateSettingsModule, 'UpdateSettingsSection').mockReturnValue(null)
+vi.spyOn(PluginsSettingsModule, 'PluginsSettingsSection').mockImplementation(stubSection('plugins'))
+vi.spyOn(GlobalVariablesSettingsModule, 'GlobalVariablesSettingsSection').mockImplementation(stubSection('global-variables'))
+vi.spyOn(CodingAgentProvidersModule, 'CodingAgentProvidersSection').mockImplementation(stubSection('coding-agents'))
+vi.spyOn(TelemetrySettingsModule, 'TelemetrySection').mockImplementation(stubSection('telemetry'))
+vi.spyOn(HelpSectionModule, 'HelpSection').mockReturnValue(createElement('div', { 'data-testid': 'help-tours' }))
+vi.spyOn(ShortcutsModule, 'defaultNavigationCommands').mockReturnValue([])
+vi.spyOn(ShortcutsModule, 'KeyboardShortcutsList').mockReturnValue(createElement('div', { 'data-testid': 'shortcut-list' }))
+const toast = vi.fn()
+vi.spyOn(ToastModule, 'useToast').mockReturnValue({ toasts: [], toast, dismiss: vi.fn() })
 
 import { DesktopAppSettingsScaffold } from '@bitsentry-ce/components/desktop/DesktopAppSettingsScaffold'
 
 function LocationProbe() {
   const location = useLocation()
-  return createElement('output', { 'data-testid': 'location' }, `${location.pathname}${location.hash}`)
+  const navigate = useNavigate()
+  return createElement('div', null,
+    createElement('output', { 'data-testid': 'location' }, `${location.pathname}${location.hash}`),
+    createElement('button', { type: 'button', onClick: () => { void navigate('/app-settings#updates') } }, 'Nested updates'),
+    createElement('button', { type: 'button', onClick: () => { void navigate(-1) } }, 'Router back'),
+    createElement('button', { type: 'button', onClick: () => { void navigate(1) } }, 'Router forward'),
+  )
 }
 
-function renderSettings(initialEntry: string, props: { withExtras?: boolean } = {}) {
+function renderSettings(initialEntry: string | string[], props: { withExtras?: boolean; initialIndex?: number } = {}) {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <MemoryRouter initialEntries={Array.isArray(initialEntry) ? initialEntry : [initialEntry]} initialIndex={props.initialIndex}>
       <DesktopAppSettingsScaffold
         primaryAgent={null}
         isPrimarySelectionPending={false}
         onSetPrimaryAgent={vi.fn()}
         helpSectionTourMarker="settings-help"
-        appSettingsExtraSections={
-          props.withExtras === true
-            ? [{ labelKey: 'navigation.navbar.llmProviders', hash: 'llm-providers' }]
-            : undefined
-        }
-        additionalSections={
-          props.withExtras === true
-            ? createElement('section', { id: 'llm-providers', 'data-testid': 'section-llm-providers' })
-            : undefined
-        }
+        appSettingsExtraSections={props.withExtras === true ? extraSections : undefined}
+        additionalSections={props.withExtras === true ? additionalSection : undefined}
       />
       <LocationProbe />
     </MemoryRouter>,
@@ -121,6 +108,38 @@ describe('DesktopAppSettingsScaffold sections', () => {
     })
     expect(screen.getByTestId('location').textContent).toBe('/app-settings#danger-zone')
     expect(screen.getByRole('button', { name: 'settings.appSettings.resetDatabase' })).toBeTruthy()
+  })
+
+  it('scrolls the target section on router back and forward between top-level sections', async () => {
+    const scrolled: Element[] = []
+    vi.mocked(Element.prototype.scrollIntoView).mockReset().mockImplementation(function (this: Element) { scrolled.push(this) })
+    renderSettings(['/app-settings#plugins', '/app-settings#global-variables'], { initialIndex: 1 })
+    await waitFor(() => { expect(scrolled.length).toBeGreaterThan(0) })
+    scrolled.length = 0
+
+    fireEvent.click(screen.getByRole('button', { name: 'Router back' }))
+
+    await waitFor(() => { expect(screen.getByTestId('location').textContent).toBe('/app-settings#plugins') })
+    await waitFor(() => { expect(scrolled.at(-1)?.textContent).toContain('plugins') })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Router forward' }))
+
+    await waitFor(() => { expect(screen.getByTestId('location').textContent).toBe('/app-settings#global-variables') })
+    await waitFor(() => { expect(scrolled.at(-1)?.textContent).toContain('global-variables') })
+  });
+
+  it('keeps edited settings mounted when only the nested hash target changes', () => {
+    vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('input', { 'aria-label': 'Unsaved settings input', defaultValue: '' }))
+    renderSettings('/app-settings#appearance')
+    const input = screen.getByLabelText('Unsaved settings input')
+    fireEvent.change(input, { target: { value: 'Keep this edit' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nested updates' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('/app-settings#updates')
+    expect(screen.getByLabelText('Unsaved settings input')).toBe(input)
+    expect(screen.getByLabelText('Unsaved settings input')).toHaveProperty('value', 'Keep this edit')
+    vi.spyOn(AppearanceSettingsModule, 'AppearanceSettingsSection').mockReturnValue(createElement('div', { 'data-testid': 'appearance-rows' }))
   })
 
   it('titles the page once, above the section list, with the section title under it', () => {

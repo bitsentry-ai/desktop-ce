@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import {
   describeIntegrationConnection,
@@ -157,7 +158,7 @@ describe('editing a stored connection', () => {
     const resolve = async (id: string): Promise<IntegrationWriteRuntime> => {
       const row = (await store.list()).find((item) => item.id === id)!
       const execute = async (request: unknown) => { executed.push(request); return { ok: true, status: 200, data: {} } }
-      return { connection: describeIntegrationConnection(row, plugin), plugin, execute, read: execute } as unknown as IntegrationWriteRuntime
+      return { connection: describeIntegrationConnection(row, plugin), plugin, execute, read: execute } satisfies IntegrationWriteRuntime
     }
     const service = new IntegrationOperationService(operations, resolve)
     const proposal = await service.propose('thread', { connectionId, actionId: 'log_time', input: { seconds: 60 } })
@@ -179,12 +180,12 @@ describe('reading generic resources through the plugin declared action', () => {
   it('refreshes a resource with the id in the form its read action declares', async () => {
     let value: DesktopPluginStoredAuthRecord = { resources: JSON.stringify([resource]) }
     const store = new StoredIntegrationResources({ get: async () => value, set: async (_id, next) => { value = next; return next }, clear: async () => {} })
-    const reads: Array<Record<string, unknown>> = []
-    const read = async (request: { actionId: string; input: Record<string, unknown> }) => {
+    const reads: Array<JsonInputObject> = []
+    const read = async (request: { actionId: string; input: JsonInputObject }) => {
       reads.push(request.input)
       return { ok: true, status: 200, data: { resources: [{ resourceType: 'time_entry', stateVersion: 1, externalId: '42', title: 'Investigation', url: 'https://timer.example.test/42', state: { seconds: 30 } }] } }
     }
-    const runtime = { connection: describeIntegrationConnection(validateIntegrationConnection(input, plugin), plugin), plugin, execute: read, read } as unknown as IntegrationWriteRuntime
+    const runtime = { connection: describeIntegrationConnection(validateIntegrationConnection(input, plugin), plugin), plugin, execute: read, read } satisfies IntegrationWriteRuntime
 
     const refreshed = await refreshLinkedIntegrationResource({ threadId: 'thread', connectionId, resourceType: 'time_entry', externalId: '42' }, store, runtime)
 
@@ -196,17 +197,17 @@ describe('reading generic resources through the plugin declared action', () => {
 describe('plugin execution', () => {
   it('validates configuration before plugin execution and validates generic resource state before returning it', async () => {
     let calls = 0
-    let state: Record<string, unknown> = { seconds: 15 }
+    let state: JsonObject = { seconds: 15 }
     const code = desktopCodePluginSchema.parse({ ...plugin,
-      persistence: { validateConfig: (value: Record<string, unknown>) => value, validateResourceState: ({ state: value }: { state: unknown }) => value },
-      actions: [{ ...plugin.actions[0], execute: ({ config }: { config?: Record<string, unknown> }) => {
+      persistence: { validateConfig: (value: JsonObject) => value, validateResourceState: ({ state: value }: { state: unknown }) => value },
+      actions: [{ ...plugin.actions[0], execute: ({ config }: { config?: JsonObject }) => {
         calls += 1
         expect(config).toEqual(input.config)
         return { ok: true, status: 200, summary: 'Entry', data: { resources: [{ resourceType: 'time_entry', stateVersion: 1, externalId: '42', title: 'Investigation', url: 'https://timer.example.test/42', state }] } }
       } }],
     })
     const runtime = new DesktopPluginRuntimeService(new DesktopPluginRegistry([{ plugin: code, entryPath: '/example/plugin.js', pluginRoot: '/example', referenceRepositoryPath: '/example' }]))
-    const request = { pluginId: plugin.id, actionId: 'read_entry', input: { id: 42 }, auth: input.auth, connectionConfig: { version: 2, value: input.config as Record<string, unknown> } }
+    const request = { pluginId: plugin.id, actionId: 'read_entry', input: { id: 42 }, auth: input.auth, connectionConfig: { version: 2, value: input.config as JsonObject } }
     await expect(runtime.executeAction({ ...request, connectionConfig: { ...request.connectionConfig, version: 1 } })).rejects.toThrow('upgrade_required')
     expect(calls).toBe(0)
     await expect(runtime.executeAction(request)).resolves.toMatchObject({ ok: true })
@@ -216,10 +217,10 @@ describe('plugin execution', () => {
 
   it('refuses to run with an incomplete credential set', async () => {
     const code = desktopCodePluginSchema.parse({ ...plugin,
-      persistence: { validateConfig: (value: Record<string, unknown>) => value, validateResourceState: ({ state: value }: { state: unknown }) => value },
+      persistence: { validateConfig: (value: JsonObject) => value, validateResourceState: ({ state: value }: { state: unknown }) => value },
       actions: [{ ...plugin.actions[0], execute: () => ({ ok: true, status: 200, summary: 'Entry', data: {} }) }],
     })
     const runtime = new DesktopPluginRuntimeService(new DesktopPluginRegistry([{ plugin: code, entryPath: '/example/plugin.js', pluginRoot: '/example', referenceRepositoryPath: '/example' }]))
-    await expect(runtime.executeAction({ pluginId: plugin.id, actionId: 'read_entry', input: { id: 42 }, auth: { user: 'engineer' }, connectionConfig: { version: 2, value: input.config as Record<string, unknown> } })).rejects.toThrow('credentials are incomplete')
+    await expect(runtime.executeAction({ pluginId: plugin.id, actionId: 'read_entry', input: { id: 42 }, auth: { user: 'engineer' }, connectionConfig: { version: 2, value: input.config as JsonObject } })).rejects.toThrow('credentials are incomplete')
   })
 })

@@ -2,7 +2,7 @@ import {
   type ModelCatalogProviderKey,
   filterSelectableModelIds,
   getCatalogModelIds,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { SavedProviderConfig } from "./types";
 
 /** Compact elapsed time: "0.4s", "8.2s", "42s", "3m 05s", "2h 07m", "3d 4h". */
@@ -38,13 +38,14 @@ export function getProviderModelOptions(
       providerKey === "claude_code" ||
       providerKey === "openrouter") &&
     discoveredModels.length > 0;
-  const merged = hasCapabilitySnapshot
-    ? discoveredModels
-    : [
+  let merged = discoveredModels;
+  if (!hasCapabilitySnapshot) {
+    merged = [
       ...discoveredModels,
       ...getCatalogModelIds(providerKey),
       ...(saved?.model === undefined ? [] : [saved.model]),
     ];
+  }
 
   return filterSelectableModelIds(providerKey, merged);
 }

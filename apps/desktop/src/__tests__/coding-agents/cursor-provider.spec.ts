@@ -1,3 +1,4 @@
+import { isJsonObject, jsonValueSchema, type JsonObject, type JsonValue } from "@bitsentry-ce/core/shared/json";
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
@@ -41,10 +42,12 @@ const DEFAULT_CURSOR_CONFIG_OPTIONS = [
   },
 ]
 
-function parseJsonLine(line: string): unknown {
-  return JSON.parse(line) as unknown
+function parseJsonLine(line: string): JsonValue {
+  return jsonValueSchema.parse(JSON.parse(line))
 }
 
+function isRecord(value: JsonValue): value is JsonObject;
+function isRecord(value: unknown): value is Record<string, unknown>;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }
@@ -58,8 +61,8 @@ function parseLoggedCursorMessage(line: string): LoggedCursorMessage {
   return parsed
 }
 
-function getMessageParams(message: LoggedCursorMessage): Record<string, unknown> | undefined {
-  if (isRecord(message.params)) {
+function getMessageParams(message: LoggedCursorMessage): JsonObject | undefined {
+  if (isJsonObject(message.params)) {
     return message.params
   }
 

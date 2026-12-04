@@ -2,44 +2,49 @@
 
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DesktopCommandPalette } from "@bitsentry-ce/components/desktop/DesktopCommandPalette";
+import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
+import { createRunbookServices } from "../helpers/createRunbookServices";
 import {
+  createCommandPalette,
+  installGlobalShortcuts,
   CommandPaletteHost,
   CommandPaletteProvider,
-  defaultNavigationCommands,
   useCommandPalette,
+  defaultNavigationCommands,
+  type ShortcutCommand,
   type CommandPaletteGroup,
 } from "@bitsentry-ce/components/shortcuts";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) =>
-      ({
-        "common.shortcuts.commands.goToIncidents": "Go to Incidents",
-        "common.shortcuts.commands.goToRunbooks": "Go to Runbooks",
-        "common.shortcuts.commands.newIncident": "New incident",
-        "common.shortcuts.commands.showShortcuts": "Show keyboard shortcuts",
-        "common.shortcuts.paletteTitle": "Command palette",
-        "common.shortcuts.title": "Keyboard shortcuts",
-      })[key] ?? key,
-  }),
-}));
+spyOnTranslation((key) =>
+  ({
+    "common.shortcuts.commands.goToIncidents": "Go to Incidents",
+    "common.shortcuts.commands.goToRunbooks": "Go to Runbooks",
+    "common.shortcuts.commands.newIncident": "New incident",
+    "common.shortcuts.commands.showShortcuts": "Show keyboard shortcuts",
+    "common.shortcuts.paletteTitle": "Command palette",
+    "common.shortcuts.title": "Keyboard shortcuts",
+  })[key] ?? key,
+);
 
-function Harness({ navigate, groups }: { navigate: (to: string) => void; groups?: CommandPaletteGroup[] }) {
-  const palette = useCommandPalette();
-  const commands = defaultNavigationCommands(navigate, {
-    togglePalette: palette.togglePalette,
-    showShortcuts: palette.openShortcuts,
-    newIncident: () => navigate("new"),
-  });
-  return <CommandPaletteHost commands={commands} groups={groups} />;
-}
+let stopShortcuts: (() => void) | undefined;
 
 function renderPalette(groups?: CommandPaletteGroup[]) {
   const navigate = vi.fn();
+  const palette = createCommandPalette();
+  const commands: ShortcutCommand[] = defaultNavigationCommands(navigate, {
+    togglePalette: palette.getSnapshot().togglePalette,
+    showShortcuts: palette.getSnapshot().openShortcuts,
+    newIncident: () => navigate("new"),
+  });
+  stopShortcuts = installGlobalShortcuts(() => commands);
   render(
-    <CommandPaletteProvider>
-      <Harness navigate={navigate} groups={groups} />
+    <CommandPaletteProvider palette={palette}>
+      <CommandPaletteHost commands={commands} groups={groups} />
     </CommandPaletteProvider>,
   );
   return navigate;
@@ -53,9 +58,30 @@ function press(key: string, init: KeyboardEventInit = {}) {
 
 afterEach(() => {
   cleanup();
+  stopShortcuts?.();
 });
 
 describe("CommandPalette", () => {
+  it("provides a default palette and renders without installed shortcuts", () => {
+    function DefaultPalette() {
+      const { openPalette } = useCommandPalette();
+      return <><button type="button" onClick={openPalette}>Open default palette</button><CommandPaletteHost commands={[]} /></>;
+    }
+    render(<CommandPaletteProvider><DefaultPalette /></CommandPaletteProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Open default palette" }));
+    expect(screen.getByRole("combobox")).toBeTruthy();
+  });
+
+  it("renders the desktop palette without desktop shortcut installation", () => {
+    expect(() => render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BitsentryServicesProvider services={{ runbooks: createRunbookServices() }}><MemoryRouter>
+          <DesktopCommandPalette />
+        </MemoryRouter></BitsentryServicesProvider>
+      </QueryClientProvider>,
+    )).not.toThrow();
+  });
+
   it("opens with mod+k, filters, moves with arrows and runs with Enter", () => {
     const navigate = renderPalette();
     // jsdom is not macOS, so mod is Control.

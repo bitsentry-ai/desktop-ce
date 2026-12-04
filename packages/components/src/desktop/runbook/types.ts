@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import type { RunbookActionParameter } from "../../services";
 
 export type RuntimeParameterDefinition = RunbookActionParameter & {
@@ -8,7 +9,7 @@ export type RuntimeParameterDefinition = RunbookActionParameter & {
 
 export type TranslationFn = (
   key: string,
-  options?: Record<string, unknown>,
+  options?: JsonObject,
 ) => string;
 
 export type IdleTimeoutPreset = {

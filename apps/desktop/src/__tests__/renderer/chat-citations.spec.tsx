@@ -5,12 +5,13 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   buildCitation,
+  CITATION_MAX_COMMENT_LENGTH,
   expandCitationsForModel,
   findCitationRange,
   joinCitations,
   separateCitations,
   type AssistantCitation,
-} from "@bitsentry-ce/components/chat/citations";
+} from "@bitsentry-ce/core/features/chat/citations";
 import { captureSelectionCitation, resolveCitationRange, revealCitationInList, SHOW_FOLDED_ROWS_EVENT, type CitationRevealList } from "@bitsentry-ce/components/chat/citationDom";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import { RecordTableView } from "@bitsentry-ce/components/runbook/RecordTableView";
@@ -21,18 +22,18 @@ import {
   useIncidentCitations,
   useIncidentDraftStore,
 } from "@bitsentry-ce/components/investigation/incidents/incidentDraftStore";
-import { CitationChip, CitationSelectionToolbar, useCitationRevealer } from "@bitsentry-ce/components/chat/CitationControls";
+import { CitationChip, CitationRevealContext, CitationSelectionToolbar } from "@bitsentry-ce/components/chat/CitationControls";
 import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+spyOnTranslation((key) => key);
 
 beforeAll(() => {
   // jsdom has no layout; the toolbar only needs a rectangle to sit next to.
   const rect = { x: 0, y: 0, top: 10, left: 10, bottom: 20, right: 100, width: 90, height: 10, toJSON: () => ({}) };
   Element.prototype.scrollIntoView = () => {};
+  Element.prototype.checkVisibility ??= () => true;
   // jsdom has no pointer events; the selection watcher reads only isPrimary and the mouse fields.
   if (typeof globalThis.PointerEvent === "undefined") {
     class TestPointerEvent extends MouseEvent {
@@ -42,11 +43,11 @@ beforeAll(() => {
         this.isPrimary = init.isPrimary ?? true;
       }
     }
-    globalThis.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+    Object.defineProperty(globalThis, "PointerEvent", { configurable: true, writable: true, value: TestPointerEvent });
   }
   // The answers' scroll container covers the window, so a selection in it is on screen.
   HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, bottom: 1000, right: 1000, width: 1000, height: 1000, toJSON: () => ({}) }) as DOMRect;
-  Range.prototype.getClientRects = () => [rect] as unknown as DOMRectList;
+  Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
   Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 });
 
@@ -66,6 +67,19 @@ const citation: AssistantCitation = {
   prefix: "The cause: ",
   suffix: ".",
 };
+
+function freshViewportLookup(ref: React.RefObject<HTMLDivElement | null>, revision: number): () => HTMLDivElement | null {
+  return () => {
+    if (revision < 0) return null;
+    return ref.current;
+  };
+}
+
+function stubCheckVisibility() {
+  return vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(function (this: Element) {
+    return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true);
+  });
+}
 
 function selectText(node: Node, start: number, endNode: Node, end: number) {
   const range = document.createRange();
@@ -109,19 +123,29 @@ describe("citation capture", () => {
     expect(range?.toString()).toBe("finding.Second");
   });
 
-  it("offers Cite for a selection that starts on a link in the answer", () => {
-    const onCite = vi.fn();
+  it("renders no Cite button without a selection", () => {
     function Harness() {
+      const viewportRef = useRef<HTMLDivElement>(null);
+      return <div ref={viewportRef}><CitationSelectionToolbar getViewport={() => viewportRef.current} threadId="incident-1" onCite={vi.fn()} /></div>;
+    }
+    render(<Harness />);
+    expect(document.querySelector('[aria-label="common.chat.citations.citeSelection"]')).toBeNull();
+  });
+
+  it("offers Cite on a link after a rerender before the first animation frame", () => {
+    const onCite = vi.fn();
+    function Harness({ threadId }: { threadId: string }) {
       const viewportRef = useRef<HTMLDivElement>(null);
       return (
         <div ref={viewportRef}>
           <div data-citation-source="iteration-1:text"><p>See <a href="https://example.com">the nginx runbook</a> first.</p></div>
-          <CitationSelectionToolbar getViewport={() => viewportRef.current} threadId="incident-1" onCite={onCite} />
+          <CitationSelectionToolbar getViewport={() => viewportRef.current} threadId={threadId} onCite={onCite} />
         </div>
       );
     }
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
-    render(<Harness />);
+    const view = render(<Harness threadId="incident-1" />);
+    view.rerender(<Harness threadId="incident-2" />);
     act(() => { vi.runAllTimers(); });
     const link = screen.getByText("the nginx runbook");
     const text = link.firstChild as Text;
@@ -131,6 +155,30 @@ describe("citation capture", () => {
       window.dispatchEvent(new MouseEvent("mouseup", { detail: 2, button: 0 }));
       vi.runAllTimers();
     });
+    expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
+  });
+
+  it("keeps Cite visible when an inline viewport lookup causes a rerender", () => {
+    function Harness({ revision }: { revision: number }) {
+      const viewportRef = useRef<HTMLDivElement>(null);
+      return <div ref={viewportRef} data-revision={revision}>
+        <div data-citation-source="iteration-1:text"><p>nginx is out of workers</p></div>
+        <CitationSelectionToolbar getViewport={freshViewportLookup(viewportRef, revision)} threadId="incident-1" onCite={vi.fn()} />
+      </div>;
+    }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    const view = render(<Harness revision={0} />);
+    const textNode = screen.getByText("nginx is out of workers").firstChild;
+    if (!(textNode instanceof Text)) throw new Error("Citation text is missing");
+    selectText(textNode, 0, textNode, 5);
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mouseup", { detail: 1, button: 0 }));
+      vi.runAllTimers();
+    });
+    expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
+
+    view.rerender(<Harness revision={1} />);
+
     expect(screen.getByRole("button", { name: "common.chat.citations.citeSelection" })).toBeTruthy();
   });
 
@@ -147,17 +195,14 @@ describe("citation capture", () => {
 
   it("keeps cells and list terms apart and leaves out what is hidden or not the agent's text", () => {
     document.body.innerHTML = `<div id="viewport"><div data-citation-source="iteration-1:text"><dl><dt>Status</dt><dd>Blocked</dd></dl><table><tr><td>nginx<span data-citation-skip="">×5</span></td><td>down</td></tr><tr style="display: none"><td>redis</td><td>up</td></tr></table><div><span data-citation-skip="">Empty columns hidden: Notes</span><button>Show all 3 rows</button></div></div></div>`;
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const button = document.querySelector("button")!.firstChild as Text;
       selectText(document.querySelector("dt")!.firstChild!, 0, button, button.length);
       const captured = captureSelectionCitation(document.getElementById("viewport")!, "incident-1");
       expect(captured?.citation.text).toBe("Status\nBlocked\nnginx\ndown");
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      checkVisibility.mockRestore();
     }
   });
 
@@ -246,32 +291,116 @@ describe("a citation's comment in the composer", () => {
 
     fireEvent.keyDown(input, { key: "Escape" });
     expect(editor.onCancel).toHaveBeenCalled();
+    expect(editor.onSave).not.toHaveBeenCalled();
   });
 
-  it("saves a typed comment when the chip is hidden for a question", () => {
+  it("does not save a changed comment when Escape cancels it", () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn();
+    function Harness() {
+      const [open, setOpen] = React.useState(true);
+      return <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={{ open, onOpenChange: setOpen, onCancel: () => { setOpen(false); }, onSave }} />;
+    }
+    render(<Harness />);
+    const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
+    fireEvent.change(input, { target: { value: "abc" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    act(() => { vi.runAllTimers(); });
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps a typed comment unsaved while the chip is hidden for a question and restores it when shown", () => {
     const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
     const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
     const { rerender } = render(chip(false));
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+
     rerender(chip(true));
-    expect(commentEditor.onSave).toHaveBeenCalledWith("Which host?");
-    expect(commentEditor.onOpenChange).toHaveBeenCalledWith(false);
+
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
+
+    rerender(chip(false));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toHaveProperty("value", "Which host?");
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("keeps an editor under the quote open while the chips are hidden, and closes one that would sit by a hidden chip", () => {
+  it("keeps an over-limit draft while the chip is hidden and restores it for editing", () => {
+    const commentEditor = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
+    const chip = (hidden: boolean) => <CitationChip citation={{ ...citation, comment: undefined }} onRemove={vi.fn()} commentEditor={commentEditor} hidden={hidden} />;
+    const { rerender } = render(chip(false));
+    const input = screen.getByPlaceholderText("common.chat.citations.commentPlaceholder");
+    const draft = "x".repeat(CITATION_MAX_COMMENT_LENGTH + 1);
+    fireEvent.change(input, { target: { value: draft } });
+
+    rerender(chip(true));
+
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
+
+    rerender(chip(false));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toHaveProperty("value", draft);
+    expect(screen.getByText("common.chat.citations.commentTooLong")).toBeTruthy();
+    expect(commentEditor.onSave).not.toHaveBeenCalled();
+    expect(commentEditor.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("does not update a stateful parent while rendering a hidden chip", () => {
+    const onSave = vi.fn();
+    const errors: string[] = [];
+    const consoleError = vi.spyOn(console, "error").mockImplementation((message: unknown) => {
+      errors.push(String(message));
+    });
+    try {
+      function Harness() {
+        const [hidden, setHidden] = React.useState(false);
+        const [open, setOpen] = React.useState(true);
+        return <>
+          <button type="button" onClick={() => { setHidden(true); }}>Show question</button>
+          <CitationChip citation={{ ...citation, comment: undefined }} hidden={hidden} commentEditor={{ open, onOpenChange: setOpen, onCancel: () => { setOpen(false); }, onSave }} />
+        </>;
+      }
+      render(<Harness />);
+      fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+      fireEvent.click(screen.getByRole("button", { name: "Show question" }));
+
+      expect(errors.some((message) => message.includes("Cannot update a component while rendering a different component"))).toBe(false);
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("hides editors under the quote and by the chip without closing them, then restores the chip editor", () => {
     document.body.innerHTML = `<div data-citation-source="iteration-1:text"><p>The cause: nginx is out of workers.</p></div>`;
     const source = document.querySelector<HTMLElement>("[data-citation-source]")!;
     const range = resolveCitationRange(source, citation)!;
     const underQuote = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn(), sourceAnchor: { source, range, viewport: document.body } };
     const { unmount } = render(<CitationChip citation={citation} onRemove={vi.fn()} commentEditor={underQuote} hidden />);
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
     expect(underQuote.onOpenChange).not.toHaveBeenCalled();
     unmount();
+
     const byChip = { open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), onSave: vi.fn() };
-    render(<CitationChip citation={citation} onRemove={vi.fn()} commentEditor={byChip} hidden />);
-    expect(byChip.onOpenChange).toHaveBeenCalledWith(false);
+    const chip = (hidden: boolean) => <CitationChip citation={citation} onRemove={vi.fn()} commentEditor={byChip} hidden={hidden} />;
+    const { rerender } = render(chip(true));
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(byChip.onOpenChange).not.toHaveBeenCalled();
+
+    rerender(chip(false));
+
+    expect(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeTruthy();
+    expect(byChip.onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("saves and closes an open comment when a step's buttons take the composer's place", () => {
+  it("keeps an open comment unsaved while step buttons replace the composer, then commits it on Continue", () => {
     const onCitationCommentChange = vi.fn();
     const onOpenChange = vi.fn();
     const onSend = vi.fn();
@@ -289,7 +418,15 @@ describe("a citation's comment in the composer", () => {
     );
     const { rerender } = render(composer());
     fireEvent.change(screen.getByPlaceholderText("common.chat.citations.commentPlaceholder"), { target: { value: "Which host?" } });
+
     rerender(composer({ card: <p>Pick a host</p>, buttons: { primary: { label: "Continue", run: vi.fn() } } }));
+
+    expect(screen.queryByPlaceholderText("common.chat.citations.commentPlaceholder")).toBeNull();
+    expect(onCitationCommentChange).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
     expect(onCitationCommentChange).toHaveBeenCalledWith(0, "Which host?");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onSend).not.toHaveBeenCalled();
@@ -331,8 +468,7 @@ describe("a sent message with a citation", () => {
   it("shows the quote as a card in its context, with the comment, and goes to the source", () => {
     const reveal = vi.fn();
     function Thread() {
-      useCitationRevealer("incident-1", reveal);
-      return <ChatBubble msg={{ kind: "user", text: joinCitations([citation], "Should we?") }} />;
+      return <CitationRevealContext.Provider value={reveal}><div><ChatBubble msg={{ kind: "user", text: joinCitations([citation], "Should we?") }} /></div></CitationRevealContext.Provider>;
     }
     render(<Thread />);
 
@@ -549,40 +685,12 @@ describe("going to a citation's source in a virtualized list", () => {
 
   it("unfolds a collapsed table before taking a lone shown match whose context differs", async () => {
     document.body.innerHTML = "";
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const list = fakeList(() => undefined);
       const node = list.getScrollableNode() as HTMLElement;
       node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>web-2</td><td>down</td></tr><tr style="display: none"><td>web-9</td><td>down</td></tr></table></div></div>`;
       const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
-      table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
-        table.removeAttribute("data-collapsed");
-        table.querySelector<HTMLElement>("tr[style]")!.removeAttribute("style");
-      });
-      const onSettled = vi.fn();
-      revealCitationInList({ citation: { ...citation, text: "down", prefix: "web-9 ", suffix: "", start: 20, end: 24 }, messages: [], list, onSettled });
-      await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
-      expect(document.getSelection()?.anchorNode?.parentElement?.previousElementSibling?.textContent).toBe("web-9");
-    } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
-    }
-  });
-
-  it("marks a quote shown with its context in a collapsed table in place, without unfolding the table for a folded twin row", async () => {
-    document.body.innerHTML = "";
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
-    try {
-      const list = fakeList(() => undefined);
-      const node = list.getScrollableNode() as HTMLElement;
-      node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>Restart the pool</td></tr><tr style="display: none"><td>Restart the pool</td></tr></table></div></div>`;
-      const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
-      // Like React, the table shows its rows a couple of frames after it is asked to, not at once.
       table.addEventListener(SHOW_FOLDED_ROWS_EVENT, () => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -592,13 +700,30 @@ describe("going to a citation's source in a virtualized list", () => {
         });
       });
       const onSettled = vi.fn();
+      revealCitationInList({ citation: { ...citation, text: "down", prefix: "web-9 ", suffix: "", start: 20, end: 24 }, messages: [], list, onSettled });
+      await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
+      expect(document.getSelection()?.anchorNode?.parentElement?.previousElementSibling?.textContent).toBe("web-9");
+    } finally {
+      checkVisibility.mockRestore();
+    }
+  });
+
+  it("marks a quote shown with its context in a collapsed table in place, without unfolding the table for a folded twin row", async () => {
+    document.body.innerHTML = "";
+    const checkVisibility = stubCheckVisibility();
+    try {
+      const list = fakeList(() => undefined);
+      const node = list.getScrollableNode() as HTMLElement;
+      node.innerHTML = `<div data-citation-source="iteration-1:text"><div data-collapsed="true"><table><tr><td>Restart the pool</td></tr><tr style="display: none"><td>Restart the pool</td></tr></table></div></div>`;
+      const table = node.querySelector<HTMLElement>("[data-collapsed]")!;
+      const onSettled = vi.fn();
       revealCitationInList({ citation: { ...citation, text: "pool", prefix: "Restart the ", suffix: "", start: 29, end: 33 }, messages: [], list, onSettled });
       await waitFor(() => { expect(onSettled).toHaveBeenCalled(); });
       expect(onSettled).toHaveBeenCalledWith("highlighted");
       expect(table.getAttribute("data-collapsed")).toBe("true");
       expect(document.getSelection()?.anchorNode?.parentElement?.closest("tr")?.hasAttribute("style")).toBe(false);
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      checkVisibility.mockRestore();
     }
   });
 
@@ -615,10 +740,7 @@ describe("going to a citation's source in a virtualized list", () => {
 
   it("unfolds a reloaded answer's collapsed table to reach a quote in a folded row", async () => {
     document.body.innerHTML = "";
-    Object.defineProperty(Element.prototype, "checkVisibility", {
-      configurable: true,
-      value(this: Element): boolean { return getComputedStyle(this).display !== "none" && (this.parentElement?.checkVisibility() ?? true); },
-    });
+    const checkVisibility = stubCheckVisibility();
     try {
       const list = fakeList(() => {
         const node = list.getScrollableNode() as HTMLElement;
@@ -634,7 +756,7 @@ describe("going to a citation's source in a virtualized list", () => {
       revealCitationInList({ citation: folded, messages: [reloadedMessage("message-7", "| Host |\n| --- |\n| host-01 |\n| host-11 |")], list, onSettled });
       await waitFor(() => { expect(onSettled).toHaveBeenCalledWith("highlighted"); });
     } finally {
-      Reflect.deleteProperty(Element.prototype, "checkVisibility");
+      checkVisibility.mockRestore();
     }
   });
 

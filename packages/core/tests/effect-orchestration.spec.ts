@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OrchestrationError,
+  type OrchestrationTraceEvent,
   runOrchestratedOperation,
 } from "../src/features/agent-runtime/shared/effect-orchestration";
 
@@ -25,7 +26,7 @@ describe("runOrchestratedOperation", () => {
         }),
     });
 
-    await expect(operation).rejects.toMatchObject<Partial<OrchestrationError>>({
+    await expect(operation).rejects.toMatchObject({
       kind: "timeout",
       operation: "test operation",
     });
@@ -54,7 +55,7 @@ describe("runOrchestratedOperation", () => {
 
     controller.abort();
 
-    await expect(operation).rejects.toMatchObject<Partial<OrchestrationError>>({
+    await expect(operation).rejects.toMatchObject({
       kind: "cancelled",
       operation: "test operation",
     });
@@ -70,14 +71,14 @@ describe("runOrchestratedOperation", () => {
       },
     });
 
-    await expect(operation).rejects.toMatchObject<Partial<OrchestrationError>>({
+    await expect(operation).rejects.toMatchObject({
       kind: "rate_limited",
       operation: "provider request",
     });
   });
 
   it("emits a safe structured trace for a terminal operation outcome", async () => {
-    const traces: Array<Record<string, unknown>> = [];
+    const traces: OrchestrationTraceEvent[] = [];
 
     await runOrchestratedOperation({
       operation: "provider request",

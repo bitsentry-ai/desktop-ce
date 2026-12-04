@@ -1,3 +1,4 @@
+import type { DbRow } from "../desktop/desktop-database-client";
 import {
   globalVariableInputSchema,
   globalVariablePatchSchema,
@@ -11,7 +12,7 @@ const DESKTOP_SCOPE = {
   owner: 'local_app',
 } as const
 
-type GlobalVariableRow = Record<string, unknown>
+type GlobalVariableRow = DbRow
 type ResolvedGlobalDefinition = {
   key: string
   secure?: boolean
@@ -50,7 +51,7 @@ export interface DesktopGlobalVariablesDb {
         updatedAt: string
       }
     }): Promise<GlobalVariableRow>
-    delete(args: { where: { id: string } }): Promise<unknown>
+    delete(args: { where: { id: string } }): Promise<GlobalVariableRow>
   }
 }
 
@@ -111,7 +112,7 @@ function resolveNextValue(
   parsed: GlobalVariablePatch,
   current: GlobalVariable,
 ): string | undefined {
-  if (Object.prototype.hasOwnProperty.call(parsed, 'value')) {
+  if (Object.hasOwn(parsed, 'value')) {
     return parsed.value
   }
 

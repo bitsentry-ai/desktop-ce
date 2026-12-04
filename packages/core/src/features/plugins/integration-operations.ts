@@ -1,10 +1,12 @@
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { z } from "zod";
 import { readNamesResource } from "./integration-resources";
 import { buildPluginInputSchema } from "./desktop-plugin-registry";
 import type { ItopTicketMapping } from "./itop-ticket-mapping";
 import type { IntegrationConnection } from "./integration-connections";
 import { customerReportOrigin, ticketWriteOperationSchema } from "./itop-ticket-mapping";
-import { readItopTicketState } from "./itop-ticket-state";
+import { readItopTicketState } from "./read-itop-ticket-state";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "./plugins.types";
 import {
   CustomerReportLinkError, customerReportCorrected, customerReportLinkDecision, customerReportProvenance, customerReportRefusal, customerReportSummarySchema,
@@ -14,7 +16,7 @@ import {
 export const integrationOperationSchema = z.object({
   id: z.uuid(), threadId: z.string().min(1), connectionId: z.uuid(),
   connectionName: z.string(), target: z.string(), pluginId: z.string(), actionId: z.string(),
-  input: z.record(z.string(), z.unknown()), publicUpdate: z.boolean(), requiresCloseRequest: z.boolean(),
+  input: jsonObjectSchema, publicUpdate: z.boolean(), requiresCloseRequest: z.boolean(),
   // Kept from the preview so approval can refuse when the plugin or the connection changed since.
   pluginVersion: z.string(), connectionRevision: z.string().optional(), ticketOperation: ticketWriteOperationSchema.optional(),
   // The customer report this ticket create carries in its private log.
@@ -23,7 +25,7 @@ export const integrationOperationSchema = z.object({
   createdAt: z.string(), updatedAt: z.string(), result: z.unknown().optional(), message: z.string().optional(),
 });
 export type IntegrationOperation = z.infer<typeof integrationOperationSchema>;
-export type IntegrationWriteRequest = { connectionId: string; actionId: string; input: Record<string, unknown> };
+export type IntegrationWriteRequest = { connectionId: string; actionId: string; input: JsonInputObject };
 export type IntegrationWriteMeta = { ticketOperation?: z.infer<typeof ticketWriteOperationSchema>; customerReportId?: string };
 type OperationPatch = Pick<IntegrationOperation, "status" | "updatedAt"> & Partial<Pick<IntegrationOperation, "result" | "message">>;
 export interface IntegrationOperationStore {
@@ -37,7 +39,7 @@ export interface IntegrationOperationStore {
     approveAndClaim(id: string): Promise<string | null>;
     heartbeat(id: string, token: string): Promise<boolean>;
     finish(id: string, token: string, patch: OperationPatch): Promise<boolean>;
-    expire(): Promise<unknown>;
+    expire(): Promise<string[]>;
   };
   transition(id: string, expected: IntegrationOperation["status"], patch: Pick<IntegrationOperation, "status" | "updatedAt"> & Partial<Pick<IntegrationOperation, "result" | "message">>, expectedUpdatedAt?: string): Promise<boolean>;
 }
@@ -68,7 +70,7 @@ function lifecycleTransition(runtime: IntegrationWriteRuntime, ticketOperation: 
 
 export function classify(runtime: IntegrationWriteRuntime, request: IntegrationWriteRequest, ticketOperation: IntegrationWriteMeta["ticketOperation"]) {
   const mapping = runtime.connection.ticketMapping;
-  const fields = runtime.plugin.id === "itop" ? z.record(z.string(), z.unknown()).parse(request.input.fields ?? {}) : {};
+  const fields = runtime.plugin.id === "itop" ? jsonObjectSchema.parse(request.input.fields ?? {}) : {};
   if (runtime.plugin.id === "itop") {
     if (mapping === undefined || request.input.class !== mapping.className) throw new Error("Configure a matching ticket mapping before approving writes.");
     // Direct state changes bypass configured lifecycle semantics and are never approved. The state attribute is
@@ -119,7 +121,7 @@ export function assertCustomerReportWrite(runtime: Pick<IntegrationWriteRuntime,
   if (runtime.plugin.id !== "itop" || mapping === undefined || request.actionId !== "create_object" || meta.ticketOperation !== "create") {
     throw new Error("A customer report can only be attached to a new iTop ticket.");
   }
-  const fields = z.record(z.string(), z.unknown()).parse(request.input.fields ?? {});
+  const fields = jsonObjectSchema.parse(request.input.fields ?? {});
   if (mapping.publicLogField in fields) throw new Error("A customer report ticket cannot write the public log.");
   const entry = z.object({ add_item: z.object({ message: z.string(), format: z.literal("text") }).strict() }).strict().safeParse(fields[mapping.internalLogField]);
   if (!entry.success || entry.data.add_item.message !== customerReportProvenance(report)) throw new Error("The customer report must be recorded unchanged in the private log.");
@@ -145,9 +147,15 @@ export class IntegrationOperationService {
       }
     }
     const current = await this.store.list(threadId);
-    return current.map((row) => row.status === "uncertain" && (activeExecutions.get(row.id) ?? 0) > 0
-      ? { ...row, message: "The original write is still running. Wait for it to finish before reconciling." }
-      : row);
+    return current.map((row) => {
+      if (row.status === "uncertain" && (activeExecutions.get(row.id) ?? 0) > 0) {
+        return {
+          ...row,
+          message: "The original write is still running. Wait for it to finish before reconciling.",
+        };
+      }
+      return row;
+    });
   }
 
   async propose(threadId: string, request: IntegrationWriteRequest, meta: IntegrationWriteMeta = {}, renewalOf?: string): Promise<IntegrationOperation> {
@@ -308,9 +316,9 @@ function compareKeys(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
-export function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => compareKeys(a, b)).map(([key, item]) => [key, canonical(item)]));
+export function canonical<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(canonical) as T;
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => compareKeys(a, b)).map(([key, item]) => [key, canonical(item)])) as T;
   return value;
 }
 async function proposalId(value: unknown): Promise<string> {
@@ -365,12 +373,12 @@ export function remoteWriteOutcome(result: DesktopPluginExecutionResult, request
     if (request.actionId === "create_object") return { status: "uncertain", result: result.data, message: UNCONFIRMED };
   }
   const refused = [400, 401, 403, 404, 409, 422, 429].includes(result.status);
-  const reasons: Record<number, string> = { 401: "credentials_rejected", 403: "credentials_rejected", 409: "stale_resource" };
+  const reasons = new Map([[401, "credentials_rejected"], [403, "credentials_rejected"], [409, "stale_resource"]]);
   if (!refused) return { status: "uncertain", result: result.data, message: UNCONFIRMED };
-  return { status: "failed", result: result.data, message: reasons[result.status] ?? "remote_rejected" };
+  return { status: "failed", result: result.data, message: reasons.get(result.status) ?? "remote_rejected" };
 }
 
-function validateTicketFields(mapping: ItopTicketMapping, request: IntegrationWriteRequest, fields: Record<string, unknown>) {
+function validateTicketFields(mapping: ItopTicketMapping, request: IntegrationWriteRequest, fields: JsonObject) {
   const operations: Array<keyof ItopTicketMapping["requiredFields"]> = [];
   if (request.actionId === "create_object") operations.push("create");
   for (const operation of ["acknowledge", "assign", "resolve", "close"] as const) {

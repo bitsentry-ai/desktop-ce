@@ -1,17 +1,22 @@
 import type { ErrorSourceType } from "./desktop-error-sources.types";
 import type { DesktopPluginDescriptor, DesktopPluginRuntimeService } from "../plugins";
+import { z } from "zod";
+
+export const errorSourceProviderActionKeySchema = z.enum([
+  "buildAuthorizeUrl",
+  "exchangeCodeForToken",
+  "refreshToken",
+  "listOrganizations",
+  "listProjects",
+  "getProject",
+  "queryIssues",
+  "listIssues",
+  "listIssueEvents",
+  "searchAlerts",
+]);
 
 export type ErrorSourceProviderActionKey =
-  | "buildAuthorizeUrl"
-  | "exchangeCodeForToken"
-  | "refreshToken"
-  | "listOrganizations"
-  | "listProjects"
-  | "getProject"
-  | "queryIssues"
-  | "listIssues"
-  | "listIssueEvents"
-  | "searchAlerts";
+  z.infer<typeof errorSourceProviderActionKeySchema>;
 
 function toSnakeCase(action: ErrorSourceProviderActionKey): string {
   return action.replace(/[A-Z]/g, (character) => `_${character.toLowerCase()}`);

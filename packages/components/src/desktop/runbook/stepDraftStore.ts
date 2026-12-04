@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 import type { RunbookActionRecord } from "../../services";
 
 /**
@@ -18,7 +19,7 @@ function storageKey(runbookId: string): string {
   return `${KEY_PREFIX}${runbookId}`;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

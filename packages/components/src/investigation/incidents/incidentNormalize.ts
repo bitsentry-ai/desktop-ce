@@ -1,7 +1,8 @@
+import type { JsonObject } from '../../json.types'
 import { markdownToPlainText } from "../../lib/plainText";
-import { citationsToPlainText } from "../../chat/citations";
+import { citationsToPlainText } from "@bitsentry-ce/core/features/chat/citations";
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
-import type { ModelCatalogProviderKey } from "../../llm/modelCatalog";
+import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   AccessLevel,
   AgentActivityPhase,
@@ -150,8 +151,8 @@ export function normalizeIncidents(parsed: unknown[]): IncidentThread[] {
 }
 
 export function normalizeIncidentTokenUsageMap(
-  input: Record<string, unknown>,
-): Record<string, AgentThreadTokenUsage> {
+  input: JsonObject,
+){
   const normalized: Record<string, AgentThreadTokenUsage> = {};
   for (const [incidentId, value] of Object.entries(input)) {
     const usage = asRecord(value);
@@ -185,10 +186,8 @@ export function normalizeIncidentTokenUsageMap(
       entry.contextLimit = usage.contextLimit;
     }
     const rawBudget = usage.sandboxTokenBudget;
-    if (asRecord(rawBudget) !== null) {
-      entry.sandboxTokenBudget = rawBudget as NonNullable<
-        AgentThreadTokenUsage["sandboxTokenBudget"]
-      >;
+    if (isSandboxTokenBudget(rawBudget)) {
+      entry.sandboxTokenBudget = rawBudget;
     }
 
     normalized[incidentId] = entry;
@@ -196,11 +195,35 @@ export function normalizeIncidentTokenUsageMap(
   return normalized;
 }
 
+type SandboxTokenBudget = NonNullable<AgentThreadTokenUsage["sandboxTokenBudget"]>;
+const SANDBOX_BUDGET_NUMBER_FIELDS = [
+  "estimatedTokens", "estimatedRequestTokens", "estimatedTotalTokens", "limit",
+  "inputLimit", "outputBudget", "toolReserve", "safetyMargin", "droppedMessageCount",
+] as const;
+
+function isSandboxTokenBudget(value: unknown): value is SandboxTokenBudget {
+  const record = asRecord(value);
+  if (record === null) return false;
+  for (const key of SANDBOX_BUDGET_NUMBER_FIELDS) {
+    if (typeof record[key] !== "number") return false;
+  }
+  const reserves = asRecord(record.reserves);
+  if (reserves === null || typeof reserves.outputBudget !== "number" ||
+    typeof reserves.toolReserve !== "number" || typeof reserves.safetyMargin !== "number") return false;
+  if (record.decision !== "sent" && record.decision !== "compacted" && record.decision !== "rejected") return false;
+  if (typeof record.reason !== "string" || typeof record.compacted !== "boolean") return false;
+  if (!Array.isArray(record.droppedToolCallReferences)) return false;
+  return record.droppedToolCallReferences.every((reference) => {
+    const item = asRecord(reference);
+    return item !== null && typeof item.id === "string" && typeof item.name === "string";
+  });
+}
+
 export function updateIncidentTokenUsage(
   tokenUsageByIncident: Record<string, AgentThreadTokenUsage>,
   incidentId: string,
   tokenUsage: AgentThreadTokenUsage,
-): Record<string, AgentThreadTokenUsage> {
+){
   const current = tokenUsageByIncident[incidentId];
   if (tokenUsage.kind === "estimate" && current !== undefined) {
     return tokenUsageByIncident;
@@ -412,7 +435,7 @@ function migrateMessage(msg: unknown, fallbackId: string = crypto.randomUUID()):
  * Migrate legacy ChatMessage format to new iterations-based format.
  * Legacy messages had streamText/startedAt directly on agent message.
  */
-function migrateMessageBody(record: Record<string, unknown> | null): ChatMessage {
+function migrateMessageBody(record: JsonObject | null): ChatMessage {
   if (record === null) {
     return { kind: "user", text: "" };
   }
@@ -469,9 +492,10 @@ function migrateMessageBody(record: Record<string, unknown> | null): ChatMessage
 }
 
 export function normalizeIncidentMessagesMap(
-  input: Record<string, unknown>,
-): Record<string, ChatMessage[]> {
+  input: unknown,
+){
   const migrated: Record<string, ChatMessage[]> = {};
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return migrated;
   for (const [key, msgs] of Object.entries(input)) {
     if (!Array.isArray(msgs)) continue;
     migrated[key] = msgs.map((message, index) => migrateMessage(message, `${key}:${String(index)}`));

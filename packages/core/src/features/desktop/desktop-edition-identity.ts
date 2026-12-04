@@ -1,4 +1,10 @@
-export type DesktopEdition = 'ce' | 'pro'
+import { z } from "zod";
+
+export const desktopEditionSchema = z.enum([
+  "ce",
+  "pro",
+]);
+export type DesktopEdition = z.infer<typeof desktopEditionSchema>
 
 export interface DesktopEditionIdentity {
   appDataName: string

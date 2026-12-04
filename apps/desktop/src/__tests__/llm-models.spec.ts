@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerDesktopManagedLlmModelHandler } from '../main/platform/app/electron/llm-models'
+import { registerDesktopManagedLlmModelHandler, type DesktopManagedLlmIpcMain } from '../main/platform/app/electron/register-desktop-managed-llm-model-handler'
+
+type ModelListHandler = Parameters<DesktopManagedLlmIpcMain['handle']>[1]
 
 describe('desktop managed LLM model handler', () => {
   afterEach(() => {
@@ -7,9 +9,9 @@ describe('desktop managed LLM model handler', () => {
   })
 
   it('registers the CE IPC channel and returns live Anthropic models', async () => {
-    const handlers = new Map<string, (...args: unknown[]) => unknown>()
-    const ipcMain = {
-      handle(channel: string, handler: (...args: unknown[]) => unknown) {
+    const handlers = new Map<string, ModelListHandler>()
+    const ipcMain: DesktopManagedLlmIpcMain = {
+      handle(channel: string, handler: ModelListHandler) {
         handlers.set(channel, handler)
       },
     }

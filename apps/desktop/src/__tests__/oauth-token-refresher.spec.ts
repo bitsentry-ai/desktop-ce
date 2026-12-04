@@ -1,10 +1,11 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SqliteErrorSourcesRepositoryAdapter } from '@bitsentry-ce/core/features/error-sources/desktop-sqlite-error-sources.adapter'
 import {
   refreshSourceAccessToken,
   type RefreshAccessTokenInput,
-} from '@bitsentry-ce/core/features/error-sources/desktop-oauth-token-refresher'
+} from '@bitsentry-ce/core/features/error-sources/refresh-source-access-token'
 import {
   DesktopPluginRuntimeService,
   type DesktopPluginDescriptor,
@@ -20,11 +21,8 @@ function createOAuthPluginRuntime(input: {
     envClientSecretName: string
     publicClient: boolean
   }
-  refreshResult?: Record<string, unknown>
-}): {
-  runtime: DesktopPluginRuntimeService
-  executeAction: ReturnType<typeof vi.fn>
-} {
+  refreshResult?: JsonObject
+}) {
   const descriptor: DesktopPluginDescriptor = {
     id: input.pluginId,
     name: input.pluginId,

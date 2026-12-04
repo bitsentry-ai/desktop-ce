@@ -22,7 +22,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { parseHostToolError } from "@bitsentry-ce/core/shared/host-tool-error";
+import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-error";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
@@ -33,7 +33,7 @@ import { TurnStopContext } from "./turnStop";
 import { useDisclosure } from "./disclosureStore";
 import { CITATION_SOURCE_ATTRIBUTE } from "./citationDom";
 import type { ChatMessage, ToolCallCard } from "./types";
-import { renderJsonEvidence } from "./JsonEvidenceBlock";
+import { renderJsonEvidence } from "./renderJsonEvidence";
 import { StructuredValue } from "../runbook/StructuredValue";
 import { detectRunOutputFormat } from "../runbook/runOutputFormat";
 
@@ -173,9 +173,10 @@ function ToolRow({ card, messageId }: { card: ToolCallCard; messageId: string })
       }}
     >
       <RowLine
-        icon={failed
-          ? <span role="img" aria-label={t("common.chat.tools.failed")}><ToolIcon kind={kind} /></span>
-          : <ToolIcon kind={kind} />}
+        icon={<>
+          {failed && <span role="img" aria-label={t("common.chat.tools.failed")}><ToolIcon kind={kind} /></span>}
+          {!failed && <ToolIcon kind={kind} />}
+        </>}
         label={
           <span className={cn("block truncate", running && "live-tool-shine", failed && "text-destructive")}>
             {toolLabel(card, t)}
@@ -334,9 +335,10 @@ export function TurnTimeline({
 
   let foldRow: ReactNode = null;
   if (timeline.foldedRows.length > 0) {
-    const label = timeline.workedMs === null
-      ? t("common.chat.tools.worked")
-      : t("common.chat.tools.workedFor", { duration: formatDuration(timeline.workedMs) });
+    let label = t("common.chat.tools.worked");
+    if (timeline.workedMs !== null) {
+      label = t("common.chat.tools.workedFor", { duration: formatDuration(timeline.workedMs) });
+    }
     foldRow = (
       <div className="flex items-center gap-1 border-b border-border/60 pb-2 pt-1">
         <button

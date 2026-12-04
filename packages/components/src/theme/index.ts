@@ -1,4 +1,4 @@
-export { ThemeProvider } from "./ThemeProvider";
+export { toggleTheme, ThemeProvider } from "./ThemeProvider";
 export { useOptionalTheme, useTheme } from "./useTheme";
 export type {
   Theme,

@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json";
 import { telemetryActionConfigWithCliSchema } from "./runbooks.schemas";
 import type {
   RunbookActionParameter,
@@ -9,33 +10,47 @@ import { MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from "./desktop-runbook.types";
 import { isGoTemplateKeyword } from "./resolver";
 import type { DesktopPluginDescriptor } from "../plugins/plugins.types";
 import { resolveCatalogModel, resolveCatalogModelForProvider } from "../llm/modelCatalog";
+import { z } from "zod";
+
+export const runbookAuthoringProposalKindSchema = z.enum([
+  "edit_existing_runbook",
+  "create_new_runbook",
+]);
 
 export type RunbookAuthoringProposalKind =
-  | "edit_existing_runbook"
-  | "create_new_runbook";
+  z.infer<typeof runbookAuthoringProposalKindSchema>;
+export const runbookAuthoringProposalStatusSchema = z.enum([
+  "pending_approval",
+  "approved",
+  "rejected",
+  "revision_requested",
+]);
 
 export type RunbookAuthoringProposalStatus =
-  | "pending_approval"
-  | "approved"
-  | "rejected"
-  | "revision_requested";
+  z.infer<typeof runbookAuthoringProposalStatusSchema>;
+export const runbookAuthoringRiskLabelSchema = z.enum([
+  "shell",
+  "http_write",
+  "webhook",
+  "external_source",
+  "secret_consuming",
+  "local_ai",
+  "unsupported",
+]);
 
 export type RunbookAuthoringRiskLabel =
-  | "shell"
-  | "http_write"
-  | "webhook"
-  | "external_source"
-  | "secret_consuming"
-  | "local_ai"
-  | "unsupported";
+  z.infer<typeof runbookAuthoringRiskLabelSchema>;
+export const runbookAuthoringOperationTypeSchema = z.enum([
+  "create_runbook",
+  "update_metadata",
+  "add_action",
+  "update_action",
+  "delete_action",
+  "reorder_actions",
+]);
 
 export type RunbookAuthoringOperationType =
-  | "create_runbook"
-  | "update_metadata"
-  | "add_action"
-  | "update_action"
-  | "delete_action"
-  | "reorder_actions";
+  z.infer<typeof runbookAuthoringOperationTypeSchema>;
 
 export interface RunbookAuthoringOperation {
   id: string;
@@ -326,15 +341,13 @@ function actionTextContainsFindingValues(
 }
 
 // Lookups of existing Wazuh records. Literal IDs only, so a template cannot name another action at run time.
-const EXISTING_RECORD_LOOKUPS: Readonly<Record<string, readonly string[]>> = {
-  wazuh: ["query_issues", "search_alerts", "summarize_vulnerabilities", "list_vulnerabilities"],
-};
+const WAZUH_EXISTING_RECORD_LOOKUPS = ["query_issues", "search_alerts", "summarize_vulnerabilities", "list_vulnerabilities"];
 
 /** A query that names a finding's CVE and package reads the existing record; it does not evaluate the finding. */
 function isExistingRecordLookup(action: RunbookActionRecord): boolean {
   return (
     action.type === "plugin" &&
-    EXISTING_RECORD_LOOKUPS[normalizeString(action.pluginId)]?.includes(normalizeString(action.pluginActionId)) === true
+    normalizeString(action.pluginId) === "wazuh" && WAZUH_EXISTING_RECORD_LOOKUPS.includes(normalizeString(action.pluginActionId))
   );
 }
 
@@ -468,19 +481,18 @@ function cloneRunbook(runbook: RunbookRecord): MutableRunbook {
   };
 }
 
+function cloneOptionalValue<T>(value: T | undefined): T | undefined {
+  if (value === undefined) return undefined;
+  return structuredClone(value);
+}
+
 function cloneAction(action: RunbookActionRecord): RunbookActionRecord {
   return {
     ...action,
     headers: action.headers?.map((header) => ({ ...header })),
     parameters: action.parameters?.map((parameter) => ({ ...parameter })),
-    logFilter:
-      action.logFilter === undefined
-        ? undefined
-        : JSON.parse(JSON.stringify(action.logFilter)),
-    telemetryConfig:
-      action.telemetryConfig === undefined
-        ? undefined
-        : JSON.parse(JSON.stringify(action.telemetryConfig)),
+    logFilter: cloneOptionalValue(action.logFilter),
+    telemetryConfig: cloneOptionalValue(action.telemetryConfig),
   };
 }
 
@@ -541,9 +553,8 @@ function reconcileStepOutputPlaceholders(
   const outputReferencePattern = /\$\{steps\.(\d+)\.output\}/g;
 
   return actions.map((action, actionIndex) => {
-    const actionIds = updatedActionIds.has(normalizeString(action.id))
-      ? referenceActionIds
-      : originalActionIds;
+    let actionIds = originalActionIds;
+    if (updatedActionIds.has(normalizeString(action.id))) actionIds = referenceActionIds;
     const normalizeValue = (value: string | undefined): string | undefined =>
       value?.replace(outputReferencePattern, (match, referenceIndexText: string) => {
         const referenceId = actionIds[Number(referenceIndexText)];
@@ -603,7 +614,7 @@ function stableSerialize(value: unknown): string {
   }
 
   if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
+    const entries = Object.entries(value as JsonObject)
       .filter(([, entryValue]) => entryValue !== undefined)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(
@@ -710,10 +721,7 @@ function getRemovedDraftActionWarnings(
 function buildDraftActionDiffs(
   parentRunbook: RunbookRecord,
   proposedRunbook: RunbookRecord,
-): {
-  operationDiffs: RunbookAuthoringOperationDiff[];
-  warnings: string[];
-} {
+) {
   const parentActions = new Map(
     parentRunbook.actions.map((action) => [normalizeString(action.id), action] as const),
   );
@@ -857,9 +865,12 @@ function validateLlmActionFields(action: RunbookActionRecord, errors: string[]):
   if (model.length === 0 || /^\{\{[^{}]+\}\}$/.test(model)) return;
   if (action.llmProviderKey === "openai_compatible") return;
 
-  const resolved = action.llmProviderKey === undefined
-    ? resolveCatalogModel(model)
-    : resolveCatalogModelForProvider(action.llmProviderKey, model);
+  let resolved: ReturnType<typeof resolveCatalogModel>;
+  if (action.llmProviderKey === undefined) {
+    resolved = resolveCatalogModel(model);
+  } else {
+    resolved = resolveCatalogModelForProvider(action.llmProviderKey, model);
+  }
   if (resolved === undefined) {
     errors.push(`LLM action "${action.title}" references unknown model "${model}". Use a model ID or display name from the catalog.`);
     return;
@@ -1258,10 +1269,10 @@ export function createRunbookCreationProposal(
     input.normalizedFindings,
   );
 
-  const draftDiffs =
-    input.parentRunbook === undefined
-      ? undefined
-      : buildDraftActionDiffs(input.parentRunbook, proposedRunbook);
+  let draftDiffs: ReturnType<typeof buildDraftActionDiffs> | undefined;
+  if (input.parentRunbook !== undefined) {
+    draftDiffs = buildDraftActionDiffs(input.parentRunbook, proposedRunbook);
+  }
   const validation = validateRunbook(proposedRunbook);
   if (draftDiffs !== undefined) {
     validation.warnings.push(...draftDiffs.warnings);
@@ -1312,7 +1323,7 @@ type RunbookOperationApprovalProposal = {
 function selectApprovedOperations(
   proposal: RunbookOperationApprovalProposal,
   approvedOperationIds: string[] | undefined,
-): { approvedOperationIds: string[]; selectedOperations: RunbookAuthoringOperation[] } {
+) {
   const allOperationIds = proposal.operationDiffs.map((diff) => diff.operationId);
   const selectedOperationIds = approvedOperationIds ?? allOperationIds;
   const selectedOperationIdSet = new Set(selectedOperationIds);
@@ -1338,7 +1349,7 @@ function applyApprovedOperations(input: {
   approvedOperationIds: string[] | undefined;
   revisionNumber: number;
   updatedAt: string;
-}): { approvedOperationIds: string[]; runbook: RunbookRecord } {
+}) {
   const { approvedOperationIds, selectedOperations } = selectApprovedOperations(
     input.proposal,
     input.approvedOperationIds,
@@ -1465,6 +1476,11 @@ export function requestRunbookAuthoringRevision(
   };
 }
 
+function cloneOptionalRunbook(runbook: RunbookRecord | undefined): MutableRunbook | undefined {
+  if (runbook === undefined) return undefined;
+  return cloneRunbook(runbook);
+}
+
 function cloneProposalForRestore(
   proposal: RunbookAuthoringProposal,
 ): RunbookAuthoringProposal {
@@ -1473,10 +1489,7 @@ function cloneProposalForRestore(
       ...proposal,
       proposedRunbook: cloneRunbook(proposal.proposedRunbook),
       operations: proposal.operations?.map(cloneOperation),
-      originalRunbook:
-        proposal.originalRunbook === undefined
-          ? undefined
-          : cloneRunbook(proposal.originalRunbook),
+      originalRunbook: cloneOptionalRunbook(proposal.originalRunbook),
       operationDiffs: proposal.operationDiffs.map((diff) => ({ ...diff })),
       validation: {
         ...proposal.validation,

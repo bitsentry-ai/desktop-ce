@@ -2,6 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunbookAuthoringProposalCards } from "@bitsentry-ce/components/investigation/Incidents";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
@@ -10,8 +11,10 @@ import type {
   AgentServicePort,
   RunbookAuthoringProposalReview,
 } from "@bitsentry-ce/components/services/contracts";
+import { subscribeToRunbookCatalogUpdates } from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-const translations: Record<string, string> = {
+const translations = new Map<string, string>(Object.entries({
   "common.incidents.approve": "Approve",
   "common.incidents.deny": "Deny",
   "common.incidents.suggest": "Suggest",
@@ -25,16 +28,13 @@ const translations: Record<string, string> = {
   "common.incidents.savedAs": "Saved as {{title}}",
   "common.incidents.reviseNewRunbookProposal": "Revise create-kind proposal {{proposalId}}: {{requestedEdit}}. Use propose_runbook_create, not propose_runbook_edit, because the draft was never saved.",
   "common.incidents.reviseExistingRunbookProposal": "Revise edit-kind proposal {{proposalId}}: {{requestedEdit}}. Use propose_runbook_edit for target {{targetRunbookId}}.",
-};
+} satisfies Record<string, string>));
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) =>
-      (translations[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
-        String(options?.[name] ?? ""),
-      ),
-  }),
-}));
+spyOnTranslation((key, options) =>
+  (translations.get(key) ?? key).replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+    String(options?.[name] ?? ""),
+  ),
+);
 
 afterEach(() => {
   cleanup();
@@ -121,13 +121,15 @@ function renderCards(
   onRevisionRequested = vi.fn(),
 ) {
   return render(
+    <QueryClientProvider client={new QueryClient()}>
     <RunbookAuthoringProposalCards
       agent={agent}
       incidentId="incident-1"
       sessionId="session-1"
       message={messageFor(proposal)}
       onRevisionRequested={onRevisionRequested}
-    />,
+    />
+    </QueryClientProvider>,
   );
 }
 
@@ -138,6 +140,7 @@ describe("RunbookAuthoringProposalCards permissions", () => {
   function renderAs(permissions: Parameters<typeof BitsentryServicesProvider>[0]["permissions"]) {
     const agent = makeAgent();
     render(
+      <QueryClientProvider client={new QueryClient()}>
       <BitsentryServicesProvider services={{} as never} permissions={permissions}>
         <RunbookAuthoringProposalCards
           agent={agent}
@@ -146,7 +149,8 @@ describe("RunbookAuthoringProposalCards permissions", () => {
           message={messageFor(makeProposal())}
           onRevisionRequested={vi.fn()}
         />
-      </BitsentryServicesProvider>,
+      </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
     return agent;
   }
@@ -226,7 +230,7 @@ describe("RunbookAuthoringProposalCards", () => {
       actions: [],
     };
     const onRunbooksUpdated = vi.fn();
-    window.addEventListener("bitsentry:runbooks-updated", onRunbooksUpdated);
+    const stopRunbooksUpdated = subscribeToRunbookCatalogUpdates(onRunbooksUpdated);
     const agent = makeAgent({
       listRunbookAuthoringProposals: vi
         .fn()
@@ -244,9 +248,9 @@ describe("RunbookAuthoringProposalCards", () => {
 
     expect(await screen.findByText("Saved as Saved service status")).toBeTruthy();
     expect(onRunbooksUpdated).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: { runbook: savedRunbook } }),
+      expect.objectContaining({ runbook: savedRunbook }),
     );
-    window.removeEventListener("bitsentry:runbooks-updated", onRunbooksUpdated);
+    stopRunbooksUpdated();
   });
 
   it("sends create-kind revision guidance back to the chat", async () => {

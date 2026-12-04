@@ -69,7 +69,7 @@ export function KeyboardShortcutsList({ commands, searchable = true, className }
       )}
       {groups.map(({ group, rows: groupRows }) => {
         const headingId = `${baseId}-${group}`;
-        const labelKey = SHORTCUT_GROUP_LABEL_KEYS[group];
+        const labelKey = SHORTCUT_GROUP_LABEL_KEYS.get(group);
         return (
           <section key={group} aria-labelledby={headingId} className="flex flex-col gap-2">
             <h3 id={headingId} className="text-sm font-semibold text-foreground">

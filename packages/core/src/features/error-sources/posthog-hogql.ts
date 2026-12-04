@@ -1,3 +1,4 @@
+import { jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
 /**
  * Pure / framework-free helpers shared by the desktop, backend, and worker
  * PostHog adapters. These cover error-body parsing, HogQL string escaping,
@@ -16,12 +17,12 @@ function nullToUndefined<T>(value: T | null | undefined): T | undefined {
   return value;
 }
 
-function unknownRecord(value: unknown): Record<string, unknown> | undefined {
+function unknownRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function postHogCellToString(value: unknown): string | null {
@@ -228,10 +229,11 @@ export function toIsoOrNow(value: unknown): string {
 export function rowToObject(
   row: unknown[],
   columns: string[],
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+): JsonInputObject {
+  const out: JsonInputObject = {};
   for (let i = 0; i < columns.length; i += 1) {
-    out[columns[i]] = row[i];
+    const value = row[i];
+    out[columns[i]] = value === undefined ? undefined : jsonValueSchema.parse(value);
   }
   return out;
 }
@@ -244,10 +246,10 @@ export function rowToObject(
 export function mapPostHogLevelToCanonical(value: unknown): string {
   const normalized = postHogCellToString(value)?.toLowerCase();
   if (normalized === undefined) return "error";
-  return POSTHOG_LEVELS[normalized] ?? "error";
+  return POSTHOG_LEVELS.get(normalized) ?? "error";
 }
 
-const POSTHOG_LEVELS: Record<string, string> = {
+const POSTHOG_LEVELS = new Map<string, string>(Object.entries({
   critical: "fatal",
   fatal: "fatal",
   error: "error",
@@ -256,7 +258,7 @@ const POSTHOG_LEVELS: Record<string, string> = {
   info: "info",
   log: "info",
   debug: "debug",
-};
+}));
 
 /**
  * Extract a human-readable error message from a PostHog API error body.
@@ -285,7 +287,7 @@ function parsePostHogJsonErrorMessage(raw: string): string | null {
 
 function parseCursorRecord(
   cursor: string | undefined,
-): Record<string, unknown> {
+): JsonObject {
   if (cursor === undefined || cursor === "") return {};
   try {
     const parsed = JSON.parse(cursor);
@@ -315,7 +317,7 @@ function parseEventCursor(value: unknown): PostHogEventCursor | undefined {
 
 export function decodePerProjectIssueCursor(
   cursor: string | undefined,
-): Record<string, PostHogIssueCursor> {
+){
   const parsed = parseCursorRecord(cursor);
   const out: Record<string, PostHogIssueCursor> = {};
   for (const [projectId, value] of Object.entries(parsed)) {
@@ -333,7 +335,7 @@ export function encodePerProjectIssueCursor(
 
 export function decodePerProjectEventCursor(
   cursor: string | undefined,
-): Record<string, PostHogEventCursor> {
+){
   const parsed = parseCursorRecord(cursor);
   const out: Record<string, PostHogEventCursor> = {};
   for (const [projectId, value] of Object.entries(parsed)) {
@@ -354,10 +356,7 @@ export function encodePerProjectEventCursor(
  * into its components. When the id is not namespaced, `projectId` is
  * `undefined` and the whole id is treated as the fingerprint.
  */
-export function extractPostHogIssueFingerprint(issueId: string): {
-  projectId?: string;
-  fingerprint: string;
-} {
+export function extractPostHogIssueFingerprint(issueId: string){
   const colonIndex = issueId.indexOf(":");
   if (colonIndex < 0) {
     return { fingerprint: issueId };
@@ -370,11 +369,11 @@ export function extractPostHogIssueFingerprint(issueId: string): {
 
 function normalizeExceptionListEntries(
   exceptionList: unknown,
-): Array<Record<string, unknown>> {
-  const materialize = (value: unknown): Array<Record<string, unknown>> => {
+): Array<JsonObject> {
+  const materialize = (value: unknown): Array<JsonObject> => {
     if (Array.isArray(value)) {
       return value.filter(
-        (item): item is Record<string, unknown> =>
+        (item): item is JsonObject =>
           unknownRecord(item) !== undefined,
       );
     }
@@ -383,7 +382,7 @@ function normalizeExceptionListEntries(
     if (record !== undefined) {
       if (Array.isArray(record.values)) {
         return record.values.filter(
-          (item): item is Record<string, unknown> =>
+          (item): item is JsonObject =>
             unknownRecord(item) !== undefined,
         );
       }
@@ -406,10 +405,7 @@ function normalizeExceptionListEntries(
   return materialize(exceptionList);
 }
 
-function extractIssueTitlePartsFromExceptionList(exceptionList: unknown): {
-  exceptionType: string | null;
-  message: string | null;
-} {
+function extractIssueTitlePartsFromExceptionList(exceptionList: unknown) {
   for (const record of normalizeExceptionListEntries(exceptionList)) {
     const exceptionType = pickFirstString(record.type);
     const message = pickFirstString(record.value, record.message);
@@ -428,9 +424,9 @@ function extractIssueTitlePartsFromExceptionList(exceptionList: unknown): {
  * fingerprint so callers that need the un-namespaced id (e.g. event lookup)
  * don't have to re-split.
  */
-export function buildPostHogIssueRecord(
-  row: Record<string, unknown>,
-): Record<string, unknown> {
+export function buildPostHogIssueRecord(row: JsonObject): JsonObject;
+export function buildPostHogIssueRecord(row: JsonInputObject): JsonInputObject;
+export function buildPostHogIssueRecord(row: JsonInputObject): JsonInputObject {
   const fingerprint = pickFirstString(row.fingerprint, row.id) ?? "";
   const exceptionListParts = extractIssueTitlePartsFromExceptionList(
     row.exception_list,
@@ -456,7 +452,7 @@ export function buildPostHogIssueRecord(
   const environment = pickFirstString(row.environment);
   const projectId = pickFirstString(row.project_id);
   const lib = pickFirstString(row.lib);
-  const tags: Array<[string, unknown]> = [];
+  const tags: Array<[string, JsonValue]> = [];
   addTag(tags, "environment", environment);
   addTag(tags, "project", projectId);
   addTag(tags, "library", lib);
@@ -503,7 +499,7 @@ function buildPostHogIssueTitle(
 }
 
 function addTag(
-  tags: Array<[string, unknown]>,
+  tags: Array<[string, JsonValue]>,
   name: string,
   value: string | null,
 ): void {
@@ -535,7 +531,7 @@ function buildExceptionEntries(
   exceptionList: unknown,
   fallbackType: string | null,
   fallbackValue: string | null,
-): Array<{ type: string; data: { values: Array<Record<string, unknown>> } }> {
+): Array<{ type: string; data: { values: Array<JsonObject> } }> {
   const normalizedEntries = normalizeExceptionListEntries(exceptionList);
   if (normalizedEntries.length > 0) {
     const values = normalizedEntries.map((item) => ({
@@ -572,8 +568,8 @@ function buildExceptionEntries(
 
 /** Build a Sentry-shaped event record from a HogQL row. */
 export function buildPostHogEventRecord(
-  row: Record<string, unknown>,
-): Record<string, unknown> {
+  row: JsonObject,
+): JsonObject {
   const eventId = pickFirstString(row.uuid, row.id) ?? "";
   const dateCreated = toIsoOrNow(row.timestamp);
   const exceptionType = pickFirstString(row.exception_type);
@@ -593,12 +589,12 @@ export function buildPostHogEventRecord(
     message,
   );
 
-  const tags: Array<[string, unknown]> = [];
+  const tags: Array<[string, JsonValue]> = [];
   addTag(tags, "environment", environment);
   addTag(tags, "session_id", sessionId);
   addTag(tags, "library", lib);
 
-  const contexts: Record<string, unknown> = {};
+  const contexts: JsonObject = {};
   addNamedContext(contexts, "browser", browser);
   addNamedContext(contexts, "os", os);
   // PostHog's `$session_id` is a browsing-session identifier, not an
@@ -632,7 +628,7 @@ export function buildPostHogEventRecord(
 }
 
 function addNamedContext(
-  contexts: Record<string, unknown>,
+  contexts: JsonObject,
   name: string,
   value: string | null,
 ): void {
@@ -793,14 +789,14 @@ export function buildPostHogEventsHogQL(input: PostHogEventQueryInput): string {
     LIMIT ${String(input.limit + 1)}`;
 }
 
-export interface PerProjectIssueResult {
+export interface PerProjectIssueResult<Issue extends JsonInputObject = JsonObject> {
   projectId: string;
   /**
    * Issues fetched in this project, tagged with their incoming `__projectId`.
    * The tag is stripped before issues are returned to the caller.
    */
   issues: Array<{
-    issue: Record<string, unknown>;
+    issue: Issue;
     cursor?: PostHogIssueCursor;
   }>;
   /** Keyset cursor this fetch started at (the value already in the cursor). */
@@ -825,14 +821,10 @@ export interface PerProjectIssueResult {
  * would either skip rows from quieter projects or replay rows from busier
  * ones.
  */
-export function mergePostHogIssuesByRecency(
-  perProjectResults: Array<PerProjectIssueResult>,
+export function mergePostHogIssuesByRecency<Issue extends JsonInputObject>(
+  perProjectResults: Array<PerProjectIssueResult<Issue>>,
   limit: number,
-): {
-  issues: Array<Record<string, unknown>>;
-  hasMore: boolean;
-  nextCursors: Record<string, PostHogIssueCursor>;
-} {
+){
   const mergeState = createPostHogMergeState(perProjectResults);
 
   mergeState.tagged.sort((a, b) => {
@@ -858,11 +850,11 @@ export function mergePostHogIssuesByRecency(
       .filter((item) => item.projectId === result.projectId)
       .slice(0, consumed);
     const consumedCursor = consumedItems[consumed - 1]?.cursor;
-    const nextCursor =
-      consumedCursor ??
-      (consumed === 0 && result.lastRawCursor !== undefined
-        ? result.lastRawCursor
-        : startCursor);
+    let fallbackCursor = startCursor;
+    if (consumed === 0 && result.lastRawCursor !== undefined) {
+      fallbackCursor = result.lastRawCursor;
+    }
+    const nextCursor = consumedCursor ?? fallbackCursor;
     if (nextCursor !== undefined) {
       candidateNextCursors[result.projectId] = nextCursor;
     }
@@ -879,11 +871,7 @@ export function mergePostHogIssuesByRecency(
 }
 
 function countConsumedPostHogIssuesByProject(
-  consumedSlice: Array<{
-    projectId: string;
-    issue: Record<string, unknown>;
-    cursor?: PostHogIssueCursor;
-  }>,
+  consumedSlice: Array<{ projectId: string }>,
 ): Map<string, number> {
   const consumedByProject = new Map<string, number>();
   for (const item of consumedSlice) {
@@ -895,20 +883,12 @@ function countConsumedPostHogIssuesByProject(
   return consumedByProject;
 }
 
-function createPostHogMergeState(
-  perProjectResults: Array<PerProjectIssueResult>,
-): {
-  tagged: Array<{
-    projectId: string;
-    issue: Record<string, unknown>;
-    cursor?: PostHogIssueCursor;
-  }>;
-  projectHasMore: Map<string, boolean>;
-  projectStart: Map<string, PostHogIssueCursor | undefined>;
-} {
+function createPostHogMergeState<Issue extends JsonInputObject>(
+  perProjectResults: Array<PerProjectIssueResult<Issue>>,
+) {
   const tagged: Array<{
     projectId: string;
-    issue: Record<string, unknown>;
+    issue: Issue;
     cursor?: PostHogIssueCursor;
   }> = [];
   const projectHasMore = new Map<string, boolean>();
@@ -929,11 +909,8 @@ function createPostHogMergeState(
   return { tagged, projectHasMore, projectStart };
 }
 
-function issueLastSeenTimestamp(issue: Record<string, unknown>): number {
-  const value =
-    typeof issue.windowLastSeen === "string"
-      ? issue.windowLastSeen
-      : issue.lastSeen;
+function issueLastSeenTimestamp(issue: JsonInputObject): number {
+  const value = typeof issue.windowLastSeen === "string" ? issue.windowLastSeen : issue.lastSeen;
   if (typeof value !== "string") return 0;
   const timestamp = Date.parse(value);
   if (Number.isFinite(timestamp)) return timestamp;

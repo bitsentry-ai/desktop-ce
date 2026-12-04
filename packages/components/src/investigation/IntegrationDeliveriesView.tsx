@@ -27,29 +27,31 @@ export interface IntegrationDelivery {
 }
 export interface IntegrationDeliveriesPort {
   list(threadId: string): Promise<IntegrationDelivery[]>;
-  retry(threadId: string, id: string): Promise<unknown>;
-  reconcile(threadId: string, id: string, externalId: string, confirmed: boolean): Promise<unknown>;
+  retry(threadId: string, id: string): Promise<void>;
+  reconcile(threadId: string, id: string, externalId: string, confirmed: boolean): Promise<void>;
   /** Hosts that gate external ticket creation let the engineer create or dismiss a held event, always with a reason. */
-  authorize?(threadId: string, id: string, reason: string): Promise<unknown>;
-  dismiss?(threadId: string, id: string, reason: string): Promise<unknown>;
+  authorize?(threadId: string, id: string, reason: string): Promise<void>;
+  dismiss?(threadId: string, id: string, reason: string): Promise<void>;
 }
 
 const CHANGES_CHANNEL = "itop:changes";
 const CREATE_CHANNEL = "itop:create";
 const MAX_REASON_LENGTH = 300;
 type StatusVariant = "warning" | "info" | "success" | "destructive" | "secondary";
-const STATE_VARIANTS: Record<string, StatusVariant> = { processing: "info", succeeded: "success", failed: "destructive", uncertain: "warning", reconciled: "secondary", held: "warning", dismissed: "secondary" };
+const STATE_VARIANTS = new Map<string, StatusVariant>(Object.entries({
+  processing: "info", succeeded: "success", failed: "destructive", uncertain: "warning", reconciled: "secondary", held: "warning", dismissed: "secondary",
+} satisfies Record<string, StatusVariant>));
 /** An engineer's reason is saved in the audit log; the server refuses a shorter one. */
 export const MIN_OVERRIDE_REASON = 10;
 const MAX_OVERRIDE_REASON = 500;
 
 /** Whether the engineer has something to do: a failed state synchronization, or a creation that is held or whose outcome is unknown. */
-export const needsReview = (row: IntegrationDelivery) => (row.channel === CHANGES_CHANNEL && row.state === "failed") || (row.channel === CREATE_CHANNEL && (row.state === "uncertain" || row.state === "held"));
+export function needsReview(row: IntegrationDelivery) { return (row.channel === CHANGES_CHANNEL && row.state === "failed") || (row.channel === CREATE_CHANNEL && (row.state === "uncertain" || row.state === "held")); }
 /** Deliveries that need review come first; the newest come first within each group. */
 export function orderDeliveries(rows: IntegrationDelivery[]): IntegrationDelivery[] {
   return [...rows].sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)) || b.updatedAt.localeCompare(a.updatedAt));
 }
-export const shortEvent = (id: string) => (id.length > 14 ? `${id.slice(0, 12)}…` : id);
+export function shortEvent(id: string) { return (id.length > 14 ? `${id.slice(0, 12)}…` : id); }
 
 export function DeliveryRecoveryControls({ row, threadId, disabled, service, onRefresh }: {
   row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; onRefresh(): Promise<void>;
@@ -61,7 +63,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
   const [failure, setFailure] = useState<string | null>(null);
   // Once the provider has returned a ticket ID that is the only ID that can be reconciled; an earlier typed value never outlives it.
   const externalId = row.externalId ?? typedId.trim();
-  async function perform(action: () => Promise<unknown>) {
+  async function perform(action: () => Promise<void>) {
     setBusy(true);
     setFailure(null);
     try {
@@ -81,10 +83,9 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
     {row.channel === CREATE_CHANNEL && row.state === "held" && <HeldReview row={row} threadId={threadId} disabled={disabled || busy} service={service} perform={perform} />}
     {row.channel === CREATE_CHANNEL && row.state === "uncertain" && <>
       <p className="text-sm text-muted-foreground">{t("incidents.deliveries.inspect")}</p>
-      {row.externalId === null
-        ? <input className="w-full rounded border border-border bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("incidents.integrationWrites.externalId")}
-          placeholder={t("incidents.integrationWrites.externalId")} value={typedId} disabled={disabled || busy} onChange={(event) => { setTypedId(event.target.value); }} />
-        : <p className="text-sm">{t("incidents.deliveries.providerId", { id: row.externalId })}</p>}
+      {row.externalId === null && <input className="w-full rounded border border-border bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("incidents.integrationWrites.externalId")}
+          placeholder={t("incidents.integrationWrites.externalId")} value={typedId} disabled={disabled || busy} onChange={(event) => { setTypedId(event.target.value); }} />}
+      {row.externalId !== null && <p className="text-sm">{t("incidents.deliveries.providerId", { id: row.externalId })}</p>}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-primary" checked={confirmed} disabled={disabled || busy} onChange={(event) => { setConfirmed(event.target.checked); }} /> {t("incidents.integrationWrites.inspected")}</label>
       <Button size="sm" disabled={disabled || busy || !confirmed || externalId === ""} onClick={() => { void perform(() => service.reconcile(threadId, row.id, externalId, confirmed)); }}>{t("incidents.deliveries.reconcile")}</Button>
     </>}
@@ -92,7 +93,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
 }
 
 function HeldReview({ row, threadId, disabled, service, perform }: {
-  row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; perform(action: () => Promise<unknown>): Promise<void>;
+  row: IntegrationDelivery; threadId: string; disabled: boolean; service: IntegrationDeliveriesPort; perform(action: () => Promise<void>): Promise<void>;
 }) {
   const { t } = useTranslation();
   const { canOperate, operatorTitle } = useActionPermissions();
@@ -145,11 +146,10 @@ export function DeliveryDecisionDetails({ row }: { row: IntegrationDelivery }) {
   </div>;
 }
 
-export const deliveryChannelLabel = (row: IntegrationDelivery, t: ReturnType<typeof useTranslation>["t"]) =>
-  (row.channel === CREATE_CHANNEL ? t("incidents.deliveries.channel.create") : t("incidents.deliveries.channel.changes"));
+export function deliveryChannelLabel(row: IntegrationDelivery, t: ReturnType<typeof useTranslation>["t"]) { return (row.channel === CREATE_CHANNEL ? t("incidents.deliveries.channel.create") : t("incidents.deliveries.channel.changes")); }
 export function DeliveryStateBadge({ row }: { row: IntegrationDelivery }) {
   const { t } = useTranslation();
-  return <Badge variant={STATE_VARIANTS[row.state] ?? "secondary"} className="shrink-0">{t(`incidents.deliveries.${row.state}`)}</Badge>;
+  return <Badge variant={STATE_VARIANTS.get(row.state) ?? "secondary"} className="shrink-0">{t(`incidents.deliveries.${row.state}`)}</Badge>;
 }
 
 function DeliveryCard({ row, threadId, disabled, service, onRefresh }: {

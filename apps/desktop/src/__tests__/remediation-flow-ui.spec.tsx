@@ -2,16 +2,20 @@
 
 import React, { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import type { ComposerRemediationFlow } from "@bitsentry-ce/components/chat/RemediationQuestionPanel";
 import type { ComposerCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
+import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+spyOnTranslation((key) => key);
 
-afterEach(cleanup);
+const queryClient = new QueryClient();
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+});
 // jsdom has no layout, so it has no scrollIntoView.
 Element.prototype.scrollIntoView = () => undefined;
 
@@ -40,6 +44,7 @@ function Page({ steps, processing = false, intake }: { steps: Step[]; processing
     ...steps[index]({ next, selected, text, setText }),
   };
   return (
+    <QueryClientProvider client={queryClient}>
     <Composer
       prompt=""
       onPromptChange={vi.fn()}
@@ -68,6 +73,7 @@ function Page({ steps, processing = false, intake }: { steps: Step[]; processing
       customerReportIntake={intake}
       remediationFlow={flow}
     />
+    </QueryClientProvider>
   );
 }
 
@@ -171,6 +177,45 @@ describe("CVE remediation in the composer", () => {
       "CVE-2024-22195 · Jinja2 3.1.2 · package owner check · agent 004 · bitsentry-telemetry · /usr/lib/python3/dist-packages/Jinja2-3.1.2.egg-info/PKG-INFO",
     );
     expect(line?.getAttribute("title")).toBe(line?.textContent);
+  });
+
+  it("leaves a non-compact step's pick alone on body arrow keys", () => {
+    render(<Page steps={[connectionStep]} />);
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+
+  it("picks an option from a focused button outside every composer", () => {
+    render(<><button type="button">Elsewhere</button><Page steps={[connectionStep]} /></>);
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    fireEvent.keyDown(elsewhere, { key: "2" });
+
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(1);
+  });
+
+  it("closes the card on Escape from a focused button outside every composer", () => {
+    render(<><button type="button">Elsewhere</button><Page steps={[connectionStep]} /></>);
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+
+    fireEvent.keyDown(elsewhere, { key: "Escape" });
+
+    expect(screen.queryByRole("region", { name: /common.incidents.remediation.title:/ })).toBeNull();
+  });
+
+  it("keeps document keys scoped to the composer that owns the event target", () => {
+    render(<><Page steps={[connectionStep]} /><Page steps={[connectionStep]} /></>);
+    const regions = screen.getAllByRole("region", { name: /common.incidents.remediation.title:/ });
+
+    const [first, second] = regions;
+    if (first === undefined || second === undefined) throw new Error("Both remediation regions must be mounted");
+    fireEvent.keyDown(first, { key: "2" });
+
+    expect(within(first).queryAllByRole("button", { pressed: true })).toHaveLength(1);
+    expect(within(second).queryAllByRole("button", { pressed: true })).toHaveLength(0);
   });
 
   it("number keys pick an option and Enter goes to the next step", () => {
@@ -352,5 +397,5 @@ function intake(patch: Partial<ComposerCustomerReportIntake> = {}): ComposerCust
     submit: vi.fn(),
     dismiss: vi.fn(),
     ...patch,
-  } as unknown as ComposerCustomerReportIntake;
+  } satisfies ComposerCustomerReportIntake;
 }

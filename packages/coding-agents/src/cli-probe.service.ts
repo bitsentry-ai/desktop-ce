@@ -1,11 +1,11 @@
-import { execFile, spawn } from 'child_process'
+import type { JsonObject } from './json.types.js'
 import type { ChildProcess } from 'child_process'
 import readline from 'readline'
-import { access, constants, readdir } from 'fs/promises'
+import { constants } from 'fs/promises'
 import path from 'path'
 import type { CLIProbeResult, CLIProbeErrorKind } from './types.js'
-import { createClaudeCodeSubscriptionEnv } from './claude-code-env.js'
-import { createCodingAgentsProcessEnv } from './coding-agents-process-env.js'
+import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
+import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import { resolveOpenCodeWindowsBinary } from './cli-binary-resolution.js'
 import {
   buildWindowsCmdCommandLine,
@@ -14,6 +14,7 @@ import {
   isWindowsCmdShim,
 } from './windows-cmd.js'
 import { codingAgentsLogger as log } from './logger.js'
+import { getCodingAgentsProcessRuntime } from './process-runtime.js'
 import { terminateProcessTree } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 export { setCodingAgentsLoggerForTesting } from './logger.js'
 
@@ -82,12 +83,12 @@ function toProbeError(error: unknown, fallbackKind: CLIProbeErrorKind): CLIProbe
   return new CLIProbeError(String(error), fallbackKind)
 }
 
-function getUnknownRecord(value: unknown): Record<string, unknown> | undefined {
+function getUnknownRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
-function parseJsonRecord(value: string): Record<string, unknown> | undefined {
+function parseJsonRecord(value: string): JsonObject | undefined {
   const parsed: unknown = JSON.parse(value)
   return getUnknownRecord(parsed)
 }
@@ -165,7 +166,7 @@ function uniqueValues(values: Array<string | null | undefined>): string[] {
   return unique
 }
 
-function describeProbeError(error: unknown): Record<string, unknown> {
+function describeProbeError(error: unknown) {
   const probeError = toProbeError(error, 'not_executable')
   return {
     kind: probeError.kind,
@@ -223,7 +224,7 @@ async function resolveExplicitBinaryCandidates(
 
   for (const candidate of candidates) {
     try {
-      await access(candidate, constants.X_OK)
+      await getCodingAgentsProcessRuntime().access(candidate, constants.X_OK)
       accessible.push(candidate)
     } catch {
       // Try the next extension candidate.
@@ -381,7 +382,7 @@ function addNpmPrefixCandidate(
 
 async function listWindowsSubdirectories(root: string): Promise<string[]> {
   try {
-    const entries = await readdir(root, { withFileTypes: true })
+    const entries = await getCodingAgentsProcessRuntime().readdir(root, { withFileTypes: true })
     return entries
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
@@ -505,7 +506,7 @@ function createWindowsCmdInvocation(
   command: string,
   args: string[],
   env: NodeJS.ProcessEnv,
-): { command: string; args: string[] } {
+) {
   return {
     command: getWindowsCmdExecutable(env),
     args: ['/d', '/s', '/c', buildWindowsCmdCommandLine(command, args)],
@@ -555,7 +556,7 @@ function runCommandInvocation(
   displayCommand: string,
 ): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(command, args, {
+    const child = getCodingAgentsProcessRuntime().execFile(command, args, {
       timeout: timeoutMs,
       env,
     }, (error, stdout, stderr) => {
@@ -713,7 +714,7 @@ function authWarningMessage(auth: CLIProbeResult['auth'], providerName: string):
   return undefined
 }
 
-function authStatusFromRecordFlags(record: Record<string, unknown> | undefined): CLIProbeResult['auth'] | undefined {
+function authStatusFromRecordFlags(record: JsonObject | undefined): CLIProbeResult['auth'] | undefined {
   if (record === undefined) return undefined
   if (record.authenticated === true || record.loggedIn === true || record.auth === true) {
     return { status: 'authenticated' }
@@ -909,7 +910,7 @@ function parseOpenCodeJsonAuth(stdout: string): CLIProbeResult['auth'] | undefin
   }
 }
 
-function parseOpenCodeRecordAuth(record: Record<string, unknown> | undefined): CLIProbeResult['auth'] | undefined {
+function parseOpenCodeRecordAuth(record: JsonObject | undefined): CLIProbeResult['auth'] | undefined {
   if (record === undefined) return undefined
 
   const providers = getOpenCodeAuthenticatedProviders(record)
@@ -981,7 +982,7 @@ function isOpenCodeModelCharacter(value: string | undefined): boolean {
   )
 }
 
-function getOpenCodeAuthenticatedProviders(record: Record<string, unknown>): unknown[] | undefined {
+function getOpenCodeAuthenticatedProviders(record: JsonObject): unknown[] | undefined {
   const providers = getUnknownArray(record.providers)
   if (providers !== undefined) return providers
   return getUnknownArray(record.authenticated)
@@ -1265,7 +1266,7 @@ async function hasOpenCodeFreeModels(
 }
 
 function handleCursorInitializeResponse(
-  parsed: Record<string, unknown>,
+  parsed: JsonObject,
   resolve: () => void,
   reject: (error: Error) => void,
 ): void {
@@ -1291,7 +1292,7 @@ function handleCursorInitializeResponse(
   resolve()
 }
 
-function parseProbeLine(line: string): Record<string, unknown> | undefined {
+function parseProbeLine(line: string): JsonObject | undefined {
   try {
     return parseJsonRecord(line)
   } catch {
@@ -1308,7 +1309,7 @@ function authStatusFromCodexError(error: unknown): CLIProbeResult['auth'] {
   return { status: 'unknown' }
 }
 
-function authStatusFromCodexAccount(result: Record<string, unknown> | undefined): CLIProbeResult['auth'] {
+function authStatusFromCodexAccount(result: JsonObject | undefined): CLIProbeResult['auth'] {
   if (result === undefined) return { status: 'unknown' }
 
   const account = getUnknownRecord(result.account)
@@ -1320,8 +1321,8 @@ function authStatusFromCodexAccount(result: Record<string, unknown> | undefined)
 }
 
 function isAuthenticatedCodexAccount(
-  result: Record<string, unknown>,
-  account: Record<string, unknown> | undefined,
+  result: JsonObject,
+  account: JsonObject | undefined,
 ): boolean {
   const email = result.email
   return (
@@ -1334,7 +1335,7 @@ function isAuthenticatedCodexAccount(
 }
 
 function handleCodexInitializeResponse(
-  parsed: Record<string, unknown>,
+  parsed: JsonObject,
   accountId: number,
   writeMessage: (message: unknown) => void,
   reject: (error: Error) => void,
@@ -1349,7 +1350,7 @@ function handleCodexInitializeResponse(
 }
 
 function handleCodexAccountResponse(
-  parsed: Record<string, unknown>,
+  parsed: JsonObject,
   resolve: (auth: CLIProbeResult['auth']) => void,
 ): void {
   if (parsed.error !== undefined) {
@@ -1425,7 +1426,7 @@ function createVoidProbeSettlers(
 
 function probeCursorAcp(binaryPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, ['acp'], {
+    const child = getCodingAgentsProcessRuntime().spawn(binaryPath, ['acp'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       shell: process.platform === 'win32',
@@ -1506,7 +1507,7 @@ function probeCodexAccount(
     if (process.platform === 'win32' && isWindowsCmdShim(binaryPath)) {
       invocation = createWindowsCmdInvocation(binaryPath, spawnArgs, commandEnv)
     }
-    const child = spawn(invocation.command, invocation.args, {
+    const child = getCodingAgentsProcessRuntime().spawn(invocation.command, invocation.args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       env: commandEnv,

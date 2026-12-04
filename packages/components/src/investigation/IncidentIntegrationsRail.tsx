@@ -1,16 +1,25 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent } from "react";
+import { replaceEqualDeep } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore, type ElementType, type FocusEvent, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
 import { cn } from "../lib/utils";
 import { useBitsentryServices } from "../services/context";
 import type { CustomerReportIntakeClient } from "../chat/customerReport";
-import { integrationErrorKey } from "./integration-error";
+import { integrationErrorKey } from "./integrationErrorKey";
 import { IntegrationActionsView, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { IntegrationDeliveriesView, needsReview, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
 import { IntegrationSourcesView, type IntegrationResourcesPort } from "./IntegrationSourcesView";
+import { z } from "zod";
 
-export type IntegrationsRailView = "sources" | "actions" | "deliveries";
+const integrationsRailViewSchema = z.enum([
+  "sources",
+  "actions",
+  "deliveries",
+]);
+
+export type IntegrationsRailView = z.infer<typeof integrationsRailViewSchema>;
 
 /** What the Incident host needs from the rail without owning its data: header counts and the requests awaiting approval. */
 export interface IntegrationsRailSummary {
@@ -24,24 +33,18 @@ export interface IntegrationsRailSummary {
   /** Operations awaiting approval, sorted; the host notices a new proposal by an ID it has not seen for this incident. */
   pendingIds: string[];
 }
-const EMPTY_INTEGRATIONS_SUMMARY: IntegrationsRailSummary = { resourceCount: 0, selectedCount: 0, operationCount: 0, pendingCount: 0, deliveryCount: 0, attentionCount: 0, pendingIds: [] };
-const summaryKey = (summary: IntegrationsRailSummary) =>
-  [summary.resourceCount, summary.selectedCount, summary.operationCount, summary.pendingCount, summary.deliveryCount, summary.attentionCount, summary.pendingIds.join(",")].join("|");
-
 export interface IntegrationsRailState {
   open: boolean;
   view: IntegrationsRailView;
-  /** True when the engineer opened the rail; an automatic opening must not move focus away from the chat. */
-  openedByUser: boolean;
   summary: IntegrationsRailSummary;
   toggle(view: IntegrationsRailView): void;
   close(): void;
   setView(view: IntegrationsRailView): void;
-  reportSummary(summary: IntegrationsRailSummary): void;
+  data: ReturnType<typeof useIntegrationsRailData>;
 }
 
-interface RailUiState { incidentId: string | null; open: boolean; view: IntegrationsRailView; openedByUser: boolean }
-const closedRail = (incidentId: string | null): RailUiState => ({ incidentId, open: false, view: "sources", openedByUser: false });
+interface RailUiState { incidentId: string | null; open: boolean; view: IntegrationsRailView }
+const closedRail = (incidentId: string | null): RailUiState => ({ incidentId, open: false, view: integrationsRailViewSchema.enum.sources });
 const forIncident = (state: RailUiState, incidentId: string | null) => (state.incidentId === incidentId ? state : closedRail(incidentId));
 
 /**
@@ -49,63 +52,82 @@ const forIncident = (state: RailUiState, incidentId: string | null) => (state.in
  * switching incidents starts closed, and a proposal that was not seen before opens Ticket actions once, only while no
  * rail is open. Polling the same proposal again, or a rail the engineer dismissed, never reopens it.
  */
-export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRunbookRail }: {
+export function useIntegrationsRailState({ incidentId, runbookRailOpen, closeRunbookRail, resources, operations, deliveries }: {
   incidentId: string | null;
   runbookRailOpen: boolean;
   closeRunbookRail(): void;
-}): IntegrationsRailState {
+} & IntegrationPorts): IntegrationsRailState {
   const [ui, setUi] = useState<RailUiState>(() => closedRail(incidentId));
-  const [summaryState, setSummaryState] = useState<{ incidentId: string | null; summary: IntegrationsRailSummary }>({ incidentId, summary: EMPTY_INTEGRATIONS_SUMMARY });
-  const seenPendingRef = useRef<{ incidentId: string | null; ids: Set<string> }>({ incidentId, ids: new Set() });
+  const data = useIntegrationsRailData(incidentId, { resources, operations, deliveries });
+  const { summary } = data;
+  const [seenPendingState, setSeenPendingState] = useState<{ incidentId: string | null; ids: Set<string> }>({ incidentId, ids: new Set() });
   const current = forIncident(ui, incidentId);
-  const summary = summaryState.incidentId === incidentId ? summaryState.summary : EMPTY_INTEGRATIONS_SUMMARY;
+
+  if (seenPendingState.incidentId !== incidentId) {
+    setSeenPendingState({ incidentId, ids: new Set() });
+  }
 
   const update = useCallback((patch: Partial<Omit<RailUiState, "incidentId">>) => {
     setUi((previous) => ({ ...forIncident(previous, incidentId), ...patch }));
-  }, [incidentId]);
-  const reportSummary = useCallback((next: IntegrationsRailSummary) => {
-    setSummaryState((previous) => (previous.incidentId === incidentId && summaryKey(previous.summary) === summaryKey(next) ? previous : { incidentId, summary: next }));
   }, [incidentId]);
   const toggle = (view: IntegrationsRailView) => {
     setUi((previous) => {
       const state = forIncident(previous, incidentId);
       if (state.open && state.view === view) return { ...state, open: false };
-      return { ...state, open: true, view, openedByUser: true };
+      return { ...state, open: true, view };
     });
     closeRunbookRail();
   };
   const close = () => { update({ open: false }); };
   const setView = (view: IntegrationsRailView) => { update({ view }); };
 
-  useEffect(() => {
-    if (runbookRailOpen) update({ open: false });
-  }, [runbookRailOpen, update]);
-  useEffect(() => {
-    if (seenPendingRef.current.incidentId !== incidentId) seenPendingRef.current = { incidentId, ids: new Set() };
-    const seen = seenPendingRef.current.ids;
-    const arrived = summary.pendingIds.filter((id) => !seen.has(id));
-    if (arrived.length === 0) return;
-    arrived.forEach((id) => seen.add(id));
-    if (current.open || runbookRailOpen) return;
-    update({ open: true, view: "actions", openedByUser: false });
-  }, [current.open, incidentId, runbookRailOpen, summary.pendingIds, update]);
+  if (runbookRailOpen && current.open) update({ open: false });
+  let seenPending = new Set<string>();
+  if (seenPendingState.incidentId === incidentId) seenPending = seenPendingState.ids;
+  const arrived = summary.pendingIds.filter((id) => !seenPending.has(id));
+  if (arrived.length > 0) {
+    const ids = new Set(seenPending);
+    arrived.forEach((id) => ids.add(id));
+    setSeenPendingState({ incidentId, ids });
+    if (!current.open && !runbookRailOpen) {
+      setUi((previous) => ({
+        ...forIncident(previous, incidentId),
+        open: true,
+        view: "actions",
+      }));
+    }
+  }
 
-  return { open: current.open, view: current.view, openedByUser: current.openedByUser, summary, toggle, close, setView, reportSummary };
+  return { open: current.open, view: current.view, summary, toggle, close, setView, data };
+}
+
+type DesktopIntegrationPluginServices = ReturnType<typeof useBitsentryServices>["plugins"];
+
+function buildDesktopIntegrationPorts(plugins: DesktopIntegrationPluginServices) {
+  let resources: IntegrationResourcesPort | undefined;
+  if (plugins?.listResources) {
+    resources = { list: plugins.listResources.bind(plugins), select: plugins.selectResource?.bind(plugins), refresh: plugins.refreshResource?.bind(plugins) };
+  }
+  let operations: IntegrationOperationsPort | undefined;
+  if (plugins?.listOperations && plugins.approveOperation && plugins.cancelOperation) {
+    operations = {
+      currentUserId: plugins.currentUserId, renew: plugins.renewOperation?.bind(plugins), reconcile: plugins.reconcileOperation?.bind(plugins),
+      list: plugins.listOperations.bind(plugins), approve: plugins.approveOperation.bind(plugins), cancel: plugins.cancelOperation.bind(plugins),
+    };
+  }
+  let customerReportIntake: CustomerReportIntakeClient | undefined;
+  if (plugins?.getCustomerReportIntake && plugins.answerCustomerReportIntake && plugins.dismissCustomerReportIntake) {
+    customerReportIntake = {
+      latest: plugins.getCustomerReportIntake.bind(plugins), answer: plugins.answerCustomerReportIntake.bind(plugins), dismiss: plugins.dismissCustomerReportIntake.bind(plugins),
+    };
+  }
+  return { resources, operations, customerReportIntake };
 }
 
 /** The desktop ports for the rail and the customer report intake, from whichever plugin capabilities this client exposes. */
 export function useDesktopIntegrationPorts(): { resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; customerReportIntake?: CustomerReportIntakeClient } {
   const { plugins } = useBitsentryServices();
-  return useMemo(() => ({
-    resources: plugins?.listResources ? { list: plugins.listResources.bind(plugins), select: plugins.selectResource?.bind(plugins), refresh: plugins.refreshResource?.bind(plugins) } : undefined,
-    operations: plugins?.listOperations && plugins.approveOperation && plugins.cancelOperation ? {
-      currentUserId: plugins.currentUserId, renew: plugins.renewOperation?.bind(plugins), reconcile: plugins.reconcileOperation?.bind(plugins),
-      list: plugins.listOperations.bind(plugins), approve: plugins.approveOperation.bind(plugins), cancel: plugins.cancelOperation.bind(plugins),
-    } : undefined,
-    customerReportIntake: plugins?.getCustomerReportIntake && plugins.answerCustomerReportIntake && plugins.dismissCustomerReportIntake ? {
-      latest: plugins.getCustomerReportIntake.bind(plugins), answer: plugins.answerCustomerReportIntake.bind(plugins), dismiss: plugins.dismissCustomerReportIntake.bind(plugins),
-    } : undefined,
-  }), [plugins]);
+  return useMemo(() => buildDesktopIntegrationPorts(plugins), [plugins]);
 }
 
 function CountPill({ count, pending, attention = 0 }: { count: number; pending: number; attention?: number }) {
@@ -128,7 +150,7 @@ function RailTrigger({ active, icon: Icon, label, title, count, pending, attenti
 }
 
 /** The header entry points: Sources and Ticket actions, each with its count, styled like the Runbook Results button. */
-export function IntegrationsRailTriggers({ state }: { state: IntegrationsRailState }) {
+export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRailState, "open" | "view" | "toggle"> & { summary: IntegrationsRailSummary } }) {
   const { t } = useTranslation();
   const { summary } = state;
   const sourcesActive = state.open && state.view === "sources";
@@ -137,59 +159,129 @@ export function IntegrationsRailTriggers({ state }: { state: IntegrationsRailSta
   return <>
     {(summary.resourceCount > 0 || sourcesActive) && <RailTrigger active={sourcesActive} icon={Link2} label={t("incidents.integrationRail.sources")}
       title={t("incidents.integrationRail.sourcesSubtitle", { linked: summary.resourceCount, selected: summary.selectedCount })}
-      count={summary.resourceCount} pending={0} onClick={() => { state.toggle("sources"); }} />}
+      count={summary.resourceCount} pending={0} onClick={() => { flushSync(() => { state.toggle("sources"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !sourcesActive, true); }} />}
     {(summary.operationCount > 0 || actionsActive) && <RailTrigger active={actionsActive} icon={Ticket} label={t("incidents.integrationRail.ticketActions")}
       title={t("incidents.integrationRail.actionsSubtitle", { total: summary.operationCount, pending: summary.pendingCount })}
-      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { state.toggle("actions"); }} />}
+      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { flushSync(() => { state.toggle("actions"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !actionsActive, true); }} />}
     {(summary.deliveryCount > 0 || deliveriesActive) && <RailTrigger active={deliveriesActive} icon={Webhook} label={t("incidents.integrationRail.deliveries")}
       title={t("incidents.integrationRail.deliveriesSubtitle", { total: summary.deliveryCount, attention: summary.attentionCount })}
-      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { state.toggle("deliveries"); }} />}
+      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { flushSync(() => { state.toggle("deliveries"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !deliveriesActive, true); }} />}
   </>;
 }
 
-export function usePolledRows<T>(threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
-  const [rows, setRows] = useState<T[]>([]);
-  const [failed, setFailed] = useState(false);
-  // Answers of an earlier conversation or an unmounted list are never shown: each one belongs to a generation.
-  const generationRef = useRef(0);
-  const issuedRef = useRef(0);
-  const shownRef = useRef(0);
-  const refresh = useCallback(async () => {
-    if (port === undefined) return;
-    const generation = generationRef.current;
-    const request = ++issuedRef.current;
-    // Refreshes overlap (the timer, a decision, a recovery). An answer is shown unless a newer one is already shown, so a
-    // slow older answer cannot bring back a status that has moved on, and a list that is slower than the timer still shows.
+interface PolledRowsSnapshot<T> { rows: T[]; failed: boolean }
+const emptyPolledRows: PolledRowsSnapshot<never> = { rows: [], failed: false };
+
+class PolledRowsStore<T> {
+  private snapshot: PolledRowsSnapshot<T> = emptyPolledRows;
+  private listeners = new Set<() => void>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private issued = 0;
+  private shown = 0;
+  private readonly port: { list(threadId: string): Promise<T[]> };
+  private readonly threadId: string;
+  private readonly intervalMs: number;
+
+  constructor(port: { list(threadId: string): Promise<T[]> }, threadId: string, intervalMs: number) {
+    this.port = port;
+    this.threadId = threadId;
+    this.intervalMs = intervalMs;
+  }
+
+  getSnapshot = (): PolledRowsSnapshot<T> => this.snapshot;
+
+  listenersEmpty = () => this.listeners.size === 0;
+
+  /** Starts the first fetch and one polling interval when the first listener subscribes. */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) {
+      this.timer = setInterval(this.tick, this.intervalMs);
+      void this.refresh();
+    }
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) {
+        clearInterval(this.timer);
+        this.timer = undefined;
+      }
+    };
+  };
+
+  refresh = async (): Promise<void> => {
+    const request = ++this.issued;
     const show = () => {
-      if (generation !== generationRef.current || request <= shownRef.current) return false;
-      shownRef.current = request;
+      if (request <= this.shown) return false;
+      this.shown = request;
       return true;
     };
     try {
-      const next = await port.list(threadId);
-      if (show()) { setRows(next); setFailed(false); }
+      const rows = await this.port.list(this.threadId);
+      if (show()) this.publish({ rows, failed: false });
     } catch {
-      if (show()) setFailed(true);
+      if (show()) this.publish({ ...this.snapshot, failed: true });
     }
-  }, [port, threadId]);
-  useEffect(() => {
-    generationRef.current += 1;
-    // Rows belong to one conversation: show nothing from the previous one while the new list loads.
-    setRows([]);
-    setFailed(false);
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, intervalMs);
-    return () => { generationRef.current += 1; clearInterval(timer); };
-  }, [intervalMs, refresh]);
-  const fail = () => { setFailed(true); };
-  return { rows, failed, refresh, fail };
+  };
+
+  private tick = () => {
+    void this.refresh();
+  };
+
+  private publish(snapshot: PolledRowsSnapshot<T>) {
+    const rows = replaceEqualDeep(this.snapshot.rows, snapshot.rows);
+    if (rows === this.snapshot.rows && this.snapshot.failed === snapshot.failed) return;
+    this.snapshot = { rows, failed: snapshot.failed };
+    this.listeners.forEach((listener) => { listener(); });
+  }
+}
+
+const sourceRowStores = new Map<string, PolledRowsStore<IntegrationResource>>();
+const actionRowStores = new Map<string, PolledRowsStore<IntegrationOperation>>();
+const deliveryRowStores = new Map<string, PolledRowsStore<IntegrationDelivery>>();
+
+function useRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
+  const enabled = port !== undefined && threadId.trim().length > 0;
+  const subscribe = useCallback((listener: () => void) => {
+    if (!enabled || port === undefined) return () => undefined;
+    let store = stores.get(threadId);
+    if (store === undefined) {
+      store = new PolledRowsStore(port, threadId, intervalMs);
+      stores.set(threadId, store);
+    }
+    const unsubscribe = store.subscribe(listener);
+    return () => {
+      unsubscribe();
+      if (store !== undefined && store.listenersEmpty()) stores.delete(threadId);
+    };
+  }, [enabled, intervalMs, port, stores, threadId]);
+  const getSnapshot = () => enabled ? stores.get(threadId)?.getSnapshot() ?? emptyPolledRows : emptyPolledRows;
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+function refreshRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string): Promise<void> {
+  return stores.get(threadId)?.refresh() ?? Promise.resolve();
+}
+
+export function usePolledResourceRows(threadId: string, port: IntegrationResourcesPort | undefined, intervalMs: number) {
+  const snapshot = useRows(sourceRowStores, threadId, port, intervalMs);
+  return { ...snapshot, refresh: () => refreshRows(sourceRowStores, threadId) };
+}
+
+export function usePolledActionRows(threadId: string, port: IntegrationOperationsPort | undefined, intervalMs: number) {
+  const snapshot = useRows(actionRowStores, threadId, port, intervalMs);
+  return { ...snapshot, refresh: () => refreshRows(actionRowStores, threadId) };
+}
+
+export function usePolledDeliveryRows(threadId: string, port: IntegrationDeliveriesPort | undefined, intervalMs: number) {
+  const snapshot = useRows(deliveryRowStores, threadId, port, intervalMs);
+  return { ...snapshot, refresh: () => refreshRows(deliveryRowStores, threadId) };
 }
 
 /** One source action at a time: a select or a refresh. A failure becomes the recovery message for its cause; the next attempt clears it. */
 export function useSourceActions(resources: IntegrationResourcesPort | undefined, reload: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = (action: () => Promise<unknown>) => {
+  const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     void action().then(reload).catch((failure: unknown) => { setError(integrationErrorKey(failure)); }).finally(() => { setBusy(false); });
@@ -212,31 +304,34 @@ function ViewTab({ id, panelId, active, label, count, pending, attention = 0, on
   </button>;
 }
 
-/**
- * The integrations rail beside the Incident chat, styled like the Runbook artifact rail: linked sources in one view,
- * ticket actions with their approvals in the other. Both views stay mounted, so switching keeps a half-filled review or
- * a selected operation. The host keys it by incident and decides when it is open.
- */
-export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = false, onViewChange, onClose, threadId, disabled, resources, operations, deliveries, onSummaryChange }: {
-  isOpen: boolean;
-  view: IntegrationsRailView;
-  focusOnOpen?: boolean;
-  onViewChange(view: IntegrationsRailView): void;
-  onClose(): void;
-  threadId: string;
-  disabled: boolean;
+const railReturnFocus = new WeakMap<HTMLElement, HTMLElement>();
+
+export function rememberIncidentRailFocus(event: FocusEvent<HTMLElement>): void {
+  const related = event.relatedTarget;
+  if (related instanceof HTMLElement && !event.currentTarget.contains(related)) railReturnFocus.set(event.currentTarget, related);
+}
+
+export function focusIncidentRail(selector: string, open: boolean, moveFocus: boolean) {
+  const aside = document.querySelector<HTMLElement>(selector);
+  if (open) {
+    if (moveFocus) aside?.focus({ preventScroll: true });
+    return;
+  }
+  if (aside === null) return;
+  const returnTo = railReturnFocus.get(aside);
+  if (aside.contains(document.activeElement)) returnTo?.focus();
+}
+
+interface IntegrationPorts {
   resources?: IntegrationResourcesPort;
   operations?: IntegrationOperationsPort;
   deliveries?: IntegrationDeliveriesPort;
-  onSummaryChange?(summary: IntegrationsRailSummary): void;
-}) {
-  const { t } = useTranslation();
-  const baseId = useId();
-  const asideRef = useRef<HTMLElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000);
-  const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500);
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000);
+}
+
+function useIntegrationsRailData(threadId: string | null, { resources, operations, deliveries }: IntegrationPorts) {
+  const sources = usePolledResourceRows(threadId ?? "", threadId === null ? undefined : resources, 5000);
+  const actions = usePolledActionRows(threadId ?? "", threadId === null ? undefined : operations, 2500);
+  const deliveryRows = usePolledDeliveryRows(threadId ?? "", threadId === null ? undefined : deliveries, 5000);
   const selectedCount = sources.rows.filter((row) => row.selected === true).length;
   const pendingIds = useMemo(() => actions.rows.filter((row) => row.status === "proposed").map((row) => row.id).sort(), [actions.rows]);
   const attentionCount = deliveryRows.rows.filter(needsReview).length;
@@ -244,25 +339,43 @@ export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = f
     resourceCount: sources.rows.length, selectedCount, operationCount: actions.rows.length, pendingCount: pendingIds.length,
     deliveryCount: deliveryRows.rows.length, attentionCount, pendingIds,
   }), [actions.rows.length, attentionCount, deliveryRows.rows.length, pendingIds, selectedCount, sources.rows.length]);
-  useEffect(() => { onSummaryChange?.(summary); }, [onSummaryChange, summary]);
+  return { sources, actions, deliveryRows, summary };
+}
 
-  useEffect(() => {
-    const aside = asideRef.current;
-    if (aside === null) return;
-    if (isOpen) {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && !aside.contains(active)) returnFocusRef.current = active;
-      if (focusOnOpen) aside.focus({ preventScroll: true });
-      return;
-    }
-    if (aside.contains(document.activeElement)) returnFocusRef.current?.focus();
-  }, [focusOnOpen, isOpen]);
+type RailProps = Parameters<typeof IncidentIntegrationsRail>[0];
+
+export default function IncidentIntegrationsRail(props: {
+  isOpen: boolean;
+  view: IntegrationsRailView;
+  onViewChange(view: IntegrationsRailView): void;
+  onClose(): void;
+  threadId: string;
+  disabled: boolean;
+  data?: ReturnType<typeof useIntegrationsRailData>;
+} & IntegrationPorts) {
+  if (props.data === undefined) return <StandaloneRail {...props} />;
+  return <RailView {...props} data={props.data} />;
+}
+
+function StandaloneRail(props: RailProps) {
+  const data = useIntegrationsRailData(props.threadId, props);
+  return <RailView {...props} data={data} />;
+}
+
+function RailView({ isOpen, view, onViewChange, onClose, threadId, disabled, resources, operations, deliveries, data }: RailProps & { data: ReturnType<typeof useIntegrationsRailData> }) {
+  const { sources, actions, deliveryRows, summary } = data;
+  const { t } = useTranslation();
+  const baseId = useId();
 
   const sourceActions = useSourceActions(resources, sources.refresh);
   const tabId = (name: IntegrationsRailView) => `${baseId}-${name}-tab`;
   const panelId = (name: IntegrationsRailView) => `${baseId}-${name}-panel`;
+  const close = () => {
+    onClose();
+    focusIncidentRail('[data-tour="incidents-integrations-rail"]', false, false);
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); }
+    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };
   const views: IntegrationsRailView[] = deliveries === undefined ? ["sources", "actions"] : ["sources", "actions", "deliveries"];
   const handleTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -280,7 +393,7 @@ export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = f
   };
   const subtitle = subtitles[view];
 
-  return <aside ref={asideRef} tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onFocus={rememberIncidentRailFocus} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Plug size={16} className="text-muted-foreground" aria-hidden="true" /></div>
@@ -288,7 +401,7 @@ export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = f
         <div className="text-sm font-semibold">{t("incidents.integrationRail.title")}</div>
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
       </div>
-      <button type="button" onClick={onClose} aria-label={t("incidents.integrationRail.close")}
+      <button type="button" onClick={close} aria-label={t("incidents.integrationRail.close")}
         className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <X size={14} />
       </button>
@@ -302,9 +415,8 @@ export default function IncidentIntegrationsRail({ isOpen, view, focusOnOpen = f
       <IntegrationSourcesView threadId={threadId} rows={sources.rows} failed={sources.failed} disabled={disabled || sourceActions.busy} onSelect={sourceActions.select} onRefresh={sourceActions.refresh} actionError={sourceActions.error} />
     </div>
     <div role="tabpanel" id={panelId("actions")} aria-labelledby={tabId("actions")} className={cn("min-h-0 flex-1 flex-col", view === "actions" ? "flex" : "hidden")}>
-      {operations === undefined
-        ? <p className="px-4 py-4 text-sm text-muted-foreground">{t("incidents.integrationRail.noActions")}</p>
-        : <IntegrationActionsView threadId={threadId} rows={actions.rows} failed={actions.failed} disabled={disabled} service={operations} onRefresh={actions.refresh} />}
+      {operations === undefined && <p className="px-4 py-4 text-sm text-muted-foreground">{t("incidents.integrationRail.noActions")}</p>}
+      {operations !== undefined && <IntegrationActionsView threadId={threadId} rows={actions.rows} failed={actions.failed} disabled={disabled} service={operations} onRefresh={actions.refresh} />}
     </div>
     {deliveries !== undefined && <div role="tabpanel" id={panelId("deliveries")} aria-labelledby={tabId("deliveries")} className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-4", view === "deliveries" ? "block" : "hidden")}>
       <IntegrationDeliveriesView threadId={threadId} rows={deliveryRows.rows} failed={deliveryRows.failed} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />

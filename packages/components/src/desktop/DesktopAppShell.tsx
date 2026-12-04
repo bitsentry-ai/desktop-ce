@@ -1,12 +1,11 @@
-import { lazy, Suspense, useEffect, type ComponentType } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, Suspense, type ComponentType } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { loadNamespaces } from '@bitsentry-ce/i18n'
 import { Toaster } from '../ui/toaster'
 import { Toaster as Sonner } from '../ui/sonner'
 import { TooltipProvider } from '../ui/tooltip'
 import IncidentsPage from '../investigation/Incidents'
 import { getDesktopConnectionStatus } from '../services/desktop-local-services'
-import { useTour } from '../tutorial/useTour'
 import { DesktopBetaFeedbackPrompts } from './DesktopBetaFeedbackPrompts'
 import { DesktopCommandPalette } from './DesktopCommandPalette'
 import { captureDesktopAnalyticsEvent } from './DesktopPosthogRenderer'
@@ -14,7 +13,7 @@ import OfflineIndicator from './OfflineIndicator'
 import UpdateBanner from './UpdateBanner'
 
 const RunbookResultsPage = lazy(() =>
-  Promise.all([import('../runbook/Results'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+  Promise.all([import('../runbook/ResultsPage'), loadNamespaces(['runbooks'])]).then(([page]) => page),
 )
 const DesktopIntegrationsPage = lazy(() =>
   Promise.all([import('./DesktopIntegrationsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
@@ -29,49 +28,17 @@ const TourDataSourcesPreview = lazy(() => import('../tutorial/previews/TourDataS
 type DesktopAppShellProps = {
   AppSettingsPage: ComponentType
   RunbookPage: ComponentType
-  DesktopRouteTracing: ComponentType
-  captureDesktopPageview: (pathname: string) => void
   includeExtendedTourRoutes?: boolean
-}
-
-function DesktopPageTracker({
-  captureDesktopPageview,
-}: {
-  captureDesktopPageview: (pathname: string) => void
-}) {
-  const location = useLocation()
-
-  useEffect(() => {
-    captureDesktopPageview(location.pathname)
-  }, [captureDesktopPageview, location.pathname])
-
-  return null
 }
 
 export function DesktopAppShell({
   AppSettingsPage,
   RunbookPage,
-  DesktopRouteTracing,
-  captureDesktopPageview,
   includeExtendedTourRoutes = false,
 }: DesktopAppShellProps) {
-  const { start: startTour } = useTour('main')
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void startTour()
-    }, 500)
-
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
   return (
     <TooltipProvider>
       <DesktopCommandPalette>
-        <DesktopRouteTracing />
-        <DesktopPageTracker captureDesktopPageview={captureDesktopPageview} />
         <DesktopBetaFeedbackPrompts
           captureDesktopAnalyticsEvent={captureDesktopAnalyticsEvent}
         />

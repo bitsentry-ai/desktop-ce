@@ -6,6 +6,7 @@ import type {
   RunbookRecord,
 } from "../../services";
 import type { DesktopNativeDialogFilter } from "../../services/desktop-api";
+import { publishRunbookResultsUpdated } from "../../runbook/executionEvents";
 
 const RESULTS_KEY = "bitsentry_results";
 const LEGACY_RESULTS_KEY = "bitsentry_investigations";
@@ -203,7 +204,7 @@ export function persistRunningRunResult(input: {
   }
 
   localStorage.setItem(RESULTS_KEY, JSON.stringify(results));
-  window.dispatchEvent(new CustomEvent("bitsentry:results-updated"));
+  publishRunbookResultsUpdated();
 }
 
 function toKebabCase(value: string): string {

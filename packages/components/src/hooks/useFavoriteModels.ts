@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ModelCatalogProviderKey } from "../llm/modelCatalog";
+import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 
 const LS_KEY = "bitsentry_favorite_models";
 

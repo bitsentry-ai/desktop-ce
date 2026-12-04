@@ -2,18 +2,22 @@ import {
   getUpdateDownloadPolicy,
   type AutoUpdaterDisabledReasonCode,
 } from './desktop-updater-policy'
+import { z } from "zod";
 
 export const UPDATER_STATE_CHANNEL = 'bitsentry:updater:state'
+const updaterStatusSchema = z.enum([
+  "disabled",
+  "idle",
+  "checking",
+  "available",
+  "downloading",
+  "downloaded",
+  "installing",
+  "error",
+]);
 
 export type UpdaterStatus =
-  | 'disabled'
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'downloading'
-  | 'downloaded'
-  | 'installing'
-  | 'error'
+  z.infer<typeof updaterStatusSchema>
 
 export interface UpdaterState {
   status: UpdaterStatus
@@ -36,7 +40,7 @@ type DesktopUpdaterWindow = {
 type DesktopUpdaterIpcMain = {
   handle(
     channel: string,
-    listener: (_event: unknown, ...args: unknown[]) => unknown,
+    listener: (_event: unknown, ...args: unknown[]) => import('../desktop/desktop-ipc-dispatcher').DesktopIpcResult | Promise<import('../desktop/desktop-ipc-dispatcher').DesktopIpcResult>,
   ): void
   removeHandler(channel: string): void
 }
@@ -72,8 +76,8 @@ type DesktopAutoUpdaterPort = {
     listener: (info: DesktopUpdaterUpdateInfo) => void,
   ): void
   on(event: 'error', listener: (error: unknown) => void): void
-  checkForUpdates(): Promise<unknown>
-  downloadUpdate(): Promise<unknown>
+  checkForUpdates(): Promise<object | null>
+  downloadUpdate(): Promise<string[]>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
   removeAllListeners(): void
 }
@@ -97,7 +101,7 @@ function createInitialState(options: {
   currentVersion: string
   disabledReasonCode: AutoUpdaterDisabledReasonCode | null
 }): UpdaterState {
-  let status: UpdaterStatus = 'idle'
+  let status: UpdaterStatus = updaterStatusSchema.enum.idle
   if (options.disabledReasonCode !== null) {
     status = 'disabled'
   }
@@ -124,10 +128,7 @@ function toMessage(error: unknown): string {
 
 export function startDesktopAutoUpdater(
   options: StartDesktopAutoUpdaterOptions,
-): {
-  stop: () => void
-  getState: () => UpdaterState
-} {
+){
   let state = createInitialState({
     currentVersion: options.currentVersion,
     disabledReasonCode: options.disabledReasonCode,
@@ -192,7 +193,7 @@ export function startDesktopAutoUpdater(
 
     options.autoUpdater.on('update-not-available', () => {
       if (stopped) return
-      let status: UpdaterStatus = 'idle'
+      let status: UpdaterStatus = updaterStatusSchema.enum.idle
       if (state.downloadedVersion !== null) {
         status = 'downloaded'
       }

@@ -1,23 +1,19 @@
-/**
- * Value Object: DiagnosisState
- * Represents the processing state of a diagnosis record
- */
-export type DiagnosisStateValue =
-  | "pending"
-  | "llm_assessed"
-  | "verification_pending"
-  | "verified"
-  | "completed"
-  | "failed";
+import { z } from "zod";
 
-const VALID_STATES: DiagnosisStateValue[] = [
+const diagnosisStateValueSchema = z.enum([
   "pending",
   "llm_assessed",
   "verification_pending",
   "verified",
   "completed",
   "failed",
-];
+]);
+/**
+ * Value Object: DiagnosisState
+ * Represents the processing state of a diagnosis record
+ */
+export type DiagnosisStateValue =
+  z.infer<typeof diagnosisStateValueSchema>;
 
 const STATE_TRANSITIONS: Record<DiagnosisStateValue, DiagnosisStateValue[]> = {
   pending: ["llm_assessed", "failed"],
@@ -28,22 +24,6 @@ const STATE_TRANSITIONS: Record<DiagnosisStateValue, DiagnosisStateValue[]> = {
   failed: [],
 };
 
-function isDiagnosisStateValue(value: string): value is DiagnosisStateValue {
-  switch (value) {
-    case "pending":
-    case "llm_assessed":
-    case "verification_pending":
-    case "verified":
-    case "completed":
-    case "failed": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-}
-
 export class DiagnosisState {
   private readonly _value: DiagnosisStateValue;
 
@@ -53,12 +33,13 @@ export class DiagnosisState {
 
   static create(state: string): DiagnosisState {
     const normalized = state.toLowerCase().trim();
-    if (!isDiagnosisStateValue(normalized)) {
+    const result = diagnosisStateValueSchema.safeParse(normalized);
+    if (!result.success) {
       throw new Error(
-        `Invalid diagnosis state: ${state}. Valid states are: ${VALID_STATES.join(", ")}`,
+        `Invalid diagnosis state: ${state}. Valid states are: ${diagnosisStateValueSchema.options.join(", ")}`,
       );
     }
-    return new DiagnosisState(normalized);
+    return new DiagnosisState(result.data);
   }
 
   static pending(): DiagnosisState {

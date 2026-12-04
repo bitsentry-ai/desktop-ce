@@ -1,6 +1,17 @@
 import { randomUUID } from 'crypto'
+import { z } from "zod";
+import { jsonValueSchema, type JsonValue } from '../../shared/json'
+import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 
-export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+const jobStatusSchema = z.enum([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export type JobStatus = z.infer<typeof jobStatusSchema>
 
 export interface JobRunRecord {
   id: string
@@ -45,7 +56,7 @@ export interface UpsertScheduleOptions {
   catchUpWindowHours?: number
 }
 
-export type JobHandler = (payload: unknown, signal: AbortSignal) => Promise<unknown>
+export type JobHandler = (payload: unknown, signal: AbortSignal) => Promise<JsonValue> | Promise<void>
 
 const TICK_INTERVAL_MS = 2000
 const MAX_CONCURRENT = 2
@@ -65,34 +76,34 @@ interface ExecutableJob {
   payload: unknown
 }
 
-type DesktopJobRuntimeRow = Record<string, unknown>
+type DesktopJobRuntimeRow = DbRow
 
 interface DesktopJobRunTable {
-  create(args: { data: Record<string, unknown> }): Promise<DesktopJobRuntimeRow>
-  findUnique(args: { where: { id: string } }): Promise<DesktopJobRuntimeRow | null>
+  create(args: { data: DbRow }): Promise<DesktopJobRuntimeRow>
+  findUnique(args: { where: WhereInput }): Promise<DesktopJobRuntimeRow | null>
   update(args: {
-    where: { id: string }
-    data: Record<string, unknown>
+    where: WhereInput
+    data: DbRow
   }): Promise<DesktopJobRuntimeRow>
   updateMany(args: {
-    where: Record<string, unknown>
-    data: Record<string, unknown>
+    where: WhereInput
+    data: DbRow
   }): Promise<{ count: number }>
-  findMany(args: Record<string, unknown>): Promise<DesktopJobRuntimeRow[]>
-  findFirst(args: Record<string, unknown>): Promise<DesktopJobRuntimeRow | null>
+  findMany(args: FindManyArgs): Promise<DesktopJobRuntimeRow[]>
+  findFirst(args: FindManyArgs): Promise<DesktopJobRuntimeRow | null>
 }
 
 interface DesktopJobScheduleTable {
-  findMany(args: Record<string, unknown>): Promise<DesktopJobRuntimeRow[]>
+  findMany(args: FindManyArgs): Promise<DesktopJobRuntimeRow[]>
   upsert(args: {
-    where: { jobKey: string }
-    create: Record<string, unknown>
-    update: Record<string, unknown>
+    where: WhereInput
+    create: DbRow
+    update: DbRow
   }): Promise<DesktopJobRuntimeRow>
-  findUnique(args: { where: { jobKey: string } }): Promise<DesktopJobRuntimeRow | null>
+  findUnique(args: { where: WhereInput }): Promise<DesktopJobRuntimeRow | null>
   update(args: {
-    where: { jobKey: string }
-    data: Record<string, unknown>
+    where: WhereInput
+    data: DbRow
   }): Promise<DesktopJobRuntimeRow>
 }
 
@@ -133,13 +144,13 @@ function serializeNullableJson(value: unknown): string | null {
   return JSON.stringify(value)
 }
 
-function parseStoredJson(value: unknown): unknown {
+function parseStoredJson(value: unknown): JsonValue | undefined {
   if (typeof value !== 'string') {
     return undefined
   }
 
   try {
-    return JSON.parse(value)
+    return jsonValueSchema.parse(JSON.parse(value))
   } catch {
     return value
   }
@@ -192,7 +203,7 @@ function shouldCatchUpSchedule(
 }
 
 function shouldSkipQueuedScheduleRun(
-  existingQueued: Record<string, unknown> | null,
+  existingQueued: DbRow | null,
   lastRunAt: Date | null,
 ): boolean {
   if (existingQueued === null || lastRunAt === null) {
@@ -232,7 +243,7 @@ export class DesktopJobRuntime {
       data: {
         id: randomUUID(),
         type: options.type,
-        status: 'queued',
+        status: jobStatusSchema.enum.queued,
         payload: serializeNullableJson(options.payload),
         result: null,
         error: null,
@@ -278,7 +289,7 @@ export class DesktopJobRuntime {
     await this.db.jobRun.updateMany({
       where: { id, status, attempt: job.attempt },
       data: {
-        status: 'queued',
+        status: jobStatusSchema.enum.queued,
         error: null,
         result: null,
         attempt: 0,
@@ -301,10 +312,10 @@ export class DesktopJobRuntime {
   }
 
   async list(filter?: { status?: string; type?: string }): Promise<JobRunRecord[]> {
-    const where: Record<string, unknown> = {}
+    const where: WhereInput = {}
     if (filter?.status !== undefined && filter.status.length > 0) where.status = filter.status
     if (filter?.type !== undefined && filter.type.length > 0) where.type = filter.type
-    let whereClause: Record<string, unknown> | undefined
+    let whereClause: WhereInput | undefined
     if (Object.keys(where).length > 0) {
       whereClause = where
     }
@@ -373,7 +384,7 @@ export class DesktopJobRuntime {
   async resumePending(): Promise<number> {
     const result = await this.db.jobRun.updateMany({
       where: { status: 'running' },
-      data: { status: 'queued', startedAt: null },
+      data: { status: jobStatusSchema.enum.queued, startedAt: null },
     })
     const count = result.count
     if (count > 0) {
@@ -455,7 +466,7 @@ export class DesktopJobRuntime {
 
       const candidates = await this.db.jobRun.findMany({
         where: {
-          status: 'queued',
+          status: jobStatusSchema.enum.queued,
           OR: [{ scheduledAt: null }, { scheduledAt: { lte: now } }],
         },
         orderBy: { createdAt: 'asc' },
@@ -601,7 +612,7 @@ export class DesktopJobRuntime {
   private async requeueAfterShutdown(job: ExecutableJob): Promise<void> {
     await this.db.jobRun.updateMany({
       where: { id: job.id, status: 'running', attempt: job.attempt },
-      data: { status: 'queued', attempt: job.attempt - 1, startedAt: null },
+      data: { status: jobStatusSchema.enum.queued, attempt: job.attempt - 1, startedAt: null },
     })
     this.dependencies.logger.info(`[jobs] Job ${job.id} (${job.type}) re-queued after shutdown`)
   }
@@ -612,7 +623,7 @@ export class DesktopJobRuntime {
     await this.db.jobRun.updateMany({
       where: { id: job.id, status: 'running', attempt: job.attempt },
       data: {
-        status: 'queued',
+        status: jobStatusSchema.enum.queued,
         error: errorMessage,
         scheduledAt: nextRun,
         startedAt: null,

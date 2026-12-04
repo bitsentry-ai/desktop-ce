@@ -2,16 +2,15 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer, type ComposerProps } from "@bitsentry-ce/components/chat/Composer";
+import { createComposerQueueEditor, EMPTY_SESSION_QUEUE } from "@bitsentry-ce/components/chat/useComposerQueue";
 import type { ComposerQueue } from "@bitsentry-ce/components/chat/QueuedMessagesPanel";
-import type { AssistantCitation } from "@bitsentry-ce/components/chat/citations";
+import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
+import { initI18nForTests } from "../helpers/initI18nForTests";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+initI18nForTests();
 
 afterEach(() => {
   cleanup();
@@ -40,6 +39,7 @@ function renderComposer(props: Partial<ComposerProps>) {
   const onSend = vi.fn();
   const onCancel = vi.fn();
   render(
+    <QueryClientProvider client={new QueryClient()}>
     <Composer
       prompt=""
       onPromptChange={vi.fn()}
@@ -67,24 +67,32 @@ function renderComposer(props: Partial<ComposerProps>) {
       onThinkingToggle={vi.fn()}
       threadStatus="streaming"
       {...props}
-    />,
+    />
+    </QueryClientProvider>,
   );
   return { onSend, onCancel, textarea: screen.getByRole("textbox") };
 }
 
 describe("Composer while the agent runs", () => {
+  it("exposes the textarea through a host ref", () => {
+    const textareaRef = React.createRef<HTMLTextAreaElement>();
+    const { textarea } = renderComposer({ textareaRef });
+
+    expect(textareaRef.current).toBe(textarea);
+  });
+
   it("keeps the text box open and offers stop until something is typed", () => {
     const { onCancel, textarea } = renderComposer({});
 
     expect((textarea as HTMLTextAreaElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "common.incidents.composer.stopGeneration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it("queues on Enter and steers on Ctrl/⌘+Enter", () => {
     const { onSend, textarea } = renderComposer({ prompt: "Focus on nginx.", queue: queueWith() });
 
-    expect(screen.getByRole("button", { name: "common.incidents.composer.queueMessage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Queue message" })).toBeTruthy();
     fireEvent.keyDown(textarea, { key: "Enter" });
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
 
@@ -97,7 +105,7 @@ describe("Composer while the agent runs", () => {
     fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
 
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ delivery: "queue" }));
-    const steerButtons = screen.getAllByRole("button", { name: /common.incidents.queue.steer$/ }) as HTMLButtonElement[];
+    const steerButtons = screen.getAllByRole("button", { name: "Steer" }) as HTMLButtonElement[];
     expect(steerButtons.every((button) => button.disabled)).toBe(true);
   });
 
@@ -108,14 +116,14 @@ describe("Composer while the agent runs", () => {
     fireEvent.keyDown(textarea, { key: "ArrowUp", altKey: true });
     expect(queue.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "q-2" }));
 
-    fireEvent.click(screen.getAllByRole("button", { name: "common.incidents.queue.remove" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove queued message" })[0]);
     expect(queue.onRemove).toHaveBeenCalledWith("q-1");
   });
 
   it("saves an edited queued message instead of sending a new one", () => {
     const { onSend, textarea } = renderComposer({ prompt: "Then check swap.", queue: queueWith({ editingId: "q-2" }) });
 
-    expect(screen.getByRole("button", { name: "common.incidents.composer.updateQueuedMessage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update queued message" })).toBeTruthy();
     fireEvent.keyDown(textarea, { key: "Enter" });
 
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ delivery: undefined }));
@@ -132,7 +140,7 @@ describe("Composer after a stop", () => {
       onResumeQueue,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "common.incidents.composer.resumeThread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume thread" }));
     expect(onResumeQueue).toHaveBeenCalledTimes(1);
   });
 });
@@ -153,8 +161,8 @@ describe("Composer message length", () => {
   it("refuses to send a message the IPC limit would reject, and says why", () => {
     const { onSend, textarea } = renderComposer({ isProcessing: false, threadStatus: "idle", prompt: "Why?", citations: [longQuote("i1:text"), longQuote("i2:text")] });
 
-    expect(screen.getByRole("alert").textContent).toBe("common.chat.citations.messageTooLong");
-    expect((screen.getByRole("button", { name: "common.incidents.sendMessage" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe("This message is too long to send. Remove a quote or shorten the text.");
+    expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -165,5 +173,36 @@ describe("Composer message length", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a queued message being edited when the agent consumes it", () => {
+  it("restores the original draft only for the session that consumed the edit", () => {
+    const editor = createComposerQueueEditor();
+    const original = { prompt: "Check disk usage next.", images: [] };
+    const restore = vi.fn();
+    editor.start("q-1", "one", original, restore);
+    editor.receive("two", EMPTY_SESSION_QUEUE);
+    expect(restore).not.toHaveBeenCalled();
+    editor.receive("one", EMPTY_SESSION_QUEUE);
+    expect(restore).toHaveBeenCalledWith(original);
+    expect(editor.getSnapshot()).toBeNull();
+    editor.start("q-2", "one", { prompt: "", images: [] }, restore);
+    editor.receive("one", EMPTY_SESSION_QUEUE);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(editor.getSnapshot()).toBeNull();
+  });
+
+  it("keeps each session's own draft when switching edits", () => {
+    const editor = createComposerQueueEditor();
+    const first = { prompt: "First draft", images: [] };
+    const second = { prompt: "Second draft", images: [] };
+    const restoreFirst = vi.fn();
+    const restoreSecond = vi.fn();
+    editor.start("q-1", "one", first, restoreFirst);
+    editor.start("q-2", "two", second, restoreSecond);
+    editor.cancel();
+    expect(restoreFirst).toHaveBeenCalledWith(first);
+    expect(restoreSecond).toHaveBeenCalledWith(second);
   });
 });

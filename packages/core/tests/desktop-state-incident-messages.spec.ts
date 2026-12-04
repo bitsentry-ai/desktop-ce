@@ -137,7 +137,7 @@ describe("incident message persistence", () => {
     let before: number | undefined;
     do {
       const reading = handlers["incidents:getThreadMessages"]({ threadId: "thread-a", before }) as Promise<{ messages: unknown[]; before: number | null }>;
-      if (pages.length === 1) await (db as unknown as { worker: { worker: { terminate(): Promise<number> } } }).worker.worker.terminate();
+      if (pages.length === 1) await db["worker"]?.["worker"].terminate();
       const page = await reading;
       // Only the page and the one row that marks an older page leave the database.
       const rows = (await workerReads.mock.results.at(-1)?.value) as unknown[];

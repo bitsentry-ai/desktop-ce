@@ -36,7 +36,7 @@ const desktopCodingAgentBindings = createDesktopCodingAgentBindings({
     )
   },
   captureException(error: unknown, context: CodingAgentsErrorContext) {
-    const sentryContext: Record<string, unknown> = { ...context }
+    const sentryContext = { ...context }
     captureDesktopSentryException(
       error,
       sentryContext,
@@ -44,30 +44,20 @@ const desktopCodingAgentBindings = createDesktopCodingAgentBindings({
   },
 })
 
-export const isCodingAgentDebugEnabled =
-  () => desktopCodingAgentBindings.isCodingAgentDebugEnabled()
+export function isCodingAgentDebugEnabled() { return desktopCodingAgentBindings.isCodingAgentDebugEnabled(); }
 
-export const isLocalCodingAgentDeltaStreamingEnabled =
-  () => desktopCodingAgentBindings.isLocalCodingAgentDeltaStreamingEnabled()
+export function isLocalCodingAgentDeltaStreamingEnabled() { return desktopCodingAgentBindings.isLocalCodingAgentDeltaStreamingEnabled(); }
 
-export const recordCodingAgentDebugEvent =
-  (...args: Parameters<typeof desktopCodingAgentBindings.recordCodingAgentDebugEvent>) => {
+export function recordCodingAgentDebugEvent(...args: Parameters<typeof desktopCodingAgentBindings.recordCodingAgentDebugEvent>) {
     desktopCodingAgentBindings.recordCodingAgentDebugEvent(...args)
   }
 
-export const recordCodingAgentDebugAnomaly =
-  (...args: Parameters<typeof desktopCodingAgentBindings.recordCodingAgentDebugAnomaly>) => {
+export function recordCodingAgentDebugAnomaly(...args: Parameters<typeof desktopCodingAgentBindings.recordCodingAgentDebugAnomaly>) {
     desktopCodingAgentBindings.recordCodingAgentDebugAnomaly(...args)
   }
 
-export const executeClaudeCode = (
-  ...args: Parameters<typeof desktopCodingAgentBindings.executeClaudeCode>
-) => desktopCodingAgentBindings.executeClaudeCode(...args)
-export const executeCodex = (
-  ...args: Parameters<typeof desktopCodingAgentBindings.executeCodex>
-) => desktopCodingAgentBindings.executeCodex(...args)
-export const executeOpenCode = (
-  ...args: Parameters<typeof desktopCodingAgentBindings.executeOpenCode>
-) => desktopCodingAgentBindings.executeOpenCode(...args)
+export function executeClaudeCode(...args: Parameters<typeof desktopCodingAgentBindings.executeClaudeCode>) { return desktopCodingAgentBindings.executeClaudeCode(...args); }
+export function executeCodex(...args: Parameters<typeof desktopCodingAgentBindings.executeCodex>) { return desktopCodingAgentBindings.executeCodex(...args); }
+export function executeOpenCode(...args: Parameters<typeof desktopCodingAgentBindings.executeOpenCode>) { return desktopCodingAgentBindings.executeOpenCode(...args); }
 export const CodingAgentsProviderService =
   desktopCodingAgentBindings.CodingAgentsProviderService

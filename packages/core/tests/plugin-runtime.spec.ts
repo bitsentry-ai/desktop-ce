@@ -37,7 +37,7 @@ describe('DesktopPluginRuntimeService', () => {
   it('loads the local plugin loader from an ESM entrypoint', () => {
     const runtimeEntryPath = path.resolve(
       __dirname,
-      '../src/features/plugins/desktop-local-plugin-loader.ts',
+      '../src/features/plugins/load-desktop-local-plugins.ts',
     )
     const result = spawnSync(
       process.execPath,
@@ -100,6 +100,9 @@ describe('DesktopPluginRuntimeService', () => {
                 riskLevel: "read",
                 fields: [
                   {
+                    key: "filters", label: "Filters", type: "json",
+                  },
+                  {
                     key: "team",
                     label: "Team",
                     type: "string",
@@ -135,9 +138,11 @@ describe('DesktopPluginRuntimeService', () => {
         actionId: 'list_checks',
         auth: {
           apiToken: 'ops-secret',
+          optionalCredential: undefined,
         },
         input: {
           team: 'platform',
+          filters: { optional: undefined },
         },
       })
 

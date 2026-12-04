@@ -2,14 +2,7 @@ name: Desktop Quality
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/desktop-quality.yml'
-      - 'apps/**'
-      - 'packages/**'
-      - 'scripts/security/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
+    # No paths filter: deterministic-desktop is a required check, so it must report on every pull request.
   push:
     branches: [main]
   workflow_dispatch:

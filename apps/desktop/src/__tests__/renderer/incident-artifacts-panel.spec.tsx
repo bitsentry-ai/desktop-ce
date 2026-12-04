@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
+import { publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
+import { CE_QUERY_KEY_PREFIX } from "@bitsentry-ce/components/services/ceQueryKeyPrefix";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { webcrypto } from 'node:crypto'
 import {
   IntegrationOperationService,
@@ -11,30 +14,21 @@ import {
   type IntegrationWriteRuntime,
 } from '@bitsentry-ce/core/features/plugins'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnEnglishTranslation } from '../helpers/spyOnEnglishTranslation'
 
-vi.mock('@bitsentry-ce/i18n', async () => {
-  // The real en-US text, with the plural form i18next would pick, so a count or a placeholder the code does not fill shows up.
-  const { readFileSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
-  const load = (name: string) => JSON.parse(readFileSync(resolve(process.cwd(), `../../packages/i18n/src/locales/en-US/${name}.json`), 'utf8')) as Record<string, string>
-  const english = { ...load('common'), ...load('incidents') }
-  const fill = (text: string, options: Record<string, unknown>) => text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-  const t = (key: string, options: Record<string, unknown> = {}) => {
-    const pluralForm = options.count === 1 ? 'one' : 'other'
-    const plural = typeof options.count === 'number' ? english[`${key}_${pluralForm}`] : undefined
-    return fill(plural ?? english[key] ?? key, options)
-  }
-  return { useTranslation: () => ({ t }) }
-})
+spyOnEnglishTranslation()
 
-import IncidentArtifactsPanel, { ArtifactsPanelTrigger } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
+import IncidentArtifactsPanel, { ArtifactsPanelTrigger, useIncidentArtifactsData } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
 import { useArtifactsPanelState } from '@bitsentry-ce/components/investigation/artifacts-panel-state'
 import type { IncidentArtifactsMessage } from '@bitsentry-ce/components/investigation/IncidentArtifactsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
 import type { IntegrationDelivery, IntegrationDeliveriesPort } from '@bitsentry-ce/components/investigation/IntegrationDeliveriesView'
 import type { IntegrationResourcesPort } from '@bitsentry-ce/components/investigation/IntegrationSourcesView'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
-import type { AgentServicePort, BitsentryServicePorts, RunbookAuthoringProposalReview, RunbookExecutionStatus, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import type { RunbookAuthoringProposalReview, RunbookExecutionStatus, RunbookRecord } from '@bitsentry-ce/components/services/contracts'
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
+import { createRunbookServices } from "../helpers/createRunbookServices";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 
 const INCIDENT = 'incident-1'
 const connectionId = '11111111-1111-4111-8111-111111111111'
@@ -46,14 +40,11 @@ const savedRunbook = {
   id: 'rb-1', title: 'Check uptime', description: '', revisionNumber: 1,
   createdAt: '2026-10-05T00:00:00.000Z', updatedAt: '2026-10-05T00:00:00.000Z',
   actions: [{ id: 'a1', type: 'shell', title: 'Uptime', command: 'uptime' }],
-} as unknown as RunbookRecord
+} satisfies RunbookRecord
 
 /** What the agent proposes for runbook authoring; a test changes it between refreshes. */
 const proposals = { current: [] as RunbookAuthoringProposalReview[] }
-const services = {
-  runbooks: { list: async () => [savedRunbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1' }), onExecutionEvent: () => () => undefined },
-  agent: { listRunbookAuthoringProposals: async () => proposals.current } as unknown as AgentServicePort,
-} as unknown as BitsentryServicePorts
+const services = { runbooks: createRunbookServices({ list: async () => [savedRunbook], getExecution: async () => null, execute: async () => ({ executionId: 'exec-1', resultId: 'result-1' }), onExecutionEvent: () => () => undefined }), agent: createAgentServicePort({ listRunbookAuthoringProposals: async () => proposals.current }) }
 
 function ticket(overrides: Partial<IntegrationResource> = {}): IntegrationResource {
   return {
@@ -102,7 +93,7 @@ function storeRuns(runs: Array<{ n: number; title: string; status: RunbookExecut
     startedAt: executions[index]!.startedAt, completedAt: executions[index]!.completedAt,
   }))))
   localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify(Object.fromEntries(runs.map((run, index) => [uuid(run.n, 1), { execution: executions[index] }]))))
-  act(() => { window.dispatchEvent(new Event('bitsentry:results-updated')) })
+  act(() => { publishRunbookResultsUpdated() })
 }
 const failedRun = { n: 1, title: 'Analyze server 227', status: 'failed' as const }
 const completedRun = { n: 2, title: 'Restart nginx check', status: 'completed' as const }
@@ -116,18 +107,26 @@ const deliveriesPort = (rows: { current: IntegrationDelivery[] }): IntegrationDe
 
 interface Ports { resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; deliveries?: IntegrationDeliveriesPort }
 /** The Incident host: the header button, the chat composer and the panel, with the one open state between them. */
-function Host({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, ...ports }: Ports & { threadId?: string; messages?: IncidentArtifactsMessage[]; disabled?: boolean }) {
-  const state = useArtifactsPanelState({ incidentId: threadId })
+function Panel({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, ...ports }: Ports & { threadId?: string; messages?: IncidentArtifactsMessage[]; disabled?: boolean }) {
+  const data = useIncidentArtifactsData({ threadId, messages, ...ports })
+  const state = useArtifactsPanelState({ incidentId: threadId, summary: data.summary })
   return (
-    <BitsentryServicesProvider services={services}>
+    <>
       <ArtifactsPanelTrigger state={state} />
       <textarea aria-label="Message" />
       <IncidentArtifactsPanel
-        key={threadId} threadId={threadId} disabled={disabled} messages={messages} isOpen={state.open} filter={state.filter} focusOnOpen={state.openedByUser}
-        onFilterChange={state.setFilter} onClose={state.close} onSummaryChange={state.reportSummary} {...ports}
+        key={threadId} threadId={threadId} disabled={disabled} isOpen={state.open} filter={state.filter}
+        onFilterChange={state.setFilter} onClose={state.close} data={data}
       />
-    </BitsentryServicesProvider>
+    </>
   )
+}
+
+const queryClient = new QueryClient()
+let stopExecutionEvents: () => void
+
+function Host(props: Parameters<typeof Panel>[0]) {
+  return <QueryClientProvider client={queryClient}><BitsentryServicesProvider services={services}><Panel {...props} /></BitsentryServicesProvider></QueryClientProvider>
 }
 
 const panel = () => document.querySelector('aside') as HTMLElement
@@ -140,6 +139,10 @@ const noNeedsYou = () => screen.queryByRole('region', { name: 'Needs you' })
 const runbookResults = () => screen.getByRole('region', { name: 'Runbook results' })
 const names = (container: HTMLElement) => within(container).getAllByRole('article').map((article) => article.getAttribute('aria-label')).sort()
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const settleProposals = () => act(async () => {
+  await queryClient.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", INCIDENT] })
+  await queryClient.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", INCIDENT] })
+})
 const scrolled: Element[] = []
 
 /** One of each kind that waits for the engineer, and one of each that does not. */
@@ -154,20 +157,25 @@ function renderBusyIncident() {
 }
 
 beforeEach(() => {
+  stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   // jsdom lacks the pointer and scroll APIs the Radix Select uses.
-  Object.assign(Element.prototype, {
-    hasPointerCapture: () => false, setPointerCapture: () => undefined, releasePointerCapture: () => undefined,
-    scrollIntoView(this: Element) { scrolled.push(this) },
-  })
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => undefined
+  Element.prototype.releasePointerCapture = () => undefined
+  Element.prototype.scrollIntoView = function () { scrolled.push(this) }
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
   localStorage.clear()
+  publishRunbookResultsUpdated()
   proposals.current = []
   scrolled.length = 0
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
 afterEach(() => {
-  cleanup()
   localStorage.clear()
+  publishRunbookResultsUpdated()
+  cleanup()
+  stopExecutionEvents()
+  queryClient.clear()
   vi.useRealTimers()
 })
 
@@ -357,6 +365,7 @@ describe('opening the panel', () => {
 
     // The draft shows up when an agent turn finishes: that is when the list is asked for again.
     proposals.current = [draft()]
+    await settleProposals()
     view.rerender(<Host messages={[{ kind: 'user' }, { kind: 'agent', status: 'done' }]} />)
     await waitFor(() => { expect(panelIsOpen()).toBe(true) })
     expect(names(needsYou())).toEqual(['Sandbox: Logon failure triage'])
@@ -411,6 +420,16 @@ describe('opening the panel', () => {
     expect(panelIsOpen()).toBe(false)
   })
 
+  it('does not poll artifact ports without an incident id', async () => {
+    const resources = resourcesPort({ current: [ticket()] })
+    const list = vi.spyOn(resources, 'list')
+    render(<Host threadId="" resources={resources} />)
+
+    await tick(100)
+
+    expect(list).not.toHaveBeenCalled()
+  })
+
   it('closes on Escape and returns focus to the button that opened it', async () => {
     render(<Host resources={resourcesPort({ current: [ticket()] })} />)
     const button = await screen.findByRole('button', { name: /^Artifacts/ })
@@ -419,7 +438,9 @@ describe('opening the panel', () => {
     fireEvent.click(button)
     expect(panel().contains(document.activeElement)).toBe(true)
 
-    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement)) throw new Error('Artifacts panel did not receive focus')
+    fireEvent.keyDown(active, { key: 'Escape' })
 
     expect(panelIsOpen()).toBe(false)
     expect(document.activeElement).toBe(button)
@@ -453,8 +474,8 @@ describe('ticket actions in the panel', () => {
     const proposal = await service.propose(INCIDENT, { connectionId, actionId: 'create_document', input: { title: 'Exact approved title' } })
     const port: IntegrationOperationsPort = {
       list: (threadId) => service.list(threadId),
-      approve: (threadId, id, closeRequested) => service.approve(threadId, id, closeRequested),
-      cancel: (threadId, id) => service.cancel(threadId, id),
+      approve: async (threadId, id, closeRequested) => { await service.approve(threadId, id, closeRequested); },
+      cancel: async (threadId, id) => { await service.cancel(threadId, id); },
     }
     return { runtime, service, proposal, port }
   }
@@ -540,6 +561,25 @@ describe('deliveries and sources in the panel', () => {
     expect(within(screen.getByRole('article', { name: /^Ticket change from iTop/ })).getByText('Processing')).toBeTruthy()
   })
 
+  it('moves a running deadline to overdue when it passes, without waiting for the next clock tick', async () => {
+    const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+    const dueSoon = {
+      priority: '2',
+      l1: { target: 15, startedAt: minutesFromNow(-1), dueAt: minutesFromNow(1.5), metAt: null, met: false },
+      l2: { target: 30, startedAt: null, dueAt: null, metAt: null, met: false },
+    }
+    const rows = { current: [ticket({ state: { ...ticket().state, status: 'assigned', deadlines: dueSoon } })] }
+    render(<Host resources={resourcesPort(rows)} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Artifacts/ }))
+
+    const row = within(needsYou()).getByRole('article', { name: ticket().title })
+    expect(within(row).getByText('2 min left')).toBeTruthy()
+
+    await tick(96_000)
+
+    expect(within(row).getByText('Overdue 1 min')).toBeTruthy()
+  })
+
   it('lists a ticket whose acknowledgement is overdue under "Needs you" until the ticket is acknowledged', async () => {
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
     const overdue = { priority: '2', l1: { target: 15, startedAt: minutesAgo(40), dueAt: minutesAgo(25), metAt: minutesAgo(36), met: true }, l2: { target: 30, startedAt: minutesAgo(36), dueAt: minutesAgo(6), metAt: null, met: false } }
@@ -580,7 +620,8 @@ describe('deliveries and sources in the panel', () => {
 // list on every streamed update (the IPC limit is 240 requests a minute).
 describe('the Artifacts panel while a reply streams', () => {
   it('asks for the proposal list once for a whole streamed reply and again when the turn finishes', async () => {
-    const agent = services.agent as unknown as { listRunbookAuthoringProposals: AgentServicePort['listRunbookAuthoringProposals'] }
+    const agent = services.agent
+    if (agent === undefined) throw new Error('Agent port is required')
     const spy = vi.spyOn(agent, 'listRunbookAuthoringProposals')
     try {
       const turn = (status: 'streaming' | 'done'): IncidentArtifactsMessage[] => [{ kind: 'user' }, { kind: 'agent', status, toolCalls: [] }]
@@ -589,6 +630,7 @@ describe('the Artifacts panel while a reply streams', () => {
       for (let delta = 0; delta < 200; delta += 1) view.rerender(<Host messages={turn('streaming')} />)
       await act(async () => { await Promise.resolve() })
       expect(spy).toHaveBeenCalledTimes(1)
+      await settleProposals()
       view.rerender(<Host messages={turn('done')} />)
       await waitFor(() => { expect(spy).toHaveBeenCalledTimes(2) })
     } finally {
@@ -610,7 +652,7 @@ describe('a run with a large payload in the panel', () => {
     localStorage.setItem(RESULTS_KEY, JSON.stringify([{ id: resultId, executionId, incidentThreadId: INCIDENT, runbookId: 'runbook-cve', runbookTitle: 'Evaluate vendor fixes', status: 'completed', startedAt: execution.startedAt, completedAt: execution.completedAt }]))
     localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify({ [resultId]: { execution } }))
     render(<Host />)
-    act(() => { window.dispatchEvent(new Event('bitsentry:results-updated')) })
+    act(() => { publishRunbookResultsUpdated() })
     await waitFor(() => { expect(panelIsOpen()).toBe(true) })
 
     const results = runbookResults()

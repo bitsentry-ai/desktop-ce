@@ -6,6 +6,7 @@ import {
 import { IntegrationOperationService, type IntegrationWriteRuntime } from '../src/features/plugins/integration-operations'
 import { StoredIntegrationOperations } from '../src/features/plugins/integration-operation-store'
 import type { DesktopPluginStoredAuthRecord } from '../src/features/plugins/desktop-plugin-auth-store'
+import type { DesktopPluginExecutionResult } from '../src/features/plugins/plugins.types'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 
 const report: CustomerReport = {
@@ -78,7 +79,7 @@ function memoryReports(rows: CustomerReport[]): CustomerReportStore & { rows: Cu
 }
 
 const itopId = '22222222-2222-4222-8222-222222222222'
-function setup(executeResult: () => Promise<unknown> = async () => ({ ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::7': { code: 0, key: 7, fields: { ref: 'R-000007' } } } } }), originField?: string) {
+function setup(executeResult: () => Promise<Partial<DesktopPluginExecutionResult>> = async () => ({ ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::7': { code: 0, key: 7, fields: { ref: 'R-000007' } } } } }), originField?: string) {
   const mapping = itopTicketMappingSchema.parse({
     className: 'UserRequest', fields: { title: 'title', description: 'description' }, ...(originField === undefined ? {} : { originField }),
     requiredFields: { create: [], acknowledge: [], assign: [], internal_log: [], public_log: [], resolve: [], close: [] }, stimuli: {},
@@ -88,9 +89,20 @@ function setup(executeResult: () => Promise<unknown> = async () => ({ ok: true, 
   const runtime = {
     connection: { id: itopId, name: 'Itop Bitsentry', pluginId: 'itop', target: 'https://itop.example', enabled: true, authMode: 'token', availability: 'configured', actions: [], ticketMapping: mapping, revision: '1' },
     plugin: { id: 'itop', name: 'iTop', version: '1.0.0', description: 'Tickets', type: 'data_source', auth: { fields: [] }, actions: [{ id: 'create_object', title: 'Create', description: 'Create', riskLevel: 'write', fields: ['class', 'fields', 'outputFields', 'comment'].map(field) }] },
-    execute: vi.fn(async (request: unknown) => { writes.push(request); return executeResult() }),
+    execute: vi.fn(async (request: unknown): Promise<DesktopPluginExecutionResult> => {
+      writes.push(request)
+      const result = await executeResult()
+      return {
+        pluginId: result.pluginId ?? 'itop',
+        actionId: result.actionId ?? 'create_object',
+        ok: result.ok ?? true,
+        status: result.status ?? 200,
+        summary: result.summary ?? 'Request completed',
+        data: result.data,
+      }
+    }),
     read: vi.fn(),
-  } as unknown as IntegrationWriteRuntime
+  } satisfies IntegrationWriteRuntime
   const reports = memoryReports([{ ...report }])
   const service = new IntegrationOperationService(memoryOperations(), async () => runtime, reports)
   const createInput = (title = 'HR portal timeout') => ({ class: 'UserRequest', fields: { title, private_log: { add_item: { message: customerReportProvenance(reports.rows[0]), format: 'text' } } }, outputFields: '*' })

@@ -1,7 +1,8 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 import { OrchestrationError } from '../src/features/agent-runtime/shared/effect-orchestration'
 import { runIntegrationTool } from '../src/features/agent-runtime/integration-tools'
-import type { DesktopPluginDescriptor } from '../src/features/plugins'
+import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from '../src/features/plugins'
 import type { IntegrationConnection } from '../src/features/plugins/integration-connections'
 
 const plugin: DesktopPluginDescriptor = {
@@ -20,8 +21,21 @@ const connection: IntegrationConnection = {
   target: 'https://outline.example/api', authMode: 'token', availability: 'configured', actions: plugin.actions,
 }
 const read = { connectionId: connection.id, actionId: 'get_document', input: { id: 'doc-1' } }
-const failure = async (executeRead: () => Promise<unknown>) => {
-  const result = await runIntegrationTool({ list: async () => [connection], executeRead: vi.fn(executeRead) as never }, [plugin], read, 'read')
+type ReadResultFixture = Partial<DesktopPluginExecutionResult> & Pick<DesktopPluginExecutionResult, 'ok' | 'status'>
+
+const failure = async (executeRead: () => Promise<ReadResultFixture>) => {
+  const execute = vi.fn(async (): Promise<DesktopPluginExecutionResult> => {
+    const result = await executeRead()
+    return {
+      pluginId: result.pluginId ?? 'outline',
+      actionId: result.actionId ?? 'get_document',
+      ok: result.ok,
+      status: result.status,
+      summary: result.summary ?? 'Read completed',
+      data: result.data,
+    }
+  })
+  const result = await runIntegrationTool({ list: async () => [connection], executeRead: execute }, [plugin], read, 'read')
   return JSON.parse(result.error ?? '{}') as { code: string; message: string }
 }
 
@@ -80,7 +94,7 @@ describe('a read whose card could not be saved', () => {
 })
 
 describe('updating a document that may have changed since it was read', () => {
-  const update = (input: Record<string, unknown>) => runIntegrationTool({ list: async () => [connection] }, [plugin], { connectionId: connection.id, actionId: 'update_document', input }, 'preview')
+  const update = (input: JsonObject) => runIntegrationTool({ list: async () => [connection] }, [plugin], { connectionId: connection.id, actionId: 'update_document', input }, 'preview')
 
   it('asks for the revision that was read before it proposes an update', async () => {
     const result = await update({ id: 'doc-1', text: 'New text' })

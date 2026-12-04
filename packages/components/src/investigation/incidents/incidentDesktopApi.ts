@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from '../../json.types'
 import { getDesktopApi } from "../../services/desktop-api";
 import type { AgentSessionState, ChatMessage } from "../../chat/types";
 import {
@@ -68,7 +69,7 @@ export function getRecoveredIncidentState(
 
 export function captureIncidentException(
   error: unknown,
-  context?: Record<string, unknown>,
+  context?: JsonInputObject,
 ): void {
   // Loaded on demand to keep the Sentry SDK out of the startup bundle; a no-op until the renderer client inits.
   void import("@sentry/react")
@@ -106,7 +107,7 @@ export async function loadDesktopIncidentMessages(threadId: string, before?: num
 }
 
 /** Saves only the fields in `patch`; `archivedAt: null` unarchives. */
-export async function saveDesktopIncidentThread(patch: { id: string } & Record<string, unknown>): Promise<void> {
+export async function saveDesktopIncidentThread(patch: { id: string } & JsonObject): Promise<void> {
   await getDesktopApi()?.incidents?.saveThread(patch);
 }
 

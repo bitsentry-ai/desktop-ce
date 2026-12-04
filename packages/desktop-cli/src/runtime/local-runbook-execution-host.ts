@@ -4,7 +4,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
-import type { RunbookCliRuntime } from '../cli/runbooks-cli.js'
+import type { RunbookCliRuntime } from '../cli/runRunbooksCli.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
 
 export const LOCAL_RUNBOOK_EXECUTION_HOST_VERSION = 1 as const
@@ -309,7 +309,37 @@ async function waitBeforeOwnershipLockRetry(attempt: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, OWNERSHIP_LOCK_RETRY_DELAY_MS + jitterMs))
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- lock-transition control flow verified by CLI stress suite; extraction changes retry semantics
+type OwnershipLockContention = 'retry' | 'already-running' | 'reclaimed'
+
+const LOCAL_HOST_ALREADY_RUNNING_MESSAGE =
+  'A local runbook execution host is already starting or listening for this user data directory.'
+
+async function resolveOwnershipLockContention(lockPath: string): Promise<OwnershipLockContention> {
+  const rawLock = await readFile(lockPath, 'utf-8').catch(() => null)
+  if (rawLock === null) return 'retry'
+
+  const current = parseOwnershipLock(rawLock)
+  if (current !== null && isOwnershipLockLive(current)) return 'already-running'
+
+  const quarantinePath = ownershipLockSiblingPath(lockPath, 'reclaim')
+  try {
+    await rename(lockPath, quarantinePath)
+  } catch (error) {
+    if (isMissingFile(error)) return 'retry'
+    throw error
+  }
+
+  const quarantinedLock = await readFile(quarantinePath, 'utf-8').catch(() => null)
+  const quarantinedOwner = quarantinedLock === null ? null : parseOwnershipLock(quarantinedLock)
+  if (quarantinedOwner !== null && isOwnershipLockLive(quarantinedOwner)) {
+    await restoreOwnershipLock(quarantinePath, lockPath)
+    return 'already-running'
+  }
+
+  await rm(quarantinePath, { force: true })
+  return 'reclaimed'
+}
+
 async function acquireOwnershipLock(userDataPath: string, token: string): Promise<string> {
   const lockPath = ownershipLockPath(userDataPath)
   await mkdir(userDataPath, { recursive: true, mode: 0o700 })
@@ -321,40 +351,16 @@ async function acquireOwnershipLock(userDataPath: string, token: string): Promis
     } catch (error) {
       if (!isAlreadyExists(error)) throw error
 
-      const rawLock = await readFile(lockPath, 'utf-8').catch(() => null)
-      if (rawLock === null) {
+      const contention = await resolveOwnershipLockContention(lockPath)
+      if (contention === 'already-running') {
+        throw new LocalRunbookExecutionHostAlreadyRunningError(
+          LOCAL_HOST_ALREADY_RUNNING_MESSAGE,
+        )
+      }
+      if (contention === 'retry') {
         await waitBeforeOwnershipLockRetry(attempt)
         continue
       }
-
-      const current = parseOwnershipLock(rawLock)
-      if (current !== null && isOwnershipLockLive(current)) {
-        throw new LocalRunbookExecutionHostAlreadyRunningError(
-          'A local runbook execution host is already starting or listening for this user data directory.',
-        )
-      }
-
-      const quarantinePath = ownershipLockSiblingPath(lockPath, 'reclaim')
-      try {
-        await rename(lockPath, quarantinePath)
-      } catch (renameError) {
-        if (isMissingFile(renameError)) {
-          await waitBeforeOwnershipLockRetry(attempt)
-          continue
-        }
-        throw renameError
-      }
-
-      const quarantinedLock = await readFile(quarantinePath, 'utf-8').catch(() => null)
-      const quarantinedOwner = quarantinedLock === null ? null : parseOwnershipLock(quarantinedLock)
-      if (quarantinedOwner !== null && isOwnershipLockLive(quarantinedOwner)) {
-        await restoreOwnershipLock(quarantinePath, lockPath)
-        throw new LocalRunbookExecutionHostAlreadyRunningError(
-          'A local runbook execution host is already starting or listening for this user data directory.',
-        )
-      }
-
-      await rm(quarantinePath, { force: true })
       await waitBeforeOwnershipLockRetry(attempt)
     }
   }
@@ -395,6 +401,9 @@ function toErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message !== '') return error.message
   return 'Local runbook execution host request failed.'
 }
+
+type HostMethodResultName = Exclude<keyof RunbookCliRuntime, 'destroy' | 'cancelExecution'>
+type HostMethodResult = Awaited<ReturnType<RunbookCliRuntime[HostMethodResultName]>> | null | undefined
 
 export class LocalRunbookExecutionHost {
   private readonly endpoint: string
@@ -543,7 +552,7 @@ export class LocalRunbookExecutionHost {
     }
   }
 
-  private async invoke(method: HostMethod, args: unknown[]): Promise<unknown> {
+  private async invoke(method: HostMethod, args: unknown[]): Promise<HostMethodResult> {
     if (method === 'ping') return null
     const runtime = await this.getRuntime()
     switch (method) {
@@ -551,7 +560,10 @@ export class LocalRunbookExecutionHost {
       case 'deleteRunbook': return runtime.deleteRunbook(String(args[0] ?? ''))
       case 'exportRunbooks': return runtime.exportRunbooks(args[0] as string[], Boolean(args[1]))
       case 'exportRunbooksToFile': return runtime.exportRunbooksToFile(String(args[0] ?? ''), args[1] as string[], Boolean(args[2]))
-      case 'importRunbooksFromFile': return runtime.importRunbooksFromFile(String(args[0] ?? ''), args[1])
+      case 'importRunbooksFromFile': return runtime.importRunbooksFromFile(
+        String(args[0] ?? ''),
+        args[1] as Parameters<RunbookCliRuntime['importRunbooksFromFile']>[1],
+      )
       case 'executeRunbook': {
         // SQLite-backed runtimes start an execution inside a transaction. The
         // individual executions can run in parallel, but their transaction
@@ -565,15 +577,17 @@ export class LocalRunbookExecutionHost {
         })
       }
       case 'getExecution': return runtime.getExecution(String(args[0] ?? ''))
-      case 'cancelExecution': return runtime.cancelExecution(String(args[0] ?? ''))
+      case 'cancelExecution': {
+        await runtime.cancelExecution(String(args[0] ?? ''))
+        return undefined
+      }
       case 'waitForExecution': {
         const options = args[1]
-        return runtime.waitForExecution(
-          String(args[0] ?? ''),
-          options === null
-            ? undefined
-            : options as Parameters<RunbookCliRuntime['waitForExecution']>[1],
-        )
+        let waitOptions: Parameters<RunbookCliRuntime['waitForExecution']>[1]
+        if (options !== null) {
+          waitOptions = options as Parameters<RunbookCliRuntime['waitForExecution']>[1]
+        }
+        return runtime.waitForExecution(String(args[0] ?? ''), waitOptions)
       }
     }
   }
@@ -628,13 +642,13 @@ export class LocalRunbookExecutionHost {
   }
 }
 
-async function requestHost(
+async function requestHost<T>(
   metadata: HostMetadata,
   method: HostMethod,
   args: unknown[],
-): Promise<unknown> {
+): Promise<T> {
   const id = randomBytes(12).toString('hex')
-  return await new Promise<unknown>((resolve, reject) => {
+  return await new Promise<T>((resolve, reject) => {
     const socket = net.createConnection(metadata.endpoint)
     let buffer = ''
     let requestWasSent = false
@@ -681,7 +695,7 @@ async function requestHost(
         }
         settled = true
         socket.end()
-        resolve(response.result)
+        resolve(response.result as T)
       } catch (error) {
         fail(error)
       }
@@ -727,18 +741,69 @@ class LocalRunbookExecutionHostClient implements RunbookCliRuntime {
   ) {}
 
   async destroy(): Promise<void> { await this.onDestroy() }
-  async listRunbooks() { return await requestHost(this.metadata, 'listRunbooks', []) as Awaited<ReturnType<RunbookCliRuntime['listRunbooks']>> }
-  async deleteRunbook(runbookId: string) { return await requestHost(this.metadata, 'deleteRunbook', [runbookId]) as Awaited<ReturnType<RunbookCliRuntime['deleteRunbook']>> }
-  async exportRunbooks(runbookIds: string[], includeGlobals?: boolean) { return await requestHost(this.metadata, 'exportRunbooks', [runbookIds, includeGlobals]) as Awaited<ReturnType<RunbookCliRuntime['exportRunbooks']>> }
-  async exportRunbooksToFile(filePath: string, runbookIds: string[], includeGlobals?: boolean) { return await requestHost(this.metadata, 'exportRunbooksToFile', [filePath, runbookIds, includeGlobals]) as Awaited<ReturnType<RunbookCliRuntime['exportRunbooksToFile']>> }
-  async importRunbooksFromFile(filePath: string, options?: unknown) { return await requestHost(this.metadata, 'importRunbooksFromFile', [filePath, options]) }
-  async executeRunbook(input: Parameters<RunbookCliRuntime['executeRunbook']>[0]) { return await requestHost(this.metadata, 'executeRunbook', [input]) as Awaited<ReturnType<RunbookCliRuntime['executeRunbook']>> }
-  async getExecution(executionId: string) { return await requestHost(this.metadata, 'getExecution', [executionId]) as Awaited<ReturnType<RunbookCliRuntime['getExecution']>> }
-  async cancelExecution(executionId: string) { await requestHost(this.metadata, 'cancelExecution', [executionId]) }
+  async listRunbooks() {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['listRunbooks']>>>(
+      this.metadata,
+      'listRunbooks',
+      [],
+    )
+  }
+  async deleteRunbook(runbookId: string) {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['deleteRunbook']>>>(
+      this.metadata,
+      'deleteRunbook',
+      [runbookId],
+    )
+  }
+  async exportRunbooks(runbookIds: string[], includeGlobals?: boolean) {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['exportRunbooks']>>>(
+      this.metadata,
+      'exportRunbooks',
+      [runbookIds, includeGlobals],
+    )
+  }
+  async exportRunbooksToFile(filePath: string, runbookIds: string[], includeGlobals?: boolean) {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['exportRunbooksToFile']>>>(
+      this.metadata,
+      'exportRunbooksToFile',
+      [filePath, runbookIds, includeGlobals],
+    )
+  }
+  async importRunbooksFromFile(
+    filePath: string,
+    options?: Parameters<RunbookCliRuntime['importRunbooksFromFile']>[1],
+  ) {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['importRunbooksFromFile']>>>(
+      this.metadata,
+      'importRunbooksFromFile',
+      [filePath, options],
+    )
+  }
+  async executeRunbook(input: Parameters<RunbookCliRuntime['executeRunbook']>[0]) {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['executeRunbook']>>>(
+      this.metadata,
+      'executeRunbook',
+      [input],
+    )
+  }
+  async getExecution(executionId: string) {
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['getExecution']>>>(
+      this.metadata,
+      'getExecution',
+      [executionId],
+    )
+  }
+  async cancelExecution(executionId: string) {
+    await requestHost<undefined>(this.metadata, 'cancelExecution', [executionId])
+  }
   async waitForExecution(executionId: string, options?: Parameters<RunbookCliRuntime['waitForExecution']>[1]) {
     const args: unknown[] = [executionId]
     if (options !== undefined) args.push(options)
-    return await requestHost(this.metadata, 'waitForExecution', args) as Awaited<ReturnType<RunbookCliRuntime['waitForExecution']>>
+    return await requestHost<Awaited<ReturnType<RunbookCliRuntime['waitForExecution']>>>(
+      this.metadata,
+      'waitForExecution',
+      args,
+    )
   }
 }
 
@@ -777,7 +842,10 @@ class RetryingLocalRunbookExecutionClient implements RunbookCliRuntime {
     return await this.request((client) => client.exportRunbooksToFile(filePath, runbookIds, includeGlobals))
   }
 
-  async importRunbooksFromFile(filePath: string, options?: unknown) {
+  async importRunbooksFromFile(
+    filePath: string,
+    options?: Parameters<RunbookCliRuntime['importRunbooksFromFile']>[1],
+  ) {
     return await this.request((client) => client.importRunbooksFromFile(filePath, options))
   }
 

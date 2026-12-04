@@ -1,6 +1,7 @@
+import type { JsonObject } from "../../shared/json";
 import { logFilterConfigSchema, type LogFilterConfig } from "./runbooks.schemas";
 
-export interface LogFilterExecutionMetadata {
+export type LogFilterExecutionMetadata = {
   matched: boolean;
   matchCount: number;
   groupNames: string[];
@@ -8,14 +9,14 @@ export interface LogFilterExecutionMetadata {
 }
 
 export interface LogFilterExecutionResult {
-  structuredOutput: Record<string, unknown>;
+  structuredOutput: JsonObject;
   metadata: LogFilterExecutionMetadata;
 }
 
 export interface RunbookLogFilterPreviewResult {
   error?: string;
   matched?: boolean;
-  structuredOutput?: Record<string, unknown>;
+  structuredOutput?: JsonObject;
   matchCount?: number;
   groupNames?: string[];
 }
@@ -169,12 +170,12 @@ function collectFirstMatch(
   };
 }
 
-function hasStructuredOutput(structuredOutput: Record<string, unknown>): boolean {
+function hasStructuredOutput(structuredOutput: JsonObject): boolean {
   return Object.keys(structuredOutput).length > 0;
 }
 
 function matchCountForStructuredOutput(
-  structuredOutput: Record<string, unknown>,
+  structuredOutput: JsonObject,
 ): number {
   if (hasStructuredOutput(structuredOutput)) return 1;
   return 0;
@@ -244,7 +245,7 @@ function advanceEmptyMatch(regex: RegExp, match: RegExpExecArray): void {
 
 function structuredOutputFromGroupedValues(
   groupedValues: Map<string, string[]>,
-): Record<string, unknown> {
+): JsonObject {
   const entries: Array<[string, string[]]> = [];
   for (const [key, values] of groupedValues) {
     if (values.length > 0) entries.push([key, values]);
@@ -255,7 +256,7 @@ function structuredOutputFromGroupedValues(
 
 function toStructuredOutput(
   groups: Record<string, string | undefined>,
-): Record<string, unknown> {
+): JsonObject {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(groups)) {
     if (typeof value === "string") entries.push([key, value]);

@@ -1,5 +1,10 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
+import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
+import type { JsonObject, JsonValue } from '../json.types'
+import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
 import {
@@ -46,7 +51,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
-import { useNavbarSubNavigation } from "./navigation-context";
+import { useNavbarSubNavigation } from "./useNavbarSubNavigation";
 import { PaletteSearchButton } from "../shortcuts/PaletteSearchButton";
 import { BitSentryLogo } from "./BitSentryLogo";
 import {
@@ -71,6 +76,8 @@ import { normalizeIncidents } from "../investigation/incidents/incidentNormalize
 import { useNow } from "../hooks/useNow";
 import { loadIncidents } from "../investigation/incidents/incidentStorage";
 import type { IncidentThread } from "../investigation/incidents/types";
+import { subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
+import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "../desktop/runbook/runbookCatalogUpdates";
 import {
   loadRunbookNavItems,
   readLocalRunbookNavItems,
@@ -78,28 +85,24 @@ import {
   type RunbookNavItem,
 } from "./runbook-nav";
 import {
-  INCIDENT_ATTENTION_CHANGED_EVENT,
+  subscribeToIncidentAttentionChanged,
   clearUnseenIncidentOutcome,
   findIncidentsNeedingInput,
   finishedRunOutcome,
-  readUnseenIncidentOutcomes,
+  useUnseenIncidentOutcomes,
   recordUnseenIncidentOutcome,
   resolveIncidentNavStatus,
   type IncidentNavStatus,
 } from "./incident-nav-status";
 
-// The state each incident was last seen in, so a run that ends while the Navbar
-// is remounted between pages still counts as finished.
-const observedIncidentStates = new Map<string, string | undefined>();
-
 // Module-level so the accordion state survives Navbar remounts within a window.
-const navbarAccordionState: {
-  open: Set<string>;
-  autoOpenedPath: string | null;
-} = { open: new Set(), autoOpenedPath: null };
+type NavbarAccordionState = { open: Set<string>; autoOpenedPath: string | null };
 
-function toggleNavbarAccordion(key: string): Set<string> {
-  const next = new Set(navbarAccordionState.open);
+const navbarAccordionState: NavbarAccordionState = { open: new Set<string>(), autoOpenedPath: null };
+
+function toggleNavbarAccordion(key: string, open: Set<string>, path: string): Set<string> {
+  navbarAccordionState.autoOpenedPath = path;
+  const next = new Set(open);
   if (next.has(key)) {
     next.delete(key);
   } else {
@@ -177,6 +180,87 @@ function shownIncidentNavItems(incidents: IncidentNavItem[]): IncidentNavItem[] 
   return incidents.filter((incident) => incident.archived !== true).slice(0, SHOWN_INCIDENT_LIMIT);
 }
 
+let loadNavbarIncidents: ((pathname: string) => void) | undefined;
+let navbarInstalled = false;
+
+export function installNavbar(client: QueryClient, services: NavbarServices, onIncidentsReady?: (signal: AbortSignal) => void | Promise<void>) {
+  navbarInstalled = true;
+  const tourController = new AbortController();
+  if (onIncidentsReady !== undefined) void onIncidentsReady(tourController.signal);
+  let activeIncidentId: string | null = null;
+  const stopOutcomes = useIncidentListStore.subscribe((state, previous) => {
+    if (state.incidents === previous.incidents) return;
+    const previousStates = new Map(previous.incidents.map((row) => [row.id, row.state]));
+    for (const row of state.incidents) {
+      if (row.id === activeIncidentId) continue;
+      const outcome = finishedRunOutcome(previousStates.get(row.id), row.state);
+      if (outcome !== null) recordUnseenIncidentOutcome(row.id, outcome);
+    }
+  });
+  const stopAgent = services.agent?.onEvent((payload) => {
+    const threadState = payload.kind === "message" ? payload.threadState : payload.snapshot?.threadState;
+    if (threadState === undefined) return;
+    const store = useIncidentListStore.getState();
+    const incident = store.incidents.find((item) => item.sessionId === payload.sessionId);
+    if (incident !== undefined) store.patch(incident.id, { state: threadState });
+  });
+  const runsChanged = () => { client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-results"] }, readLocalResultNavItems()); };
+  const runbooksChanged = () => { client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, readLocalRunbookNavItems()); };
+  const attentionChanged = () => { void client.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-attention"] }); };
+  let loadGeneration = 0;
+  const loadIncidents = (pathname: string) => {
+    loadGeneration += 1;
+    const generation = loadGeneration;
+    if (isDesktop) {
+      if (!navbarAccordionState.open.has("/incidents") || !hasDesktopIncidentsApi()) return;
+      const load = useIncidentListStore.getState().loadedFrom === "desktop" ? refreshDesktopIncidentPreviews() : loadDesktopIncidentList();
+      void load.catch((error: unknown) => { console.error("Failed to load incidents for navbar:", error); });
+      return;
+    }
+    if (!navbarAccordionState.open.has("/incidents")) return;
+    void loadWebIncidentList(services, pathname, () => generation !== loadGeneration).catch((error: unknown) => {
+      console.error("Failed to load incidents for navbar:", error);
+    });
+  };
+  const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates(runbooksChanged);
+  loadNavbarIncidents = loadIncidents;
+  const stopResultsUpdates = subscribeToRunbookResultsUpdated(runsChanged);
+  const stopAttentionUpdates = subscribeToIncidentAttentionChanged(attentionChanged);
+  return {
+    navigate(pathname: string, search: string) {
+      activeIncidentId = pathname.startsWith("/incidents") ? new URLSearchParams(search).get("id") : null;
+      if (activeIncidentId !== null) clearUnseenIncidentOutcome(activeIncidentId);
+      if (navbarAccordionState.autoOpenedPath !== pathname) {
+        navbarAccordionState.autoOpenedPath = ACCORDION_PAGES.includes(pathname) ? pathname : null;
+        if (navbarAccordionState.autoOpenedPath !== null) navbarAccordionState.open = new Set([...navbarAccordionState.open, pathname]);
+      }
+      loadIncidents(pathname);
+    },
+    dispose() {
+      navbarInstalled = false;
+      loadNavbarIncidents = undefined;
+      tourController.abort();
+      stopAgent?.();
+      stopOutcomes();
+      stopRunbookCatalogUpdates();
+      stopResultsUpdates();
+      stopAttentionUpdates();
+    },
+  };
+}
+
+function useNavbarAutoOpenAccordions(
+  currentPath: string,
+  openAccordions: Set<string>,
+  setOpenAccordions: (next: Set<string>) => void,
+): void {
+  const [autoOpenTarget, setAutoOpenTarget] = useState<string | null>(null);
+  if (autoOpenTarget !== currentPath) {
+    setAutoOpenTarget(currentPath);
+    if (openAccordions !== navbarAccordionState.open) setOpenAccordions(navbarAccordionState.open);
+  }
+}
+
 const INCIDENT_STATUS_LABEL_KEYS: Record<IncidentNavStatus, string> = {
   working: "navigation.navbar.incidentStatus.working",
   "needs-input": "navigation.navbar.incidentStatus.needsInput",
@@ -184,7 +268,7 @@ const INCIDENT_STATUS_LABEL_KEYS: Record<IncidentNavStatus, string> = {
   completed: "navigation.navbar.incidentStatus.completed",
 };
 
-type UnknownRecord = Record<string, unknown>;
+type UnknownRecord = JsonObject;
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
@@ -264,9 +348,7 @@ function IncidentSubNavigation({
       title={incident.title}
       active={currentId === incident.id}
       live={state !== null}
-      trailing={state !== null && status !== null
-        ? <SidebarRunStatus state={state} label={t(INCIDENT_STATUS_LABEL_KEYS[status])} />
-        : shortAge(incident.createdAt, formatters.locale, now, t("navigation.navbar.justNow"))}
+      trailing={incidentRowTrailing(state, status, incident, formatters, now, t)}
       meta={preview === null ? undefined : translateIncidentPreview(preview, t)}
       hoverAction={<SidebarHoverButton label={t("common.navbar.archiveIncident")} onClick={() => { onArchive(incident.id, currentId === incident.id).catch(console.error); }}><Archive size={12} /></SidebarHoverButton>}
     />;
@@ -307,6 +389,42 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
   </SidebarSection>;
 }
 
+function incidentRowTrailing(
+  state: SidebarRunState | null,
+  status: IncidentNavStatus | null,
+  incident: IncidentNavItem,
+  formatters: ReturnType<typeof useFormatters>,
+  now: number,
+  t: ReturnType<typeof useTranslation>["t"],
+): ReactNode {
+  if (state !== null && status !== null) {
+    return <SidebarRunStatus state={state} label={t(INCIDENT_STATUS_LABEL_KEYS[status])} />;
+  }
+  return shortAge(incident.createdAt, formatters.locale, now, t("navigation.navbar.justNow"));
+}
+
+function runbookRowTrailing(
+  state: SidebarRunState,
+  result: ResultNavItem,
+  formatters: ReturnType<typeof useFormatters>,
+  now: number,
+  t: ReturnType<typeof useTranslation>["t"],
+): ReactNode {
+  if (isNotableRunState(state)) {
+    return <SidebarRunStatus state={state} label={resultRunStateLabel(state, t)} />;
+  }
+  return shortAge(result.startedAt, formatters.locale, now, t("navigation.navbar.justNow"));
+}
+
+function resultRunStateLabel(state: SidebarRunState, t: ReturnType<typeof useTranslation>["t"]): string {
+  if (state === "running") return t("navigation.navbar.statusRunning");
+  if (state === "queued") return t("navigation.navbar.statusQueued");
+  if (state === "completed") return t("navigation.navbar.statusCompleted");
+  if (state === "cancelled") return t("navigation.navbar.statusCancelled");
+  if (state === "idle") return t("navigation.navbar.statusIdle");
+  return t("navigation.navbar.statusFailed");
+}
+
 function resultRunState(status: string): SidebarRunState {
   if (status === "running") return "running";
   if (status === "queued" || status === "pending") return "queued";
@@ -335,19 +453,6 @@ function readDebugUpdateIslandState(): "available" | "downloaded" | null {
   }
 
   return null;
-}
-
-/** Keeps the current list when a reload reads the same rows, so the navbar does not re-render. */
-function keepIfSameNavItems<T extends object>(next: T[]): (prev: T[]) => T[] {
-  return (prev) => {
-    const same = prev.length === next.length && prev.every((item, index) => {
-      const a = item as Record<string, unknown>;
-      const b = next[index] as Record<string, unknown>;
-      const keys = Object.keys(a);
-      return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
-    });
-    return same ? prev : next;
-  };
 }
 
 type NavbarServices = ReturnType<typeof useBitsentryServices>;
@@ -434,18 +539,18 @@ function normalizeResultNavItems(items: unknown[]): ResultNavItem[] {
 /** Archives the thread in the web mode local-storage list, keeping a first archive time. */
 function archiveLocalIncident(incidentId: string, archivedAt: string): void {
   const raw = localStorage.getItem("bitsentry_incidents");
-  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-  const all: unknown[] = Array.isArray(parsed) ? parsed : [];
+  const parsed: JsonValue = raw === null ? [] : jsonValueSchema.parse(JSON.parse(raw));
+  const all: JsonValue[] = Array.isArray(parsed) ? parsed : [];
   const updated = all.map((incident) => archiveIncidentRecord(incident, incidentId, archivedAt));
   localStorage.setItem("bitsentry_incidents", JSON.stringify(updated));
 }
 
 function archiveIncidentRecord(
-  value: unknown,
+  value: JsonValue,
   incidentId: string,
   archivedAt: string,
-): unknown {
-  if (!isRecord(value)) return value;
+): JsonValue {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   if (value.id !== incidentId) return value;
 
   let nextArchivedAt = archivedAt;
@@ -575,55 +680,23 @@ const desktopHiddenHrefs = new Set([
   "/resolution",
 ]);
 
+function subscribeToDebugState(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener("focus", notify);
+  document.addEventListener("visibilitychange", notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener("focus", notify);
+    document.removeEventListener("visibilitychange", notify);
+  };
+}
+
 function UpdateIslandButton() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [state, setState] = useState<DesktopUpdaterState | null>(null);
+  const { state } = useDesktopUpdaterState();
   const [busy, setBusy] = useState(false);
-  const [debugState, setDebugState] = useState<
-    "available" | "downloaded" | null
-  >(() => readDebugUpdateIslandState());
-
-  useEffect(() => {
-    const api = getDesktopApi()?.updater;
-    if (api === undefined) return;
-
-    let cancelled = false;
-
-    void api.getState().then((next: DesktopUpdaterState) => {
-      if (!cancelled) setState(next);
-    });
-
-    const unsubscribe = api.onState((next: DesktopUpdaterState) => {
-      if (!cancelled) setState(next);
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === UPDATE_ISLAND_DEBUG_STORAGE_KEY) {
-        setDebugState(readDebugUpdateIslandState());
-      }
-    };
-
-    const refreshDebugState = () => {
-      setDebugState(readDebugUpdateIslandState());
-    };
-
-    window.addEventListener("storage", handleStorage);
-    window.addEventListener("focus", refreshDebugState);
-    document.addEventListener("visibilitychange", refreshDebugState);
-    return () => {
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener("focus", refreshDebugState);
-      document.removeEventListener("visibilitychange", refreshDebugState);
-    };
-  }, []);
+  const debugState = useSyncExternalStore(subscribeToDebugState, readDebugUpdateIslandState, readDebugUpdateIslandState);
 
   let previewState: DesktopUpdaterState | null = null;
   if (
@@ -712,10 +785,37 @@ interface NavbarProps {
   appSettingsExtraSections?: readonly SettingsSectionLink[];
 }
 
+function navbarHeaderClass(): string {
+  let navHeaderClass = "px-4 pt-4 pb-2.5";
+  if (isDesktop) {
+    let desktopPaddingClass = "pl-4";
+    if (isDesktopMac) {
+      desktopPaddingClass = "pl-[100px]";
+    }
+    navHeaderClass = cn(
+      "drag-region h-12 flex items-center pr-4",
+      desktopPaddingClass,
+    );
+  }
+
+  return navHeaderClass;
+}
+
+function useRailEscapeRef(setRailOpenFor: (path: string | null) => void) {
+  return useCallback((rail: HTMLElement | null) => {
+    if (rail === null) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setRailOpenFor(null); };
+    const ownerWindow = rail.ownerDocument.defaultView;
+    ownerWindow?.addEventListener("keydown", closeOnEscape);
+    return () => { ownerWindow?.removeEventListener("keydown", closeOnEscape); };
+  }, [setRailOpenFor]);
+}
+
 const Navbar = ({
   adminSettingsExtraSections = [],
   appSettingsExtraSections = [],
 }: NavbarProps) => {
+  if (!navbarInstalled) throw new Error("installNavbar(queryClient, services) must run at app startup before Navbar renders");
   const { t } = useTranslation();
   const formatters = useFormatters();
   const now = useNow();
@@ -729,16 +829,7 @@ const Navbar = ({
     const next = typeof open === "function" ? open(railExpanded) : open;
     setRailOpenFor(next ? railLocation : null);
   };
-  useEffect(() => {
-    if (!railExpanded) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setRailOpenFor(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [railExpanded]);
+  const navRef = useRailEscapeRef(setRailOpenFor);
   const navigate = useNavigate();
   const currentPath = location.pathname;
   const { user } = useAuthSession();
@@ -754,6 +845,7 @@ const Navbar = ({
   const [openAccordions, setOpenAccordions] = useState<Set<string>>(
     () => new Set(navbarAccordionState.open),
   );
+  useNavbarAutoOpenAccordions(currentPath, openAccordions, setOpenAccordions);
 
   // ── Delete Runbook Dialog ─────────────────────────────────────────────────
   const [runbookToDelete, setRunbookToDelete] = React.useState<{
@@ -762,7 +854,17 @@ const Navbar = ({
   } | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = React.useState("");
   const [isDeletingRunbook, setIsDeletingRunbook] = React.useState(false);
-  const [runbookItems, setRunbookItems] = React.useState<RunbookNavItem[]>([]);
+  const client = useQueryClient();
+  const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
+  const { data: runbookItems = [] } = useQuery({
+    ...queryOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks", currentPath, user?.id, user?.email],
+    queryFn: () => loadRunbookNavItems(runbooks).catch((error: unknown) => {
+      console.error("Failed to load runbooks for navbar:", error);
+      throw error;
+    }),
+    enabled: openAccordions.has("/runbooks"),
+  });
 
   const handleConfirmDeleteRunbook = async () => {
     if (runbookToDelete === null) return;
@@ -774,14 +876,14 @@ const Navbar = ({
       const nextRunbooks = await runbooks.list();
 
       writeLocalRunbookNavItems(nextRunbooks);
-      setRunbookItems(nextRunbooks);
+      client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, nextRunbooks);
 
       const currentId = new URLSearchParams(location.search).get("id");
       if (currentId === runbookToDelete.id) {
         void navigate("/runbooks");
       }
 
-      window.dispatchEvent(new CustomEvent("bitsentry:runbooks-updated"));
+      publishRunbookCatalogUpdate({});
       setRunbookToDelete(null);
       setDeleteConfirmText("");
     } catch (error) {
@@ -794,73 +896,11 @@ const Navbar = ({
   // ── Incidents ────────────────────────────────────────────────────────────
   const investigationIncidents = useIncidentListStore(useShallow(selectIncidentNavItems));
 
-  const incidentsAccordionOpen = openAccordions.has("/incidents");
-  React.useEffect(() => {
-    if (isDesktop || !incidentsAccordionOpen) return;
-    let cancelled = false;
-    loadWebIncidentList(services, currentPath, () => cancelled).catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [currentPath, incidentsAccordionOpen, services]);
-
-  // The navbar is global, so it loads the desktop list until a load from main succeeds. After that, opening the
-  // accordion refreshes previews of turns that settled while no incidents page was listening.
-  React.useEffect(() => {
-    if (!isDesktop || !incidentsAccordionOpen || !hasDesktopIncidentsApi()) return;
-    const load = useIncidentListStore.getState().loadedFrom === "desktop" ? refreshDesktopIncidentPreviews() : loadDesktopIncidentList();
-    load.catch((error: unknown) => {
-      console.error("Failed to load incidents for the navbar:", error);
-    });
-  }, [incidentsAccordionOpen]);
-
-  // Off the Incidents page nothing applies agent progress to the list, so follow it here to keep the sidebar status
-  // live. On the page both patch the same state, which is a no-op the second time.
-  React.useEffect(() => {
-    const agent = services.agent;
-    if (agent === undefined) return;
-    return agent.onEvent((payload) => {
-      const threadState = payload.kind === "message" ? payload.threadState : payload.snapshot?.threadState;
-      if (threadState === undefined) return;
-      const store = useIncidentListStore.getState();
-      const incident = store.incidents.find((item) => item.sessionId === payload.sessionId);
-      if (incident !== undefined) store.patch(incident.id, { state: threadState });
-    });
-  }, [services.agent]);
-
-  const currentIncidentId = currentPath.startsWith("/incidents")
-    ? new URLSearchParams(location.search).get("id")
-    : null;
-  const [unseenOutcomes, setUnseenOutcomes] = React.useState(readUnseenIncidentOutcomes);
-
-  React.useEffect(() => {
-    let changed = false;
-    for (const incident of investigationIncidents) {
-      const outcome = finishedRunOutcome(observedIncidentStates.get(incident.id), incident.state);
-      observedIncidentStates.set(incident.id, incident.state);
-      if (outcome !== null && incident.id !== currentIncidentId) {
-        recordUnseenIncidentOutcome(incident.id, outcome);
-        changed = true;
-      }
-    }
-    if (currentIncidentId !== null && clearUnseenIncidentOutcome(currentIncidentId)) {
-      changed = true;
-    }
-    if (changed) setUnseenOutcomes(readUnseenIncidentOutcomes());
-  }, [currentIncidentId, investigationIncidents]);
-
-  const [needsInputIds, setNeedsInputIds] = React.useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [attentionVersion, setAttentionVersion] = React.useState(0);
-
-  React.useEffect(() => {
-    const recheck = () => setAttentionVersion((version) => version + 1);
-    window.addEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, recheck);
-    return () => {
-      window.removeEventListener(INCIDENT_ATTENTION_CHANGED_EVENT, recheck);
-    };
-  }, []);
+  let currentIncidentId: string | null = null;
+  if (currentPath.startsWith("/incidents")) {
+    currentIncidentId = new URLSearchParams(location.search).get("id");
+  }
+  const unseenOutcomes = useUnseenIncidentOutcomes();
 
   // A draft or question arrives when a run ends, so look again whenever a
   // shown incident changes state rather than on every streamed update.
@@ -874,32 +914,18 @@ const Navbar = ({
     .join(",");
   const incidentsOpen = openAccordions.has("/incidents");
 
-  React.useEffect(() => {
-    if (!incidentsOpen || settledIncidentIds.length === 0) return;
-    let cancelled = false;
-    void findIncidentsNeedingInput(settledIncidentIds.split(","), {
-      agent: services.agent,
-      plugins: services.plugins,
-    }).then((ids) => {
-      if (!cancelled) setNeedsInputIds(ids);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    attentionVersion,
-    incidentsOpen,
-    services.agent,
-    services.plugins,
-    settledIncidentIds,
-    shownIncidentStates,
-  ]);
+  const { data: needsInput } = useQuery({
+    ...queryOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "navbar-attention", settledIncidentIds, shownIncidentStates, user?.id],
+    queryFn: async () => Array.from(await findIncidentsNeedingInput(settledIncidentIds.split(","), services)),
+    enabled: incidentsOpen && settledIncidentIds.length > 0,
+  });
 
   const incidentStatuses = new Map<string, IncidentNavStatus>();
   for (const incident of shownIncidents) {
     const status = resolveIncidentNavStatus({
       state: incident.state,
-      needsInput: needsInputIds.has(incident.id),
+      needsInput: needsInput?.includes(incident.id) === true,
       unseenOutcome:
         incident.id === currentIncidentId ? undefined : unseenOutcomes[incident.id],
     });
@@ -924,108 +950,30 @@ const Navbar = ({
     useIncidentListStore.getState().archive(incidentId, archivedAt);
   };
 
-  React.useEffect(() => {
-    if (!openAccordions.has("/runbooks")) return;
-    let cancelled = false;
-
-    const load = async () => {
-      const items = await loadRunbookNavItems(runbooks);
-      if (!cancelled) {
-        setRunbookItems(items);
-      }
-    };
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentPath, openAccordions, runbooks, user?.email, user?.id]);
-
-  React.useEffect(() => {
-    const reload = () => {
-      setRunbookItems(readLocalRunbookNavItems());
-    };
-    window.addEventListener("bitsentry:runbooks-updated", reload);
-    return () => {
-      window.removeEventListener("bitsentry:runbooks-updated", reload);
-    };
-  }, []);
-
-  // ── Results ───────────────────────────────────────────────────────────────
-  const [resultItems, setResultItems] = React.useState<ResultNavItem[]>([]);
-
-  React.useEffect(() => {
-    if (!openAccordions.has("/results")) return;
-    let cancelled = false;
-
-    const load = async () => {
-      if (isDesktop) {
-        setResultItems(readLocalResultNavItems());
-        return;
-      }
-
-      if (currentPath.startsWith("/results")) {
-        setResultItems(readLocalResultNavItems());
-        return;
-      }
-
-      try {
-        const response = await runbooks.listExecutions({ limit: 100 });
-        if (cancelled) return;
-
-        const nextItems = normalizeResultNavItems(
-          response.executions.map((execution) => ({
-            id: execution.executionId,
-            runbookTitle: execution.runbookTitle,
-            status: execution.status,
-            startedAt: execution.startedAt,
-            completedAt: execution.completedAt,
-          })),
-        );
-
-        setResultItems(nextItems);
-      } catch {
-        if (!cancelled) {
-          setResultItems(readLocalResultNavItems());
-        }
-      }
-    };
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [openAccordions, currentPath, runbooks]);
-
-  React.useEffect(() => {
-    const reload = () => {
-      setResultItems(keepIfSameNavItems(readLocalResultNavItems()));
-    };
-    window.addEventListener("bitsentry:results-updated", reload);
-    return () => {
-      window.removeEventListener("bitsentry:results-updated", reload);
-    };
-  }, [runbooks]);
+  const { data: resultItems = [] } = useQuery({
+    ...queryOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "navbar-results", currentPath, user?.id],
+    enabled: openAccordions.has("/results"),
+    queryFn: () => {
+      if (isDesktop || currentPath.startsWith("/results")) return readLocalResultNavItems();
+      return runbooks.listExecutions({ limit: 100 }).then((response) => normalizeResultNavItems(
+        response.executions.map((execution) => ({
+          id: execution.executionId,
+          runbookTitle: execution.runbookTitle,
+          status: execution.status,
+          startedAt: execution.startedAt,
+          completedAt: execution.completedAt,
+        })),
+      ), readLocalResultNavItems);
+    },
+  });
 
   // ── Accordion helpers ─────────────────────────────────────────────────────
   const toggleAccordion = (key: string) => {
-    setOpenAccordions(toggleNavbarAccordion(key));
+    const opening = !openAccordions.has(key);
+    setOpenAccordions(toggleNavbarAccordion(key, openAccordions, currentPath));
+    if (opening) loadNavbarIncidents?.(currentPath);
   };
-
-  React.useEffect(() => {
-    // Auto-open only when the path actually changes. A remount on the same
-    // path (for example closing an incident detail) must keep a user toggle.
-    if (navbarAccordionState.autoOpenedPath === currentPath) return;
-    navbarAccordionState.autoOpenedPath = currentPath;
-    if (
-      ACCORDION_PAGES.includes(currentPath) ||
-      subNavigation[currentPath] !== undefined
-    ) {
-      const next = new Set([...navbarAccordionState.open, currentPath]);
-      navbarAccordionState.open = next;
-      setOpenAccordions(next);
-    }
-  }, [currentPath, subNavigation]);
 
   let hiddenHrefs = webHiddenHrefs;
   if (isDesktop) {
@@ -1038,24 +986,13 @@ const Navbar = ({
     (item) => !hiddenHrefs.has(item.href),
   );
 
-  let navHeaderClass = "px-4 pt-4 pb-2.5";
-  if (isDesktop) {
-    let desktopPaddingClass = "pl-4";
-    if (isDesktopMac) {
-      desktopPaddingClass = "pl-[100px]";
-    }
-    navHeaderClass = cn(
-      "drag-region h-12 flex items-center pr-4",
-      desktopPaddingClass,
-    );
-  }
-
   return (
     <nav
+      ref={railExpanded ? navRef : undefined}
       className="bs-sidebar nav-rail h-screen w-[17rem] shrink-0 flex flex-col"
       data-expanded={railExpanded ? "true" : undefined}
     >
-      <div className={navHeaderClass}>
+      <div className={navbarHeaderClass()}>
         <Link
           to="/"
           className="bs-sidebar-brand flex items-center gap-2 text-sm font-semibold text-foreground"
@@ -1193,14 +1130,6 @@ const Navbar = ({
                   );
                   const shown = resultItems.slice(0, SHOWN_INCIDENT_LIMIT);
                   const overflow = resultItems.length - shown.length;
-                  const resultStateLabel = (state: SidebarRunState) => {
-                    if (state === "running") return t("navigation.navbar.statusRunning");
-                    if (state === "queued") return t("navigation.navbar.statusQueued");
-                    if (state === "completed") return t("navigation.navbar.statusCompleted");
-                    if (state === "cancelled") return t("navigation.navbar.statusCancelled");
-                    if (state === "idle") return t("navigation.navbar.statusIdle");
-                    return t("navigation.navbar.statusFailed");
-                  };
 
                   return (
                     <SidebarSection>
@@ -1212,11 +1141,9 @@ const Navbar = ({
                             to={`/results?id=${result.id}`}
                             title={result.runbookTitle}
                             active={currentId === result.id}
-                            leading={<SidebarStatusDot state={state} label={resultStateLabel(state)} />}
+                            leading={<SidebarStatusDot state={state} label={resultRunStateLabel(state, t)} />}
                             live={isNotableRunState(state)}
-                            trailing={isNotableRunState(state)
-                              ? <SidebarRunStatus state={state} label={resultStateLabel(state)} />
-                              : shortAge(result.startedAt, formatters.locale, now, t("navigation.navbar.justNow"))}
+                            trailing={runbookRowTrailing(state, result, formatters, now, t)}
                           />
                         );
                       })}

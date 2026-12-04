@@ -1,5 +1,6 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 import type {
   ActivityTimelineQuery,
@@ -13,6 +14,7 @@ import type {
   UsersQuery,
 } from './contracts';
 import { useBitsentryServices } from './context';
+import { CE_QUERY_KEY_PREFIX } from './ceQueryKeyPrefix';
 
 function requirePort<T>(
   port: T | undefined,
@@ -28,10 +30,10 @@ function requirePort<T>(
 }
 
 const queryKeys = {
-  diagnosisRoot: ['bitsentry', 'diagnosis'] as const,
+  diagnosisRoot: [CE_QUERY_KEY_PREFIX, 'diagnosis'] as const,
   diagnosisResults: (params: DiagnosisQuery = {}) =>
     [...queryKeys.diagnosisRoot, 'results', params] as const,
-  analyticsRoot: ['bitsentry', 'analytics'] as const,
+  analyticsRoot: [CE_QUERY_KEY_PREFIX, 'analytics'] as const,
   activityTimeline: (params: ActivityTimelineQuery = {}) =>
     [...queryKeys.analyticsRoot, 'activity-timeline', params] as const,
   securityDomains: () => [...queryKeys.analyticsRoot, 'security-domains'] as const,
@@ -40,39 +42,39 @@ const queryKeys = {
   recentThreats: (hours = 1) =>
     [...queryKeys.analyticsRoot, 'recent-threats', hours] as const,
 
-  vulnerabilitiesRoot: ['bitsentry', 'vulnerabilities'] as const,
+  vulnerabilitiesRoot: [CE_QUERY_KEY_PREFIX, 'vulnerabilities'] as const,
   vulnerabilityTimeline: (id: string) =>
     [...queryKeys.vulnerabilitiesRoot, 'timeline', id] as const,
 
-  settingsRoot: ['bitsentry', 'settings'] as const,
+  settingsRoot: [CE_QUERY_KEY_PREFIX, 'settings'] as const,
   systemSettings: () => [...queryKeys.settingsRoot, 'system'] as const,
   securitySettings: () => [...queryKeys.settingsRoot, 'security'] as const,
   integrationSettings: () => [...queryKeys.settingsRoot, 'integration'] as const,
-  globalVariablesRoot: ['bitsentry', 'global-variables'] as const,
+  globalVariablesRoot: [CE_QUERY_KEY_PREFIX, 'global-variables'] as const,
   globalVariables: () => [...queryKeys.globalVariablesRoot, 'list'] as const,
 
-  usersRoot: ['bitsentry', 'users'] as const,
+  usersRoot: [CE_QUERY_KEY_PREFIX, 'users'] as const,
   users: (params: UsersQuery = {}) => [...queryKeys.usersRoot, 'list', params] as const,
 
-  auditLogsRoot: ['bitsentry', 'audit-logs'] as const,
+  auditLogsRoot: [CE_QUERY_KEY_PREFIX, 'audit-logs'] as const,
   auditLogs: (params: AuditLogQuery = {}) =>
     [...queryKeys.auditLogsRoot, 'list', params] as const,
   auditLogsExport: (params: AuditLogQuery = {}) =>
     [...queryKeys.auditLogsRoot, 'export', params] as const,
 
-  authRoot: ['bitsentry', 'auth'] as const,
+  authRoot: [CE_QUERY_KEY_PREFIX, 'auth'] as const,
   currentUser: () => [...queryKeys.authRoot, 'current-user'] as const,
   totpStatus: () => [...queryKeys.authRoot, 'totp-status'] as const,
   passkeys: () => [...queryKeys.authRoot, 'passkeys'] as const,
 
-  pluginsRoot: ['bitsentry', 'plugins'] as const,
+  pluginsRoot: [CE_QUERY_KEY_PREFIX, 'plugins'] as const,
   pluginsList: () => [...queryKeys.pluginsRoot, 'list'] as const,
   pluginsAvailable: () => [...queryKeys.pluginsRoot, 'available'] as const,
   pluginDetail: (pluginId: string) => [...queryKeys.pluginsRoot, 'detail', pluginId] as const,
   pluginStoredAuth: (pluginId: string) =>
     [...queryKeys.pluginsRoot, 'stored-auth', pluginId] as const,
 
-  errorSourcesRoot: ['bitsentry', 'error-sources'] as const,
+  errorSourcesRoot: [CE_QUERY_KEY_PREFIX, 'error-sources'] as const,
   errorSourcesList: () => [...queryKeys.errorSourcesRoot, 'list'] as const,
 };
 
@@ -189,39 +191,8 @@ export function useAuthSession() {
 
 export function useConnectionStatus() {
   const { runtime } = useBitsentryServices();
-  const [connected, setConnected] = useState<boolean>(() => {
-    if (runtime !== undefined) {
-      return runtime.getConnectionStatus();
-    }
-
-    return navigator.onLine;
-  });
-
-  useEffect(() => {
-    const update = () => {
-      if (runtime !== undefined) {
-        setConnected(runtime.getConnectionStatus());
-        return;
-      }
-
-      setConnected(navigator.onLine);
-    };
-
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    window.addEventListener("bitsentry:connection-status", update);
-    const timer = window.setInterval(update, 10000);
-
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-      window.removeEventListener("bitsentry:connection-status", update);
-      window.clearInterval(timer);
-    };
-  }, [runtime]);
-
-  return connected;
+  const getStatus = useCallback(() => runtime?.getConnectionStatus() ?? (typeof navigator === "undefined" || navigator.onLine), [runtime]);
+  return useOnlineStatus(getStatus);
 }
 
 export function useAppLogout() {
@@ -297,13 +268,15 @@ export function useInstallPluginFromArtifact() {
   });
 }
 
-export function useErrorSources() {
+export function useErrorSources(refetchInterval: number | false = false) {
   const { errorSources } = useBitsentryServices();
   const port = requirePort(errorSources, 'errorSources');
 
   return useQuery({
     queryKey: queryKeys.errorSourcesList(),
     queryFn: () => port.getAll(),
+    refetchInterval,
+    refetchIntervalInBackground: true,
     staleTime: 1000 * 30,
     gcTime: 1000 * 60 * 5,
   });

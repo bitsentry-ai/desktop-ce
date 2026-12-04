@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseHostToolError } from '../src/shared/host-tool-error'
+import { parseHostToolError } from '../src/shared/parse-host-tool-error'
 
 const INVALID_ARGUMENTS = JSON.stringify({
   code: 'INVALID_TOOL_ARGUMENTS',

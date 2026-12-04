@@ -2,16 +2,19 @@
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { MarkdownContent } from "@bitsentry-ce/components/markdown";
-import { renderJsonEvidence } from "@bitsentry-ce/components/chat/JsonEvidenceBlock";
+import { renderJsonEvidence } from "@bitsentry-ce/components/chat/renderJsonEvidence";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { count?: number }) =>
-      options?.count === undefined ? key : `${key}:${String(options.count)}`,
-  }),
-}));
+function renderWithLocale(ui: React.ReactElement) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
+  return render(
+    <I18nProvider localeState={localeState}>
+      {ui}
+    </I18nProvider>,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -19,7 +22,7 @@ afterEach(() => {
 
 function renderJson(json: unknown) {
   const content = "Plugin evaluation\n\n```json\n" + JSON.stringify(json, null, 2) + "\n```";
-  return render(
+  return renderWithLocale(
     <MarkdownContent
       content={content}
       collapsedJsonLabel="View JSON"
@@ -75,7 +78,7 @@ describe("JSON blocks in chat replies", () => {
 
   it("reads an untagged code block that holds JSON the same way", () => {
     const content = "Result\n\n```\n" + JSON.stringify({ host: "web-1", healthy: true }) + "\n```";
-    render(<MarkdownContent content={content} renderJsonBlock={renderJsonEvidence} />);
+    renderWithLocale(<MarkdownContent content={content} renderJsonBlock={renderJsonEvidence} />);
     expect(screen.getByText("Host")).toBeTruthy();
     expect(screen.getByText("web-1")).toBeTruthy();
   });

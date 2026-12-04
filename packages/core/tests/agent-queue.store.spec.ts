@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { SqliteAgentQueueStore } from '../src/features/agent-runtime/agent-queue.store'
+import type { DbRow } from '../src/features/desktop/desktop-database-client'
 
 function createDelegate() {
-  let rows: Array<Record<string, unknown>> = []
+  let rows: DbRow[] = []
   return {
     get rows() { return rows },
     db: {
@@ -15,7 +16,7 @@ function createDelegate() {
           rows = rows.filter((row) => row.incidentThreadId !== where.incidentThreadId)
           return Promise.resolve({ count: 0 })
         },
-        create: ({ data }: { data: Record<string, unknown> }) => {
+        create: ({ data }: { data: DbRow }) => {
           rows.push(data)
           return Promise.resolve(data)
         },

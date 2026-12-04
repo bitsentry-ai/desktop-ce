@@ -1,7 +1,8 @@
+import type { JsonInputObject } from '../json.types'
 import {
   DESKTOP_RPC_CHANNEL_SET,
   type DesktopRpcChannel,
-} from "./desktop-ipc-contract";
+} from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 
 export interface DesktopIpcClientErrorShape {
   code: string;
@@ -24,15 +25,17 @@ export class DesktopIpcClientError
   }
 }
 
+import type { DesktopIpcResult } from "@bitsentry-ce/core/features/desktop/desktop-ipc";
+
 interface DesktopIpcClientRuntimeOptions {
   captureDesktopAnalyticsEvent: (
     event: string,
-    properties?: Record<string, unknown>,
+    properties?: JsonInputObject,
   ) => void;
   invokeMutation: (
     channel: DesktopRpcChannel,
     payload: unknown,
-  ) => Promise<unknown>;
+  ) => Promise<DesktopIpcResult>;
 }
 
 export function configureDesktopIpcClientRuntime(
@@ -50,7 +53,7 @@ export function configureDesktopIpcClientRuntime(
     }
 
     try {
-      let normalizedPayload: unknown = payload;
+      let normalizedPayload = payload;
       if (normalizedPayload === undefined) {
         normalizedPayload = {};
       }
@@ -199,7 +202,7 @@ function isSafeTelemetryScalarKey(key: string): boolean {
 function summarizeTelemetryShape(
   value: unknown,
   prefix: "payload" | "result",
-): Record<string, unknown> {
+) {
   if (value === null || value === undefined) {
     return {};
   }
@@ -217,16 +220,16 @@ function summarizeTelemetryShape(
     };
   }
 
-  const record = value as Record<string, unknown>;
+  const record = value as JsonInputObject;
   return summarizeTelemetryObject(record, prefix);
 }
 
 function summarizeTelemetryObject(
-  record: Record<string, unknown>,
+  record: JsonInputObject,
   prefix: "payload" | "result",
-): Record<string, unknown> {
+) {
   const keys = Object.keys(record);
-  const summary: Record<string, unknown> = {
+  const summary = {
     [`${prefix}_kind`]: "object",
     [`${prefix}_key_count`]: keys.length,
   };
@@ -239,7 +242,7 @@ function summarizeTelemetryObject(
 }
 
 function addTelemetryFieldSummary(
-  summary: Record<string, unknown>,
+  summary: JsonInputObject,
   prefix: "payload" | "result",
   key: string,
   nested: unknown,
@@ -290,16 +293,16 @@ function trimCharacter(value: string, character: string): string {
   return value.slice(start, end);
 }
 
-function telemetryRecord(value: unknown): Record<string, unknown> | null {
+function telemetryRecord(value: unknown): JsonInputObject | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonInputObject;
 }
 
 function telemetryString(
-  record: Record<string, unknown> | null,
+  record: JsonInputObject | null,
   key: string,
 ): string | undefined {
   const value = record?.[key];
@@ -311,7 +314,7 @@ function telemetryString(
 }
 
 function telemetryBoolean(
-  record: Record<string, unknown> | null,
+  record: JsonInputObject | null,
   key: string,
 ): boolean | undefined {
   const value = record?.[key];
@@ -323,7 +326,7 @@ function telemetryBoolean(
 }
 
 function telemetryNumber(
-  record: Record<string, unknown> | null,
+  record: JsonInputObject | null,
   key: string,
 ): number | undefined {
   const value = record?.[key];
@@ -335,7 +338,7 @@ function telemetryNumber(
 }
 
 function telemetryArrayCount(
-  record: Record<string, unknown> | null,
+  record: JsonInputObject | null,
   key: string,
 ): number | undefined {
   const value = record?.[key];
@@ -347,7 +350,7 @@ function telemetryArrayCount(
 }
 
 function telemetryObjectKeyCount(
-  record: Record<string, unknown> | null,
+  record: JsonInputObject | null,
   key: string,
 ): number {
   const value = telemetryRecord(record?.[key]);
@@ -359,7 +362,7 @@ function telemetryObjectKeyCount(
 }
 
 function telemetryProjectCount(
-  record: Record<string, unknown> | null,
+  record: JsonInputObject | null,
 ): number | undefined {
   const projectIds = telemetryArrayCount(record, "projectIds");
   const projectSlugs = telemetryArrayCount(record, "projectSlugs");
@@ -370,7 +373,7 @@ function telemetryProjectCount(
   return (projectIds ?? 0) + (projectSlugs ?? 0);
 }
 
-function telemetryFieldKeys(record: Record<string, unknown> | null): string[] {
+function telemetryFieldKeys(record: JsonInputObject | null): string[] {
   if (record === null) {
     return [];
   }
@@ -382,7 +385,7 @@ function extractChannelTelemetry(
   channel: DesktopRpcChannel,
   payload: unknown,
   result?: unknown,
-): Record<string, unknown> {
+): JsonInputObject {
   const record = telemetryRecord(payload);
   const resultRecord = telemetryRecord(result);
   const extractor = CHANNEL_TELEMETRY_EXTRACTORS[channel];
@@ -394,10 +397,10 @@ function extractChannelTelemetry(
 }
 
 type ChannelTelemetryExtractor = (
-  record: Record<string, unknown> | null,
-  resultRecord: Record<string, unknown> | null,
+  record: JsonInputObject | null,
+  resultRecord: JsonInputObject | null,
   channel: DesktopRpcChannel,
-) => Record<string, unknown>;
+) => JsonInputObject;
 
 const CHANNEL_TELEMETRY_EXTRACTORS: Partial<
   Record<DesktopRpcChannel, ChannelTelemetryExtractor>
@@ -420,8 +423,8 @@ const CHANNEL_TELEMETRY_EXTRACTORS: Partial<
 };
 
 function extractRunbookUpdateMetaTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   const fields = listKeys(record, ["title", "description", "idleTimeout"]);
   return {
     runbook_field_count: fields.length,
@@ -430,8 +433,8 @@ function extractRunbookUpdateMetaTelemetry(
 }
 
 function extractRunbookSaveActionTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   const action = telemetryRecord(record?.action);
   const parameterCount = telemetryArrayCount(action, "parameters");
   return {
@@ -446,16 +449,16 @@ function extractRunbookSaveActionTelemetry(
 }
 
 function extractRunbookReorderTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   return {
     runbook_action_count: telemetryArrayCount(record, "actionIdsInOrder"),
   };
 }
 
 function extractRunbookExecuteTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   const trigger = telemetryRecord(record?.triggerContext);
   return {
     runtime_parameter_count: telemetryObjectKeyCount(record, "parameterValues"),
@@ -464,8 +467,8 @@ function extractRunbookExecuteTelemetry(
 }
 
 function extractRunbookExportTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   return {
     runbook_count: telemetryArrayCount(record, "ids"),
     include_globals: telemetryBoolean(record, "includeGlobals"),
@@ -473,9 +476,9 @@ function extractRunbookExportTelemetry(
 }
 
 function extractRunbookImportTelemetry(
-  record: Record<string, unknown> | null,
-  resultRecord: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+  resultRecord: JsonInputObject | null,
+) {
   const options = telemetryRecord(record?.options);
   return {
     import_conflict_policy: telemetryString(options, "conflictPolicy"),
@@ -486,10 +489,10 @@ function extractRunbookImportTelemetry(
 }
 
 function extractSettingsTelemetry(
-  record: Record<string, unknown> | null,
-  _resultRecord: Record<string, unknown> | null,
+  record: JsonInputObject | null,
+  _resultRecord: JsonInputObject | null,
   channel: DesktopRpcChannel,
-): Record<string, unknown> {
+) {
   const data = telemetryRecord(record?.data);
   const fields = telemetryFieldKeys(data);
   return {
@@ -500,8 +503,8 @@ function extractSettingsTelemetry(
 }
 
 function extractErrorSourceCreateTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   return {
     error_source_operation: "create",
     error_source_type: telemetryString(record, "sourceType"),
@@ -515,8 +518,8 @@ function extractErrorSourceCreateTelemetry(
 }
 
 function extractErrorSourceUpdateTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   return {
     error_source_operation: "update",
     error_source_project_count: telemetryProjectCount(record),
@@ -529,14 +532,14 @@ function extractErrorSourceUpdateTelemetry(
 }
 
 function extractErrorSourceIdTelemetry(
-  record: Record<string, unknown> | null,
-): Record<string, unknown> {
+  record: JsonInputObject | null,
+) {
   return {
     error_source_id_present: typeof record?.id === "string",
   };
 }
 
-function listKeys(record: Record<string, unknown> | null, keys: string[]): string[] {
+function listKeys(record: JsonInputObject | null, keys: string[]): string[] {
   if (record === null) {
     return [];
   }

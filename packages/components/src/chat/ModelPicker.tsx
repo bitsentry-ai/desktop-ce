@@ -1,3 +1,5 @@
+import { listenForOutsideMouseDown } from "../lib/listenForOutsideMouseDown";
+import type { JsonObject } from '../json.types'
 /**
  * ModelPicker — T3Code-style two-panel provider/model picker.
  *
@@ -14,13 +16,10 @@
 
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from "react";
 import { cn } from "../lib/utils";
 import {
@@ -28,17 +27,15 @@ import {
   getProviderModelCatalog,
   getModelDisplayName,
   isCliProvider,
-} from "../llm/modelCatalog";
+} from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { getProviderModelOptions } from "./utils";
 import type { SavedProviderConfig, ThreadStatus } from "./types";
 import { getProviderLogo } from "./ProviderLogos";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { useFavoriteModels } from "../hooks/useFavoriteModels";
-import { getDesktopApi } from "../services/desktop-api";
 import {
-  clearDiscoveredModels,
   mergeDiscoveredModelIds,
-  publishDiscoveredModels,
+  refreshDiscoveredModels,
   useDiscoveredModels,
 } from "../llm/modelDiscovery";
 import { Check, ChevronDown, Cpu, Lock, Search, Star } from "lucide-react";
@@ -58,31 +55,6 @@ interface ModelPickerProps {
   disabled?: boolean;
 }
 
-function resolveModelListRequest(
-  panelProvider: ModelCatalogProviderKey,
-  providerConfigs: Record<string, SavedProviderConfig>,
-): Promise<string[]> | null {
-  const desktopApi = getDesktopApi();
-  if (isCliProvider(panelProvider)) {
-    if (panelProvider !== "opencode") return null;
-    const localListModels = desktopApi?.llm?.local?.listModels;
-    return localListModels === undefined ? null : localListModels(panelProvider);
-  }
-
-  const apiListModels = desktopApi?.llm?.listModels;
-  if (apiListModels === undefined) return null;
-  const config = providerConfigs[panelProvider];
-  return apiListModels(panelProvider, {
-    apiKey: config?.apiKey,
-    baseUrl: config?.baseUrl,
-  }).then((result) => result.models);
-}
-
-function isMissingApiKeyError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /api key is required/i.test(message);
-}
-
 function buildTriggerPresentation({
   selectedProviderKey,
   selectedModelId,
@@ -92,13 +64,8 @@ function buildTriggerPresentation({
   selectedProviderKey: ModelCatalogProviderKey | null;
   selectedModelId: string;
   isProviderLocked: boolean;
-  t: (key: string, options?: Record<string, unknown>) => string;
-}): {
-  triggerIcon: ReactNode;
-  triggerLabel: string;
-  triggerTitle: string | undefined;
-  triggerRightIcon: ReactNode;
-} {
+  t: (key: string, options?: JsonObject) => string;
+}) {
   let triggerIcon: ReactNode = <Cpu size={13} className="shrink-0" />;
   if (selectedProviderKey !== null) {
     const TriggerLogo = getProviderLogo(selectedProviderKey);
@@ -121,51 +88,12 @@ function buildTriggerPresentation({
     });
   }
 
-  const triggerRightIcon: ReactNode = isProviderLocked
-    ? <Lock size={9} className="shrink-0 opacity-50" />
-    : <ChevronDown size={10} className="shrink-0 opacity-60" />;
+  let triggerRightIcon: ReactNode = <ChevronDown size={10} className="shrink-0 opacity-60" />;
+  if (isProviderLocked) {
+    triggerRightIcon = <Lock size={9} className="shrink-0 opacity-50" />;
+  }
 
   return { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon };
-}
-
-function useModelDiscovery({
-  open,
-  panelProvider,
-  providerConfigs,
-  setModelLoadErrors,
-}: {
-  open: boolean;
-  panelProvider: ModelCatalogProviderKey | null;
-  providerConfigs: Record<string, SavedProviderConfig>;
-  setModelLoadErrors: Dispatch<SetStateAction<Record<string, boolean>>>;
-}): void {
-  useEffect(() => {
-    if (!open || panelProvider === null) return;
-    const request = resolveModelListRequest(panelProvider, providerConfigs);
-    if (request === null) return;
-
-    let cancelled = false;
-    setModelLoadErrors((previous) => ({ ...previous, [panelProvider]: false }));
-
-    void request
-      .then((models) => {
-        if (cancelled) return;
-        publishDiscoveredModels(panelProvider, models);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        if (isMissingApiKeyError(error)) {
-          clearDiscoveredModels(panelProvider);
-          setModelLoadErrors((previous) => ({ ...previous, [panelProvider]: false }));
-          return;
-        }
-        setModelLoadErrors((previous) => ({ ...previous, [panelProvider]: true }));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, panelProvider, providerConfigs, setModelLoadErrors]);
 }
 
 export function ModelPicker({
@@ -183,12 +111,20 @@ export function ModelPicker({
   const { isFavorite, toggleFavorite } = useFavoriteModels();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [modelLoadErrors, setModelLoadErrors] = useState<Record<string, boolean>>({});
+  const [modelsUnavailable, setModelsUnavailable] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const discoveryRequestRef = useRef(0);
   const discoveredModels = useDiscoveredModels();
   // Which provider's models are shown in the right panel
   const [activePanel, setActivePanel] = useState<ModelCatalogProviderKey | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [previousSelectedProviderKey, setPreviousSelectedProviderKey] = useState(selectedProviderKey);
+  if (previousSelectedProviderKey !== selectedProviderKey) {
+    setPreviousSelectedProviderKey(selectedProviderKey);
+    if (open) {
+      setActivePanel(selectedProviderKey);
+      setSearch("");
+    }
+  }
 
   // Lock provider once a conversation is active. 'idle', 'blocked_no_runbook', and 'ready'
   // mean no messages sent yet — picker stays fully open. Any other status means at least one
@@ -198,32 +134,6 @@ export function ModelPicker({
     threadStatus !== "blocked_no_runbook" &&
     threadStatus !== "ready";
   const isProviderLocked = isConversationActive && selectedProviderKey !== null;
-
-  // When picker opens, default right panel to the selected provider
-  useEffect(() => {
-    if (open) {
-      setActivePanel(selectedProviderKey);
-      setSearch("");
-      setTimeout(() => searchRef.current?.focus(), 50);
-    }
-  }, [open, selectedProviderKey]);
-
-  // Close on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target;
-      if (
-        open &&
-        ref.current !== null &&
-        target instanceof Node &&
-        !ref.current.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => { document.removeEventListener("mousedown", handleClickOutside); };
-  }, [open]);
 
   const handleSelect = useCallback(
     (providerKey: ModelCatalogProviderKey, modelId: string) => {
@@ -239,20 +149,25 @@ export function ModelPicker({
     [onSelectModelSelection, onSelectProvider, onSelectModel],
   );
 
+  const discover = (providerKey: ModelCatalogProviderKey | null) => {
+    setModelsUnavailable(false);
+    if (providerKey === null) return;
+    discoveryRequestRef.current += 1;
+    const request = discoveryRequestRef.current;
+    void refreshDiscoveredModels(providerKey, providerConfigs).catch(() => {
+      if (discoveryRequestRef.current === request) setModelsUnavailable(true);
+    });
+  };
+
   const handleProviderClick = (providerKey: ModelCatalogProviderKey) => {
     if (isProviderLocked && providerKey !== selectedProviderKey) return;
     setActivePanel(providerKey);
     setSearch("");
+    searchInputRef.current?.focus();
+    discover(providerKey);
   };
 
   const panelProvider = activePanel ?? selectedProviderKey ?? configuredProviderKeys[0] ?? null;
-
-  useModelDiscovery({
-    open,
-    panelProvider,
-    providerConfigs,
-    setModelLoadErrors,
-  });
 
   const panelModels = useMemo(() => {
     if (panelProvider === null) return [];
@@ -277,22 +192,22 @@ export function ModelPicker({
   }, [discoveredModels, panelProvider, providerConfigs, search, isFavorite]);
 
   // Escape to close, Cmd+1–5 to pick Nth model when open
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && open) {
-        setOpen(false);
-      }
-      if (open && (e.metaKey || e.ctrlKey) && /^[1-5]$/.test(e.key)) {
-        const model = panelModels[parseInt(e.key, 10) - 1];
-        if (model !== undefined && panelProvider !== null) {
-          e.preventDefault();
-          handleSelect(panelProvider, model);
-        }
-      }
+  const panelRef = useCallback((panel: HTMLDivElement) => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+      if (!(event.metaKey || event.ctrlKey) || !/^[1-5]$/.test(event.key)) return;
+      const button = panel.querySelector<HTMLButtonElement>(`[data-model-shortcut="${event.key}"]`);
+      if (button === null) return;
+      event.preventDefault();
+      button.click();
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); };
-  }, [open, panelModels, panelProvider, handleSelect]);
+    panel.ownerDocument.addEventListener("keydown", onKeyDown);
+    const stopOutside = listenForOutsideMouseDown(panel, () => { setOpen(false); });
+    return () => {
+      stopOutside();
+      panel.ownerDocument.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const { triggerIcon, triggerLabel, triggerTitle, triggerRightIcon } =
     buildTriggerPresentation({
@@ -318,7 +233,7 @@ export function ModelPicker({
   );
   if (
     panelProvider !== null &&
-    modelLoadErrors[panelProvider] === true
+    modelsUnavailable
   ) {
     modelListContent = (
       <div className="px-3 py-3 text-xs text-muted-foreground">
@@ -370,6 +285,7 @@ export function ModelPicker({
         >
           <button
             type="button"
+            data-model-shortcut={idx + 1}
             onClick={() => { handleSelect(panelProvider, modelId); }}
             className="flex flex-1 items-center gap-2 text-left"
           >
@@ -399,14 +315,21 @@ export function ModelPicker({
 
   return (
     <div
-      ref={ref}
       data-tour="incidents-model-picker"
       className="relative z-50 shrink-0"
     >
       {/* Trigger */}
       <button
         type="button"
-        onClick={() => { setOpen((v) => !v); }}
+        onClick={() => {
+          const nextOpen = !open;
+          setOpen(nextOpen);
+          if (nextOpen) {
+            setActivePanel(selectedProviderKey);
+            setSearch("");
+            discover(selectedProviderKey);
+          }
+        }}
         disabled={disabled === true || configuredProviderKeys.length === 0}
         title={triggerTitle}
         className={cn(
@@ -423,7 +346,7 @@ export function ModelPicker({
 
       {/* Two-panel popover */}
       {open && (
-        <div className="absolute bottom-full left-0 mb-2 flex overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+        <div ref={panelRef} className="absolute bottom-full left-0 mb-2 flex overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
           style={{ minWidth: 340, maxHeight: 380 }}>
 
           {/* Left: provider sidebar */}
@@ -481,7 +404,8 @@ export function ModelPicker({
             <div className="relative px-3 pt-2 pb-1">
               <Search size={12} className="absolute left-5 top-1/2 -translate-y-1/2 mt-0.5 text-muted-foreground" />
               <input
-                ref={searchRef}
+                ref={searchInputRef}
+                autoFocus
                 type="text"
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); }}

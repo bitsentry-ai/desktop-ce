@@ -1,4 +1,3 @@
-import { useEffect, useEffectEvent } from "react";
 import {
   createShortcutMatcher,
   hasOpenDialogOutsidePalette,
@@ -18,28 +17,19 @@ export function readShortcutContext(event: Pick<KeyboardEvent, "target">): Short
 
 /**
  * Runs `commands` from one window keydown listener. Plain keys and `g` sequences do not fire while typing in a
- * field or while another dialog is open; chords with ⌘/Ctrl still fire in fields. Removed on unmount.
+ * field or while another dialog is open; chords with ⌘/Ctrl still fire in fields. Dispose the listener when its host closes.
  */
-export function useGlobalShortcuts(commands: readonly ShortcutCommand[], enabled = true): void {
-  const onKeyDown = useEffectEvent(
-    (event: KeyboardEvent, matcher: ReturnType<typeof createShortcutMatcher>) => {
-      const match = matcher.handle(event, commands, readShortcutContext(event));
-      if (match?.kind !== "run") return;
-      event.preventDefault();
-      match.command.run();
-    },
-  );
-
-  useEffect(() => {
-    if (!enabled || typeof window === "undefined") return;
-    const matcher = createShortcutMatcher();
-    const listener = (event: KeyboardEvent) => {
-      onKeyDown(event, matcher);
-    };
-    window.addEventListener("keydown", listener);
-    return () => {
-      window.removeEventListener("keydown", listener);
-      matcher.reset();
-    };
-  }, [enabled]);
+export function installGlobalShortcuts(readCommands: () => readonly ShortcutCommand[]) {
+  const matcher = createShortcutMatcher();
+  const listener = (event: KeyboardEvent) => {
+    const match = matcher.handle(event, readCommands(), readShortcutContext(event));
+    if (match?.kind !== "run") return;
+    event.preventDefault();
+    match.command.run();
+  };
+  window.addEventListener("keydown", listener);
+  return () => {
+    window.removeEventListener("keydown", listener);
+    matcher.reset();
+  };
 }

@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../json.types'
 /**
  * Static preview of the Results detail view for the guided tour.
  * Renders hardcoded demo data — no database, IPC, or localStorage access.
@@ -5,7 +6,6 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
 import { useState, type ReactNode } from "react";
 import { AlertCircle, Bot, Globe, History, Terminal } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import Navbar from "../../layout/Navbar";
 import TopBar from "../../layout/TopBar";
 import { MarkdownContent } from "../../markdown";
@@ -22,7 +22,7 @@ interface DemoStep {
   status: "completed" | "failed";
   output?: string;
   error?: string;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
 }
 
 const RUNBOOK_TITLE = "Investigate suspicious egress from db-prod-03";
@@ -63,14 +63,14 @@ const DEMO_STEPS: DemoStep[] = [
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const TYPE_ICONS: Record<string, LucideIcon> = {
+const TYPE_ICONS = {
   shell: Terminal,
   llm: Bot,
   http: Globe,
   external_source: AlertCircle,
 };
 
-const TYPE_LABELS: Record<string, string> = {
+const TYPE_LABELS = {
   shell: "Shell",
   llm: "AI",
   http: "HTTP",

@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { useDesktopUpdaterState } from '../desktop/useDesktopUpdaterState'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { RefreshCw } from '@bitsentry-ce/components/icons'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useTranslation } from '@bitsentry-ce/i18n'
 import { getDesktopApi, type DesktopUpdaterState } from '../services/desktop-api'
-import { SettingsRow, settingsLabelClass, settingsSectionTitleClass } from './SettingsRow'
+import { SettingsRow, scrollSettingsTarget, settingsLabelClass, settingsSectionTitleClass } from './SettingsRow'
 
 type UpdaterState = DesktopUpdaterState
 type Translate = ReturnType<typeof useTranslation>['t']
 
 interface UpdateSettingsSectionProps {
   mode?: 'card' | 'row'
+  scrollOnMount?: boolean
 }
 
 function formatCheckedAt(checkedAt: string | null): string | null {
@@ -179,48 +181,12 @@ function renderLastCheckedLabel(
   )
 }
 
-export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionProps) {
+export function UpdateSettingsSection({ mode = 'card', scrollOnMount = false }: UpdateSettingsSectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
-  const [state, setState] = useState<UpdaterState | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  const { state, error } = useDesktopUpdaterState()
+  const loaded = getDesktopApi()?.updater !== undefined
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    const updater = getDesktopApi()?.updater
-    if (updater === undefined) {
-      setLoaded(true)
-      return
-    }
-
-    void updater
-      .getState()
-      .then((initial) => {
-        if (cancelled) return
-        setState(initial)
-        setLoaded(true)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setLoaded(true)
-        toast({
-          title: t('settings.updateSettingsSection.error'),
-          description: t('settings.updateSettingsSection.failedToLoadUpdaterStatus'),
-          variant: 'destructive',
-        })
-      })
-
-    const unsubscribe = updater.onState((next) => {
-      if (cancelled) return
-      setState(next)
-    })
-
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [t, toast])
 
   const checkedAtLabel = useMemo(
     () => formatCheckedAt(state?.checkedAt ?? null),
@@ -265,7 +231,8 @@ export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionPr
   if (!loaded) return null
 
   const status = state?.status ?? 'error'
-  const description = formatStatusDescription(state, checkedAtLabel, t)
+  let description = formatStatusDescription(state, checkedAtLabel, t)
+  if (error !== null) description = t('settings.updateSettingsSection.failedToLoadUpdaterStatus')
   const buttonLabel = formatButtonLabel(status, t)
   const disabled = isActionDisabled(state, busy)
   const descriptionTone = status === 'error' ? 'text-destructive' : undefined
@@ -278,27 +245,25 @@ export function UpdateSettingsSection({ mode = 'card' }: UpdateSettingsSectionPr
   )
 
   if (mode === 'row') {
-    return (
-      <SettingsRow
-        id="updates"
-        label={t('settings.updateSettingsSection.updates')}
-        description={description}
-        descriptionClassName={descriptionTone}
-        details={lastCheckedLabel}
-        controlLayout="compact"
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleActionClick}
-          disabled={disabled}
-          className="h-8 min-w-[140px] text-xs"
-        >
-          <RefreshCw className="mr-1.5" size={12} />
-          {buttonLabel}
-        </Button>
-      </SettingsRow>
-    )
+    const rowProps: Omit<ComponentProps<typeof SettingsRow>, 'children'> = {
+      id: 'updates',
+      label: t('settings.updateSettingsSection.updates'),
+      description,
+      descriptionClassName: descriptionTone,
+      details: lastCheckedLabel,
+      controlLayout: 'compact',
+    }
+    const control = <Button
+      variant="outline"
+      size="sm"
+      onClick={handleActionClick}
+      disabled={disabled}
+      className="h-8 min-w-[140px] text-xs"
+    >
+      <RefreshCw className="mr-1.5" size={12} />
+      {buttonLabel}
+    </Button>
+    return <SettingsRow {...rowProps} rowRef={scrollOnMount ? scrollSettingsTarget : undefined}>{control}</SettingsRow>
   }
 
   return (

@@ -8,12 +8,16 @@ export interface CodingAgentsLogger {
   error(...args: unknown[]): void
 }
 
+type CodingAgentsGlobal = typeof globalThis & {
+  __BITSENTRY_CODING_AGENTS_LOGGER__?: CodingAgentsLogger
+}
+
 let activeLogger: CodingAgentsLogger = defaultLog
 
 function getLogger(): CodingAgentsLogger {
-  const globalLogger = (globalThis as Record<string, unknown>)[TEST_LOGGER_KEY]
-  if (globalLogger !== null && typeof globalLogger === 'object') {
-    return globalLogger as CodingAgentsLogger
+  const globalLogger = (globalThis as CodingAgentsGlobal).__BITSENTRY_CODING_AGENTS_LOGGER__
+  if (globalLogger !== undefined) {
+    return globalLogger
   }
   return activeLogger
 }
@@ -26,5 +30,5 @@ export const codingAgentsLogger: CodingAgentsLogger = {
 
 export function setCodingAgentsLoggerForTesting(logger: CodingAgentsLogger): void {
   activeLogger = logger
-  ;(globalThis as Record<string, unknown>)[TEST_LOGGER_KEY] = logger
+  ;(globalThis as CodingAgentsGlobal)[TEST_LOGGER_KEY] = logger
 }

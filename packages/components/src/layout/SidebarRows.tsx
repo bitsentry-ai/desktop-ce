@@ -1,7 +1,19 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, X } from "lucide-react";
 import { cn } from "../lib/utils";
+import { z } from "zod";
+
+export const sidebarRunStateSchema = z.enum([
+  "running",
+  "queued",
+  "needs-input",
+  "failed",
+  "done",
+  "completed",
+  "cancelled",
+  "idle",
+]);
 
 /**
  * Sidebar rows shared by the Dashboard and Desktop navigation. Modelled on
@@ -9,7 +21,7 @@ import { cn } from "../lib/utils";
  * itself ("Running" with a spinner), and a single muted "View all" link.
  */
 
-export type SidebarRunState = "running" | "queued" | "needs-input" | "failed" | "done" | "completed" | "cancelled" | "idle";
+export type SidebarRunState = z.infer<typeof sidebarRunStateSchema>;
 
 export function SidebarStatusGlyph({ state, label }: { state: SidebarRunState; label: string }) {
   const base = "inline-flex size-3.5 shrink-0 items-center justify-center";
@@ -116,6 +128,10 @@ export function SidebarGroupLabel({ children, count, action }: { children: React
   );
 }
 
+function isPlainNavigationClick(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
 export function SidebarRow({
   to,
   title,
@@ -125,6 +141,7 @@ export function SidebarRow({
   meta,
   hoverAction,
   live,
+  onNavigate,
 }: {
   to: string;
   title: string;
@@ -138,6 +155,8 @@ export function SidebarRow({
   hoverAction?: ReactNode;
   /** Set when `trailing` is a status chip that carries its own color. */
   live?: boolean;
+  /** Runs only for a plain primary-button navigation click the router handles. */
+  onNavigate?: () => void;
 }) {
   return (
     <div className="group/row relative">
@@ -145,6 +164,7 @@ export function SidebarRow({
         to={to}
         title={title}
         aria-current={active ? "page" : undefined}
+        onClick={(event) => { if (isPlainNavigationClick(event)) onNavigate?.(); }}
         className={cn(
           "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm leading-5 text-muted-foreground transition-colors",
           "hover:bg-[hsl(var(--accent)/0.7)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -201,10 +221,11 @@ export function SidebarHoverButton({ label, onClick, children, tone = "neutral" 
   );
 }
 
-export function SidebarMoreLink({ to, label }: { to: string; label: string }) {
+export function SidebarMoreLink({ to, label, onNavigate }: { to: string; label: string; /** Runs only for a plain primary-button navigation click the router handles. */ onNavigate?: () => void }) {
   return (
     <Link
       to={to}
+      onClick={(event) => { if (isPlainNavigationClick(event)) onNavigate?.(); }}
       className="group/more flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-[hsl(var(--accent)/0.7)] hover:text-foreground"
     >
       <span>{label}</span>

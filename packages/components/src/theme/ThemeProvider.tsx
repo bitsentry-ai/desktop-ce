@@ -1,38 +1,51 @@
-import React, { useEffect, useState } from "react";
-import { Theme, ThemeProviderProps } from "./theme.types";
+import React, { useSyncExternalStore } from "react";
+import { themeSchema, type Theme, type ThemeProviderProps } from "./theme.types";
 import { ThemeContext } from "./ThemeContext";
 
-export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
-  const [theme, setTheme] = useState<Theme>("light");
+const listeners = new Set<() => void>();
+let theme = readTheme();
 
-  useEffect(() => {
-    const savedTheme = localStorage.getItem("theme");
-    if (savedTheme === "light" || savedTheme === "dark") {
-      setTheme(savedTheme);
-    }
-  }, []);
+function readTheme(): Theme {
+  if (typeof window === "undefined") return "light";
+  return themeSchema.safeParse(window.localStorage.getItem("theme")).data ?? themeSchema.enum.light;
+}
 
-  useEffect(() => {
-    localStorage.setItem("theme", theme);
-    if (theme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-  }, [theme]);
+function applyTheme(next: Theme) {
+  window.localStorage.setItem("theme", next);
+  document.documentElement.classList.toggle("dark", next === "dark");
+}
 
-  const toggleTheme = () => {
-    setTheme((prev) => {
-      if (prev === "light") {
-        return "dark";
-      }
+function publish(next: Theme) {
+  theme = next;
+  applyTheme(next);
+  listeners.forEach((notify) => { notify(); });
+}
 
-      return "light";
-    });
+function storageChanged(event: StorageEvent) {
+  if (event.key !== "theme") return;
+  publish(readTheme());
+}
+
+function subscribeTheme(notify: () => void) {
+  listeners.add(notify);
+  if (listeners.size === 1) {
+    applyTheme(theme);
+    window.addEventListener("storage", storageChanged);
+  }
+  return () => {
+    listeners.delete(notify);
+    if (listeners.size === 0) window.removeEventListener("storage", storageChanged);
   };
+}
 
+export function toggleTheme() {
+  publish(theme === "light" ? "dark" : "light");
+}
+
+export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
+  const current = useSyncExternalStore(subscribeTheme, () => theme, () => theme);
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme: current, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );

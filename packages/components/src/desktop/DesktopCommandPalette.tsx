@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen, ShieldAlert } from 'lucide-react'
 import { useFormatters, useTranslation } from '@bitsentry-ce/i18n'
 import { useIncidentListStore } from '../investigation/incidents/incidentListStore'
 import { loadDesktopIncidentList } from '../investigation/incidents/incidentListPersistence'
-import { hasDesktopIncidentsApi } from '../investigation/incidents/incidentDesktopApi'
+import { hasDesktopIncidentsApi, loadDesktopIncidents } from '../investigation/incidents/incidentDesktopApi'
 import type { IncidentThread } from '../investigation/incidents/types'
 import { loadRunbookNavItems, readLocalRunbookNavItems, type RunbookNavItem } from '../layout/runbook-nav'
 import { useRunbooksService } from '../services/hooks'
-import { useOptionalTheme } from '../theme'
+import { toggleTheme } from '../theme'
 import {
+  createCommandPalette,
+  installGlobalShortcuts,
   CommandPaletteHost,
   CommandPaletteProvider,
   defaultNavigationCommands,
@@ -43,21 +47,34 @@ function selectRecentIncidents(state: { incidents: IncidentThread[] }): Incident
 /** Runbooks from the navbar's local cache, refreshed from the runbooks service while the palette is open. */
 function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
   const runbooks = useRunbooksService()
-  const [fetched, setFetched] = useState<RunbookNavItem[] | null>(null)
   const cached = useMemo(() => (open ? readLocalRunbookNavItems() : []), [open])
+  const { data } = useQuery({
+    queryKey: [CE_QUERY_KEY_PREFIX, 'desktop-command-palette-runbooks'],
+    queryFn: () => loadRunbookNavItems(runbooks),
+    enabled: open,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    networkMode: 'always',
+  })
+  return data ?? cached
+}
 
-  useEffect(() => {
-    if (!open) return
-    let cancelled = false
-    void loadRunbookNavItems(runbooks).then((items) => {
-      if (!cancelled) setFetched(items)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [open, runbooks])
+const desktopPalette = createCommandPalette()
 
-  return fetched ?? cached
+function desktopCommands(go: (path: string) => void) {
+  const palette = desktopPalette.getSnapshot()
+  return defaultNavigationCommands(go, {
+    routes: { settings: '/app-settings' },
+    togglePalette: palette.togglePalette,
+    showShortcuts: palette.openShortcuts,
+    newIncident: () => { void startNewDesktopIncident(go) },
+    toggleTheme,
+  })
+}
+
+export function installDesktopShortcuts(go: (path: string) => void) {
+  return installGlobalShortcuts(() => desktopCommands(go))
 }
 
 function DesktopCommandPaletteHost() {
@@ -65,63 +82,60 @@ function DesktopCommandPaletteHost() {
   const formatters = useFormatters()
   const navigate = useNavigate()
   const palette = useCommandPalette()
-  const theme = useOptionalTheme()
   const incidents = useIncidentListStore(selectRecentIncidents)
   const runbooks = usePaletteRunbooks(palette.open)
 
-  // The incident list is shared with the navbar; load it on open if nothing has yet. No request before that.
-  useEffect(() => {
-    if (!palette.open || !hasDesktopIncidentsApi()) return
-    loadDesktopIncidentList().catch(() => {})
-  }, [palette.open])
+  const { data: loadedIncidents } = useQuery({
+    queryKey: [CE_QUERY_KEY_PREFIX, 'desktop-command-palette-incidents'],
+    queryFn: loadDesktopIncidents,
+    enabled: palette.open && hasDesktopIncidentsApi(),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    networkMode: 'always',
+  })
+  const recentIncidents = loadedIncidents ?? incidents
 
   const go = (to: string) => {
     void navigate(to)
   }
 
-  const commands = defaultNavigationCommands(go, {
-    routes: { settings: '/app-settings' },
-    togglePalette: palette.togglePalette,
-    showShortcuts: palette.openShortcuts,
-    newIncident: () => {
-      void startNewDesktopIncident(go)
-    },
-    toggleTheme: theme?.toggleTheme,
-  })
-
-  const groups: CommandPaletteGroup[] = palette.open
-    ? [
-        {
-          id: 'recent-incidents',
-          heading: t('common.shortcuts.groups.recentIncidents'),
-          items: incidents
-            .filter((incident) => incident.archived !== true)
-            .slice(0, RECENT_INCIDENT_LIMIT)
-            .map((incident) => ({
-              id: incident.id,
-              label: incident.title,
-              hint: formatters.relativeTime(incident.createdAt),
-              icon: ShieldAlert,
-              run: () => {
-                go(`/incidents?id=${incident.id}`)
-              },
-            })),
-        },
-        {
-          id: 'runbooks',
-          heading: t('common.shortcuts.groups.runbooks'),
-          items: runbooks.map((runbook) => ({
-            id: runbook.id,
-            label: runbook.title,
-            keywords: [runbook.description ?? '', ...(runbook.stepTitles ?? [])],
-            icon: BookOpen,
+  const commands = desktopCommands(go)
+  let groups: CommandPaletteGroup[] = [];
+  if (palette.open) {
+    groups = [
+      {
+        id: 'recent-incidents',
+        heading: t('common.shortcuts.groups.recentIncidents'),
+        items: recentIncidents
+          .filter((incident) => incident.archived !== true)
+          .slice(0, RECENT_INCIDENT_LIMIT)
+          .map((incident) => ({
+            id: incident.id,
+            label: incident.title,
+            hint: formatters.relativeTime(incident.createdAt),
+            icon: ShieldAlert,
             run: () => {
-              go(`/runbooks?id=${runbook.id}`)
+              go(`/incidents?id=${incident.id}`)
             },
           })),
-        },
-      ]
-    : []
+      },
+      {
+        id: 'runbooks',
+        heading: t('common.shortcuts.groups.runbooks'),
+        items: runbooks.map((runbook) => ({
+          id: runbook.id,
+          label: runbook.title,
+          keywords: [runbook.description ?? '', ...(runbook.stepTitles ?? [])],
+          icon: BookOpen,
+          run: () => {
+            go(`/runbooks?id=${runbook.id}`)
+          },
+        })),
+      },
+    ]
+  }
 
   return <CommandPaletteHost commands={commands} groups={groups} />
 }
@@ -129,7 +143,7 @@ function DesktopCommandPaletteHost() {
 /** The desktop command palette (⌘K) and keyboard shortcuts. Wrap the shell so a navbar can open the palette. */
 export function DesktopCommandPalette({ children }: { children?: ReactNode }) {
   return (
-    <CommandPaletteProvider>
+    <CommandPaletteProvider palette={desktopPalette}>
       {children}
       <DesktopCommandPaletteHost />
     </CommandPaletteProvider>

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { AgentRuntimeService } from '../main/features/agent-runtime/services/agent-runtime.service'
 import type { AgentRuntimeLlmAdapter } from '../main/features/agent-runtime/services/agent-runtime.service'
-import { joinCitations } from '@bitsentry-ce/components/chat/citations'
+import { joinCitations } from '@bitsentry-ce/core/features/chat/citations'
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
 
@@ -14,7 +14,7 @@ describe('agent runtime citations', () => {
         requests.push([...request.messages])
         return { content: 'Yes, raise it to auto.', toolCalls: [], toolProtocol: 'native_function_calling' as const }
       }),
-    } as unknown as AgentRuntimeLlmAdapter
+    } satisfies AgentRuntimeLlmAdapter
     const runtime = new AgentRuntimeService(() => null, adapter)
     const message = joinCitations([{
       threadId: 'incident-1',

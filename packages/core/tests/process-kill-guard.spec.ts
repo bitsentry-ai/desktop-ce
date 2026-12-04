@@ -3,16 +3,16 @@ import { guardProcessKill, takeRefusedProcessKills } from './setup/process-kill-
 
 describe('process.kill test guard', () => {
   it.each([-1, 0, 1, -0, Number.NaN])('refuses PID %s and sends no signal', (pid) => {
-    const realKill = vi.fn(() => true)
-    const kill = guardProcessKill(realKill as unknown as typeof process.kill)
+    const realKill = vi.fn<typeof process.kill>(() => true)
+    const kill = guardProcessKill(realKill)
 
     expect(() => kill(pid, 'SIGTERM')).toThrow(/Refused process\.kill/)
     expect(realKill).not.toHaveBeenCalled()
   })
 
   it('passes other PIDs through', () => {
-    const realKill = vi.fn(() => true)
-    const kill = guardProcessKill(realKill as unknown as typeof process.kill)
+    const realKill = vi.fn<typeof process.kill>(() => true)
+    const kill = guardProcessKill(realKill)
 
     kill(-900_000, 'SIGTERM')
 

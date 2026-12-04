@@ -7,7 +7,7 @@ import {
 import {
   buildDesktopMenuTemplate,
   type DesktopMenuItem,
-} from '@bitsentry-ce/core/features/app-shell/desktop-menu'
+} from '@bitsentry-ce/core/features/app-shell/build-desktop-menu-template'
 import {
   getDesktopEditionIdentity,
   type DesktopEdition,

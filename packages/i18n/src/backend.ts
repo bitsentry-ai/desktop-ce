@@ -7,7 +7,7 @@ import {
   type SupportedLocale,
 } from "./config";
 
-export const BACKEND_LOCALE_MAP: Record<string, SupportedLocale> = {
+export const BACKEND_LOCALE_MAP = {
   en: "en-US",
   "en-US": "en-US",
   "en-GB": "en-GB",
@@ -18,14 +18,18 @@ export const BACKEND_LOCALE_MAP: Record<string, SupportedLocale> = {
   "zh-CN": "zh-CN",
   id: "id-ID",
   "id-ID": "id-ID",
-};
+} satisfies Record<string, SupportedLocale>;
+
+function isBackendLocaleCode(header: string): header is keyof typeof BACKEND_LOCALE_MAP {
+  return header in BACKEND_LOCALE_MAP;
+}
 
 export function mapHeaderToLocale(header: string | undefined | null): SupportedLocale {
   if (header === undefined || header === null || header === "") {
     return DEFAULT_LOCALE;
   }
 
-  return BACKEND_LOCALE_MAP[header] ?? DEFAULT_LOCALE;
+  return isBackendLocaleCode(header) ? BACKEND_LOCALE_MAP[header] : DEFAULT_LOCALE;
 }
 
 /**

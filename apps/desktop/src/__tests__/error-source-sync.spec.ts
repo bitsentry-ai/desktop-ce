@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SqliteErrorSourcesRepositoryAdapter,
@@ -293,10 +294,15 @@ describe("Sentry external source sync", () => {
       errorSource: {
         create: rejectUnexpectedDatabaseCall,
         delete: rejectUnexpectedDatabaseCall,
+        findFirst: rejectUnexpectedDatabaseCall,
         findMany: rejectUnexpectedDatabaseCall,
         findUnique: rejectUnexpectedDatabaseCall,
         update: rejectUnexpectedDatabaseCall,
         updateMany,
+        count: rejectUnexpectedDatabaseCall,
+        deleteMany: rejectUnexpectedDatabaseCall,
+        groupBy: rejectUnexpectedDatabaseCall,
+        upsert: rejectUnexpectedDatabaseCall,
       },
     };
     const repository = new SqliteErrorSourcesRepositoryAdapter(db);
@@ -703,7 +709,7 @@ describe("Sentry external source sync", () => {
       ...(hasMore ? { nextCursor: "next-page" } : {}),
     },
   });
-  const failedPage = (actionId: string, summary: string, data: Record<string, unknown>): DesktopPluginExecutionResult => ({
+  const failedPage = (actionId: string, summary: string, data: JsonObject): DesktopPluginExecutionResult => ({
     pluginId: "posthog",
     actionId,
     ok: false,
@@ -772,11 +778,14 @@ describe("Sentry external source sync", () => {
       lastSyncAt: "2026-06-01T08:30:00.000Z",
     });
     const descriptor = createPostHogPluginDescriptor();
-    const runtime = new TestPluginRuntimeService([
-      withEvents
-        ? { ...descriptor, actions: [...descriptor.actions, createProviderAction("list_issue_events")] }
-        : descriptor,
-    ]);
+    let testDescriptor = descriptor;
+    if (withEvents) {
+      testDescriptor = {
+        ...descriptor,
+        actions: [...descriptor.actions, createProviderAction("list_issue_events")],
+      };
+    }
+    const runtime = new TestPluginRuntimeService([testDescriptor]);
     runtime.executeActionMock.mockImplementation((request) =>
       Promise.resolve(respond(request, runtime.executeActionMock.mock.calls.length)),
     );

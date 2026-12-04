@@ -8,7 +8,7 @@ Single source of truth for translations across BitSentry's frontend, desktop, an
 - **Six locales:** `en-US` (source), `en-GB` (UK spelling overrides), `en-AU` (AU spelling overrides), `fr-FR`, `zh-CN`, `id-ID`.
 - **Fallback chain:** `en-AU → en-GB → en-US`; everything else falls back directly to `en-US`.
 - **Backend** uses `nestjs-i18n` with the same JSON files via `getLocalesPath()` from `@bitsentry-ce/i18n/backend`.
-- **Frontend / desktop** use `<I18nProvider>` + `useTranslation()` hook from `@bitsentry-ce/i18n`.
+- **Frontend / desktop** call `const localeState = installI18n()` before rendering `<I18nProvider localeState={localeState}>` and use the `useTranslation()` hook from `@bitsentry-ce/i18n`.
 
 ## Namespaces
 
@@ -108,7 +108,7 @@ pnpm --dir apps/desktop-ce exec node scripts/i18n/translate-locales.mjs --apply 
 
 ## Locale resolution
 
-- **Frontend / desktop:** `<I18nProvider>` reads locale from `localStorage` first (key: `bitsentry.locale`), then `navigator.language`. Falls back to `en-US`.
+- **Frontend / desktop:** `installI18n()` reads locale from `localStorage` first (key: `bitsentry.locale`), then `navigator.language`. Falls back to `en-US`.
 - **Backend:** reads `x-custom-lang` HTTP header (e.g., `en`, `fr`, `zh`, `id`). The `BACKEND_LOCALE_MAP` and `nestjs-i18n` `fallbacks` config map short codes to full locale folders.
 
 ## i18next configuration notes
@@ -142,7 +142,7 @@ Available: `date`, `time`, `dateTime`, `number`, `percent`, `compact`, `relative
 ## Locale design notes
 
 - **Long-string handling:** French strings run ~15–25% longer than English. Avoid fixed `w-32` on text-bearing elements; use `min-w-*` or `whitespace-nowrap` + flex shrink. Sonner toasts use `--width: 420px` (set in [packages/components/src/ui/sonner.tsx](../components/src/ui/sonner.tsx)) to fit longer error messages.
-- **CJK typography:** `:lang(zh)` CSS layer in [apps/frontend/src/index.css](../../apps/frontend/src/index.css) and [apps/desktop/src/renderer/src/index.css](../../apps/desktop/src/renderer/src/index.css) relaxes line-height to `1.7` and extends the font stack to include `Noto Sans SC`, `PingFang SC`, `Microsoft YaHei`. The `<I18nProvider>` sets `<html lang>` to the active locale, so these selectors apply automatically.
+- **CJK typography:** `:lang(zh)` CSS layer in [apps/frontend/src/index.css](../../apps/frontend/src/index.css) and [apps/desktop/src/renderer/src/index.css](../../apps/desktop/src/renderer/src/index.css) relaxes line-height to `1.7` and extends the font stack to include `Noto Sans SC`, `PingFang SC`, `Microsoft YaHei`. The locale installer sets `<html lang>` to the active locale, so these selectors apply automatically.
 - **Mixed punctuation:** zh-CN translations include full-width Chinese punctuation (`，：。！？`) mixed with Latin numerals/codes — modern browsers handle this correctly without extra config.
 - **Empty-state assets:** if you embed text in SVG or image assets, that text won't be translatable. Prefer rendering text with `<text>` outside the asset, or extract baked-in text to translation keys + overlay it on the asset.
 

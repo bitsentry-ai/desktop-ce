@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { AgentServicePort } from "../services/contracts";
 import type { ComposerQueue } from "./QueuedMessagesPanel";
 import type { AgentQueuedMessage, AgentThreadSnapshot, ComposerAttachment } from "./types";
@@ -35,6 +35,37 @@ export function sameSessionQueue(left: SessionQueueState | undefined, right: Ses
 
 type Draft = { prompt: string; images: ComposerAttachment[] };
 
+/** Keep the original draft until the engineer finishes editing or the agent consumes the queued message. */
+export function createComposerQueueEditor() {
+  let edit: { id: string; sessionId: string; draft: Draft; restore: (draft: Draft) => void } | null = null;
+  const listeners = new Set<() => void>();
+  const changed = () => { listeners.forEach((notify) => notify()); };
+  const finish = (consumed: boolean) => {
+    const current = edit;
+    if (current === null) return;
+    edit = null;
+    if (!consumed || current.draft.prompt.trim().length > 0 || current.draft.images.length > 0) current.restore(current.draft);
+    changed();
+  };
+  return {
+    getSnapshot: () => edit,
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => { listeners.delete(notify); };
+    },
+    start(id: string, sessionId: string, draft: Draft, restore: (draft: Draft) => void) {
+      if (edit !== null && edit.sessionId !== sessionId) finish(true);
+      edit = { id, sessionId, draft: edit?.draft ?? draft, restore };
+      changed();
+    },
+    receive(sessionId: string, queue: SessionQueueState) {
+      if (edit?.sessionId === sessionId && !queue.messages.some((message) => message.id === edit?.id)) finish(true);
+    },
+    leave() { finish(true); },
+    cancel() { finish(false); },
+  };
+}
+
 /**
  * Queue actions for the composer, and editing a queued message in place of
  * the draft. Like T3 Code, editing moves the message into the composer and
@@ -44,6 +75,7 @@ type Draft = { prompt: string; images: ComposerAttachment[] };
  */
 export function useComposerQueue(input: {
   agent: Pick<AgentServicePort, "updateQueue">;
+  editor: ReturnType<typeof createComposerQueueEditor>;
   sessionId: string | null;
   queue: SessionQueueState;
   isRunning: boolean;
@@ -52,35 +84,10 @@ export function useComposerQueue(input: {
   images: ComposerAttachment[];
   setPrompt: (prompt: string) => void;
   setImages: (images: ComposerAttachment[]) => void;
-}): {
-  composerQueue: ComposerQueue | undefined;
-  editingId: string | null;
-  saveEdit: (text: string, images: ComposerAttachment[]) => Promise<void>;
-  resume: () => Promise<void>;
-} {
-  const { agent, sessionId, queue, isRunning, getPrompt, images, setPrompt, setImages } = input;
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const stashedDraftRef = useRef<Draft | null>(null);
-
-  const restoreDraft = useCallback(() => {
-    const draft = stashedDraftRef.current;
-    stashedDraftRef.current = null;
-    setEditingId(null);
-    setPrompt(draft?.prompt ?? "");
-    setImages(draft?.images ?? []);
-  }, [setImages, setPrompt]);
-
-  const editedMessageGone = editingId !== null && !queue.messages.some((message) => message.id === editingId);
-  useEffect(() => {
-    if (!editedMessageGone) return;
-    const draft = stashedDraftRef.current;
-    if (draft !== null && (draft.prompt.trim().length > 0 || draft.images.length > 0)) {
-      restoreDraft();
-      return;
-    }
-    stashedDraftRef.current = null;
-    setEditingId(null);
-  }, [editedMessageGone, restoreDraft]);
+}){
+  const { agent, editor, sessionId, queue, isRunning, getPrompt, images, setPrompt, setImages } = input;
+  const edit = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot);
+  const editingId = edit?.sessionId === sessionId ? edit.id : null;
 
   const update = async (request: Parameters<NonNullable<AgentServicePort["updateQueue"]>>[0]) => {
     if (agent.updateQueue === undefined) return;
@@ -95,7 +102,7 @@ export function useComposerQueue(input: {
   const saveEdit = async (text: string, editedImages: ComposerAttachment[]) => {
     if (sessionId === null || editingId === null) return;
     await update({ sessionId, action: "edit", messageId: editingId, message: text, attachments: editedImages });
-    restoreDraft();
+    if (editor.getSnapshot() === edit) editor.cancel();
   };
 
   const resume = async () => {
@@ -114,12 +121,14 @@ export function useComposerQueue(input: {
     isRunning,
     editingId,
     onEdit: (message) => {
-      if (editingId === null) stashedDraftRef.current = { prompt: getPrompt(), images };
-      setEditingId(message.id);
+      editor.start(message.id, sessionId, { prompt: getPrompt(), images }, (draft) => {
+        setPrompt(draft.prompt);
+        setImages(draft.images);
+      });
       setPrompt(message.text);
       setImages(message.attachments ?? []);
     },
-    onCancelEdit: restoreDraft,
+    onCancelEdit: editor.cancel,
     onRemove: (id) => update({ sessionId, action: "remove", messageId: id }),
     onSteer: (id) => update({ sessionId, action: "steer", messageId: id }),
     onReorder: (id, beforeId) => update({ sessionId, action: "reorder", messageId: id, beforeMessageId: beforeId }),

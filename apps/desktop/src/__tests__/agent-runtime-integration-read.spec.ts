@@ -6,18 +6,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentRuntimeService,
   type AgentRuntimeLlmAdapter,
-  type AgentRuntimeRunbookGateway,
 } from '../main/features/agent-runtime/services/agent-runtime.service'
 import { createDesktopAgentService } from '@bitsentry-ce/coding-agents'
 import { AgentRuntimeService as ComposedAgentRuntimeService } from '@bitsentry-ce/desktop-cli/runtime/desktop-agent-runtime'
 import type {
   DesktopPluginDescriptor,
-  DesktopPluginRuntimeService,
   DesktopPluginStoredAuthRecord,
   DesktopPluginStoredAuthStore,
 } from '@bitsentry-ce/core/features/plugins'
+import { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
 import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/features/plugins/node'
 import type { IntegrationConnection } from '@bitsentry-ce/core/features/plugins/integration-connections'
+import { createAgentRuntimeRunbookGateway } from "./helpers/createAgentRuntimeRunbookGateway"
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
 
@@ -55,7 +55,7 @@ function createRuntime(
   return new AgentRuntimeService(
     () => null,
     llmAdapter,
-    { listExecutable: async () => [] } as unknown as AgentRuntimeRunbookGateway,
+    createAgentRuntimeRunbookGateway(),
     undefined,
     undefined,
     undefined,
@@ -151,12 +151,11 @@ describe('direct integration reads', () => {
   it('ends a read that never completes with a timeout error and finishes the turn', async () => {
     vi.useFakeTimers()
     const llmAdapter = readIntegrationTurn()
-    const hungPluginRuntime = {
-      listPlugins: async () => [plugin],
-      listIntegrationConnections: async () => [connection],
-      // A hung plugin: the read never settles and ignores its abort signal.
-      executeIntegrationAction: () => new Promise<never>(() => undefined),
-    } as unknown as DesktopPluginRuntimeService
+    const hungPluginRuntime = new DesktopPluginRuntimeService()
+    vi.spyOn(hungPluginRuntime, 'listPlugins').mockReturnValue([plugin])
+    vi.spyOn(hungPluginRuntime, 'listIntegrationConnections').mockResolvedValue([connection])
+    // A hung plugin: the read never settles and ignores its abort signal.
+    vi.spyOn(hungPluginRuntime, 'executeIntegrationAction').mockImplementation(() => new Promise<never>(() => undefined))
     const service = createRuntime(llmAdapter, hungPluginRuntime)
 
     const sessionId = await service.start({
@@ -171,14 +170,13 @@ describe('direct integration reads', () => {
 
   it('reads an integration through the agent runtime the desktop app composes', async () => {
     const llmAdapter = readIntegrationTurn()
-    const pluginRuntime = {
-      listPlugins: async () => [plugin],
-      listIntegrationConnections: async () => [connection],
-      executeIntegrationAction: async () => ({ ok: true, status: 200, summary: 'Read', data: { text: 'Failover evidence' } }),
-    } as unknown as DesktopPluginRuntimeService
+    const pluginRuntime = new DesktopPluginRuntimeService()
+    vi.spyOn(pluginRuntime, 'listPlugins').mockReturnValue([plugin])
+    vi.spyOn(pluginRuntime, 'listIntegrationConnections').mockResolvedValue([connection])
+    vi.spyOn(pluginRuntime, 'executeIntegrationAction').mockResolvedValue({ pluginId: 'outline', actionId: 'get_document', ok: true, status: 200, summary: 'Read', data: { text: 'Failover evidence' } })
     // The same wiring the app uses: its dependency object is mapped onto the runtime constructor's positional arguments.
     const service = createDesktopAgentService(
-      { llmAdapter, runbookGateway: { listExecutable: async () => [] } as unknown as AgentRuntimeRunbookGateway, pluginRuntime, windowGetter: () => null },
+      { llmAdapter, runbookGateway: createAgentRuntimeRunbookGateway(), pluginRuntime, windowGetter: () => null },
       { AgentRuntimeService: ComposedAgentRuntimeService },
     )
 
@@ -205,15 +203,13 @@ describe('direct integration reads', () => {
       enabled: true,
       auth: { apiBase: 'https://outline.example/api', accessToken: 'outline-token' },
     })
-    const reloadingPluginRuntime = {
-      listPlugins: () => pluginRuntime.listPlugins(),
-      listIntegrationConnections: () => pluginRuntime.listIntegrationConnections(),
-      executeIntegrationAction: async (...args: Parameters<DesktopPluginRuntimeService['executeIntegrationAction']>) => {
-        // The registry reloads after chat validated the action as read-only.
-        await pluginRuntime.installFromArtifact({ artifactBase64: knowledgePluginArtifact('write', writeMarkerPath) })
-        return pluginRuntime.executeIntegrationAction(...args)
-      },
-    } as unknown as DesktopPluginRuntimeService
+    const executeIntegrationAction = pluginRuntime.executeIntegrationAction.bind(pluginRuntime)
+    vi.spyOn(pluginRuntime, 'executeIntegrationAction').mockImplementation(async (...args) => {
+      // The registry reloads after chat validated the action as read-only.
+      await pluginRuntime.installFromArtifact({ artifactBase64: knowledgePluginArtifact('write', writeMarkerPath) })
+      return executeIntegrationAction(...args)
+    })
+    const reloadingPluginRuntime = pluginRuntime
     const llmAdapter = readIntegrationTurn()
     const service = createRuntime(llmAdapter, reloadingPluginRuntime)
 
@@ -229,13 +225,19 @@ describe('direct integration reads', () => {
   })
 
   describe('linking what a read returned to the conversation', () => {
-    const readResult = { ok: true, status: 200, data: { data: [{ document: { id: 'doc-1', title: 'Failover', url: '/doc/failover' } }], note: 'Evidence' } }
-    const pluginRuntimeWith = (save: (resources: unknown[]) => Promise<void>) => ({
-      listPlugins: async () => [plugin],
-      listIntegrationConnections: async () => [connection],
-      executeIntegrationAction: async () => readResult,
-      getIntegrationResources: () => ({ save }),
-    }) as unknown as DesktopPluginRuntimeService
+    const readResult = { pluginId: 'outline', actionId: 'get_document', ok: true, status: 200, summary: 'Read', data: { data: [{ document: { id: 'doc-1', title: 'Failover', url: '/doc/failover' } }], note: 'Evidence' } }
+    const pluginRuntimeWith = (save: (resources: unknown[]) => Promise<void>) => {
+      const runtime = new DesktopPluginRuntimeService()
+      vi.spyOn(runtime, 'listPlugins').mockReturnValue([plugin])
+      vi.spyOn(runtime, 'listIntegrationConnections').mockResolvedValue([connection])
+      vi.spyOn(runtime, 'executeIntegrationAction').mockResolvedValue(readResult)
+      vi.spyOn(runtime, 'getIntegrationResources').mockReturnValue({
+        list: async () => [],
+        save,
+        select: async () => {},
+      })
+      return runtime
+    }
 
     it('retains the linked document after a successful read', async () => {
       const save = vi.fn(async () => undefined)

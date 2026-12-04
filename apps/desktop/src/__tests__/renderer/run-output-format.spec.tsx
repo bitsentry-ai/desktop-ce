@@ -15,13 +15,16 @@ import {
   RunOutputBlock,
 } from "@bitsentry-ce/components/runbook/RunOutputBlock";
 import { ResultsDetailPanels } from "@bitsentry-ce/components/runbook/ResultsDetailPanels";
+import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { count?: number }) =>
-      options?.count === undefined ? key : `${key}:${String(options.count)}`,
-  }),
-}));
+function renderWithLocale(ui: React.ReactElement) {
+  const localeState = installI18n({ locale: "en-US", detectLocale: false });
+  return render(
+    <I18nProvider localeState={localeState}>
+      {ui}
+    </I18nProvider>,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -128,28 +131,28 @@ describe("truncateLines", () => {
 
 describe("RunOutputBlock", () => {
   it("renders JSON as readable fields and keeps a copy button", () => {
-    render(<RunOutputBlock value='{"a":1}' emptyMessage="empty" />);
+    renderWithLocale(<RunOutputBlock value='{"a":1}' emptyMessage="empty" />);
 
     expect(document.querySelector("pre")).toBeNull();
     expect(screen.getByText("A")).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "common.results.copyOutput" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy output" })).toBeTruthy();
   });
 
   it("shows the empty message for blank output", () => {
-    render(<RunOutputBlock value="" emptyMessage="Nothing captured" />);
+    renderWithLocale(<RunOutputBlock value="" emptyMessage="Nothing captured" />);
     expect(screen.getByText("Nothing captured")).toBeTruthy();
   });
 
   it("caps long output until expanded", () => {
     const total = RUN_OUTPUT_MAX_VISIBLE_LINES + 50;
     const value = Array.from({ length: total }, (_, index) => `line ${String(index)}`).join("\n");
-    render(<RunOutputBlock value={value} emptyMessage="empty" />);
+    renderWithLocale(<RunOutputBlock value={value} emptyMessage="empty" />);
 
     const pre = document.querySelector("pre");
     expect(pre?.textContent?.split("\n")).toHaveLength(RUN_OUTPUT_MAX_VISIBLE_LINES);
 
-    fireEvent.click(screen.getByText(`common.results.showAllLines:${String(total)}`));
+    fireEvent.click(screen.getByText(`Show all (${String(total)} lines)`));
     expect(document.querySelector("pre")?.textContent?.split("\n")).toHaveLength(total);
   });
 });
@@ -157,7 +160,7 @@ describe("RunOutputBlock", () => {
 describe("ResultsDetailPanels", () => {
   it("moves between panels with the arrow keys", () => {
     const onChange = vi.fn();
-    render(
+    renderWithLocale(
       <ResultsDetailPanels
         activePanel="summary"
         onActivePanelChange={onChange}

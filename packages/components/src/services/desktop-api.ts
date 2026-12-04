@@ -1,12 +1,18 @@
+import type { JsonInputObject, JsonObject } from '../json.types'
+import { z } from "zod";
+
+export const desktopUpdaterStatusSchema = z.enum([
+  "disabled",
+  "idle",
+  "checking",
+  "available",
+  "downloading",
+  "downloaded",
+  "installing",
+  "error",
+]);
 export type DesktopUpdaterStatus =
-  | "disabled"
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "installing"
-  | "error";
+  z.infer<typeof desktopUpdaterStatusSchema>;
 
 export type DesktopUpdaterState = {
   status: DesktopUpdaterStatus;
@@ -59,7 +65,7 @@ export type DesktopLocalLlmSettings = {
 export type DesktopSavedLlmProviderConfig = {
   hasApiKey: boolean;
   baseUrl: string;
-  model: string;
+  model: string | null;
   availableModels: string[];
   isSelectable: boolean;
   isPrimary: boolean;
@@ -77,7 +83,7 @@ export type DesktopBitsentryApi = {
     /** The newest page before `before`; `before` in the result pages further back, null at the start. */
     getThreadMessages: (threadId: string, before?: number) => Promise<{ messages: unknown[]; before: number | null }>;
     /** Writes only the fields present; `archivedAt: null` unarchives. */
-    saveThread: (thread: { id: string } & Record<string, unknown>) => Promise<{ ok: true }>;
+    saveThread: (thread: { id: string } & JsonObject) => Promise<{ ok: true }>;
     appendThreadMessages: (threadId: string, messages: unknown[]) => Promise<{ ok: true }>;
   };
   llm?: {
@@ -95,7 +101,7 @@ export type DesktopBitsentryApi = {
     ) => Promise<{ ok: boolean }>;
     local?: {
       getSettings: () => Promise<DesktopLocalLlmSettings>;
-      saveSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+      saveSettings: (patch: JsonInputObject) => Promise<DesktopLocalLlmSettings>;
       detectBinary: (
         provider: string,
         preferredBinaryPath?: string,
@@ -119,6 +125,15 @@ export type DesktopBitsentryApi = {
       requestId: string;
     }>;
     clearAllCredentials?: () => Promise<{ ok: boolean }>;
+    onPingProgress?: (
+      callback: (event: {
+        requestId: string;
+        providerKey: string;
+        level: "info" | "chunk" | "error" | "done";
+        message: string;
+        at: string;
+      }) => void,
+    ) => () => void;
     listModels?: (
       providerKey: string,
       config: { apiKey?: string; baseUrl?: string },

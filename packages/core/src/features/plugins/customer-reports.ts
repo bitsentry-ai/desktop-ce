@@ -67,7 +67,7 @@ export interface CustomerReportStore {
 
 const CHANNEL_LABELS: Record<CustomerReportChannel, string> = { whatsapp: "WhatsApp", email: "Email", phone: "Phone", other: "Other" };
 const NOT_PROVIDED = "not provided";
-export const customerReportMarker = (id: string) => `bitsentry-customer-report:${id}`;
+export function customerReportMarker(id: string) { return `bitsentry-customer-report:${id}`; }
 
 /**
  * The private-log entry that carries the report into iTop. It contains no current time, so a retry builds the

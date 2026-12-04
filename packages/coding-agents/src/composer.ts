@@ -9,6 +9,7 @@ import {
   DEFAULT_ACCESS_LEVEL,
   type AccessLevel,
 } from '@bitsentry-ce/components/chat/types'
+import { z } from "zod";
 
 export type { AccessLevel, InteractionMode } from '@bitsentry-ce/components/chat/types'
 export {
@@ -25,12 +26,14 @@ export type {
   ComposerSelectOption as SelectOptionDescriptor,
   ComposerBooleanOption as BooleanOptionDescriptor,
   ComposerOptionDescriptor as OptionDescriptor,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 
-export function getCodexPolicies(accessLevel: AccessLevel): {
+export type CodexPolicies = {
   approvalPolicy: 'untrusted' | 'on-request' | 'never'
   sandboxPolicy: { type: 'readOnly' | 'workspaceWrite' | 'dangerFullAccess' }
-} {
+}
+
+export function getCodexPolicies(accessLevel: AccessLevel): CodexPolicies {
   switch (accessLevel) {
     case 'auto-accept-edits':
       return {
@@ -59,8 +62,13 @@ export const CLAUDE_CODE_TOOL_POLICY: Record<AccessLevel, 'none' | 'read-write' 
   'auto-accept-edits': 'read-write',
   'full-access': 'all',
 }
+export const cloudToolApprovalModeSchema = z.enum([
+  "prompt",
+  "auto-read",
+  "auto-approve",
+]);
 
-export type CloudToolApprovalMode = 'prompt' | 'auto-read' | 'auto-approve'
+export type CloudToolApprovalMode = z.infer<typeof cloudToolApprovalModeSchema>
 
 export const CLOUD_TOOL_APPROVAL: Record<AccessLevel, CloudToolApprovalMode> = {
   'auto-accept-edits': 'auto-read',

@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 import { extractIntegrationResources } from '../src/features/plugins/integration-resources'
@@ -20,7 +21,7 @@ const connection = {
 }
 
 /** The card a read of this iTop ticket leaves behind. iTop times are Jakarta wall-clock time (UTC+7). */
-function card(fields: Record<string, unknown>, ticketConnection: Pick<typeof connection, 'id' | 'name' | 'pluginId' | 'target' | 'ticketMapping'> = connection) {
+function card(fields: JsonObject, ticketConnection: Pick<typeof connection, 'id' | 'name' | 'pluginId' | 'target' | 'ticketMapping'> = connection) {
   const [row] = extractIntegrationResources('thread', ticketConnection, { objects: { 'UserRequest::7': { class: 'UserRequest', key: '7', fields: { ref: 'R-7', title: 'VPN down', ...fields } } } })
   return row!
 }

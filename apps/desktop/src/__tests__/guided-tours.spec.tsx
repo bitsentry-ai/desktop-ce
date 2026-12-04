@@ -1,26 +1,10 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { Config } from 'driver.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spyOnTranslation } from './helpers/spyOnTranslation'
 
-const driven: Config[] = []
-
-vi.mock('driver.js', () => ({
-  driver: (config: Config) => {
-    driven.push(config)
-    return {
-      drive: () => undefined,
-      destroy: () => {
-        config.onDestroyed?.(undefined, {}, { config, state: {}, driver: undefined } as never)
-      },
-    }
-  },
-}))
-
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({ t: (key: string, options?: { count?: number }) => (options?.count === undefined ? key : `${key}:${options.count}`) }),
-}))
+spyOnTranslation((key, options) => options?.count === undefined ? key : `${key}:${String(options.count)}`)
 
 import { HelpSection, type HelpTourGroup } from '@bitsentry-ce/components/tutorial/HelpSection'
 import { isTourCompleted, resetTourProgress, startTourDefinition } from '@bitsentry-ce/components/tutorial/useTour'
@@ -47,32 +31,30 @@ const realPageTour: TourDefinition = {
 
 beforeEach(() => {
   vi.useFakeTimers()
-  driven.length = 0
   localStorage.clear()
 })
 
 afterEach(() => {
+  const close = screen.queryByRole('button', { name: 'Close', hidden: true })
+  if (close !== null) fireEvent.click(close)
   cleanup()
-  // End any tour a test left running so the next one starts clean.
-  for (const config of driven) config.onDestroyed?.(undefined, {}, { config, state: {}, driver: undefined } as never)
   document.body.innerHTML = ''
   vi.useRealTimers()
 })
 
-/** Closes the tour without finishing it, as the close button or Escape does. */
-function dismiss(config: Config) {
-  config.onDestroyed?.(undefined, {}, { config, state: {}, driver: undefined } as never)
+function tourTitle(): string | null {
+  return document.getElementById('driver-popover-title')?.textContent ?? null
 }
 
-/** Clicks the popover's next button: Done on the last step, which ends the tour. */
-function clickNext(config: Config, hasNextStep: boolean) {
-  const instance = {
-    hasNextStep: () => hasNextStep,
-    moveNext: () => {
-      if (!hasNextStep) dismiss(config)
-    },
-  }
-  config.onNextClick?.(undefined, {}, { config, state: {}, driver: instance } as never)
+function dismiss() {
+  fireEvent.click(screen.getByRole('button', { name: 'Close', hidden: true }))
+}
+
+async function clickNext() {
+  fireEvent.click(screen.getByRole('button', { name: /^(?:Next →|Done)$/, hidden: true }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
 }
 
 async function run(tour: TourDefinition, opts?: Parameters<typeof startTourDefinition>[1]) {
@@ -82,22 +64,61 @@ async function run(tour: TourDefinition, opts?: Parameters<typeof startTourDefin
 }
 
 describe('guided tour runner', () => {
+  it('cancels a waiting start so no tour appears when its targets mount later', async () => {
+    const controller = new AbortController()
+    const started = startTourDefinition(realPageTour, { force: true, signal: controller.signal })
+
+    controller.abort()
+    anchor('present')
+    await vi.advanceTimersByTimeAsync(4000)
+    await started
+
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
+  })
+
+  it('destroys a running tour when its start signal aborts', async () => {
+    anchor('present')
+    const controller = new AbortController()
+    await run(realPageTour, { force: true, signal: controller.signal })
+    expect(tourTitle()).toBe('Intro')
+
+    controller.abort()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
+    await run({ ...realPageTour, id: 'main', steps: [{ popover: { title: 'Other' } }] })
+
+    expect(tourTitle()).toBe('Other')
+    expect(isTourCompleted('diagnosis')).toBe(false)
+  })
+
   it('leaves out steps whose target is not on the page', async () => {
     anchor('present')
     await run(realPageTour, { force: true })
-    expect(driven).toHaveLength(1)
-    expect(driven[0].steps?.map((step) => step.popover?.title)).toEqual(['Intro', 'Present'])
+    expect(tourTitle()).toBe('Intro')
+
+    await clickNext()
+    expect(tourTitle()).toBe('Present')
+    await clickNext()
+
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
   })
 
   it('keeps every step of a preview tour, which does not ask to skip', async () => {
     anchor('present')
     await run({ ...realPageTour, skipMissingTargets: false }, { force: true })
-    expect(driven[0].steps).toHaveLength(3)
+    await clickNext()
+    expect(tourTitle()).toBe('Present')
+
+    await clickNext()
+
+    expect(tourTitle()).toBe('Missing')
   })
 
   it('does not start a tour left with no steps', async () => {
     await run({ ...realPageTour, steps: [{ element: '[data-tour="missing"]', popover: { title: 'Missing' } }] }, { force: true })
-    expect(driven).toHaveLength(0)
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
   })
 
   it('prepares the page after navigating and before the first step', async () => {
@@ -116,7 +137,7 @@ describe('guided tour runner', () => {
       { force: true, navigate },
     )
     expect(calls).toEqual(['navigate /runbooks', 'prepare', 'navigate /runbooks?id=1'])
-    expect(driven[0].steps?.map((step) => step.popover?.title)).toEqual(['Intro', 'Present'])
+    expect(tourTitle()).toBe('Intro')
   })
 
   it('stays on the real page when the tour is finished and records it as done', async () => {
@@ -124,7 +145,10 @@ describe('guided tour runner', () => {
     const navigate = vi.fn()
     await run({ ...realPageTour, route: '/diagnosis' }, { force: true, navigate })
     navigate.mockClear()
-    clickNext(driven[0], false)
+
+    await clickNext()
+    await clickNext()
+
     expect(navigate).not.toHaveBeenCalled()
     expect(isTourCompleted('diagnosis')).toBe(true)
   })
@@ -132,9 +156,11 @@ describe('guided tour runner', () => {
   it('does not record a tour closed before its last step as done', async () => {
     anchor('present')
     await run(realPageTour, { force: true })
-    clickNext(driven[0], true)
+    await clickNext()
     expect(isTourCompleted('diagnosis')).toBe(false)
-    dismiss(driven[0])
+
+    dismiss()
+
     expect(isTourCompleted('diagnosis')).toBe(false)
   })
 
@@ -143,23 +169,26 @@ describe('guided tour runner', () => {
     const navigate = vi.fn()
     await run({ ...realPageTour, route: '/tour/results' }, { force: true, navigate })
     navigate.mockClear()
-    driven[0].onDestroyed?.(undefined, {}, { config: driven[0], state: {}, driver: undefined } as never)
+
+    dismiss()
+
     expect(navigate).toHaveBeenCalledWith('/results')
   })
 
   it('never interrupts a running tour with an automatic start', async () => {
     anchor('present')
     await run(realPageTour, { force: true })
-    await run({ ...realPageTour, id: 'main' })
-    expect(driven).toHaveLength(1)
+    await run({ ...realPageTour, id: 'main', steps: [{ popover: { title: 'Other' } }] })
+    expect(tourTitle()).toBe('Intro')
   })
 
   it('does not start a finished tour unless forced', async () => {
     anchor('present')
     await run(realPageTour, { force: true })
-    clickNext(driven[0], false)
+    await clickNext()
+    await clickNext()
     await run(realPageTour)
-    expect(driven).toHaveLength(1)
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
     resetTourProgress('diagnosis')
     expect(isTourCompleted('diagnosis')).toBe(false)
   })
@@ -176,7 +205,6 @@ describe('Help section', () => {
     expect(screen.getByRole('heading', { name: 'Getting started' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Nothing here' })).toBeNull()
     expect(screen.getByText('Diagnosis tour')).toBeTruthy()
-    // Steps whose target is missing are skipped at run time, so a count here could be wrong.
     expect(screen.queryByText(/stepCount/)).toBeNull()
     expect(screen.getByRole('button', { name: 'common.helpSection.start: Diagnosis tour' })).toBeTruthy()
   })
@@ -189,8 +217,9 @@ describe('Help section', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000)
     })
-    act(() => {
-      clickNext(driven[0], false)
+    await act(async () => {
+      await clickNext()
+      await clickNext()
     })
     expect(screen.getByText('common.helpSection.done')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'common.helpSection.replay: Diagnosis tour' })).toBeTruthy()

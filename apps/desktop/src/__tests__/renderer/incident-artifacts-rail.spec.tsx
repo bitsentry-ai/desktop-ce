@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
 import React from "react";
 import {
   act,
@@ -8,7 +9,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IncidentArtifactsRail from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
@@ -20,11 +26,12 @@ import type {
   RunbookExecutionStepStatus,
   RunbookExecutionStatus,
 } from "@bitsentry-ce/components/services/contracts";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
+import { createRunbookServices } from "../helpers/createRunbookServices";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) => {
-      const translations: Partial<Record<string, string>> = {
+spyOnTranslation((key, options) => {
+      const translations = new Map<string, string>(Object.entries({
         "common.incidentArtifactsRail.runbookExecutionCount_one":
           "{{count}} runbook execution",
         "common.incidentArtifactsRail.runbookExecutionCount_other":
@@ -64,7 +71,7 @@ vi.mock("@bitsentry-ce/i18n", () => ({
         "common.incidentArtifactsRail.stepStatus.failed": "Failed",
         "common.incidentArtifactsRail.stepsComplete":
           "{{completed}}/{{total}} steps complete",
-      };
+      } satisfies Record<string, string>));
       const count = options?.count;
       let lookupKey = key;
       if (typeof count === "number") {
@@ -75,25 +82,21 @@ vi.mock("@bitsentry-ce/i18n", () => ({
       }
 
       let template = key;
-      const translated = translations[lookupKey];
+      const translated = translations.get(lookupKey);
       if (translated !== undefined) {
         template = translated;
       }
 
-      return template.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => {
+      return template.replace(/\{\{(\w+)\}\}/g, (_match: string, name: string) => {
         const value = options?.[name];
         if (typeof value === "string") return value;
         if (typeof value === "number") return String(value);
         return "";
       });
-    },
-  }),
-}));
-
-Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-  configurable: true,
-  value: vi.fn(),
 });
+
+HTMLElement.prototype.scrollIntoView ??= () => undefined;
+vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
 
 function stepStatusFor(status: RunbookExecutionStatus): RunbookExecutionStepStatus {
   if (status === "queued") {
@@ -113,39 +116,6 @@ function completedAtFor(status: RunbookExecutionStatus): string | undefined {
   }
 
   return "2026-05-26T12:01:00.000Z";
-}
-
-function unusedRunbookPortMethod(method: string): () => Promise<never> {
-  return () => Promise.reject(new Error(`Unexpected runbook service call: ${method}`));
-}
-
-function createRunbookServices(): BitsentryServicePorts["runbooks"] {
-  return {
-    list: unusedRunbookPortMethod("list"),
-    get: unusedRunbookPortMethod("get"),
-    create: unusedRunbookPortMethod("create"),
-    updateMetadata: unusedRunbookPortMethod("updateMetadata"),
-    updateActions: unusedRunbookPortMethod("updateActions"),
-    saveAction: unusedRunbookPortMethod("saveAction"),
-    deleteAction: unusedRunbookPortMethod("deleteAction"),
-    reorderActions: unusedRunbookPortMethod("reorderActions"),
-    delete: unusedRunbookPortMethod("delete"),
-    exportContext: unusedRunbookPortMethod("exportContext"),
-    exportRunbooks: unusedRunbookPortMethod("exportRunbooks"),
-    importRunbooks: unusedRunbookPortMethod("importRunbooks"),
-    listTelemetryNeeds: unusedRunbookPortMethod("listTelemetryNeeds"),
-    execute: unusedRunbookPortMethod("execute"),
-    continueDiagnosis: unusedRunbookPortMethod("continueDiagnosis"),
-    getExecution: vi.fn(() => Promise.resolve(null)),
-    listExecutions: unusedRunbookPortMethod("listExecutions"),
-    listTelemetryActivity: unusedRunbookPortMethod("listTelemetryActivity"),
-    getLinkedTelemetryExecution: unusedRunbookPortMethod(
-      "getLinkedTelemetryExecution",
-    ),
-    cancelExecution: unusedRunbookPortMethod("cancelExecution"),
-    onExecutionEvent: vi.fn(() => () => {}),
-    onChanged: vi.fn(() => () => {}),
-  };
 }
 
 const RESULTS_KEY = "bitsentry_results";
@@ -170,7 +140,7 @@ function execution(
   output: string,
   incidentThreadId: string | null = INCIDENT_ID,
   options: {
-    structuredOutput?: Record<string, unknown>;
+    structuredOutput?: JsonObject;
     type?: "shell" | "plugin";
   } = {},
 ): RunbookExecutionRecord {
@@ -196,20 +166,22 @@ function execution(
   };
 }
 
-function storedResult(
-  resultId: string,
-  executionRecord: RunbookExecutionRecord,
-  incidentThreadId: string | undefined = INCIDENT_ID,
-): {
+type StoredResult = {
   id: string;
   executionId: string;
   incidentThreadId?: string;
   runbookId: string;
   runbookTitle: string;
-  status: RunbookExecutionStatus;
+  status: RunbookExecutionRecord["status"];
   startedAt: string;
   completedAt?: string;
-} {
+};
+
+function storedResult(
+  resultId: string,
+  executionRecord: RunbookExecutionRecord,
+  incidentThreadId: string | undefined = INCIDENT_ID,
+): StoredResult {
   return {
     id: resultId,
     executionId: executionRecord.executionId,
@@ -223,7 +195,7 @@ function storedResult(
 }
 
 function writeStoredArtifacts(
-  results: Array<ReturnType<typeof storedResult>>,
+  results: StoredResult[],
   executions: Record<string, RunbookExecutionRecord>,
 ) {
   localStorage.setItem(RESULTS_KEY, JSON.stringify(results));
@@ -240,6 +212,9 @@ function writeStoredArtifacts(
   );
 }
 
+let stopExecutionEvents: (() => void) | undefined;
+let stopIncidentSessions: (() => void) | undefined;
+
 function renderRail(options: {
   agent?: AgentServicePort;
   messages?: React.ComponentProps<typeof IncidentArtifactsRail>["messages"];
@@ -250,18 +225,23 @@ function renderRail(options: {
     agent: options.agent,
   };
 
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, staleTime: Infinity, networkMode: "always" } } });
+  stopExecutionEvents?.();
+  stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
   const view = render(
-    <BitsentryServicesProvider services={services}>
-      <IncidentArtifactsRail
-        isOpen
-        onClose={() => {}}
-        messages={options.messages ?? []}
-        incidentId={options.incidentId ?? INCIDENT_ID}
-      />
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={services}>
+        <IncidentArtifactsRail
+          isOpen
+          onClose={() => {}}
+          messages={options.messages ?? []}
+          incidentId={options.incidentId ?? INCIDENT_ID}
+        />
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   );
 
-  return { ...view, services };
+  return { ...view, services, queryClient };
 }
 
 function artifactButtonWithText(text: string): HTMLElement {
@@ -290,17 +270,37 @@ function detailOutputText(): string {
   return detailPane().querySelector("pre")?.textContent ?? "";
 }
 
+function railElement(): HTMLElement {
+  const rail = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-rail"]');
+  if (rail === null) throw new Error("Artifacts rail not found");
+  return rail;
+}
+
 beforeEach(() => {
   localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
+  stopExecutionEvents?.();
+  stopExecutionEvents = undefined;
+  stopIncidentSessions?.();
+  stopIncidentSessions = undefined;
   localStorage.clear();
   vi.clearAllMocks();
 });
 
 describe("IncidentArtifactsRail", () => {
+  it("requires execution event installation at startup", () => {
+    stopExecutionEvents?.();
+    stopExecutionEvents = undefined;
+    expect(() => render(
+      <BitsentryServicesProvider services={{ runbooks: createRunbookServices() }}>
+        <IncidentArtifactsRail isOpen onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
+      </BitsentryServicesProvider>,
+    )).toThrow("installRunbookExecutionEvents(runbooks, queryClient) must run at app startup before ResultsPage or useRunbookResults renders");
+  });
+
   it("shows proposal versions and restores an earlier artifact as a new latest version", async () => {
     const proposal = (
       proposalId: string,
@@ -350,10 +350,10 @@ describe("IncidentArtifactsRail", () => {
     const restoreRunbookAuthoringProposal = vi.fn().mockResolvedValue({
       proposal: v3,
     });
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals,
       restoreRunbookAuthoringProposal,
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({
       agent,
@@ -422,34 +422,35 @@ describe("IncidentArtifactsRail", () => {
     const alpha = proposal("proposal-alpha", "artifact-alpha", "Alpha runbook");
     const beta = proposal("proposal-beta", "artifact-beta", "Beta runbook");
     const list = vi.fn().mockResolvedValue([alpha, beta]);
-    const agent = { listRunbookAuthoringProposals: list } as unknown as AgentServicePort;
+    const agent = createAgentServicePort({ listRunbookAuthoringProposals: list });
 
     const rail = renderRail({ agent });
 
-    expect(await screen.findByText("Alpha runbook")).toBeTruthy();
+    expect(await within(detailPane()).findByText("Alpha runbook")).toBeTruthy();
     expect(detailPane().textContent).not.toContain("Beta runbook");
     fireEvent.click(artifactButtonWithText("Beta runbook"));
 
-    await waitFor(() => {
-      expect(detailPane().textContent).toContain("Beta runbook");
-    });
+    expect(await within(detailPane()).findByText("Beta runbook")).toBeTruthy();
 
     // The closed rail unmounts its results; reopening it keeps the chosen draft.
     const setOpen = (isOpen: boolean) => {
       rail.rerender(
-        <BitsentryServicesProvider services={rail.services}>
-          <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
-        </BitsentryServicesProvider>,
+        <QueryClientProvider client={rail.queryClient}>
+          <BitsentryServicesProvider services={rail.services}>
+            <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
+          </BitsentryServicesProvider>
+        </QueryClientProvider>,
       );
     };
     setOpen(false);
+    fireEvent.transitionEnd(railElement());
     await waitFor(() => { expect(screen.queryByText("Beta runbook")).toBeNull(); });
     const loads = list.mock.calls.length;
     setOpen(true);
     // Check after the reopened rail's own refresh has landed, not before it.
     await waitFor(() => { expect(list.mock.calls.length).toBeGreaterThan(loads); });
     await act(async () => { await list.mock.results.at(-1)?.value; });
-    expect(detailPane().textContent).toContain("Beta runbook");
+    expect(await within(detailPane()).findByText("Beta runbook")).toBeTruthy();
   });
 
   it("sends selected operation ids for a create-kind revision", async () => {
@@ -497,10 +498,10 @@ describe("IncidentArtifactsRail", () => {
     const approveRunbookAuthoringProposal = vi.fn().mockResolvedValue({
       proposal,
     });
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals: vi.fn().mockResolvedValue([proposal]),
       approveRunbookAuthoringProposal,
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({ agent });
 
@@ -545,14 +546,14 @@ describe("IncidentArtifactsRail", () => {
       nextStep: "Review the proposal.",
     };
     let rejectApproval!: (error: Error) => void;
-    const approveRunbookAuthoringProposal = vi.fn(
-      () => new Promise((_resolve, reject) => { rejectApproval = reject; }),
+    const approveRunbookAuthoringProposal = vi.fn<AgentServicePort["approveRunbookAuthoringProposal"]>(
+      () => new Promise<Awaited<ReturnType<AgentServicePort["approveRunbookAuthoringProposal"]>>>((_resolve, reject) => { rejectApproval = reject; }),
     );
     const listRunbookAuthoringProposals = vi.fn().mockResolvedValue([proposal]);
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals,
       approveRunbookAuthoringProposal,
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({ agent });
 
@@ -603,13 +604,13 @@ describe("IncidentArtifactsRail", () => {
       }],
       nextStep: "Review the proposal.",
     };
-    const agent = {
+    const agent = createAgentServicePort({
       listRunbookAuthoringProposals: vi.fn().mockResolvedValue([proposal]),
-    } as unknown as AgentServicePort;
+    });
 
     renderRail({ agent });
 
-    expect(await screen.findByText("Warning runbook")).toBeTruthy();
+    expect(await within(detailPane()).findByText("Warning runbook")).toBeTruthy();
     expect(await screen.findByText(warning)).toBeTruthy();
     expect(screen.getByText("Runs shell commands on a host.")).toBeTruthy();
   });
@@ -661,7 +662,7 @@ describe("IncidentArtifactsRail", () => {
         resolveFirst = resolve;
       });
     });
-    const agent = { listRunbookAuthoringProposals } as unknown as AgentServicePort;
+    const agent = createAgentServicePort({ listRunbookAuthoringProposals });
     const rail = renderRail({ agent });
 
     await waitFor(() => {
@@ -671,14 +672,16 @@ describe("IncidentArtifactsRail", () => {
       });
     });
     rail.rerender(
-      <BitsentryServicesProvider services={rail.services}>
-        <IncidentArtifactsRail
-          isOpen
-          onClose={() => {}}
-          messages={[]}
-          incidentId={OTHER_INCIDENT_ID}
-        />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={rail.queryClient}>
+        <BitsentryServicesProvider services={rail.services}>
+          <IncidentArtifactsRail
+            isOpen
+            onClose={() => {}}
+            messages={[]}
+            incidentId={OTHER_INCIDENT_ID}
+          />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
     await waitFor(() => {
       expect(listRunbookAuthoringProposals).toHaveBeenCalledWith({
@@ -688,7 +691,7 @@ describe("IncidentArtifactsRail", () => {
     });
 
     resolveSecond?.([beta]);
-    expect(await screen.findByText("Beta incident runbook")).toBeTruthy();
+    expect(await within(detailPane()).findByText("Beta incident runbook")).toBeTruthy();
     resolveFirst?.([alpha]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText("Alpha incident runbook")).toBeNull();
@@ -730,7 +733,7 @@ describe("IncidentArtifactsRail", () => {
     );
 
     act(() => {
-      window.dispatchEvent(new Event("bitsentry:results-updated"));
+      publishRunbookResultsUpdated();
     });
 
     await waitFor(() => {
@@ -955,19 +958,63 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
 
   function update(rail: Rail, messages: Messages, incidentId = INCIDENT_ID, isOpen = true) {
     rail.rerender(
-      <BitsentryServicesProvider services={rail.services}>
-        <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={messages} incidentId={incidentId} />
-      </BitsentryServicesProvider>,
+      <QueryClientProvider client={rail.queryClient}>
+        <BitsentryServicesProvider services={rail.services}>
+          <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={messages} incidentId={incidentId} />
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
     );
   }
   const flush = () => act(async () => { await Promise.resolve(); });
-  const agentWith = (listRunbookAuthoringProposals: ReturnType<typeof vi.fn>) =>
-    ({ listRunbookAuthoringProposals } as unknown as AgentServicePort);
+  const agentWith = (listRunbookAuthoringProposals: AgentServicePort["listRunbookAuthoringProposals"]) =>
+    (createAgentServicePort({ listRunbookAuthoringProposals }));
+  const settlingListeners = new WeakMap<Rail, () => void>();
+  function settle(rail: Rail, messages: Messages, incidentId = INCIDENT_ID, isOpen = true) {
+    let emit = settlingListeners.get(rail);
+    if (emit === undefined) {
+      const sessionId = `session-settle-${incidentId}`;
+      let listener: Parameters<AgentServicePort["onEvent"]>[0] | undefined;
+      const base = rail.services.agent ?? createAgentServicePort();
+      const agent = createAgentServicePort({
+        ...base,
+        onEvent: (handler) => {
+          listener = handler;
+          return () => { listener = undefined; };
+        },
+      });
+      localStorage.setItem("bitsentry_incidents", JSON.stringify([{ id: incidentId, title: "Incident", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId }]));
+      stopIncidentSessions = installIncidentSessions(agent, rail.queryClient);
+      emit = () => {
+        if (listener === undefined) throw new Error("The settling agent event listener was not installed");
+        act(() => {
+          listener?.({
+            sessionId, kind: "snapshot", sequence: 1,
+            event: { type: "final", response: "Done", timestamp: "2026-10-01T00:01:00.000Z" },
+            snapshot: { sessionId, startedAt: "2026-10-01T00:00:00.000Z", runtimeState: "COMPLETED", threadState: "COMPLETED", currentToolCallId: null, messages: [] },
+          });
+        });
+      };
+      settlingListeners.set(rail, emit);
+    }
+    emit();
+    update(rail, messages, incidentId, isOpen);
+  }
 
   it("asks once for a whole streamed reply, then again when the turn finishes, and shows the final proposals", async () => {
     const final = proposalReview("proposal-stream-v1", 1, "Streamed runbook");
     const list = vi.fn().mockResolvedValue([]);
-    const rail = renderRail({ agent: agentWith(list), messages: turn("thinking") });
+    let listener: Parameters<AgentServicePort["onEvent"]>[0] | undefined;
+    const agent = createAgentServicePort({
+      listRunbookAuthoringProposals: list,
+      getStatus: async () => ({ sessionId: "session-stream", state: "RUNNING", startedAt: "2026-10-01T00:00:00.000Z", currentToolCallId: null }),
+      onEvent: (handler) => {
+        listener = handler;
+        return () => { listener = undefined; };
+      },
+    });
+    localStorage.setItem("bitsentry_incidents", JSON.stringify([{ id: INCIDENT_ID, title: "Incident", createdAt: "2026-10-01T00:00:00.000Z", prompt: "Check", state: "RUNNING", sessionId: "session-stream" }]));
+    const rail = renderRail({ agent, messages: turn("thinking") });
+    stopIncidentSessions = installIncidentSessions(agent, rail.queryClient);
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
     expect(list).toHaveBeenCalledWith({ sessionId: undefined, incidentThreadId: INCIDENT_ID });
 
@@ -977,11 +1024,17 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     expect(list).toHaveBeenCalledTimes(1);
 
     list.mockResolvedValue([final]);
-    update(rail, turn("done"));
+    if (listener === undefined) throw new Error("The agent event listener was not installed");
+    act(() => {
+      listener?.({
+        sessionId: "session-stream", kind: "snapshot", sequence: 1,
+        event: { type: "final", response: "Done", timestamp: "2026-10-01T00:01:00.000Z" },
+        snapshot: { sessionId: "session-stream", startedAt: "2026-10-01T00:00:00.000Z", runtimeState: "COMPLETED", threadState: "COMPLETED", currentToolCallId: null, messages: [] },
+      });
+    });
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
     expect((await screen.findAllByText("Streamed runbook")).length).toBeGreaterThan(0);
 
-    // Later renders with the same finished messages stay quiet.
     update(rail, turn("done"));
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
@@ -1003,8 +1056,23 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const v2 = proposalReview("proposal-stream-v2", 2, "Mid-stream runbook v2");
     update(rail, turn("streaming", [proposalCall(v1), proposalCall(v2)]));
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(3); });
-    update(rail, turn("done", [proposalCall(v1), proposalCall(v2)]));
+    settle(rail, turn("done", [proposalCall(v1), proposalCall(v2)]));
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(4); });
+  });
+
+  it("keeps fetched proposals visible while the next turn refresh is pending", async () => {
+    const v1 = proposalReview("proposal-stream-v1", 1, "Visible pending runbook");
+    let finish = (_proposals: RunbookAuthoringProposalReview[]) => {};
+    const list = vi.fn()
+      .mockResolvedValueOnce([v1])
+      .mockImplementationOnce(() => new Promise<RunbookAuthoringProposalReview[]>((resolve) => { finish = resolve; }));
+    const rail = renderRail({ agent: agentWith(list), messages: turn("streaming") });
+    expect((await screen.findAllByText("Visible pending runbook")).length).toBeGreaterThan(0);
+
+    settle(rail, turn("done"));
+
+    expect(screen.getAllByText("Visible pending runbook").length).toBeGreaterThan(0);
+    await act(async () => { finish([]); });
   });
 
   it("keeps a revision draft typed during a reply when the turn finishes", async () => {
@@ -1016,7 +1084,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     fireEvent.change(draft, { target: { value: "Also check the queue depth" } });
 
     const callsBefore = list.mock.calls.length;
-    update(rail, turn("done", [proposalCall(v1)]));
+    settle(rail, turn("done", [proposalCall(v1)]));
     await waitFor(() => { expect(list.mock.calls.length).toBeGreaterThan(callsBefore); });
     await flush();
     expect((screen.getByPlaceholderText("Describe what the agent should revise…") as HTMLTextAreaElement).value)
@@ -1043,7 +1111,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const v3 = { ...proposalReview("proposal-stream-v3", 3, "Action runbook v3"), restoredFromProposalId: v1.proposalId };
     const list = vi.fn().mockResolvedValueOnce([{ ...v1, isLatest: false }, v2]).mockResolvedValue([{ ...v1, isLatest: false }, { ...v2, isLatest: false }, v3]);
     const restore = vi.fn().mockResolvedValue({ proposal: v3 });
-    const agent = { listRunbookAuthoringProposals: list, restoreRunbookAuthoringProposal: restore } as unknown as AgentServicePort;
+    const agent = createAgentServicePort({ listRunbookAuthoringProposals: list, restoreRunbookAuthoringProposal: restore });
     const rail = renderRail({ agent, messages: turn("streaming", [proposalCall(v2)]) });
     expect((await screen.findAllByText("Action runbook v2")).length).toBeGreaterThan(0);
     const before = list.mock.calls.length;
@@ -1067,9 +1135,10 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const setOpen = (isOpen: boolean, messages: Messages) => { update(rail, messages, INCIDENT_ID, isOpen); };
 
     setOpen(false, turn("streaming"));
+    fireEvent.transitionEnd(railElement());
     await waitFor(() => { expect(document.querySelector('[data-tour="incidents-artifacts-list"]')).toBeNull(); });
     for (let delta = 0; delta < 50; delta += 1) setOpen(false, turn("streaming", [proposalCall(v1)]));
-    setOpen(false, turn("done", [proposalCall(v1)]));
+    settle(rail, turn("done", [proposalCall(v1)]), INCIDENT_ID, false);
     await flush();
     expect(list).toHaveBeenCalledTimes(1);
 
@@ -1085,7 +1154,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     const list = vi.fn(() => new Promise<RunbookAuthoringProposalReview[]>((resolve) => { resolvers.push(resolve); }));
     const rail = renderRail({ agent: agentWith(list), messages: turn("streaming") });
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
-    update(rail, turn("done"));
+    settle(rail, turn("done"));
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
 
     await act(async () => { resolvers[1]?.([newer]); });

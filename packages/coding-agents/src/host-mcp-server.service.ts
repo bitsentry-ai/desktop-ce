@@ -1,10 +1,11 @@
+import type { JsonObject, JsonValue } from './json.types.js'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HOST_MCP_SHIM_FILE_NAME, HOST_MCP_SHIM_SOURCE } from './host-mcp-shim-source.js'
-import { createHostToolCore } from './host-tool-core.js'
+import { createHostToolCore } from './createHostToolCore.js'
 import { scopeOptionsFor, type RunbookOnlyScopeOptions } from './runbook-only-scope.js'
 import { codingAgentsLogger as log } from './logger.js'
 import { toNodeHandler } from '@modelcontextprotocol/node'
@@ -45,11 +46,7 @@ type HostMcpSession = {
   activeRequests: number
 }
 
-type HostMcpAuthInfo = {
-  extra: { hostMcpSession: HostMcpSession }
-}
-
-function sendJson(response: ServerResponse, statusCode: number, payload: Record<string, unknown>): void {
+function sendJson(response: ServerResponse, statusCode: number, payload: JsonObject): void {
   if (response.headersSent) {
     response.destroy()
     return
@@ -69,7 +66,7 @@ function hasMatchingToken(receivedToken: string | undefined, expectedToken: stri
   return received.length === expected.length && timingSafeEqual(received, expected)
 }
 
-async function readMcpRequestBody(request: IncomingMessage): Promise<unknown> {
+async function readMcpRequestBody(request: IncomingMessage): Promise<JsonValue | undefined> {
   if (request.method !== 'POST') return undefined
   const chunks: Buffer[] = []
   let byteLength = 0
@@ -82,7 +79,7 @@ async function readMcpRequestBody(request: IncomingMessage): Promise<unknown> {
     chunks.push(buffer)
   }
   const body = Buffer.concat(chunks).toString('utf8')
-  return body.length === 0 ? undefined : JSON.parse(body)
+  return body.length === 0 ? undefined : JSON.parse(body) as JsonValue
 }
 
 function createSessionServer(session: HostMcpSession): McpServer {
@@ -97,6 +94,21 @@ function createSessionServer(session: HostMcpSession): McpServer {
   return server
 }
 
+function readHostMcpSession(authInfo: unknown): HostMcpSession {
+  if (authInfo === null || typeof authInfo !== 'object' || !('extra' in authInfo)) {
+    throw new Error('MCP authentication did not include a host session.')
+  }
+  const { extra } = authInfo
+  if (extra === null || typeof extra !== 'object' || !('hostMcpSession' in extra)) {
+    throw new Error('MCP authentication did not include a host session.')
+  }
+  const { hostMcpSession } = extra
+  if (hostMcpSession === null || typeof hostMcpSession !== 'object' || !('contextId' in hostMcpSession)) {
+    throw new Error('MCP authentication included an invalid host session.')
+  }
+  return hostMcpSession as HostMcpSession
+}
+
 export class HostMcpServerService {
   private readonly sessions = new Map<string, HostMcpSession>()
   private httpServer: Server | undefined
@@ -107,17 +119,22 @@ export class HostMcpServerService {
   private sessionSweepTimer: ReturnType<typeof setInterval> | undefined
   private startPromise: Promise<void> | undefined
   private readonly mcpHandler = createMcpHandler(({ authInfo }) => {
-    const { hostMcpSession } = (authInfo as unknown as HostMcpAuthInfo).extra
-    return createSessionServer(hostMcpSession)
+    return createSessionServer(readHostMcpSession(authInfo))
   }, {
     legacy: 'reject',
     onerror: (error) => log.warn('[host-mcp] stateless request failed', { reason: error.message }),
   })
-  private readonly nodeMcpHandler = toNodeHandler(this.mcpHandler, {
-    onerror: (error) => log.warn('[host-mcp] node transport failed', { reason: error.message }),
-  })
+  private readonly nodeMcpHandler: ReturnType<typeof toNodeHandler>
 
-  constructor(private readonly sessionSweepIntervalMs = DEFAULT_SESSION_SWEEP_INTERVAL_MS) {}
+  constructor(
+    private readonly sessionSweepIntervalMs = DEFAULT_SESSION_SWEEP_INTERVAL_MS,
+    decorateNodeMcpHandler?: (real: ReturnType<typeof toNodeHandler>) => ReturnType<typeof toNodeHandler>,
+  ) {
+    const real = toNodeHandler(this.mcpHandler, {
+      onerror: (error) => log.warn('[host-mcp] node transport failed', { reason: error.message }),
+    })
+    this.nodeMcpHandler = decorateNodeMcpHandler === undefined ? real : decorateNodeMcpHandler(real)
+  }
 
   async start(): Promise<void> {
     if (this.httpServer !== undefined && this.baseUrl !== undefined) return

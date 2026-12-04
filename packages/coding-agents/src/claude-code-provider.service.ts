@@ -1,7 +1,10 @@
-import { spawn } from 'child_process'
+import type { JsonObject } from './json.types.js'
+import type { ZodRawShape } from 'zod'
+import type { McpSdkServerConfigWithInstance, SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
+import { getCodingAgentsProcessRuntime } from './process-runtime.js'
 import type { ChildProcess } from 'child_process'
-import { createClaudeCodeSubscriptionEnv } from './claude-code-env.js'
-import { createHostToolCore } from './host-tool-core.js'
+import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
+import { createHostToolCore } from './createHostToolCore.js'
 import { codingAgentsLogger as log } from './logger.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 import { mkdtemp, rm } from 'fs/promises'
@@ -20,8 +23,14 @@ import {
 } from './windows-cmd.js'
 import { terminateProcessTree, waitForProcessExit } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
+import { z } from "zod";
 
-export type ClaudeCodeAccessLevel = 'auto-accept-edits' | 'full-access'
+export const claudeCodeAccessLevelSchema = z.enum([
+  "auto-accept-edits",
+  "full-access",
+]);
+
+export type ClaudeCodeAccessLevel = z.infer<typeof claudeCodeAccessLevelSchema>
 
 export const DEFAULT_CLAUDE_CODE_ACCESS_LEVEL: ClaudeCodeAccessLevel = 'auto-accept-edits'
 
@@ -54,7 +63,7 @@ interface ClaudeCodeSpawnOptions {
 
 type ClaudeCodeSpawnedProcess = ChildProcess
 
-interface ClaudeCodeQueryOptions {
+export interface ClaudeCodeQueryOptions {
   abortController: AbortController
   cwd?: string
   model?: string
@@ -69,7 +78,7 @@ interface ClaudeCodeQueryOptions {
   allowedTools?: string[]
   tools?: string[]
   skills?: string[]
-  mcpServers?: Record<string, unknown>
+  mcpServers?: { bitsentry?: McpSdkServerConfigWithInstance }
   systemPrompt?: string | {
     type: 'preset'
     preset: 'claude_code'
@@ -89,7 +98,7 @@ interface ClaudeCodeSessionState {
   lastAssistantTokenUsage: LocalAiExecutionResult['tokenUsage']
 }
 
-interface ClaudeSdkSession extends AsyncIterable<unknown> {
+export interface ClaudeSdkSession extends AsyncIterable<unknown> {
   getContextUsage(): Promise<{
     totalTokens: number
     maxTokens: number
@@ -110,7 +119,7 @@ export interface ClaudePromptMessage {
   priority?: 'next'
 }
 
-type ClaudeSdkQuery = (params: {
+export type ClaudeSdkQuery = (params: {
   prompt: AsyncIterable<ClaudePromptMessage>
   options?: ClaudeCodeQueryOptions
 }) => ClaudeSdkSession
@@ -129,11 +138,13 @@ function claudePromptMessage(text: string, priority?: 'next'): ClaudePromptMessa
  * arrives. Closing it then ends the session, and refuses a later steer, which
  * would otherwise start a turn the runtime never asked for.
  */
-export function createClaudePromptStream(prompt: string): {
+export type ClaudePromptStream = {
   messages: AsyncIterable<ClaudePromptMessage>
   steer: (text: string) => boolean
   close: () => void
-} {
+}
+
+export function createClaudePromptStream(prompt: string): ClaudePromptStream {
   const pending: ClaudePromptMessage[] = [claudePromptMessage(prompt)]
   let closed = false
   let wake: (() => void) | undefined
@@ -166,6 +177,7 @@ export function createClaudePromptStream(prompt: string): {
 }
 
 let testClaudeSdkQueryLoader: (() => Promise<ClaudeSdkQuery> | ClaudeSdkQuery) | undefined
+let testClaudeSdkMcpServerFactory: ClaudeSdkMcpServerFactory | undefined
 const CLAUDE_ONE_M_CONTEXT_BETA: ClaudeCodeSdkBeta = 'context-1m-2025-08-07'
 function buildClaudeRunbookOnlyScope(hostToolContext: HostToolContext | undefined): string {
   return buildRunbookOnlyScope(scopeOptionsFor(hostToolContext?.session))
@@ -181,6 +193,12 @@ export function __setLoadClaudeSdkQueryForTests(
   testClaudeSdkQueryLoader = loader
 }
 
+export function __setClaudeSdkMcpServerFactoryForTests(
+  factory: ClaudeSdkMcpServerFactory | undefined,
+): void {
+  testClaudeSdkMcpServerFactory = factory
+}
+
 async function loadClaudeSdkQuery(): Promise<ClaudeSdkQuery> {
   if (testClaudeSdkQueryLoader !== undefined) {
     return await testClaudeSdkQueryLoader()
@@ -193,26 +211,36 @@ async function loadClaudeSdkQuery(): Promise<ClaudeSdkQuery> {
   })
 }
 
-type ClaudeSdkMcpServerFactory = {
+export type ClaudeSdkMcpServerFactory = {
   createSdkMcpServer(options: {
     name: string
     version?: string
-    tools?: unknown[]
+    tools?: SdkMcpToolDefinition[]
     alwaysLoad?: boolean
-  }): unknown
+  }): McpSdkServerConfigWithInstance
   tool(
     name: string,
     description: string,
-    inputSchema: Record<string, unknown>,
-    handler: (args: Record<string, unknown>) => Promise<{
+    inputSchema: ZodRawShape,
+    handler: (args: JsonObject) => Promise<{
       content: Array<{ type: 'text'; text: string }>
       isError?: boolean
     }>,
-  ): unknown
+  ): SdkMcpToolDefinition
 }
 
-async function createClaudeHostMcpServer(context: HostToolContext): Promise<unknown> {
-  const sdk = await import('@anthropic-ai/claude-agent-sdk') as unknown as ClaudeSdkMcpServerFactory
+function isClaudeSdkMcpServerFactory(value: unknown): value is ClaudeSdkMcpServerFactory {
+  return value !== null && typeof value === 'object' &&
+    'tool' in value && typeof value.tool === 'function' &&
+    'createSdkMcpServer' in value && typeof value.createSdkMcpServer === 'function'
+}
+
+async function createClaudeHostMcpServer(context: HostToolContext): Promise<McpSdkServerConfigWithInstance> {
+  const sdkModule: unknown = testClaudeSdkMcpServerFactory ?? await import('@anthropic-ai/claude-agent-sdk')
+  if (!isClaudeSdkMcpServerFactory(sdkModule)) {
+    throw new Error('The Claude Agent SDK does not provide its MCP server factory.')
+  }
+  const sdk = sdkModule
   const hostTools = createHostToolCore(context)
   const tools = hostTools.tools.map((hostTool) => sdk.tool(
     hostTool.name,
@@ -241,7 +269,9 @@ const CLAUDE_CLOSE_GRACE_MS = 2_000
 
 function attachSubprocessTermination(child: ChildProcess, signal: AbortSignal | undefined): void {
   if (signal === undefined) return
-  const abort = (): void => { void terminateProcessTree(child) }
+  const abort = (): void => {
+    void terminateProcessTree(child, { spawnProcess: getCodingAgentsProcessRuntime().spawn })
+  }
   if (signal.aborted) {
     abort()
     return
@@ -293,13 +323,12 @@ function createClaudeCodeSpawner(
       windowsHide: true,
       detached: process.platform !== 'win32',
     }
-    const child = wrapWindowsCmdShim
-      ? spawn(
-        getWindowsCmdExecutable(env),
-        ['/d', '/s', '/c', buildWindowsCmdCommandLine(options.command, options.args)],
-        spawnOptions,
-      )
-      : spawn(options.command, options.args, spawnOptions)
+    let child: ChildProcess
+    if (wrapWindowsCmdShim) {
+      child = getCodingAgentsProcessRuntime().spawn(getWindowsCmdExecutable(env), ['/d', '/s', '/c', buildWindowsCmdCommandLine(options.command, options.args)], spawnOptions)
+    } else {
+      child = getCodingAgentsProcessRuntime().spawn(options.command, options.args, spawnOptions)
+    }
     children.add(child)
     child.stderr?.on('data', (chunk: Buffer) => { log.info(`[claude-code-provider] stderr: ${chunk.toString()}`) })
     attachSubprocessTermination(child, options.signal)
@@ -327,11 +356,11 @@ export function resolveClaudeAllowedTools(
   return includeHostTools ? [...CLAUDE_HOST_MCP_ALLOWED_TOOLS] : allowedTools
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): JsonObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
-  return value as Record<string, unknown>
+  return value as JsonObject
 }
 
 function asNumber(value: unknown): number | undefined {
@@ -420,7 +449,7 @@ function handleAssistantTextBlock(
 }
 
 function handleAssistantContentBlock(
-  block: Record<string, unknown>,
+  block: JsonObject,
   state: ClaudeCodeSessionState,
   accessLevel: ClaudeCodeAccessLevel,
   debug: CodingAgentsDebugRecorder | undefined,
@@ -443,7 +472,7 @@ function handleAssistantContentBlock(
 }
 
 function handleAssistantMessage(
-  msg: Record<string, unknown>,
+  msg: JsonObject,
   state: ClaudeCodeSessionState,
   accessLevel: ClaudeCodeAccessLevel,
   debug: CodingAgentsDebugRecorder | undefined,
@@ -474,7 +503,7 @@ function handleAssistantMessage(
 }
 
 function handleContentBlockStart(
-  event: Record<string, unknown>,
+  event: JsonObject,
   state: ClaudeCodeSessionState,
   accessLevel: ClaudeCodeAccessLevel,
   debug: CodingAgentsDebugRecorder | undefined,
@@ -493,7 +522,7 @@ function handleContentBlockStart(
 }
 
 function handleContentBlockDelta(
-  event: Record<string, unknown>,
+  event: JsonObject,
   state: ClaudeCodeSessionState,
   accessLevel: ClaudeCodeAccessLevel,
   debug: CodingAgentsDebugRecorder | undefined,
@@ -513,7 +542,7 @@ function handleContentBlockDelta(
 }
 
 function handleStreamEventMessage(
-  msg: Record<string, unknown>,
+  msg: JsonObject,
   state: ClaudeCodeSessionState,
   accessLevel: ClaudeCodeAccessLevel,
   debug: CodingAgentsDebugRecorder | undefined,
@@ -536,7 +565,7 @@ function handleStreamEventMessage(
 
 function applyTokenUsage(
   state: ClaudeCodeSessionState,
-  usage: Record<string, unknown> | undefined,
+  usage: JsonObject | undefined,
 ): void {
   const tokenCounts = {
     inputTokens: asNumber(usage?.input_tokens),
@@ -562,7 +591,7 @@ function applyTokenUsage(
 }
 
 function handleResultMessage(
-  msg: Record<string, unknown>,
+  msg: JsonObject,
   state: ClaudeCodeSessionState,
   onDelta: ClaudeCodeExecutionOptions['onDelta'],
 ): void {
@@ -578,7 +607,7 @@ function handleResultMessage(
 }
 
 function handleSuccessResultMessage(
-  msg: Record<string, unknown>,
+  msg: JsonObject,
   state: ClaudeCodeSessionState,
   onDelta: ClaudeCodeExecutionOptions['onDelta'],
 ): void {
@@ -593,7 +622,7 @@ function handleSuccessResultMessage(
 
 function handleErrorResultMessage(
   subtype: string,
-  msg: Record<string, unknown>,
+  msg: JsonObject,
   onDelta: ClaudeCodeExecutionOptions['onDelta'],
 ): void {
   const errorMsg = asString(msg.error)
@@ -603,7 +632,7 @@ function handleErrorResultMessage(
 }
 
 function handleSystemMessage(
-  msg: Record<string, unknown>,
+  msg: JsonObject,
   onDelta: ClaudeCodeExecutionOptions['onDelta'],
 ): void {
   if (msg.subtype !== 'status') {
@@ -658,7 +687,7 @@ function buildClaudeCodeQueryOptions(
   options: ClaudeCodeExecutionOptions,
   effectiveAccessLevel: ClaudeCodeAccessLevel,
   cwd: string,
-  mcpServer: unknown | undefined,
+  mcpServer: McpSdkServerConfigWithInstance | undefined,
   children: Set<ChildProcess>,
 ): ClaudeCodeQueryOptions {
   const resolvedTools = resolveClaudeAllowedTools(
@@ -795,9 +824,7 @@ function applyContextUsage(
     outputTokens: lastIterationTokenUsage?.outputTokens ?? 0,
     contextTokens:
       lastIterationTokenUsage?.contextTokens ?? contextUsage.totalTokens,
-    contextLimit: contextUsage.maxTokens > 0
-      ? contextUsage.maxTokens
-      : lastIterationTokenUsage?.contextLimit,
+    contextLimit: contextUsage.maxTokens > 0 ? contextUsage.maxTokens : lastIterationTokenUsage?.contextLimit,
   }
   restoreLastAssistantTokenUsage(state)
 }
@@ -856,9 +883,10 @@ export async function executeClaudeCode(
     options.accessLevel ?? DEFAULT_CLAUDE_CODE_ACCESS_LEVEL
   const query = await loadClaudeSdkQuery()
   const scratchDirectory = await createNeutralClaudeScratchDirectory()
-  const mcpServer = options.hostToolContext === undefined
-    ? undefined
-    : await createClaudeHostMcpServer(options.hostToolContext)
+  let mcpServer: Awaited<ReturnType<typeof createClaudeHostMcpServer>> | undefined
+  if (options.hostToolContext !== undefined) {
+    mcpServer = await createClaudeHostMcpServer(options.hostToolContext)
+  }
   const children = new Set<ChildProcess>()
   const queryOptions = buildClaudeCodeQueryOptions(
     options,

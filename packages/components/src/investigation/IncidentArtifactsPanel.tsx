@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { AlertTriangle, BookOpen, ChevronDown, Clock, FileText, Layers, Link2, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { DEADLINE_LEVELS, needsAction, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationOperation, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -6,12 +7,13 @@ import { Badge } from "../ui/badge";
 import { cn } from "../lib/utils";
 import type { ArtifactsFilter, ArtifactsPanelState, ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { RunbookResultsView, useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { usePolledRows, useSourceActions } from "./IncidentIntegrationsRail";
+import { focusIncidentRail, rememberIncidentRailFocus, usePolledActionRows, usePolledDeliveryRows, usePolledResourceRows, useSourceActions } from "./IncidentIntegrationsRail";
 import { orderOperations, useOperationDecisions, type IntegrationOperationsPort } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, orderDeliveries, type IntegrationDelivery, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
 import { IntegrationSourcesView, deadlineLevelLabel, deadlineSummary, resourceKey, useExecutionPanelState, type IntegrationResourcesPort } from "./IntegrationSourcesView";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
+import { useNow } from "../hooks/useNow";
 
 const COUNT_PILL = "rounded-full bg-muted px-1.5 py-0.5 text-xs";
 const NEED_YOU_PILL = "rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary";
@@ -23,7 +25,7 @@ export function ArtifactsPanelTrigger({ state }: { state: ArtifactsPanelState })
   const { t } = useTranslation();
   const { summary } = state;
   if (summary.total === 0 && !state.open) return null;
-  return <button type="button" aria-pressed={state.open} onClick={state.toggle}
+  return <button type="button" aria-pressed={state.open} onClick={() => { flushSync(() => { state.toggle(); }); focusIncidentRail('[data-tour="incidents-artifacts-rail"]', !state.open, true); }}
     className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-[13px] max-sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", state.open ? "bg-muted text-foreground" : "hover:bg-muted")}>
     <Layers size={12} aria-hidden="true" />
     {t("incidents.artifactsPanel.title")}
@@ -92,51 +94,46 @@ export function ticketsAwaitingResponse(rows: IntegrationResource[], now: number
   }).sort((a, b) => Date.parse(a.status.dueAt) - Date.parse(b.status.dueAt));
 }
 
-/**
- * Every artifact of one Incident in a single panel beside the chat: the sources the agent read, the runbook results, the
- * ticket actions and the webhook deliveries. What waits for the engineer is on top, and the filters narrow it to one kind.
- * The host decides when it is open and keys it by incident; its data, its polling and its approvals are those of the
- * rails it replaces.
- */
-export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = false, onFilterChange, onClose, threadId, disabled, messages, sessionId, onRevisionRequested, resources, operations, deliveries, onSummaryChange }: {
-  isOpen: boolean;
-  filter: ArtifactsFilter;
-  focusOnOpen?: boolean;
-  onFilterChange(filter: ArtifactsFilter): void;
-  onClose(): void;
+function earliestDeadlineAt(rows: IntegrationResource[]): number | null {
+  const dueTimes: number[] = [];
+  for (const row of rows) {
+    if (row.resourceType !== "ticket" || row.state.deleted === true) continue;
+    const status = ticketDeadlineStatus(row.state, 0);
+    if (status === null) continue;
+    for (const key of DEADLINE_LEVELS) {
+      const current = status[key];
+      if (current.kind === "pending" || current.kind === "overdue") {
+        dueTimes.push(Date.parse(current.dueAt));
+      }
+    }
+  }
+  return dueTimes.length === 0 ? null : Math.min(...dueTimes);
+}
+
+interface ArtifactSources {
   threadId: string;
-  disabled: boolean;
   messages: IncidentArtifactsMessage[];
   sessionId?: string | null;
-  onRevisionRequested?(requestedEdit: string): void;
   resources?: IntegrationResourcesPort;
   operations?: IntegrationOperationsPort;
   deliveries?: IntegrationDeliveriesPort;
-  onSummaryChange?(summary: ArtifactsPanelSummary): void;
-}) {
-  const { t } = useTranslation();
-  const footerId = useId();
-  const asideRef = useRef<HTMLElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const runbookSectionRef = useRef<HTMLElement>(null);
-  const [footerOpen, setFooterOpen] = useState(false);
+}
 
-  const sources = usePolledRows<IntegrationResource>(threadId, resources, 5000);
-  const actions = usePolledRows<IntegrationOperation>(threadId, operations, 2500);
-  const deliveryRows = usePolledRows<IntegrationDelivery>(threadId, deliveries, 5000);
+export function useIncidentArtifactsData({ threadId, messages, sessionId, resources, operations, deliveries }: ArtifactSources) {
+  const sources = usePolledResourceRows(threadId, resources, 5000);
+  const actions = usePolledActionRows(threadId, operations, 2500);
+  const deliveryRows = usePolledDeliveryRows(threadId, deliveries, 5000);
   const runbookSelection = useRunbookResultsSelection(threadId);
   const runbookResults = useRunbookResults({ messages, incidentId: threadId, sessionId, selection: runbookSelection });
-  const sourceActions = useSourceActions(resources, sources.refresh);
-  const decisions = useOperationDecisions({ threadId, service: operations, onRefresh: actions.refresh });
-  const execution = useExecutionPanelState(sources.rows);
-  const cards = useOpenCards();
   const { summary: runbookSummary } = runbookResults;
 
   const operationRows = useMemo(() => orderOperations(actions.rows), [actions.rows]);
   const deliveryList = orderDeliveries(deliveryRows.rows);
   const pendingOperations = useMemo(() => operationRows.filter((row) => row.status === "proposed"), [operationRows]);
   const reviewDeliveries = deliveryList.filter(needsReview);
-  const dueTickets = ticketsAwaitingResponse(sources.rows, Date.now());
+  const nextDeadlineAt = useMemo(() => earliestDeadlineAt(sources.rows), [sources.rows]);
+  const now = useNow(60_000, nextDeadlineAt);
+  const dueTickets = ticketsAwaitingResponse(sources.rows, now);
   const needYou = pendingOperations.length + reviewDeliveries.length + runbookSummary.failedRuns.length + runbookSummary.pendingDrafts.length + dueTickets.length;
   const total = sources.rows.length + runbookSummary.count + operationRows.length + deliveryRows.rows.length;
   const pendingIds = useMemo(
@@ -144,32 +141,50 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
     [pendingOperations, runbookSummary.pendingDrafts],
   );
   const summary = useMemo<ArtifactsPanelSummary>(() => ({ total, needYou, runbookCount: runbookSummary.count, pendingIds }), [needYou, pendingIds, runbookSummary.count, total]);
-  useEffect(() => { onSummaryChange?.(summary); }, [onSummaryChange, summary]);
+  return { sources, actions, deliveryRows, runbookResults, operationRows, deliveryList, pendingOperations, reviewDeliveries, dueTickets, now, summary, resources, operations, deliveries };
+}
 
-  // A request that just arrived is opened, so the exact change is in front of the engineer before anything is approved.
-  const knownOperationsRef = useRef(new Set<string>());
-  const { show: showCard } = cards;
-  useEffect(() => {
-    const known = knownOperationsRef.current;
-    const arrived = operationRows.filter((row) => !known.has(row.id));
-    arrived.forEach((row) => known.add(row.id));
+/**
+ * Every artifact of one Incident in a single panel beside the chat: the sources the agent read, the runbook results, the
+ * ticket actions and the webhook deliveries. What waits for the engineer is on top, and the filters narrow it to one kind.
+ * The host decides when it is open and keys it by incident; its data, its polling and its approvals are those of the
+ * rails it replaces.
+ */
+export default function IncidentArtifactsPanel({ isOpen, filter, onFilterChange, onClose, threadId, disabled, onRevisionRequested, data }: {
+  isOpen: boolean;
+  filter: ArtifactsFilter;
+  onFilterChange(filter: ArtifactsFilter): void;
+  onClose(): void;
+  threadId: string;
+  disabled: boolean;
+  onRevisionRequested?(requestedEdit: string): void;
+  data: ReturnType<typeof useIncidentArtifactsData>;
+}) {
+  const { sources, actions, deliveryRows, runbookResults, operationRows, deliveryList, pendingOperations, reviewDeliveries, dueTickets, now, summary: { total, needYou }, resources, operations, deliveries } = data;
+  const { summary: runbookSummary } = runbookResults;
+  const { t } = useTranslation();
+  const footerId = useId();
+  const runbookSectionRef = useRef<HTMLElement>(null);
+  const [footerOpen, setFooterOpen] = useState(false);
+
+  const sourceActions = useSourceActions(resources, sources.refresh);
+  const decisions = useOperationDecisions({ threadId, service: operations, onRefresh: actions.refresh });
+  const execution = useExecutionPanelState(sources.rows);
+  const cards = useOpenCards();
+  const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set());
+  const arrived = operationRows.filter((row) => !known.has(row.id));
+  if (arrived.length > 0) {
+    setKnown(new Set([...known, ...arrived.map((row) => row.id)]));
     const awaiting = arrived.find((row) => row.status === "proposed");
-    if (awaiting !== undefined) showCard(operationCardId(awaiting.id));
-  }, [operationRows, showCard]);
+    if (awaiting !== undefined) cards.show(operationCardId(awaiting.id));
+  }
 
-  useEffect(() => {
-    const aside = asideRef.current;
-    if (aside === null) return;
-    if (isOpen) {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && !aside.contains(active)) returnFocusRef.current = active;
-      if (focusOnOpen) aside.focus({ preventScroll: true });
-      return;
-    }
-    if (aside.contains(document.activeElement)) returnFocusRef.current?.focus();
-  }, [focusOnOpen, isOpen]);
+  const close = () => {
+    onClose();
+    focusIncidentRail('[data-tour="incidents-artifacts-rail"]', false, false);
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose(); }
+    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };
 
   const scrollToRunbooks = () => { runbookSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); };
@@ -186,12 +201,38 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
   const showActions = filter === "actions" || (everything && (sectionOperations.length > 0 || actions.failed || decisions.failed));
   const showDeliveries = deliveries !== undefined && (filter === "deliveries" || (everything && (sectionDeliveries.length > 0 || deliveryRows.failed)));
 
-  const operationCard = (row: IntegrationOperation) => operations === undefined ? null
-    : <OperationCard key={row.id} row={row} open={cards.isOpen(operationCardId(row.id))} onToggle={() => { cards.toggle(operationCardId(row.id)); }} disabled={disabled} decisions={decisions} service={operations} onRefresh={actions.refresh} />;
-  const deliveryCard = (row: IntegrationDelivery) => deliveries === undefined ? null
-    : <DeliveryItemCard key={row.id} row={row} open={cards.isOpen(deliveryCardId(row.id))} onToggle={() => { cards.toggle(deliveryCardId(row.id)); }} threadId={threadId} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />;
+  const operationCard = (row: IntegrationOperation) => {
+    if (operations === undefined) return null;
+    return (
+      <OperationCard
+        key={row.id}
+        row={row}
+        open={cards.isOpen(operationCardId(row.id))}
+        onToggle={() => { cards.toggle(operationCardId(row.id)); }}
+        disabled={disabled}
+        decisions={decisions}
+        service={operations}
+        onRefresh={actions.refresh}
+      />
+    );
+  };
+  const deliveryCard = (row: IntegrationDelivery) => {
+    if (deliveries === undefined) return null;
+    return (
+      <DeliveryItemCard
+        key={row.id}
+        row={row}
+        open={cards.isOpen(deliveryCardId(row.id))}
+        onToggle={() => { cards.toggle(deliveryCardId(row.id)); }}
+        threadId={threadId}
+        disabled={disabled}
+        service={deliveries}
+        onRefresh={deliveryRows.refresh}
+      />
+    );
+  };
 
-  return <aside ref={asideRef} tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onKeyDown={handleKeyDown}
+  return <aside tabIndex={-1} data-tour="incidents-artifacts-rail" aria-label={t("incidents.artifactsPanel.title")} aria-hidden={!isOpen} inert={!isOpen} onFocus={rememberIncidentRailFocus} onKeyDown={handleKeyDown}
     className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Layers size={16} className="text-muted-foreground" aria-hidden="true" /></div>
@@ -202,7 +243,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
           {needYou > 0 && <> · <span className="font-medium text-primary">{t("incidents.artifactsPanel.needYou", { count: needYou })}</span></>}
         </div>
       </div>
-      <button type="button" onClick={onClose} aria-label={t("incidents.artifactsPanel.close")}
+      <button type="button" onClick={close} aria-label={t("incidents.artifactsPanel.close")}
         className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <X size={14} />
       </button>
@@ -219,7 +260,7 @@ export default function IncidentArtifactsPanel({ isOpen, filter, focusOnOpen = f
         {runbookSummary.pendingDrafts.map((draft) => <AttentionRow key={draft.proposalId} icon={FileText} title={draft.title} actionLabel={t("incidents.artifactsPanel.review")} onAction={() => { reviewDraft(draft.proposalId); }}
           subtitle={`${t(draft.kind === "create_new_runbook" ? "common.incidentArtifactsRail.proposal.newRunbook" : "common.incidentArtifactsRail.proposal.runbookUpdate")} · ${t("common.incidentArtifactsRail.proposal.versionOption", { version: draft.version })} · ${t("incidents.artifactsPanel.pendingApproval")}`} />)}
         {dueTickets.map(({ row, level, status }) => {
-          const due = deadlineSummary(status, Date.now(), t);
+          const due = deadlineSummary(status, now, t);
           return <AttentionRow key={`deadline:${resourceKey(row)}`} icon={Clock} title={row.title} actionLabel={t("incidents.integrationResources.deadlines.view")} onAction={() => { onFilterChange("sources"); }}
             subtitle={`${deadlineLevelLabel(level, t)} · ${due.detail}`} badge={<Badge variant={due.variant} className="whitespace-nowrap">{due.label}</Badge>} />;
         })}

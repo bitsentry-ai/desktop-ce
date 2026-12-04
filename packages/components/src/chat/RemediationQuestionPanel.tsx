@@ -1,12 +1,19 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useRef, useState, type Ref } from "react";
 import { CheckIcon, ChevronRight, Loader2, Minus, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { ComposerQuestionCard, QuestionOption, QuestionPrimaryButton } from "./ComposerQuestionCard";
+import { z } from "zod";
+
+export const remediationFlowToneSchema = z.enum([
+  "neutral",
+  "success",
+  "destructive",
+]);
 
 /** Success marks a finished fix and destructive a failed or rejected one; every other status is neutral. */
-export type RemediationFlowTone = "neutral" | "success" | "destructive";
+export type RemediationFlowTone = z.infer<typeof remediationFlowToneSchema>;
 
 /** A short state shown on an option. A check badge, as a Wazuh check, has a dashed border to tell it apart. */
 export interface RemediationFlowBadge {
@@ -37,6 +44,14 @@ export interface RemediationFlowButton {
   run: () => void;
   disabled?: boolean;
   danger?: boolean;
+}
+
+export interface RemediationKeyControls {
+  root: HTMLDivElement | null;
+  options: HTMLDivElement | null;
+  dismiss: HTMLButtonElement | null;
+  primary: HTMLButtonElement | null;
+  compact: boolean;
 }
 
 /** What the composer needs to show one CVE remediation step. The host owns the steps; the card only shows them. */
@@ -110,14 +125,16 @@ function keyedOptions(flow: ComposerRemediationFlow): number[] {
 }
 
 /** ArrowUp and ArrowDown move the pick through the options with a number key, in the compact layout. */
-export function moveRemediationSelection(flow: ComposerRemediationFlow, key: string): boolean {
+export function moveRemediationSelection(flow: ComposerRemediationFlow, key: string, onSelected?: (index: number) => void): boolean {
   if (flow.optionLayout !== "compact" || flow.submitting || (key !== "ArrowUp" && key !== "ArrowDown")) return false;
   const keyed = keyedOptions(flow);
   if (keyed.length === 0) return false;
   const at = flow.selected === undefined ? -1 : keyed.indexOf(flow.selected);
   let next = Math.min(keyed.length - 1, at + 1);
   if (key === "ArrowUp") next = at < 0 ? 0 : Math.max(0, at - 1);
-  flow.select(keyed[next]);
+  const selected = keyed[next];
+  flow.select(selected);
+  onSelected?.(selected);
   return true;
 }
 
@@ -148,9 +165,8 @@ export function RemediationResumeChip({ flow, disabled }: { flow: ComposerRemedi
         disabled={disabled}
         className={cn(
           "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-3 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed max-sm:h-11 max-sm:px-4",
-          disabled
-            ? "border border-border bg-background text-muted-foreground"
-            : "bg-primary text-primary-foreground hover:bg-[hsl(var(--primary-hover))]",
+          disabled && "border border-border bg-background text-muted-foreground",
+          !disabled && "bg-primary text-primary-foreground hover:bg-[hsl(var(--primary-hover))]",
         )}
       >
         {t("common.incidents.remediation.resume")}
@@ -163,20 +179,20 @@ export function RemediationResumeChip({ flow, disabled }: { flow: ComposerRemedi
 const QUIET_BUTTON = "h-8 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium transition-colors disabled:opacity-50";
 
 /** The step's buttons, in place of the send button. */
-export function RemediationFlowButtons({ flow }: { flow: ComposerRemediationFlow }) {
+export function RemediationFlowButtons({ flow, beforeRun, primaryRef }: { flow: ComposerRemediationFlow; beforeRun: () => void; primaryRef: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation();
   const { primary, secondary } = flow;
   return (
     <div className="flex items-center gap-1.5">
       {flow.back !== undefined && (
-        <button type="button" onClick={flow.back} disabled={flow.submitting} className={cn(QUIET_BUTTON, "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+        <button type="button" onClick={() => { beforeRun(); flow.back?.(); }} disabled={flow.submitting} className={cn(QUIET_BUTTON, "text-muted-foreground hover:bg-accent hover:text-foreground")}>
           {t("common.incidents.remediation.back")}
         </button>
       )}
       {secondary !== undefined && (
         <button
           type="button"
-          onClick={secondary.run}
+          onClick={() => { beforeRun(); secondary.run(); }}
           disabled={flow.submitting || secondary.disabled === true}
           className={cn(QUIET_BUTTON, "border border-border bg-background hover:bg-accent")}
         >
@@ -186,10 +202,11 @@ export function RemediationFlowButtons({ flow }: { flow: ComposerRemediationFlow
       {primary !== undefined && (
         <QuestionPrimaryButton
           label={primary.label}
-          run={primary.run}
+          run={() => { beforeRun(); primary.run(); }}
           disabled={flow.submitting || primary.disabled === true}
           submitting={flow.submitting}
           danger={primary.danger}
+          buttonRef={primaryRef}
         />
       )}
     </div>
@@ -221,33 +238,27 @@ function ContextLine({ context }: { context: string[] }) {
  * The options as one-line rows in a scroll box about four rows high, with pinned options below it. A fade at the
  * bottom shows while more rows are below, and the picked row scrolls into view.
  */
-function CompactOptions({ flow, label }: { flow: ComposerRemediationFlow; label: string }) {
+function CompactOptions({ flow, label, optionsRef }: { flow: ComposerRemediationFlow; label: string; optionsRef: Ref<HTMLDivElement> }) {
   const { t } = useTranslation();
-  const scroll = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
+  const [measurement, setMeasurement] = useState({ count: 0, more: false });
   const keyed = keyedOptions(flow);
+  const more = keyed.length > 4 || (measurement.count === keyed.length && measurement.more);
   const pinned = flow.options.flatMap((option, index) => (option.pinned === true ? [index] : []));
   const searching = flow.input !== undefined && flow.input.value.trim() !== "";
 
-  useEffect(() => {
-    const element = scroll.current;
-    if (element === null) return;
-    const check = () => { setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4); };
-    check();
+  const scrollElementRef = useRef<HTMLDivElement | null>(null);
+  const scroll = useCallback((element: HTMLDivElement) => {
+    scrollElementRef.current = element;
+    const check = () => { setMeasurement({ count: element.childElementCount, more: element.scrollHeight - element.scrollTop - element.clientHeight > 4 }); };
     element.addEventListener("scroll", check);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(check);
     observer?.observe(element);
     return () => {
+      scrollElementRef.current = null;
       element.removeEventListener("scroll", check);
       observer?.disconnect();
     };
-  }, [keyed.length]);
-
-  const position = flow.selected === undefined ? -1 : keyed.indexOf(flow.selected);
-  useEffect(() => {
-    if (position < 0) return;
-    scroll.current?.children[position]?.scrollIntoView({ block: "nearest" });
-  }, [position]);
+  }, []);
 
   const option = (index: number, keyIndex: number) => {
     const item = flow.options[index];
@@ -259,7 +270,10 @@ function CompactOptions({ flow, label }: { flow: ComposerRemediationFlow; label:
         index={keyIndex}
         selected={flow.selected === index}
         disabled={flow.submitting}
-        onSelect={() => { flow.select(index); }}
+        onSelect={() => {
+          flow.select(index);
+          scrollElementRef.current?.children[keyIndex]?.scrollIntoView({ block: "nearest" });
+        }}
         compact
         pinned={item.pinned}
         trailing={<OptionBadges badges={item.badges} />}
@@ -270,7 +284,7 @@ function CompactOptions({ flow, label }: { flow: ComposerRemediationFlow; label:
     <div role="group" aria-label={label} className="-mx-2.5 mt-1.5">
       {keyed.length === 0 && searching && <p className="px-3 py-2.5 text-[13px] text-muted-foreground">{t("common.incidents.remediation.noConnectionMatch")}</p>}
       {keyed.length > 0 && (
-        <div className="relative">
+        <div ref={optionsRef} className="relative">
           <div ref={scroll} className="grid max-h-[8.5rem] gap-0.5 overflow-y-auto pr-0.5 [scrollbar-color:hsl(var(--border))_transparent] [scrollbar-width:thin]">
             {keyed.map((index, keyIndex) => option(index, keyIndex))}
           </div>
@@ -307,81 +321,129 @@ function ResultIcon({ tone }: { tone: RemediationFlowTone }) {
   return <X size={16} aria-hidden="true" />;
 }
 
-export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFlow }) {
+function remediationHandlesTarget(controls: RemediationKeyControls, event: KeyboardEvent, outsideTarget: boolean): boolean {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return false;
+  const target = event.target;
+  if (target instanceof Element && target.closest('[role="dialog"]') !== null) return false;
+  if (outsideTarget || target === controls.root?.ownerDocument.body || target === controls.root?.ownerDocument.documentElement) return true;
+  return target instanceof Node && controls.root?.contains(target) === true;
+}
+
+function remediationOptionButtons(controls: RemediationKeyControls): HTMLButtonElement[] {
+  return Array.from(controls.options?.querySelectorAll<HTMLButtonElement>("[aria-pressed]") ?? []);
+}
+
+function dismissRemediation(controls: RemediationKeyControls, event: KeyboardEvent): void {
+  const dismiss = controls.dismiss;
+  if (dismiss === null || dismiss.disabled) return;
+  event.preventDefault();
+  dismiss.click();
+}
+
+function runRemediationPrimary(controls: RemediationKeyControls, event: KeyboardEvent): void {
+  const target = event.target;
+  if (target instanceof HTMLButtonElement && !target.hasAttribute("aria-pressed")) return;
+  const primary = controls.primary;
+  if (primary === null || primary.disabled) return;
+  event.preventDefault();
+  primary.click();
+}
+
+function moveRemediationOption(step: HTMLDivElement, options: HTMLButtonElement[], event: KeyboardEvent): void {
+  if (options.length === 0) return;
+  const active = step.ownerDocument.activeElement;
+  const focused = active instanceof HTMLButtonElement ? options.indexOf(active) : -1;
+  const selected = options.findIndex((button) => button.getAttribute("aria-pressed") === "true");
+  const at = focused >= 0 ? focused : selected;
+  let next: number;
+  if (event.key === "ArrowUp") next = Math.max(0, at < 0 ? 0 : at - 1);
+  else next = Math.min(options.length - 1, at + 1);
+  const option = options[next];
+  if (option === undefined || option.disabled) return;
+  event.preventDefault();
+  option.click();
+  option.scrollIntoView({ block: "nearest" });
+}
+
+function pickRemediationOption(options: HTMLButtonElement[], event: KeyboardEvent): void {
+  const digit = Number.parseInt(event.key, 10);
+  if (Number.isNaN(digit) || digit < 1 || digit > Math.min(options.length, 9)) return;
+  const option = options[digit - 1];
+  if (option === undefined || option.disabled) return;
+  event.preventDefault();
+  option.click();
+  option.scrollIntoView({ block: "nearest" });
+}
+
+export function handleRemediationKeyDown(step: HTMLDivElement, controls: RemediationKeyControls, event: KeyboardEvent, outsideTarget = false): void {
+  if (!remediationHandlesTarget(controls, event, outsideTarget)) return;
+  if (event.key === "Escape") {
+    dismissRemediation(controls, event);
+    return;
+  }
+  if (isTextField(event.target)) return;
+  const options = remediationOptionButtons(controls);
+  if (event.key === "Enter") {
+    runRemediationPrimary(controls, event);
+    return;
+  }
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    if (!controls.compact) return;
+    moveRemediationOption(step, options, event);
+    return;
+  }
+  pickRemediationOption(options, event);
+}
+
+export function RemediationQuestionPanel({ flow, panelRef, optionsRef, compactOptionsRef, dismissRef }: { flow: ComposerRemediationFlow; panelRef: Ref<HTMLDivElement>; optionsRef: Ref<HTMLDivElement>; compactOptionsRef: Ref<HTMLDivElement>; dismissRef: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation();
-  // Reads the committed flow from the document key listener.
-  const readFlow = useEffectEvent(() => flow);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target;
-      // A dialog over the page, such as the new SSH connection form, keeps its own keys.
-      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
-      const current = readFlow();
-      if (event.key === "Escape") {
-        event.preventDefault();
-        current.close();
-        return;
-      }
-      if (isTextField(target) || current.submitting) return;
-      if (event.key === "Enter") {
-        // A focused button other than an option runs itself.
-        if (target instanceof HTMLButtonElement && !target.hasAttribute("aria-pressed")) return;
-        if (current.primary === undefined || current.primary.disabled === true) return;
-        event.preventDefault();
-        current.primary.run();
-        return;
-      }
-      if (moveRemediationSelection(current, event.key)) {
-        event.preventDefault();
-        return;
-      }
-      const keyed = keyedOptions(current);
-      const digit = Number.parseInt(event.key, 10);
-      if (Number.isNaN(digit) || digit < 1 || digit > Math.min(keyed.length, 9)) return;
-      event.preventDefault();
-      current.select(keyed[digit - 1]);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); };
-  }, []);
-
   const title = t("common.incidents.remediation.title");
   const compact = flow.optionLayout === "compact";
+  const recordedOptionsRef = compact ? compactOptionsRef : optionsRef;
   const keyed = keyedOptions(flow);
-  const step = flow.step === undefined
-    ? <StatusBadge status={flow.status} />
-    : <span className="text-xs tabular-nums text-muted-foreground">{`${String(flow.step.index)}/${String(flow.step.total)}`}</span>;
-  const aside = compact && flow.count !== undefined ? (
-    <>
-      {step}
-      <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 py-0 text-xs font-semibold">
-        {t("common.incidents.remediation.savedCount", { count: flow.count })}
-      </Badge>
-    </>
-  ) : step;
+  let step = <StatusBadge status={flow.status} />;
+  if (flow.step !== undefined) {
+    step = <span className="text-xs tabular-nums text-muted-foreground">{`${String(flow.step.index)}/${String(flow.step.total)}`}</span>;
+  }
+  let aside = step;
+  if (compact && flow.count !== undefined) {
+    aside = (
+      <>
+        {step}
+        <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 py-0 text-xs font-semibold">
+          {t("common.incidents.remediation.savedCount", { count: flow.count })}
+        </Badge>
+      </>
+    );
+  }
+  const pinned = flow.options.flatMap((option, index) => (option.pinned === true ? [index] : []));
+  const renderOption = (index: number, keyIndex: number) => {
+    const option = flow.options[index];
+    return <QuestionOption
+      key={`${option.label}:${option.hint ?? ""}`}
+      label={option.label}
+      hint={option.hint}
+      index={keyIndex}
+      selected={flow.selected === index}
+      disabled={flow.submitting}
+      onSelect={() => { flow.select(index); }}
+      pinned={option.pinned}
+      trailing={<OptionBadges badges={option.badges} />}
+    />;
+  };
   return (
-    <ComposerQuestionCard label={title} aside={aside} close={{ label: t("common.incidents.remediation.close"), run: flow.close }} divided={flow.input !== undefined}>
+    <ComposerQuestionCard label={title} aside={aside} close={{ label: t("common.incidents.remediation.close"), run: flow.close }} closeRef={dismissRef} divided={flow.input !== undefined}>
       {/* One bounded scroll for the whole step, so the card never pushes the composer and its buttons off screen. */}
-      <div role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
+      <div ref={panelRef} role="region" aria-label={`${title}: ${flow.status.label}`} tabIndex={0} className={STEP_SCROLL}>
         {flow.question !== undefined && <p className="text-sm text-foreground/90">{flow.question}</p>}
         {flow.context.length > 0 && <ContextLine context={flow.context} />}
-        {compact ? <CompactOptions flow={flow} label={flow.question ?? title} /> : flow.options.length > 0 && (
+        {compact && <CompactOptions flow={flow} label={flow.question ?? title} optionsRef={recordedOptionsRef} />}
+        {!compact && flow.options.length > 0 && (
           <div role="group" aria-label={flow.question ?? title} className="mt-2.5 grid gap-1.5">
-            {flow.options.map((option, index) => (
-              <QuestionOption
-                key={`${option.label}:${option.hint ?? ""}`}
-                label={option.label}
-                hint={option.hint}
-                index={keyed.indexOf(index)}
-                selected={flow.selected === index}
-                disabled={flow.submitting}
-                onSelect={() => { flow.select(index); }}
-                pinned={option.pinned}
-                trailing={<OptionBadges badges={option.badges} />}
-              />
-            ))}
+            {keyed.length > 0 && <div ref={recordedOptionsRef} className="grid gap-1.5">
+              {keyed.map((index, keyIndex) => renderOption(index, keyIndex))}
+            </div>}
+            {pinned.length > 0 && <div className="grid gap-1.5">{pinned.map((index) => renderOption(index, -1))}</div>}
           </div>
         )}
         {flow.rows !== undefined && flow.rows.length > 0 && (
@@ -393,7 +455,7 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
                   {row.value}
                   {row.detail !== undefined && <span className="ml-1.5 text-xs text-muted-foreground">{row.detail}</span>}
                 </dd>
-                {row.edit !== undefined ? (
+                {row.edit !== undefined && (
                   <button
                     type="button"
                     onClick={row.edit}
@@ -403,7 +465,8 @@ export function RemediationQuestionPanel({ flow }: { flow: ComposerRemediationFl
                   >
                     {t("common.incidents.remediation.edit")}
                   </button>
-                ) : <span />}
+                )}
+                {row.edit === undefined && <span />}
               </div>
             ))}
           </dl>

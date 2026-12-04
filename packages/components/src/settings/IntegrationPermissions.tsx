@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationActionMode, IntegrationActionPoliciesPort, IntegrationActionPolicy } from "../services/contracts";
 import { Badge } from "../ui/badge";
@@ -14,35 +16,35 @@ export function IntegrationPermissions({ connectionId, service }: { connectionId
   if (!service) return null;
   return <details className="w-full text-sm" onToggle={(event) => { setOpen(event.currentTarget.open); }}>
     <summary className="cursor-pointer py-2 font-medium">{t(key("title"))}</summary>
-    {open && <PermissionsTable connectionId={connectionId} service={service} />}
+    {open && <PermissionsTable key={connectionId} connectionId={connectionId} service={service} />}
   </details>;
 }
 
 function PermissionsTable({ connectionId, service }: { connectionId: string; service: IntegrationActionPoliciesPort }) {
   const { t } = useTranslation();
-  const [rows, setRows] = useState<IntegrationActionPolicy[]>([]);
-  const [users, setUsers] = useState<Approver[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null);
-    void service.list(connectionId).then((result) => { if (active) setRows(result); }, (caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-    }).finally(() => { if (active) setLoading(false); });
-    if (service.canEdit && service.listUsers) void service.listUsers().then((result) => { if (active) setUsers(result); }, (caught: unknown) => {
-      if (active) setError(caught instanceof Error ? caught.message : t(key("loadFailed")));
-    });
-    return () => { active = false; };
-  }, [connectionId, service, t]);
+  const queryOptions = { retry: false, staleTime: Infinity, gcTime: 0, networkMode: "always" } as const;
+  const policies = useQuery({ ...queryOptions, queryKey: [CE_QUERY_KEY_PREFIX, "policies", connectionId], queryFn: () => service.list(connectionId) });
+  const directory = useQuery({
+    ...queryOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "users", connectionId],
+    queryFn: () => service.listUsers?.() ?? Promise.resolve([]),
+    enabled: service.canEdit && service.listUsers !== undefined,
+  });
+  const rows = policies.data ?? null;
+  const users = directory.data ?? [];
+  const failure = policies.error ?? directory.error;
+  let error: string | null = null;
+  if (policies.isError || directory.isError) error = failure instanceof Error ? failure.message : t(key("loadFailed"));
+  const loading = error === null && rows === null;
   return <div className="space-y-3 pb-2">
     <p className="text-muted-foreground">{t(key("help"))}</p>
     {error !== null && <p role="alert" className="text-destructive">{error}</p>}
-    {loading ? <p role="status">{t(key("loading"))}</p> : <table className="w-full text-left text-sm">
+    {loading && <p role="status">{t(key("loading"))}</p>}
+    {!loading && <table className="w-full text-left text-sm">
       <thead><tr className="border-b border-border">
         <th className="px-2 py-2 font-medium text-muted-foreground">{t(key("action"))}</th><th className="px-2 py-2 font-medium text-muted-foreground">{t(key("risk"))}</th><th className="px-2 py-2 font-medium text-muted-foreground">{t(key("mode"))}</th>
       </tr></thead>
-      <tbody>{rows.map((row) => <PolicyRow key={`${connectionId}:${row.actionId}`} connectionId={connectionId} row={row} users={users} service={service} />)}</tbody>
+      <tbody>{(rows ?? []).map((row) => <PolicyRow key={`${connectionId}:${row.actionId}`} connectionId={connectionId} row={row} users={users} service={service} />)}</tbody>
     </table>}
   </div>;
 }
@@ -74,7 +76,8 @@ function PolicyRow({ connectionId, row, users, service }: { connectionId: string
     <td className="px-2 py-2 align-top"><span className="block">{row.label ?? row.actionId}</span><code className="text-xs text-muted-foreground">{row.actionId}</code></td>
     <td className="px-2 py-2 align-top"><Badge variant="secondary">{t(key(row.riskLevel))}</Badge></td>
     <td className="min-w-56 space-y-2 px-2 py-2 align-top">
-      {row.hardDenied ? <span>{t(key("alwaysDenied"))}</span> : <Select value={mode} disabled={locked || busy} onValueChange={(value) => { if (modes.includes(value as IntegrationActionMode)) setMode(value as IntegrationActionMode); }}>
+      {row.hardDenied && <span>{t(key("alwaysDenied"))}</span>}
+      {!row.hardDenied && <Select value={mode} disabled={locked || busy} onValueChange={(value) => { if (modes.includes(value as IntegrationActionMode)) setMode(value as IntegrationActionMode); }}>
         <SelectTrigger aria-label={t(key("modeFor"), { action: row.label ?? row.actionId })}><SelectValue /></SelectTrigger>
         <SelectContent>{modes.map((value) => <SelectItem key={value} value={value}>{t(key(value))}</SelectItem>)}</SelectContent>
       </Select>}

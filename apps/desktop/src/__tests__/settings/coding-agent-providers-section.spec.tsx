@@ -1,46 +1,46 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCatalogModelIds } from '@bitsentry-ce/components/llm/modelCatalog'
+import { getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import * as desktopApiModule from '@bitsentry-ce/components/services/desktop-api'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
 
-const mocks = vi.hoisted(() => ({
+spyOnTranslation((key) => key)
+
+const mocks = {
+  detectBinary: vi.fn(),
+  probe: vi.fn(),
   getProviders: vi.fn(),
   getSettings: vi.fn(),
   listModels: vi.fn(),
   saveProvider: vi.fn(),
   saveSettings: vi.fn(),
-}))
+}
 
-vi.mock('@bitsentry-ce/components/services/desktop-api', () => ({
-  getDesktopApi: () => ({
-    llm: {
-      getProviders: mocks.getProviders,
-      saveProvider: mocks.saveProvider,
-      local: {
-        getSettings: mocks.getSettings,
-        saveSettings: mocks.saveSettings,
-        detectBinary: vi.fn(),
-        probe: vi.fn(),
-        listModels: mocks.listModels,
-      },
+vi.spyOn(desktopApiModule, 'getDesktopApi').mockReturnValue({
+  llm: {
+    getProviders: mocks.getProviders,
+    saveProvider: mocks.saveProvider,
+    local: {
+      getSettings: mocks.getSettings,
+      saveSettings: mocks.saveSettings,
+      detectBinary: mocks.detectBinary,
+      probe: mocks.probe,
+      listModels: mocks.listModels,
     },
-  }),
-}))
-
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}))
-
-vi.mock('@bitsentry-ce/components/hooks/useDebouncedAutoSave', () => ({
-  useDebouncedAutoSave: () => ({ status: 'idle', error: null }),
-}))
+  },
+})
 
 import {
   CodingAgentProvidersSection,
 } from '@bitsentry-ce/components/settings/CodingAgentProvidersSection'
+
+function withQueryClient(children: ReactNode) {
+  return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+}
 
 afterEach(() => {
   cleanup()
@@ -65,18 +65,58 @@ beforeEach(() => {
 })
 
 describe('CodingAgentProvidersSection', () => {
+  it('does not render editable providers before their settings load', async () => {
+    let finish = () => {}
+    mocks.getProviders.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({})
+    }))
+    mocks.saveSettings.mockClear()
+    render(withQueryClient(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />))
+    fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
+    expect(screen.queryByPlaceholderText('opencode')).toBeNull()
+
+    await act(async () => { finish(); await Promise.resolve() })
+    const input = await screen.findByPlaceholderText('opencode')
+    expect(input).toHaveProperty('value', 'opencode')
+    expect(mocks.saveSettings).not.toHaveBeenCalled()
+  })
+
+  it('keeps the detected binary and edits made while detection was running', async () => {
+    let finishDetection = (_path: string) => {}
+    mocks.detectBinary.mockImplementationOnce(() => new Promise<string>((resolve) => { finishDetection = resolve }))
+    mocks.probe.mockResolvedValue({ status: 'ready', installed: true, version: '1', auth: { status: 'ready' } })
+    render(withQueryClient(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />))
+    fireEvent.click(screen.getByRole('button', { name: /OpenCode/ }))
+    await waitFor(() => { expect(screen.getByRole('combobox')).toHaveProperty('value', 'opencode/big-pickle-v2') })
+    vi.useFakeTimers()
+    mocks.saveSettings.mockClear()
+    try {
+      fireEvent.change(screen.getByPlaceholderText('opencode'), { target: { value: 'typed-path' } })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'settings.localCliProviders.detectAndTest' })) })
+      fireEvent.change(screen.getByPlaceholderText('--pure'), { target: { value: '--new-arg' } })
+      await act(async () => { finishDetection('/detected/opencode') })
+      await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+      const patch = { opencode: { enabled: true, binaryPath: '/detected/opencode', opencodeArgs: ['--new-arg'] } }
+      expect(mocks.saveSettings).toHaveBeenCalledTimes(2)
+      expect(mocks.saveSettings.mock.calls).toEqual([[patch], [patch]])
+      expect(screen.getByPlaceholderText('opencode')).toHaveProperty('value', '/detected/opencode')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('falls back to the current OpenCode model when discovery fails', async () => {
     const captureRendererException = vi.fn()
     mocks.listModels.mockRejectedValue(new Error('OpenCode model probe failed'))
 
-    render(
+    render(withQueryClient(
       <CodingAgentProvidersSection
         primaryAgent={null}
         isPrimarySelectionPending={false}
         onSetPrimaryAgent={vi.fn()}
         captureRendererException={captureRendererException}
       />,
-    )
+    ))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /OpenCode/ })).toBeTruthy()

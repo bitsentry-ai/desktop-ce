@@ -6,6 +6,7 @@ import {
   type DesktopRunbookResultDatabase,
 } from '../src/features/runbooks/desktop-runbook-result.store'
 import type { RunbookExecutionRecord } from '../src/features/runbooks/desktop-runbook.types'
+import type { DbRow, WhereInput } from '../src/features/desktop/desktop-database-client'
 
 function snapshot(executionId: string, snapshotVersion: number): RunbookExecutionRecord {
   return {
@@ -27,7 +28,7 @@ describe('SqliteRunbookResultStore', () => {
       ['result-a', snapshot('execution-a', 0)],
       ['result-b', snapshot('execution-b', 0)],
     ])
-    const rows = new Map<string, Record<string, unknown>>(
+    const rows = new Map<string, DbRow>(
       [...snapshots.entries()].map(([id, execution]) => [
         id,
         {
@@ -57,17 +58,20 @@ describe('SqliteRunbookResultStore', () => {
           if (row === undefined) return { count: 0 }
 
           const directStatus = where?.status
-          const allowedStatuses = Array.isArray(where?.OR)
-            ? where.OR
-              .filter((condition): condition is Record<string, unknown> =>
-                typeof condition === 'object' && condition !== null,
+          let allowedStatuses: Array<unknown> = []
+          if (Array.isArray(where?.OR)) {
+            allowedStatuses = where.OR
+              .filter((condition): condition is WhereInput =>
+                typeof condition === 'object' && condition !== null && !Array.isArray(condition),
               )
               .map((condition) => condition.status)
-            : []
-          const statusMatches =
-            directStatus === undefined
-              ? allowedStatuses.length === 0 || allowedStatuses.includes(row.status)
-              : row.status === directStatus
+          }
+          let statusMatches: boolean
+          if (directStatus === undefined) {
+            statusMatches = allowedStatuses.length === 0 || allowedStatuses.includes(row.status)
+          } else {
+            statusMatches = row.status === directStatus
+          }
           if (!statusMatches) return { count: 0 }
 
           Object.assign(row, data)
@@ -118,7 +122,7 @@ describe('SqliteRunbookResultStore', () => {
     const executionId = randomUUID()
     const resultId = randomUUID()
     const running = snapshot(executionId, 3)
-    const row: Record<string, unknown> = {
+    const row = {
       id: resultId,
       executionId,
       status: 'running',

@@ -2,29 +2,35 @@
 
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PluginDescriptor } from '@bitsentry-ce/components/services/contracts'
+import { spyOnTranslation } from '../helpers/spyOnTranslation'
+import { spyOnRelativeTime } from '../helpers/spyOnRelativeTime'
+import * as DataSourcesManagerModule from '@bitsentry-ce/components/integrations/DataSourcesManager'
+
+spyOnRelativeTime()
+spyOnTranslation((key) => key)
 
 vi.hoisted(() => {
   // The navbar decides at import time whether it runs in Desktop.
   ;(window as { bitsentry?: unknown }).bitsentry = {}
 })
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}))
+vi.spyOn(DataSourcesManagerModule, 'default').mockReturnValue(<div>plugin management</div>)
 
-vi.mock('@bitsentry-ce/components/integrations/DataSourcesManager', () => ({
-  default: () => <div>plugin management</div>,
-}))
-
-import Navbar from '@bitsentry-ce/components/layout/Navbar'
+import Navbar, { installNavbar } from '@bitsentry-ce/components/layout/Navbar'
 import DesktopIntegrationsPage from '@bitsentry-ce/components/desktop/DesktopIntegrationsPage'
 import { PluginsSettingsSection } from '@bitsentry-ce/components/settings/PluginsSettingsSection'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
 
-afterEach(cleanup)
+let stopNavbar: (() => void) | undefined
+
+afterEach(() => {
+  cleanup()
+  stopNavbar?.()
+  stopNavbar = undefined
+})
 
 const itopLike: PluginDescriptor = {
   id: 'acme.tickets', name: 'Acme tickets', version: '1.0.0', description: '',
@@ -51,10 +57,17 @@ function services(plugins: PluginDescriptor[]) {
 }
 
 function renderAt(path: string, element: React.ReactNode, plugins: PluginDescriptor[] = []) {
+  const queryClient = new QueryClient()
+  const servicePorts = services(plugins)
+  const navbar = installNavbar(queryClient, servicePorts)
+  stopNavbar = navbar.dispose
+  navbar.navigate(path, '')
   return render(
-    <BitsentryServicesProvider services={services(plugins)}>
-      <MemoryRouter initialEntries={[path]}>{element}</MemoryRouter>
-    </BitsentryServicesProvider>,
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={servicePorts}>
+        <MemoryRouter initialEntries={[path]}>{element}</MemoryRouter>
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
   )
 }
 

@@ -18,7 +18,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "lint": "node ../../scripts/eslint/ts7-unavailable.mjs",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix --max-warnings 0"
   },
   "dependencies": {
     "@alcyone-labs/zod-to-json-schema": "^4.0.10",

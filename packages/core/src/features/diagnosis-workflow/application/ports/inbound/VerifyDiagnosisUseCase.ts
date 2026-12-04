@@ -1,3 +1,4 @@
+import type { JsonInputObject } from "../../../../../shared/json";
 import type { DiagnosisStateValue } from "../../../domain/value-objects/DiagnosisState";
 import type { DiagnosisLlmProviderKey } from "../../../../diagnosis/contracts";
 
@@ -20,7 +21,7 @@ export interface VerifyDiagnosisOutput {
   verificationPassed: boolean;
   verificationMethod?: string;
   evidenceSourcesUsed?: string[];
-  evidenceQueries?: Array<Record<string, unknown>>;
+  evidenceQueries?: Array<JsonInputObject>;
   providerUsed?: DiagnosisLlmProviderKey;
   modelUsed?: string;
   currentActionLabel?: string;

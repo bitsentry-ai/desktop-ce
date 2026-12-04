@@ -11,6 +11,7 @@ import {
   SunMoon,
 } from "lucide-react";
 import type { ShortcutKeys } from "./keys";
+import { z } from "zod";
 
 export type ShortcutIcon = ComponentType<{ className?: string; size?: number | string }>;
 
@@ -34,12 +35,19 @@ export interface ShortcutCommand {
   run: () => void;
 }
 
-export const SHORTCUT_GROUP_LABEL_KEYS: Record<string, string> = {
+export const SHORTCUT_GROUP_LABEL_KEYS = new Map<string, string>(Object.entries({
   navigation: "common.shortcuts.groups.navigation",
   actions: "common.shortcuts.groups.actions",
-};
+} satisfies Record<string, string>));
+const navigationRouteNameSchema = z.enum([
+  "incidents",
+  "runbooks",
+  "results",
+  "integrations",
+  "settings",
+]);
 
-export type NavigationRouteName = "incidents" | "runbooks" | "results" | "integrations" | "settings";
+export type NavigationRouteName = z.infer<typeof navigationRouteNameSchema>;
 
 export const DEFAULT_NAVIGATION_ROUTES: Record<NavigationRouteName, string> = {
   incidents: "/incidents",
@@ -72,11 +80,11 @@ interface NavigationEntry {
 }
 
 const NAVIGATION_ENTRIES: readonly NavigationEntry[] = [
-  { route: "incidents", labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: ShieldAlert },
-  { route: "runbooks", labelKey: "common.shortcuts.commands.goToRunbooks", key: "r", icon: BookOpen },
-  { route: "results", labelKey: "common.shortcuts.commands.goToResults", key: "e", icon: FileText },
-  { route: "integrations", labelKey: "common.shortcuts.commands.goToIntegrations", key: "n", icon: Plug },
-  { route: "settings", labelKey: "common.shortcuts.commands.goToSettings", key: "s", icon: Settings },
+  { route: navigationRouteNameSchema.enum.incidents, labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: ShieldAlert },
+  { route: navigationRouteNameSchema.enum.runbooks, labelKey: "common.shortcuts.commands.goToRunbooks", key: "r", icon: BookOpen },
+  { route: navigationRouteNameSchema.enum.results, labelKey: "common.shortcuts.commands.goToResults", key: "e", icon: FileText },
+  { route: navigationRouteNameSchema.enum.integrations, labelKey: "common.shortcuts.commands.goToIntegrations", key: "n", icon: Plug },
+  { route: navigationRouteNameSchema.enum.settings, labelKey: "common.shortcuts.commands.goToSettings", key: "s", icon: Settings },
 ];
 
 function actionCommands(extras: DefaultCommandExtras): ShortcutCommand[] {

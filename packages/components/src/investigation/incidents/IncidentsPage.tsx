@@ -5,12 +5,11 @@ import IncidentIntegrationsRail, {
 } from "../IncidentIntegrationsRail";
 import {
   type ReactNode,
-  useCallback,
-  useEffect,
-  useEffectEvent,
+  type ComponentType,
   useMemo,
   useRef,
   useState,
+  useCallback,
 } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import type { LegendListRef } from "@legendapp/list/react";
@@ -36,26 +35,25 @@ import {
 } from "../../ui/tooltip";
 import { useAgentService } from "../../services/hooks";
 import { useNow } from "../../hooks/useNow";
-import { type ModelCatalogProviderKey } from "../../llm/modelCatalog";
+import { type ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type {
   AccessLevel,
   AgentSessionState,
-  AgentThreadTokenUsage,
   ChatMessage,
   ComposerAttachment,
   InteractionMode,
   ThreadStatus,
 } from "../../chat/types";
-import { isLastAgentTurnInterrupted, settleInterruptedAgentTurn } from "../../chat/runtimeProjection";
+import { isLastAgentTurnInterrupted } from "../../chat/runtimeProjection";
 import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "../../chat/useCustomerReportIntake";
 import {
   EMPTY_SESSION_QUEUE,
   useComposerQueue,
-  type SessionQueueState,
 } from "../../chat/useComposerQueue";
 import type { AgentMessageDelivery } from "../../services/contracts";
-import { CitationSelectionToolbar } from "../../chat/CitationControls";
+import { CitationRevealContext, CitationSelectionToolbar, type CitationReveal } from "../../chat/CitationControls";
+import { revealCitationInList } from "../../chat/citationDom";
 import {
   canSendIncidentMessage,
   resolveIncidentTitle,
@@ -71,9 +69,7 @@ import {
 import {
   captureIncidentException,
   errorMessage,
-  getRecoveredIncidentState,
   hasManagedDesktopLlmApi,
-  isMissingAgentSessionError,
 } from "./incidentDesktopApi";
 import {
   getIncidentPreviewFromMessages,
@@ -81,8 +77,6 @@ import {
   selectIncidentTokenUsage,
 } from "./incidentNormalize";
 import {
-  loadIncidentTokenUsage,
-  saveIncidentTokenUsage,
   saveProviderLock,
 } from "./incidentStorage";
 import { IncidentComposer } from "./IncidentComposer";
@@ -91,8 +85,8 @@ import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { TurnStopContext } from "../../chat/turnStop";
 import { addIncidentCitation, readComposedDraft, useIncidentDraftStore } from "./incidentDraftStore";
 import { useIncidentListStore } from "./incidentListStore";
-import { IncidentMessageList } from "./IncidentMessageList";
-import { useIncidentAgentEvents } from "./useIncidentAgentEvents";
+import { IncidentMessageList, type IncidentMessageListProps } from "./IncidentMessageList";
+import { requireIncidentSessions, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import { useIncidentComposerAttachments } from "./useIncidentComposerAttachments";
 import { useIncidentPersistence } from "./useIncidentPersistence";
 import { useIncidentProviderSelection } from "./useIncidentProviderSelection";
@@ -143,7 +137,48 @@ function newIncidentHeaderClass(activeId: string | null, incidentCount: number):
   return onList && incidentCount > 0 ? NEW_INCIDENT_HEADER_CLASS : NEW_INCIDENT_HEADER_QUIET_CLASS;
 }
 
-export default function IncidentsPage() {
+function syncAutoOpenedArtifacts(
+  activeId: string | null,
+  artifactCount: number,
+  artifactsOpen: boolean,
+  autoOpenedThreadId: string | null,
+  setArtifactsOpen: (open: boolean) => void,
+  setAutoOpenedThreadId: (id: string | null) => void,
+): void {
+  if (activeId === null) {
+    if (artifactsOpen) {
+      setArtifactsOpen(false);
+    }
+    if (autoOpenedThreadId !== null) {
+      setAutoOpenedThreadId(null);
+    }
+    return;
+  }
+  if (autoOpenedThreadId === activeId) return;
+  if (artifactCount === 0) {
+    if (artifactsOpen) {
+      setArtifactsOpen(false);
+    }
+    return;
+  }
+  setAutoOpenedThreadId(activeId);
+  if (!artifactsOpen) {
+    setArtifactsOpen(true);
+  }
+}
+
+type IncidentLlmSelection = {
+  providerKey: ModelCatalogProviderKey;
+  model: string;
+  thinkingEnabled?: boolean;
+};
+
+export default function IncidentsPage({
+  MessageListComponent = IncidentMessageList,
+}: {
+  MessageListComponent?: ComponentType<IncidentMessageListProps>;
+}) {
+  requireIncidentSessions();
   const { t } = useTranslation();
   const now = useNow();
   const agent = useAgentService();
@@ -153,15 +188,12 @@ export default function IncidentsPage() {
   const {
     incidents,
     messagesMap,
-    setMessagesMap,
     loadOlderMessages,
     appendThreadMessages,
-    desktopHydrated,
     isDesktopIncidents,
   } = useIncidentPersistence(activeId);
 
   const viewMode = searchParams.get("view");
-  const urlPrompt = searchParams.get("prompt");
   const isHistoryContext = viewMode === "history";
 
   const {
@@ -178,13 +210,8 @@ export default function IncidentsPage() {
     configuredProviderKeys,
     selectedModelCapability,
   } = useIncidentProviderSelection(activeId);
-  const [tokenUsageByIncident, setTokenUsageByIncident] = useState<
-    Record<string, AgentThreadTokenUsage>
-  >(() => loadIncidentTokenUsage());
-  const [sessionTokenUsage, setSessionTokenUsage] = useState<
-    | AgentThreadTokenUsage
-    | undefined
-  >();
+  const sessionTokenUsage = useIncidentSessionStore((state) => selectIncidentTokenUsage(state.tokenUsage, activeId));
+  const applySnapshotToIncident = useIncidentSessionStore((state) => state.applySnapshot);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const integrationPorts = useDesktopIntegrationPorts();
   const closeRunbookRail = () => { setArtifactsOpen(false); };
@@ -192,14 +219,16 @@ export default function IncidentsPage() {
     incidentId: activeId,
     runbookRailOpen: artifactsOpen,
     closeRunbookRail,
+    ...integrationPorts,
   });
-  const autoOpenedArtifactsThreadRef = useRef<string | null>(null);
-  const reconciledSessionIdsRef = useRef<Set<string>>(new Set());
-  const checkingSessionIdsRef = useRef<Set<string>>(new Set());
+  const [autoOpenedThreadId, setAutoOpenedThreadId] = useState<string | null>(
+    null,
+  );
 
   // The id of the incident whose reader has scrolled up from the newest message, if any.
   const [scrolledUpIncidentId, setScrolledUpIncidentId] = useState<string | null>(null);
   const messageListRef = useRef<LegendListRef>(null);
+  const citationRevealRef = useRef<CitationReveal | null>(null);
   /** Resumes following the newest output and scrolls to it. */
   const scrollMessagesToEndRef = useRef<((options: { animated: boolean }) => void) | null>(null);
 
@@ -210,13 +239,12 @@ export default function IncidentsPage() {
     return messagesMap[activeId] ?? [];
   }, [activeId, messagesMap]);
   const composerSupportsFiles = selectedModelCapability !== undefined;
-  const composerFileAccept = composerSupportsFiles
-    ? [
-        ".csv", "text/csv", ".txt", "text/plain", ".md", ".markdown",
-        "text/markdown", ".json", "application/json", ".yaml", ".yml",
-        "text/yaml", "application/yaml",
-      ].join(",")
-    : "";
+  const composerAcceptedTypes = [
+    ".csv", "text/csv", ".txt", "text/plain", ".md", ".markdown",
+    "text/markdown", ".json", "application/json", ".yaml", ".yml",
+    "text/yaml", "application/yaml",
+  ];
+  const composerFileAccept = composerSupportsFiles ? composerAcceptedTypes.join(",") : "";
   const {
     composerImages,
     setComposerImages,
@@ -229,7 +257,8 @@ export default function IncidentsPage() {
     handleRemoveComposerImage,
   } = useIncidentComposerAttachments(selectedModelCapability, composerSupportsFiles);
 
-  const [queueByIncident, setQueueByIncident] = useState<Record<string, SessionQueueState>>({});
+  const queueEditor = useIncidentSessionStore((state) => state.queueEditor);
+  const queue = useIncidentSessionStore((state) => activeId === null ? undefined : state.queues[activeId]);
   // The composer's whole message: its citations, then the draft.
   const setActiveDraft = (text: string) => {
     if (activeId === null) return;
@@ -237,6 +266,11 @@ export default function IncidentsPage() {
   };
   const getActiveDraft = () => (activeId === null ? "" : readComposedDraft(activeId));
   const getMessageViewport = () => messageListRef.current?.getScrollableNode() ?? null;
+  const revealCitation = useCallback<CitationReveal>((citation, onSettled) => {
+    const reveal = citation.threadId === activeId ? citationRevealRef.current : null;
+    if (reveal !== null) reveal(citation, onSettled);
+    else revealCitationInList({ citation, messages: [], list: null, onSettled });
+  }, [activeId]);
   const {
     composerQueue,
     editingId: queueEditingId,
@@ -244,8 +278,9 @@ export default function IncidentsPage() {
     resume: resumeQueue,
   } = useComposerQueue({
     agent,
+    editor: queueEditor,
     sessionId: activeSessionId,
-    queue: (activeId === null ? undefined : queueByIncident[activeId]) ?? EMPTY_SESSION_QUEUE,
+    queue: queue ?? EMPTY_SESSION_QUEUE,
     isRunning: activeIncident?.state === "RUNNING",
     getPrompt: getActiveDraft,
     images: composerImages,
@@ -279,233 +314,6 @@ export default function IncidentsPage() {
     }
     return rawMessages;
   }, [activeIncident, activeMessagesLoaded, rawMessages]);
-
-  const detachIncidentSession = useCallback(
-    (incidentId: string, sessionId: string, nextState: AgentSessionState) => {
-      // The session is gone (app restart), so a turn it was running stops here. This is display
-      // only: loading the thread without a session settles it again, and main settles on resume.
-      const store = useIncidentListStore.getState();
-      if (store.incidents.find((incident) => incident.id === incidentId)?.sessionId !== sessionId) return;
-      setMessagesMap((prev) => {
-        const messages = prev[incidentId];
-        if (messages === undefined) return prev;
-        const settled = settleInterruptedAgentTurn(messages, new Date().toISOString());
-        return settled === messages ? prev : { ...prev, [incidentId]: settled };
-      });
-      store.patch(incidentId, { state: nextState, sessionId: undefined });
-    },
-    [setMessagesMap],
-  );
-
-  // Fills in a missing preview from loaded history; live turns set it when they settle.
-  useEffect(() => {
-    const store = useIncidentListStore.getState();
-    for (const incident of store.incidents) {
-      if (normalizeIncidentPreview(incident.lastMessagePreview) !== null) continue;
-      const preview = getIncidentPreviewFromMessages(messagesMap[incident.id]) ?? normalizeIncidentPreview(incident.prompt);
-      if (preview !== null) store.patch(incident.id, { lastMessagePreview: preview });
-    }
-  }, [messagesMap]);
-
-  useEffect(() => {
-    saveIncidentTokenUsage(tokenUsageByIncident);
-  }, [tokenUsageByIncident]);
-
-  // Access level is saved to the provider lock on handleSend and handleNewIncident.
-  // No intermediate saves — changes before a send are in-memory only.
-  useEffect(() => {
-    if (activeId === null) {
-      setSessionTokenUsage(undefined);
-      return;
-    }
-    setSessionTokenUsage(selectIncidentTokenUsage(tokenUsageByIncident, activeId));
-  }, [activeId, tokenUsageByIncident]);
-
-  // Pre-populate prompt from ?prompt= URL param (e.g. launched from Runbook page)
-  const applyUrlPrompt = useEffectEvent((prompt: string, incidentId: string) => {
-    useIncidentDraftStore.getState().setDraft(incidentId, decodeURIComponent(prompt));
-    void navigate(`/incidents?id=${incidentId}`, { replace: true });
-  });
-  useEffect(() => {
-    if (urlPrompt === null || activeId === null) return;
-    applyUrlPrompt(urlPrompt, activeId);
-  }, [urlPrompt, activeId]);
-
-  const { applySnapshotToIncident } = useIncidentAgentEvents({
-    agent,
-    activeId,
-    setMessagesMap,
-    setTokenUsageByIncident,
-    setSessionTokenUsage,
-    setQueueByIncident,
-  });
-
-  // A queue saved before the app last quit comes back paused, in a session rebuilt from the thread, when its
-  // incident opens. Asked once per incident and app run.
-  const restoredQueueIncidentIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (activeId === null || agent.restoreQueue === undefined) return;
-    if (isDesktopIncidents && !desktopHydrated) return;
-    if (restoredQueueIncidentIdsRef.current.has(activeId)) return;
-    restoredQueueIncidentIdsRef.current.add(activeId);
-    const incidentId = activeId;
-    agent.restoreQueue(incidentId).then((restored) => {
-      if (restored === null) return;
-      const store = useIncidentListStore.getState();
-      const incident = store.incidents.find((item) => item.id === incidentId);
-      if (incident === undefined) return;
-      if (incident.sessionId !== restored.sessionId) store.patch(incidentId, { sessionId: restored.sessionId });
-      applySnapshotToIncident(incidentId, restored.snapshot, restored.snapshot.sequence, true);
-    }).catch((error: unknown) => {
-      captureIncidentException(error, { operation: "restoreQueue", incidentId });
-    });
-  }, [activeId, agent, applySnapshotToIncident, desktopHydrated, isDesktopIncidents]);
-
-  useEffect(() => {
-    if (isDesktopIncidents && !desktopHydrated) return;
-
-    const candidates = incidents.filter(
-      (incident) =>
-        typeof incident.sessionId === "string" &&
-        incident.sessionId.length > 0 &&
-        !reconciledSessionIdsRef.current.has(incident.sessionId) &&
-        !checkingSessionIdsRef.current.has(incident.sessionId),
-    );
-
-    if (candidates.length === 0) return;
-
-    for (const incident of candidates) {
-      const sessionId = incident.sessionId;
-      if (!sessionId) continue;
-
-      checkingSessionIdsRef.current.add(sessionId);
-
-      void agent
-        .getStatus(sessionId)
-        .then(async (status) => {
-          reconciledSessionIdsRef.current.add(sessionId);
-          checkingSessionIdsRef.current.delete(sessionId);
-
-          if (status === null) {
-            detachIncidentSession(
-              incident.id,
-              sessionId,
-              getRecoveredIncidentState(incident.state),
-            );
-            return;
-          }
-
-          const snapshot = await agent.getSnapshot(sessionId).catch((error: unknown) => {
-            captureIncidentException(error, {
-              operation: "getSnapshot",
-              source: "persisted-session-refresh",
-              incidentId: incident.id,
-              sessionId,
-            });
-            return null;
-          });
-          if (snapshot !== null) {
-            applySnapshotToIncident(incident.id, snapshot, snapshot.sequence, true);
-          }
-        })
-        .catch((error: unknown) => {
-          checkingSessionIdsRef.current.delete(sessionId);
-
-          if (isMissingAgentSessionError(error)) {
-            reconciledSessionIdsRef.current.add(sessionId);
-            detachIncidentSession(
-              incident.id,
-              sessionId,
-              getRecoveredIncidentState(incident.state),
-            );
-            return;
-          }
-
-          console.error(
-            "Failed to refresh persisted incident session status:",
-            error,
-          );
-          captureIncidentException(error, {
-            operation: "getStatus",
-            source: "persisted-session-refresh",
-            incidentId: incident.id,
-            sessionId,
-          });
-        });
-    }
-  }, [
-    agent,
-    applySnapshotToIncident,
-    desktopHydrated,
-    detachIncidentSession,
-    incidents,
-    isDesktopIncidents,
-  ]);
-
-  useEffect(() => {
-    if (activeId === null || activeIncident?.sessionId === undefined) return;
-
-    let cancelled = false;
-    const sessionId = activeIncident.sessionId;
-    const incidentState = activeIncident.state;
-    void agent
-      .getStatus(sessionId)
-      .then(async (status) => {
-        if (cancelled) return;
-        if (status === null) {
-          detachIncidentSession(
-            activeId,
-            sessionId,
-            getRecoveredIncidentState(incidentState),
-          );
-          return;
-        }
-
-        const snapshot = await agent.getSnapshot(sessionId).catch((error: unknown) => {
-          captureIncidentException(error, {
-            operation: "getSnapshot",
-            source: "active-session-refresh",
-            incidentId: activeId,
-            sessionId,
-          });
-          return null;
-        });
-        if (!cancelled && snapshot !== null) {
-          applySnapshotToIncident(activeId, snapshot, snapshot.sequence, true);
-        }
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-
-        if (isMissingAgentSessionError(error)) {
-          detachIncidentSession(
-            activeId,
-            sessionId,
-            getRecoveredIncidentState(incidentState),
-          );
-          return;
-        }
-
-        console.error("Failed to refresh active incident session status:", error);
-        captureIncidentException(error, {
-          operation: "getStatus",
-          source: "active-session-refresh",
-          incidentId: activeId,
-          sessionId,
-        });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    activeId,
-    activeIncident?.sessionId,
-    activeIncident?.state,
-    agent,
-    applySnapshotToIncident,
-    detachIncidentSession,
-  ]);
 
   // ── actions ──────────────────────────────────────────────────────────────
 
@@ -592,11 +400,7 @@ export default function IncidentsPage() {
       ...(preview !== null && { lastMessagePreview: preview }),
     });
 
-    const llm: {
-      providerKey: ModelCatalogProviderKey;
-      model: string;
-      thinkingEnabled?: boolean;
-    } = {
+    const llm: IncidentLlmSelection = {
       providerKey: selectedProviderKey,
       model: selectedModelId,
     };
@@ -707,7 +511,7 @@ export default function IncidentsPage() {
     const outgoingImages = composerImages;
     const delivery = options?.delivery ?? "queue";
     setComposerUnlessIntake(incidentId, false, "", []);
-    const llm: { providerKey: ModelCatalogProviderKey; model: string; thinkingEnabled?: boolean } = {
+    const llm: IncidentLlmSelection = {
       providerKey: selectedProviderKey,
       model: selectedModelId,
     };
@@ -773,27 +577,16 @@ export default function IncidentsPage() {
   const isArchivedIncident = activeIncident?.archived === true;
   const artifactCount = countIncidentArtifacts(messages, activeId);
   const hasWaitingAgentBubble = messages.some(hasWaitingAgentIndicator);
-  const visibleIncidents = isHistoryContext
-    ? incidents
-    : incidents.filter((incident) => incident.archived !== true);
+  const visibleIncidents = isHistoryContext ? incidents : incidents.filter((incident) => incident.archived !== true);
 
-  useEffect(() => {
-    if (activeId === null) {
-      setArtifactsOpen(false);
-      autoOpenedArtifactsThreadRef.current = null;
-      return;
-    }
-
-    if (autoOpenedArtifactsThreadRef.current !== activeId) {
-      setArtifactsOpen(false);
-    }
-
-    if (artifactCount === 0) return;
-    if (autoOpenedArtifactsThreadRef.current === activeId) return;
-
-    setArtifactsOpen(true);
-    autoOpenedArtifactsThreadRef.current = activeId;
-  }, [activeId, artifactCount]);
+  syncAutoOpenedArtifacts(
+    activeId,
+    artifactCount,
+    artifactsOpen,
+    autoOpenedThreadId,
+    setArtifactsOpen,
+    setAutoOpenedThreadId,
+  );
 
   // ── Thread status for UI state machine ────────────────────────────────────────
   const threadStatus: ThreadStatus = useMemo(() => {
@@ -1078,6 +871,7 @@ export default function IncidentsPage() {
     scrolledUpIncidentId !== null && scrolledUpIncidentId === activeId && rawMessages.length > 0;
 
   return (
+    <CitationRevealContext.Provider value={revealCitation}>
     <PageShell>
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Top bar */}
@@ -1147,7 +941,7 @@ export default function IncidentsPage() {
                     />
                   )}
                   {activeIncident !== null && (
-                    <IncidentMessageList
+                    <MessageListComponent
                       key={activeId}
                       threadId={activeIncident.id}
                       messages={messages}
@@ -1158,6 +952,7 @@ export default function IncidentsPage() {
                         setScrolledUpIncidentId(atEnd ? null : activeId);
                       }}
                       scrollToEndRef={scrollMessagesToEndRef}
+                      citationRevealRef={citationRevealRef}
                       onStartReached={() => { loadOlderMessages(activeIncident.id); }}
                     />
                   )}
@@ -1253,16 +1048,16 @@ export default function IncidentsPage() {
               disabled={isArchivedIncident}
               isOpen={integrationsRail.open}
               view={integrationsRail.view}
-              focusOnOpen={integrationsRail.openedByUser}
               onViewChange={integrationsRail.setView}
               onClose={integrationsRail.close}
               resources={integrationPorts.resources}
               operations={integrationPorts.operations}
-              onSummaryChange={integrationsRail.reportSummary}
+              data={integrationsRail.data}
             />
           )}
         </div>
       </div>
     </PageShell>
+    </CitationRevealContext.Provider>
   );
 }

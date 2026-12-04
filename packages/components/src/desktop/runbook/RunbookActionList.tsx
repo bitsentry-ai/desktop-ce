@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ArrowDown, Plus } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -131,38 +131,9 @@ export function RunbookActionList({
 }: RunbookActionListProps) {
   // Without write permission the steps can be read but not added or reordered.
   const { canWrite } = useRunbookPermissions();
-  const actionsListRef = useRef<HTMLDivElement>(null);
-  const validatedActionsRef = useRef(actions);
-  const [renderRevision, setRenderRevision] = useState(0);
-
-  useLayoutEffect(() => {
-    if (validatedActionsRef.current === actions) {
-      return;
-    }
-
-    validatedActionsRef.current = actions;
-    const actionsList = actionsListRef.current;
-    if (actionsList === null) {
-      return;
-    }
-
-    const renderedActionIds = Array.from(actionsList.children)
-      .map((child) => child.getAttribute("data-runbook-action-id"))
-      .filter((id): id is string => id !== null);
-    const expectedActionIds = actions.map((action) => action.id);
-    const isActionOrderStale =
-      renderedActionIds.length !== expectedActionIds.length ||
-      renderedActionIds.some((id, index) => id !== expectedActionIds[index]);
-
-    if (isActionOrderStale) {
-      setRenderRevision((revision) => revision + 1);
-    }
-  }, [actions]);
 
   return (
     <div
-      key={renderRevision}
-      ref={actionsListRef}
       data-tour="runbooks-actions-list"
       className={cn("max-w-2xl", className)}
     >
@@ -181,9 +152,8 @@ export function RunbookActionList({
           >
             {(sortableApi) => (
               <>
-                {expanded
-                  ? renderExpandedCard(action, index)
-                  : renderCollapsedCard(action, index, sortableApi)}
+                {expanded && renderExpandedCard(action, index)}
+                {!expanded && renderCollapsedCard(action, index, sortableApi)}
                 {expanded && canWrite && (
                   <div className="flex py-3">
                     <button

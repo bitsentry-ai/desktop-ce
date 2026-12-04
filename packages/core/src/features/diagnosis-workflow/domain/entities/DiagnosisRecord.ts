@@ -1,16 +1,22 @@
+import type { JsonInputObject } from "../../../../shared/json";
 import {
   DiagnosisState,
   type DiagnosisStateValue,
 } from "../value-objects/DiagnosisState";
+import { z } from "zod";
+
+export const logCategorySchema = z.enum([
+  "security",
+  "infrastructure",
+  "application",
+  "unknown",
+]);
 
 /**
  * Log category type for RBAC filtering
  */
 export type LogCategory =
-  | "security"
-  | "infrastructure"
-  | "application"
-  | "unknown";
+  z.infer<typeof logCategorySchema>;
 
 export type DiagnosisSourceCategory =
   | "telemetry"
@@ -23,16 +29,24 @@ export type DiagnosisSourceKind =
   | "error_issue"
   | "unknown"
   | (string & {});
+export const diagnosisLogLevelSchema = z.enum([
+  "infrastructure",
+  "application",
+  "unknown",
+]);
 
-export type DiagnosisLogLevel = "infrastructure" | "application" | "unknown";
+export type DiagnosisLogLevel = z.infer<typeof diagnosisLogLevelSchema>;
+export const diagnosisSeveritySchema = z.enum([
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "info",
+  "unknown",
+]);
 
 export type DiagnosisSeverity =
-  | "critical"
-  | "high"
-  | "medium"
-  | "low"
-  | "info"
-  | "unknown";
+  z.infer<typeof diagnosisSeveritySchema>;
 
 export interface DiagnosisSourceRef {
   sourceTableName: string;
@@ -47,13 +61,18 @@ export interface StateHistoryEntry {
   fromState: DiagnosisStateValue | null;
   toState: DiagnosisStateValue;
   transitionedAt: Date;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonInputObject;
 }
+export const diagnosisOperationSchema = z.enum([
+  "diagnose",
+  "verify",
+  "recommend",
+]);
 
 /**
  * Operations that can produce diagnosis text
  */
-export type DiagnosisOperation = "diagnose" | "verify" | "recommend";
+export type DiagnosisOperation = z.infer<typeof diagnosisOperationSchema>;
 
 /**
  * State texts associated with each operation
@@ -96,7 +115,7 @@ export interface StateTexts {
 interface TransitionOptions {
   operation?: DiagnosisOperation;
   text?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonInputObject;
 }
 
 /**
@@ -123,10 +142,10 @@ export interface DiagnosisRecordProps {
   severity: DiagnosisSeverity;
   description?: string;
   environment?: string;
-  sourceMetadata?: Record<string, unknown>;
-  normalizedData?: Record<string, unknown>;
-  verificationData?: Record<string, unknown>;
-  debugPayload?: Record<string, unknown>;
+  sourceMetadata?: JsonInputObject;
+  normalizedData?: JsonInputObject;
+  verificationData?: JsonInputObject;
+  debugPayload?: JsonInputObject;
   sourceRef: DiagnosisSourceRef;
 }
 
@@ -248,10 +267,10 @@ export class DiagnosisRecord {
     severity?: DiagnosisSeverity;
     description?: string;
     environment?: string;
-    sourceMetadata?: Record<string, unknown>;
-    normalizedData?: Record<string, unknown>;
-    verificationData?: Record<string, unknown>;
-    debugPayload?: Record<string, unknown>;
+    sourceMetadata?: JsonInputObject;
+    normalizedData?: JsonInputObject;
+    verificationData?: JsonInputObject;
+    debugPayload?: JsonInputObject;
     sourceRef?: DiagnosisSourceRef;
   }): DiagnosisRecord {
     const sourceKeyValue = DiagnosisRecord.resolvePersistenceSourceKeyValue(data);
@@ -366,19 +385,19 @@ export class DiagnosisRecord {
     return this._props.environment;
   }
 
-  get sourceMetadata(): Record<string, unknown> | undefined {
+  get sourceMetadata(): JsonInputObject | undefined {
     return this._props.sourceMetadata;
   }
 
-  get normalizedData(): Record<string, unknown> | undefined {
+  get normalizedData(): JsonInputObject | undefined {
     return this._props.normalizedData;
   }
 
-  get verificationData(): Record<string, unknown> | undefined {
+  get verificationData(): JsonInputObject | undefined {
     return this._props.verificationData;
   }
 
-  get debugPayload(): Record<string, unknown> | undefined {
+  get debugPayload(): JsonInputObject | undefined {
     return this._props.debugPayload;
   }
 
@@ -402,8 +421,8 @@ export class DiagnosisRecord {
     severity?: DiagnosisSeverity;
     description?: string;
     environment?: string;
-    sourceMetadata?: Record<string, unknown>;
-    normalizedData?: Record<string, unknown>;
+    sourceMetadata?: JsonInputObject;
+    normalizedData?: JsonInputObject;
     sourceRef?: DiagnosisSourceRef;
   }): void {
     this.applySourceClassification(input);
@@ -448,12 +467,12 @@ export class DiagnosisRecord {
   transitionTo(
     newState: DiagnosisState,
     text?: string,
-    metadata?: Record<string, unknown>,
+    metadata?: JsonInputObject,
   ): void;
   transitionTo(
     newState: DiagnosisState,
     textOrOptions?: string | TransitionOptions,
-    metadataMaybe?: Record<string, unknown>,
+    metadataMaybe?: JsonInputObject,
   ): void {
     if (!this._props.currentState.canTransitionTo(newState)) {
       throw new Error(
@@ -463,7 +482,7 @@ export class DiagnosisRecord {
 
     let operation: DiagnosisOperation | undefined;
     let text: string | undefined;
-    let metadata: Record<string, unknown> | undefined;
+    let metadata: JsonInputObject | undefined;
     if (typeof textOrOptions === "string" || textOrOptions === undefined) {
       operation = this.operationForState(newState.value());
       text = textOrOptions;
@@ -527,7 +546,7 @@ export class DiagnosisRecord {
   /**
    * State texts format for database persistence (only canonical keys - no redundancy)
    */
-  private toPersistedStateTexts(): Record<string, string | undefined> {
+  private toPersistedStateTexts(){
     return {
       diagnose: this._props.stateTexts.diagnose,
       verify: this._props.stateTexts.verify,
@@ -538,25 +557,7 @@ export class DiagnosisRecord {
   /**
    * Converts to persistence format
    */
-  toPersistence(): {
-    telemetryEntryId?: number;
-    currentState: string;
-    stateHistory: StateHistoryEntry[];
-    stateTexts: Record<string, string | undefined>;
-    category: LogCategory;
-    categoryConfidence?: number;
-    sourceCategory: DiagnosisSourceCategory;
-    sourceKind: DiagnosisSourceKind;
-    logLevel: DiagnosisLogLevel;
-    severity: DiagnosisSeverity;
-    description?: string;
-    environment?: string;
-    sourceMetadata?: Record<string, unknown>;
-    normalizedData?: Record<string, unknown>;
-    verificationData?: Record<string, unknown>;
-    debugPayload?: Record<string, unknown>;
-    sourceRef: DiagnosisSourceRef;
-  } {
+  toPersistence(){
     return {
       telemetryEntryId: this._props.telemetryEntryId,
       currentState: this._props.currentState.value(),

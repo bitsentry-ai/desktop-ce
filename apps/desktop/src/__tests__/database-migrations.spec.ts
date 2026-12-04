@@ -20,9 +20,7 @@ let Database: BetterSqlite3Constructor | undefined
 let nativeModuleWarning: string | undefined
 
 try {
-  ({ default: Database } = await import('better-sqlite3') as unknown as {
-    default: BetterSqlite3Constructor
-  })
+  ({ default: Database } = await import('better-sqlite3'))
   const probe = new Database(':memory:')
   probe.close()
 } catch (error) {

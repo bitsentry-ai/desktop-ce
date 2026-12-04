@@ -1,11 +1,12 @@
-import { memo, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useContext, useRef, useState, type RefObject } from "react";
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
-import { useCitationRevealer } from "../../chat/CitationControls";
+import { CitationRevealContext, type CitationReveal } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
 import { useLiveMessage } from "./liveMessageStore";
+import { useIncidentSessionStore } from "./useIncidentAgentEvents";
 
 // Same pinning as T3 Code's timeline: follow the newest output on every trigger, without animating.
 const MAINTAIN_SCROLL_AT_END = {
@@ -66,16 +67,7 @@ function LiveChatBubble({ msg, providerKey }: { msg: ChatMessage; providerKey: s
  * scroll-to-bottom). `onAtEndChange(false)` shows the scroll-to-bottom button: while following, outside the band;
  * otherwise, anywhere short of the very end.
  */
-export const IncidentMessageList = memo(function IncidentMessageList({
-  threadId,
-  messages,
-  providerKey,
-  listRef,
-  headerClassName,
-  onAtEndChange,
-  scrollToEndRef,
-  onStartReached,
-}: {
+export interface IncidentMessageListProps {
   /** The incident; citations of its answers come back to this list. */
   threadId: string;
   messages: ChatMessage[];
@@ -86,11 +78,26 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   onAtEndChange: (atEnd: boolean) => void;
   /** Set to a function that resumes following and scrolls to the end. */
   scrollToEndRef?: RefObject<((options: { animated: boolean }) => void) | null>;
+  /** Receives the list's reveal implementation for the page-level citation context. */
+  citationRevealRef?: RefObject<CitationReveal | null>;
   /** Loads older history once the reader scrolls near the first row. */
   onStartReached?: () => void;
-}) {
+}
+
+export const IncidentMessageList = memo(function IncidentMessageList({
+  threadId,
+  messages,
+  providerKey,
+  listRef,
+  headerClassName,
+  onAtEndChange,
+  scrollToEndRef,
+  citationRevealRef,
+  onStartReached,
+}: IncidentMessageListProps) {
   const { t } = useTranslation();
   const [liveFollow, setLiveFollow] = useState(true);
+  const outerReveal = useContext(CitationRevealContext);
   // Read by scroll events that land before the render that applies `liveFollow`.
   const liveFollowRef = useRef(true);
   const inBandRef = useRef(true);
@@ -98,20 +105,13 @@ export const IncidentMessageList = memo(function IncidentMessageList({
   // stops following lands at the very end, and must not resume it.
   const leftEndRef = useRef(false);
 
-  useImperativeHandle(scrollToEndRef, () => ({ animated }: { animated: boolean }) => {
-    inBandRef.current = true;
-    liveFollowRef.current = true;
-    setLiveFollow(true);
-    void listRef.current?.scrollToEnd({ animated });
-  }, [listRef]);
-
   // Going to a citation's source leaves the end, so following stops first and stays off while the reveal scrolls. A
   // source row outside the render window is not mounted, so the list scrolls to its message and highlights the quote
   // once the row mounts. A reveal that ends at the very end, for example one that needed no scroll, follows again.
   const stopRevealRef = useRef<(() => void) | null>(null);
   const revealingRef = useRef(0);
   const revealCountRef = useRef(0);
-  useCitationRevealer(threadId, (citation, onSettled) => {
+  const reveal = useCallback<CitationReveal>((citation, onSettled) => {
     const reveal = revealCountRef.current + 1;
     revealCountRef.current = reveal;
     revealingRef.current = reveal;
@@ -120,7 +120,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     setLiveFollow(false);
     stopRevealRef.current = revealCitationInList({
       citation,
-      messages,
+      messages: useIncidentSessionStore.getState().messagesMap[threadId] ?? [],
       list: listRef.current,
       onSettled: (outcome) => {
         onSettled(outcome);
@@ -135,12 +135,27 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         }
       },
     });
-  });
-  // A reveal still waiting for its row belongs to this list, so it stops with it.
-  useEffect(() => () => { stopRevealRef.current?.(); }, []);
-
-  useEffect(() => {
-    const node = listRef.current?.getScrollableNode();
+  }, [listRef, threadId]);
+  const detachScrollListeners = useRef<(() => void) | null>(null);
+  const attachList = useCallback((list: LegendListRef | null) => {
+    detachScrollListeners.current?.();
+    detachScrollListeners.current = null;
+    listRef.current = list;
+    if (citationRevealRef !== undefined) citationRevealRef.current = list === null ? null : reveal;
+    if (scrollToEndRef !== undefined) {
+      if (list === null) scrollToEndRef.current = null;
+      else scrollToEndRef.current = ({ animated }: { animated: boolean }) => {
+        inBandRef.current = true;
+        liveFollowRef.current = true;
+        setLiveFollow(true);
+        void listRef.current?.scrollToEnd({ animated });
+      };
+    }
+    if (list === null) {
+      stopRevealRef.current?.();
+      return;
+    }
+    const node = list.getScrollableNode();
     if (node === undefined) return;
     const stopFollowing = () => {
       if (!liveFollowRef.current) return;
@@ -183,21 +198,23 @@ export const IncidentMessageList = memo(function IncidentMessageList({
     node.addEventListener("pointerdown", onPointerDown, { passive: true });
     node.addEventListener("touchstart", markActive, { passive: true });
     node.addEventListener("focusin", markActive);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
+    const owner = node.ownerDocument;
+    owner.addEventListener("keydown", onKeyDown);
+    detachScrollListeners.current = () => {
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("touchmove", onTouchMove);
       node.removeEventListener("pointerdown", onPointerDown);
       node.removeEventListener("touchstart", markActive);
       node.removeEventListener("focusin", markActive);
-      document.removeEventListener("keydown", onKeyDown);
+      owner.removeEventListener("keydown", onKeyDown);
       if (activeListNode === node) activeListNode = null;
     };
-  }, [listRef]);
+  }, [citationRevealRef, listRef, reveal, scrollToEndRef]);
   return (
-    <>
+    <CitationRevealContext.Provider value={outerReveal ?? reveal}>
+    <div className="contents">
       <LegendList<ChatMessage>
-        ref={listRef}
+        ref={attachList}
         data={messages}
         extraData={providerKey}
         keyExtractor={keyExtractor}
@@ -244,6 +261,7 @@ export const IncidentMessageList = memo(function IncidentMessageList({
         // 24px under the last message so it never sits against the composer, even before the list settles at the end.
         ListFooterComponent={<div className="h-6" />}
       />
-    </>
+    </div>
+    </CitationRevealContext.Provider>
   );
 });

@@ -1,35 +1,27 @@
+import type { JsonInputObject, JsonObject } from "../../shared/json";
+import type { z } from "zod";
 import type {
+  executionStatusSchema,
+  executionStepStatusSchema,
   LogFilterConfig,
+  runbookActionTypeSchema,
+  runbookExecutionCompletionReasonSchema,
+  runbookExecutionSourceSchema,
+  runbookHttpMethodSchema,
+  runbookLlmProviderKeyWithCliSchema,
+  runbookTriggerSurfaceSchema,
 } from "./runbooks.schemas";
 import type { RunbookExportArtifactV1 } from "./export.schemas";
 
 import type { ErrorSourceType } from "../error-sources/desktop-error-sources.types";
 
-export type RunbookActionType =
-  | "shell"
-  | "llm"
-  | "http"
-  | "plugin"
-  | "external_source"
-  | "telemetry_existing_entry"
-  | "data_source_query"
-  | "telemetry_ingest"
-  | "diagnosis";
-export type RunbookHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-export type RunbookLlmProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter"
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
+export type RunbookActionType = z.infer<typeof runbookActionTypeSchema>;
+export type RunbookHttpMethod = z.infer<typeof runbookHttpMethodSchema>;
+export type RunbookLlmProviderKey = z.infer<
+  typeof runbookLlmProviderKeyWithCliSchema
+>;
 
-export interface RunbookHttpHeader {
+export type RunbookHttpHeader = {
   key: string;
   value: string;
 }
@@ -140,36 +132,17 @@ export interface RunbookContextV1<TTelemetryActionConfig = unknown> {
   }>;
 }
 
-export type RunbookExecutionStatus =
-  | "awaiting_approval"
-  | "queued"
-  | "pending"
-  | "running"
-  | "claim_expired"
-  | "completed"
-  | "failed"
-  | "cancelled";
-export type RunbookExecutionCompletionReason =
-  | "success"
-  | "step_failed"
-  | "user_cancelled"
-  | "idle_timeout"
-  | "app_shutdown"
-  | "lease_expired";
-export type RunbookExecutionStepStatus =
-  | "awaiting_approval"
-  | "skipped"
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
-export type RunbookExecutionSource = "manual" | "agent";
-export type RunbookTriggerSurface =
-  | "runbooks"
-  | "incident_detail"
-  | "incident_workspace"
-  | "diagnosis";
+export type RunbookExecutionStatus = z.infer<typeof executionStatusSchema>;
+export type RunbookExecutionCompletionReason = z.infer<
+  typeof runbookExecutionCompletionReasonSchema
+>;
+export type RunbookExecutionStepStatus = z.infer<
+  typeof executionStepStatusSchema
+>;
+export type RunbookExecutionSource = z.infer<
+  typeof runbookExecutionSourceSchema
+>;
+export type RunbookTriggerSurface = z.infer<typeof runbookTriggerSurfaceSchema>;
 
 export interface RunbookTriggerContext {
   entrypoint: RunbookTriggerSurface;
@@ -187,7 +160,7 @@ export interface RunbookExecutionStepRecord {
   type: RunbookActionType;
   title: string;
   status: RunbookExecutionStepStatus;
-  input?: Record<string, unknown>;
+  input?: JsonInputObject;
   startedAt?: string;
   completedAt?: string;
   output?: string;
@@ -199,8 +172,8 @@ export interface RunbookExecutionStepRecord {
     text: string;
     kind?: "text" | "command_output";
   }>;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonInputObject;
+  structuredOutput?: JsonInputObject;
 }
 
 export interface RunbookExecutionRecord {
@@ -410,9 +383,9 @@ function isRunbookTriggerSurface(
   return RUNBOOK_TRIGGER_SURFACES.has(value);
 }
 
-function asRunbookObject(value: unknown): Record<string, unknown> | undefined {
+function asRunbookObject(value: unknown): JsonObject | undefined {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+    return value as JsonObject;
   }
 
   return undefined;
@@ -434,7 +407,7 @@ function parseRunbookTriggerSurface(
 
 function addRunbookTriggerStringFields(
   context: RunbookTriggerContext,
-  input: Record<string, unknown>,
+  input: JsonObject,
 ): void {
   for (const key of RUNBOOK_TRIGGER_CONTEXT_STRING_FIELDS) {
     const value = input[key];

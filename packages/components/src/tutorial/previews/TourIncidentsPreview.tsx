@@ -73,14 +73,14 @@ function StatusPill({ status }: { status: string }) {
 }
 
 function ArtifactStatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; cls: string }> = {
+  const map = new Map<string, { label: string; cls: string }>(Object.entries({
     completed: {
       label: "Completed",
       cls: "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success-text))]",
     },
     failed: { label: "Failed", cls: "bg-destructive/15 text-destructive" },
-  };
-  const { label, cls } = map[status] ?? {
+  } satisfies Record<string, { label: string; cls: string }>));
+  const { label, cls } = map.get(status) ?? {
     label: status,
     cls: "bg-muted text-muted-foreground",
   };

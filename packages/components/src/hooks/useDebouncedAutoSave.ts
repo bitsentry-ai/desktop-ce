@@ -1,157 +1,164 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { z } from "zod";
 
-export type AutoSaveStatus = "idle" | "saving" | "saved" | "error";
+export const autoSaveStatusSchema = z.enum([
+  "idle",
+  "pending",
+  "saving",
+  "saved",
+  "error",
+]);
+
+export type AutoSaveStatus = z.infer<typeof autoSaveStatusSchema>;
 
 interface Options<T> {
-  /** Debounce delay in ms. Defaults to 600. */
+  value: T;
+  onSave: (value: T) => Promise<void> | void;
   delay?: number;
-  /** When false, no save is scheduled. */
   enabled?: boolean;
-  /**
-   * Compare the value to the last *saved* value to decide whether a save is needed.
-   * Defaults to `Object.is` shallow equality on JSON.stringify.
-   */
   isEqual?: (a: T, b: T) => boolean;
-  /** Validation predicate. If returns a string, save is skipped and the message is exposed as `error`. */
   validate?: (value: T) => string | null;
-  /** Re-run validation when external validation inputs change. */
-  validationKey?: unknown;
-  /** Treat the current value as already persisted when this key changes. */
-  baselineKey?: unknown;
 }
 
-/**
- * Auto-saves `value` via `onSave` when it changes, with a debounce.
- *
- * Why: debounce avoids one save per keystroke. Equality check avoids re-saving
- * when the value resets to what was just persisted. Validation gating prevents
- * saving partially-typed input that would error out server-side anyway.
- */
-export function useDebouncedAutoSave<T>(
-  value: T,
-  onSave: (value: T) => Promise<void> | void,
-  options: Options<T> = {},
-) {
-  const {
-    delay = 600,
-    enabled = true,
-    isEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b),
-    validate,
-    validationKey,
-    baselineKey,
-  } = options;
+interface PendingSave<T> {
+  value: T;
+  baseline: T;
+  onSave: Options<T>["onSave"];
+  enabled: boolean;
+  isEqual: (a: T, b: T) => boolean;
+  cancelled: boolean;
+}
 
-  const [status, setStatus] = useState<AutoSaveStatus>("idle");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const lastSavedRef = useRef<T>(value);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightRef = useRef(false);
-  const valueRef = useRef(value);
-  const onSaveRef = useRef(onSave);
-  const validateRef = useRef(validate);
-  const isEqualRef = useRef(isEqual);
-  const delayRef = useRef(delay);
-  const baselineKeyRef = useRef(baselineKey);
+interface SaveController<T> {
+  baselineValue: T;
+  resetBaseline: boolean;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  pending: PendingSave<T> | null;
+  active: PendingSave<T> | null;
+  saving: boolean;
+}
 
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
+function equalDrafts<T>(a: T, b: T) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
-  useEffect(() => {
-    onSaveRef.current = onSave;
-  }, [onSave]);
+function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
 
-  useEffect(() => {
-    validateRef.current = validate;
-  }, [validate]);
-
-  useEffect(() => {
-    isEqualRef.current = isEqual;
-  }, [isEqual]);
-
-  useEffect(() => {
-    delayRef.current = delay;
-  }, [delay]);
-
-  useEffect(() => {
-    const clearPendingSave = () => {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-
-    if (!enabled) {
-      clearPendingSave();
-      return;
+async function saveRequest<T>(controller: SaveController<T>, request: PendingSave<T>, setError: (error: string | null) => void, setStatus: (status: AutoSaveStatus) => void) {
+  if (request.cancelled) return;
+  if (!request.enabled) {
+    setStatus("idle");
+    return;
+  }
+  let equal = false;
+  let failure: string | null = null;
+  try {
+    equal = request.isEqual(request.value, request.baseline);
+  } catch (reason) {
+    failure = errorMessage(reason);
+  }
+  if (failure === null && equal) {
+    setError(null);
+    setStatus("saved");
+    return;
+  }
+  if (failure === null) {
+    setStatus("saving");
+    try {
+      await request.onSave(request.value);
+    } catch (reason) {
+      failure = errorMessage(reason);
     }
+  }
+  if (request.cancelled) return;
+  if (failure === null) controller.baselineValue = request.value;
+  setError(failure);
+  setStatus(failure === null ? "saved" : "error");
+}
 
-    if (!Object.is(baselineKeyRef.current, baselineKey)) {
-      clearPendingSave();
-      baselineKeyRef.current = baselineKey;
-      lastSavedRef.current = value;
-      setErrorMessage(null);
+async function drain<T>(controller: SaveController<T>, setError: (error: string | null) => void, setStatus: (status: AutoSaveStatus) => void) {
+  if (controller.saving) return;
+  controller.saving = true;
+  try {
+    while (controller.pending !== null) {
+      const request = controller.pending;
+      controller.pending = null;
+      controller.active = request;
+      await saveRequest(controller, request, setError, setStatus);
+    }
+  } finally {
+    controller.active = null;
+    controller.saving = false;
+  }
+}
+
+function validationIssue<T>(validate: Options<T>["validate"], value: T): string | null {
+  try {
+    return validate?.(value) ?? null;
+  } catch (reason) {
+    return errorMessage(reason);
+  }
+}
+
+/** Schedule edits from their handlers. A pending save finishes with the options from its last schedule call, including after unmount. The returned `error` is the latest validation or save failure; `saveError` excludes validation failures. */
+export function useDebouncedAutoSave<T>({
+  value, onSave, delay = 600, enabled = true, validate,
+  isEqual = equalDrafts,
+}: Options<T>) {
+  const [status, setStatus] = useState<AutoSaveStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<"validation" | "save" | null>(null);
+  const setErrorState = useCallback((next: string | null, kind: "validation" | "save" = "save") => {
+    setError(next);
+    setErrorKind(next === null ? null : kind);
+  }, []);
+  const controller = useRef<SaveController<T>>({
+    baselineValue: value,
+    resetBaseline: false,
+    timer: undefined,
+    pending: null,
+    active: null,
+    saving: false,
+  });
+
+  const cancel = useCallback(() => {
+    const current = controller.current;
+    clearTimeout(current.timer);
+    current.timer = undefined;
+    current.pending = null;
+    if (current.active !== null) current.active.cancelled = true;
+    current.resetBaseline = true;
+    setErrorState(null);
+    setStatus("idle");
+  }, [setErrorState]);
+
+  const schedule = useCallback((next: T) => {
+    const current = controller.current;
+    clearTimeout(current.timer);
+    current.timer = undefined;
+    current.pending = null;
+    if (current.resetBaseline) {
+      current.baselineValue = value;
+      current.resetBaseline = false;
+    }
+    if (!enabled) {
+      setErrorState(null);
       setStatus("idle");
       return;
     }
-
-    const validationError = validateRef.current?.(value) ?? null;
-    if (validationError !== null && validationError.length > 0) {
-      clearPendingSave();
-      setErrorMessage(validationError);
+    const issue = validationIssue(validate, next);
+    setErrorState(issue, "validation");
+    if (issue !== null) {
       setStatus("error");
       return;
     }
+    setStatus("pending");
+    current.pending = { value: next, baseline: current.baselineValue, onSave, enabled, isEqual, cancelled: false };
+    current.timer = setTimeout(() => { void drain(current, setErrorState, setStatus); }, delay);
+  }, [delay, enabled, isEqual, onSave, setErrorState, validate, value]);
 
-    if (isEqualRef.current(value, lastSavedRef.current)) {
-      setErrorMessage(null);
-      setStatus((current) => {
-        if (current === "error") {
-          return "saved";
-        }
-
-        return current;
-      });
-      return;
-    }
-
-    setErrorMessage(null);
-
-    clearPendingSave();
-
-    timerRef.current = setTimeout(() => {
-      if (inFlightRef.current) {
-        // Re-arm: a save is already running; we'll save again after it lands.
-        timerRef.current = setTimeout(() => {
-          void run();
-        }, delayRef.current);
-        return;
-      }
-      void run();
-    }, delayRef.current);
-
-    async function run() {
-      const nextValue = valueRef.current;
-      inFlightRef.current = true;
-      setStatus("saving");
-      try {
-        await onSaveRef.current(nextValue);
-        lastSavedRef.current = nextValue;
-        setStatus("saved");
-      } catch (err) {
-        let message = String(err);
-        if (err instanceof Error) {
-          message = err.message;
-        }
-        setErrorMessage(message);
-        setStatus("error");
-      } finally {
-        inFlightRef.current = false;
-      }
-    }
-
-    return clearPendingSave;
-  }, [value, enabled, validationKey, baselineKey]);
-
-  return { status, error: errorMessage } as const;
+  const saveError = errorKind === "save" ? error : null;
+  return { status, error, saveError, schedule, cancel };
 }

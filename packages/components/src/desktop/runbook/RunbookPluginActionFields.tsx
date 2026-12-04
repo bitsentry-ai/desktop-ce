@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from '../../json.types'
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -36,9 +37,9 @@ function describePluginFields(
     .join(", ");
 }
 
-function buildFieldTemplateValue(field: PluginFieldDefinition): unknown {
+function buildFieldTemplateValue(field: PluginFieldDefinition): JsonValue | undefined {
   if (field.defaultValue !== undefined) {
-    return field.defaultValue;
+    return field.defaultValue as JsonValue;
   }
 
   if (!field.required) {
@@ -62,7 +63,7 @@ function buildFieldTemplateValue(field: PluginFieldDefinition): unknown {
 function buildFieldTemplateJson(
   fields: PluginFieldDefinition[],
 ): string | undefined {
-  const template: Record<string, unknown> = {};
+  const template: JsonObject = {};
 
   for (const field of fields) {
     const value = buildFieldTemplateValue(field);
@@ -78,10 +79,7 @@ function buildFieldTemplateJson(
   return JSON.stringify(template, null, 2);
 }
 
-function parseJsonObject(raw: string | undefined): {
-  value: Record<string, unknown> | null;
-  error: boolean;
-} {
+function parseJsonObject(raw: string | undefined){
   if (raw === undefined || raw.trim().length === 0) {
     return { value: {}, error: false };
   }
@@ -96,14 +94,14 @@ function parseJsonObject(raw: string | undefined): {
       return { value: null, error: true };
     }
 
-    return { value: parsed as Record<string, unknown>, error: false };
+    return { value: parsed as JsonObject, error: false };
   } catch {
     return { value: null, error: true };
   }
 }
 
 function serializeJsonObject(
-  value: Record<string, unknown>,
+  value: JsonObject,
 ): string | undefined {
   if (Object.keys(value).length === 0) {
     return undefined;
@@ -117,7 +115,7 @@ function normalizeJsonForFields(
   rawJson: string | undefined,
 ): string | undefined {
   const parsed = parseJsonObject(rawJson);
-  const nextValue: Record<string, unknown> = {};
+  const nextValue: JsonObject = {};
 
   for (const field of fields) {
     if (parsed.value !== null && field.key in parsed.value) {
@@ -126,7 +124,7 @@ function normalizeJsonForFields(
     }
 
     if (field.defaultValue !== undefined) {
-      nextValue[field.key] = field.defaultValue;
+      nextValue[field.key] = field.defaultValue as JsonValue;
     }
   }
 
@@ -141,7 +139,7 @@ function readStringArrayInput(value: string): string[] {
 }
 
 function readStructuredFieldStringValue(
-  record: Record<string, unknown>,
+  record: JsonObject,
   field: PluginFieldDefinition,
 ): string {
   const rawValue = record[field.key];
@@ -180,10 +178,10 @@ function readStructuredFieldStringValue(
 }
 
 function omitRecordField(
-  record: Record<string, unknown>,
+  record: JsonObject,
   keyToRemove: string,
-): Record<string, unknown> {
-  const nextRecord: Record<string, unknown> = {};
+) {
+  const nextRecord: JsonObject = {};
 
   for (const [key, value] of Object.entries(record)) {
     if (key !== keyToRemove) {
@@ -194,38 +192,38 @@ function omitRecordField(
   return nextRecord;
 }
 
-function updateNumberField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateNumberField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean) {
   if (typeof value !== "string" || value.trim().length === 0) return omitRecordField(record, field.key);
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return record;
   return { ...record, [field.key]: numeric };
 }
 
-function updateStringArrayField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateStringArrayField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean): JsonObject {
   if (typeof value !== "string") return omitRecordField(record, field.key);
   const items = readStringArrayInput(value);
   return items.length === 0 ? omitRecordField(record, field.key) : { ...record, [field.key]: items };
 }
 
-function updateJsonField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateJsonField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean): JsonObject {
   if (typeof value !== "string" || value.trim().length === 0) return omitRecordField(record, field.key);
   try {
-    return { ...record, [field.key]: JSON.parse(value) as unknown };
+    return { ...record, [field.key]: JSON.parse(value) as JsonValue };
   } catch {
     return record;
   }
 }
 
-function updateStringField(record: Record<string, unknown>, field: PluginFieldDefinition, value: string | boolean): Record<string, unknown> {
+function updateStringField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean) {
   if (typeof value !== "string" || (value.length === 0 && !field.required)) return omitRecordField(record, field.key);
   return { ...record, [field.key]: value };
 }
 
 function updateStructuredFieldRecord(input: {
-  record: Record<string, unknown>;
+  record: JsonObject;
   field: PluginFieldDefinition;
   nextValue: string | boolean;
-}): Record<string, unknown> {
+}): JsonObject {
   const { field, nextValue } = input;
 
   switch (field.type) {
@@ -342,7 +340,7 @@ function renderStructuredFieldInput({
   field: PluginFieldDefinition;
   fieldValue: string;
   inputId: string;
-  parsedValue: Record<string, unknown> | null;
+  parsedValue: JsonObject | null;
   t: RunbookPluginActionFieldsProps["t"];
   onJsonChange: (nextValue: string | undefined) => void;
 }): ReactNode {

@@ -14,9 +14,9 @@ interface AppearanceSettingsSectionProps {
   extraRows?: ReactNode;
 }
 
-export const AppearanceSettingsSection = ({
+export function AppearanceSettingsSection({
   extraRows,
-}: AppearanceSettingsSectionProps) => {
+}: AppearanceSettingsSectionProps) {
   const { t } = useTranslation();
   const { theme, toggleTheme } = useTheme();
 
@@ -50,7 +50,7 @@ export const AppearanceSettingsSection = ({
       {networkRow}
     </div>
   );
-};
+}
 
 const THEME_OPTIONS = [
   { value: "light", icon: Sun, labelKey: "settings.appearanceSettingsSection.themeLight" },
@@ -71,6 +71,13 @@ function ThemeSelector({ theme, onToggle }: { theme: string; onToggle: () => voi
     >
       {THEME_OPTIONS.map(({ value, icon: Icon, labelKey }) => {
         const selected = theme === value;
+        let selectionClass = "text-muted-foreground hover:bg-accent hover:text-foreground";
+        if (selected) {
+          selectionClass = cn(
+            "bg-[hsl(var(--selection))] text-foreground",
+            "shadow-[inset_0_0_0_1px_hsl(var(--brand-emphasis-border))]",
+          );
+        }
         return (
           <button
             key={value}
@@ -82,9 +89,7 @@ function ThemeSelector({ theme, onToggle }: { theme: string; onToggle: () => voi
             }}
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-[5px] px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:h-10",
-              selected
-                ? "bg-[hsl(var(--selection))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--brand-emphasis-border))]"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              selectionClass,
             )}
           >
             <Icon size={14} aria-hidden="true" />

@@ -1,3 +1,5 @@
+import type { JsonInputObject, JsonObject } from "../../shared/json";
+import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
 const ELECTRON_TRPC_CHANNEL = 'electron-trpc'
 
 type OAuthCallbackPayload = {
@@ -14,7 +16,7 @@ type NativeDialogFilter = {
   extensions: string[]
 }
 
-type AgentSnapshot = Record<string, unknown> | null
+type AgentSnapshot = JsonObject | null
 type DesktopLocalProviderKey = 'claude_code' | 'codex' | 'opencode' | 'cursor'
 type DesktopRemoteProviderKey =
   | 'groq'
@@ -83,7 +85,7 @@ export interface DesktopPreloadBridgePort {
     chrome: string
     node: string
   }
-  invoke(channel: string, ...args: unknown[]): Promise<unknown>
+  invoke<T = DesktopIpcResult>(channel: string, ...args: unknown[]): Promise<T>
   on(channel: string, listener: IpcListener): void
   removeListener(channel: string, listener: IpcListener): void
   send(channel: string, payload: unknown): void
@@ -143,7 +145,7 @@ function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
     },
     saveProvider: (
       providerKey: string,
-      config: Record<string, unknown>,
+      config: JsonObject,
     ): Promise<{ ok: boolean }> => {
       return bridge.invoke('bitsentry:llm:saveProvider', providerKey, config) as Promise<{ ok: boolean }>
     },
@@ -172,8 +174,18 @@ function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
           cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         }>
       },
-      saveSettings: (patch: Record<string, unknown>): Promise<unknown> => {
-        return bridge.invoke('bitsentry:llm:local:saveSettings', patch)
+      saveSettings: (patch: JsonInputObject): Promise<{
+        claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+        codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
+        opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
+        cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+      }> => {
+        return bridge.invoke('bitsentry:llm:local:saveSettings', patch) as Promise<{
+          claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+          codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
+          opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
+          cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+        }>
       },
       probe: (provider: DesktopLocalProviderKey): Promise<{
         installed: boolean
@@ -341,7 +353,7 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
       return bridge.invoke('agent:restoreQueue', { incidentThreadId }) as Promise<{ sessionId: string; snapshot: AgentSnapshot } | null>
     },
     updateQueue: async (
-      input: { sessionId: string; action: 'edit' | 'remove' | 'reorder' | 'steer' | 'resume' } & Record<string, unknown>,
+      input: { sessionId: string; action: 'edit' | 'remove' | 'reorder' | 'steer' | 'resume' } & JsonObject,
     ): Promise<void> => {
       await bridge.invoke('agent:updateQueue', input)
     },
@@ -364,39 +376,39 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
     listRunbookAuthoringProposals: async (input: {
       sessionId?: string
       incidentThreadId?: string
-    }): Promise<unknown> => {
-      return bridge.invoke('agent:listRunbookAuthoringProposals', input)
+    }): Promise<JsonObject[]> => {
+      return bridge.invoke('agent:listRunbookAuthoringProposals', input) as Promise<JsonObject[]>
     },
     approveRunbookAuthoringProposal: async (input: {
       sessionId?: string
       incidentThreadId?: string
       proposalId: string
       approvedOperationIds?: string[]
-    }): Promise<unknown> => {
-      return bridge.invoke('agent:approveRunbookAuthoringProposal', input)
+    }): Promise<JsonObject> => {
+      return bridge.invoke('agent:approveRunbookAuthoringProposal', input) as Promise<JsonObject>
     },
     rejectRunbookAuthoringProposal: async (input: {
       sessionId?: string
       incidentThreadId?: string
       proposalId: string
       reason?: string
-    }): Promise<unknown> => {
-      return bridge.invoke('agent:rejectRunbookAuthoringProposal', input)
+    }): Promise<JsonObject> => {
+      return bridge.invoke('agent:rejectRunbookAuthoringProposal', input) as Promise<JsonObject>
     },
     requestRunbookAuthoringRevision: async (input: {
       sessionId?: string
       incidentThreadId?: string
       proposalId: string
       requestedEdit: string
-    }): Promise<unknown> => {
-      return bridge.invoke('agent:requestRunbookAuthoringRevision', input)
+    }): Promise<JsonObject> => {
+      return bridge.invoke('agent:requestRunbookAuthoringRevision', input) as Promise<JsonObject>
     },
     restoreRunbookAuthoringProposal: async (input: {
       sessionId?: string
       incidentThreadId?: string
       proposalId: string
-    }): Promise<unknown> => {
-      return bridge.invoke('agent:restoreRunbookAuthoringProposal', input)
+    }): Promise<JsonObject> => {
+      return bridge.invoke('agent:restoreRunbookAuthoringProposal', input) as Promise<JsonObject>
     },
     onEvent: (
       // Structural events carry the full snapshot; coalesced streaming
@@ -405,10 +417,10 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
         | {
             sessionId: string
             kind: 'snapshot'
-            event: { type: string; timestamp: string; [key: string]: unknown }
-            snapshot?: Record<string, unknown>
+            event: JsonObject & { type: string; timestamp: string }
+            snapshot?: JsonObject
           }
-        | { sessionId: string; kind: 'message'; [key: string]: unknown }) => void,
+        | (JsonObject & { sessionId: string; kind: 'message' })) => void,
     ): (() => void) => {
       return createSubscription(bridge, 'bitsentry:agent:event', callback)
     },
@@ -530,8 +542,8 @@ export function createDesktopBitsentryApi({
       },
       getExecution: async (
         executionId: string,
-      ): Promise<Record<string, unknown> | null> => {
-        return bridge.invoke('runbooks:getExecution', { executionId }) as Promise<Record<string, unknown> | null>
+      ): Promise<JsonObject | null> => {
+        return bridge.invoke('runbooks:getExecution', { executionId }) as Promise<JsonObject | null>
       },
       cancelExecution: async (executionId: string): Promise<void> => {
         await bridge.invoke('runbooks:cancelExecution', { executionId })
@@ -541,7 +553,7 @@ export function createDesktopBitsentryApi({
           resultId: string
           executionId: string
           incidentThreadId?: string | null
-          execution: Record<string, unknown>
+          execution: JsonObject
           step?: { index: number; record: unknown }
         }) => void,
       ): (() => void) => {

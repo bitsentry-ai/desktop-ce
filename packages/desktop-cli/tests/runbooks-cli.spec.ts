@@ -1,13 +1,8 @@
-import { ChildProcess, spawn } from 'child_process'
+import { ChildProcess } from 'child_process'
 import { writeFileSync } from 'fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { runRunbooksCli } from '../src/cli/runbooks-cli'
-
-vi.mock('child_process', async (importOriginal) => ({
-  ...await importOriginal<typeof import('child_process')>(),
-  spawn: vi.fn(),
-}))
+import { runRunbooksCli, type DetachedWorkerSpawn } from '../src/cli/runRunbooksCli'
 
 describe('detached runbook CLI startup', () => {
   afterEach(() => {
@@ -16,12 +11,13 @@ describe('detached runbook CLI startup', () => {
   })
 
   function prepareWorker(publish: (startupFile: string, child: ChildProcess) => void) {
+    const spawnProcess = vi.fn<DetachedWorkerSpawn>()
     const output: string[] = []
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
       output.push(String(chunk))
       return true
     })
-    vi.mocked(spawn).mockImplementation((_command, args) => {
+    spawnProcess.mockImplementation((_command, args) => {
       const child = new ChildProcess()
       const flags = args as string[]
       const startupFile = flags[flags.indexOf('--startup-file') + 1]!
@@ -31,6 +27,8 @@ describe('detached runbook CLI startup', () => {
     const run = () => runRunbooksCli(
       async () => { throw new Error('Startup must not execute a runbook in this process') },
       ['node', 'bitsentry', 'runbooks', 'execute', '--runbook-id', 'synthetic', '--json'],
+      {},
+      spawnProcess,
     )
     return { run, result: () => JSON.parse(output.join('')) as unknown }
   }

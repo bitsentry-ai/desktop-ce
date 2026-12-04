@@ -1,8 +1,11 @@
+import { jsonObjectSchema } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { z } from "zod";
+import type { DbRow } from "../desktop/desktop-database-client";
 
-export type SqliteRow = Record<string, unknown>;
+export type SqliteRow = DbRow;
 
-export const jsonRecordSchema = z.record(z.string(), z.unknown());
+export const jsonRecordSchema = jsonObjectSchema;
 export const nullableJsonRecordSchema = jsonRecordSchema.nullable();
 const jsonRecordArraySchema = z.array(jsonRecordSchema);
 export const nullableJsonRecordArraySchema = jsonRecordArraySchema.nullable();
@@ -17,13 +20,13 @@ function sqliteJsonValueText(value: unknown): string | null {
 }
 
 export function sqliteJsonText(
-  value: Record<string, unknown> | null | undefined,
+  value: JsonInputObject | null | undefined,
 ): string | null {
   return sqliteJsonValueText(value);
 }
 
 export function sqliteJsonArrayText(
-  value: Array<Record<string, unknown>> | null | undefined,
+  value: Array<JsonObject> | null | undefined,
 ): string | null {
   return sqliteJsonValueText(value);
 }

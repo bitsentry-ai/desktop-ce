@@ -1,3 +1,4 @@
+import type { JsonInputObject } from '../json.types'
 import {
   configureDesktopPosthogRuntime,
   type DesktopPosthogApi,
@@ -47,7 +48,7 @@ export function syncDesktopAnalyticsUser(
 
 export function captureDesktopAnalyticsEvent(
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): void {
   getDesktopPosthogApi().captureDesktopAnalyticsEvent(event, properties)
 }

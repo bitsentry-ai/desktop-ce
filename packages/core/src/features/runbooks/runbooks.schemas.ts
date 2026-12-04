@@ -1,3 +1,4 @@
+import { jsonInputObjectSchema, jsonObjectSchema } from "../../shared/json";
 import { z } from "zod";
 import { errorSourceTypeSchema } from "../error-sources/error-sources.schemas";
 import { globalVariableKeySchema } from "./globals.schemas";
@@ -443,7 +444,7 @@ export const executionStepSchema = z.object({
   type: runbookActionTypeSchema,
   title: z.string(),
   status: executionStepStatusSchema,
-  input: z.record(z.string(), z.unknown()).optional(),
+  input: jsonObjectSchema.optional(),
   startedAt: z.string().optional(),
   completedAt: z.string().optional(),
   output: z.string().optional(),
@@ -459,8 +460,14 @@ export const executionStepSchema = z.object({
       }),
     )
     .optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  structuredOutput: z.record(z.string(), z.unknown()).optional(),
+  metadata: jsonObjectSchema.optional(),
+  structuredOutput: jsonObjectSchema.optional(),
+});
+
+const snapshotStepSchema = executionStepSchema.extend({
+  input: jsonInputObjectSchema.optional(),
+  metadata: jsonInputObjectSchema.optional(),
+  structuredOutput: jsonInputObjectSchema.optional(),
 });
 
 // Execution summary schema (for list view)
@@ -635,6 +642,8 @@ export const runbookWorkerExecutionContextResponseSchema = z.object({
   resolvedGlobals: runbookResolvedGlobalsSchema,
 });
 
+export const executionSnapshotSchema = executionDetailSchema.extend({ steps: z.array(snapshotStepSchema) });
+
 export const runbookWorkerSnapshotUpdateRequestSchema = z.object({
   snapshot: executionDetailSchema,
   runtimeId: z.string().trim().min(1),
@@ -663,6 +672,8 @@ export type LogFilterConfig = z.infer<typeof logFilterConfigSchema>;
 export type RunbookActionRecord = z.infer<typeof runbookActionRecordSchema>;
 export type RunbookRecord = z.infer<typeof runbookRecordSchema>;
 export type RunbookExecutionStepRecord = z.infer<typeof executionStepSchema>;
+export type RunbookExecutionSnapshotStep = z.infer<typeof snapshotStepSchema>;
+export type RunbookExecutionSnapshot = z.infer<typeof executionSnapshotSchema>;
 export type RunbookExecutionRecord = z.infer<typeof executionDetailSchema>;
 export type RunbookTriggerContext = z.infer<typeof runbookTriggerContextSchema>;
 export type TelemetryActionConfig = z.infer<typeof telemetryActionConfigSchema>;

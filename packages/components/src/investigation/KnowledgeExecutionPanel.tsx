@@ -1,5 +1,7 @@
+import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
+import { useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../services/context";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { RunbookRecord, RunbookExecutionRecord } from "../services/contracts";
@@ -26,7 +28,7 @@ function describeAction(action: RunbookAction): string {
   if (action.prompt) return action.prompt;
   return [action.pluginId, action.pluginActionId].filter(Boolean).join(":");
 }
-const STATUS_LABEL_KEYS: Record<string, string> = { claim_expired: "claimExpired" };
+const STATUS_LABEL_KEYS = new Map<string, string>(Object.entries({ claim_expired: "claimExpired" } satisfies Record<string, string>));
 function statusVariant(status: string): "success" | "destructive" | "info" | "secondary" {
   if (status === "completed") return "success";
   if (status === "failed" || status === "claim_expired") return "destructive";
@@ -65,7 +67,7 @@ function ExecutionResult({ execution }: { execution: RunbookExecutionRecord }) {
   return <div className="space-y-2 rounded-lg border border-border bg-card p-3">
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-sm font-medium">{execution.runbookTitle}</span>
-      <Badge variant={statusVariant(execution.status)}>{t(`common.incidentArtifactsRail.status.${STATUS_LABEL_KEYS[execution.status] ?? execution.status}`)}</Badge>
+      <Badge variant={statusVariant(execution.status)}>{t(`common.incidentArtifactsRail.status.${STATUS_LABEL_KEYS.get(execution.status) ?? execution.status}`)}</Badge>
       {took !== null && <span className="text-xs text-muted-foreground">{t("incidents.knowledge.duration", { time: took })}</span>}
     </div>
     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("incidents.knowledge.output")}</p>
@@ -84,44 +86,46 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const { runbooks } = useBitsentryServices();
   const { t } = useTranslation();
   const parametersId = useId();
-  const [catalog, setCatalog] = useState<RunbookRecord[]>([]);
-  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const queryOptions = { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } as const;
+  const catalogQuery = useQuery({
+    ...queryOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "knowledge-runbooks", threadId],
+    queryFn: () => runbooks.list(),
+    enabled: active,
+    refetchInterval: active ? 5000 : false,
+    refetchIntervalInBackground: true,
+  });
+  const catalog = catalogQuery.data ?? [];
+  const catalogLoaded = catalogQuery.isFetched;
   const [selected, setSelected] = useState<RunbookRecord | null>(null);
   const [parameters, setParameters] = useState("{}");
   const [approved, setApproved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loadError, setLoadError] = useState(false);
   const [executeError, setExecuteError] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
   const [executionId, setExecutionId] = useState<string | null>(null);
-  const [execution, setExecution] = useState<RunbookExecutionRecord | null>(null);
-  const currentExecution = execution?.executionId === executionId ? execution : null;
+  const executionQuery = useQuery({
+    ...queryOptions,
+    queryKey: [CE_QUERY_KEY_PREFIX, "knowledge-execution", executionId],
+    enabled: executionId !== null,
+    queryFn: () => executionId === null ? null : runbooks.getExecution(executionId),
+    refetchInterval: 2000,
+    refetchIntervalInBackground: true,
+  });
+  const currentExecution = executionQuery.data;
+  const loadError = catalogQuery.isError || executionQuery.isError;
   // One explicit Run click owns one key: it is kept only while that same click is retried, and dropped once it is accepted.
   const attempt = useRef<{ canonical: string; nonce: string } | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    let alive = true;
-    const refresh = async () => { try { const rows = await runbooks.list(); if (alive) { setCatalog(rows); setCatalogLoaded(true); setLoadError(false); } } catch { if (alive) { setCatalogLoaded(true); setLoadError(true); } } };
-    void refresh(); const timer = setInterval(() => { void refresh(); }, 5000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [runbooks, active]);
   // The approval covers exactly the steps that were shown. When they change, or the runbook disappears, it no longer applies.
-  useEffect(() => {
-    if (!selected) return;
+  if (selected) {
     const fresh = catalog.find((row) => row.id === selected.id);
-    if (fresh !== undefined && sameReviewedSteps(fresh, selected)) return;
-    setSelected(fresh ?? null); setApproved(false); setChanged(true);
-  }, [catalog, selected]);
-  useEffect(() => {
-    if (!executionId) return;
-    let alive = true;
-    // A new run must not show the previous run's status and output while its own record loads.
-    setExecution(null);
-    const refresh = async () => { try { const value = await runbooks.getExecution(executionId); if (alive) { setExecution(value); setLoadError(false); } } catch { if (alive) setLoadError(true); } };
-    void refresh(); const timer = setInterval(() => { void refresh(); }, 2000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [executionId, runbooks]);
+    if (fresh === undefined || !sameReviewedSteps(fresh, selected)) {
+      setSelected(fresh ?? null);
+      setApproved(false);
+      setChanged(true);
+    }
+  }
   async function execute() {
     if (!selected || !approved || disabled || busy) return;
     setBusy(true); setExecuteError(false); setRefusal(null);
@@ -164,7 +168,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
 /** The server's plain reason when the member's role refused the run; other failures keep the generic message. */
 function permissionRefusal(error: unknown): string | null {
   if (!(error instanceof Error) || typeof error !== "object") return null;
-  const data: unknown = Reflect.get(error, "data");
-  const code: unknown = typeof data === "object" && data !== null ? Reflect.get(data, "code") : undefined;
-  return code === "FORBIDDEN" ? error.message : null;
+  const data: unknown = "data" in error ? error.data : undefined;
+  if (typeof data !== "object" || data === null || !("code" in data)) return null;
+  return data.code === "FORBIDDEN" ? error.message : null;
 }

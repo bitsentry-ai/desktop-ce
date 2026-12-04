@@ -1,3 +1,4 @@
+import type { JsonInputObject } from "../../../../../shared/json";
 import type { DiagnosisLlmProviderKey } from "../../../../diagnosis/contracts";
 
 /**
@@ -13,7 +14,7 @@ export interface EvidenceVerificationRequest {
   ruleLevel?: number;
   ruleGroups?: string[];
   category?: string;
-  entrySource: Record<string, unknown>;
+  entrySource: JsonInputObject;
   entryTimestamp: Date;
   agentName?: string;
   agentIp?: string;
@@ -28,7 +29,7 @@ export interface EvidenceVerificationResult {
   passed: boolean;
   verificationMethod?: string;
   evidenceSourcesUsed?: string[];
-  evidenceQueries?: Array<Record<string, unknown>>;
+  evidenceQueries?: Array<JsonInputObject>;
   providerUsed?: DiagnosisLlmProviderKey;
   modelUsed?: string;
 }

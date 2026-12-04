@@ -1,7 +1,6 @@
 import { create } from "zustand";
-import type { CitationCommentEditorState } from "../../chat/CitationControls";
+import { joinCitations, separateCitations, withCitationComment, type AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
 import type { CitationSourceAnchor } from "../../chat/citationDom";
-import { joinCitations, separateCitations, withCitationComment, type AssistantCitation } from "../../chat/citations";
 
 /** The citation whose comment editor is open in an incident's composer. */
 interface OpenCitationComment {
@@ -67,13 +66,21 @@ export const useIncidentDraftStore = create<IncidentDraftStore>()((set) => ({
   },
   setComposedDraft: (incidentId, text) => {
     const separated = separateCitations(text);
-    set((state) => ({
-      drafts: separated.prompt === "" ? withoutKey(state.drafts, incidentId) : { ...state.drafts, [incidentId]: separated.prompt },
-      citations: separated.citations.length === 0
-        ? withoutKey(state.citations, incidentId)
-        : { ...state.citations, [incidentId]: separated.citations },
-      openComments: withoutKey(state.openComments, incidentId),
-    }));
+    set((state) => {
+      let drafts = withoutKey(state.drafts, incidentId);
+      if (separated.prompt !== "") {
+        drafts = { ...state.drafts, [incidentId]: separated.prompt };
+      }
+      let citations = withoutKey(state.citations, incidentId);
+      if (separated.citations.length > 0) {
+        citations = { ...state.citations, [incidentId]: separated.citations };
+      }
+      return {
+        drafts,
+        citations,
+        openComments: withoutKey(state.openComments, incidentId),
+      };
+    });
   },
 }));
 
@@ -103,13 +110,22 @@ export function addIncidentCitation(incidentId: string, citation: AssistantCitat
 
 const NO_CITATIONS: AssistantCitation[] = [];
 
+interface IncidentCitationEditor {
+  open: boolean
+  sourceAnchor?: CitationSourceAnchor
+  onOpenChange(next: boolean): void
+  onCancel(): void
+}
+
+export interface IncidentCitationController {
+  citations: AssistantCitation[]
+  onRemoveCitation(index: number): void
+  onCitationCommentChange(index: number, comment: string | undefined): void
+  citationCommentEditor(index: number): IncidentCitationEditor
+}
+
 /** An incident's quotes and the composer callbacks that remove one, change its comment, or open its comment editor. */
-export function useIncidentCitations(incidentId: string): {
-  citations: AssistantCitation[];
-  onRemoveCitation: (index: number) => void;
-  onCitationCommentChange: (index: number, comment: string | undefined) => void;
-  citationCommentEditor: (index: number) => Omit<CitationCommentEditorState, "onSave" | "onSaveAndSend" | "restoreFocusRef">;
-} {
+export function useIncidentCitations(incidentId: string): IncidentCitationController {
   const citations = useIncidentDraftStore((state) => state.citations[incidentId] ?? NO_CITATIONS);
   const openComment = useIncidentDraftStore((state) => state.openComments[incidentId] as OpenCitationComment | undefined);
   const setCitations = useIncidentDraftStore((state) => state.setCitations);

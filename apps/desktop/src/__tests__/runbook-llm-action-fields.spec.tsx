@@ -4,9 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { RunbookLlmActionFields } from '@bitsentry-ce/components/desktop/runbook/RunbookLlmActionFields'
+import { ACTION_META } from '@bitsentry-ce/components/desktop/runbook/actionHelpers'
 import type {
   LlmModelOption,
-  RunbookActionTypeFieldsProps,
 } from '@bitsentry-ce/components/desktop/runbook/RunbookActionFieldShared'
 import type { RunbookActionRecord } from '@bitsentry-ce/components/services'
 
@@ -16,9 +16,7 @@ const modelOptions: LlmModelOption[] = [{
   label: 'GPT-5.6 Terra',
 }]
 
-const actionMeta = {
-  llm: { fieldLabelKey: 'Prompt', fieldPlaceholderKey: 'Prompt' },
-} as unknown as RunbookActionTypeFieldsProps['actionMeta']
+const actionMeta = ACTION_META
 
 function renderFields(action: RunbookActionRecord, onActionChange = vi.fn()) {
   render(

@@ -1,5 +1,6 @@
+import type { JsonObject } from "../../shared/json";
 import { randomUUID } from 'crypto'
-import type { DbClient } from '../desktop/desktop-database-client'
+import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
 import type { ErrorEvent, ErrorEventQuery } from './desktop-error-sources.types'
 import {
   nullableJsonRecordArraySchema,
@@ -22,24 +23,28 @@ export interface UpsertErrorEventInput {
   message?: string | null
   exceptionType?: string | null
   exceptionValue?: string | null
-  exceptionMechanism?: Record<string, unknown> | null
-  stacktrace?: Record<string, unknown> | null
-  inAppFrames?: Array<Record<string, unknown>> | null
-  tags?: Record<string, unknown> | null
-  contexts?: Record<string, unknown> | null
-  userContext?: Record<string, unknown> | null
-  requestContext?: Record<string, unknown> | null
+  exceptionMechanism?: JsonObject | null
+  stacktrace?: JsonObject | null
+  inAppFrames?: Array<JsonObject> | null
+  tags?: JsonObject | null
+  contexts?: JsonObject | null
+  userContext?: JsonObject | null
+  requestContext?: JsonObject | null
   environment?: string | null
   release?: string | null
   serverName?: string | null
   traceId?: string | null
   requestId?: string | null
   transactionName?: string | null
-  additionalMetadata?: Record<string, unknown> | null
+  additionalMetadata?: JsonObject | null
+}
+
+export interface ErrorEventDatabase {
+  errorEvent: Pick<DbClient["errorEvent"], "create" | "findUnique" | "findMany" | "update" | "count">;
 }
 
 export class SqliteErrorEventsRepositoryAdapter {
-  constructor(private readonly db: DbClient) {}
+  constructor(private readonly db: ErrorEventDatabase) {}
 
   async upsert(input: UpsertErrorEventInput): Promise<ErrorEvent> {
     const existing = await this.db.errorEvent.findUnique({
@@ -81,7 +86,7 @@ export class SqliteErrorEventsRepositoryAdapter {
   async list(query: ErrorEventQuery): Promise<{ data: ErrorEvent[]; total: number }> {
     const take = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 50)))
     const skip = Math.max(0, Math.trunc(query.offset ?? 0))
-    const where: Record<string, unknown> = { sourceId: query.sourceId }
+    const where: WhereInput = { sourceId: query.sourceId }
     if (query.issueId !== undefined && query.issueId.length > 0) {
       where.issueId = query.issueId
     }
@@ -154,7 +159,7 @@ export class SqliteErrorEventsRepositoryAdapter {
     }
   }
 
-  private toEventData(input: UpsertErrorEventInput): Record<string, unknown> {
+  private toEventData(input: UpsertErrorEventInput): DbRow {
     return {
       sourceId: input.sourceId,
       issueId: input.issueId,

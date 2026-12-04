@@ -1,3 +1,6 @@
+import type { JsonObject } from '../json.types'
+import { z } from "zod";
+
 // Common types
 export interface PaginationResponse<T> {
   data: T[];
@@ -192,8 +195,8 @@ export interface AgentHealth {
   networkIn?: number;
   networkOut?: number;
   uptime?: number;
-  errors?: Record<string, unknown>;
-  warnings?: Record<string, unknown>;
+  errors?: JsonObject;
+  warnings?: JsonObject;
   createdAt: string;
   updatedAt: string;
 }
@@ -208,7 +211,7 @@ export interface Agent {
   hostname?: string;
   ipAddress?: string;
   operatingSystem?: string;
-  configuration?: Record<string, unknown>;
+  configuration?: JsonObject;
   capabilities: string[];
   lastHeartbeat?: string;
   lastSeen?: string;
@@ -226,7 +229,7 @@ export interface CreateAgent {
   hostname?: string;
   ipAddress?: string;
   operatingSystem?: string;
-  configuration?: Record<string, unknown>;
+  configuration?: JsonObject;
   capabilities: string[];
 }
 
@@ -239,7 +242,7 @@ export interface UpdateAgent {
   hostname?: string;
   ipAddress?: string;
   operatingSystem?: string;
-  configuration?: Record<string, unknown>;
+  configuration?: JsonObject;
   capabilities?: string[];
 }
 
@@ -260,8 +263,8 @@ export interface AgentHeartbeat {
     networkIn?: number;
     networkOut?: number;
     uptime?: number;
-    errors?: Record<string, unknown>;
-    warnings?: Record<string, unknown>;
+    errors?: JsonObject;
+    warnings?: JsonObject;
   };
 }
 
@@ -425,7 +428,7 @@ export interface ActivityTimeline {
   description: string;
   severity?: string;
   timestamp: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
   user?: {
     id: number;
     firstName?: string;
@@ -531,7 +534,7 @@ export interface Notification {
   userId: number;
   createdAt: string;
   updatedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface NotificationQuery {
@@ -557,7 +560,7 @@ export interface CreateNotification {
   type: "info" | "warning" | "error" | "success";
   severity: TicketSeverity;
   userId: number;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 // Threat Intelligence
@@ -572,7 +575,7 @@ export interface ThreatIntelligence {
   recommendations: string[];
   createdAt: string;
   updatedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 type ThreatType = "MALWARE" | "PHISHING" | "VULNERABILITY" | "EXPLOIT" | "IOC" | "TTPs";
@@ -601,7 +604,7 @@ export interface CreateThreat {
   indicators: string[];
   affectedSystems: string[];
   recommendations: string[];
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface UpdateThreat {
@@ -612,7 +615,7 @@ export interface UpdateThreat {
   indicators?: string[];
   affectedSystems?: string[];
   recommendations?: string[];
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 // Reports
@@ -628,7 +631,7 @@ export interface ReportTemplate {
     | "TECHNICAL"
     | "CUSTOM";
   format: "PDF" | "CSV" | "JSON" | "HTML";
-  parameters: Record<string, unknown>;
+  parameters: JsonObject;
   createdAt: string;
 }
 
@@ -638,7 +641,7 @@ export interface Report {
   name: string;
   status: "PENDING" | "GENERATING" | "COMPLETED" | "FAILED";
   format: string;
-  parameters: Record<string, unknown>;
+  parameters: JsonObject;
   filePath?: string;
   createdAt: string;
   completedAt?: string;
@@ -652,13 +655,13 @@ export interface ScheduledReport {
   enabled: boolean;
   lastRun?: string;
   nextRun: string;
-  parameters: Record<string, unknown>;
+  parameters: JsonObject;
   createdAt: string;
 }
 
 export interface GenerateReportRequest {
   templateId: string;
-  parameters: Record<string, unknown>;
+  parameters: JsonObject;
   format?: string;
 }
 
@@ -671,12 +674,26 @@ export interface ReportQuery {
   sortBy?: string;
   sortOrder?: "asc" | "desc";
 }
+export const providerKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "openai_compatible",
+  "anthropic",
+  "gemini",
+  "openrouter",
+]);
+export const providerTypeSchema = z.enum([
+  "research_lab",
+  "third_party",
+  "self_hosted",
+]);
 
 export interface CreateReport {
   templateId: string;
   name: string;
   format: "PDF" | "CSV" | "JSON" | "HTML";
-  parameters: Record<string, unknown>;
+  parameters: JsonObject;
 }
 
 // Integrations
@@ -705,7 +722,7 @@ export interface IntegrationHealth {
   status: string;
   responseTime?: number;
   lastChecked: string;
-  errors?: Record<string, unknown>;
+  errors?: JsonObject;
   createdAt: string;
   updatedAt: string;
 }
@@ -715,11 +732,11 @@ export interface Integration {
   name: string;
   type: IntegrationType;
   status: IntegrationStatus;
-  configuration: Record<string, unknown>;
-  credentials?: Record<string, unknown>;
+  configuration: JsonObject;
+  credentials?: JsonObject;
   healthCheck?: IntegrationHealth;
   lastSync?: string;
-  errors?: Record<string, unknown>;
+  errors?: JsonObject;
   createdAt: string;
   updatedAt: string;
 }
@@ -743,7 +760,7 @@ export interface IntegrationQuery {
 // Settings
 export interface SystemSetting {
   key: string;
-  value: string | number | boolean | Record<string, unknown>;
+  value: string | number | boolean | JsonObject;
   type: "string" | "number" | "boolean" | "json";
   description?: string;
   category: string;
@@ -808,7 +825,7 @@ export interface AlertRuleDto {
   severity: string[];
   channels: string[];
   recipients: string[];
-  conditions: Record<string, unknown>;
+  conditions: JsonObject;
 }
 
 export interface AllSettingsDto {
@@ -820,14 +837,8 @@ export interface AllSettingsDto {
 
 // LLM Provider Types
 export type ProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter";
-export type ProviderType = "research_lab" | "third_party" | "self_hosted";
+  z.infer<typeof providerKeySchema>;
+export type ProviderType = z.infer<typeof providerTypeSchema>;
 
 export interface LLMProviderDto {
   id: string;
@@ -894,8 +905,8 @@ export interface UserSettings {
   timezone: string;
   emailNotifications: boolean;
   slackNotifications: boolean;
-  dashboardLayout: Record<string, unknown>;
-  preferences: Record<string, unknown>;
+  dashboardLayout: JsonObject;
+  preferences: JsonObject;
 }
 
 // Audit Logs
@@ -908,7 +919,7 @@ export interface AuditLog {
   userEmail?: string;
   ipAddress?: string;
   userAgent?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
   createdAt: string;
 }
 
@@ -1013,9 +1024,9 @@ export interface Incident {
   assignedToId?: number;
   reporterId: number;
   affectedSystems?: string[];
-  evidenceData?: Record<string, unknown>;
+  evidenceData?: JsonObject;
   mitigation?: string;
-  timeline?: Record<string, unknown>[];
+  timeline?: JsonObject[];
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
@@ -1054,7 +1065,7 @@ export interface ActivityDto {
   description: string;
   severity?: string;
   timestamp: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
   user?: {
     id: number;
     firstName?: string;
@@ -1123,7 +1134,7 @@ export interface ThreatIntelligenceDto {
   recommendations: string[];
   createdAt: string;
   updatedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
   attackVectors?: { name: string; count: number }[];
   threatSources?: {
     country: string;

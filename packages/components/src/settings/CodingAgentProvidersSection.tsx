@@ -1,15 +1,19 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { JsonInputObject } from '../json.types'
+import { useState, useCallback, useMemo } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
 import { Badge } from '@bitsentry-ce/components/ui/badge'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useDebouncedAutoSave } from '@bitsentry-ce/components/hooks/useDebouncedAutoSave'
+import { refreshDesktopProviderConfigs } from '../desktop/useDesktopProviderConfigs'
 import {
   filterSelectableModelIds,
   getCatalogModelIds,
   getModelDisplayName,
-} from '@bitsentry-ce/components/llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { useTranslation } from '@bitsentry-ce/i18n'
-import { resolveSyncedDefaultModel } from './model-selection'
+import { resolveSyncedDefaultModel } from './resolveSyncedDefaultModel'
 import { settingsDescriptionClass, settingsPageTitleClass } from './SettingsRow'
 import {
   mergeDiscoveredModelIds,
@@ -22,15 +26,16 @@ import {
   type DesktopCliProbeResult,
   type DesktopLocalLlmSettings,
 } from '../services/desktop-api'
+import { z } from "zod";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ) => void
 
 type CaptureRendererException = (
   error: unknown,
-  context?: Record<string, unknown>,
+  context?: JsonInputObject,
 ) => void
 
 type DesktopLlmApi = NonNullable<DesktopBitsentryApi['llm']> & {
@@ -65,6 +70,25 @@ function getDesktopLlmApi(): DesktopLlmApi {
   return desktopApi.llm as DesktopLlmApi
 }
 
+function isDesktopCliProbeResult(value: unknown): value is DesktopCliProbeResult {
+  if (typeof value !== 'object' || value === null) return false
+  return 'status' in value && (value.status === 'ready' || value.status === 'warning' || value.status === 'error') &&
+    'installed' in value && typeof value.installed === 'boolean' &&
+    'auth' in value && typeof value.auth === 'object' && value.auth !== null
+}
+
+function optionalProbe(value: unknown): DesktopCliProbeResult | undefined {
+  return isDesktopCliProbeResult(value) ? value : undefined
+}
+
+function isProviderSettingsRecord(value: unknown): value is ProviderSettingsRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Object.values(value).every((config) => {
+    if (typeof config !== 'object' || config === null) return false
+    return !('model' in config) || typeof config.model === 'string'
+  })
+}
+
 interface CodingAgentProviderState {
   enabled: boolean
   binaryPath: string
@@ -75,8 +99,14 @@ interface CodingAgentProviderState {
   probe?: DesktopCliProbeResult
   probing: boolean
 }
+export const providerIdSchema = z.enum([
+  "codex",
+  "cursor",
+  "claude_code",
+  "opencode",
+]);
 
-export type ProviderId = 'codex' | 'cursor' | 'claude_code' | 'opencode'
+export type ProviderId = z.infer<typeof providerIdSchema>
 type ProviderStateSetter = React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
 
 interface ProviderMeta {
@@ -113,11 +143,6 @@ const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   },
 }
 
-const LLM_PROVIDERS_UPDATED_EVENT = 'bitsentry:llm-providers-updated'
-
-function notifyLlmProvidersUpdated(): void {
-  window.dispatchEvent(new Event(LLM_PROVIDERS_UPDATED_EVENT))
-}
 
 interface CliArgParserState {
   args: string[]
@@ -296,6 +321,8 @@ function createSettingsPatch(provider: ProviderId, state: CodingAgentProviderSta
 interface ProviderPanelProps {
   meta: ProviderMeta
   state: CodingAgentProviderState
+  availableModels: string[]
+  loaded: boolean
   setState: React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
   isPrimary: boolean
   isPrimarySelectionPending: boolean
@@ -305,7 +332,6 @@ interface ProviderPanelProps {
   onProbe: (state: CodingAgentProviderState) => Promise<void> | void
   onSyncModels: () => Promise<number>
   onModelChange: (model: string) => Promise<void> | void
-  autosaveBaselineKey: unknown
 }
 
 type SyncState = 'idle' | 'syncing' | 'synced' | 'error'
@@ -702,6 +728,8 @@ function ProviderPanelBody({
 function ProviderPanel({
   meta,
   state,
+  availableModels,
+  loaded,
   setState,
   isPrimary,
   isPrimarySelectionPending,
@@ -711,7 +739,6 @@ function ProviderPanel({
   onProbe,
   onSyncModels,
   onModelChange,
-  autosaveBaselineKey,
 }: ProviderPanelProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -735,21 +762,28 @@ function ProviderPanel({
     }),
     [binaryPath, codexArgs, enabled, opencodeArgs],
   )
-  useDebouncedAutoSave(persistable, async () => {
-    await onSave(state)
-  }, {
-    baselineKey: autosaveBaselineKey,
+  const { schedule } = useDebouncedAutoSave({
+    value: persistable,
+    onSave: (next) => onSave({ ...state, ...next }),
   })
-
-  async function handleDetectAndProbe(): Promise<void> {
-    const detectedPath = await onDetect()
-    if (detectedPath !== null && detectedPath.length > 0) {
-      await onProbe({ ...state, enabled: true, binaryPath: detectedPath })
-      return
+  const editProvider: ProviderStateSetter = (action) => {
+    const next = typeof action === 'function' ? action(state) : action
+    setState(action)
+    if (next.binaryPath !== binaryPath || next.enabled !== enabled || next.codexArgs !== codexArgs || next.opencodeArgs !== opencodeArgs) {
+      schedule({ enabled: next.enabled, binaryPath: next.binaryPath, codexArgs: next.codexArgs, opencodeArgs: next.opencodeArgs })
     }
-
-    await onProbe(state)
   }
+
+  const detection = useMutation({
+    mutationFn: onDetect,
+    networkMode: 'always',
+    onSuccess: async (detectedPath) => {
+      if (!detectedPath) { await onProbe(state); return }
+      const next = { ...state, enabled: true, binaryPath: detectedPath }
+      editProvider(next)
+      await onProbe(next)
+    },
+  })
 
   async function handleSyncClick(): Promise<void> {
     setSyncState('syncing')
@@ -768,7 +802,7 @@ function ProviderPanel({
 
   function handleExtraArgsChange(value: string): void {
     const parsedArgs = parseCliArgsInput(value)
-    setState((prev) => {
+    editProvider((prev) => {
       if (meta.id === 'codex') {
         if (areStringArraysEqual(prev.codexArgs, parsedArgs)) {
           return prev
@@ -796,17 +830,17 @@ function ProviderPanel({
         }}
       />
 
-      {expanded && (
+      {expanded && loaded && (
         <ProviderPanelBody
           meta={meta}
-          state={state}
-          setState={setState}
+          state={{ ...state, availableModels }}
+          setState={editProvider}
           syncState={syncState}
           syncMessage={syncMessage}
           isPrimary={isPrimary}
           isPrimarySelectionPending={isPrimarySelectionPending}
           onSetPrimary={onSetPrimary}
-          onDetectAndProbe={handleDetectAndProbe}
+          onDetectAndProbe={async () => { await detection.mutateAsync() }}
           onSyncClick={handleSyncClick}
           onModelChange={onModelChange}
           onExtraArgsChange={handleExtraArgsChange}
@@ -862,8 +896,6 @@ export function CodingAgentProvidersSection({
     availableModels: PROVIDER_META.cursor.defaultModels,
     probing: false,
   })
-  const [autosaveBaselineRevision, setAutosaveBaselineRevision] = useState(0)
-
   const getProviderSetter = useCallback((provider: ProviderId): ProviderStateSetter => {
     switch (provider) {
       case 'claude_code':
@@ -890,73 +922,70 @@ export function CodingAgentProvidersSection({
     }
   }, [claudeCode.model, codex.model, cursor.model, opencode.model])
 
-  useEffect(() => {
-    const llmApi = getDesktopLlmApi()
+  const queryClient = useQueryClient()
+  const { data: settingsResult } = useQuery({
+    queryKey: [CE_QUERY_KEY_PREFIX, 'coding-agent-settings'],
+    queryFn: async () => {
+      const llmApi = getDesktopLlmApi()
+      return Promise.allSettled([llmApi.local.getSettings(), llmApi.getProviders()] as const)
+    },
+    networkMode: 'always',
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+  const [appliedSettings, setAppliedSettings] = useState<typeof settingsResult>()
+  if (settingsResult !== undefined && settingsResult !== appliedSettings) {
+    setAppliedSettings(settingsResult)
+    const localSettings = settingsResult[0]
+    if (localSettings.status === 'fulfilled') {
+      const settings: DesktopLocalLlmSettings = localSettings.value
+      setClaudeCode((prev) => ({
+        ...prev,
+        enabled: settings.claudeCode.enabled,
+        binaryPath: settings.claudeCode.binaryPath,
+        probe: optionalProbe(settings.claudeCode.lastProbe),
+      }))
+      setCodex((prev) => ({
+        ...prev,
+        enabled: settings.codex.enabled,
+        binaryPath: settings.codex.binaryPath,
+        codexArgs: settings.codex.codexArgs,
+        probe: optionalProbe(settings.codex.lastProbe),
+      }))
+      setOpenCode((prev) => ({
+        ...prev,
+        enabled: settings.opencode.enabled,
+        binaryPath: settings.opencode.binaryPath,
+        opencodeArgs: settings.opencode.opencodeArgs,
+        probe: optionalProbe(settings.opencode.lastProbe),
+      }))
+      setCursor((prev) => ({
+        ...prev,
+        enabled: settings.cursor.enabled,
+        binaryPath: settings.cursor.binaryPath,
+        probe: optionalProbe(settings.cursor.lastProbe),
+      }))
+    }
 
-    void (async () => {
-      const settingsResult = await Promise.allSettled([
-        llmApi.local.getSettings(),
-        llmApi.getProviders(),
-      ] as const)
+    const providerSettingsResult = settingsResult[1]
+    if (providerSettingsResult.status === 'fulfilled') {
+      const providerSettings = isProviderSettingsRecord(providerSettingsResult.value) ? providerSettingsResult.value : {}
+      applySavedModel(setClaudeCode, 'claude_code', providerSettings.claude_code?.model ?? '')
+      applySavedModel(setCodex, 'codex', providerSettings.codex?.model ?? '')
+      applySavedModel(setOpenCode, 'opencode', providerSettings.opencode?.model ?? '')
+      applySavedModel(setCursor, 'cursor', providerSettings.cursor?.model ?? '')
+    }
 
-      const localSettings = settingsResult[0]
-      if (localSettings.status === 'fulfilled') {
-        const settings: DesktopLocalLlmSettings = localSettings.value
-        setClaudeCode((prev) => ({
-          ...prev,
-          enabled: settings.claudeCode.enabled,
-          binaryPath: settings.claudeCode.binaryPath,
-          probe: settings.claudeCode.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-        setCodex((prev) => ({
-          ...prev,
-          enabled: settings.codex.enabled,
-          binaryPath: settings.codex.binaryPath,
-          codexArgs: settings.codex.codexArgs,
-          probe: settings.codex.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-        setOpenCode((prev) => ({
-          ...prev,
-          enabled: settings.opencode.enabled,
-          binaryPath: settings.opencode.binaryPath,
-          opencodeArgs: settings.opencode.opencodeArgs,
-          probe: settings.opencode.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-        setCursor((prev) => ({
-          ...prev,
-          enabled: settings.cursor.enabled,
-          binaryPath: settings.cursor.binaryPath,
-          probe: settings.cursor.lastProbe as DesktopCliProbeResult | undefined,
-        }))
-      }
-
-      const providerSettingsResult = settingsResult[1]
-      if (providerSettingsResult.status === 'fulfilled') {
-        const providerSettings = providerSettingsResult.value as ProviderSettingsRecord
-        applySavedModel(setClaudeCode, 'claude_code', providerSettings.claude_code?.model ?? '')
-        applySavedModel(setCodex, 'codex', providerSettings.codex?.model ?? '')
-        applySavedModel(setOpenCode, 'opencode', providerSettings.opencode?.model ?? '')
-        applySavedModel(setCursor, 'cursor', providerSettings.cursor?.model ?? '')
-      }
-
-      if (
-        localSettings.status === 'fulfilled' ||
-        providerSettingsResult.status === 'fulfilled'
-      ) {
-        setAutosaveBaselineRevision((current) => current + 1)
-      }
-    })().catch(() => {
-        // Settings not available yet
-      })
-  }, [])
+  }
 
   const handleSave = useCallback(
     async (provider: ProviderId, state: CodingAgentProviderState) => {
       const llmApi = getDesktopLlmApi()
       await llmApi.local.saveSettings(createSettingsPatch(provider, state))
-      notifyLlmProvidersUpdated()
+      void refreshDesktopProviderConfigs(queryClient)
     },
-    [],
+    [queryClient],
   )
 
   const handleDetect = useCallback(
@@ -967,16 +996,6 @@ export function CodingAgentProvidersSection({
         preferredBinaryPath,
       )
       if (result !== null && result.length > 0) {
-        // Auto-enable when the binary is detected — no need to make the user
-        // tick the checkbox manually.
-        const setter = getProviderSetter(provider)
-        setter((prev) => {
-          if (prev.binaryPath === result && prev.enabled) {
-            return prev
-          }
-
-          return { ...prev, binaryPath: result, enabled: true }
-        })
         captureDesktopAnalyticsEvent('desktop_coding_agent_detected', {
           provider,
           binary_path_present: true,
@@ -1011,7 +1030,6 @@ export function CodingAgentProvidersSection({
     [
       captureDesktopAnalyticsEvent,
       captureRendererException,
-      getProviderSetter,
       t,
       toast,
     ],
@@ -1081,13 +1099,13 @@ export function CodingAgentProvidersSection({
     async (provider: ProviderId, model: string) => {
       const llmApi = getDesktopLlmApi()
       await llmApi.saveProvider(provider, { model })
-      notifyLlmProvidersUpdated()
+      void refreshDesktopProviderConfigs(queryClient)
       captureDesktopAnalyticsEvent('desktop_coding_agent_model_selected', {
         provider,
         has_model: model.length > 0,
       })
     },
-    [captureDesktopAnalyticsEvent],
+    [captureDesktopAnalyticsEvent, queryClient],
   )
 
   const handleSyncModels = useCallback(
@@ -1112,12 +1130,8 @@ export function CodingAgentProvidersSection({
       if (detectedModels.length > 0) {
         baseModels = detectedModels
       }
-      const models = filterSelectableModelIds(
-        provider,
-        detectedModels.length > 0
-          ? detectedModels
-          : [...baseModels, currentModel],
-      )
+      const candidateModels = detectedModels.length > 0 ? detectedModels : [...baseModels, currentModel];
+      const models = filterSelectableModelIds(provider, candidateModels)
       if (detectedModels.length > 0) {
         publishDiscoveredModels(provider, models)
       }
@@ -1131,7 +1145,7 @@ export function CodingAgentProvidersSection({
         availableModels: models,
         ...(nextModel !== currentModel ? { model: nextModel } : {}),
       })
-      notifyLlmProvidersUpdated()
+      void refreshDesktopProviderConfigs(queryClient)
       captureDesktopAnalyticsEvent('desktop_coding_agent_models_synced', {
         provider,
         model_count: models.length,
@@ -1146,6 +1160,7 @@ export function CodingAgentProvidersSection({
       captureRendererException,
       getProviderModel,
       getProviderSetter,
+      queryClient,
     ],
   )
 
@@ -1166,10 +1181,9 @@ export function CodingAgentProvidersSection({
       <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
         <ProviderPanel
           meta={PROVIDER_META.codex}
-          state={{
-            ...codex,
-            availableModels: mergeDiscoveredModelIds('codex', codex.availableModels, discoveredModels),
-          }}
+          state={codex}
+          availableModels={mergeDiscoveredModelIds('codex', codex.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setCodex}
           isPrimary={primaryAgent === 'codex'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1179,14 +1193,12 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('codex', state)}
           onSyncModels={() => handleSyncModels('codex')}
           onModelChange={(model) => handleSaveModel('codex', model)}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
           meta={PROVIDER_META.cursor}
-          state={{
-            ...cursor,
-            availableModels: mergeDiscoveredModelIds('cursor', cursor.availableModels, discoveredModels),
-          }}
+          state={cursor}
+          availableModels={mergeDiscoveredModelIds('cursor', cursor.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setCursor}
           isPrimary={primaryAgent === 'cursor'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1196,14 +1208,12 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('cursor', state)}
           onSyncModels={() => handleSyncModels('cursor')}
           onModelChange={(model) => handleSaveModel('cursor', model)}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
           meta={PROVIDER_META.claude_code}
-          state={{
-            ...claudeCode,
-            availableModels: mergeDiscoveredModelIds('claude_code', claudeCode.availableModels, discoveredModels),
-          }}
+          state={claudeCode}
+          availableModels={mergeDiscoveredModelIds('claude_code', claudeCode.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setClaudeCode}
           isPrimary={primaryAgent === 'claude_code'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1213,14 +1223,12 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('claude_code', state)}
           onSyncModels={() => handleSyncModels('claude_code')}
           onModelChange={(model) => handleSaveModel('claude_code', model)}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
         <ProviderPanel
           meta={PROVIDER_META.opencode}
-          state={{
-            ...opencode,
-            availableModels: mergeDiscoveredModelIds('opencode', opencode.availableModels, discoveredModels),
-          }}
+          state={opencode}
+          availableModels={mergeDiscoveredModelIds('opencode', opencode.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
           setState={setOpenCode}
           isPrimary={primaryAgent === 'opencode'}
           isPrimarySelectionPending={isPrimarySelectionPending}
@@ -1230,7 +1238,6 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('opencode', state)}
           onSyncModels={() => handleSyncModels('opencode')}
           onModelChange={(model) => handleSaveModel('opencode', model)}
-          autosaveBaselineKey={autosaveBaselineRevision}
         />
       </div>
     </section>

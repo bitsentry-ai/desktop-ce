@@ -1,27 +1,66 @@
 import type { AgentServicePort, PluginsServicePort } from "../services";
+import { z } from "zod";
+import { useSyncExternalStore } from "react";
+
+const incidentNavStatusSchema = z.enum([
+  "working",
+  "needs-input",
+  "failed",
+  "completed",
+]);
 
 /** What an incident row in the sidebar tells the engineer, most urgent first. */
-export type IncidentNavStatus = "working" | "needs-input" | "failed" | "completed";
+export type IncidentNavStatus = z.infer<typeof incidentNavStatusSchema>;
+const incidentRunOutcomeSchema = z.enum([
+  "completed",
+  "failed",
+]);
 
 /** How a run ended, kept until the engineer opens the incident. */
-export type IncidentRunOutcome = "completed" | "failed";
+export type IncidentRunOutcome = z.infer<typeof incidentRunOutcomeSchema>;
 
-/** Fired after the engineer decides something an incident was waiting on, so the sidebar checks it again. */
-export const INCIDENT_ATTENTION_CHANGED_EVENT = "bitsentry:incident-attention-changed";
+const attentionListeners = new Set<() => void>();
 
+/** Notifies installed sidebars that an incident's required input may have changed. */
 export function notifyIncidentAttentionChanged(): void {
-  window.dispatchEvent(new CustomEvent(INCIDENT_ATTENTION_CHANGED_EVENT));
+  attentionListeners.forEach((listener) => { listener(); });
+}
+
+/** Adds an attention reader until the returned cleanup removes it. */
+export function subscribeToIncidentAttentionChanged(listener: () => void): () => void {
+  attentionListeners.add(listener);
+  return () => { attentionListeners.delete(listener); };
 }
 
 const UNSEEN_OUTCOMES_KEY = "bitsentry_incident_unseen_outcomes";
 
-export function readUnseenIncidentOutcomes(): Record<string, IncidentRunOutcome> {
+const outcomeListeners = new Set<() => void>();
+
+function subscribeOutcomes(listener: () => void) {
+  outcomeListeners.add(listener);
+  return () => { outcomeListeners.delete(listener); };
+}
+
+function readOutcomeStorage() {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(UNSEEN_OUTCOMES_KEY) ?? "{}");
+    return localStorage.getItem(UNSEEN_OUTCOMES_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function useUnseenIncidentOutcomes() {
+  return readUnseenIncidentOutcomes(useSyncExternalStore(subscribeOutcomes, readOutcomeStorage, () => null));
+}
+
+export function readUnseenIncidentOutcomes(value = readOutcomeStorage()) {
+  try {
+    const parsed: unknown = JSON.parse(value ?? "{}");
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
     const outcomes: Record<string, IncidentRunOutcome> = {};
     for (const [incidentId, outcome] of Object.entries(parsed)) {
-      if (outcome === "completed" || outcome === "failed") outcomes[incidentId] = outcome;
+      const result = incidentRunOutcomeSchema.safeParse(outcome);
+      if (result.success) outcomes[incidentId] = result.data;
     }
     return outcomes;
   } catch {
@@ -32,6 +71,7 @@ export function readUnseenIncidentOutcomes(): Record<string, IncidentRunOutcome>
 function writeUnseenIncidentOutcomes(outcomes: Record<string, IncidentRunOutcome>): void {
   try {
     localStorage.setItem(UNSEEN_OUTCOMES_KEY, JSON.stringify(outcomes));
+    outcomeListeners.forEach((listener) => listener());
   } catch {
     // Storage can be unavailable (private mode or full quota); persistence is best effort.
   }
@@ -71,8 +111,8 @@ export function resolveIncidentNavStatus(input: {
   needsInput: boolean;
   unseenOutcome: IncidentRunOutcome | undefined;
 }): IncidentNavStatus | null {
-  if (input.state === "RUNNING") return "working";
-  if (input.needsInput) return "needs-input";
+  if (input.state === "RUNNING") return incidentNavStatusSchema.enum.working;
+  if (input.needsInput) return incidentNavStatusSchema.enum["needs-input"];
   return input.unseenOutcome ?? null;
 }
 
@@ -87,22 +127,23 @@ export async function findIncidentsNeedingInput(
   const { agent, plugins } = ports;
   const needsInput = await Promise.all(
     incidentIds.map(async (incidentId) => {
-      const [hasPendingDraft, hasOpenQuestion] = await Promise.all([
-        agent === undefined
-          ? false
-          : agent
-              .listRunbookAuthoringProposals({ incidentThreadId: incidentId })
-              .then((proposals) =>
-                proposals.some((proposal) => proposal.isLatest && proposal.status === "pending_approval"),
-              )
-              .catch(() => false),
-        plugins?.getCustomerReportIntake === undefined
-          ? false
-          : plugins
-              .getCustomerReportIntake(incidentId)
-              .then((intake) => intake?.status === "open" && intake.question !== null)
-              .catch(() => false),
-      ]);
+      let pendingDraft = Promise.resolve(false);
+      if (agent !== undefined) {
+        pendingDraft = agent
+          .listRunbookAuthoringProposals({ incidentThreadId: incidentId })
+          .then((proposals) => proposals.some(
+            (proposal) => proposal.isLatest && proposal.status === "pending_approval",
+          ))
+          .catch(() => false);
+      }
+      let openQuestion = Promise.resolve(false);
+      if (plugins?.getCustomerReportIntake !== undefined) {
+        openQuestion = plugins
+          .getCustomerReportIntake(incidentId)
+          .then((intake) => intake?.status === "open" && intake.question !== null)
+          .catch(() => false);
+      }
+      const [hasPendingDraft, hasOpenQuestion] = await Promise.all([pendingDraft, openQuestion]);
       return hasPendingDraft || hasOpenQuestion;
     }),
   );

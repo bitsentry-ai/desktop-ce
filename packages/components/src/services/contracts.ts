@@ -1,3 +1,4 @@
+import type { JsonObject } from '../json.types'
 import type { IntegrationConnection, IntegrationConnectionInput } from "@bitsentry-ce/core/features/plugins";
 import type {
   AccessLevel,
@@ -28,6 +29,7 @@ import type {
   VulnerabilityTimeline,
 } from "../types/api.types";
 import type { TotpSetupData } from "../types/auth.types";
+import { z } from "zod";
 
 export type {
   AuditLogQuery,
@@ -41,7 +43,7 @@ export interface StateHistoryItem {
   fromState: string | null;
   toState: string;
   transitionedAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 export interface DiagnosisRecord {
@@ -58,8 +60,8 @@ export interface DiagnosisRecord {
   category_confidence?: number;
   description?: string;
   environment?: string;
-  source_metadata?: Record<string, unknown>;
-  normalized_data?: Record<string, unknown>;
+  source_metadata?: JsonObject;
+  normalized_data?: JsonObject;
   state_history: StateHistoryItem[];
   state_texts: string;
   created_at: string;
@@ -367,8 +369,14 @@ export interface RuntimeServicePort {
   navigate(path: string): void;
   getConnectionStatus(): boolean;
 }
+export const logLevelThresholdSchema = z.enum([
+  "error",
+  "warning",
+  "info",
+  "debug",
+]);
 
-export type LogLevelThreshold = "error" | "warning" | "info" | "debug";
+export type LogLevelThreshold = z.infer<typeof logLevelThresholdSchema>;
 
 export interface ErrorSourceRow {
   id: string;
@@ -381,14 +389,14 @@ export interface ErrorSourceRow {
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
   lastSyncError: string | null;
-  configuration?: Record<string, unknown>;
+  configuration?: JsonObject;
 }
 
 export interface CreateErrorSourceInput {
   pluginId: string;
   sourceType: string;
   name: string;
-  setupValues?: Record<string, unknown>;
+  setupValues?: JsonObject;
   logLevelThreshold: LogLevelThreshold;
   syncEnabled: boolean;
   autoDiagnosisEnabled: boolean;
@@ -397,7 +405,7 @@ export interface CreateErrorSourceInput {
 export interface UpdateErrorSourceInput {
   id: string;
   name?: string;
-  setupValues?: Record<string, unknown>;
+  setupValues?: JsonObject;
   logLevelThreshold?: LogLevelThreshold;
   syncEnabled?: boolean;
   autoDiagnosisEnabled?: boolean;
@@ -420,13 +428,16 @@ export interface ErrorSourcesServicePort {
     options: { logLevelThreshold: LogLevelThreshold; syncEnabled: boolean },
   ): Promise<ErrorSourceSyncResult>;
 }
+export const pluginFieldTypeSchema = z.enum([
+  "string",
+  "number",
+  "boolean",
+  "json",
+  "string_array",
+]);
 
 export type PluginFieldType =
-  | "string"
-  | "number"
-  | "boolean"
-  | "json"
-  | "string_array";
+  z.infer<typeof pluginFieldTypeSchema>;
 
 export interface PluginFieldDefinition {
   key: string;
@@ -461,12 +472,15 @@ export interface PluginDataSourceMetadata {
     publicClient?: boolean;
   };
 }
+export const pluginDataSourceSetupFieldControlSchema = z.enum([
+  "text",
+  "password",
+  "multiline_list",
+  "select",
+]);
 
 export type PluginDataSourceSetupFieldControl =
-  | "text"
-  | "password"
-  | "multiline_list"
-  | "select";
+  z.infer<typeof pluginDataSourceSetupFieldControlSchema>;
 
 export interface PluginDataSourceSetupField {
   key: string;
@@ -508,7 +522,7 @@ export interface PluginActionExecutionResult {
   data?: unknown;
 }
 
-export type PluginStoredAuthRecord = Record<string, unknown>;
+export type PluginStoredAuthRecord = JsonObject;
 
 export interface AvailablePlugin {
   name: string;
@@ -522,8 +536,14 @@ export interface PluginInstallSummary {
   installedPath: string;
   name?: string;
 }
+export const integrationActionModeSchema = z.enum([
+  "allow",
+  "approve",
+  "restricted",
+  "deny",
+]);
 
-export type IntegrationActionMode = "allow" | "approve" | "restricted" | "deny";
+export type IntegrationActionMode = z.infer<typeof integrationActionModeSchema>;
 export interface IntegrationActionPolicy {
   actionId: string;
   label?: string;
@@ -532,10 +552,11 @@ export interface IntegrationActionPolicy {
   approverUserIds: number[];
   hardDenied: boolean;
 }
+export interface DesktopMutationAcknowledgement { ok: true }
 export interface IntegrationActionPoliciesPort {
   canEdit: boolean;
   list(connectionId: string): Promise<IntegrationActionPolicy[]>;
-  save(input: { connectionId: string; actionId: string; mode: IntegrationActionMode; approverUserIds: number[] }): Promise<unknown>;
+  save(input: { connectionId: string; actionId: string; mode: IntegrationActionMode; approverUserIds: number[] }): Promise<DesktopMutationAcknowledgement>;
   listUsers?(): Promise<{ id: number; name?: string; email?: string }[]>;
 }
 export type IntegrationOperationWithPolicy = import("@bitsentry-ce/core/features/plugins").IntegrationOperation & {
@@ -545,22 +566,22 @@ export type IntegrationOperationWithPolicy = import("@bitsentry-ce/core/features
 export interface PluginsServicePort {
   actionPolicies?: IntegrationActionPoliciesPort;
   currentUserId?: number;
-  refreshResource?(resource: import("@bitsentry-ce/core/features/plugins").LinkedResourceInput): Promise<unknown>;
-  selectResource?(resource: import("@bitsentry-ce/core/features/plugins").IntegrationResource, selected: boolean): Promise<unknown>;
-  renewOperation?(threadId: string, id: string): Promise<unknown>;
-  reconcileOperation?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<unknown>;
+  refreshResource?(resource: import("@bitsentry-ce/core/features/plugins").LinkedResourceInput): Promise<void>;
+  selectResource?(resource: import("@bitsentry-ce/core/features/plugins").IntegrationResource, selected: boolean): Promise<void>;
+  renewOperation?(threadId: string, id: string): Promise<void>;
+  reconcileOperation?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<void>;
   listResources?(threadId: string): Promise<import("@bitsentry-ce/core/features/plugins").IntegrationResource[]>;
   listOperations?(threadId: string): Promise<IntegrationOperationWithPolicy[]>;
-  approveOperation?(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<unknown>;
-  cancelOperation?(threadId: string, id: string): Promise<unknown>;
+  approveOperation?(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<void>;
+  cancelOperation?(threadId: string, id: string): Promise<void>;
   /** The conversation's newest customer report intake, or null. */
   getCustomerReportIntake?(threadId: string): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake | null>;
   /** Applies one answer; the same client request ID applies once. A complete intake returns its saved report. */
   answerCustomerReportIntake?(input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeAnswerInput): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeResult>;
   dismissCustomerReportIntake?(input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeDismissInput): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake>;
   listConnections?(): Promise<IntegrationConnection[]>;
-  saveConnection?(input: IntegrationConnectionInput): Promise<unknown>;
-  removeConnection?(id: string): Promise<unknown>;
+  saveConnection?(input: IntegrationConnectionInput): Promise<void>;
+  removeConnection?(id: string): Promise<void>;
   list(): Promise<PluginDescriptor[]>;
   get(pluginId: string): Promise<PluginDescriptor | null>;
   listAvailable(
@@ -580,34 +601,47 @@ export interface PluginsServicePort {
   execute(input: {
     pluginId: string;
     actionId: string;
-    auth?: Record<string, unknown>;
-    input?: Record<string, unknown>;
+    auth?: JsonObject;
+    input?: JsonObject;
   }): Promise<PluginActionExecutionResult>;
 }
+export const runbookActionTypeSchema = z.enum([
+  "shell",
+  "llm",
+  "http",
+  "plugin",
+  "external_source",
+  "telemetry_existing_entry",
+  "data_source_query",
+  "telemetry_ingest",
+  "diagnosis",
+]);
 
 export type RunbookActionType =
-  | "shell"
-  | "llm"
-  | "http"
-  | "plugin"
-  | "external_source"
-  | "telemetry_existing_entry"
-  | "data_source_query"
-  | "telemetry_ingest"
-  | "diagnosis";
-export type RunbookHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  z.infer<typeof runbookActionTypeSchema>;
+export const runbookHttpMethodSchema = z.enum([
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+]);
+export type RunbookHttpMethod = z.infer<typeof runbookHttpMethodSchema>;
+export const runbookLlmProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "openai_compatible",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
 export type RunbookLlmProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter"
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
+  z.infer<typeof runbookLlmProviderKeySchema>;
 
 export interface RunbookHttpHeader {
   key: string;
@@ -638,12 +672,15 @@ export interface TelemetryNeedOption {
   label: string;
   description?: string;
 }
+export const runbookTriggerSurfaceSchema = z.enum([
+  "runbooks",
+  "incident_detail",
+  "incident_workspace",
+  "diagnosis",
+]);
 
 export type RunbookTriggerSurface =
-  | "runbooks"
-  | "incident_detail"
-  | "incident_workspace"
-  | "diagnosis";
+  z.infer<typeof runbookTriggerSurfaceSchema>;
 
 export interface RunbookTriggerContext {
   needId?: string;
@@ -711,16 +748,22 @@ export interface RunbookRecord {
   createdAt: string;
   updatedAt: string;
 }
+export const runbookAuthoringProposalStatusSchema = z.enum([
+  "pending_approval",
+  "approved",
+  "rejected",
+  "revision_requested",
+]);
 
 export type RunbookAuthoringProposalStatus =
-  | "pending_approval"
-  | "approved"
-  | "rejected"
-  | "revision_requested";
+  z.infer<typeof runbookAuthoringProposalStatusSchema>;
+export const runbookAuthoringProposalKindSchema = z.enum([
+  "edit_existing_runbook",
+  "create_new_runbook",
+]);
 
 export type RunbookAuthoringProposalKind =
-  | "edit_existing_runbook"
-  | "create_new_runbook";
+  z.infer<typeof runbookAuthoringProposalKindSchema>;
 
 export interface RunbookAuthoringProposalReview {
   status: RunbookAuthoringProposalStatus;
@@ -817,33 +860,46 @@ export interface RunbookContextV1 {
   }>;
   executionContext?: RunbookTriggerContext;
 }
+export const runbookExecutionStatusSchema = z.enum([
+  "awaiting_approval",
+  "queued",
+  "pending",
+  "running",
+  "claim_expired",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 export type RunbookExecutionStatus =
-  | "awaiting_approval"
-  | "queued"
-  | "pending"
-  | "running"
-  | "claim_expired"
-  | "completed"
-  | "failed"
-  | "cancelled";
-export type RunbookExecutionSource = "manual" | "agent";
+  z.infer<typeof runbookExecutionStatusSchema>;
+export const runbookExecutionSourceSchema = z.enum([
+  "manual",
+  "agent",
+]);
+export type RunbookExecutionSource = z.infer<typeof runbookExecutionSourceSchema>;
+export const runbookExecutionCompletionReasonSchema = z.enum([
+  "success",
+  "step_failed",
+  "user_cancelled",
+  "idle_timeout",
+  "app_shutdown",
+  "lease_expired",
+]);
 export type RunbookExecutionCompletionReason =
-  | "success"
-  | "step_failed"
-  | "user_cancelled"
-  | "idle_timeout"
-  | "app_shutdown"
-  | "lease_expired";
+  z.infer<typeof runbookExecutionCompletionReasonSchema>;
+export const runbookExecutionStepStatusSchema = z.enum([
+  "awaiting_approval",
+  "skipped",
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 export type RunbookExecutionStepStatus =
-  | "awaiting_approval"
-  | "skipped"
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  z.infer<typeof runbookExecutionStepStatusSchema>;
 
 export interface RunbookExecutionStepRecord {
   actionId: string;
@@ -851,7 +907,7 @@ export interface RunbookExecutionStepRecord {
   type: RunbookActionType;
   title: string;
   status: RunbookExecutionStepStatus;
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   startedAt?: string;
   completedAt?: string;
   output?: string;
@@ -863,8 +919,8 @@ export interface RunbookExecutionStepRecord {
     text: string;
     kind?: "text" | "command_output";
   }>;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonObject;
+  structuredOutput?: JsonObject;
 }
 
 export type GlobalVariableScope =
@@ -1154,7 +1210,7 @@ export type AgentEvent =
       type: "tool_start";
       toolName: string;
       toolCallId: string;
-      input: Record<string, unknown>;
+      input: JsonObject;
       timestamp: string;
     }
   | {
@@ -1279,9 +1335,13 @@ export interface AgentStartRequest {
   interactionMode?: InteractionMode;
   traitValues?: Record<string, string | boolean>;
 }
+export const agentMessageDeliverySchema = z.enum([
+  "queue",
+  "steer",
+]);
 
 /** How a message sent while a turn runs is delivered: after the turn, or into it when the turn can take a steer. */
-export type AgentMessageDelivery = "queue" | "steer";
+export type AgentMessageDelivery = z.infer<typeof agentMessageDeliverySchema>;
 
 export interface AgentSendRequest {
   message: string;
@@ -1355,19 +1415,27 @@ export interface AgentServicePort {
 }
 
 // LLM Provider Types
+export const providerKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "openai_compatible",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
+export const providerTypeSchema = z.enum([
+  "research_lab",
+  "third_party",
+  "self_hosted",
+]);
 export type ProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "openai_compatible"
-  | "anthropic"
-  | "gemini"
-  | "openrouter"
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
-export type ProviderType = "research_lab" | "third_party" | "self_hosted";
+  z.infer<typeof providerKeySchema>;
+export type ProviderType = z.infer<typeof providerTypeSchema>;
 
 export interface LLMProviderDto {
   id: string;
@@ -1431,6 +1499,13 @@ export interface TestConnectionResponse {
   responseText: string;
   requestId: string;
 }
+export const incidentThreadStateSchema = z.enum([
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 export interface LLMProviderServicePort {
   /**
@@ -1474,21 +1549,31 @@ export interface LLMProviderServicePort {
 // ── Incident Types ───────────────────────────────────────────────────────────────
 
 export type IncidentThreadState =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  z.infer<typeof incidentThreadStateSchema>;
+export const incidentMessageKindSchema = z.enum([
+  "user",
+  "assistant",
+  "system",
+  "tool",
+]);
+export const incidentMessageStatusSchema = z.enum([
+  "pending",
+  "streaming",
+  "complete",
+  "error",
+]);
+export const incidentAttachmentTypeSchema = z.enum([
+  "image",
+  "csv",
+  "text",
+]);
 
-export type IncidentMessageKind = "user" | "assistant" | "system" | "tool";
+export type IncidentMessageKind = z.infer<typeof incidentMessageKindSchema>;
 
 export type IncidentMessageStatus =
-  | "pending"
-  | "streaming"
-  | "complete"
-  | "error";
+  z.infer<typeof incidentMessageStatusSchema>;
 
-export type IncidentAttachmentType = "image" | "csv" | "text";
+export type IncidentAttachmentType = z.infer<typeof incidentAttachmentTypeSchema>;
 
 export interface IncidentImageAttachment {
   id: string;
@@ -1528,7 +1613,7 @@ export interface IncidentToolCall {
   toolCallId: string;
   toolName: string;
   state: "running" | "done" | "failed";
-  input?: Record<string, unknown>;
+  input?: JsonObject;
   output?: string;
   modelContext?: string;
   error?: string;

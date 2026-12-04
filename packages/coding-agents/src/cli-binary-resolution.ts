@@ -125,7 +125,7 @@ export function createCommandInvocation(
   command: string,
   args: string[],
   platform: NodeJS.Platform = process.platform,
-): { command: string; args: string[] } {
+) {
   if (platform !== 'win32') {
     return { command, args }
   }

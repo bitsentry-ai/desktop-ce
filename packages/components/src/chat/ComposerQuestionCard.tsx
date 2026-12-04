@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { CheckIcon, Loader2, Plus, X } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -10,20 +10,23 @@ const PRIMARY = "h-8 whitespace-nowrap rounded-[10px] bg-primary px-3.5 text-[13
 const PRIMARY_DANGER = "h-8 whitespace-nowrap rounded-[10px] bg-destructive px-3.5 text-[13px] font-semibold text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-default disabled:bg-destructive/30";
 
 /** The card above the composer text that asks the engineer one question, as the customer report and CVE remediation do. */
-export function ComposerQuestionCard({ label, aside, close, divided = true, children }: {
+export function ComposerQuestionCard({ label, aside, close, divided = true, cardRef, closeRef, children }: {
   label: string;
   /** Shown after the label, such as a status badge. */
   aside?: ReactNode;
   close: { label: string; run: () => void; disabled?: boolean };
   divided?: boolean;
+  cardRef?: Ref<HTMLElement>;
+  closeRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={label} className={divided ? CARD_DIVIDED : CARD_OPEN}>
+    <section ref={cardRef} aria-label={label} className={divided ? CARD_DIVIDED : CARD_OPEN}>
       <div className="mb-1 flex items-center gap-2">
         <span className="text-[11px] font-bold uppercase tracking-widest text-primary">{label}</span>
         {aside}
         <button
+          ref={closeRef}
           type="button"
           onClick={close.run}
           disabled={close.disabled}
@@ -74,13 +77,14 @@ export function QuestionOption({ label, hint, index, selected, disabled, onSelec
       onClick={onSelect}
       className={cn(compact ? OPTION_COMPACT : OPTION, tone)}
     >
-      {compact ? (
+      {compact && (
         <span className="flex min-w-0 flex-1 items-baseline gap-3">
           {pinned && <Plus size={14} aria-hidden="true" className="shrink-0 self-center" />}
           <span className={cn("whitespace-nowrap text-sm font-medium", !pinned && "text-foreground")}>{label}</span>
           {hint !== undefined && <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{hint}</span>}
         </span>
-      ) : (
+      )}
+      {!compact && (
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">{label}</span>
           {hint !== undefined && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
@@ -108,15 +112,16 @@ function OptionShortcut({ selected, pinned, index, subtle }: { selected: boolean
 }
 
 /** The button that sends the answer, in place of the send button. A danger button asks to reject or delete. */
-export function QuestionPrimaryButton({ label, run, disabled, submitting, danger = false }: {
+export function QuestionPrimaryButton({ label, run, disabled, submitting, danger = false, buttonRef }: {
   label: string;
   run: () => void;
   disabled: boolean;
   submitting: boolean;
   danger?: boolean;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
-    <button type="button" onClick={run} disabled={disabled} className={danger ? PRIMARY_DANGER : PRIMARY}>
+    <button ref={buttonRef} type="button" onClick={run} disabled={disabled} className={danger ? PRIMARY_DANGER : PRIMARY}>
       {submitting ? <Loader2 size={14} className="animate-spin" aria-label={label} /> : label}
     </button>
   );

@@ -94,9 +94,24 @@ export function createDesktopAgentService(
   )
 }
 
+export type DesktopAgentHandlers = {
+  'agent:start'(payload: unknown): Promise<{ sessionId: string }>
+  'agent:send'(payload: unknown): Promise<{ sessionId: string }>
+  'agent:cancel'(payload: unknown): Promise<void>
+  'agent:updateQueue'(payload: unknown): Promise<void>
+  'agent:restoreQueue'(payload: unknown): Promise<{ sessionId: string; snapshot: AgentSnapshotReply } | null>
+  'agent:getStatus'(payload: unknown): Promise<AgentSessionStatus | null>
+  'agent:getSnapshot'(payload: unknown): Promise<AgentSnapshotReply | null>
+  'agent:listRunbookAuthoringProposals'(payload: unknown): Promise<RunbookAuthoringProposalReview[]>
+  'agent:approveRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
+  'agent:rejectRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
+  'agent:requestRunbookAuthoringRevision'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
+  'agent:restoreRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
+}
+
 export function createDesktopAgentHandlers(
   dependencies: AgentHandlerDependencies,
-): Record<string, (payload: unknown) => Promise<unknown>> {
+): DesktopAgentHandlers {
   const { agentRuntime, runbookGateway } = dependencies
 
   const resolveRunbookContext = async <T extends AgentStartInput | AgentSendInput>(

@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { ticketOperation, ticketOperationToolSchema } from '../src/features/agent-runtime/ticket-tools'
 import type { HostToolContext } from '../src/features/agent-runtime/host-tools'
@@ -29,10 +30,14 @@ const mappings = {
   }),
 }
 // Remote tickets per connection; staging keeps its lifecycle in `state`, not `status`.
-const tickets: Record<string, Record<number, Record<string, string>>> = {
-  [production]: { 12: { status: 'resolved' }, 13: { status: 'new' }, 14: { status: 'assigned' } },
-  [staging]: { 12: { state: 'done', status: 'new' } },
-}
+const tickets = new Map([
+  [production, new Map([
+    [12, { status: 'resolved' }],
+    [13, { status: 'new' }],
+    [14, { status: 'assigned' }],
+  ])],
+  [staging, new Map([[12, { state: 'done', status: 'new' }]])],
+])
 
 const itopFieldType = (key: string) => {
   if (key === 'fields') return 'json' as const
@@ -58,7 +63,7 @@ function remote(resources?: IntegrationResource[]) {
     gateway: {} as HostToolContext['gateway'], session: { id: 'session' },
     pluginRuntime: { listPlugins: () => [plugin] },
     integrationConnections: {
-      list: async () => [production, staging].map((id) => ({
+      list: async () => ([production, staging] as const).map((id) => ({
         id, name: id === production ? 'Production' : 'Staging', pluginId: 'itop' as const, enabled: true, authMode: 'token' as const,
         availability: 'configured' as const, target: 'https://itop.example', actions: plugin.actions, ticketMapping: mappings[id],
       })),
@@ -66,20 +71,22 @@ function remote(resources?: IntegrationResource[]) {
       executeRead: async (request: IntegrationActionInput, _expected?: unknown, options?: IntegrationReadOptions) => {
         received.push({ connectionId: request.connectionId, actionId: request.actionId, id: request.input.id, options })
         const id = Number(request.input.id)
-        const ticket = tickets[request.connectionId]?.[id]
-        if (request.actionId !== 'get_object' || ticket === undefined) return { ok: false, status: 404, summary: 'iTop object was not found' }
-        return { ok: true, status: 200, summary: 'ok', data: { code: 0, objects: { [`${String(request.input.class)}::${id}`]: { code: 0, fields: ticket } } } }
+        const ticket = tickets.get(request.connectionId)?.get(id)
+        if (request.actionId !== 'get_object' || ticket === undefined) {
+          return { pluginId: 'itop', actionId: request.actionId, ok: false, status: 404, summary: 'iTop object was not found' }
+        }
+        return { pluginId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects: { [`${String(request.input.class)}::${id}`]: { code: 0, fields: ticket } } } }
       },
     },
   }
   return { context, received }
 }
 
-async function run(context: HostToolContext, input: Record<string, unknown>) {
+async function run(context: HostToolContext, input: JsonInputObject) {
   const result = await ticketOperation(context, ticketOperationToolSchema.parse(input))
   return {
-    error: result.error === undefined ? undefined : JSON.parse(result.error) as Record<string, unknown>,
-    preview: result.output === undefined ? undefined : JSON.parse(result.output) as Record<string, unknown>,
+    error: result.error === undefined ? undefined : JSON.parse(result.error) as JsonObject,
+    preview: result.output === undefined ? undefined : JSON.parse(result.output) as JsonObject,
   }
 }
 
@@ -179,7 +186,7 @@ describe('ticket operations', () => {
     ]
     for (const change of existing) {
       const { preview } = await run(context, { connectionId: production, ...change })
-      const fields = (preview?.input as { fields: Record<string, unknown> }).fields
+      const fields = (preview?.input as { fields: JsonObject }).fields
       expect(fields).not.toHaveProperty('priority')
     }
   })
@@ -277,7 +284,7 @@ describe('ticket create from a customer report', () => {
     await run(context, { connectionId: production, operation: 'create', fields: { title: 'Mail outage', caller: 'Ana' }, customerReportId: report.id })
 
     expect(proposals).toHaveLength(1)
-    const fields = proposals[0].request.input.fields as Record<string, unknown>
+    const fields = proposals[0].request.input.fields as JsonObject
     expect(fields.private_log).toEqual({ add_item: { message: expect.stringContaining('Original customer text'), format: 'text' } })
     expect(fields).not.toHaveProperty('public_log')
     expect(JSON.stringify({ title: fields.title, description: fields.description })).not.toContain('Original customer text')
@@ -303,7 +310,7 @@ describe('ticket create from a customer report', () => {
     }
     await run(context, { connectionId: production, operation: 'create', fields: { title: 'Mail outage', caller: 'Ana' }, customerReportId: report.id })
     await run(context, { connectionId: staging, operation: 'create', fields: { title: 'Mail outage' }, customerReportId: report.id })
-    expect((proposals[0].request.input.fields as Record<string, unknown>).origin).toBe('mail')
+    expect((proposals[0].request.input.fields as JsonObject).origin).toBe('mail')
     expect(proposals[1].request.input.fields).not.toHaveProperty('origin')
   })
 })

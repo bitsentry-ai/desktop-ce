@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { cn } from "../lib/utils";
@@ -36,11 +36,9 @@ const MIN_HIDDEN_ROWS = 3;
 export function RecordTableView({ table, previewRows }: { table: RecordTable; previewRows?: number }) {
   const { t } = useTranslation();
   const [showAllRows, setShowAllRows] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+
   // Going to a quote in a row the preview leaves out shows all rows.
-  useEffect(() => {
-    const root = rootRef.current;
-    if (root === null) return;
+  const rootRef = useCallback((root: HTMLDivElement) => {
     const showAll = () => { setShowAllRows(true); };
     root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
     return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
@@ -112,9 +110,8 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
                         isIdentifierColumn(column) && "font-mono text-xs",
                       )}
                     >
-                      {tone === null ? (
-                        plain
-                      ) : (
+                      {tone === null && plain}
+                      {tone !== null && (
                         <span className="inline-flex items-center gap-1.5 font-medium">
                           <span
                             aria-hidden="true"
@@ -148,9 +145,8 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
               }}
               className="rounded-sm font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {showAllRows
-                ? t("common.structured.showFewer")
-                : t("common.markdown.showAllRows", { count: table.rows.length })}
+              {!showAllRows && t("common.markdown.showAllRows", { count: table.rows.length })}
+              {showAllRows && t("common.structured.showFewer")}
             </button>
           )}
         </div>

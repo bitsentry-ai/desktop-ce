@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
+import { initI18nForTests } from "./helpers/initI18nForTests";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+initI18nForTests();
 
 afterEach(() => {
   cleanup();

@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 
 export interface CommandPaletteState {
   /** False outside a `CommandPaletteProvider`, so a button using it can hide itself. */
@@ -29,41 +29,36 @@ const UNAVAILABLE: CommandPaletteState = {
 
 const CommandPaletteContext = createContext<CommandPaletteState>(UNAVAILABLE);
 
-/** Holds whether the command palette and the keyboard shortcuts dialog are open. Only one is open at a time. */
-export function CommandPaletteProvider({ children }: { children: ReactNode }) {
-  const [open, setOpenState] = useState(false);
-  const [shortcutsOpen, setShortcutsOpenState] = useState(false);
+/** The palette and shortcuts dialog share one open state with the window keyboard handler. */
+export function createCommandPalette() {
+  const listeners = new Set<() => void>();
+  const setDialogs = (open: boolean, shortcutsOpen: boolean) => {
+    if (state.open === open && state.shortcutsOpen === shortcutsOpen) return;
+    state = { ...state, open, shortcutsOpen };
+    listeners.forEach((notify) => notify());
+  };
+  let state: CommandPaletteState = {
+    available: true, open: false, shortcutsOpen: false,
+    setOpen: (open) => { setDialogs(open, !open && state.shortcutsOpen); },
+    openPalette: () => { setDialogs(true, false); },
+    closePalette: () => { setDialogs(false, state.shortcutsOpen); },
+    togglePalette: () => { setDialogs(!state.open, false); },
+    setShortcutsOpen: (open) => { setDialogs(!open && state.open, open); },
+    openShortcuts: () => { setDialogs(false, true); },
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => { listeners.delete(notify); };
+    },
+  };
+}
 
-  const value = useMemo((): CommandPaletteState => {
-    const setOpen = (next: boolean) => {
-      if (next) setShortcutsOpenState(false);
-      setOpenState(next);
-    };
-    const setShortcutsOpen = (next: boolean) => {
-      if (next) setOpenState(false);
-      setShortcutsOpenState(next);
-    };
-    return {
-      available: true,
-      open,
-      setOpen,
-      openPalette: () => {
-        setOpen(true);
-      },
-      closePalette: () => {
-        setOpen(false);
-      },
-      togglePalette: () => {
-        setOpen(!open);
-      },
-      shortcutsOpen,
-      setShortcutsOpen,
-      openShortcuts: () => {
-        setShortcutsOpen(true);
-      },
-    };
-  }, [open, shortcutsOpen]);
+const defaultPalette = createCommandPalette();
 
+export function CommandPaletteProvider({ palette = defaultPalette, children }: { palette?: ReturnType<typeof createCommandPalette>; children: ReactNode }) {
+  const value = useSyncExternalStore(palette.subscribe, palette.getSnapshot, palette.getSnapshot);
   return <CommandPaletteContext.Provider value={value}>{children}</CommandPaletteContext.Provider>;
 }
 

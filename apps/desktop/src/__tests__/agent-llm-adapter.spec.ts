@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -419,9 +420,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    let requestBody: Record<string, unknown> | undefined
+    let requestBody: JsonObject | undefined
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      requestBody = JSON.parse(String(init?.body)) as JsonObject
       return Promise.resolve(new Response(JSON.stringify({
         candidates: [{ content: { parts: [{ text: 'Done' }] } }],
         usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3 },
@@ -477,15 +478,15 @@ describe('AgentLlmAdapterService', () => {
       contextTokens: 10,
       contextLimit: 1_048_576,
     })
-    const tools = requestBody?.tools as Array<Record<string, unknown>> | undefined
-    const declarations = tools?.[0]?.functionDeclarations as Array<Record<string, unknown>> | undefined
-    const parameters = declarations?.[0]?.parameters as Record<string, unknown> | undefined
+    const tools = requestBody?.tools as Array<JsonObject> | undefined
+    const declarations = tools?.[0]?.functionDeclarations as Array<JsonObject> | undefined
+    const parameters = declarations?.[0]?.parameters as JsonObject | undefined
     if (parameters === undefined) {
       throw new Error('Gemini function declaration parameters were not emitted')
     }
 
-    const parameterProperties = parameters.properties as Record<string, unknown>
-    const nestedItems = (parameterProperties.values as Record<string, unknown>)?.items
+    const parameterProperties = parameters.properties as JsonObject
+    const nestedItems = (parameterProperties.values as JsonObject)?.items
 
     const forbiddenKeys = collectObjectKeys(parameters).filter((key) =>
       GEMINI_SCHEMA_FORBIDDEN_KEYS.has(key),
@@ -499,7 +500,7 @@ describe('AgentLlmAdapterService', () => {
     })
     expect(parameterProperties.unsupported).toEqual({})
     expect(
-      ((parameterProperties.cycle as Record<string, unknown>).properties as Record<string, unknown>).next,
+      ((parameterProperties.cycle as JsonObject).properties as JsonObject).next,
     ).toEqual({ type: 'object' })
   })
 
@@ -507,9 +508,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    let requestBody: Record<string, unknown> | undefined
+    let requestBody: JsonObject | undefined
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      requestBody = JSON.parse(String(init?.body)) as JsonObject
       return Promise.resolve(new Response(JSON.stringify({
         candidates: [{ content: { parts: [{ text: 'Done' }] } }],
       })))
@@ -532,29 +533,29 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requestBodies: Array<Record<string, unknown>> = []
+    const requestBodies: Array<JsonObject> = []
     let responseNumber = 0
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      requestBodies.push(JSON.parse(String(init?.body)) as JsonObject)
       responseNumber += 1
-      const response = responseNumber === 1
-        ? {
-            candidates: [{
-              content: {
-                role: 'model',
-                parts: [
-                  {
-                    functionCall: { name: 'list_runbooks', args: {} },
-                    thoughtSignature: 'AgQKA...',
-                  },
-                  { functionCall: { name: 'get_runbook', args: { id: 'runbook-1' } } },
-                ],
+      const toolCallResponse = {
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              {
+                functionCall: { name: 'list_runbooks', args: {} },
+                thoughtSignature: 'AgQKA...',
               },
-            }],
-          }
-        : {
-            candidates: [{ content: { parts: [{ text: 'Done' }] } }],
-          }
+              { functionCall: { name: 'get_runbook', args: { id: 'runbook-1' } } },
+            ],
+          },
+        }],
+      }
+      const doneResponse = {
+        candidates: [{ content: { parts: [{ text: 'Done' }] } }],
+      }
+      const response = responseNumber === 1 ? toolCallResponse : doneResponse
       return Promise.resolve(new Response(JSON.stringify(response)))
     }))
 
@@ -628,9 +629,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requestBodies: Array<Record<string, unknown>> = []
+    const requestBodies: Array<JsonObject> = []
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      requestBodies.push(JSON.parse(String(init?.body)) as JsonObject)
       return Promise.resolve(new Response(JSON.stringify({
         choices: [{ message: { content: 'Done' } }],
       })))
@@ -662,21 +663,21 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requests: Array<{ url: string; body: Record<string, unknown> }> = []
+    const requests: Array<{ url: string; body: JsonObject }> = []
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      const body = JSON.parse(String(init?.body)) as JsonObject
       requests.push({ url, body })
-      const responseBody = requests.length === 1
-        ? {
-            output: [{
-              type: 'function_call',
-              call_id: 'call-shell',
-              name: 'execute_shell_command',
-              arguments: '{"command":"pwd"}',
-            }],
-            usage: { input_tokens: 4, output_tokens: 3 },
-          }
-        : { choices: [{ message: { content: 'Done' } }] }
+      const functionCallResponse = {
+        output: [{
+          type: 'function_call',
+          call_id: 'call-shell',
+          name: 'execute_shell_command',
+          arguments: '{"command":"pwd"}',
+        }],
+        usage: { input_tokens: 4, output_tokens: 3 },
+      }
+      const doneResponse = { choices: [{ message: { content: 'Done' } }] }
+      const responseBody = requests.length === 1 ? functionCallResponse : doneResponse
       return Promise.resolve(new Response(JSON.stringify(responseBody)))
     }))
 
@@ -734,11 +735,11 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requests: Array<{ url: string; body: Record<string, unknown> }> = []
+    const requests: Array<{ url: string; body: JsonObject }> = []
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       requests.push({
         url,
-        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        body: JSON.parse(String(init?.body)) as JsonObject,
       })
       return Promise.resolve(new Response(JSON.stringify({ output_text: 'Done' })))
     }))
@@ -766,9 +767,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requestBodies: Array<Record<string, unknown>> = []
+    const requestBodies: Array<JsonObject> = []
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      requestBodies.push(JSON.parse(String(init?.body)) as JsonObject)
       return Promise.resolve(new Response(JSON.stringify({
         choices: [{ message: { content: 'Done' } }],
       })))
@@ -800,9 +801,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requestBodies: Array<Record<string, unknown>> = []
+    const requestBodies: Array<JsonObject> = []
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      requestBodies.push(JSON.parse(String(init?.body)) as JsonObject)
       return Promise.resolve(new Response(JSON.stringify({
         content: [{ type: 'text', text: 'Done' }],
       })))
@@ -846,9 +847,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    let requestBody: Record<string, unknown> | undefined
+    let requestBody: JsonObject | undefined
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      requestBody = JSON.parse(String(init?.body)) as JsonObject
       return Promise.resolve(new Response(JSON.stringify({ output_text: 'Done' })))
     }))
 
@@ -891,9 +892,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    const requestBodies: Array<Record<string, unknown>> = []
+    const requestBodies: Array<JsonObject> = []
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      requestBodies.push(JSON.parse(String(init?.body)) as JsonObject)
       return Promise.resolve(new Response(JSON.stringify({
         content: [{ type: 'text', text: 'Done' }],
       })))
@@ -934,9 +935,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    let requestBody: Record<string, unknown> | undefined
+    let requestBody: JsonObject | undefined
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      requestBody = JSON.parse(String(init?.body)) as JsonObject
       return Promise.resolve(new Response(JSON.stringify({
         content: [{ type: 'text', text: 'Tool round-trip complete.' }],
       })))
@@ -971,7 +972,7 @@ describe('AgentLlmAdapterService', () => {
 
     const messages = requestBody?.messages as Array<{ role: string; content: unknown }>
     const assistantMessage = messages.find((message) => message.role === 'assistant')
-    const assistantContent = assistantMessage?.content as Array<Record<string, unknown>>
+    const assistantContent = assistantMessage?.content as Array<JsonObject>
 
     expect(response.content).toBe('Tool round-trip complete.')
     expect(assistantContent).toEqual([{
@@ -987,9 +988,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    let requestBody: Record<string, unknown> | undefined
+    let requestBody: JsonObject | undefined
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      requestBody = JSON.parse(String(init?.body)) as JsonObject
       return Promise.resolve(new Response(JSON.stringify({
         content: [{ type: 'text', text: 'Done.' }],
       })))
@@ -1031,9 +1032,9 @@ describe('AgentLlmAdapterService', () => {
     const adapter = createAdapter({
       getApiKey: () => Promise.resolve('test-key'),
     })
-    let requestBody: Record<string, unknown> | undefined
+    let requestBody: JsonObject | undefined
     vi.stubGlobal('fetch', vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      requestBody = JSON.parse(String(init?.body)) as JsonObject
       return Promise.resolve(new Response(JSON.stringify({
         content: [{ type: 'text', text: 'Done' }],
         usage: { input_tokens: 6, output_tokens: 2 },

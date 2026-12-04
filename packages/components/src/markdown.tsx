@@ -1,12 +1,12 @@
+import { useCopyFeedback } from "./hooks/useCopyFeedback";
 import {
   Children,
   createContext,
   Fragment,
   isValidElement,
   useContext,
-  useEffect,
+  useCallback,
   memo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -107,10 +107,7 @@ function getIndentColumns(line: string): number {
 
 function isIndentedCodeLine(line: string): boolean {
   const blockquoteStart = skipUpToThreeSpaces(line);
-  const content =
-    line[blockquoteStart] === ">"
-      ? readBlockquoteContent(line).text
-      : line;
+  const content = line[blockquoteStart] === ">" ? readBlockquoteContent(line).text : line;
   return content.trim().length > 0 && getIndentColumns(content) >= 4;
 }
 
@@ -155,16 +152,17 @@ function readFenceOpening(line: string): MarkdownFence | undefined {
   const listContentStart = readListContentStart(text, contentStart);
   if (listContentStart === undefined) return undefined;
   const listFence = readFenceAt(text, listContentStart);
-  return listFence === undefined
-    ? undefined
-    : {
-        ...listFence,
-        closingIndent: listContentStart + 3,
-        blockquoteDepth: depth,
-        listContentIndent: getIndentColumns(
-          text.slice(0, listContentStart).replace(/[^\t ]/g, " "),
-        ),
-      };
+  if (listFence === undefined) {
+      return undefined;
+    }
+    return {
+            ...listFence,
+            closingIndent: listContentStart + 3,
+            blockquoteDepth: depth,
+            listContentIndent: getIndentColumns(
+              text.slice(0, listContentStart).replace(/[^\t ]/g, " "),
+            ),
+          };
 }
 
 function isFenceClosing(line: string, fence: MarkdownFence): boolean {
@@ -334,9 +332,10 @@ function readMarkdownTableHeaderText(content: string): string {
     content,
     skipUpToThreeSpaces(content),
   );
-  return listContentStart === undefined
-    ? content
-    : content.slice(listContentStart);
+  if (listContentStart === undefined) {
+      return content;
+    }
+    return content.slice(listContentStart);
 }
 
 function getMarkdownTableLines(
@@ -412,9 +411,10 @@ function consumeEscapedCharacter(
   if (codeDelimiterLength > 0 && line[index + 1] === "|") {
     return { replacement: "\\|", nextIndex: index + 2 };
   }
-  return codeDelimiterLength === 0
-    ? { replacement: line.slice(index, index + 2), nextIndex: index + 2 }
-    : undefined;
+  if (codeDelimiterLength === 0) {
+      return { replacement: line.slice(index, index + 2), nextIndex: index + 2 };
+    }
+    return undefined;
 }
 
 interface MarkdownDelimiterResult extends MarkdownEscapeResult {
@@ -504,14 +504,15 @@ export function normalizeMarkdownContent(content: string): string {
   const protectedLines = getProtectedMarkdownLines(lines);
   const tableInfo = getMarkdownTableLines(lines, protectedLines);
   return lines
-    .map((line, index) =>
-      tableInfo.lines.has(index)
-        ? escapeInlineCodePipesInTableRow(
-            line,
-            tableInfo.codeOnlyHeaderLines.has(index),
-          )
-        : line,
-    )
+    .map((line, index) => {
+      if (tableInfo.lines.has(index)) {
+        return escapeInlineCodePipesInTableRow(
+          line,
+          tableInfo.codeOnlyHeaderLines.has(index),
+        );
+      }
+      return line;
+    })
     .join("\n");
 }
 
@@ -609,9 +610,10 @@ function stripMarkdownLinePrefix(line: string): string {
 
   let digitCount = 0;
   while (value[digitCount] >= "0" && value[digitCount] <= "9") digitCount += 1;
-  return value[digitCount] === "." && value[digitCount + 1]?.trim() === ""
-    ? value.slice(digitCount + 1).trimStart()
-    : line;
+  if (value[digitCount] === "." && value[digitCount + 1]?.trim() === "") {
+      return value.slice(digitCount + 1).trimStart();
+    }
+    return line;
 }
 
 function stripHtmlTags(value: string): string {
@@ -658,36 +660,11 @@ function MarkdownCodeBlock({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const { copied, confirmCopy } = useCopyFeedback(1200);
   const handleCopy = () => {
     if (typeof navigator === "undefined" || navigator.clipboard == null) return;
-
-    void navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch(() => {});
+    void navigator.clipboard.writeText(code).then(confirmCopy).catch(() => {});
   };
-
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
 
   let copyButtonTitle = t("common.markdown.copyCode");
   let copyButtonLabel = t("common.markdown.copyCode_2");
@@ -748,11 +725,10 @@ export type JsonBlockRenderer = (code: string, rawBlock: ReactNode, label: strin
 
 
 /** Whether the element is wider inside than it shows, kept current as it or its first child resizes. */
-function useOverflowsHorizontally(ref: { readonly current: HTMLElement | null }): boolean {
+function useHorizontalOverflow() {
   const [overflows, setOverflows] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) return undefined;
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    if (element === null) return;
     const check = () => { setOverflows(element.scrollWidth > element.clientWidth + 1); };
     check();
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -760,8 +736,8 @@ function useOverflowsHorizontally(ref: { readonly current: HTMLElement | null })
     observer.observe(element);
     if (element.firstElementChild !== null) observer.observe(element.firstElementChild);
     return () => { observer.disconnect(); };
-  }, [ref]);
-  return overflows;
+  }, []);
+  return { ref, overflows };
 }
 
 interface MarkdownRendererContextValue {
@@ -816,21 +792,20 @@ const MARKDOWN_COMPONENTS = {
   table: function MarkdownTable({ children, node, ref: _ref, ...props }) {
     const { scrollableTableLabel, expandTableLabel, fullTableLabel } = useContext(MarkdownRendererContext);
     const { t } = useTranslation();
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const overflows = useOverflowsHorizontally(scrollRef);
+    const { ref: scrollRef, overflows } = useHorizontalOverflow();
     const [expanded, setExpanded] = useState(false);
     const [showAllRows, setShowAllRows] = useState(false);
-    const rootRef = useRef<HTMLDivElement>(null);
-    // Going to a quote in a folded row shows all rows.
-    useEffect(() => {
-      const root = rootRef.current;
-      if (root === null) return;
+    const rootRef = useCallback((root: HTMLDivElement) => {
       const showAll = () => { setShowAllRows(true); };
       root.addEventListener(SHOW_FOLDED_ROWS_EVENT, showAll);
       return () => { root.removeEventListener(SHOW_FOLDED_ROWS_EVENT, showAll); };
     }, []);
     const hiddenColumns = readHiddenColumns(node?.properties);
     const rowCount = readRowCount(node?.properties);
+    let rowToggleLabel = t("common.markdown.showAllRows", { count: rowCount });
+    if (showAllRows) {
+      rowToggleLabel = t("common.markdown.showFewerRows");
+    }
     const collapsible = readCollapsible(node?.properties);
     const table = <table {...props}>{children}</table>;
     return (
@@ -858,9 +833,7 @@ const MARKDOWN_COMPONENTS = {
                 aria-expanded={showAllRows}
                 onClick={() => { setShowAllRows((current) => !current); }}
               >
-                {showAllRows
-                  ? t("common.markdown.showFewerRows")
-                  : t("common.markdown.showAllRows", { count: rowCount })}
+                {rowToggleLabel}
               </button>
             )}
           </div>
@@ -940,6 +913,13 @@ const MarkdownBlock = memo(function MarkdownBlock({ source }: { source: string }
   );
 });
 
+function MarkdownContentBlocks({ blocks, normalizedContent }: { blocks: readonly string[] | null; normalizedContent: string }) {
+  if (blocks === null) return <MarkdownBlock source={normalizedContent} />;
+  return blocks.map((block, index) => (
+    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} /></Fragment>
+  ));
+}
+
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
@@ -969,9 +949,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <MarkdownRendererContext.Provider value={rendererContext}>
-        {blocks === null ? <MarkdownBlock source={normalizedContent} /> : blocks.map((block, index) => (
-          <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} /></Fragment>
-        ))}
+        <MarkdownContentBlocks blocks={blocks} normalizedContent={normalizedContent} />
       </MarkdownRendererContext.Provider>
     </div>
   );

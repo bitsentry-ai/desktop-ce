@@ -1,4 +1,5 @@
 import type { AgentSendInput } from './types'
+import type { CreateArgs, DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 
 /** A follow-up kept across app restarts, like T3 Code's queued runs. */
 interface StoredQueuedMessage {
@@ -18,33 +19,22 @@ export interface AgentQueuePersistence {
   save(incidentThreadId: string, queue: StoredAgentQueue): Promise<void>
 }
 
-interface QueueRow extends Record<string, unknown> {
-  id: string
-  incidentThreadId: string
-  position: number
-  inputJson: string
-  queuedAt: string
-  held: boolean
-}
-
 interface QueueDelegate {
-  findMany(args: {
-    where: { incidentThreadId: string }
-    orderBy: { position: 'asc' }
-  }): Promise<Array<Record<string, unknown>>>
-  deleteMany(args: { where: { incidentThreadId: string } }): Promise<unknown>
-  create(args: { data: QueueRow }): Promise<unknown>
+  findMany(args: FindManyArgs): Promise<DbRow[]>
+  deleteMany(args?: { where?: WhereInput }): Promise<{ count: number }>
+  create(args: CreateArgs): Promise<DbRow>
 }
 
-function parseRow(row: Record<string, unknown>): StoredQueuedMessage | null {
+function parseRow(row: DbRow): StoredQueuedMessage | null {
   if (typeof row.id !== 'string' || typeof row.inputJson !== 'string' || typeof row.queuedAt !== 'string') {
     return null
   }
   try {
     const input = JSON.parse(row.inputJson) as AgentSendInput
-    return typeof input.message === 'string' && input.message.length > 0
-      ? { id: row.id, input, queuedAt: row.queuedAt }
-      : null
+    if (typeof input.message === 'string' && input.message.length > 0) {
+        return { id: row.id, input, queuedAt: row.queuedAt };
+      }
+      return null;
   } catch {
     return null
   }

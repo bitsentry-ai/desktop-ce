@@ -1,5 +1,6 @@
+import type { JsonObject } from './json.types.js'
 import { codingAgentsLogger as log } from "./logger.js";
-import { execFile } from "child_process";
+import { getCodingAgentsProcessRuntime } from "./process-runtime.js";
 import type {
   LocalAiProviderKey,
   LocalAiSettings,
@@ -22,7 +23,7 @@ import {
   executeClaudeCode,
   type ClaudeCodeExecutionOptions,
 } from "./claude-code-provider.service.js";
-import { getCatalogModelIds } from "@bitsentry-ce/components/llm/modelCatalog";
+import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import { CodexAppServerClient } from "./codex-app-server-client.js";
 import { closePooledProcesses } from "./process-pool.js";
 import {
@@ -71,7 +72,7 @@ export interface CodingAgentsSettingsStore {
       where: { key: string };
       create: { key: string; value: string };
       update: { value: string };
-    }): Promise<unknown>;
+    }): Promise<{ value?: unknown }>;
   };
 }
 
@@ -154,18 +155,18 @@ const PROVIDER_CONFIGS: readonly ProviderConfig[] = [
 ];
 
 // Claude Code's composer effort caps the agent loop; it is not a model thinking-token budget.
-const EFFORT_MAX_TURNS: Record<string, number> = {
-  low: 3,
-  medium: 8,
-  high: 16,
-  xhigh: 24,
-  max: 40,
-  ultrathink: 64,
-};
+const EFFORT_MAX_TURNS = new Map<string, number>([
+  ['low', 3],
+  ['medium', 8],
+  ['high', 16],
+  ['xhigh', 24],
+  ['max', 40],
+  ['ultrathink', 64],
+]);
 
 function effortToMaxTurns(effort: string | undefined): number | undefined {
   if (effort === undefined || effort === "") return undefined;
-  return EFFORT_MAX_TURNS[effort];
+  return EFFORT_MAX_TURNS.get(effort);
 }
 
 function readTraitString(
@@ -184,21 +185,12 @@ function createDefaultLocalAiSettings(): LocalAiSettings {
   return structuredClone(DEFAULT_LOCAL_AI_SETTINGS);
 }
 
-function isProviderKey(value: unknown): value is LocalAiProviderKey {
-  return (
-    value === "claude_code" ||
-    value === "codex" ||
-    value === "opencode" ||
-    value === "cursor"
-  );
-}
-
-function toRecord(value: unknown): Record<string, unknown> | null {
+function toRecord(value: unknown): JsonObject | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function getProviderSettings(
@@ -216,10 +208,16 @@ function getProviderArgs(
   settings: LocalAiSettings,
   provider: LocalAiProviderKey,
 ): string[] | undefined {
-  const config = getProviderConfig(provider);
-  if (config.argsKey === undefined) return undefined;
-  const value = (settings[config.settingsKey] as unknown as Record<string, unknown>)[config.argsKey];
-  return Array.isArray(value) ? value as string[] : undefined;
+  if (provider === "codex") return argsArrayOrUndefined(settings.codex.codexArgs);
+  if (provider === "opencode") {
+    return argsArrayOrUndefined(settings.opencode.opencodeArgs);
+  }
+  return undefined;
+}
+
+function argsArrayOrUndefined(args: unknown): string[] | undefined {
+  if (!Array.isArray(args)) return undefined;
+  return args as string[];
 }
 
 function runOpenCodeModelsCommand(
@@ -231,7 +229,7 @@ function runOpenCodeModelsCommand(
       resolveOpenCodeWindowsBinary(binaryPath),
       [...args, "models"],
     );
-    execFile(
+    getCodingAgentsProcessRuntime().execFile(
       invocation.command,
       invocation.args,
       {
@@ -343,16 +341,16 @@ export class CodingAgentsProviderService {
     previous: LocalAiSettings,
   ): void {
     for (const config of PROVIDER_CONFIGS) {
-      const patchSettings = patch[config.settingsKey] as Record<string, unknown> | undefined;
+      const patchSettings = patch[config.settingsKey] as JsonObject | undefined;
       if (patchSettings === undefined) continue;
-      const previousSettings = previous[config.settingsKey] as unknown as Record<string, unknown>;
+      const previousSettings = getProviderSettings(previous, config.provider);
       const binaryChanged =
         patchSettings.binaryPath !== undefined &&
         patchSettings.binaryPath !== previousSettings.binaryPath;
       const argsChanged =
         config.argsKey !== undefined &&
         patchSettings[config.argsKey] !== undefined &&
-        JSON.stringify(patchSettings[config.argsKey]) !== JSON.stringify(previousSettings[config.argsKey]);
+        JSON.stringify(patchSettings[config.argsKey]) !== JSON.stringify(getProviderArgs(previous, config.provider));
       if (!binaryChanged && !argsChanged) continue;
 
       delete this.settings[config.settingsKey].lastProbe;
@@ -438,7 +436,7 @@ export class CodingAgentsProviderService {
   }
 
   isLocalProvider(providerKey: string): boolean {
-    return isProviderKey(providerKey);
+    return PROVIDER_CONFIGS.some((config) => config.provider === providerKey);
   }
 
   private async persistSettings(context: string): Promise<void> {
@@ -729,24 +727,24 @@ export class CodingAgentsProviderService {
 }
 
 function getModelRecords(
-  result: Record<string, unknown> | null,
-): Array<Record<string, unknown>> | undefined {
+  result: JsonObject | null,
+): Array<JsonObject> | undefined {
   if (Array.isArray(result?.data)) {
     return result.data.filter(
-      (entry): entry is Record<string, unknown> => toRecord(entry) !== null,
+      (entry): entry is JsonObject => toRecord(entry) !== null,
     );
   }
 
   if (Array.isArray(result?.models)) {
     return result.models.filter(
-      (entry): entry is Record<string, unknown> => toRecord(entry) !== null,
+      (entry): entry is JsonObject => toRecord(entry) !== null,
     );
   }
 
   return undefined;
 }
 
-function readModelId(model: Record<string, unknown>): string | null {
+function readModelId(model: JsonObject): string | null {
   if (typeof model.model === "string") {
     return model.model;
   }

@@ -2,27 +2,26 @@
 
 import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createRunbookServices } from "../helpers/createRunbookServices";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
+import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
+import type { IncidentMessageListProps } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+import { spyOnRelativeTime } from "../helpers/spyOnRelativeTime";
 
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({
-    t: (key: string, options?: { message?: string }) => (options?.message === undefined ? key : `${key}: ${options.message}`),
-  }),
-}));
-// jsdom has no layout, so the virtualized list would mount no rows; this one mounts every row in order.
-vi.mock("@legendapp/list/react", async () => {
-  const { forwardRef } = await import("react");
-  type Props = { data: ChatMessage[]; renderItem: (info: { item: ChatMessage; index: number }) => React.ReactNode };
-  return {
-    LegendList: forwardRef<unknown, Props>(function MountedRows({ data, renderItem }, _ref) {
-      return <div>{data.map((item, index) => <div key={item.id ?? index}>{renderItem({ item, index })}</div>)}</div>;
-    }),
-  };
-});
-vi.mock("@bitsentry-ce/components/layout/Navbar", () => ({ default: () => null }));
-vi.mock("@bitsentry-ce/components/layout/TopBar", () => ({ default: () => null }));
+spyOnRelativeTime();
+spyOnTranslation((key, options) => options?.message === undefined ? key : `${key}: ${String(options.message)}`);
+
+function MountedIncidentMessageList({ messages, providerKey }: IncidentMessageListProps) {
+  return <div>{messages.map((item, index) => (
+    <div key={item.id ?? index} data-message-id={item.id}>
+      <ChatBubble msg={item} providerKey={providerKey} />
+    </div>
+  ))}</div>;
+}
 
 const user: ChatMessage = { id: "m1", kind: "user", text: "Why is the disk full?" };
 
@@ -51,7 +50,50 @@ function memoryStorage(): Storage {
   };
 }
 
-/** Relaunches the desktop incidents page on a thread saved as `state`, with `messages` as its saved history. */
+let stopSessions: (() => void) | undefined;
+let stopExecutionEvents: (() => void) | undefined;
+
+async function loadIncidentApp() {
+  // The incident list store and its persistence keep module state, so each relaunch gets fresh modules.
+  vi.resetModules();
+  const freshI18n = await import("@bitsentry-ce/i18n");
+  spyOnRelativeTime(freshI18n);
+  spyOnTranslation((key, options) => options?.message === undefined ? key : `${key}: ${String(options.message)}`, freshI18n);
+  const [freshNavbar, freshTopBar] = await Promise.all([
+    import("@bitsentry-ce/components/layout/Navbar"),
+    import("@bitsentry-ce/components/layout/TopBar"),
+  ]);
+  vi.spyOn(freshNavbar, "default").mockReturnValue(<></>);
+  vi.spyOn(freshTopBar, "default").mockReturnValue(<></>);
+  const { installIncidentSessions } = await import("@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents");
+  const { openIncidentRoute } = await import("@bitsentry-ce/components/investigation/incidents/openIncidentRoute");
+  const { installRunbookExecutionEvents } = await import("@bitsentry-ce/components/runbook/executionEvents");
+  const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
+  const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
+  const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
+  const { MemoryRouter } = await import("react-router-dom");
+  return async () => {
+    const services = { runbooks: createRunbookServices(), agent: createAgentServicePort({ cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) }) };
+    const queryClient = new QueryClient();
+    stopSessions = installIncidentSessions(services.agent, queryClient);
+    stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BitsentryServicesProvider services={services}>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
+              <IncidentsPage MessageListComponent={MountedIncidentMessageList} />
+            </MemoryRouter>
+          </TooltipProvider>
+        </BitsentryServicesProvider>
+      </QueryClientProvider>,
+    );
+    openIncidentRoute("?id=incident-1", null, () => undefined);
+  };
+}
+
+let mountIncidentApp = await loadIncidentApp();
+
 async function relaunch(thread: { state: string; sessionId?: string }, messages: ChatMessage[]) {
   const saveThread = vi.fn(async () => undefined);
   const appendThreadMessages = vi.fn(async () => undefined);
@@ -66,22 +108,7 @@ async function relaunch(thread: { state: string; sessionId?: string }, messages:
       },
     },
   });
-  // The incident list store and its persistence keep module state, so each relaunch gets fresh modules.
-  vi.resetModules();
-  const { default: IncidentsPage } = await import("@bitsentry-ce/components/investigation/Incidents");
-  const { BitsentryServicesProvider } = await import("@bitsentry-ce/components/services/context");
-  const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
-  const { MemoryRouter } = await import("react-router-dom");
-  const services = { agent: { cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) } } as never;
-  render(
-    <BitsentryServicesProvider services={services}>
-      <TooltipProvider>
-        <MemoryRouter initialEntries={["/incidents?id=incident-1"]}>
-          <IncidentsPage />
-        </MemoryRouter>
-      </TooltipProvider>
-    </BitsentryServicesProvider>,
-  );
+  await mountIncidentApp();
   await screen.findByText("Checking the largest folders");
   return { saveThread, appendThreadMessages };
 }
@@ -97,10 +124,14 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  stopSessions?.();
+  stopExecutionEvents?.();
+  stopExecutionEvents = undefined;
   Reflect.deleteProperty(window, "bitsentry");
   vi.clearAllMocks();
+  mountIncidentApp = await loadIncidentApp();
 });
 
 describe("a turn interrupted by closing the app", () => {

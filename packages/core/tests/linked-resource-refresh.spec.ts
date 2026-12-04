@@ -25,7 +25,7 @@ function runtime(pluginId: 'itop' | 'outline', answer: { ok: boolean; status: nu
     connection: { id: connectionId, name: 'Connection', pluginId, target: pluginId === 'itop' ? 'https://itop.example/' : 'https://outline.example/api', enabled: true, authMode: 'token', availability: 'configured', actions: [], ...overrides },
     plugin: { id: pluginId, name: pluginId, version: '1.0.0', description: '', type: 'data_source', auth: { fields: [] }, actions: actions.map((action) => ({ ...action, title: action.id, description: '', fields: [] })) },
     execute: read, read,
-  } as unknown as IntegrationWriteRuntime
+  } satisfies IntegrationWriteRuntime
 }
 const input = (resource: IntegrationResource) => ({ threadId: resource.threadId, connectionId: resource.connectionId, resourceType: resource.resourceType, externalId: resource.externalId })
 const itopAnswer = (status: string) => ({ ok: true, status: 200, data: { objects: { 'UserRequest::17': { key: '17', class: 'UserRequest', fields: { ref: 'R-000017', status, title: 'R-000017' } } } } })

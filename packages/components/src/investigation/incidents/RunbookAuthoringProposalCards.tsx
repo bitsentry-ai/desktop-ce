@@ -1,5 +1,7 @@
+import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
+import { useQuery } from "@tanstack/react-query";
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Ban, Check, RefreshCw } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { ChatMessage, ToolCallCard } from "../../chat/types";
@@ -9,6 +11,7 @@ import type {
 } from "../../services/contracts";
 import { errorMessage } from "./incidentDesktopApi";
 import { notifyIncidentAttentionChanged } from "../../layout/incident-nav-status";
+import { publishRunbookCatalogUpdate } from "../../desktop/runbook/runbookCatalogUpdates";
 
 function parseRunbookAuthoringProposal(
   toolCall: ToolCallCard,
@@ -117,29 +120,24 @@ export function RunbookAuthoringProposalCards({
   const canDecideProposals = sessionId !== null || incidentId.length > 0;
   const decisionSessionId = sessionId ?? undefined;
 
-  const refreshLiveProposals = useCallback(async () => {
+  const proposalsQuery = useQuery({
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposal-cards", incidentId, sessionId],
+    queryFn: () => agent.listRunbookAuthoringProposals({
+      sessionId: decisionSessionId,
+      incidentThreadId: incidentId,
+    }).catch(() => []),
+    enabled: canDecideProposals,
+    gcTime: 0,
+    staleTime: Infinity,
+    networkMode: "always",
+  });
+  const { refetch } = proposalsQuery;
+  const refreshLiveProposals = useCallback(async (): Promise<RunbookAuthoringProposalReview[] | undefined> => {
     if (!canDecideProposals) return undefined;
-
-    try {
-      const liveProposals = await agent.listRunbookAuthoringProposals({
-        sessionId: decisionSessionId,
-        incidentThreadId: incidentId,
-      });
-      setDecisionStateByProposalId((previous) => ({
-        ...previous,
-        ...Object.fromEntries(
-          liveProposals.map((proposal) => [proposal.proposalId, proposal]),
-        ),
-      }));
-      return liveProposals;
-    } catch {
-      return undefined;
-    }
-  }, [agent, canDecideProposals, decisionSessionId, incidentId]);
-
-  useEffect(() => {
-    void refreshLiveProposals();
-  }, [refreshLiveProposals]);
+    const result = await refetch();
+    return result.data;
+  }, [canDecideProposals, refetch]);
+  const liveProposalsById = new Map((proposalsQuery.data ?? []).map((proposal) => [proposal.proposalId, proposal]));
 
   const { canOperate, operatorTitle } = useActionPermissions();
   const runbookPermissions = useRunbookPermissions();
@@ -184,7 +182,7 @@ export function RunbookAuthoringProposalCards({
     <div className="ml-10 space-y-3">
       {proposals.map((initialProposal) => {
         const proposal =
-          decisionStateByProposalId[initialProposal.proposalId] ?? initialProposal;
+          decisionStateByProposalId[initialProposal.proposalId] ?? liveProposalsById.get(initialProposal.proposalId) ?? initialProposal;
         const isPending = proposal.status === "pending_approval";
         const isBusy = pendingProposalId === proposal.proposalId;
         const revisionDraft = revisionDraftByProposalId[proposal.proposalId] ?? "";
@@ -197,6 +195,12 @@ export function RunbookAuthoringProposalCards({
         const allOperationIds = proposal.operationDiffs.map((diff) => diff.operationId);
         const selectedOperationIds = selectedOperationIdsByProposalId[proposal.proposalId] ?? allOperationIds;
         const statusKey = { approved: "common.incidents.statusApproved", pending_approval: "common.incidents.statusPendingApproval", rejected: "common.incidents.statusRejected", revision_requested: "common.incidents.statusRevisionRequested" }[proposal.status];
+        let revisionMessageKey = "common.incidents.reviseExistingRunbookProposal";
+        let proposalTitle = t("common.incidents.runbookEditProposal");
+        if (proposal.kind === "create_new_runbook") {
+          revisionMessageKey = "common.incidents.reviseNewRunbookProposal";
+          proposalTitle = t("common.incidents.newRunbookProposal");
+        }
 
         const handleApprove = async () => {
           if (!canDecideProposals) return;
@@ -213,11 +217,7 @@ export function RunbookAuthoringProposalCards({
             setDecisionProposal(result.proposal);
             if (result.savedRunbook !== undefined) {
               setSavedTitleByProposalId(withSavedTitle(proposal.proposalId, result.savedRunbook.title));
-              window.dispatchEvent(
-                new CustomEvent("bitsentry:runbooks-updated", {
-                  detail: { runbook: result.savedRunbook },
-                }),
-              );
+              publishRunbookCatalogUpdate({ runbook: result.savedRunbook });
             }
             await refreshLiveProposals();
           };
@@ -261,10 +261,7 @@ export function RunbookAuthoringProposalCards({
             });
             setDecisionProposal(result.proposal);
             onRevisionRequested(
-              t(
-                proposal.kind === "create_new_runbook"
-                  ? "common.incidents.reviseNewRunbookProposal"
-                  : "common.incidents.reviseExistingRunbookProposal",
+              t(revisionMessageKey,
                 {
                   proposalId: proposal.proposalId,
                   requestedEdit,
@@ -288,9 +285,7 @@ export function RunbookAuthoringProposalCards({
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">
-                    {proposal.kind === "create_new_runbook"
-                      ? t("common.incidents.newRunbookProposal")
-                      : t("common.incidents.runbookEditProposal")}
+                    {proposalTitle}
                   </span>
                   <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {t(statusKey)}

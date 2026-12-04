@@ -4,12 +4,9 @@ import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownContent } from '@bitsentry-ce/components/markdown'
+import { initI18nForTests } from './helpers/initI18nForTests'
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}))
+initI18nForTests()
 
 const tableMarkdown = [
   '| Issue | Source | Last Seen | Error Description | Root Cause Analysis |',
@@ -38,7 +35,7 @@ describe('MarkdownContent table scrolling', () => {
 
     const { rerender } = render(renderMarkdown(0))
     const scroller = screen.getByRole('region', {
-      name: 'common.markdown.scrollableTable',
+      name: 'Scrollable table',
     })
     sizeScroller(scroller)
 
@@ -49,7 +46,7 @@ describe('MarkdownContent table scrolling', () => {
     rerender(renderMarkdown(1))
 
     const rerenderedScroller = screen.getByRole('region', {
-      name: 'common.markdown.scrollableTable',
+      name: 'Scrollable table',
     })
     sizeScroller(rerenderedScroller)
 
@@ -60,17 +57,14 @@ describe('MarkdownContent table scrolling', () => {
 
 describe('MarkdownContent wide tables', () => {
   const widths = { scroll: 960, client: 320 }
-  const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
-  const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
 
   function sizeEveryScroller() {
-    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return widths.scroll } })
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return widths.client } })
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => widths.scroll)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => widths.client)
   }
 
   afterEach(() => {
-    if (scrollWidth) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scrollWidth)
-    if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth)
+    vi.restoreAllMocks()
   })
 
   it('offers to expand a table wider than the reply and shows it whole in a dialog', () => {
@@ -78,9 +72,9 @@ describe('MarkdownContent wide tables', () => {
     sizeEveryScroller()
     render(<MarkdownContent content={tableMarkdown} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.markdown.expandTable' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand table' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'common.markdown.fullTable' })
+    const dialog = screen.getByRole('dialog', { name: 'Full table' })
     expect(dialog.querySelector('table')?.textContent).toContain('Missing or inactive currency record')
   })
 
@@ -89,6 +83,6 @@ describe('MarkdownContent wide tables', () => {
     sizeEveryScroller()
     render(<MarkdownContent content={tableMarkdown} />)
 
-    expect(screen.queryByRole('button', { name: 'common.markdown.expandTable' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Expand table' })).toBeNull()
   })
 })

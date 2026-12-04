@@ -243,7 +243,7 @@ export function KiloCodeLogo({ size = 16, className }: LogoProps) {
 
 type ProviderLogoComponent = (props: LogoProps) => React.ReactElement | null;
 
-const PROVIDER_LOGO_MAP: Record<string, ProviderLogoComponent> = {
+const PROVIDER_LOGO_MAP = new Map<string, ProviderLogoComponent>(Object.entries({
   claude_code: ClaudeCodeLogo,
   codex: CodexLogo,
   opencode: OpenCodeLogo,
@@ -255,8 +255,8 @@ const PROVIDER_LOGO_MAP: Record<string, ProviderLogoComponent> = {
   kilocode: KiloCodeLogo,
   openrouter: OpenRouterLogo,
   ollama: OllamaLogo,
-};
+} satisfies Record<string, ProviderLogoComponent>));
 
 export function getProviderLogo(providerKey: string): ProviderLogoComponent | null {
-  return PROVIDER_LOGO_MAP[providerKey] ?? null;
+  return PROVIDER_LOGO_MAP.get(providerKey) ?? null;
 }

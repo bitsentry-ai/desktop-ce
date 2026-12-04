@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { jsonInputObjectSchema } from '../../shared/json'
 
 /**
  * Versioned envelope shared by every provider boundary before a host operation
@@ -9,7 +10,7 @@ const AGENT_TOOL_PROTOCOL_VERSION = 1 as const
 export const agentToolCallSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  args: z.record(z.string(), z.unknown()),
+  args: jsonInputObjectSchema,
   thoughtSignature: z.string().optional(),
 }).strict()
 
@@ -29,7 +30,12 @@ const agentToolResultEnvelopeSchema = z.object({
 export type AgentToolCall = z.infer<typeof agentToolCallSchema>
 export type AgentToolResult = z.infer<typeof agentToolResultSchema>
 export type AgentToolResultEnvelope = z.infer<typeof agentToolResultEnvelopeSchema>
-export type AgentToolProtocol = 'native_function_calling' | 'mcp' | 'none'
+export const agentToolProtocolSchema = z.enum([
+  "native_function_calling",
+  "mcp",
+  "none",
+]);
+export type AgentToolProtocol = z.infer<typeof agentToolProtocolSchema>
 
 export function createAgentToolResultEnvelope(
   toolCall: AgentToolCall,

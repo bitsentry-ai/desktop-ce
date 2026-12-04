@@ -1,5 +1,8 @@
+import type { JsonInputObject, JsonObject } from '../json.types'
+import { desktopUpdaterStatusSchema, type DesktopLocalLlmSettings } from "./desktop-api";
 import type { AgentThreadSnapshot } from "../chat/types";
 import type { AgentEvent } from "./contracts";
+import { z } from "zod";
 
 export interface DesktopOAuthCallbackPayload {
   url: string;
@@ -14,16 +17,8 @@ export interface DesktopNativeDialogFilter {
   name: string;
   extensions: string[];
 }
-
 export type DesktopUpdaterStatus =
-  | "disabled"
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "installing"
-  | "error";
+  z.infer<typeof desktopUpdaterStatusSchema>;
 
 export interface DesktopUpdaterStateBase {
   status: DesktopUpdaterStatus;
@@ -34,18 +29,21 @@ export interface DesktopUpdaterStateBase {
   checkedAt: string | null;
   message: string | null;
 }
+export const desktopLlmProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
 
 export type DesktopLlmProviderKey =
-  | "groq"
-  | "kilocode"
-  | "openai"
-  | "anthropic"
-  | "gemini"
-  | "openrouter"
-  | "claude_code"
-  | "codex"
-  | "opencode"
-  | "cursor";
+  z.infer<typeof desktopLlmProviderKeySchema>;
 
 export interface DesktopAgentAttachment {
   id: string;
@@ -114,8 +112,7 @@ export interface DesktopAgentStatus<TState extends string = string> {
 export type DesktopUnknownAgentEvent = {
   type: string;
   timestamp: string;
-  [key: string]: unknown;
-};
+} & JsonObject;
 
 export type DesktopAgentEventEnvelope<
   TEvent = DesktopUnknownAgentEvent,
@@ -275,7 +272,7 @@ export interface DesktopBitsentryBridge<
         };
         cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
       }>;
-      saveSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+      saveSettings: (patch: JsonInputObject) => Promise<DesktopLocalLlmSettings>;
       probe: (provider: DesktopLlmProviderKey) => Promise<{
         installed: boolean;
         version: string | null;

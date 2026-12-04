@@ -1,3 +1,4 @@
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { z } from "zod";
 import {
   errorSourceTypeSchema,
@@ -40,7 +41,7 @@ export interface ErrorSource {
   grantedScopes: string[];
   configuration: ErrorSourceConfiguration;
   logLevelThreshold: LogLevelThreshold;
-  additionalMetadata: Record<string, unknown> | null;
+  additionalMetadata: JsonObject | null;
   syncEnabled: boolean;
   autoDiagnosisEnabled: boolean;
   lastSyncAt: string | null;
@@ -50,7 +51,7 @@ export interface ErrorSource {
   updatedAt: string;
 }
 
-export interface ErrorIssue {
+export type ErrorIssue = {
   id: string;
   sourceId: string;
   externalIssueId: string;
@@ -58,7 +59,7 @@ export interface ErrorIssue {
   title: string;
   culprit: string | null;
   type: string | null;
-  metadata: Record<string, unknown> | null;
+  metadata: JsonObject | null;
   projectIdentifier: string | null;
   level: string;
   status: string;
@@ -67,18 +68,18 @@ export interface ErrorIssue {
   lastSeen: string;
   eventCount: number;
   userCount: number | null;
-  tags: Record<string, unknown> | null;
+  tags: JsonObject | null;
   environment: string | null;
   release: string | null;
   platform: string | null;
-  additionalMetadata: Record<string, unknown> | null;
+  additionalMetadata: JsonObject | null;
   diagnosisStatus: string | null;
-  diagnosisResult: Record<string, unknown> | null;
+  diagnosisResult: JsonObject | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface ErrorEvent {
+export type ErrorEvent = {
   id: string;
   sourceId: string;
   issueId: string;
@@ -87,20 +88,20 @@ export interface ErrorEvent {
   message: string | null;
   exceptionType: string | null;
   exceptionValue: string | null;
-  exceptionMechanism: Record<string, unknown> | null;
-  stacktrace: Record<string, unknown> | null;
-  inAppFrames: Array<Record<string, unknown>> | null;
-  tags: Record<string, unknown> | null;
-  contexts: Record<string, unknown> | null;
-  userContext: Record<string, unknown> | null;
-  requestContext: Record<string, unknown> | null;
+  exceptionMechanism: JsonObject | null;
+  stacktrace: JsonObject | null;
+  inAppFrames: Array<JsonObject> | null;
+  tags: JsonObject | null;
+  contexts: JsonObject | null;
+  userContext: JsonObject | null;
+  requestContext: JsonObject | null;
   environment: string | null;
   release: string | null;
   serverName: string | null;
   traceId: string | null;
   requestId: string | null;
   transactionName: string | null;
-  additionalMetadata: Record<string, unknown> | null;
+  additionalMetadata: JsonObject | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,7 +111,7 @@ export interface CreateErrorSourceInput {
   sourceType: ErrorSourceType;
   name: string;
   logLevelThreshold?: LogLevelThreshold;
-  additionalMetadata?: Record<string, unknown> | null;
+  additionalMetadata?: JsonInputObject | null;
   accessTokenRef?: string | null;
   refreshTokenRef?: string | null;
   expiresAt?: string | null;
@@ -123,7 +124,7 @@ export interface CreateErrorSourceInput {
 export interface UpdateErrorSourceInput {
   id: string;
   name?: string;
-  additionalMetadata?: Record<string, unknown> | null;
+  additionalMetadata?: JsonInputObject | null;
   accessTokenRef?: string | null;
   refreshTokenRef?: string | null;
   expiresAt?: string | null;

@@ -1,7 +1,8 @@
+import type { JsonInputObject } from '../json.types'
 type DesktopPosthogClient = {
-  init: (apiKey: string, options: Record<string, unknown>) => void
-  identify: (distinctId: string, properties?: Record<string, unknown>) => void
-  capture: (event: string, properties?: Record<string, unknown>) => void
+  init: (apiKey: string, options: JsonInputObject) => void
+  identify: (distinctId: string, properties?: JsonInputObject) => void
+  capture: (event: string, properties?: JsonInputObject) => void
   captureException?: (error: unknown) => void
 }
 
@@ -18,7 +19,7 @@ export type DesktopPosthogApi = {
   syncDesktopAnalyticsUser: (user: DesktopAnalyticsUser | null) => void
   captureDesktopAnalyticsEvent: (
     event: string,
-    properties?: Record<string, unknown>,
+    properties?: JsonInputObject,
   ) => void
   captureDesktopAnalyticsException: (error: unknown) => void
   captureDesktopPageview: (path: string) => void
@@ -66,12 +67,12 @@ type DesktopAnalyticsBridge = {
 
 type PendingEvent = {
   event: string
-  properties?: Record<string, unknown>
+  properties?: JsonInputObject
 }
 
 type AnalyticsEventEnvelope = {
   event: string
-  properties?: Record<string, unknown>
+  properties?: JsonInputObject
 }
 
 const SIMPLE_BETA_EVENTS = new Map<string, string>([
@@ -149,7 +150,7 @@ export function configureDesktopPosthogRuntime({
   }
 }
 
-function logPostHog(message: string, details?: Record<string, unknown>): void {
+function logPostHog(message: string, details?: JsonInputObject): void {
   if (details !== undefined) {
     console.info('[posthog]', message, JSON.stringify(details))
     return
@@ -167,8 +168,8 @@ function isConfigured(): boolean {
 }
 
 function withDefaultProperties(
-  properties: Record<string, unknown> | undefined,
-): Record<string, unknown> {
+  properties: JsonInputObject | undefined,
+) {
   return {
     product: PRODUCT_NAME,
     app_version: analyticsContext?.appVersion,
@@ -186,7 +187,7 @@ function daysBetween(start: Date, end: Date): number {
   return Math.floor(diffMs / 86_400_000)
 }
 
-function readAppOpenReturnProperties(): Record<string, unknown> {
+function readAppOpenReturnProperties() {
   if (typeof window === 'undefined') {
     return {}
   }
@@ -221,7 +222,7 @@ function readAppOpenReturnProperties(): Record<string, unknown> {
 
 function envelopesForEventNames(
   eventNames: string[],
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   return eventNames.map((derivedEvent) => ({
     event: derivedEvent,
@@ -230,7 +231,7 @@ function envelopesForEventNames(
 }
 
 function deriveDesktopAppOpenedEvents(
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   const events: AnalyticsEventEnvelope[] = [{ event: 'app_opened', properties }]
   if (properties?.returned_after_1_day === true) {
@@ -242,7 +243,7 @@ function deriveDesktopAppOpenedEvents(
 
 function deriveBetaAnalyticsEvents(
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   if (event === 'desktop_app_opened') {
     return deriveDesktopAppOpenedEvents(properties)
@@ -263,7 +264,7 @@ function deriveBetaAnalyticsEvents(
 }
 
 function deriveDesktopActionSuccessEvents(
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   const action = properties?.action
   if (typeof action !== 'string') {
@@ -279,7 +280,7 @@ function deriveDesktopActionSuccessEvents(
 }
 
 function deriveDesktopActionFailureEvents(
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   const action = properties?.action
   if (typeof action !== 'string') {
@@ -306,7 +307,7 @@ function deriveDesktopActionFailureEvents(
 
 function expandDesktopAnalyticsEvents(
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): AnalyticsEventEnvelope[] {
   return [
     { event, properties },
@@ -498,7 +499,7 @@ function buildIdentifyFingerprint(
 
 function buildIdentifyProperties(
   user: DesktopAnalyticsUser,
-): Record<string, unknown> {
+) {
   const context = analyticsContext
   if (context === null) {
     return {}
@@ -578,7 +579,7 @@ export function syncDesktopAnalyticsUser(user: DesktopAnalyticsUser | null): voi
 
 export function captureDesktopAnalyticsEvent(
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ): void {
   if (!isConfigured()) {
     return

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useEffect, useMemo, useState } from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useMemo, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelPicker } from '@bitsentry-ce/components/chat/ModelPicker'
 import type { SavedProviderConfig } from '@bitsentry-ce/components/chat/types'
@@ -11,29 +12,26 @@ import {
   useDiscoveredModels,
 } from '@bitsentry-ce/components/llm/modelDiscovery'
 import { resolveSyncedModelId } from '@bitsentry-ce/components/investigation/provider-selection'
+import { initI18nForTests } from './helpers/initI18nForTests'
 
-const mocks = vi.hoisted(() => ({
-  getDesktopApi: vi.fn(),
-  listModels: vi.fn(),
-}))
+initI18nForTests()
 
-vi.mock('../../../../packages/components/src/services/desktop-api', () => ({
-  getDesktopApi: mocks.getDesktopApi,
-}))
+const listModels = vi.fn()
 
-vi.mock('@bitsentry-ce/i18n', () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { provider?: string }) => ({
-      'common.modelPicker.modelsUnavailable': 'Unable to load models',
-      'common.modelPicker.noModelsFound': 'No models found',
-      'common.modelPicker.searchModels': 'Search models...',
-      'common.modelPicker.addToFavorites': 'Add to favorites',
-      'common.modelPicker.removeFromFavorites': 'Remove from favorites',
-      'common.modelPicker.providerLockedDuringActiveConversation': 'Provider locked to {{provider}} during active conversation',
-      'common.incidents.selectModel': 'Select model',
-    }[key] ?? key).replace('{{provider}}', options?.provider ?? ''),
-  }),
-}))
+type BitsentryWindow = { bitsentry?: unknown }
+
+function installDesktopApi(): void {
+  ;(window as BitsentryWindow).bitsentry = {
+    llm: {
+      getProviders: vi.fn(async () => []),
+      listModels,
+    },
+  }
+}
+
+function uninstallDesktopApi(): void {
+  delete (window as BitsentryWindow).bitsentry
+}
 
 function createProviderConfig(overrides: Partial<SavedProviderConfig> = {}): SavedProviderConfig {
   return {
@@ -48,11 +46,13 @@ function createProviderConfig(overrides: Partial<SavedProviderConfig> = {}): Sav
   }
 }
 
+function withQueryClient(children: ReactNode) {
+  return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+}
+
 function renderPicker(config: SavedProviderConfig = createProviderConfig()): void {
-  mocks.getDesktopApi.mockReturnValue({
-    llm: { listModels: mocks.listModels },
-  })
-  render(
+  installDesktopApi()
+  render(withQueryClient(
     <ModelPicker
       selectedProviderKey="anthropic"
       selectedModelId="claude-opus-4-7"
@@ -61,7 +61,7 @@ function renderPicker(config: SavedProviderConfig = createProviderConfig()): voi
       configuredProviderKeys={["anthropic"]}
       providerConfigs={{ anthropic: config }}
     />,
-  )
+  ))
   fireEvent.click(screen.getByRole('button'))
 }
 
@@ -70,21 +70,14 @@ function SelectionHarness() {
   const discoveredModels = useDiscoveredModels()
   const providerConfigs = useMemo(() => ({ anthropic: createProviderConfig() }), [])
 
-  useEffect(() => {
-    const options = getProviderModelOptionsWithDiscovery(
-      'anthropic',
-      providerConfigs,
-      discoveredModels,
-    )
-    const nextModelId = resolveSyncedModelId(
-      'anthropic',
-      'anthropic',
-      selectedModelId,
-      providerConfigs.anthropic.model,
-      options,
-    )
-    if (nextModelId !== selectedModelId) setSelectedModelId(nextModelId)
-  }, [discoveredModels, providerConfigs, selectedModelId])
+  const nextModelId = resolveSyncedModelId(
+    'anthropic',
+    'anthropic',
+    selectedModelId,
+    providerConfigs.anthropic.model,
+    getProviderModelOptionsWithDiscovery('anthropic', providerConfigs, discoveredModels),
+  )
+  if (nextModelId !== selectedModelId) setSelectedModelId(nextModelId)
 
   return (
     <ModelPicker
@@ -102,37 +95,36 @@ function SelectionHarness() {
 describe('ModelPicker live API models', () => {
   afterEach(() => {
     cleanup()
+    uninstallDesktopApi()
     clearDiscoveredModels('anthropic')
-    mocks.getDesktopApi.mockReset()
-    mocks.listModels.mockReset()
+    listModels.mockReset()
   })
 
   it('renders a live Anthropic model that is absent from the catalog', async () => {
-    mocks.listModels.mockResolvedValue({
+    listModels.mockResolvedValue({
       providerKey: 'anthropic',
-      models: ['claude-opus-4-8'],
+      models: ['claude-opus-4-9'],
       count: 1,
       fetchedAt: '2026-08-10T00:00:00.000Z',
     })
 
-    renderPicker()
+    renderPicker(createProviderConfig())
 
-    expect(await screen.findByText('Claude Opus 4.8')).toBeTruthy()
+    expect(await screen.findByText('Claude Opus 4.9')).toBeTruthy()
+    expect(getProviderModelOptionsWithDiscovery('anthropic', { anthropic: createProviderConfig() })).toContain('claude-opus-4-9')
     expect(screen.getAllByText('Claude Opus 4.7')).toHaveLength(2)
   })
 
   it('keeps a live model selected after the provider sync effect runs', async () => {
-    mocks.listModels.mockResolvedValue({
+    listModels.mockResolvedValue({
       providerKey: 'anthropic',
       models: ['claude-opus-4-8'],
       count: 1,
       fetchedAt: '2026-08-10T00:00:00.000Z',
     })
 
-    mocks.getDesktopApi.mockReturnValue({
-      llm: { listModels: mocks.listModels },
-    })
-    render(<SelectionHarness />)
+    installDesktopApi()
+    render(withQueryClient(<SelectionHarness />))
     fireEvent.click(screen.getByRole('button'))
 
     const liveModel = await screen.findByText('Claude Opus 4.8')
@@ -146,7 +138,7 @@ describe('ModelPicker live API models', () => {
   })
 
   it('silently falls back to the catalog when the API key is missing', async () => {
-    mocks.listModels.mockRejectedValue(new Error('Anthropic API key is required'))
+    listModels.mockRejectedValue(new Error('Anthropic API key is required'))
 
     renderPicker(createProviderConfig({ hasApiKey: false, apiKey: undefined }))
 
@@ -155,18 +147,85 @@ describe('ModelPicker live API models', () => {
   })
 
   it('renders the unavailable state when live model loading fails', async () => {
-    mocks.listModels.mockRejectedValue(new Error('Anthropic request failed'))
+    listModels.mockRejectedValue(new Error('Anthropic request failed'))
 
     renderPicker()
 
     expect(await screen.findByText('Unable to load models')).toBeTruthy()
   })
 
+  it('resets the open panel and search and refocuses when the selected provider changes', async () => {
+    const providerConfigs = {
+      anthropic: createProviderConfig(),
+      openai: createProviderConfig({
+        baseUrl: 'https://api.openai.com',
+        model: 'gpt-5.6-terra',
+        availableModels: ['gpt-5.6-terra'],
+      }),
+    }
+    const picker = (
+      <ModelPicker
+        selectedProviderKey="anthropic"
+        selectedModelId="claude-opus-4-7"
+        onSelectProvider={vi.fn()}
+        onSelectModel={vi.fn()}
+        configuredProviderKeys={["anthropic", "openai"]}
+        providerConfigs={providerConfigs}
+      />
+    )
+    const { rerender } = render(withQueryClient(picker))
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }))
+    fireEvent.change(screen.getByPlaceholderText('Search models...'), {
+      target: { value: 'claude' },
+    })
+
+    rerender(withQueryClient(
+      <ModelPicker
+        selectedProviderKey="openai"
+        selectedModelId="gpt-5.6-terra"
+        onSelectProvider={vi.fn()}
+        onSelectModel={vi.fn()}
+        configuredProviderKeys={["anthropic", "openai"]}
+        providerConfigs={providerConfigs}
+      />,
+    ))
+
+    expect((screen.getByPlaceholderText('Search models...') as HTMLInputElement).value).toBe('')
+    expect(screen.getByText('OpenAI')).toBeTruthy()
+    expect(screen.queryByText('Claude Opus 4.7')).toBeNull()
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByPlaceholderText('Search models...'))
+    })
+  })
+
+  it("ignores a late rejection after switching providers", async () => {
+    let rejectFirst!: (error: Error) => void;
+    const first = new Promise<never>((_, reject) => { rejectFirst = reject; });
+    listModels.mockImplementation((providerKey: string) => providerKey === 'anthropic' ? first : Promise.resolve({ providerKey, models: ['gpt-5.6-terra'], count: 1, fetchedAt: '2026-08-10T00:00:00.000Z' }));
+    installDesktopApi();
+    render(withQueryClient(<ModelPicker
+      selectedProviderKey="anthropic" selectedModelId="claude-opus-4-7" onSelectProvider={vi.fn()} onSelectModel={vi.fn()}
+      configuredProviderKeys={["anthropic", "openai"]}
+      providerConfigs={{ anthropic: createProviderConfig(), openai: createProviderConfig({ baseUrl: 'https://api.openai.com', model: 'gpt-5.6-terra' }) }}
+    />));
+    fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }));
+    fireEvent.click(screen.getByTitle('OpenAI'));
+    await waitFor(() => { expect(listModels).toHaveBeenCalledWith('openai', expect.anything()); });
+
+    await act(async () => {
+      rejectFirst(new Error('late'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Unable to load models')).toBeNull();
+    expect(screen.getByText('OpenAI')).toBeTruthy();
+  });
+
   it('shows the provider lock reason and refuses another provider during an active conversation', () => {
     const onSelectProvider = vi.fn()
     const onSelectModel = vi.fn()
 
-    render(
+    render(withQueryClient(
       <ModelPicker
         selectedProviderKey="anthropic"
         selectedModelId="claude-opus-4-7"
@@ -182,7 +241,7 @@ describe('ModelPicker live API models', () => {
         }}
         threadStatus="completed"
       />,
-    )
+    ))
 
     fireEvent.click(screen.getByRole('button', { name: 'Claude Opus 4.7' }))
 

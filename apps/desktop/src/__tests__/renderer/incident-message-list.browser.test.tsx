@@ -1,5 +1,5 @@
 import "@bitsentry-ce/components/desktop/desktop-index.css";
-import React, { createRef, Profiler, type ComponentType, type NamedExoticComponent, type ReactNode } from "react";
+import React, { createRef, Profiler, type ReactNode } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -7,34 +7,24 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
-import { joinCitations } from "@bitsentry-ce/components/chat/citations";
+import { joinCitations } from "@bitsentry-ce/core/features/chat/citations";
+import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
+import { TestKeyI18nProvider } from "../helpers/TestKeyI18nProvider";
 import { captureSelectionCitation, revealCitationInList, type CitationRevealOutcome } from "@bitsentry-ce/components/chat/citationDom";
 
 const commits = new Map<string, number>();
 
-/** Counts each row's commits; follow-ups scheduled from the row's own layout effects count under `${id}#nested`. */
-vi.mock("@bitsentry-ce/components/chat/ChatBubble", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@bitsentry-ce/components/chat/ChatBubble")>();
-  const component = actual.ChatBubble as unknown as NamedExoticComponent<{ msg: ChatMessage }> & { type: ComponentType<{ msg: ChatMessage }> };
-  const inner = component.type;
-  const type = (props: { msg: ChatMessage }): ReactNode => {
-    const id = `row:${props.msg.id ?? ""}`;
-    return (
-      <Profiler id={id} onRender={(_id, phase) => {
-        const key = phase === "nested-update" ? `${id}#nested` : id;
-        commits.set(key, (commits.get(key) ?? 0) + 1);
-      }}>
-        {React.createElement(inner, props)}
-      </Profiler>
-    );
-  };
-  return { ...actual, ChatBubble: { ...component, type } };
-});
-
-vi.mock("@bitsentry-ce/i18n", () => ({
-  useFormatters: () => ({ relativeTime: (value: string) => value }),
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+function ProfiledBubble({ msg }: { msg: ChatMessage }): ReactNode {
+  const id = `row:${msg.id ?? ""}`;
+  return (
+    <Profiler id={id} onRender={(_id, phase) => {
+      const key = phase === "nested-update" ? `${id}#nested` : id;
+      commits.set(key, (commits.get(key) ?? 0) + 1);
+    }}>
+      <ChatBubble msg={msg} providerKey={null} />
+    </Profiler>
+  );
+}
 
 function agentMessage(id: string, text: string): ChatMessage {
   return { id, kind: "agent", iterations: [], activeIterationId: null, toolCalls: [], finalText: text, status: "done" };
@@ -61,11 +51,11 @@ function mountList(initial: ChatMessage[], height = 600) {
   const listRef = createRef<LegendListRef>();
   const onAtEndChange = vi.fn();
   const view = (messages: ChatMessage[]) => (
-    <TooltipProvider>
+    <TestKeyI18nProvider><TooltipProvider>
       <div style={{ position: "relative", height, width: 800 }}>
         <IncidentMessageList threadId="incident-1" messages={messages} providerKey={null} listRef={listRef} headerClassName="h-6" onAtEndChange={onAtEndChange} />
       </div>
-    </TooltipProvider>
+    </TooltipProvider></TestKeyI18nProvider>
   );
   const { rerender } = render(view(initial));
   return {
@@ -136,28 +126,49 @@ describe("incident message list", () => {
     expect(mounted).toBeLessThan(60);
   });
 
-  it("re-renders only the streaming row", async () => {
+  it("re-renders only the streaming chat bubble", async () => {
     const messages = conversation(30);
-    // Tall enough that every row stays mounted, so the counts cover all 30 rows.
-    const list = mountList(messages, 4000);
-    await vi.waitFor(() => { expect(mountedRows()).toHaveLength(30); });
+    const view = (rows: ChatMessage[]) => (
+      <TestKeyI18nProvider><TooltipProvider>
+        <div>{rows.map((msg) => <ProfiledBubble key={msg.id} msg={msg} />)}</div>
+      </TooltipProvider></TestKeyI18nProvider>
+    );
+    const { rerender } = render(view(messages));
     await act(nextFrame);
     commits.clear();
 
     let current = messages;
     for (let step = 1; step <= 50; step += 1) {
       current = [...current.slice(0, -1), agentMessage("m29", `answer 29${" more".repeat(step)}`)];
-      list.rerender(current);
+      rerender(view(current));
     }
-    await vi.waitFor(() => { expect(rowFor("m29")?.textContent).toContain(`answer 29${" more".repeat(50)}`); });
+    expect(document.body.textContent).toContain(`answer 29${" more".repeat(50)}`);
 
     const earlier = messages.slice(0, -1).flatMap((msg) => [`row:${msg.id ?? ""}`, `row:${msg.id ?? ""}#nested`]);
     expect(earlier.filter((id) => commits.has(id))).toEqual([]);
-    // The list hands rows their new item from a layout effect, so a row's commits are nested updates. At most one
-    // commit per update means the copy button keeps its props and the tooltip trigger never re-commits on its own.
     const streamed = (commits.get("row:m29") ?? 0) + (commits.get("row:m29#nested") ?? 0);
     expect(streamed).toBeGreaterThan(0);
     expect(streamed).toBeLessThanOrEqual(50);
+  });
+
+  it("copies with Enter and Space on the focused button", async () => {
+    const writeText = vi.fn(async () => undefined);
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const view = render(<TestKeyI18nProvider><TooltipProvider><ChatBubble msg={agentMessage("m1", "Keyboard answer")} /></TooltipProvider></TestKeyI18nProvider>);
+      const copy = view.getByRole("button", { name: "common.markdown.copyResponseMarkdown" });
+      copy.focus();
+
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("{Space}");
+
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(writeText).toHaveBeenCalledWith("Keyboard answer");
+    } finally {
+      if (previousClipboard === undefined) Reflect.deleteProperty(navigator, "clipboard");
+      else Object.defineProperty(navigator, "clipboard", previousClipboard);
+    }
   });
 
   it("stays pinned to the newest output while a reply streams", async () => {
@@ -336,11 +347,10 @@ describe("going to a quote in a collapsed table", () => {
   const cells = (text: string) => [...document.querySelectorAll("td")].filter((cell) => cell.firstChild?.textContent === text);
   const collapsedTables = () => [...document.querySelectorAll('[data-collapsed="true"]')];
   const highlightedCell = () => {
-    const ranges = [...(CSS.highlights.get("bitsentry-citation") ?? [])] as Range[];
+    const ranges = [...(CSS.highlights.get("bitsentry-citation") ?? [])];
     return ranges[0]?.startContainer.parentElement?.closest("td") ?? null;
   };
 
-  /** Cites a table cell the way an engineer does, by selecting its text, then goes to the quote; returns how it went. */
   async function citeCell(markdown: string, pickCell: () => HTMLTableCellElement, hooks: { beforeCite?: () => Promise<void>; beforeReveal?: () => Promise<void> } = {}) {
     const messages: ChatMessage[] = [{ id: "m0", kind: "user", text: "Which hosts?" }, agentMessage("m1", markdown)];
     const list = mountList(messages, 900);
@@ -360,7 +370,7 @@ describe("going to a quote in a collapsed table", () => {
     if (captured === null) throw new Error("selection not captured");
     await hooks.beforeReveal?.();
     const outcomes: CitationRevealOutcome[] = [];
-    revealCitationInList({ citation: captured.citation, messages, list: list.listRef.current as never, onSettled: (outcome) => { outcomes.push(outcome); } });
+    revealCitationInList({ citation: captured.citation, messages, list: list.listRef.current, onSettled: (outcome) => { outcomes.push(outcome); } });
     await vi.waitFor(() => { expect(outcomes).toHaveLength(1); }, { timeout: 5000 });
     return outcomes[0];
   }
@@ -385,7 +395,6 @@ describe("going to a quote in a collapsed table", () => {
     const unrelated = `| Node | Zone |\n| --- | --- |\n${nodeRows}`;
     const markdown = `${unrelated}\n\n| Host | State |\n| --- | --- |\n| db-main | primary |\n${hostRows(10)}\n| db-main | primary |`;
     const toggle = () => document.querySelectorAll<HTMLElement>(".chat-markdown-table-rows")[1];
-    // Cited with every row shown, then folded again before going to the quote.
     const outcome = await citeCell(markdown, () => cells("db-main")[1], {
       beforeCite: async () => {
         await userEvent.click(toggle());

@@ -1,15 +1,16 @@
-import type { DbClient } from "../desktop/desktop-database-client";
+import { jsonInputObjectSchema } from "../../shared/json";
+import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { randomUUID } from "crypto";
 import log from "electron-log";
 import { z } from "zod";
 import { errorSourceTypeSchema } from "./error-sources.schemas";
 import { getErrorMessage } from "../../shared/errors";
-import { SqliteErrorSourcesRepositoryAdapter } from "./desktop-sqlite-error-sources.adapter";
-import { SqliteErrorIssuesRepositoryAdapter } from "./desktop-sqlite-error-issues.adapter";
-import { SqliteErrorEventsRepositoryAdapter } from "./desktop-sqlite-error-events.adapter";
-import { ErrorSourceSyncService } from "./desktop-error-source-sync.service";
+import { SqliteErrorSourcesRepositoryAdapter, type ErrorSourceDatabase } from "./desktop-sqlite-error-sources.adapter";
+import { SqliteErrorIssuesRepositoryAdapter, type ErrorIssueDatabase } from "./desktop-sqlite-error-issues.adapter";
+import { SqliteErrorEventsRepositoryAdapter, type ErrorEventDatabase } from "./desktop-sqlite-error-events.adapter";
+import { ErrorSourceSyncService, type ErrorSourceSyncDatabase } from "./desktop-error-source-sync.service";
 import { SyncSchedulerService } from "./desktop-sync-scheduler.service";
-import type { DesktopOauthManagerService } from "./desktop-oauth-manager";
+import type { DesktopOauthManagerService, DesktopOAuthSettingsDatabase } from "./desktop-oauth-manager";
 import type {
   ErrorSource,
   ErrorSourceConfiguration,
@@ -25,8 +26,9 @@ import type {
 import { createDesktopNodePluginRuntimeService } from "../plugins/node";
 import {
   resolveErrorSourceCredentials,
+  type ErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
-} from "./desktop-error-source-credentials";
+} from "./resolve-error-source-credentials";
 import {
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
@@ -34,7 +36,7 @@ import {
 
 const INTERRUPTED_SYNC_MESSAGE =
   "Previous sync was interrupted before completion.";
-const handlerPayloadSchema = z.record(z.string(), z.unknown());
+const handlerPayloadSchema = jsonInputObjectSchema;
 const createErrorSourcePayloadSchema = z
   .object({
     pluginId: z.string().min(1),
@@ -120,14 +122,14 @@ const errorEventsListPayloadSchema = z.object({
 });
 
 type DesktopOauthManagerServiceClass = new (
-  db: DbClient,
+  db: DesktopOAuthSettingsDatabase,
   pluginRuntime?: DesktopPluginRuntimeService,
 ) => DesktopOauthManagerService;
 
 let syncScheduler: SyncSchedulerService | null = null;
 let interruptedSyncRecovery: Promise<void> | null = null;
 
-function readPayloadRecord(value: unknown): Record<string, unknown> | null {
+function readPayloadRecord(value: unknown): JsonInputObject | null {
   const parsed = handlerPayloadSchema.safeParse(value);
   if (parsed.success) {
     return parsed.data;
@@ -187,24 +189,22 @@ function applyOptionalOAuthConfiguration(
   }
 }
 
-function readOAuthConfigurationOverrides(
-  configuration: Record<string, unknown>,
-): {
+type OAuthConfigurationOverrides = {
   oauthClientId?: string;
   oauthClientSecret?: string;
   oauthRedirectUri?: string;
-} {
+};
+
+function readOAuthConfigurationOverrides(
+  configuration: JsonInputObject,
+): OAuthConfigurationOverrides {
   const oauthClientId = readOptionalTrimmed(configuration.oauthClientId);
   const oauthClientSecret = readOptionalTrimmed(
     configuration.oauthClientSecret,
   );
   const oauthRedirectUri = readOptionalTrimmed(configuration.oauthRedirectUri);
 
-  const overrides: {
-    oauthClientId?: string;
-    oauthClientSecret?: string;
-    oauthRedirectUri?: string;
-  } = {};
+  const overrides: OAuthConfigurationOverrides = {};
   if (oauthClientId !== undefined) {
     overrides.oauthClientId = oauthClientId;
   }
@@ -225,7 +225,7 @@ function buildPluginOAuthConfiguration(input: {
   oauthRedirectUri?: string;
 }): ErrorSourceConfiguration {
   const configuration: ErrorSourceConfiguration = {
-    ...input.persistedSetup.configuration,
+    ...jsonInputObjectSchema.parse(input.persistedSetup.configuration),
   };
   applyOptionalOAuthConfiguration(configuration, {
     oauthClientId: input.oauthClientId,
@@ -303,8 +303,8 @@ function readDelimitedStringArray(value: unknown): string[] {
 
 function readPluginSetupFieldValue(
   field: DesktopPluginDataSourceSetupField,
-  setupValues: Record<string, unknown>,
-): unknown {
+  setupValues: JsonInputObject,
+) {
   const rawValue = setupValues[field.key];
 
   if (field.control === "multiline_list") {
@@ -341,7 +341,7 @@ function pluginSetupFieldConfigurationKeys(
 function pluginSetupConfigurationKeysToReset(
   pluginRuntime: DesktopPluginRuntimeService,
   pluginId: string,
-  setupValues: Record<string, unknown>,
+  setupValues: JsonInputObject,
 ): string[] {
   const submittedKeys = new Set(Object.keys(setupValues));
   const keys = new Set<string>();
@@ -380,11 +380,11 @@ function hasMatchingErrorSourcePlugin(
 async function resolvePersistedPluginSetup(
   pluginRuntime: DesktopPluginRuntimeService,
   pluginId: string,
-  setupValues: Record<string, unknown>,
+  setupValues: JsonInputObject,
 ): Promise<DesktopPluginPersistedDataSourceSetup> {
   const setupFields = readPluginDataSourceSetupFields(pluginRuntime, pluginId);
   const setupFieldKeys = new Set(setupFields.map((field) => field.key));
-  const normalizedSetupValues: Record<string, unknown> = Object.fromEntries(
+  const normalizedSetupValues: JsonInputObject = Object.fromEntries(
     Object.entries(setupValues).filter(([key]) => !setupFieldKeys.has(key)),
   );
   for (const field of setupFields) {
@@ -410,10 +410,10 @@ function readSourcePluginId(source: ErrorSource): string {
 }
 
 function mergeErrorSourceAdditionalMetadata(
-  additionalMetadata: Record<string, unknown> | null | undefined,
+  additionalMetadata: JsonInputObject | null | undefined,
   pluginId: string | undefined,
-): Record<string, unknown> | null {
-  let nextMetadata: Record<string, unknown> = {};
+): JsonInputObject | null {
+  let nextMetadata: JsonInputObject = {};
   if (additionalMetadata !== null && additionalMetadata !== undefined) {
     nextMetadata = { ...additionalMetadata };
   }
@@ -448,12 +448,12 @@ function toRendererErrorSource(source: ErrorSource) {
 
 function sanitizeErrorSourceConfiguration(
   configuration: ErrorSource["configuration"] | null | undefined,
-): Record<string, unknown> {
+) {
   if (configuration === null || configuration === undefined) {
     return {};
   }
 
-  const sanitized: Record<string, unknown> = { ...configuration };
+  const sanitized: JsonObject = { ...configuration };
   delete sanitized.oauthClientSecret;
   return sanitized;
 }
@@ -474,9 +474,9 @@ function readStringArray(value: unknown): string[] {
   });
 }
 
-function readProbeRecord(value: unknown): Record<string, unknown> {
+function readProbeRecord(value: unknown): JsonObject {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+    return value as JsonObject;
   }
 
   return {};
@@ -570,13 +570,13 @@ function pluginSourceRecord(
 
 function buildUpdatedErrorSourceConfiguration(input: {
   existingConfiguration: ErrorSource["configuration"];
-  payloadConfiguration?: Record<string, unknown>;
-  setupValues: Record<string, unknown> | null;
+  payloadConfiguration?: JsonInputObject;
+  setupValues: JsonInputObject | null;
   pluginRuntime: DesktopPluginRuntimeService;
   pluginId: string;
   persistedSetup: DesktopPluginPersistedDataSourceSetup;
-}): Record<string, unknown> {
-  let nextConfiguration: Record<string, unknown> = {
+}): JsonInputObject {
+  let nextConfiguration: JsonInputObject = {
     ...input.existingConfiguration,
   };
   if (input.payloadConfiguration !== undefined) {
@@ -604,30 +604,25 @@ function buildUpdatedErrorSourceConfiguration(input: {
   if (Object.keys(input.persistedSetup.configuration).length > 0) {
     nextConfiguration = {
       ...nextConfiguration,
-      ...input.persistedSetup.configuration,
+      ...jsonInputObjectSchema.parse(input.persistedSetup.configuration),
     };
   }
   return nextConfiguration;
 }
 
+type TokenMetadataUpdate = {
+  refreshTokenRef?: string | null;
+  expiresAt?: string | null;
+  grantedScopes?: string[];
+};
+
 function buildTokenMetadataUpdate(
   persistedSetup: DesktopPluginPersistedDataSourceSetup,
-): {
-  credentialUpdate: boolean;
-  tokenMetadataUpdate: {
-    refreshTokenRef?: string | null;
-    expiresAt?: string | null;
-    grantedScopes?: string[];
-  };
-} {
+) {
   const tokenReplacement = persistedSetup.accessTokenRef !== undefined;
   const credentialUpdate =
     tokenReplacement || persistedSetup.refreshTokenRef !== undefined;
-  const tokenMetadataUpdate: {
-    refreshTokenRef?: string | null;
-    expiresAt?: string | null;
-    grantedScopes?: string[];
-  } = {};
+  const tokenMetadataUpdate: TokenMetadataUpdate = {};
   if (persistedSetup.refreshTokenRef !== undefined) {
     tokenMetadataUpdate.refreshTokenRef = persistedSetup.refreshTokenRef;
   } else if (tokenReplacement) {
@@ -649,7 +644,7 @@ function buildTokenMetadataUpdate(
 async function buildPluginAuthFromSource(
   source: ErrorSource,
   pluginRuntime: DesktopPluginRuntimeService,
-): Promise<Record<string, unknown>> {
+): Promise<JsonInputObject> {
   const pluginId = readSourcePluginId(source);
   return pluginRuntime.buildErrorSourceAuth({
     pluginId,
@@ -661,7 +656,7 @@ function buildPluginProbeAuth(input: {
   pluginRuntime: DesktopPluginRuntimeService;
   pluginId: string;
   persistedSetup: DesktopPluginPersistedDataSourceSetup;
-}): Promise<Record<string, unknown>> {
+}): Promise<JsonInputObject> {
   return input.pluginRuntime.buildErrorSourceProbeAuth({
     pluginId: input.pluginId,
     persistedSetup: input.persistedSetup,
@@ -685,9 +680,9 @@ function readPluginIssueCount(data: unknown): number {
 }
 
 function readPluginIssueBatch(data: unknown): {
-  issues: unknown[];
-  hasMore: boolean;
-} | null {
+      issues: unknown[];
+      hasMore: boolean;
+    } | null {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return null;
   }
@@ -723,8 +718,8 @@ function readConfiguredOrganizationCount(
 
 function buildGenericPluginConnectionInput(
   source: ErrorSource,
-): Record<string, unknown> {
-  const input: Record<string, unknown> = {
+) {
+  const input: JsonObject = {
     query: "*",
     limit: 1,
     sourceId: source.id,
@@ -774,9 +769,7 @@ function recoverInterruptedSyncs(
       .markInterruptedSyncsFailed(INTERRUPTED_SYNC_MESSAGE)
       .then((count) => {
         if (count > 0) {
-          log.warn(
-            `[error-sources] Recovered ${String(count)} interrupted source sync(s)`,
-          );
+          log.warn("[error-sources] Recovered interrupted source syncs", { count });
         }
       })
       .catch((error: unknown) => {
@@ -796,14 +789,16 @@ export async function stopDesktopErrorSourcesSyncScheduler(): Promise<void> {
   await scheduler?.stop();
 }
 
+export type DesktopErrorSourcesDatabase = ErrorSourceDatabase & ErrorIssueDatabase & ErrorEventDatabase & ErrorSourceSyncDatabase & DesktopOAuthSettingsDatabase;
+
 export function createDesktopErrorSourcesHandlers(
-  db: DbClient,
+  db: DesktopErrorSourcesDatabase,
   dependencies: {
     OauthManagerService: DesktopOauthManagerServiceClass;
     pluginRuntime?: DesktopPluginRuntimeService;
     credentialsStore?: ErrorSourceCredentialsStore;
   },
-): Record<string, (payload: unknown) => Promise<unknown>> {
+){
   const sourcesRepository = new SqliteErrorSourcesRepositoryAdapter(db);
   const issuesRepository = new SqliteErrorIssuesRepositoryAdapter(db);
   const eventsRepository = new SqliteErrorEventsRepositoryAdapter(db);
@@ -856,9 +851,10 @@ export function createDesktopErrorSourcesHandlers(
       );
       const plugin = pluginRuntime.getPlugin(pluginId);
 
-      log.info(
-        `[error-sources] probeConnection:start type=${sourceType} org=${requestedOrgSlug ?? "<auto>"}`,
-      );
+      log.info("[error-sources] probeConnection:start", {
+        type: sourceType,
+        org: requestedOrgSlug ?? "<auto>",
+      });
 
       if (plugin?.metadata?.dataSource?.sourceType !== sourceType) {
         throw new Error(
@@ -936,9 +932,11 @@ export function createDesktopErrorSourcesHandlers(
           name: org.name,
         }));
 
-        log.info(
-          `[error-sources] probeConnection:success type=${sourceType} orgs=${String(organizations.length)} projects=${String(projects.length)}`,
-        );
+        log.info("[error-sources] probeConnection:success", {
+          type: sourceType,
+          organizations: organizations.length,
+          projects: projects.length,
+        });
         return { organizations, projects };
       } catch (error) {
         log.warn("[error-sources] probeConnection:failed", error);
@@ -1069,19 +1067,26 @@ export function createDesktopErrorSourcesHandlers(
         buildTokenMetadataUpdate(persistedSetup);
 
       if (credentialUpdate && credentialsStore !== undefined) {
-        const existingCredentials =
-          persistedSetup.accessTokenRef === undefined
-            ? await credentialsStore.get(existing.id)
-            : { accessToken: null, refreshToken: null };
+        let existingCredentials: ErrorSourceCredentials = {
+          accessToken: null,
+          refreshToken: null,
+        }
+        if (persistedSetup.accessTokenRef === undefined) {
+          existingCredentials = await credentialsStore.get(existing.id)
+        }
+        let accessToken: string | null
+        if (persistedSetup.accessTokenRef === undefined) {
+          accessToken = existingCredentials.accessToken
+        } else {
+          accessToken = nullableNonEmptyString(persistedSetup.accessTokenRef ?? "")
+        }
+        let refreshToken: string | null = null
+        if (persistedSetup.refreshTokenRef !== undefined) {
+          refreshToken = nullableNonEmptyString(persistedSetup.refreshTokenRef ?? "")
+        }
         await credentialsStore.set(existing.id, {
-          accessToken:
-            persistedSetup.accessTokenRef === undefined
-              ? existingCredentials.accessToken
-              : nullableNonEmptyString(persistedSetup.accessTokenRef ?? ""),
-          refreshToken:
-            persistedSetup.refreshTokenRef === undefined
-              ? null
-              : nullableNonEmptyString(persistedSetup.refreshTokenRef ?? ""),
+          accessToken,
+          refreshToken,
         });
         tokenMetadataUpdate.refreshTokenRef = null;
       }
@@ -1132,10 +1137,10 @@ export function createDesktopErrorSourcesHandlers(
         setupValues,
       );
       const oauthConfigOverrides = readOAuthConfigurationOverrides(
-        persistedSetup.configuration,
+        jsonInputObjectSchema.parse(persistedSetup.configuration),
       );
-      const baseUrl = readOptionalTrimmed(persistedSetup.configuration.baseUrl);
-      log.info(`[error-sources] initiateOAuth:start sourceType=${sourceType}`);
+      const baseUrl = readOptionalTrimmed(jsonInputObjectSchema.parse(persistedSetup.configuration).baseUrl);
+      log.info("[error-sources] initiateOAuth:start", { sourceType });
       return oauthManager.initiateOAuth(sourceType, {
         pluginId,
         clientId:
@@ -1164,13 +1169,13 @@ export function createDesktopErrorSourcesHandlers(
         setupValues,
       );
       const oauthConfigOverrides = readOAuthConfigurationOverrides(
-        persistedSetup.configuration,
+        jsonInputObjectSchema.parse(persistedSetup.configuration),
       );
       const oauthBaseUrl = readOptionalTrimmed(
         persistedSetup.configuration.baseUrl,
       );
 
-      log.info(`[error-sources] completeOAuth:start sourceType=${sourceType}`);
+      log.info("[error-sources] completeOAuth:start", { sourceType });
       const oauthClientId =
         readOptionalTrimmed(payload.clientId) ??
         oauthConfigOverrides.oauthClientId;
@@ -1237,9 +1242,11 @@ export function createDesktopErrorSourcesHandlers(
           syncEnabled: payload.syncEnabled !== false,
           autoDiagnosisEnabled: payload.autoDiagnosisEnabled === true,
         });
-        log.info(
-          `[error-sources] completeOAuth:success id=${source.id} type=${sourceType} plugin=${pluginId}`,
-        );
+        log.info("[error-sources] completeOAuth:success", {
+          id: source.id,
+          type: sourceType,
+          plugin: pluginId,
+        });
 
         return {
           source: toRendererErrorSource(source),
@@ -1255,12 +1262,12 @@ export function createDesktopErrorSourcesHandlers(
     "errorSources:testConnection": async (rawPayload: unknown) => {
       const payload = idPayloadSchema.parse(rawPayload);
       const sourceId = payload.id;
-      log.info(`[error-sources] testConnection:start sourceId=${sourceId}`);
+      log.info("[error-sources] testConnection:start", { sourceId });
       const storedSource = await sourcesRepository.findById(payload.id);
-      const source =
-        storedSource === null
-          ? null
-          : await resolveErrorSourceCredentials(storedSource, credentialsStore);
+      let source: ErrorSource | null = null;
+      if (storedSource !== null) {
+        source = await resolveErrorSourceCredentials(storedSource, credentialsStore);
+      }
       if (source === null)
         throw new Error(`Error source ${payload.id} not found`);
       const pluginId = readSourcePluginId(source);
@@ -1355,9 +1362,9 @@ export function createDesktopErrorSourcesHandlers(
         }
       } catch (error) {
         if (isMissingPluginAuthError(error)) {
-          log.info(
-            `[error-sources] testConnection:plugin sourceId=${source.id} missing plugin auth`,
-          );
+          log.info("[error-sources] testConnection:plugin missing auth", {
+            sourceId: source.id,
+          });
           return {
             success: false,
             provider: source.sourceType,
@@ -1378,7 +1385,7 @@ export function createDesktopErrorSourcesHandlers(
       const payload = triggerSyncPayloadSchema.parse(rawPayload);
       await syncRecovery;
       if (payload.id !== undefined && payload.id.length > 0) {
-        log.info(`[error-sources] triggerSync:start sourceId=${payload.id}`);
+        log.info("[error-sources] triggerSync:start", { sourceId: payload.id });
         return syncService.syncSourceById(payload.id);
       }
       log.info("[error-sources] triggerSync:start all enabled sources");

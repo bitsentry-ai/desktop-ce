@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 import { extractIntegrationResources, StoredIntegrationResources } from '../src/features/plugins/integration-resources'
@@ -37,7 +38,7 @@ const problemMapping = itopTicketMappingSchema.parse({
   requiredFields: { create: [], acknowledge: [], assign: ['owner_team', 'owner'], internal_log: [], public_log: [], resolve: [], close: [] },
   stimuli: {},
 })
-const problem = (fields: Record<string, unknown>) => ({ objects: { 'Problem::7': { class: 'Problem', key: '7', fields } } })
+const problem = (fields: JsonObject) => ({ objects: { 'Problem::7': { class: 'Problem', key: '7', fields } } })
 
 describe('ticket resources for a custom ticket mapping', () => {
   it('retains the operation ticket class when the current mapping has changed', () => {

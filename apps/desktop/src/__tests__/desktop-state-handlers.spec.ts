@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -16,13 +17,7 @@ function createNoopTable() {
   };
 }
 
-function createDesktopStateDatabase(): {
-  db: DesktopStateDatabase;
-  runbookActionCreate: ReturnType<typeof vi.fn>;
-  investigationSessionCreate: ReturnType<typeof vi.fn>;
-  investigationSessionDeleteMany: ReturnType<typeof vi.fn>;
-  investigationSessionFindMany: ReturnType<typeof vi.fn>;
-} {
+function createDesktopStateDatabase() {
   const runbookActionCreate = vi.fn().mockResolvedValue({});
   const investigationSessionCreate = vi.fn().mockResolvedValue({});
   const investigationSessionDeleteMany = vi.fn().mockResolvedValue({});
@@ -49,11 +44,12 @@ function createDesktopStateDatabase(): {
     investigationReport: createNoopTable(),
     $queryRawUnsafe: vi.fn().mockResolvedValue([]),
     $executeRawUnsafe: vi.fn().mockResolvedValue(undefined),
-  };
+    $executeBatch: vi.fn().mockResolvedValue(undefined),
+    $queryRawInWorker: vi.fn().mockResolvedValue([]),
+  } satisfies DesktopStateDatabase;
 
-  const dbHandle: unknown = db;
   return {
-    db: dbHandle as DesktopStateDatabase,
+    db,
     runbookActionCreate,
     investigationSessionCreate,
     investigationSessionDeleteMany,
@@ -104,7 +100,7 @@ describe("desktop state handlers", () => {
 
   it("omits empty plugin auth after state bootstrap round-trip", async () => {
     const { db, runbookActionCreate } = createDesktopStateDatabase();
-    const storedActions: Array<Record<string, unknown>> = [];
+    const storedActions: Array<JsonObject> = [];
     const runbookRow = {
       id: "runbook-empty-auth",
       title: "Empty auth runbook",
@@ -117,7 +113,7 @@ describe("desktop state handlers", () => {
     const runbookActionFindMany = db.runbookAction.findMany as ReturnType<typeof vi.fn>;
     const runbookFindMany = db.runbook.findMany as ReturnType<typeof vi.fn>;
 
-    runbookActionCreate.mockImplementation(({ data }: { data: Record<string, unknown> }) => {
+    runbookActionCreate.mockImplementation(({ data }: { data: JsonObject }) => {
       storedActions.push(data);
       return data;
     });

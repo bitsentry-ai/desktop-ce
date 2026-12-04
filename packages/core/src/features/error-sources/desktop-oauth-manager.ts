@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import type { DbClient } from "../desktop/desktop-database-client";
 import { createHash, randomBytes } from "crypto";
 import type { ErrorSourceType } from "./error-sources.schemas";
 import type { DesktopPluginRuntimeService } from "../plugins";
@@ -10,22 +11,7 @@ import {
 } from "./desktop-plugin-oauth-actions";
 
 export interface DesktopOAuthSettingsDatabase {
-  setting: {
-    delete(args: { where: { key: string } }): Promise<unknown>;
-    findMany(args: {
-      where: {
-        key: { startsWith: string };
-      };
-    }): Promise<Array<Record<string, unknown>>>;
-    findUnique(args: {
-      where: { key: string };
-    }): Promise<Record<string, unknown> | null>;
-    upsert(args: {
-      where: { key: string };
-      create: Record<string, unknown>;
-      update: Record<string, unknown>;
-    }): Promise<unknown>;
-  };
+  setting: Pick<DbClient['setting'], 'upsert' | 'findUnique' | 'findMany' | 'delete'>;
 }
 
 export interface DesktopOAuthAuthorizeInput {
@@ -217,25 +203,34 @@ function resolveOAuthCredentials(
   sourceType: ErrorSourceType,
   input: CompleteOAuthInput,
   config: OAuthProviderConfig,
-): { clientId: string; clientSecret: string; redirectUri: string } {
+) {
   const clientId = input.clientId?.trim() || getRequiredEnv(config.envClientIdName, sourceType);
   const suppliedSecret = input.clientSecret?.trim() ?? "";
-  const clientSecret = suppliedSecret.length > 0
-    ? suppliedSecret
-    : resolveEnvClientSecret(sourceType, config);
+  const clientSecret = suppliedSecret.length > 0 ? suppliedSecret : resolveEnvClientSecret(sourceType, config);
   const redirectUri = input.redirectUri?.trim() ||
     process.env[config.envRedirectUriName]?.trim() || config.defaultRedirectUri;
   return { clientId, clientSecret, redirectUri };
 }
 
+type DesktopExternalUrlChild = {
+  once(event: string, listener: () => void): void
+  unref(): void
+}
+
+export type DesktopExternalUrlSpawn = (
+  command: string,
+  args: string[],
+  options: { detached: true; stdio: "ignore"; windowsHide: true },
+) => DesktopExternalUrlChild
+
 type ElectronShellLike = {
   openExternal(url: string): Promise<void> | void;
 };
 
-function tryGetElectronShell(): ElectronShellLike | null {
+async function tryGetElectronShell(): Promise<ElectronShellLike | null> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron is optional outside the desktop app.
-    const electron = require("electron") as unknown;
+    const electronPackageName = "electron";
+    const electron: unknown = await import(electronPackageName);
     if (
       electron === null ||
       electron === undefined ||
@@ -261,8 +256,8 @@ function tryGetElectronShell(): ElectronShellLike | null {
   return null;
 }
 
-async function openExternalUrl(url: string): Promise<void> {
-  const electronShell = tryGetElectronShell();
+async function openExternalUrl(url: string, spawnProcess: DesktopExternalUrlSpawn = spawn): Promise<void> {
+  const electronShell = await tryGetElectronShell();
   if (electronShell !== null) {
     await electronShell.openExternal(url);
     return;
@@ -276,7 +271,7 @@ async function openExternalUrl(url: string): Promise<void> {
   }
 
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(invocation.command, invocation.args, {
+    const child = spawnProcess(invocation.command, invocation.args, {
       detached: true,
       stdio: "ignore",
       windowsHide: true,
@@ -294,6 +289,7 @@ export interface DesktopOauthManagerBindings {
   OauthManagerService: new (
     db: DesktopOAuthSettingsDatabase,
     pluginRuntime?: DesktopPluginRuntimeService,
+    options?: DesktopOauthManagerOptions,
   ) => DesktopOauthManagerService;
 }
 
@@ -304,8 +300,9 @@ export function createDesktopOauthManagerBindings(
     constructor(
       db: DesktopOAuthSettingsDatabase,
       pluginRuntime?: DesktopPluginRuntimeService,
+      options?: DesktopOauthManagerOptions,
     ) {
-      super(db, pluginRuntime, { defaultRedirectUri });
+      super(db, pluginRuntime, { defaultRedirectUri, ...options });
     }
   }
 
@@ -316,6 +313,7 @@ export function createDesktopOauthManagerBindings(
 
 type DesktopOauthManagerOptions = {
   defaultRedirectUri?: string;
+  spawnProcess?: DesktopExternalUrlSpawn;
 };
 
 export class DesktopOauthManagerService {
@@ -328,7 +326,7 @@ export class DesktopOauthManagerService {
   private getProviderConfig(
     sourceType: ErrorSourceType,
     pluginId?: string,
-  ): { config: OAuthProviderConfig; pluginId: string } {
+  ){
     const pluginConfig = resolvePluginOAuthConfig({
       runtime: this.pluginRuntime,
       sourceType,
@@ -417,7 +415,7 @@ export class DesktopOauthManagerService {
       },
     });
 
-    await openExternalUrl(authUrl);
+    await openExternalUrl(authUrl, this.options.spawnProcess);
     return { state, authUrl, redirectUri };
   }
 

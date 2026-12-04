@@ -63,11 +63,13 @@ export function observeSelectionActions({
   getActionElement,
   onSelection,
   onDismiss,
+  onActionKeyDown,
 }: {
   element: HTMLElement;
   getActionElement: () => HTMLElement | null;
   onSelection: (pointer: SelectionActionPoint | null) => void;
   onDismiss: () => void;
+  onActionKeyDown?: (event: KeyboardEvent) => void;
 }): SelectionActions {
   const document = element.ownerDocument;
   const view = document.defaultView ?? window;
@@ -145,6 +147,8 @@ export function observeSelectionActions({
     schedule(0);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    onActionKeyDown?.(event);
+    if (event.defaultPrevented) return;
     if (isActionTarget(event.target) && event.key !== "Escape") return;
     if (event.key === "Escape") {
       dismiss();
@@ -171,12 +175,22 @@ export function observeSelectionActions({
     onDismiss();
   };
 
+  const selectionChanged = () => {
+    if (isActionTarget(document.activeElement)) return;
+    if (pointerDown || gestureActive) {
+      onDismiss();
+    } else if (!dismissed && timer === null && frame === null) {
+      schedule(0);
+    }
+  };
+
   document.addEventListener("pointerdown", onPointerDown, true);
   element.addEventListener("pointerdown", onSelectionStart);
   view.addEventListener("pointerup", onPointerUp);
   view.addEventListener("mouseup", onMouseUp);
   view.addEventListener("pointercancel", dismiss);
   document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("selectionchange", selectionChanged);
   document.addEventListener("focusin", onFocusIn);
   element.addEventListener("contextmenu", dismiss, true);
   element.addEventListener("scroll", onScroll, true);
@@ -188,14 +202,7 @@ export function observeSelectionActions({
       return timer !== null || frame !== null;
     },
     cancel,
-    selectionChanged() {
-      if (isActionTarget(document.activeElement)) return;
-      if (pointerDown || gestureActive) {
-        onDismiss();
-      } else if (!dismissed && timer === null && frame === null) {
-        schedule(0);
-      }
-    },
+    selectionChanged,
     dispose() {
       cancel();
       document.removeEventListener("pointerdown", onPointerDown, true);
@@ -204,6 +211,7 @@ export function observeSelectionActions({
       view.removeEventListener("mouseup", onMouseUp);
       view.removeEventListener("pointercancel", dismiss);
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("selectionchange", selectionChanged);
       document.removeEventListener("focusin", onFocusIn);
       element.removeEventListener("contextmenu", dismiss, true);
       element.removeEventListener("scroll", onScroll, true);

@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { Ref } from "react";
 
 import type {
   PluginDescriptor,
@@ -41,7 +41,7 @@ export type RunbookActionTypeFieldsProps = {
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
   modelBorderClass: string;
   modelDropdownOpen: boolean;
-  modelDropdownRef: RefObject<HTMLDivElement | null>;
+  modelDropdownRef: Ref<HTMLDivElement>;
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourcesLoading: boolean;

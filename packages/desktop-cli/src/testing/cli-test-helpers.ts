@@ -4,8 +4,8 @@ import { createRequire } from 'module'
 import path from 'path'
 import YAML from 'yaml'
 
-export type CliJson = Record<string, unknown>
-export type CliValue = CliJson | Array<unknown>
+export type CliJson = { [key: string]: CliValue }
+export type CliValue = string | number | boolean | null | CliJson | CliValue[]
 
 const RETRIABLE_CLEANUP_ERRORS = new Set(['EBUSY', 'ENOTEMPTY', 'EPERM'])
 
@@ -71,6 +71,10 @@ function getErrorCode(error: unknown): string {
   }
 
   return code
+}
+
+function isCliJson(value: CliValue): value is CliJson {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function createCliTestContext(desktopDir: string) {
@@ -239,15 +243,15 @@ export function createCliTestContext(desktopDir: string) {
       filePath: string,
     ): Promise<Array<{ title: string; runbookId: string }>> {
       const imported = await this.runCliJson(userDataDir, ['runbooks', 'import', '--file', filePath])
-      let importedPayload: Record<string, unknown> = {}
-      if (!Array.isArray(imported)) {
+      let importedPayload: CliJson = {}
+      if (isCliJson(imported)) {
         importedPayload = imported
       }
 
-      let importedResults: Array<Record<string, unknown>> = []
+      let importedResults: CliJson[] = []
       if (Array.isArray(importedPayload.results)) {
         importedResults = importedPayload.results.filter(
-          (result): result is Record<string, unknown> =>
+          (result): result is CliJson =>
             result !== null &&
             typeof result === 'object' &&
             !Array.isArray(result),
@@ -306,7 +310,7 @@ export function createCliTestContext(desktopDir: string) {
           await this.sleep(waitPollMs)
           continue
         }
-        if (Array.isArray(execution)) {
+        if (!isCliJson(execution)) {
           throw new Error(`Execution lookup did not return an object for ${executionId}`)
         }
 

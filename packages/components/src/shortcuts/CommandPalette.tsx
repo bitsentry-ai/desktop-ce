@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
@@ -63,7 +63,7 @@ function commandToItem(command: ShortcutCommand, t: Translate): CommandPaletteIt
 }
 
 function commandGroupHeading(group: string, t: Translate): string {
-  const key = SHORTCUT_GROUP_LABEL_KEYS[group];
+  const key = SHORTCUT_GROUP_LABEL_KEYS.get(group);
   return key === undefined ? group : t(key);
 }
 
@@ -128,6 +128,10 @@ interface PaletteRowProps {
   onRun: () => void;
 }
 
+function scrollActiveOption(row: HTMLDivElement | null) {
+  row?.scrollIntoView?.({ block: "nearest" });
+}
+
 function PaletteRow({ item, optionId, active, onHover, onRun }: PaletteRowProps) {
   const Icon = item.icon;
   return (
@@ -135,6 +139,7 @@ function PaletteRow({ item, optionId, active, onHover, onRun }: PaletteRowProps)
       id={optionId}
       role="option"
       aria-selected={active}
+      ref={active ? scrollActiveOption : undefined}
       data-active={active ? "true" : undefined}
       onMouseMove={onHover}
       onMouseDown={(event) => {
@@ -170,7 +175,6 @@ function PaletteBody({ commands, groups, placeholder, idleGroupLimit, searchGrou
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const listRef = useRef<HTMLDivElement>(null);
   const baseId = useId();
   const listId = `${baseId}-list`;
 
@@ -187,13 +191,6 @@ function PaletteBody({ commands, groups, placeholder, idleGroupLimit, searchGrou
   );
   const current = flat.length === 0 ? -1 : Math.min(activeIndex, flat.length - 1);
   const optionId = (index: number) => `${baseId}-option-${index}`;
-
-  useEffect(() => {
-    const row = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
-    if (row !== null && row !== undefined && typeof row.scrollIntoView === "function") {
-      row.scrollIntoView({ block: "nearest" });
-    }
-  }, [current]);
 
   const run = (item: CommandPaletteItem | undefined) => {
     if (item === undefined) return;
@@ -244,7 +241,6 @@ function PaletteBody({ commands, groups, placeholder, idleGroupLimit, searchGrou
         />
       </div>
       <div
-        ref={listRef}
         id={listId}
         role="listbox"
         aria-label={t("common.shortcuts.paletteTitle")}

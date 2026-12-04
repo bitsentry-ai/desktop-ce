@@ -1,15 +1,14 @@
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ErrorSourceCredentialEncryption } from "../main/platform/app/electron/error-source-credentials-store";
 
-vi.mock("electron", () => ({
-  safeStorage: {
-    isEncryptionAvailable: () => true,
-    encryptString: (value: string) => Buffer.from(value, "utf8"),
-    decryptString: (value: Buffer) => value.toString("utf8"),
-  },
-}));
+const encryption: ErrorSourceCredentialEncryption = {
+  isEncryptionAvailable: () => true,
+  encryptString: (value: string) => Buffer.from(value, "utf8"),
+  decryptString: (value: Buffer) => value.toString("utf8"),
+};
 
 import { ErrorSourceCredentialsStore } from "../main/platform/app/electron/error-source-credentials-store";
 
@@ -25,7 +24,7 @@ describe("ErrorSourceCredentialsStore", () => {
   it("serializes concurrent credential writes", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
     temporaryDirectories.push(directory);
-    const credentialsStore = new ErrorSourceCredentialsStore(directory);
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
 
     await Promise.all([
       credentialsStore.set("source-1", {

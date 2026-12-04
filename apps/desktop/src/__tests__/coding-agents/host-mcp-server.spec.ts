@@ -1,3 +1,5 @@
+import type { JsonInputObject, JsonObject, JsonValue } from "@bitsentry-ce/core/shared/json";
+import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
 import { Agent, request as createHttpRequest } from 'node:http'
@@ -11,23 +13,27 @@ import type { RunbookExecutionRecord } from '@bitsentry-ce/core/features/runbook
 const servers: HostMcpServerService[] = []
 const MCP_PROTOCOL_VERSION = '2026-07-28'
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {}
+function asRecord(value: unknown): JsonObject {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return value as JsonObject;
+    }
+    return {};
 }
 
-function modernMcpRequest(body: Record<string, unknown>, contextId: string): Record<string, unknown> {
+function modernMcpRequest(body: JsonObject, contextId: string): JsonObject {
   const params = asRecord(body.params)
   const toolArguments = body.method === 'tools/call' ? asRecord(params.arguments) : undefined
+  const argumentsPatch: JsonObject = {}
+  if (toolArguments !== undefined) {
+    const argumentsWithContext = { ...toolArguments }
+    if (argumentsWithContext.contextId === undefined) {
+      argumentsWithContext.contextId = contextId
+    }
+    argumentsPatch.arguments = argumentsWithContext
+  }
   const modernParams = {
     ...params,
-    ...(toolArguments === undefined ? {} : {
-      arguments: {
-        ...toolArguments,
-        ...(toolArguments.contextId === undefined ? { contextId } : {}),
-      },
-    }),
+    ...argumentsPatch,
     _meta: {
       'io.modelcontextprotocol/protocolVersion': MCP_PROTOCOL_VERSION,
       'io.modelcontextprotocol/clientInfo': { name: 'bitsentry-test-client', version: '1.0.0' },
@@ -69,12 +75,11 @@ function makeExecution(overrides: Partial<RunbookExecutionRecord> = {}): Runbook
   }
 }
 
-async function request(endpoint: HostMcpEndpoint, body: Record<string, unknown>, token = endpoint.token) {
+async function request(endpoint: HostMcpEndpoint, body: JsonObject, token = endpoint.token) {
   const modernBody = modernMcpRequest(body, endpoint.contextId)
   const method = typeof modernBody.method === 'string' ? modernBody.method : ''
-  const toolName = method === 'tools/call' && typeof (modernBody.params as Record<string, unknown>).name === 'string'
-    ? (modernBody.params as Record<string, unknown>).name as string
-    : undefined
+  const callParams = method === 'tools/call' ? (modernBody.params as JsonObject) : null
+  const toolName = callParams !== null && typeof callParams.name === 'string' ? callParams.name as string : undefined
   return await fetch(endpoint.url, {
     method: 'POST',
     headers: {
@@ -89,23 +94,25 @@ async function request(endpoint: HostMcpEndpoint, body: Record<string, unknown>,
   })
 }
 
-async function readMcpResponse(response: Response): Promise<unknown> {
+async function readMcpResponse(response: Response): Promise<JsonValue> {
   const body = await response.text()
-  const payload = response.headers.get('content-type')?.includes('text/event-stream')
-    ? body.split('\n').find((entry) => entry.startsWith('data:'))?.slice('data:'.length).trim()
-    : body
-  return JSON.parse(payload ?? '')
+  const isEventStream = response.headers.get('content-type')?.includes('text/event-stream') === true
+  let payload: string | undefined = body
+  if (isEventStream) {
+    payload = body.split('\n').find((entry) => entry.startsWith('data:'))?.slice('data:'.length).trim()
+  }
+  return jsonValueSchema.parse(JSON.parse(payload ?? ''))
 }
 
-async function requestThroughShim(endpoint: HostMcpEndpoint, body: Record<string, unknown>): Promise<unknown> {
+async function requestThroughShim(endpoint: HostMcpEndpoint, body: JsonObject): Promise<JsonValue> {
   const result = await runShim(endpoint, [body])
   return result.messages[0]
 }
 
 async function runShim(
   endpoint: HostMcpEndpoint,
-  bodies: Record<string, unknown>[],
-): Promise<{ messages: unknown[]; stderr: string }> {
+  bodies: JsonObject[],
+): Promise<{ messages: JsonValue[]; stderr: string }> {
   return await new Promise((resolve, reject) => {
     const child = spawn(endpoint.command, endpoint.args, {
       env: { ...process.env, ...endpoint.env },
@@ -122,7 +129,7 @@ async function runShim(
         return
       }
       resolve({
-        messages: stdout.split('\n').filter((line) => line.length > 0).map((line) => JSON.parse(line)),
+        messages: stdout.split('\n').filter((line) => line.length > 0).map((line) => jsonValueSchema.parse(JSON.parse(line))),
         stderr,
       })
     })
@@ -358,23 +365,20 @@ describe('HostMcpServerService', () => {
   })
 
   it('destroys a partial response without poisoning the host error path', async () => {
-    const server = new HostMcpServerService()
+    let failNext = true
+    const server = new HostMcpServerService(undefined, (real) => async (...handlerArgs) => {
+      if (failNext) {
+        const response = handlerArgs[1]
+        failNext = false
+        response.writeHead(200)
+        throw new Error('late handler failure')
+      }
+      return real(...handlerArgs)
+    })
     servers.push(server)
     const endpoint = await server.createSession(createContext())
-    const mutableServer = server as unknown as {
-      nodeMcpHandler: (request: unknown, response: { writeHead(statusCode: number): void }) => Promise<void>
-    }
-    const originalHandler = mutableServer.nodeMcpHandler
-    mutableServer.nodeMcpHandler = async (_request, response) => {
-      response.writeHead(200)
-      throw new Error('late handler failure')
-    }
 
-    try {
-      await expect(requestExpectingDisconnect(endpoint)).resolves.toBeUndefined()
-    } finally {
-      mutableServer.nodeMcpHandler = originalHandler
-    }
+    await expect(requestExpectingDisconnect(endpoint)).resolves.toBeUndefined()
 
     await expect(request(endpoint, { jsonrpc: '2.0', id: 13, method: 'tools/list' }))
       .resolves.toMatchObject({ status: 200 })
@@ -384,7 +388,7 @@ describe('HostMcpServerService', () => {
     const server = new HostMcpServerService()
     servers.push(server)
     const context = createContext()
-    const events: Array<{ args: Record<string, unknown> }> = []
+    const events: Array<{ args: JsonInputObject }> = []
     context.onToolEvent = (event) => events.push(event)
     const endpoint = await server.createSession(context)
     const body = Buffer.from(JSON.stringify({
@@ -562,9 +566,10 @@ describe('HostMcpServerService', () => {
     const server = new HostMcpServerService()
     servers.push(server)
     const endpoint = await server.createSession(createContext())
-    const params = argumentsValue === undefined
-      ? { name: 'list_runbooks' }
-      : { name: 'list_runbooks', arguments: argumentsValue }
+    const params: JsonObject = { name: 'list_runbooks' }
+    if (argumentsValue !== undefined) {
+      params.arguments = argumentsValue
+    }
 
     await expect(requestThroughShim(endpoint, {
       jsonrpc: '2.0',
@@ -605,7 +610,7 @@ describe('HostMcpServerService', () => {
 
     const response = await request(endpoint, { jsonrpc: '2.0', id: 4, method: 'tools/list' })
     const payload = await readMcpResponse(response) as {
-      result: { tools: Array<{ name: string; inputSchema: Record<string, unknown> }> }
+      result: { tools: Array<{ name: string; inputSchema: JsonObject }> }
     }
     const executeRunbook = payload.result.tools.find((tool) => tool.name === 'execute_runbook')
 

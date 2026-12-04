@@ -1,3 +1,13 @@
+import { z } from "zod";
+
+export const jsonTokenKindSchema = z.enum([
+  "key",
+  "string",
+  "number",
+  "literal",
+  "punctuation",
+  "text",
+]);
 /**
  * Splits pretty-printed JSON into coloured runs for the Results output block.
  *
@@ -9,12 +19,7 @@
  */
 
 export type JsonTokenKind =
-  | "key"
-  | "string"
-  | "number"
-  | "literal"
-  | "punctuation"
-  | "text";
+  z.infer<typeof jsonTokenKindSchema>;
 
 export interface JsonToken {
   kind: JsonTokenKind;
@@ -97,10 +102,12 @@ function isFollowedByColon(text: string, index: number): boolean {
   return text[next] === ":";
 }
 
+type ScannedJsonToken = Pick<JsonToken, "kind"> & { end: number };
+
 function scanToken(
   text: string,
   start: number,
-): { kind: JsonTokenKind; end: number } {
+): ScannedJsonToken {
   const character = text[start];
   if (character === '"') {
     const end = scanString(text, start);

@@ -4,14 +4,27 @@
  * Main-process agentic tool execution with structured tool calling.
  * All tool execution happens in main process only - renderer never executes directly.
  */
+import { runbookActionTypeSchema } from "../runbooks/runbooks.schemas";
+import type { JsonInputObject } from "../../shared/json";
+import { z } from "zod";
 
-/**
- * Agent session state tracked in-memory (no persisted secrets).
- */
-export type AgentSessionState = 'IDLE' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+/** Agent session state tracked in-memory (no persisted secrets). */
+export const agentSessionStateSchema = z.enum([
+  "IDLE",
+  "RUNNING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
+export type AgentSessionState = z.infer<typeof agentSessionStateSchema>
+export const agentActivityPhaseSchema = z.enum([
+  "asking_model",
+  "running_runbook",
+  "waiting_for_summary",
+]);
 
 /** The visible activity currently owning the incident-chat turn. */
-export type AgentActivityPhase = 'asking_model' | 'running_runbook' | 'waiting_for_summary'
+export type AgentActivityPhase = z.infer<typeof agentActivityPhaseSchema>
 
 /**
  * Tool execution lifecycle state.
@@ -122,7 +135,7 @@ interface AgentActivityEvent extends AgentEvent {
   phase: AgentActivityPhase | null
 }
 
-interface AgentChatImageAttachment {
+type AgentChatImageAttachment = {
   id: string
   type: 'image'
   name: string
@@ -131,7 +144,7 @@ interface AgentChatImageAttachment {
   dataUrl: string
 }
 
-interface AgentChatCsvAttachment {
+type AgentChatCsvAttachment = {
   id: string
   type: 'csv'
   name: string
@@ -152,7 +165,7 @@ type AgentChatTextAttachmentMimeType =
   | 'text/x-markdown'
   | 'application/json'
 
-interface AgentChatTextAttachment {
+type AgentChatTextAttachment = {
   id: string
   type: 'text'
   name: string
@@ -165,8 +178,20 @@ export type AgentChatAttachment =
   | AgentChatImageAttachment
   | AgentChatCsvAttachment
   | AgentChatTextAttachment
+export const agentProviderKeySchema = z.enum([
+  "groq",
+  "kilocode",
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+]);
 
-export type AgentProviderKey = 'groq' | 'kilocode' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'claude_code' | 'codex' | 'opencode' | 'cursor'
+export type AgentProviderKey = z.infer<typeof agentProviderKeySchema>
 
 export interface AgentLlmSelection {
   providerKey?: AgentProviderKey
@@ -174,14 +199,14 @@ export interface AgentLlmSelection {
   thinkingEnabled?: boolean
 }
 
-export interface ToolCallCard {
+export type ToolCallCard = {
   toolCallId: string
   toolName: string
   state: 'running' | 'done' | 'failed'
   startedAt?: string
   completedAt?: string
   error?: string
-  input?: Record<string, unknown>
+  input?: JsonInputObject
   output?: string
   modelContext?: string
 }
@@ -196,7 +221,7 @@ export interface AgentThreadTokenUsage {
   sandboxTokenBudget?: SandboxTokenBudgetMetadata
 }
 
-export interface AgentIteration {
+export type AgentIteration = {
   id: string
   startedAt: string
   completedAt?: string
@@ -261,7 +286,7 @@ interface ToolStartEvent extends AgentEvent {
   type: 'tool_start'
   toolName: string
   toolCallId: string
-  input: Record<string, unknown>
+  input: JsonInputObject
 }
 
 /**
@@ -360,6 +385,10 @@ export interface AgentStartInput {
   runbookRevisionNumber?: number
   incidentThreadId?: string
 }
+export const agentMessageDeliverySchema = z.enum([
+  "queue",
+  "steer",
+]);
 
 /**
  * Agent send request (continue conversation).
@@ -368,7 +397,7 @@ export interface AgentStartInput {
  * How a message sent while a turn runs is delivered. A queued message runs after the turn; a steer joins the
  * running turn before its next model call, and is queued instead when the turn cannot take one.
  */
-export type AgentMessageDelivery = 'queue' | 'steer'
+export type AgentMessageDelivery = z.infer<typeof agentMessageDeliverySchema>
 
 export interface AgentSendInput {
   message: string
@@ -436,20 +465,11 @@ export interface ToolResult {
   artifactId?: string  // Reference to stored full output if too large
   error?: string
 }
-
 /**
  * Runbook action types (mirrors renderer RunbookAction).
  */
 export type RunbookActionType =
-  | 'shell'
-  | 'llm'
-  | 'http'
-  | 'plugin'
-  | 'external_source'
-  | 'telemetry_existing_entry'
-  | 'data_source_query'
-  | 'telemetry_ingest'
-  | 'diagnosis'
+  z.infer<typeof runbookActionTypeSchema>
 
 /**
  * Runbook action (mirrors renderer RunbookAction).

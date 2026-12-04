@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import type { DbClient, DbRow } from "../desktop/desktop-database-client";
+import { isJsonInputObject, isJsonObject, type JsonInputObject } from "../../shared/json";
 import {
   SqliteErrorSourcesRepositoryAdapter,
   type ErrorSourceDatabase,
@@ -23,7 +25,7 @@ import {
   normalizeRunbookImportOptions,
 } from "./import-export";
 import {
-  type RunbookImportOptions,
+  type ImportRunbooksInput,
   type RunbookImportSummary,
 } from "./export.schemas";
 import {
@@ -36,7 +38,7 @@ import {
   type LogFilterConfig,
 } from "./runbooks.schemas";
 import { errorSourceTypeSchema } from "../error-sources/error-sources.schemas";
-import type { ErrorSourceCredentialsStore } from "../error-sources/desktop-error-source-credentials";
+import type { ErrorSourceCredentialsStore } from "../error-sources/resolve-error-source-credentials";
 import type {
   GlobalVariable,
   GlobalVariableInput,
@@ -45,30 +47,36 @@ import type {
 type DesktopRunbookActionRecord = RunbookActionRecord<TelemetryActionConfig>;
 type DesktopRunbookRecord = RunbookRecord<TelemetryActionConfig>;
 type DesktopRunbookContext = RunbookContextV1<TelemetryActionConfig>;
+type DesktopRunbookActionsUpdate = {
+  runbookId: string;
+  actions: RunbookActionRecord[];
+};
 type DesktopExternalSourceExport = NonNullable<
   DesktopRunbookExportArtifactV1["externalSources"]
 >[number];
 type DesktopErrorSource = Awaited<
   ReturnType<SqliteErrorSourcesRepositoryAdapter["findMany"]>
 >[number];
+type DesktopExportedRunbook = DesktopRunbookExportArtifactV1["runbooks"][number];
+type ImportedExternalSourcesState = {
+  sourceIdByRef: Map<string, string>;
+  sourceFingerprintByRef: Map<string, string>;
+  warnings: string[];
+};
+type RunbookImportLoopContext = {
+  summary: RunbookImportSummary;
+  conflictPolicy: "skip" | "duplicate";
+  dryRun: boolean;
+  existingTitles: Set<string>;
+  existingRunbookByFingerprint: Map<string, DesktopRunbookRecord>;
+  importedExternalSources: ImportedExternalSourcesState;
+  resolvedSourceFingerprintsById: Map<string, string>;
+};
 
 export interface DesktopRunbookStoreDatabase extends ErrorSourceDatabase {
-  runbook: {
-    findUnique(args: unknown): Promise<Record<string, unknown> | null>;
-    findMany(args: unknown): Promise<Record<string, unknown>[]>;
-    create(args: { data: Record<string, unknown> }): Promise<Record<string, unknown>>;
-    update(args: unknown): Promise<Record<string, unknown>>;
-    updateMany(args: unknown): Promise<unknown>;
-    delete(args: unknown): Promise<unknown>;
-  };
-  runbookAction: {
-    findMany(args: unknown): Promise<Record<string, unknown>[]>;
-    deleteMany(args: unknown): Promise<unknown>;
-    create(args: { data: Record<string, unknown> }): Promise<unknown>;
-    update(args: unknown): Promise<unknown>;
-    delete(args: unknown): Promise<unknown>;
-  };
-  $executeRawUnsafe(query: string): Promise<unknown>;
+  runbook: DbClient['runbook'];
+  runbookAction: DbClient['runbookAction'];
+  $executeRawUnsafe(query: string): Promise<null>;
 }
 
 export interface DesktopRunbookStoreGlobalVariablesService {
@@ -76,12 +84,12 @@ export interface DesktopRunbookStoreGlobalVariablesService {
   create(input: GlobalVariableInput): Promise<GlobalVariable>;
 }
 
-function asObject(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
+function asObject(value: unknown): JsonInputObject {
+  if (isJsonInputObject(value)) {
+    return value;
   }
 
-  return value as Record<string, unknown>;
+  return {};
 }
 
 function asString(value: unknown, fallback = ""): string {
@@ -139,8 +147,8 @@ function sourceIdFromArtifactRef(
 
 function sanitizeExportedErrorSourceConfiguration(
   value: unknown,
-): Record<string, unknown> {
-  const configuration = asObject(value);
+) {
+  const configuration = isJsonObject(value) ? value : {};
   const sanitized = { ...configuration };
   delete sanitized.oauthClientSecret;
   return sanitized;
@@ -235,7 +243,7 @@ function buildExternalSourceFingerprint(
 }
 
 function readExternalSourcePluginId(
-  additionalMetadata: Record<string, unknown> | null | undefined,
+  additionalMetadata: JsonInputObject | null | undefined,
 ): string | undefined {
   const pluginId = asString(additionalMetadata?.pluginId).trim();
   if (pluginId.length === 0) {
@@ -247,7 +255,7 @@ function readExternalSourcePluginId(
 
 function buildExternalSourceAdditionalMetadata(
   pluginId: string | undefined,
-): Record<string, unknown> | null {
+) {
   if (pluginId === undefined || pluginId.length === 0) {
     return null;
   }
@@ -255,23 +263,13 @@ function buildExternalSourceAdditionalMetadata(
   return { pluginId };
 }
 
-function normalizeExportedExternalSourceCredentials(value: unknown): {
-  authToken?: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  grantedScopes?: string[];
-} {
+function normalizeExportedExternalSourceCredentials(value: unknown) {
   const credentials = asObject(value);
   const authToken = asString(credentials.authToken).trim();
   const refreshToken = asString(credentials.refreshToken).trim();
   const grantedScopes = normalizeStringArray(credentials.grantedScopes);
 
-  const exportedCredentials: {
-    authToken?: string;
-    refreshToken?: string;
-    expiresAt?: string;
-    grantedScopes?: string[];
-  } = {};
+  const exportedCredentials: DesktopExternalSourceExport["credentials"] = {};
 
   if (authToken.length > 0) {
     exportedCredentials.authToken = authToken;
@@ -320,14 +318,14 @@ function collectReferencedArtifactSourceRefs(
 
 function normalizeRunbookParameterFingerprint(
   value: unknown,
-): Array<Record<string, unknown>> | undefined {
+): Array<JsonInputObject> | undefined {
   const parameters = normalizeRunbookParameters(value);
   if (parameters === undefined || parameters.length === 0) {
     return undefined;
   }
 
   return parameters.map((parameter) => {
-    const normalizedParameter: Record<string, unknown> = {
+    const normalizedParameter: JsonInputObject = {
       key: parameter.key,
     };
 
@@ -370,22 +368,22 @@ type RunbookActionFingerprintInput = {
   title?: string;
 };
 
-function buildSharedRunbookActionFingerprint(action: RunbookActionFingerprintInput): Record<string, unknown> {
-  const shared: Record<string, unknown> = { type: action.type };
+function buildSharedRunbookActionFingerprint(action: RunbookActionFingerprintInput) {
+  const shared: JsonInputObject = { type: action.type };
   if (action.logFilter !== undefined) shared.logFilter = action.logFilter;
   if (action.parameters !== undefined && action.parameters.length > 0) shared.parameters = normalizeRunbookParameterFingerprint(action.parameters);
   return shared;
 }
 
-function buildLlmActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>): Record<string, unknown> {
-  const fingerprint: Record<string, unknown> = { ...shared, prompt: action.prompt ?? "" };
+function buildLlmActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonInputObject) {
+  const fingerprint: JsonInputObject = { ...shared, prompt: action.prompt ?? "" };
   if (action.llmProviderKey !== undefined) fingerprint.llmProviderKey = action.llmProviderKey;
   if (action.llmModel !== undefined && action.llmModel.length > 0) fingerprint.llmModel = action.llmModel;
   return fingerprint;
 }
 
-function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>): Record<string, unknown> {
-  const fingerprint: Record<string, unknown> = { ...shared, method: action.method ?? "GET", url: action.url ?? "" };
+function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonInputObject) {
+  const fingerprint: JsonInputObject = { ...shared, method: action.method ?? "GET", url: action.url ?? "" };
   if (typeof action.body === "string") fingerprint.body = action.body;
   if (action.headers !== undefined && action.headers.length > 0) fingerprint.headers = action.headers;
   return fingerprint;
@@ -393,9 +391,9 @@ function buildHttpActionFingerprint(action: RunbookActionFingerprintInput, share
 
 function buildExternalSourceActionFingerprint(
   action: RunbookActionFingerprintInput,
-  shared: Record<string, unknown>,
+  shared: JsonInputObject,
   resolveSourceFingerprint: (sourceId: string) => string | undefined,
-): Record<string, unknown> {
+) {
   const sourceId = action.sourceId?.trim();
   const sourceRef = action.sourceRef?.trim();
   if (sourceId === undefined || sourceId.length === 0) {
@@ -407,8 +405,8 @@ function buildExternalSourceActionFingerprint(
   return { ...shared, query: action.query ?? "", sourceFingerprint };
 }
 
-function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, shared: Record<string, unknown>): Record<string, unknown> {
-  const fingerprint: Record<string, unknown> = { ...shared };
+function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, shared: JsonInputObject) {
+  const fingerprint: JsonInputObject = { ...shared };
   if (typeof action.body === "string") fingerprint.body = action.body;
   if (typeof action.query === "string") fingerprint.query = action.query;
   if (action.telemetryConfig !== undefined) fingerprint.telemetryConfig = action.telemetryConfig;
@@ -418,7 +416,7 @@ function buildTelemetryActionFingerprint(action: RunbookActionFingerprintInput, 
 function normalizeRunbookActionFingerprint(
   action: RunbookActionFingerprintInput,
   resolveSourceFingerprint: (sourceId: string) => string | undefined,
-): Record<string, unknown> {
+) {
   const shared = buildSharedRunbookActionFingerprint(action);
 
   switch (action.type) {
@@ -700,7 +698,7 @@ function normalizePositiveIntegerArray(value: unknown): number[] | undefined {
 }
 
 function copyTelemetryStringFields(
-  config: Record<string, unknown>,
+  config: JsonInputObject,
   normalized: TelemetryActionConfig,
 ): void {
   if (typeof config.needId === "string") normalized.needId = config.needId;
@@ -716,7 +714,7 @@ function copyTelemetryStringFields(
 }
 
 function copyTelemetryValidatedFields(
-  config: Record<string, unknown>,
+  config: JsonInputObject,
   normalized: TelemetryActionConfig,
 ): void {
   if (config.stage === "diagnose" || config.stage === "verify" || config.stage === "recommend") normalized.stage = config.stage;
@@ -1010,7 +1008,7 @@ function assertValidAction(action: DesktopRunbookActionRecord): void {
 }
 
 function parseIncomingRunbookAction(
-  action: Record<string, unknown>,
+  action: JsonInputObject,
   fallback: { id: string; type?: RunbookActionType },
 ): DesktopRunbookActionRecord {
   const type = normalizeRunbookActionType(action.type, fallback.type);
@@ -1045,7 +1043,7 @@ function parseIncomingRunbookAction(
   return nextAction;
 }
 
-function toRunbookAction(raw: Record<string, unknown>): DesktopRunbookActionRecord {
+function toRunbookAction(raw: DbRow): DesktopRunbookActionRecord {
   const type = normalizeRunbookActionType(raw.type);
   const isPluginAction = type === "plugin";
   let url = asOptionalString(raw.url);
@@ -1095,7 +1093,7 @@ function toRunbookAction(raw: Record<string, unknown>): DesktopRunbookActionReco
 }
 
 function toRunbookRecord(
-  rawRunbook: Record<string, unknown>,
+  rawRunbook: DbRow,
   actions: DesktopRunbookActionRecord[],
 ): DesktopRunbookRecord {
   return {
@@ -1233,12 +1231,12 @@ export class DesktopRunbookStore {
   }
 
   private async hydrateRunbook(
-    rawRunbook: Record<string, unknown>,
+    rawRunbook: DbRow,
   ): Promise<DesktopRunbookRecord> {
     return toRunbookRecord(rawRunbook, await this.listActions(asString(rawRunbook.id)));
   }
 
-  async getRunbookRow(id: string): Promise<Record<string, unknown> | null> {
+  async getRunbookRow(id: string): Promise<DbRow | null> {
     return this.db.runbook.findUnique({
       where: {
         id,
@@ -1330,11 +1328,11 @@ export class DesktopRunbookStore {
     };
   }
 
-  async create(payload: Record<string, unknown>): Promise<DesktopRunbookRecord> {
+  async create(payload: JsonInputObject): Promise<DesktopRunbookRecord> {
     const id = asString(payload.id);
     const title = asString(payload.title, "New Runbook");
     const description = asString(payload.description);
-    const hasIdleTimeout = Object.prototype.hasOwnProperty.call(
+    const hasIdleTimeout = Object.hasOwn(
       payload,
       "idleTimeout",
     );
@@ -1360,7 +1358,7 @@ export class DesktopRunbookStore {
   }
 
   async updateMeta(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const id = asString(payload.id);
     const current = await this.getRunbookOrThrow(id);
@@ -1374,7 +1372,7 @@ export class DesktopRunbookStore {
       nextDescription = payload.description;
     }
 
-    const hasIdleTimeout = Object.prototype.hasOwnProperty.call(
+    const hasIdleTimeout = Object.hasOwn(
       payload,
       "idleTimeout",
     );
@@ -1406,11 +1404,11 @@ export class DesktopRunbookStore {
   }
 
   async updateActions(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject | DesktopRunbookActionsUpdate,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const current = await this.getRunbookOrThrow(runbookId);
-    let actionInputs: Array<Record<string, unknown>> = [];
+    let actionInputs: Array<JsonInputObject> = [];
     if (Array.isArray(payload.actions)) {
       actionInputs = payload.actions.map((action) => asObject(action));
     }
@@ -1483,7 +1481,7 @@ export class DesktopRunbookStore {
   }
 
   async saveAction(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const action = asObject(payload.action);
@@ -1574,7 +1572,7 @@ export class DesktopRunbookStore {
   }
 
   async deleteAction(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const actionId = asString(payload.actionId);
@@ -1610,7 +1608,7 @@ export class DesktopRunbookStore {
   }
 
   async reorderActions(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     let actionIdsInOrder: string[] = [];
@@ -1647,7 +1645,7 @@ export class DesktopRunbookStore {
     return this.bumpRevision(await this.getRunbookOrThrow(runbookId));
   }
 
-  async remove(payload: Record<string, unknown>): Promise<{ ok: true }> {
+  async remove(payload: JsonInputObject): Promise<{ ok: true }> {
     const id = asString(payload.id);
     await this.db.runbook.updateMany({
       where: { id },
@@ -1663,7 +1661,7 @@ export class DesktopRunbookStore {
    * This is intentionally separate from remove(), which is the user-facing
    * tombstone operation and must remain merge-safe.
    */
-  async purge(payload: Record<string, unknown>): Promise<{ ok: true }> {
+  async purge(payload: JsonInputObject): Promise<{ ok: true }> {
     const id = asString(payload.id);
     await this.withTransaction(async () => {
       await this.db.runbookAction.deleteMany({ where: { runbookId: id } });
@@ -1673,7 +1671,7 @@ export class DesktopRunbookStore {
   }
 
   async exportRunbooks(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookExportArtifactV1> {
     let ids: string[] = [];
     if (Array.isArray(payload.ids)) {
@@ -1806,15 +1804,343 @@ export class DesktopRunbookStore {
     return artifact;
   }
 
-  // eslint-disable-next-line sonarjs/cognitive-complexity -- Import validation, conflict policy, and transactional writes form one ordered persistence workflow.
-  async importRunbooks(
-    payload: Record<string, unknown>,
+  private validateRunbookImportActionSources(
+    runbooks: DesktopExportedRunbook[],
+    artifactExternalSourcesByRef: Map<string, DesktopExternalSourceExport>,
+  ): void {
+    for (const runbook of runbooks) {
+      for (const action of runbook.actions) {
+        if (action.type !== "external_source") continue;
+        const sourceRef = action.sourceRef?.trim();
+        if (sourceRef === undefined || sourceRef.length === 0) {
+          throw new Error(`External Source action "${action.title}" is missing sourceRef in the import YAML.`);
+        }
+        if (!artifactExternalSourcesByRef.has(sourceRef)) {
+          throw new Error(`External Source action "${action.title}" references sourceRef "${sourceRef}" but the import YAML does not define it under externalSources.`);
+        }
+      }
+    }
+  }
+
+  private validateRunbookImportArtifact(
+    artifact: DesktopRunbookExportArtifactV1,
+  ): Map<string, DesktopExternalSourceExport> {
+    const artifactExternalSourcesByRef = new Map<string, DesktopExternalSourceExport>();
+    for (const externalSource of artifact.externalSources ?? []) {
+      const sourceRef = externalSource.ref.trim();
+      if (sourceRef.length === 0) {
+        throw new Error("Artifact externalSources entries must include a non-empty ref");
+      }
+      if (artifactExternalSourcesByRef.has(sourceRef)) {
+        throw new Error(`Artifact includes duplicate external source ref "${sourceRef}"`);
+      }
+      artifactExternalSourcesByRef.set(sourceRef, externalSource);
+    }
+    this.validateRunbookImportActionSources(artifact.runbooks, artifactExternalSourcesByRef);
+    return artifactExternalSourcesByRef;
+  }
+
+  private collectRunbookImportActionWarnings(
+    action: DesktopExportedRunbook["actions"][number],
+    importedExternalSources: ImportedExternalSourcesState,
+    warnings: Set<string>,
+  ): void {
+    if (typeof action.timeout === "number") {
+      warnings.add(`Action "${action.title}" includes a timeout that is not stored in BitSentry Desktop yet.`);
+    }
+    if (isTelemetryActionType(action.type)) {
+      warnings.add(`Action "${action.title}" uses ${action.type} and will need review in BitSentry Desktop before execution.`);
+    }
+    const sourceRef = action.sourceRef?.trim();
+    if (sourceRef === undefined || sourceRef.length === 0) return;
+    let sourceLabel = sourceRef;
+    const sourceName = action.sourceName?.trim();
+    if (sourceName !== undefined && sourceName.length > 0) sourceLabel = sourceName;
+    const importedSourceId = importedExternalSources.sourceIdByRef.get(sourceRef);
+    let sourceWarning = `Action "${action.title}" references external source "${sourceLabel}" and should be reviewed in the target environment.`;
+    if (importedSourceId !== undefined) {
+      sourceWarning = `Action "${action.title}" was resolved against external source "${sourceLabel}".`;
+    }
+    warnings.add(sourceWarning);
+  }
+
+  private collectRunbookImportWarnings(
+    exportedRunbook: DesktopExportedRunbook,
+    importedExternalSources: ImportedExternalSourcesState,
+  ) {
+    let requestedTitle = exportedRunbook.title.trim();
+    if (requestedTitle.length === 0) requestedTitle = "Imported runbook";
+    const warnings = new Set<string>();
+    if (exportedRunbook.tags !== undefined && exportedRunbook.tags.length > 0) {
+      warnings.add(`Runbook "${requestedTitle}" includes tags that are not stored in BitSentry Desktop yet.`);
+    }
+    const referencedGlobals = collectRunbookGlobalReferences(exportedRunbook);
+    if (referencedGlobals.length > 0) {
+      warnings.add(`Runbook references globals: ${referencedGlobals.join(", ")}`);
+    }
+    for (const action of exportedRunbook.actions) {
+      this.collectRunbookImportActionWarnings(action, importedExternalSources, warnings);
+    }
+    return { requestedTitle, warnings };
+  }
+
+  private buildRunbookImportFingerprint(
+    exportedRunbook: DesktopExportedRunbook,
+    context: RunbookImportLoopContext,
+  ): string {
+    return buildRunbookFingerprint(
+      exportedRunbook.actions.map((action) => ({
+        type: action.type,
+        title: action.title,
+        command: action.command,
+        prompt: action.prompt,
+        llmProviderKey: normalizeImportedFingerprintLlmProviderKey(action.llmProviderKey),
+        llmModel: action.llmModel,
+        url: action.url,
+        method: action.method,
+        headers: action.headers,
+        body: action.body,
+        pluginId: action.pluginId,
+        pluginActionId: action.pluginActionId,
+        pluginInput: action.pluginInput,
+        pluginAuth: action.pluginAuth,
+        query: action.query,
+        sourceId: sourceIdFromArtifactRef(
+          action.sourceRef,
+          context.importedExternalSources.sourceIdByRef,
+        ),
+        sourceRef: action.sourceRef,
+        parameters: normalizeRunbookParameters(action.parameters),
+        logFilter: action.logFilter,
+        telemetryConfig: normalizeTelemetryConfig(action.telemetryConfig),
+      })),
+      (sourceId) => context.resolvedSourceFingerprintsById.get(sourceId),
+    );
+  }
+
+  private async createRunbookImportActions(
+    exportedRunbook: DesktopExportedRunbook,
+    runbookId: string,
+    now: string,
+    importedExternalSources: ImportedExternalSourcesState,
+  ): Promise<void> {
+    for (let index = 0; index < exportedRunbook.actions.length; index += 1) {
+      const action = exportedRunbook.actions[index];
+      const normalizedParameters = normalizeRunbookParameters(action.parameters);
+      let body = action.body ?? null;
+      let url = action.url ?? null;
+      let query = action.query ?? null;
+      if (isTelemetryActionType(action.type) && action.telemetryConfig !== undefined) {
+        body = JSON.stringify(action.telemetryConfig);
+      }
+      let sourceId: string | null = null;
+      if (action.type === "plugin") {
+        body = action.pluginInput ?? null;
+        url = null;
+        if (typeof action.pluginAuth === "string" && action.pluginAuth.trim().length > 0) {
+          url = action.pluginAuth;
+        }
+        query = action.pluginActionId ?? null;
+        sourceId = action.pluginId ?? null;
+      } else if (action.sourceRef !== undefined && action.sourceRef.length > 0) {
+        sourceId = importedExternalSources.sourceIdByRef.get(action.sourceRef) ?? null;
+      }
+      await this.db.runbookAction.create({
+        data: {
+          id: randomUUID(),
+          runbookId,
+          sortOrder: index,
+          type: action.type,
+          title: action.title,
+          command: action.command ?? null,
+          prompt: action.prompt ?? null,
+          llmProviderKey: action.llmProviderKey ?? null,
+          llmModel: action.llmModel ?? null,
+          url,
+          method: action.method ?? null,
+          headersJson: serializeOptionalJson(action.headers),
+          body,
+          query,
+          sourceId,
+          parametersJson: serializeOptionalJson(normalizedParameters),
+          logFilterJson: serializeOptionalJson(action.logFilter),
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    }
+  }
+
+  private async persistImportedRunbook(
+    exportedRunbook: DesktopExportedRunbook,
+    importedTitle: string,
+    runbookFingerprint: string,
+    warnings: Set<string>,
+    context: RunbookImportLoopContext,
+  ): Promise<void> {
+    const runbookId = randomUUID();
+    const now = new Date().toISOString();
+    let createdRunbook = false;
+    try {
+      await this.db.runbook.create({
+        data: {
+          id: runbookId,
+          title: importedTitle,
+          description: exportedRunbook.description ?? "",
+          idleTimeout: normalizeRunbookIdleTimeout(exportedRunbook.idleTimeout) ?? null,
+          revisionNumber: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      createdRunbook = true;
+      await this.createRunbookImportActions(
+        exportedRunbook,
+        runbookId,
+        now,
+        context.importedExternalSources,
+      );
+      context.existingTitles.add(importedTitle);
+      context.existingRunbookByFingerprint.set(runbookFingerprint, {
+        id: runbookId,
+        title: importedTitle,
+        description: exportedRunbook.description ?? "",
+        idleTimeout: normalizeRunbookIdleTimeout(exportedRunbook.idleTimeout),
+        revisionNumber: 1,
+        actions: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      context.summary.imported += 1;
+      context.summary.results.push({
+        title: importedTitle,
+        status: "imported",
+        runbookId,
+        warnings: warningsForResult(warnings),
+      });
+      context.summary.warnings.push(...warnings);
+    } catch (error) {
+      if (createdRunbook) {
+        await this.db.runbookAction.deleteMany({ where: { runbookId } });
+        await this.db.runbook.delete({ where: { id: runbookId } }).catch(() => {});
+      }
+      context.summary.failed += 1;
+      let failureReason = "Failed to import runbook";
+      if (error instanceof Error) failureReason = error.message;
+      context.summary.results.push({
+        title: importedTitle,
+        status: "failed",
+        reason: failureReason,
+        warnings: warningsForResult(warnings),
+      });
+      context.summary.warnings.push(...warnings);
+    }
+  }
+
+  private async importExportedRunbook(
+    exportedRunbook: DesktopExportedRunbook,
+    context: RunbookImportLoopContext,
+  ): Promise<void> {
+    const { requestedTitle, warnings } = this.collectRunbookImportWarnings(
+      exportedRunbook,
+      context.importedExternalSources,
+    );
+    const runbookFingerprint = this.buildRunbookImportFingerprint(exportedRunbook, context);
+    const matchingRunbook = context.existingRunbookByFingerprint.get(runbookFingerprint);
+    if (matchingRunbook !== undefined && context.conflictPolicy === "skip") {
+      context.summary.skipped += 1;
+      context.summary.results.push({
+        title: requestedTitle,
+        status: "skipped",
+        runbookId: matchingRunbook.id,
+        reason: `same runbook actions already exist in "${matchingRunbook.title}"`,
+        warnings: warningsForResult(warnings),
+      });
+      context.summary.warnings.push(...warnings);
+      return;
+    }
+    if (context.existingTitles.has(requestedTitle) && context.conflictPolicy === "skip") {
+      context.summary.skipped += 1;
+      context.summary.results.push({
+        title: requestedTitle,
+        status: "skipped",
+        reason: "title conflict",
+        warnings: warningsForResult(warnings),
+      });
+      context.summary.warnings.push(...warnings);
+      return;
+    }
+    let importedTitle = requestedTitle;
+    if (context.conflictPolicy === "duplicate") {
+      importedTitle = createImportedRunbookTitle(requestedTitle, context.existingTitles);
+    }
+    if (!context.dryRun) {
+      await this.persistImportedRunbook(
+        exportedRunbook,
+        importedTitle,
+        runbookFingerprint,
+        warnings,
+        context,
+      );
+      return;
+    }
+    const runbookId = randomUUID();
+    const now = new Date().toISOString();
+    context.summary.imported += 1;
+    context.existingTitles.add(importedTitle);
+    context.existingRunbookByFingerprint.set(runbookFingerprint, {
+      id: runbookId,
+      title: importedTitle,
+      description: exportedRunbook.description ?? "",
+      idleTimeout: normalizeRunbookIdleTimeout(exportedRunbook.idleTimeout),
+      revisionNumber: 1,
+      actions: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    context.summary.results.push({
+      title: importedTitle,
+      status: "imported",
+      warnings: warningsForResult(warnings),
+    });
+    context.summary.warnings.push(...warnings);
+  }
+
+  private async createRunbookImportSummary(
+    artifact: DesktopRunbookExportArtifactV1,
+    options: ReturnType<typeof normalizeRunbookImportOptions>,
   ): Promise<RunbookImportSummary> {
-    const artifact = payload.artifact as
-      | DesktopRunbookExportArtifactV1
-      | undefined;
-    const options = payload.options as RunbookImportOptions | undefined;
-    const normalizedOptions = normalizeRunbookImportOptions(options);
+    const summary: RunbookImportSummary = {
+      imported: 0,
+      skipped: 0,
+      failed: 0,
+      warnings: [],
+      results: [],
+    };
+    if (artifact.globals !== undefined && artifact.globals.length > 0) {
+      if (options.includeGlobals) {
+        summary.warnings.push("Artifact includes referenced globals and will import missing ones without overwriting existing values.");
+      } else {
+        summary.warnings.push("Artifact globals were ignored because includeGlobals is disabled.");
+      }
+    }
+    if (artifact.externalSources !== undefined && artifact.externalSources.length > 0) {
+      summary.warnings.push("Artifact includes referenced external sources. Matching local sources will be reused by fingerprint, and missing ones require credentials in the YAML.");
+    }
+    if (options.includeGlobals && artifact.globals !== undefined && artifact.globals.length > 0) {
+      const globalWarnings = await this.importGlobalsFromArtifact(artifact.globals, {
+        dryRun: options.dryRun,
+      });
+      summary.warnings.push(...globalWarnings);
+    }
+    return summary;
+  }
+
+  async importRunbooks(
+    payload: ImportRunbooksInput,
+  ): Promise<RunbookImportSummary> {
+    const artifact = payload.artifact;
+    const normalizedOptions = normalizeRunbookImportOptions(payload.options);
 
     if (artifact === undefined) {
       throw new Error("Runbook import artifact is required");
@@ -1837,7 +2163,7 @@ export class DesktopRunbookStore {
         buildExternalSourceFingerprint(
           source.sourceType,
           source.configuration,
-          readExternalSourcePluginId(source.additionalMetadata),
+          readExternalSourcePluginId(asObject(source.additionalMetadata)),
         ),
       ]),
     );
@@ -1855,84 +2181,9 @@ export class DesktopRunbookStore {
     const referencedArtifactSourceRefs = collectReferencedArtifactSourceRefs(
       artifact.runbooks,
     );
-    const artifactExternalSourcesByRef = new Map<
-      string,
-      NonNullable<DesktopRunbookExportArtifactV1["externalSources"]>[number]
-    >();
-    for (const externalSource of artifact.externalSources ?? []) {
-      const sourceRef = externalSource.ref.trim();
-      if (sourceRef.length === 0) {
-        throw new Error(
-          "Artifact externalSources entries must include a non-empty ref",
-        );
-      }
-      if (artifactExternalSourcesByRef.has(sourceRef)) {
-        throw new Error(
-          `Artifact includes duplicate external source ref "${sourceRef}"`,
-        );
-      }
-      artifactExternalSourcesByRef.set(sourceRef, externalSource);
-    }
-    for (const runbook of artifact.runbooks) {
-      for (const action of runbook.actions) {
-        if (action.type !== "external_source") {
-          continue;
-        }
+    const artifactExternalSourcesByRef = this.validateRunbookImportArtifact(artifact);
 
-        const sourceRef = action.sourceRef?.trim();
-        if (sourceRef === undefined || sourceRef.length === 0) {
-          throw new Error(
-            `External Source action "${action.title}" is missing sourceRef in the import YAML.`,
-          );
-        }
-        if (
-          !artifactExternalSourcesByRef.has(sourceRef)
-        ) {
-          throw new Error(
-            `External Source action "${action.title}" references sourceRef "${sourceRef}" but the import YAML does not define it under externalSources.`,
-          );
-        }
-      }
-    }
-
-    const summary: RunbookImportSummary = {
-      imported: 0,
-      skipped: 0,
-      failed: 0,
-      warnings: [
-      ],
-      results: [],
-    };
-    if (artifact.globals !== undefined && artifact.globals.length > 0) {
-      if (normalizedOptions.includeGlobals) {
-        summary.warnings.push(
-          "Artifact includes referenced globals and will import missing ones without overwriting existing values.",
-        );
-      } else {
-        summary.warnings.push(
-          "Artifact globals were ignored because includeGlobals is disabled.",
-        );
-      }
-    }
-    if (artifact.externalSources !== undefined && artifact.externalSources.length > 0) {
-      summary.warnings.push(
-        "Artifact includes referenced external sources. Matching local sources will be reused by fingerprint, and missing ones require credentials in the YAML.",
-      );
-    }
-
-    if (
-      normalizedOptions.includeGlobals &&
-      artifact.globals !== undefined &&
-      artifact.globals.length > 0
-    ) {
-      const globalWarnings = await this.importGlobalsFromArtifact(
-        artifact.globals,
-        {
-          dryRun: normalizedOptions.dryRun,
-        },
-      );
-      summary.warnings.push(...globalWarnings);
-    }
+    const summary = await this.createRunbookImportSummary(artifact, normalizedOptions);
 
     const referencedArtifactExternalSources = referencedArtifactSourceRefs
       .map((sourceRef) => artifactExternalSourcesByRef.get(sourceRef))
@@ -1972,261 +2223,17 @@ export class DesktopRunbookStore {
       }
     }
 
+    const context: RunbookImportLoopContext = {
+      summary,
+      conflictPolicy: normalizedOptions.conflictPolicy,
+      dryRun: normalizedOptions.dryRun,
+      existingTitles,
+      existingRunbookByFingerprint,
+      importedExternalSources,
+      resolvedSourceFingerprintsById,
+    };
     for (const exportedRunbook of artifact.runbooks) {
-      let requestedTitle = exportedRunbook.title.trim();
-      if (requestedTitle.length === 0) {
-        requestedTitle = "Imported runbook";
-      }
-      const warnings = new Set<string>();
-
-      if (exportedRunbook.tags !== undefined && exportedRunbook.tags.length > 0) {
-        warnings.add(
-          `Runbook "${requestedTitle}" includes tags that are not stored in BitSentry Desktop yet.`,
-        );
-      }
-
-      const referencedGlobals = collectRunbookGlobalReferences(exportedRunbook);
-      if (referencedGlobals.length > 0) {
-        warnings.add(
-          `Runbook references globals: ${referencedGlobals.join(", ")}`,
-        );
-      }
-
-      for (const action of exportedRunbook.actions) {
-        if (typeof action.timeout === "number") {
-          warnings.add(
-            `Action "${action.title}" includes a timeout that is not stored in BitSentry Desktop yet.`,
-          );
-        }
-
-        if (isTelemetryActionType(action.type)) {
-          warnings.add(
-            `Action "${action.title}" uses ${action.type} and will need review in BitSentry Desktop before execution.`,
-          );
-        }
-
-        const sourceRef = action.sourceRef?.trim();
-        if (sourceRef !== undefined && sourceRef.length > 0) {
-          let sourceLabel = sourceRef;
-          const sourceName = action.sourceName?.trim();
-          if (sourceName !== undefined && sourceName.length > 0) {
-            sourceLabel = sourceName;
-          }
-          const importedSourceId = importedExternalSources.sourceIdByRef.get(
-            sourceRef,
-          );
-          let sourceWarning = `Action "${action.title}" references external source "${sourceLabel}" and should be reviewed in the target environment.`;
-          if (importedSourceId !== undefined) {
-            sourceWarning = `Action "${action.title}" was resolved against external source "${sourceLabel}".`;
-          }
-          warnings.add(
-            sourceWarning,
-          );
-        }
-      }
-
-      const runbookFingerprint = buildRunbookFingerprint(
-        exportedRunbook.actions.map((action) => ({
-          type: action.type,
-          title: action.title,
-          command: action.command,
-          prompt: action.prompt,
-          llmProviderKey: normalizeImportedFingerprintLlmProviderKey(action.llmProviderKey),
-          llmModel: action.llmModel,
-          url: action.url,
-          method: action.method,
-          headers: action.headers,
-          body: action.body,
-          pluginId: action.pluginId,
-          pluginActionId: action.pluginActionId,
-          pluginInput: action.pluginInput,
-          pluginAuth: action.pluginAuth,
-          query: action.query,
-          sourceId: sourceIdFromArtifactRef(
-            action.sourceRef,
-            importedExternalSources.sourceIdByRef,
-          ),
-          sourceRef: action.sourceRef,
-          parameters: normalizeRunbookParameters(action.parameters),
-          logFilter: action.logFilter,
-          telemetryConfig: normalizeTelemetryConfig(action.telemetryConfig),
-        })),
-        (sourceId) => resolvedSourceFingerprintsById.get(sourceId),
-      );
-
-      const matchingRunbook =
-        existingRunbookByFingerprint.get(runbookFingerprint);
-      if (matchingRunbook !== undefined && normalizedOptions.conflictPolicy === "skip") {
-        summary.skipped += 1;
-        summary.results.push({
-          title: requestedTitle,
-          status: "skipped",
-          runbookId: matchingRunbook.id,
-          reason: `same runbook actions already exist in "${matchingRunbook.title}"`,
-          warnings: warningsForResult(warnings),
-        });
-        summary.warnings.push(...warnings);
-        continue;
-      }
-
-      if (
-        existingTitles.has(requestedTitle) &&
-        normalizedOptions.conflictPolicy === "skip"
-      ) {
-        summary.skipped += 1;
-        summary.results.push({
-          title: requestedTitle,
-          status: "skipped",
-          reason: "title conflict",
-          warnings: warningsForResult(warnings),
-        });
-        summary.warnings.push(...warnings);
-        continue;
-      }
-
-      let importedTitle = requestedTitle;
-      if (normalizedOptions.conflictPolicy === "duplicate") {
-        importedTitle = createImportedRunbookTitle(requestedTitle, existingTitles);
-      }
-      const nextRunbookId = randomUUID();
-      const now = new Date().toISOString();
-
-      if (normalizedOptions.dryRun) {
-        summary.imported += 1;
-        existingTitles.add(importedTitle);
-        existingRunbookByFingerprint.set(runbookFingerprint, {
-          id: nextRunbookId,
-          title: importedTitle,
-          description: exportedRunbook.description ?? "",
-          idleTimeout: normalizeRunbookIdleTimeout(exportedRunbook.idleTimeout),
-          revisionNumber: 1,
-          actions: [],
-          createdAt: now,
-          updatedAt: now,
-        });
-        summary.results.push({
-          title: importedTitle,
-          status: "imported",
-          warnings: warningsForResult(warnings),
-        });
-        summary.warnings.push(...warnings);
-        continue;
-      }
-
-      let createdRunbook = false;
-      try {
-        await this.db.runbook.create({
-          data: {
-            id: nextRunbookId,
-            title: importedTitle,
-            description: exportedRunbook.description ?? "",
-            idleTimeout:
-              normalizeRunbookIdleTimeout(exportedRunbook.idleTimeout) ?? null,
-            revisionNumber: 1,
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
-        createdRunbook = true;
-
-        for (
-          let index = 0;
-          index < exportedRunbook.actions.length;
-          index += 1
-        ) {
-          const action = exportedRunbook.actions[index];
-          const actionId = randomUUID();
-
-          const normalizedParameters = normalizeRunbookParameters(action.parameters);
-          let body = action.body ?? null;
-          let url = action.url ?? null;
-          let query = action.query ?? null;
-          if (isTelemetryActionType(action.type) && action.telemetryConfig !== undefined) {
-            body = JSON.stringify(action.telemetryConfig);
-          }
-          let sourceId: string | null = null;
-          if (action.type === "plugin") {
-            body = action.pluginInput ?? null;
-            url =
-              typeof action.pluginAuth === "string" &&
-              action.pluginAuth.trim().length > 0
-                ? action.pluginAuth
-                : null;
-            query = action.pluginActionId ?? null;
-            sourceId = action.pluginId ?? null;
-          } else if (action.sourceRef !== undefined && action.sourceRef.length > 0) {
-            sourceId = importedExternalSources.sourceIdByRef.get(action.sourceRef) ?? null;
-          }
-
-          await this.db.runbookAction.create({
-            data: {
-              id: actionId,
-              runbookId: nextRunbookId,
-              sortOrder: index,
-              type: action.type,
-              title: action.title,
-              command: action.command ?? null,
-              prompt: action.prompt ?? null,
-              llmProviderKey: action.llmProviderKey ?? null,
-              llmModel: action.llmModel ?? null,
-              url,
-              method: action.method ?? null,
-              headersJson: serializeOptionalJson(action.headers),
-              body,
-              query,
-              sourceId,
-              parametersJson: serializeOptionalJson(normalizedParameters),
-              logFilterJson: serializeOptionalJson(action.logFilter),
-              createdAt: now,
-              updatedAt: now,
-            },
-          });
-        }
-
-        existingTitles.add(importedTitle);
-        existingRunbookByFingerprint.set(runbookFingerprint, {
-          id: nextRunbookId,
-          title: importedTitle,
-          description: exportedRunbook.description ?? "",
-          idleTimeout: normalizeRunbookIdleTimeout(exportedRunbook.idleTimeout),
-          revisionNumber: 1,
-          actions: [],
-          createdAt: now,
-          updatedAt: now,
-        });
-        summary.imported += 1;
-        summary.results.push({
-          title: importedTitle,
-          status: "imported",
-          runbookId: nextRunbookId,
-          warnings: warningsForResult(warnings),
-        });
-        summary.warnings.push(...warnings);
-      } catch (error) {
-        if (createdRunbook) {
-          await this.db.runbookAction.deleteMany({
-            where: { runbookId: nextRunbookId },
-          });
-          await this.db.runbook
-            .delete({
-              where: { id: nextRunbookId },
-            })
-            .catch(() => {});
-        }
-
-        summary.failed += 1;
-        let failureReason = "Failed to import runbook";
-        if (error instanceof Error) {
-          failureReason = error.message;
-        }
-        summary.results.push({
-          title: importedTitle,
-          status: "failed",
-          reason: failureReason,
-          warnings: warningsForResult(warnings),
-        });
-        summary.warnings.push(...warnings);
-      }
+      await this.importExportedRunbook(exportedRunbook, context);
     }
 
     summary.warnings = [...new Set(summary.warnings)];
@@ -2234,7 +2241,7 @@ export class DesktopRunbookStore {
   }
 
   async exportContext(
-    payload: Record<string, unknown>,
+    payload: JsonInputObject,
   ): Promise<DesktopRunbookContext> {
     const id = asString(payload.id);
     const runbook = await this.getRunbookOrThrow(id);
@@ -2302,17 +2309,20 @@ export class DesktopRunbookStore {
       .map(async (source) => {
         const accessTokenRef = source.accessTokenRef?.trim();
         const refreshTokenRef = source.refreshTokenRef?.trim();
-        const encryptedCredentials =
-          this.errorSourceCredentialsStore === undefined
-            ? { accessToken: null, refreshToken: null }
-            : await this.errorSourceCredentialsStore.get(source.id);
+        let encryptedCredentials: Awaited<ReturnType<ErrorSourceCredentialsStore["get"]>> = {
+          accessToken: null,
+          refreshToken: null,
+        };
+        if (this.errorSourceCredentialsStore !== undefined) {
+          encryptedCredentials = await this.errorSourceCredentialsStore.get(source.id);
+        }
         const hasAccessTokenRef =
           (accessTokenRef !== undefined && accessTokenRef.length > 0) ||
           (encryptedCredentials.accessToken?.trim().length ?? 0) > 0;
         const hasRefreshTokenRef =
           (refreshTokenRef !== undefined && refreshTokenRef.length > 0) ||
           (encryptedCredentials.refreshToken?.trim().length ?? 0) > 0;
-        const pluginId = readExternalSourcePluginId(source.additionalMetadata);
+        const pluginId = readExternalSourcePluginId(asObject(source.additionalMetadata));
         const exportedSource: NonNullable<
           DesktopRunbookExportArtifactV1["externalSources"]
         >[number] = {
@@ -2380,7 +2390,7 @@ export class DesktopRunbookStore {
         buildExternalSourceFingerprint(
           source.sourceType,
           source.configuration,
-          readExternalSourcePluginId(source.additionalMetadata),
+          readExternalSourcePluginId(asObject(source.additionalMetadata)),
         ),
         source,
       ]),

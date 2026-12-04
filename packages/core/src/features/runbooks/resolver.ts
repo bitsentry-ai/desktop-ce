@@ -1,5 +1,8 @@
+import type { JsonInputObject, JsonValue } from "../../shared/json";
+import { jsonValueSchema } from '../../shared/json'
 import { getSecureRedactionMarker } from "./redactor";
 import { isRecord } from "../../shared/values";
+import { z } from "zod";
 
 export interface TemplateParameterDefinition {
   key: string;
@@ -18,13 +21,13 @@ export interface TemplateStepOutputRecord {
   actionId?: string;
   order: number;
   status: string;
-  input?: Record<string, unknown>;
+  input?: JsonInputObject;
   output?: string;
   error?: string;
   exitCode?: number;
   statusCode?: number;
-  metadata?: Record<string, unknown>;
-  structuredOutput?: Record<string, unknown>;
+  metadata?: JsonInputObject;
+  structuredOutput?: JsonInputObject;
 }
 
 export interface TemplateResolverContext {
@@ -36,8 +39,12 @@ export interface TemplateResolverContext {
   secureParams?: Iterable<string>;
   secureGlobals?: Iterable<string>;
 }
+export const templateSecureValueModeSchema = z.enum([
+  "raw",
+  "placeholder",
+]);
 
-export type TemplateSecureValueMode = "raw" | "placeholder";
+export type TemplateSecureValueMode = z.infer<typeof templateSecureValueModeSchema>;
 
 export interface TemplateResolutionOptions {
   preserveMissing?: boolean;
@@ -228,7 +235,7 @@ export class TemplateResolver {
   private hasParam(key: string): boolean {
     return (
       this.parameterDefinitions.has(key) ||
-      Object.prototype.hasOwnProperty.call(this.context.params ?? {}, key)
+      Object.hasOwn(this.context.params ?? {}, key)
     );
   }
 
@@ -322,18 +329,21 @@ export class TemplateResolver {
   }
 }
 
-export const resolveRunbookTemplate = (
+export function resolveRunbookTemplate(
   template: string,
   context: TemplateResolverContext,
   options?: TemplateResolutionOptions,
-): TemplateResolutionResult =>
-  new TemplateResolver(context).resolve(template, options);
+): TemplateResolutionResult {
+  return new TemplateResolver(context).resolve(template, options);
+}
 
-export const resolveRequiredRunbookTemplate = (
+export function resolveRequiredRunbookTemplate(
   template: string,
   context: TemplateResolverContext,
   options?: TemplateResolutionOptions,
-): string => new TemplateResolver(context).resolveRequired(template, options);
+): string {
+  return new TemplateResolver(context).resolveRequired(template, options);
+}
 
 const addUnique = (values: string[], value: string): void => {
   if (!values.includes(value)) {
@@ -391,7 +401,7 @@ function compareRunbookOrder(
   return 1;
 }
 
-const getPathValue = (value: unknown, path: string[]): unknown => {
+const getPathValue = (value: unknown, path: string[]): JsonValue | undefined => {
   let current = value;
 
   for (const segment of path) {
@@ -412,7 +422,8 @@ const getPathValue = (value: unknown, path: string[]): unknown => {
     return undefined;
   }
 
-  return current;
+  const parsed = jsonValueSchema.safeParse(current);
+  return parsed.success ? parsed.data : undefined;
 };
 
 const stringifyTemplateValue = (value: unknown): string | undefined => {

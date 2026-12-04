@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import type { JsonInputObject } from '../json.types'
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { Button } from "@bitsentry-ce/components/ui/button";
 import {
   Dialog,
@@ -23,7 +24,7 @@ const FEEDBACK_STATE_KEY = "bitsentry.analytics.betaFeedbackState";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
-  properties?: Record<string, unknown>,
+  properties?: JsonInputObject,
 ) => void;
 
 type PromptKind = "first_investigation" | "product_market_fit";
@@ -167,7 +168,7 @@ function readBoolean(value: unknown): boolean | undefined {
   return undefined;
 }
 
-function readRecord(value: unknown): Record<string, unknown> | undefined {
+function readRecord(value: unknown): JsonInputObject | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
@@ -277,9 +278,8 @@ function sharedPromptProperties(
   return properties;
 }
 
-function readTerminalAnalyticsDetail(event: Event): RunbookTerminalAnalyticsDetail | null {
-  if (!(event instanceof CustomEvent)) return null;
-  const detail = readRecord(event.detail);
+function readTerminalAnalyticsDetail(input: unknown): RunbookTerminalAnalyticsDetail | null {
+  const detail = readRecord(input);
   if (detail === undefined) return null;
   return {
     execution_id: readString(detail.execution_id),
@@ -295,64 +295,59 @@ function readTerminalAnalyticsDetail(event: Event): RunbookTerminalAnalyticsDeta
   };
 }
 
+type Prompt = { kind: PromptKind; detail: RunbookTerminalAnalyticsDetail };
+let prompt: Prompt | null = null;
+const listeners = new Map<() => void, CaptureDesktopAnalyticsEvent>();
+
+function subscribe(listener: () => void, capture: CaptureDesktopAnalyticsEvent) {
+  listeners.set(listener, capture);
+  return () => { listeners.delete(listener); };
+}
+
+function readPrompt() { return prompt; }
+
+function publishPrompt(next: Prompt | null) {
+  prompt = next;
+  listeners.forEach((_, notify) => { notify(); });
+}
+
+function handleTerminalAnalytics(input: unknown): void {
+  const detail = readTerminalAnalyticsDetail(input);
+  if (detail === null || detail.status !== "completed") return;
+  const state = updateStateForExecution(detail);
+  if (prompt !== null) return;
+  let kind: PromptKind;
+  if (!state.firstInvestigationPromptResolved) kind = "first_investigation";
+  else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";
+  else return;
+  publishPrompt({ kind, detail });
+  const capture = listeners.values().next().value;
+  if (capture !== undefined) capture("feedback_prompt_shown", { ...sharedPromptProperties(kind, detail) });
+}
+
+/** Delivers terminal-run analytics directly to the installed beta-feedback store. */
+export function publishRunbookTerminalAnalytics(summary: JsonInputObject): void {
+  handleTerminalAnalytics(summary);
+}
+
 export interface DesktopBetaFeedbackPromptsProps {
   captureDesktopAnalyticsEvent?: CaptureDesktopAnalyticsEvent;
 }
 
+const ignoreAnalytics: CaptureDesktopAnalyticsEvent = () => {};
+
 export function DesktopBetaFeedbackPrompts({
-  captureDesktopAnalyticsEvent = () => {},
+  captureDesktopAnalyticsEvent = ignoreAnalytics,
 }: DesktopBetaFeedbackPromptsProps) {
   const { t } = useTranslation();
-  const [promptKind, setPromptKind] = useState<PromptKind | null>(null);
-  const [promptDetail, setPromptDetail] =
-    useState<RunbookTerminalAnalyticsDetail | null>(null);
+  const subscribeWithCapture = useCallback((notify: () => void) => subscribe(notify, captureDesktopAnalyticsEvent), [captureDesktopAnalyticsEvent]);
+  const current = useSyncExternalStore(subscribeWithCapture, readPrompt, readPrompt);
+  const promptKind = current?.kind ?? null;
+  const promptDetail = current?.detail ?? null;
   const [diagnosisUseCase, setDiagnosisUseCase] = useState("");
   const [outcome, setOutcome] = useState("");
   const [disappointment, setDisappointment] = useState("");
   const [missingFeedback, setMissingFeedback] = useState("");
-
-  useEffect(() => {
-    const handleTerminalAnalytics = (event: Event) => {
-      const detail = readTerminalAnalyticsDetail(event);
-      if (detail === null || detail.status !== "completed") return;
-
-      const nextState = updateStateForExecution(detail);
-      if (
-        !nextState.firstInvestigationPromptResolved &&
-        promptKind === null
-      ) {
-        setPromptKind("first_investigation");
-        setPromptDetail(detail);
-        captureDesktopAnalyticsEvent("feedback_prompt_shown", {
-          ...sharedPromptProperties("first_investigation", detail),
-        });
-        return;
-      }
-
-      if (
-        nextState.terminalRunCount >= 3 &&
-        !nextState.productMarketFitPromptResolved &&
-        promptKind === null
-      ) {
-        setPromptKind("product_market_fit");
-        setPromptDetail(detail);
-        captureDesktopAnalyticsEvent("feedback_prompt_shown", {
-          ...sharedPromptProperties("product_market_fit", detail),
-        });
-      }
-    };
-
-    window.addEventListener(
-      "bitsentry:runbook-terminal-analytics",
-      handleTerminalAnalytics,
-    );
-    return () => {
-      window.removeEventListener(
-        "bitsentry:runbook-terminal-analytics",
-        handleTerminalAnalytics,
-      );
-    };
-  }, [captureDesktopAnalyticsEvent, promptKind]);
 
   const closePrompt = (submitted: boolean) => {
     if (promptKind === null) return;
@@ -362,8 +357,7 @@ export function DesktopBetaFeedbackPrompts({
       });
     }
     markPromptResolved(promptKind);
-    setPromptKind(null);
-    setPromptDetail(null);
+    publishPrompt(null);
     setDiagnosisUseCase("");
     setOutcome("");
     setDisappointment("");

@@ -1,3 +1,16 @@
+import type { JsonObject } from '../json.types'
+import { z } from "zod";
+
+export const runOutcomeStatusSchema = z.enum([
+  "awaiting_approval",
+  "queued",
+  "pending",
+  "running",
+  "claim_expired",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 /**
  * The one-line, human-readable outcome that leads a run's Summary, e.g.
  * "Completed 3 of 3 steps in 0.6 s" or "Failed at step 2 of 3: Check disk".
@@ -7,16 +20,15 @@
  */
 
 export type RunOutcomeStatus =
-  | "awaiting_approval"
-  | "queued"
-  | "pending"
-  | "running"
-  | "claim_expired"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  z.infer<typeof runOutcomeStatusSchema>;
+export const runOutcomeToneSchema = z.enum([
+  "success",
+  "danger",
+  "warning",
+  "neutral",
+]);
 
-export type RunOutcomeTone = "success" | "danger" | "warning" | "neutral";
+export type RunOutcomeTone = z.infer<typeof runOutcomeToneSchema>;
 
 export interface RunOutcomeStep {
   status: string;
@@ -38,7 +50,7 @@ export interface RunOutcome {
   tone: RunOutcomeTone;
 }
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = (key: string, options?: JsonObject) => string;
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -83,13 +95,13 @@ export function formatRunDuration(ms: number, t: Translate): string {
 function completedOutcome(input: RunOutcomeInput, t: Translate): RunOutcome {
   const counts = { completed: input.completedSteps, count: input.totalSteps };
   const duration = runDurationMs(input.startedAt, input.completedAt);
-  const text =
-    duration === null
-      ? t("common.results.outcomeCompletedSteps", counts)
-      : t("common.results.outcomeCompleted", {
-          ...counts,
-          duration: formatRunDuration(duration, t),
-        });
+  let text = t("common.results.outcomeCompletedSteps", counts);
+  if (duration !== null) {
+    text = t("common.results.outcomeCompleted", {
+      ...counts,
+      duration: formatRunDuration(duration, t),
+    });
+  }
   return { text, tone: "success" };
 }
 
@@ -108,10 +120,8 @@ function failedOutcome(input: RunOutcomeInput, t: Translate): RunOutcome {
 
   const position = { position: index + 1, total: steps.length };
   const title = steps[index].title.trim();
-  const text =
-    title.length > 0
-      ? t("common.results.outcomeFailedAt", { ...position, title })
-      : t("common.results.outcomeFailedAtUntitled", position);
+  let text = t("common.results.outcomeFailedAtUntitled", position);
+  if (title.length > 0) text = t("common.results.outcomeFailedAt", { ...position, title });
   return { text, tone: "danger" };
 }
 

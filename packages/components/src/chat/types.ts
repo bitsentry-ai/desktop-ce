@@ -1,37 +1,49 @@
+import type { JsonInputObject } from '../json.types'
 /**
  * Shared types for the chat surface.
  * Extracted from packages/components/src/investigation/Incidents.tsx
  */
 
 import type { SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
+import { z } from "zod";
+
+export const agentSessionStateSchema = z.enum([
+  "IDLE",
+  "RUNNING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
 
 export type AgentSessionState =
-  | "IDLE"
-  | "RUNNING"
-  | "COMPLETED"
-  | "FAILED"
-  | "CANCELLED";
+  z.infer<typeof agentSessionStateSchema>;
+export const agentActivityPhaseSchema = z.enum([
+  "asking_model",
+  "running_runbook",
+  "waiting_for_summary",
+]);
 
 export type AgentActivityPhase =
-  | "asking_model"
-  | "running_runbook"
-  | "waiting_for_summary";
+  z.infer<typeof agentActivityPhaseSchema>;
 
 export type DesktopIpcError = {
   code?: string;
   message?: string;
 };
+export const threadStatusSchema = z.enum([
+  "idle",
+  "blocked_no_runbook",
+  "ready",
+  "streaming",
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 export type ThreadStatus =
-  | "idle"
-  | "blocked_no_runbook"
-  | "ready"
-  | "streaming"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  z.infer<typeof threadStatusSchema>;
 
-export interface ToolCallCard {
+export type ToolCallCard = {
   toolCallId: string;
   toolName: string;
   state: "running" | "done" | "failed";
@@ -39,7 +51,7 @@ export interface ToolCallCard {
   startedAt?: string;
   completedAt?: string;
   error?: string;
-  input?: Record<string, unknown>;
+  input?: JsonInputObject;
   output?: string;
   modelContext?: string;
   /** Latest progress line of a running tool, such as checked and remaining counts. */
@@ -68,7 +80,7 @@ export type AgentErrorCode = "NO_LLM_PROVIDER_CONFIGURED";
  * A single agent loop iteration.
  * Each thinking_start creates a new iteration.
  */
-export interface AgentIteration {
+export type AgentIteration = {
   id: string;
   startedAt: string;
   completedAt?: string;
@@ -163,7 +175,7 @@ export interface SavedProviderConfig {
   isPrimary: boolean;
 }
 
-export interface ComposerImageAttachment {
+export type ComposerImageAttachment = {
   id: string;
   type: "image";
   name: string;
@@ -172,7 +184,7 @@ export interface ComposerImageAttachment {
   dataUrl: string;
 }
 
-export interface ComposerCsvAttachment {
+export type ComposerCsvAttachment = {
   id: string;
   type: "csv";
   name: string;
@@ -182,18 +194,21 @@ export interface ComposerCsvAttachment {
   rowCount: number;
   totalRowCount: number;
 }
+export const composerTextAttachmentMimeTypeSchema = z.enum([
+  "text/plain",
+  "text/yaml",
+  "text/x-yaml",
+  "application/yaml",
+  "application/x-yaml",
+  "text/markdown",
+  "text/x-markdown",
+  "application/json",
+]);
 
 export type ComposerTextAttachmentMimeType =
-  | "text/plain"
-  | "text/yaml"
-  | "text/x-yaml"
-  | "application/yaml"
-  | "application/x-yaml"
-  | "text/markdown"
-  | "text/x-markdown"
-  | "application/json";
+  z.infer<typeof composerTextAttachmentMimeTypeSchema>;
 
-export interface ComposerTextAttachment {
+export type ComposerTextAttachment = {
   id: string;
   type: "text";
   name: string;
@@ -206,6 +221,10 @@ export type ComposerAttachment =
   | ComposerImageAttachment
   | ComposerCsvAttachment
   | ComposerTextAttachment;
+export const accessLevelSchema = z.enum([
+  "auto-accept-edits",
+  "full-access",
+]);
 
 // ---------------------------------------------------------------------------
 // Access Level
@@ -217,7 +236,11 @@ export type ComposerAttachment =
  * - auto-accept-edits:  Allow bounded analysis/file tools, block shell execution.
  * - full-access:        Allow unrestricted tool execution including shell and HTTP.
  */
-export type AccessLevel = 'auto-accept-edits' | 'full-access'
+export type AccessLevel = z.infer<typeof accessLevelSchema>
+export const interactionModeSchema = z.enum([
+  "default",
+  "plan",
+]);
 export const DEFAULT_ACCESS_LEVEL: AccessLevel = 'auto-accept-edits'
 
 export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = {
@@ -240,7 +263,7 @@ export const ACCESS_LEVEL_DESCRIPTIONS: Record<AccessLevel, string> = {
  * - default: Normal assistant behavior (Build/Chat mode in T3Code)
  * - plan:    Structured planning before execution (Plan mode in T3Code)
  */
-export type InteractionMode = 'default' | 'plan'
+export type InteractionMode = z.infer<typeof interactionModeSchema>
 export const DEFAULT_INTERACTION_MODE: InteractionMode = 'default'
 
 export const INTERACTION_MODE_LABELS: Record<InteractionMode, string> = {
@@ -257,7 +280,7 @@ export type {
   ComposerSelectOption as SelectOptionDescriptor,
   ComposerBooleanOption as BooleanOptionDescriptor,
   ComposerOptionDescriptor as OptionDescriptor,
-} from '../llm/modelCatalog'
+} from '@bitsentry-ce/core/features/llm/modelCatalog'
 
 // ---------------------------------------------------------------------------
 // Well-known option IDs
