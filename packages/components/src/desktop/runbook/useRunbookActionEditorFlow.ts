@@ -246,11 +246,16 @@ export function useRunbookActionEditorFlow({
   const [logFilterSamples, setLogFilterSamples] = useState<Record<string, string>>({});
   const suppressExpandOnNextClickRef = useRef(false);
 
+  let restoredAbandonedTelemetry: JsonInputObject | null = null;
+  if (expandedId !== null && temporaryIds.includes(expandedId) && activeEditingRunbook !== null && expandedEditingAction !== undefined) {
+    restoredAbandonedTelemetry = { ...summarizeRunbookTelemetry(activeEditingRunbook), ...summarizeActionTelemetry(expandedEditingAction) };
+  }
+
   const editorSnapshot = (): OpenStepEditorState => ({
     runbookId: currentRunbookId,
     expandedId, draftBaseline, unsavedNudge, modelDropdownOpen,
     dirty: expandedDraftDirty, temporaryIds, savedAction: expandedSavedAction ?? null,
-    abandonedTelemetry: null, captureDesktopAnalyticsEvent, setEditingRunbook,
+    abandonedTelemetry: restoredAbandonedTelemetry, captureDesktopAnalyticsEvent, setEditingRunbook,
   });
   const updateEditor = (patch: Partial<OpenStepEditorState>) => {
     const store = openStepStore.getState();

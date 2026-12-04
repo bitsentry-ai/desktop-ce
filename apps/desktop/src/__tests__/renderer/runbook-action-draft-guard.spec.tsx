@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
 import { saveBlockedReasonKey } from "@bitsentry-ce/components/desktop/runbook/actionDraftGuard";
+import { writeStoredStepDraft } from "@bitsentry-ce/components/desktop/runbook/stepDraftStore";
 import type { JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import type {
   RunbookActionRecord,
@@ -227,6 +228,24 @@ describe("open runbook step drafts on desktop", () => {
     expect(screen.getByTestId("state").textContent).toBe(
       "1 steps, open: none, dirty: false, nudge: 0",
     );
+  });
+
+  it("emits abandonment analytics when a restored new step is discarded", () => {
+    const action: RunbookActionRecord = { id: "restored-new", type: "shell", title: "Restored step", command: "df -h" };
+    writeStoredStepDraft("runbook-1", { action, baseline: JSON.stringify(action), isNew: true, index: 1 });
+    const events: Array<{ event: string; properties?: JsonInputObject }> = [];
+    render(<Harness onAnalytics={(event, properties) => { events.push({ event, properties }); }} />);
+
+    fireEvent.click(screen.getByText("Discard"));
+
+    const abandoned = events.filter(({ event }) => event === "desktop_runbook_action_draft_abandoned");
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.properties).toEqual(expect.objectContaining({
+      runbook_id: "runbook-1",
+      runbook_action_count: 2,
+      runbook_action_id: "restored-new",
+      runbook_action_type: "shell",
+    }));
   });
 
   it("says why a step cannot be saved yet", () => {
