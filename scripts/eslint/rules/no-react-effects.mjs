@@ -44,17 +44,78 @@ function staticImportSource(sourceCode, node, seen = new Set()) {
   return staticImportSource(sourceCode, definition.node.init, seen);
 }
 
-function isNodeModuleNamespace(sourceCode, node) {
-  if (node.type !== "Identifier") return false;
-  return bindingOf(sourceCode, node)?.defs.some((definition) =>
-    definition.type === "ImportBinding" &&
-    (definition.node.type === "ImportDefaultSpecifier" || definition.node.type === "ImportNamespaceSpecifier") &&
-    definition.parent.importKind !== "type" &&
-    (definition.parent.source.value === "node:module" || definition.parent.source.value === "module")
-  ) === true;
+function unwrap(node) {
+  while (transparentExpressions.has(node.type) || node.type === "ChainExpression") node = node.expression;
+  return node;
 }
 
-function isCreateRequireCallee(sourceCode, node, seen = new Set()) {
+function loaderMemberName(sourceCode, node) {
+  return node.computed ? staticStringValue(sourceCode, node.property) : memberName(node);
+}
+
+function globalName(sourceCode, node) {
+  if (node.type === "Identifier" && !bindingOf(sourceCode, node)?.defs.length) return node.name;
+}
+
+function methodFromPattern(sourceCode, pattern, name) {
+  if (pattern.type !== "ObjectPattern") return;
+  for (const property of pattern.properties) {
+    if (property.type !== "Property") continue;
+    const value = property.value.type === "AssignmentPattern" ? property.value.left : property.value;
+    if (value.type === "Identifier" && value.name === name)
+      return property.computed ? staticStringValue(sourceCode, property.key) : staticName(property.key);
+  }
+}
+
+function resolveAlias(sourceCode, expression, seen = new Set()) {
+  const node = unwrap(expression);
+  if (node.type !== "Identifier") return node;
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type !== "Variable" || definition.node.init == null || seen.has(definition.node)) return node;
+  seen.add(definition.node);
+  const { id, init } = definition.node;
+  if (id.type === "Identifier") return resolveAlias(sourceCode, init, seen);
+  if (id.type !== "ArrayPattern") return node;
+  const array = resolveAlias(sourceCode, init, seen);
+  if (array.type !== "ArrayExpression") return node;
+  const index = id.elements.findIndex((element) => element?.type === "Identifier" && element.name === node.name);
+  if (index < 0 || array.elements.slice(0, index + 1).some((element) => element?.type === "SpreadElement")) return node;
+  const element = array.elements[index];
+  return element == null ? node : resolveAlias(sourceCode, element, seen);
+}
+
+function isNodeModuleSource(name) {
+  return name === "node:module" || name === "module";
+}
+
+function isNodeModuleNamespace(sourceCode, expression, seen = new Set()) {
+  const node = unwrap(expression);
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (node.type === "AwaitExpression") {
+    const argument = unwrap(node.argument);
+    return argument.type === "ImportExpression" &&
+      isNodeModuleSource(staticStringValue(sourceCode, argument.source));
+  }
+  if (node.type === "MemberExpression")
+    return loaderMemberName(sourceCode, node) === "default" &&
+      isNodeModuleNamespace(sourceCode, node.object, seen);
+  if (node.type !== "Identifier") return false;
+  const definition = bindingOf(sourceCode, node)?.defs[0];
+  if (definition?.type === "Variable" && definition.node.init != null) {
+    const initializer = resolveAlias(sourceCode, node);
+    return initializer !== node &&
+      isNodeModuleNamespace(sourceCode, initializer, seen);
+  }
+  return definition?.type === "ImportBinding" &&
+    definition.parent.type === "ImportDeclaration" &&
+    definition.parent.importKind !== "type" &&
+    isNodeModuleSource(definition.parent.source.value) &&
+    (definition.node.type !== "ImportSpecifier" ||
+      definition.node.importKind !== "type");
+}
+
+function isCreateRequire(sourceCode, node, seen = new Set()) {
   while (transparentExpressions.has(node.type)) node = node.expression;
   if (node.type === "MemberExpression") return memberName(node) === "createRequire";
   if (node.type !== "Identifier") return false;
@@ -67,45 +128,91 @@ function isCreateRequireCallee(sourceCode, node, seen = new Set()) {
     }
     if (definition.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
     if (definition.node.id.type === "ObjectPattern") {
-      return isNodeModuleNamespace(sourceCode, definition.node.init) && definition.node.id.properties.some((property) =>
-        property.type === "Property" && property.value.type === "Identifier" && property.value.name === node.name &&
-        (property.computed ? staticStringValue(sourceCode, property.key) : staticName(property.key)) === "createRequire"
-      );
+      return isNodeModuleNamespace(sourceCode, definition.node.init) && methodFromPattern(sourceCode, definition.node.id, node.name) === "createRequire";
     }
-    return isCreateRequireCallee(sourceCode, definition.node.init, seen);
+    return isCreateRequire(sourceCode, definition.node.init, seen);
   }) === true;
 }
 
-function isCreateRequireCall(sourceCode, node) {
-  return node.type === "CallExpression" && isCreateRequireCallee(sourceCode, node.callee);
-}
-
-function isRequireLoader(sourceCode, node, seen = new Set()) {
-  while (transparentExpressions.has(node.type) || node.type === "ChainExpression") node = node.expression;
-  if (node.type === "CallExpression") return isCreateRequireCall(sourceCode, node);
-  if (node.type === "SequenceExpression") return isRequireLoader(sourceCode, node.expressions.at(-1), seen);
-  if (node.type === "MemberExpression") {
-    const name = node.computed ? staticStringValue(sourceCode, node.property) : memberName(node);
-    return name === "require" && node.object.type === "Identifier" && node.object.name === "module" &&
-      !bindingOf(sourceCode, node.object)?.defs.length;
+function isRequireLoader(
+  sourceCode,
+  node,
+  seen = new Set(),
+) {
+  const expression = unwrap(node);
+  if (seen.has(expression)) return false;
+  seen.add(expression);
+  if (expression.type === "CallExpression")
+    return isCreateRequire(sourceCode, expression.callee);
+  if (expression.type === "SequenceExpression")
+    return expression.expressions.some((operand) => isRequireLoader(sourceCode, operand, seen));
+  if (expression.type === "ConditionalExpression")
+    return isRequireLoader(sourceCode, expression.consequent, seen) ||
+      isRequireLoader(sourceCode, expression.alternate, seen);
+  if (expression.type === "LogicalExpression")
+    return isRequireLoader(sourceCode, expression.left, seen) ||
+      isRequireLoader(sourceCode, expression.right, seen);
+  if (expression.type === "MemberExpression") {
+    const name = loaderMemberName(sourceCode, expression);
+    if (name === "require") return true;
+    if (name !== "_load") return false;
+    const owner = unwrap(expression.object);
+    return isNodeModuleNamespace(sourceCode, owner) ||
+      (owner.type === "MemberExpression" &&
+        loaderMemberName(sourceCode, owner) === "constructor" &&
+        globalName(sourceCode, unwrap(owner.object)) === "module");
   }
-  if (node.type !== "Identifier") return false;
-  const binding = bindingOf(sourceCode, node);
-  if (node.name === "require" && !binding?.defs.length) return true;
-  if (binding === undefined || seen.has(binding)) return false;
-  seen.add(binding);
+  if (expression.type !== "Identifier") return false;
+  const binding = bindingOf(sourceCode, expression);
+  if (expression.name === "require" && !binding?.defs.length) return true;
+  if (binding === undefined) return false;
+  const definition = binding.defs[0];
+  if (definition?.type === "Variable") {
+    const { id } = definition.node;
+    if (methodFromPattern(sourceCode, id, expression.name) === "require") return true;
+    if (id.type === "ArrayPattern") {
+      const element = resolveAlias(sourceCode, expression);
+      return isRequireLoader(sourceCode, element, seen);
+    }
+  }
   return binding.references.some((reference) => {
     const write = reference.writeExpr;
-    if (write === null || write === undefined) return false;
-    const parent = reference.identifier.parent;
-    if (parent.type !== "VariableDeclarator" && parent.type !== "AssignmentExpression") return false;
+    const identifier = reference.identifier;
+    if (write == null) return false;
+    const parent = identifier.parent;
+    if (
+      parent?.type !== "VariableDeclarator" &&
+      parent?.type !== "AssignmentExpression"
+    )
+      return false;
     return isRequireLoader(sourceCode, write, seen);
   });
 }
 
-function requireSource(sourceCode, node) {
-  const argument = node.arguments[0];
-  return argument === undefined ? undefined : staticStringValue(sourceCode, argument);
+function loaderCallKind(sourceCode, callee) {
+  const expression = unwrap(callee);
+  if (isRequireLoader(sourceCode, expression)) return "direct";
+  if (expression.type !== "MemberExpression") return;
+  const name = loaderMemberName(sourceCode, expression);
+  if ((name === "call" || name === "apply") && isRequireLoader(sourceCode, expression.object))
+    return name;
+}
+
+function requireSource(sourceCode, node, kind) {
+  const argument = node.arguments.at(kind === "direct" ? 0 : 1);
+  if (argument === undefined) return;
+  const expression = resolveAlias(sourceCode, argument);
+  if (kind === "apply" && expression.type === "ArrayExpression") {
+    const element = expression.elements[0];
+    if (element == null || element.type === "SpreadElement") return;
+    return staticStringValue(sourceCode, element);
+  }
+  const value = getStaticValue(unwrap(argument), sourceCode.getScope(unwrap(argument)))?.value;
+  if (kind === "apply") {
+    if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+    return;
+  }
+  if (typeof value === "string") return value;
 }
 
 function isLoadedReactNamespace(sourceCode, node, seen = new Set()) {
@@ -118,7 +225,8 @@ function isLoadedReactNamespace(sourceCode, node, seen = new Set()) {
     return isLoadedReactNamespace(sourceCode, definition.node.init, seen);
   }
   if (node.type === "CallExpression") {
-    return isReactLoaderSource(requireSource(sourceCode, node)) && isRequireLoader(sourceCode, node.callee);
+    const kind = loaderCallKind(sourceCode, node.callee);
+    return kind !== undefined && isReactLoaderSource(requireSource(sourceCode, node, kind));
   }
   return node.type === "MemberExpression" && memberName(node) === "default" && isLoadedReactNamespace(sourceCode, node.object, seen);
 }
@@ -394,10 +502,11 @@ function isReactRuntimeModule(source) {
 
 function isReactLoaderSource(source) {
   if (source === undefined) return false;
-  if (isReactRuntimeModule(source)) return true;
-  const path = source.replaceAll("\\", "/");
-  return /^(?:\.{1,2}\/|\/|[a-z]:\/|node_modules\/)/i.test(path) &&
-    /(?:^|\/)node_modules\/react(?:-dom)?(?:\/|$)/.test(posix.normalize(path));
+  const path = posix.normalize(source.replaceAll("\\", "/"));
+  return (
+    isReactRuntimeModule(path) ||
+    /(?:^|\/)node_modules\/react(?:-dom)?(?:\/|$)/.test(path)
+  );
 }
 
 function isReactNamespaceBinding(sourceCode, node, matchesModule = isReactRootModule) {
@@ -552,8 +661,9 @@ export const noReactEffectsRule = {
         );
       },
       CallExpression(node) {
-        if (isRequireLoader(sourceCode, node.callee)) {
-          const source = requireSource(sourceCode, node);
+        const kind = loaderCallKind(sourceCode, node.callee);
+        if (kind !== undefined) {
+          const source = requireSource(sourceCode, node, kind);
           if (isReactLoaderSource(source) || (source === undefined && importsReact)) report(node.callee);
         }
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);

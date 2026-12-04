@@ -281,6 +281,12 @@ it("enforces the ban across React source and test files", async () => {
 
 tester.run("no-react-effects require loaders", noReactEffectsRule, {
   valid: [
+    "require(\"react-foo\");",
+    "require(\"reactive-lib\");",
+    "container.require(\"better-sqlite3\");",
+    "require.call(null, \"better-sqlite3\");",
+    "const load = ok ? require : other;\nload(\"better-sqlite3\");",
+    "import Module from \"node:module\";\nModule._load(\"better-sqlite3\");",
     'require("../../node_modules/reactive-lib");',
     'createRequire(import.meta.url)("node_modules/react-foo");',
     'module.require("better-sqlite3");',
@@ -288,10 +294,182 @@ tester.run("no-react-effects require loaders", noReactEffectsRule, {
     'import type { ReactNode } from "react";\nrequire(specifier);',
     'import { type ReactNode, type ComponentProps } from "react";\ncreateRequire(import.meta.url)(specifier);',
     'require(specifier);\nmodule.require(specifier);\n(0, require)(specifier);',
-    'function load(require, module) {\n  require("react");\n  module.require("react");\n}',
+    'function load(require, module) {\n  require("react");\n}',
     'const settings = { createRequire: makeLoader };\nconst { createRequire: makeRequire } = settings;\nmakeRequire(import.meta.url)("react");',
   ],
   invalid: [
+    {
+      code: "const R = require(\".pnpm/react@19.2.4/node_modules/react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 18 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "const R = require(\"x/../react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 18 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "const R = require(\"react-foo/../react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 18 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "const R = require.main.require(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 31 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nrequire.main.require(specifier);",
+      errors: [{ messageId: "banned", line: 2, column: 1, endLine: 2, endColumn: 21 }],
+    },
+    {
+      code: "const R = process.mainModule.require(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 37 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nprocess.mainModule.require(specifier);",
+      errors: [{ messageId: "banned", line: 2, column: 1, endLine: 2, endColumn: 27 }],
+    },
+    {
+      code: "const R = module.require(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 25 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nmodule.require(specifier);",
+      errors: [{ messageId: "banned", line: 2, column: 1, endLine: 2, endColumn: 15 }],
+    },
+    {
+      code: "const { require: load } = module; const alias = load;\nconst R = alias(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 16 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst { require: load } = module; const alias = load;\nalias(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "const R = require.call(null, \"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 23 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nrequire.call(null, specifier);",
+      errors: [{ messageId: "banned", line: 2, column: 1, endLine: 2, endColumn: 13 }],
+    },
+    {
+      code: "const R = require.apply(null, [\"react\", options]);\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 24 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nrequire.apply(null, [specifier]);",
+      errors: [{ messageId: "banned", line: 2, column: 1, endLine: 2, endColumn: 14 }],
+    },
+    {
+      code: "const load = createRequire(import.meta.url);\nconst R = load.apply(null, [\"react\"]);\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 21 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst load = createRequire(import.meta.url);\nload.apply(null, [specifier]);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 11 }],
+    },
+    {
+      code: "import Module from \"node:module\";\nconst R = Module._load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 23 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nimport Module from \"node:module\";\nModule._load(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 13 }],
+    },
+    {
+      code: "import * as Module from \"module\";\nconst R = Module._load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 23 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nimport * as Module from \"module\";\nModule._load(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 13 }],
+    },
+    {
+      code: "import { Module } from \"node:module\";\nconst R = Module._load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 23 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nimport { Module } from \"node:module\";\nModule._load(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 13 }],
+    },
+    {
+      code: "const R = module.constructor._load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 35 }, { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nmodule.constructor._load(specifier);",
+      errors: [{ messageId: "banned", line: 2, column: 1, endLine: 2, endColumn: 25 }],
+    },
+    {
+      code: "const load = ok ? require : other;\nconst R = load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 15 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst load = ok ? require : other;\nload(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 5 }],
+    },
+    {
+      code: "const load = other || require;\nconst R = load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 15 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst load = other || require;\nload(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 5 }],
+    },
+    {
+      code: "const load = (require, other);\nconst R = load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 15 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst load = (require, other);\nload(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 5 }],
+    },
+    {
+      code: "const [load] = [require];\nconst R = load(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 15 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst [load] = [require];\nload(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 5 }],
+    },
+    {
+      code: "import mod from \"node:module\";\nconst { createRequire: mk = fallback } = mod;\nconst R = mk(import.meta.url)(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 3, column: 11, endLine: 3, endColumn: 30 }, { messageId: "banned", line: 4, column: 3, endLine: 4, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nimport mod from \"node:module\";\nconst { createRequire: mk = fallback } = mod;\nmk(import.meta.url)(specifier);",
+      errors: [{ messageId: "banned", line: 4, column: 1, endLine: 4, endColumn: 20 }],
+    },
+    {
+      code: "import { default as mod } from \"node:module\";\nconst { createRequire: mk } = mod;\nconst R = mk(import.meta.url)(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 3, column: 11, endLine: 3, endColumn: 30 }, { messageId: "banned", line: 4, column: 3, endLine: 4, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nimport { default as mod } from \"node:module\";\nconst { createRequire: mk } = mod;\nmk(import.meta.url)(specifier);",
+      errors: [{ messageId: "banned", line: 4, column: 1, endLine: 4, endColumn: 20 }],
+    },
+    {
+      code: "import * as mod from \"node:module\";\nconst { createRequire: mk } = mod.default;\nconst R = mk(import.meta.url)(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 3, column: 11, endLine: 3, endColumn: 30 }, { messageId: "banned", line: 4, column: 3, endLine: 4, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nimport * as mod from \"node:module\";\nconst { createRequire: mk } = mod.default;\nmk(import.meta.url)(specifier);",
+      errors: [{ messageId: "banned", line: 4, column: 1, endLine: 4, endColumn: 20 }],
+    },
+    {
+      code: "const mod = await import(\"module\");\nconst { createRequire: mk } = mod;\nconst R = mk(import.meta.url)(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 3, column: 11, endLine: 3, endColumn: 30 }, { messageId: "banned", line: 4, column: 3, endLine: 4, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst mod = await import(\"module\");\nconst { createRequire: mk } = mod;\nmk(import.meta.url)(specifier);",
+      errors: [{ messageId: "banned", line: 4, column: 1, endLine: 4, endColumn: 20 }],
+    },
+    {
+      code: "const { createRequire } = await import(\"node:module\");\nconst R = createRequire(import.meta.url)(\"react\");\nR[key];",
+      errors: [{ messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 41 }, { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 }],
+    },
+    {
+      code: "import \"react\";\nconst { createRequire } = await import(\"node:module\");\ncreateRequire(import.meta.url)(specifier);",
+      errors: [{ messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 31 }],
+    },
     {
       code: 'const R = createRequire(import.meta.url)("../../node_modules/react");\nR[key];',
       errors: [
