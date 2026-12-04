@@ -14,9 +14,6 @@ import {
 } from "./types";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
-const accessLevelLabels = ACCESS_LEVEL_LABELS;
-const accessLevelDescriptions = ACCESS_LEVEL_DESCRIPTIONS;
-
 const ACCESS_ICONS: Record<AccessLevel, typeof Shield> = {
   "auto-accept-edits": Shield,
   "full-access": Unlock,
@@ -61,7 +58,7 @@ export function AccessSelector({
         )}
       >
         <Icon size={12} className="shrink-0" />
-        <span className="hidden sm:inline">{t(accessLevelLabels[value])}</span>
+        <span className="hidden sm:inline">{t(ACCESS_LEVEL_LABELS[value])}</span>
         <ChevronDown size={10} className="shrink-0 opacity-60" />
       </button>
 
@@ -102,10 +99,10 @@ export function AccessSelector({
                       isSelected && "font-medium",
                     )}
                   >
-                    {t(accessLevelLabels[level])}
+                    {t(ACCESS_LEVEL_LABELS[level])}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {t(accessLevelDescriptions[level])}
+                    {t(ACCESS_LEVEL_DESCRIPTIONS[level])}
                   </div>
                 </div>
               </button>

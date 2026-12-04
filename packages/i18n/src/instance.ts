@@ -19,7 +19,6 @@ import enUSDashboard from "./locales/en-US/dashboard.json";
 import enUSIncidents from "./locales/en-US/incidents.json";
 
 type NamespaceResource = ResourceLanguage;
-const fallbackChain = FALLBACK_CHAIN;
 type DeferredLocale = Exclude<SupportedLocale, "en-US">;
 type NamespaceLoader = () => Promise<{ default: NamespaceResource }>;
 
@@ -148,7 +147,7 @@ export const fallbackLng = {
   ...Object.fromEntries(
     SUPPORTED_LOCALES.map((locale) => [
       locale,
-      [...fallbackChain[locale], DEFAULT_LOCALE].filter(
+      [...FALLBACK_CHAIN[locale], DEFAULT_LOCALE].filter(
         (value, idx, arr) => value !== locale && arr.indexOf(value) === idx,
       ),
     ]),
@@ -188,7 +187,7 @@ export async function ensureLocaleResources(
   locale: SupportedLocale,
   instance?: I18nType,
 ): Promise<void> {
-  const localesToEnsure = [...fallbackChain[locale], locale].filter(
+  const localesToEnsure = [...FALLBACK_CHAIN[locale], locale].filter(
     (candidate, index, items): candidate is SupportedLocale =>
       items.indexOf(candidate) === index,
   );

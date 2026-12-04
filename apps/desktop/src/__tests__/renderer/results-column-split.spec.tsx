@@ -17,7 +17,6 @@ import {
 import { ResultsDetailPanels } from "@bitsentry-ce/components/runbook/ResultsDetailPanels";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
-const columnLimits = RESULTS_COLUMN_LIMITS;
 
 spyOnTranslation((key, options) =>
   options === undefined ? key : `${key}:${Object.values(options).join("|")}`,
@@ -61,8 +60,8 @@ describe("normalizeColumnSplit", () => {
   it("accepts two pixel widths and clamps them to the column limits", () => {
     expect(normalizeColumnSplit([300, 200])).toEqual([300, 200]);
     expect(normalizeColumnSplit([100, 900])).toEqual([
-      columnLimits[0].min,
-      columnLimits[1].max,
+      RESULTS_COLUMN_LIMITS[0].min,
+      RESULTS_COLUMN_LIMITS[1].max,
     ]);
   });
 
@@ -83,12 +82,12 @@ describe("resizeColumnSplit", () => {
 
   it("stops at the column limits", () => {
     expect(resizeColumnSplit([280, 240], 0, 1000)).toEqual([
-      columnLimits[0].max,
+      RESULTS_COLUMN_LIMITS[0].max,
       240,
     ]);
     expect(resizeColumnSplit([280, 240], 1, -1000)).toEqual([
       280,
-      columnLimits[1].min,
+      RESULTS_COLUMN_LIMITS[1].min,
     ]);
   });
 
@@ -103,11 +102,11 @@ describe("columnSplitForKey", () => {
     expect(columnSplitForKey([280, 240], 0, "ArrowLeft")).toEqual([264, 240]);
     expect(columnSplitForKey([280, 240], 1, "Home")).toEqual([
       280,
-      columnLimits[1].min,
+      RESULTS_COLUMN_LIMITS[1].min,
     ]);
     expect(columnSplitForKey([280, 240], 1, "End")).toEqual([
       280,
-      columnLimits[1].max,
+      RESULTS_COLUMN_LIMITS[1].max,
     ]);
     expect(columnSplitForKey([280, 240], 0, "Enter")).toBeNull();
   });
@@ -188,10 +187,10 @@ describe("ResultsDetailPanels column dividers", () => {
     expect(separators[0].getAttribute("aria-orientation")).toBe("vertical");
     expect(separators[0].getAttribute("aria-valuenow")).toBe("300");
     expect(separators[0].getAttribute("aria-valuemin")).toBe(
-      String(columnLimits[0].min),
+      String(RESULTS_COLUMN_LIMITS[0].min),
     );
     expect(separators[0].getAttribute("aria-valuemax")).toBe(
-      String(columnLimits[0].max),
+      String(RESULTS_COLUMN_LIMITS[0].max),
     );
     expect(separators[0].getAttribute("tabindex")).toBe("0");
     expect(separators[0].getAttribute("aria-label")).toBe(

@@ -308,11 +308,10 @@ describe('credential write coordination', () => {
     try {
       const encryption = cipher()
       const store = new LocalPluginCredentialsStore(directory, () => encryption)
-      const profileName = ['__pro', 'to__'].join('')
-      await store.set(profileName, { token: 'secret' })
-      expect(await store.get(profileName)).toEqual({ token: 'secret' })
-      await store.clear(profileName)
-      expect(await store.get(profileName)).toEqual({})
+      await store.set('__proto__', { token: 'secret' })
+      expect(await store.get('__proto__')).toEqual({ token: 'secret' })
+      await store.clear('__proto__')
+      expect(await store.get('__proto__')).toEqual({})
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
