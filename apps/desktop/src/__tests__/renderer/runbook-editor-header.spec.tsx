@@ -115,6 +115,16 @@ afterEach(() => {
 });
 
 describe("RunbookEditorHeader", () => {
+  it("renders the hidden title mirror as one text value with its trailing newline", () => {
+    renderHeader();
+    const title = screen.getByRole("textbox", { name: "Runbook title" });
+    const mirror = title.nextElementSibling;
+    if (mirror === null) throw new Error("Title mirror is missing");
+
+    expect(mirror.textContent).toBe("Host health snapshot\n");
+    expect(mirror.childNodes).toHaveLength(1);
+  });
+
   it("shows Run as a labelled primary button that runs the runbook", () => {
     const props = renderHeader();
 

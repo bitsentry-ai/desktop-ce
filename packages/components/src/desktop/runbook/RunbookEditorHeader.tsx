@@ -86,9 +86,10 @@ function preventLineBreak(event: KeyboardEvent<HTMLTextAreaElement>) {
 }
 
 function AutoGrowTextarea({ className, mirrorClassName, value, ...props }: ComponentProps<"textarea"> & { mirrorClassName?: string }) {
+  const mirrorValue = String(value ?? "") + "\n";
   return <span className="grid min-w-0">
     <textarea {...props} value={value} className={cn("col-start-1 row-start-1 min-w-0 resize-none", className)} />
-    <span aria-hidden className={cn("pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words", mirrorClassName ?? className)}>{String(value ?? "")}{"\n"}</span>
+    <span aria-hidden className={cn("pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words", mirrorClassName ?? className)}>{mirrorValue}</span>
   </span>;
 }
 
