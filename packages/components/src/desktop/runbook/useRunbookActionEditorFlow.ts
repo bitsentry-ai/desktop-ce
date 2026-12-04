@@ -117,10 +117,7 @@ interface OpenStepEditorState {
   dirty: boolean;
   temporaryIds: string[];
   savedAction: RunbookActionRecord | null;
-  collapseAction: (actionId: string, savedAction: RunbookActionRecord | null, temporary: boolean) => void;
-  captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
-  summarizeRunbookForTelemetry: (runbook: RunbookRecord) => JsonInputObject;
-  summarizeRunbookActionForTelemetry: (action: RunbookActionRecord) => JsonInputObject;
+  setEditingRunbook: Dispatch<SetStateAction<RunbookRecord | null>>;
 }
 
 interface OpenStepStore {
@@ -139,9 +136,7 @@ const modelDropdownNodes = new Map<string, HTMLDivElement>();
 const emptyTemporaryIds: string[] = [];
 const emptyOpenStep = (): OpenStepEditorState => ({
   runbookId: null, expandedId: null, draftBaseline: null, unsavedNudge: 0, modelDropdownOpen: false,
-  dirty: false, temporaryIds: [], savedAction: null, collapseAction: () => undefined,
-  captureDesktopAnalyticsEvent: () => undefined,
-  summarizeRunbookForTelemetry: () => ({}), summarizeRunbookActionForTelemetry: () => ({}),
+  dirty: false, temporaryIds: [], savedAction: null, setEditingRunbook: () => undefined,
 });
 const openStepStore = create<OpenStepStore>()((set, get) => {
   const collapse = (id: string) => {
@@ -151,7 +146,7 @@ const openStepStore = create<OpenStepStore>()((set, get) => {
     get().update(id, { unsavedNudge: 0 });
     if (editor.runbookId !== null) clearStoredStepDraft(editor.runbookId);
     if (expandedId !== null) {
-      editor.collapseAction(expandedId, editor.savedAction, editor.temporaryIds.includes(expandedId));
+      editor.setEditingRunbook((current) => collapseActionInDraft(current, expandedId, editor.savedAction, editor.temporaryIds.includes(expandedId)));
     }
     get().update(id, {
       temporaryIds: expandedId === null ? editor.temporaryIds : editor.temporaryIds.filter((item) => item !== expandedId),
@@ -249,24 +244,12 @@ export function useRunbookActionEditorFlow({
     runbookId: currentRunbookId,
     expandedId, draftBaseline, unsavedNudge, modelDropdownOpen,
     dirty: expandedDraftDirty, temporaryIds, savedAction: expandedSavedAction ?? null,
-    collapseAction: (actionId, savedAction, temporary) => {
-      if (temporary && activeEditingRunbook !== null) {
-        const abandonedAction = activeEditingRunbook.actions.find((action) => action.id === actionId);
-        if (abandonedAction !== undefined) {
-          captureDesktopAnalyticsEvent("desktop_runbook_action_draft_abandoned", {
-            ...summarizeRunbookForTelemetry(activeEditingRunbook),
-            ...summarizeRunbookActionForTelemetry(abandonedAction),
-          });
-        }
-      }
-      setEditingRunbook((current) => collapseActionInDraft(current, actionId, savedAction, temporary));
-    },
-    captureDesktopAnalyticsEvent, summarizeRunbookForTelemetry, summarizeRunbookActionForTelemetry,
+    setEditingRunbook,
   });
   const updateEditor = (patch: Partial<OpenStepEditorState>) => {
     const store = openStepStore.getState();
     const current = store.editors[openStepId];
-    if (current !== undefined && current.runbookId === currentRunbookId) store.update(openStepId, { collapseAction: editorSnapshot().collapseAction, ...patch });
+    if (current !== undefined && current.runbookId === currentRunbookId) store.update(openStepId, patch);
     else store.initialize(openStepId, { ...editorSnapshot(), ...patch });
   };
   const setExpandedId = (next: SetStateAction<string | null>) => {
