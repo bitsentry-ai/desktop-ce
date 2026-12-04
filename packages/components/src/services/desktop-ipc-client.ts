@@ -544,5 +544,5 @@ function listKeys(record: JsonInputObject | null, keys: string[]): string[] {
     return [];
   }
 
-  return keys.filter((key) => Object.hasOwn(record, key));
+  return keys.filter((key) => Object.prototype.hasOwnProperty.call(record, key));
 }

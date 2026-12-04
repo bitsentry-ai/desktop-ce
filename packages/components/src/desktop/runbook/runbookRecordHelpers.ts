@@ -65,7 +65,7 @@ export function applyRunbookMetaPatch(
   patch: RunbookMetaPatch,
 ): Pick<RunbookRecord, "title" | "description" | "idleTimeout"> {
   let idleTimeout = runbook.idleTimeout;
-  if (Object.hasOwn(patch, "idleTimeout")) {
+  if (Object.prototype.hasOwnProperty.call(patch, "idleTimeout")) {
     idleTimeout = patch.idleTimeout;
   }
 
