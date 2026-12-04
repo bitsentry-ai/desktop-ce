@@ -420,7 +420,9 @@ function patternIdentifiers(node, visit) {
 /**
  * Bans effect and lifecycle escape routes in React sources. Prototype access built from arbitrary runtime strings
  * passed through parameters cannot be closed statically; that boundary is accepted. Class values reached through
- * container hops such as `[X][0]`, `holder.X`, or runtime-keyed maps are the same accepted residual.
+ * container hops such as `[X][0]`, `holder.X`, or runtime-keyed maps are the same accepted residual. Effect-like hooks
+ * from third-party libraries that are not dependencies, such as `useMount` and `useUnmount`, are not tracked; extend
+ * this rule in the same PR that adds such a dependency.
  */
 export const noReactEffectsRule = {
   meta: {
