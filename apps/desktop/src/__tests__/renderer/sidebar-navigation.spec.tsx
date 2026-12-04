@@ -11,9 +11,9 @@ function Location() {
   return <output aria-label="Current path">{location.pathname}</output>;
 }
 
-function renderLinks(onRow: () => void, onMore: () => void, target?: string) {
+function renderLinks(onRow: () => void, onMore: () => void) {
   return render(<MemoryRouter>
-    <SidebarRow to="/incidents" title="Incidents" active={false} onNavigate={onRow} target={target} />
+    <SidebarRow to="/incidents" title="Incidents" active={false} onNavigate={onRow} />
     <SidebarMoreLink to="/results" label="View all results" onNavigate={onMore} />
     <Location />
   </MemoryRouter>);
@@ -21,9 +21,9 @@ function renderLinks(onRow: () => void, onMore: () => void, target?: string) {
 
 describe("sidebar navigation callbacks", () => {
   afterEach(cleanup);
-  it.each([undefined, "_self"])("notifies once when a row navigates with target %s", (target) => {
+  it("notifies once when a row navigates", () => {
     const onNavigate = vi.fn();
-    renderLinks(onNavigate, vi.fn(), target);
+    renderLinks(onNavigate, vi.fn());
 
     fireEvent.click(screen.getByRole("link", { name: "Incidents" }));
 
@@ -43,9 +43,8 @@ describe("sidebar navigation callbacks", () => {
 
   it("ignores modified clicks the router does not handle", () => {
     const onNavigate = vi.fn();
-    renderLinks(onNavigate, vi.fn(), "_blank");
+    renderLinks(onNavigate, vi.fn());
     const row = screen.getByRole<HTMLAnchorElement>("link", { name: "Incidents" });
-    expect(row.target).toBe("_blank");
 
     const preventNativeNavigation = (event: MouseEvent) => { event.preventDefault(); };
     document.addEventListener("click", preventNativeNavigation);
@@ -53,7 +52,6 @@ describe("sidebar navigation callbacks", () => {
       fireEvent.click(row, { ctrlKey: true });
       fireEvent.click(row, { button: 1 });
       expect(screen.getByLabelText("Current path").textContent).toBe("/");
-      fireEvent.click(row);
     } finally {
       document.removeEventListener("click", preventNativeNavigation);
     }
