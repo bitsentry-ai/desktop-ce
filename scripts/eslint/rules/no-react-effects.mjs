@@ -56,8 +56,27 @@ function staticStringValue(sourceCode, node) {
 function isTestDataStringAllowed(sourceCode, node, filename) {
   if (!/(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:spec|test)\.[^/]+)$/.test(filename)) return false;
   if (node.parent.type === "Property" && node.parent.value === node) return true;
-  if (node.parent.type === "ArrayExpression") return true;
+  if (node.parent.type === "ArrayExpression") {
+    const array = node.parent;
+    if (array.parent.type === "CallExpression") {
+      const call = resolveBuiltinCall(sourceCode, array.parent);
+      if (call?.owner === "Object" || call?.owner === "Reflect") return false;
+    }
+    if (array.parent.type === "VariableDeclarator" && array.parent.id.type === "Identifier") {
+      const binding = sourceCode.getDeclaredVariables(array.parent)[0];
+      const spreadToBuiltin = binding?.references.some((reference) => {
+        if (reference.identifier.parent.type !== "SpreadElement") return false;
+        const callNode = reference.identifier.parent.parent;
+        if (callNode.type !== "CallExpression") return false;
+        const call = resolveBuiltinCall(sourceCode, callNode);
+        return call?.owner === "Object" || call?.owner === "Reflect";
+      });
+      if (spreadToBuiltin) return false;
+    }
+    return true;
+  }
   if (node.parent.type !== "CallExpression" || !node.parent.arguments.includes(node)) return false;
+  if (isObjectExpression(sourceCode, node.parent.callee) || isReflectExpression(sourceCode, node.parent.callee)) return false;
   const call = resolveBuiltinCall(sourceCode, node.parent);
   return call?.owner !== "Object" && call?.owner !== "Reflect";
 }
@@ -92,8 +111,14 @@ function isAllowedPrototypeSpyCall(sourceCode, node) {
 }
 
 function isBuiltinReferenceAllowed(node) {
-  if (node.parent.type === "CallExpression" && node.parent.callee === node) return true;
-  return node.parent.type === "MemberExpression" && node.parent.object === node && (memberName(node.parent) === "call" || memberName(node.parent) === "apply");
+  let current = node;
+  let parent = current.parent;
+  while (parent.type === "SequenceExpression") {
+    current = parent;
+    parent = current.parent;
+  }
+  if (parent.type === "CallExpression" && parent.callee === current) return true;
+  return parent.type === "MemberExpression" && parent.object === current && (memberName(parent) === "call" || memberName(parent) === "apply");
 }
 
 function isPrototypeCallAllowed(sourceCode, node) {
@@ -115,13 +140,24 @@ function isParameterBinding(sourceCode, node) {
 }
 
 function isClassBinding(sourceCode, node, seen = new Set()) {
+  while (transparentExpressions.has(node.type)) node = node.expression;
+  if (node.type === "ConditionalExpression") return isClassBinding(sourceCode, node.consequent, seen) || isClassBinding(sourceCode, node.alternate, seen);
+  if (node.type === "LogicalExpression") return isClassBinding(sourceCode, node.left, seen) || isClassBinding(sourceCode, node.right, seen);
+  if (node.type === "SequenceExpression") return isClassBinding(sourceCode, node.expressions[node.expressions.length - 1], seen);
   if (node.type !== "Identifier" || seen.has(node.name)) return false;
   seen.add(node.name);
-  return bindingOf(sourceCode, node)?.defs.some((definition) => {
+  const binding = bindingOf(sourceCode, node);
+  if (binding === undefined) return true;
+  return binding.defs.some((definition) => {
     if (definition.type === "ClassName" || definition.type === "FunctionName" || definition.type === "ImportBinding") return true;
     if (definition.type !== "Variable") return false;
-    if (definition.node.init?.type === "ClassExpression" || definition.node.init?.type === "FunctionExpression") return true;
-    return definition.node.init?.type === "Identifier" && isClassBinding(sourceCode, definition.node.init, seen);
+    if (definition.node.id.type === "ArrayPattern" && definition.node.init?.type === "ArrayExpression") {
+      return definition.node.init.elements.some((element) => element !== null && isClassBinding(sourceCode, element, seen));
+    }
+    const init = definition.node.init;
+    if (init === null || init === undefined) return false;
+    if (init.type === "ClassExpression" || init.type === "FunctionExpression" || init.type === "ArrowFunctionExpression") return true;
+    return isClassBinding(sourceCode, init, seen);
   }) === true;
 }
 
@@ -344,7 +380,8 @@ function patternIdentifiers(node, visit) {
 
 /**
  * Bans effect and lifecycle escape routes in React sources. Prototype access built from arbitrary runtime strings
- * passed through parameters cannot be closed statically; that boundary is accepted.
+ * passed through parameters cannot be closed statically; that boundary is accepted. Class values reached through
+ * container hops such as `[X][0]`, `holder.X`, or runtime-keyed maps are the same accepted residual.
  */
 export const noReactEffectsRule = {
   meta: {
@@ -369,7 +406,7 @@ export const noReactEffectsRule = {
     };
     const checkFunction = (node) => {
       if (node.id !== null && node.id !== undefined) checkName(node.id, true);
-      node.params.forEach((parameter) => { patternIdentifiers(parameter, checkName); });
+      node.params.forEach((parameter) => { patternIdentifiers(parameter, (identifier) => { checkName(identifier, true); }); });
     };
     const checkClassMember = (node) => {
       checkName(node.key, true);
@@ -468,8 +505,10 @@ export const noReactEffectsRule = {
       ArrowFunctionExpression: checkFunction,
       TSDeclareFunction: checkFunction,
       VariableDeclarator(node) {
-        patternIdentifiers(node.id, (identifier) => { checkName(identifier, node.id.type === "Identifier"); });
+        patternIdentifiers(node.id, (identifier) => { checkName(identifier, true); });
       },
+      ClassDeclaration(node) { if (node.id !== null) checkName(node.id, true); },
+      ClassExpression(node) { if (node.id !== null) checkName(node.id, true); },
       ArrayExpression(node) {
         for (const element of node.elements) {
           if (element !== null && isPrototypeExpression(sourceCode, element)) report(element);
@@ -477,7 +516,13 @@ export const noReactEffectsRule = {
       },
       Property(node) {
         if (!node.computed && staticName(node.key) === "__proto__") report(node.key);
-        if (node.parent.type === "ObjectPattern" && (staticName(node.key) === "prototype" || staticName(node.key) === "__proto__")) report(node.key);
+        if (node.parent.type === "ObjectPattern") {
+          const patternOwner = node.parent.parent;
+          const patternSource = patternOwner.type === "VariableDeclarator" ? patternOwner.init : patternOwner.type === "AssignmentExpression" ? patternOwner.right : null;
+          const patternKey = node.computed ? staticStringValue(sourceCode, node.key) : staticName(node.key);
+          if (patternKey === "prototype" || patternKey === "__proto__") report(node.key);
+          if (node.computed && patternKey === undefined && !isParameterBinding(sourceCode, node.key) && patternSource !== null && patternSource !== undefined && isClassBinding(sourceCode, patternSource)) report(node.key);
+        }
         if (isPrototypeExpression(sourceCode, node.value)) report(node.value);
         const name = staticName(node.key);
         if (node.parent.type === "ObjectExpression" && isBannedClassLifecycle(name)) report(node.key);
@@ -508,15 +553,25 @@ export const noReactEffectsRule = {
         if (hasDynamicMemberKey(node) && !isParameterBinding(sourceCode, node.property) && isClassBinding(sourceCode, node.object)) report(node);
         const name = node.computed ? staticStringValue(sourceCode, node.property) ?? memberName(node) : memberName(node);
         if ((name === "getPrototypeOf" || name === "getOwnPropertyDescriptor" || name === "getOwnPropertyDescriptors") &&
-          (isObjectExpression(sourceCode, node.object) || isReflectExpression(sourceCode, node.object)) && !isBuiltinReferenceAllowed(node)) report(node);
+          (!(isObjectExpression(sourceCode, node.object) || isReflectExpression(sourceCode, node.object)) || !isBuiltinReferenceAllowed(node))) report(node);
+        if ((memberName(node) === "call" || memberName(node) === "apply")) {
+          const referenced = resolveBuiltinMethod(sourceCode, node.object);
+          if (referenced !== undefined && (referenced.method === "getPrototypeOf" || referenced.method === "getOwnPropertyDescriptor" || referenced.method === "getOwnPropertyDescriptors") &&
+            !(node.parent.type === "CallExpression" && node.parent.callee === node)) report(node);
+        }
         if (hooks.has(name) || isBannedClassLifecycle(name)) report(node.property);
-        if ((importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") && isNamespaceBinding(sourceCode, node.object)) report(node.property);
+        if (importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") report(node.property);
         const reactObject = isReactNamespaceExpression(sourceCode, node.object);
         if (name === undefined && reactObject) report(node);
         if (reactObject && name?.startsWith("__") === true) report(node.property);
         if (name === "default" && isReactNamespaceBinding(sourceCode, node.object) && !isMemberObject(node) && !isTypeUse(node)) report(node);
       },
       Identifier(node) {
+        const resolvedBuiltin = resolveBuiltinMethod(sourceCode, node);
+        const declaration = (node.parent.type === "VariableDeclarator" && node.parent.id === node) ||
+          (node.parent.type === "Property" && node.parent.parent.type === "ObjectPattern" && node.parent.value === node);
+        if (resolvedBuiltin !== undefined && (resolvedBuiltin.method === "getPrototypeOf" || resolvedBuiltin.method === "getOwnPropertyDescriptor" || resolvedBuiltin.method === "getOwnPropertyDescriptors") &&
+          !declaration && !isBuiltinReferenceAllowed(node)) report(node);
         if (!isReactNamespaceBinding(sourceCode, node)) return;
         if (node.parent.type.startsWith("Import") || node.parent.type === "TSImportEqualsDeclaration") return;
         if (isStaticMemberUse(node) || isTypeUse(node)) return;
