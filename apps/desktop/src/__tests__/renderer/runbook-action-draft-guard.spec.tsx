@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
 import { saveBlockedReasonKey } from "@bitsentry-ce/components/desktop/runbook/actionDraftGuard";
+import type { JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import type {
   RunbookActionRecord,
   RunbookRecord,
@@ -23,7 +24,7 @@ const saved: RunbookRecord = {
   updatedAt: "2026-11-26T00:00:00.000Z",
 };
 
-function Harness({ onRender }: { onRender?: () => void }) {
+function Harness({ onRender, onAnalytics }: { onRender?: () => void; onAnalytics?: (event: string, properties?: JsonInputObject) => void }) {
   onRender?.();
   const [catalogEditing, setEditing] = useState<RunbookRecord | null>(saved);
   const flow = useRunbookActionEditorFlow({
@@ -31,7 +32,7 @@ function Harness({ onRender }: { onRender?: () => void }) {
     activeEditingRunbook: catalogEditing,
     setEditingRunbook: setEditing,
     ipcInvoke: async <T,>() => saved as T,
-    captureDesktopAnalyticsEvent: () => undefined,
+    captureDesktopAnalyticsEvent: onAnalytics ?? (() => undefined),
     summarizeRunbookForTelemetry: () => ({}),
     summarizeRunbookActionForTelemetry: () => ({}),
     replaceRunbook: () => undefined,
@@ -152,6 +153,30 @@ describe("open runbook step drafts on desktop", () => {
     expect(screen.getByTestId("state").textContent).toBe(
       "1 steps, open: none, dirty: false, nudge: 0",
     );
+  });
+
+  it("emits the abandoned draft analytics payload when a new step collapses", async () => {
+    const events: Array<{ event: string; properties?: JsonInputObject }> = [];
+    render(<Harness onAnalytics={(event, properties) => { events.push({ event, properties }); }} />);
+    fireEvent.click(screen.getByText("Add"));
+
+    await clickOutside();
+
+    const abandoned = events.filter(({ event }) => event === "desktop_runbook_action_draft_abandoned");
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.properties).toEqual({
+      runbook_id: "runbook-1",
+      runbook_action_count: 1,
+      runbook_has_description: false,
+      runbook_idle_timeout_minutes: undefined,
+      runbook_action_id: expect.any(String),
+      runbook_action_type: "shell",
+      runbook_action_method: undefined,
+      runbook_action_provider: undefined,
+      runbook_action_source_connected: undefined,
+      runbook_action_parameter_count: 0,
+      runbook_action_has_log_filter: false,
+    });
   });
 
   it("keeps an edited saved step open on a click away, and discards only on request", async () => {

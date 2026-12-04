@@ -9,7 +9,7 @@ import {
   createDraftAction,
   reorderRunbookActions,
 } from "./actionHelpers";
-import { cloneRunbook } from "./runbookRecordHelpers";
+import { cloneRunbook, summarizeRunbookActionForTelemetry as summarizeActionTelemetry, summarizeRunbookForTelemetry as summarizeRunbookTelemetry } from "./runbookRecordHelpers";
 import {
   actionDraftBaseline,
   isActionDraftDirty,
@@ -117,6 +117,8 @@ interface OpenStepEditorState {
   dirty: boolean;
   temporaryIds: string[];
   savedAction: RunbookActionRecord | null;
+  abandonedTelemetry: JsonInputObject | null;
+  captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent;
   setEditingRunbook: Dispatch<SetStateAction<RunbookRecord | null>>;
 }
 
@@ -136,7 +138,8 @@ const modelDropdownNodes = new Map<string, HTMLDivElement>();
 const emptyTemporaryIds: string[] = [];
 const emptyOpenStep = (): OpenStepEditorState => ({
   runbookId: null, expandedId: null, draftBaseline: null, unsavedNudge: 0, modelDropdownOpen: false,
-  dirty: false, temporaryIds: [], savedAction: null, setEditingRunbook: () => undefined,
+  dirty: false, temporaryIds: [], savedAction: null, abandonedTelemetry: null,
+  captureDesktopAnalyticsEvent: () => undefined, setEditingRunbook: () => undefined,
 });
 const openStepStore = create<OpenStepStore>()((set, get) => {
   const collapse = (id: string) => {
@@ -146,11 +149,14 @@ const openStepStore = create<OpenStepStore>()((set, get) => {
     get().update(id, { unsavedNudge: 0 });
     if (editor.runbookId !== null) clearStoredStepDraft(editor.runbookId);
     if (expandedId !== null) {
+      if (editor.temporaryIds.includes(expandedId) && editor.abandonedTelemetry !== null) {
+        editor.captureDesktopAnalyticsEvent("desktop_runbook_action_draft_abandoned", editor.abandonedTelemetry);
+      }
       editor.setEditingRunbook((current) => collapseActionInDraft(current, expandedId, editor.savedAction, editor.temporaryIds.includes(expandedId)));
     }
     get().update(id, {
       temporaryIds: expandedId === null ? editor.temporaryIds : editor.temporaryIds.filter((item) => item !== expandedId),
-      expandedId: null, savedAction: null, dirty: false, modelDropdownOpen: false,
+      expandedId: null, savedAction: null, abandonedTelemetry: null, dirty: false, modelDropdownOpen: false,
     });
   };
   const requestCollapseFromKey = (id: string) => {
@@ -244,7 +250,7 @@ export function useRunbookActionEditorFlow({
     runbookId: currentRunbookId,
     expandedId, draftBaseline, unsavedNudge, modelDropdownOpen,
     dirty: expandedDraftDirty, temporaryIds, savedAction: expandedSavedAction ?? null,
-    setEditingRunbook,
+    abandonedTelemetry: null, captureDesktopAnalyticsEvent, setEditingRunbook,
   });
   const updateEditor = (patch: Partial<OpenStepEditorState>) => {
     const store = openStepStore.getState();
@@ -269,7 +275,7 @@ export function useRunbookActionEditorFlow({
     updateEditor({ modelDropdownOpen: typeof next === "function" ? next(modelDropdownOpen) : next });
   };
   const resetActionEditorState = () => {
-    updateEditor({ expandedId: null, draftBaseline: null, unsavedNudge: 0, temporaryIds: [], savedAction: null, dirty: false, modelDropdownOpen: false });
+    updateEditor({ expandedId: null, draftBaseline: null, unsavedNudge: 0, temporaryIds: [], savedAction: null, abandonedTelemetry: null, dirty: false, modelDropdownOpen: false });
   };
   const [previousRunbookId, setPreviousRunbookId] = useState(activeRunbook?.id);
   if (previousRunbookId !== activeRunbook?.id) {
@@ -339,6 +345,9 @@ export function useRunbookActionEditorFlow({
   const handleUpdateActionDraft = (updatedAction: RunbookActionRecord) => {
     keepStepDraft(updatedAction);
     updateEditor({ dirty: isActionDraftDirty(draftBaseline, updatedAction, expandedSavedAction) });
+    if (activeEditingRunbook !== null && temporaryIds.includes(updatedAction.id)) {
+      updateEditor({ abandonedTelemetry: { ...summarizeRunbookTelemetry(activeEditingRunbook), ...summarizeActionTelemetry(updatedAction) } });
+    }
     setEditingRunbook((prev) => {
       if (prev === null) {
         return prev;
@@ -367,7 +376,11 @@ export function useRunbookActionEditorFlow({
     }
 
     const newAction = createDraftAction();
-    updateEditor({ dirty: false, savedAction: null });
+    updateEditor({
+      dirty: false,
+      savedAction: null,
+      abandonedTelemetry: { ...summarizeRunbookTelemetry(activeEditingRunbook), ...summarizeActionTelemetry(newAction) },
+    });
     setDraftBaseline(actionDraftBaseline(newAction));
     setUnsavedNudge(0);
     setTemporaryIds((ids) => [...ids, newAction.id]);
@@ -582,7 +595,7 @@ export function useRunbookActionEditorFlow({
       return;
     }
 
-    updateEditor({ savedAction: activeRunbook?.actions.find((action) => action.id === actionId) ?? null, dirty: false });
+    updateEditor({ savedAction: activeRunbook?.actions.find((action) => action.id === actionId) ?? null, abandonedTelemetry: null, dirty: false });
     setDraftBaseline(
       actionDraftBaseline(
         activeEditingRunbook?.actions.find((action) => action.id === actionId),
