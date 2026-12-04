@@ -40,4 +40,16 @@ describe("sidebar navigation callbacks", () => {
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Current path").textContent).toBe("/results");
   });
+
+  it("ignores modified clicks the router does not handle", () => {
+    const onNavigate = vi.fn();
+    renderLinks(onNavigate, vi.fn());
+    const row = screen.getByRole("link", { name: "Incidents" });
+
+    fireEvent.click(row, { ctrlKey: true });
+    fireEvent.click(row, { button: 1 });
+
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Current path").textContent).toBe("/");
+  });
 });
