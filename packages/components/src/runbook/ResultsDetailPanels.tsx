@@ -20,6 +20,8 @@ import {
 } from "./useResultsColumnSplit";
 import { z } from "zod";
 
+const columnLimits = RESULTS_COLUMN_LIMITS;
+
 const resultsPanelIdSchema = z.enum([
   "summary",
   "steps",
@@ -73,7 +75,7 @@ function ColumnDivider({
   dragging: boolean;
   handlers: ResultsColumnDividerHandlers;
 }) {
-  const { min, max } = RESULTS_COLUMN_LIMITS[divider];
+  const { min, max } = columnLimits[divider];
   return (
     <div
       role="separator"

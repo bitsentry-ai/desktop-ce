@@ -16,6 +16,8 @@ import {
   SelectValue,
 } from "./select";
 
+const localeDisplay = LOCALE_DISPLAY;
+
 export interface LanguageSwitcherProps {
   className?: string;
   triggerClassName?: string;
@@ -52,7 +54,7 @@ export function LanguageSwitcher({
         </SelectTrigger>
         <SelectContent>
           {SUPPORTED_LOCALES.map((code) => {
-            const display = LOCALE_DISPLAY[code];
+            const display = localeDisplay[code];
             let displayName = display.label;
             if (showNativeName) {
               displayName = display.nativeName;
