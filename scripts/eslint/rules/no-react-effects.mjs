@@ -73,6 +73,34 @@ function isCreatedRequire(sourceCode, node, seen = new Set()) {
   return binding.references.some((reference) => reference.writeExpr !== null && reference.writeExpr !== undefined && isCreatedRequire(sourceCode, reference.writeExpr, seen));
 }
 
+function requireSource(sourceCode, node) {
+  const argument = node.arguments[0];
+  return argument === undefined ? undefined : staticStringValue(sourceCode, argument);
+}
+
+function isGlobalRequire(sourceCode, node) {
+  while (transparentExpressions.has(node.type)) node = node.expression;
+  if (node.type !== "Identifier" || node.name !== "require") return false;
+  const binding = bindingOf(sourceCode, node);
+  return binding === undefined || binding.defs.length === 0;
+}
+
+function isLoadedReactNamespace(sourceCode, node, seen = new Set()) {
+  while (transparentExpressions.has(node.type)) node = node.expression;
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (node.type === "Identifier") {
+    const definition = bindingOf(sourceCode, node)?.defs[0];
+    if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
+    return isLoadedReactNamespace(sourceCode, definition.node.init, seen);
+  }
+  if (node.type === "CallExpression") {
+    return isReactRuntimeModule(requireSource(sourceCode, node)) &&
+      (isGlobalRequire(sourceCode, node.callee) || isCreatedRequire(sourceCode, node.callee));
+  }
+  return node.type === "MemberExpression" && memberName(node) === "default" && isLoadedReactNamespace(sourceCode, node.object, seen);
+}
+
 function isNamespaceBinding(sourceCode, node) {
   if (node.type !== "Identifier") return false;
   return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
@@ -338,6 +366,10 @@ function isReactDomModule(source) {
   return typeof source === "string" && (source === "react-dom" || source.startsWith("react-dom/"));
 }
 
+function isReactRuntimeModule(source) {
+  return typeof source === "string" && (source === "react" || source.startsWith("react/") || isReactDomModule(source));
+}
+
 function isReactNamespaceBinding(sourceCode, node, matchesModule = isReactRootModule) {
   if (node.type !== "Identifier") return false;
   const binding = bindingOf(sourceCode, node);
@@ -434,6 +466,7 @@ export const noReactEffectsRule = {
   },
   create(context) {
     const sourceCode = context.sourceCode;
+    let importsReact = false;
     const reported = new Set();
     const report = (node) => {
       const range = `${String(node.range[0])}:${String(node.range[1])}`;
@@ -481,14 +514,14 @@ export const noReactEffectsRule = {
       }
     };
     return {
+      Program(node) {
+        importsReact = node.body.some((statement) => statement.type === "ImportDeclaration" && isReactRuntimeModule(statement.source.value));
+      },
       CallExpression(node) {
-        if (isCreateRequireCall(sourceCode, node) || isCreatedRequire(sourceCode, node.callee)) {
-          report(node.callee);
-        } else if (node.callee.type === "Identifier" && node.callee.name === "require") {
-          const binding = bindingOf(sourceCode, node.callee);
-          const moduleName = node.arguments[0];
-          const source = moduleName === undefined ? undefined : staticStringValue(sourceCode, moduleName);
-          if ((binding === undefined || binding.defs.length === 0) && (source === "react" || source?.startsWith("react/") === true)) report(node.callee);
+        const globalRequire = isGlobalRequire(sourceCode, node.callee);
+        if (globalRequire || isCreatedRequire(sourceCode, node.callee)) {
+          const source = requireSource(sourceCode, node);
+          if (isReactRuntimeModule(source) || (!globalRequire && source === undefined && importsReact)) report(node.callee);
         }
         if (node.callee.type === "Identifier" && hooks.has(node.callee.name) && !bindingOf(sourceCode, node.callee)?.defs.length) report(node.callee);
         for (const argument of node.arguments) {
@@ -610,6 +643,7 @@ export const noReactEffectsRule = {
         }
         if (hooks.has(name) || isBannedClassLifecycle(name)) report(node.property);
         if (importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") report(node.property);
+        if ((name === undefined || name.startsWith("__")) && isLoadedReactNamespace(sourceCode, node.object)) report(node.property);
         const reactDomObject = isReactNamespaceExpression(sourceCode, node.object, isReactDomModule);
         if (reactDomObject && name?.startsWith("__") === true) report(node.property);
         const reactObject = isReactNamespaceExpression(sourceCode, node.object);
