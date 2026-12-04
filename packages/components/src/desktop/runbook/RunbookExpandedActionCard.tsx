@@ -1,5 +1,6 @@
 import type { RunbookLogFilterPreviewResult } from "@bitsentry-ce/core/features/runbooks";
 import type { ReactNode, Ref } from "react";
+import { useCallback, useRef } from "react";
 
 import { Check, GripVertical, Loader2, Trash2 } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -22,6 +23,24 @@ import { claimEscape, isUnhandledEscape, saveBlockedReasonKey } from "./actionDr
 import type { TranslationFn } from "./types";
 
 type ActionTypeMeta = Pick<ActionMeta, "icon" | "labelKey">;
+
+function recordExternalTitleRef(ref: Ref<HTMLInputElement> | undefined, node: HTMLInputElement | null): void {
+  if (typeof ref === "function") ref(node);
+  else if (ref !== undefined && ref !== null) ref.current = node;
+}
+
+function useTitleInputRef(externalRef: Ref<HTMLInputElement> | undefined) {
+  const internalRef = useRef<HTMLInputElement>(null);
+  const ref = useCallback((node: HTMLInputElement | null) => {
+    internalRef.current = node;
+    recordExternalTitleRef(externalRef, node);
+  }, [externalRef]);
+  const focus = useCallback(() => {
+    internalRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    internalRef.current?.focus({ preventScroll: true });
+  }, []);
+  return { ref, focus };
+}
 
 type RunbookActionTypeSelectorProps<T extends RunbookActionType> = {
   action: RunbookActionRecord;
@@ -199,10 +218,12 @@ function SaveBlockedReason({
   action,
   canSaveAction,
   t,
+  onFocusTitle,
 }: {
   action: Pick<RunbookActionRecord, "title">;
   canSaveAction: boolean;
   t: (key: string) => string;
+  onFocusTitle: () => void;
 }) {
   const reason = saveBlockedReasonKey(action, canSaveAction);
   if (reason === null) return null;
@@ -211,11 +232,7 @@ function SaveBlockedReason({
       <button
         type="button"
         data-testid="runbook-save-blocked"
-        onClick={(event) => {
-          const title = event.currentTarget.closest('[data-tour="runbooks-action-card"]')?.querySelector<HTMLInputElement>("[data-step-title]");
-          title?.scrollIntoView({ block: "center", behavior: "smooth" });
-          title?.focus({ preventScroll: true });
-        }}
+        onClick={onFocusTitle}
         className="rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2"
       >
         {t(reason)}
@@ -263,7 +280,7 @@ export function RunbookExpandedActionCardShell({
   action,
   index,
   expandedCardRef,
-  titleInputRef,
+  titleInputRef: externalTitleInputRef,
   canSaveAction,
   typeBadge,
   children,
@@ -279,6 +296,7 @@ export function RunbookExpandedActionCardShell({
 }: RunbookExpandedActionCardShellProps) {
   // Without write permission the step reads as is: fields are disabled and Done only closes it.
   const { canWrite, writeTitle } = useRunbookPermissions();
+  const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef(externalTitleInputRef);
   return (
     <div
       ref={expandedCardRef}
@@ -351,7 +369,7 @@ export function RunbookExpandedActionCardShell({
             />
           )}
           {canWrite && (
-            <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} />
+            <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} onFocusTitle={focusTitle} />
           )}
           <DoneButton
             saving={saving}
@@ -374,7 +392,7 @@ export function RunbookExpandedActionCard({
   actionTypes,
   actionMeta,
   titlePlaceholder,
-  titleInputRef,
+  titleInputRef: externalTitleInputRef,
   canSaveAction,
   headers,
   httpMethods,
@@ -417,6 +435,7 @@ export function RunbookExpandedActionCard({
   onSaveAction,
   t,
 }: RunbookExpandedActionCardProps) {
+  const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef(externalTitleInputRef);
   return (
     <div
       data-tour="runbooks-action-card"
@@ -525,7 +544,7 @@ export function RunbookExpandedActionCard({
             onDiscardDraft={onDiscardDraft}
             t={t}
           />
-          <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} />
+          <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} onFocusTitle={focusTitle} />
           <DoneButton
             saving={saving}
             disabled={!canSaveAction}
