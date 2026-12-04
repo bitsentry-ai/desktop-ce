@@ -46,10 +46,6 @@ function tourTitle(): string | null {
   return document.getElementById('driver-popover-title')?.textContent ?? null
 }
 
-function expectNoTour() {
-  expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
-}
-
 function dismiss() {
   fireEvent.click(screen.getByRole('button', { name: 'Close', hidden: true }))
 }
@@ -77,7 +73,7 @@ describe('guided tour runner', () => {
     await vi.advanceTimersByTimeAsync(4000)
     await started
 
-    expectNoTour()
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
   })
 
   it('destroys a running tour when its start signal aborts', async () => {
@@ -90,7 +86,7 @@ describe('guided tour runner', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500)
     })
-    expectNoTour()
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
     await run({ ...realPageTour, id: 'main', steps: [{ popover: { title: 'Other' } }] })
 
     expect(tourTitle()).toBe('Other')
@@ -106,7 +102,7 @@ describe('guided tour runner', () => {
     expect(tourTitle()).toBe('Present')
     await clickNext()
 
-    expectNoTour()
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
   })
 
   it('keeps every step of a preview tour, which does not ask to skip', async () => {
@@ -122,7 +118,7 @@ describe('guided tour runner', () => {
 
   it('does not start a tour left with no steps', async () => {
     await run({ ...realPageTour, steps: [{ element: '[data-tour="missing"]', popover: { title: 'Missing' } }] }, { force: true })
-    expectNoTour()
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
   })
 
   it('prepares the page after navigating and before the first step', async () => {
@@ -192,7 +188,7 @@ describe('guided tour runner', () => {
     await clickNext()
     await clickNext()
     await run(realPageTour)
-    expectNoTour()
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
     resetTourProgress('diagnosis')
     expect(isTourCompleted('diagnosis')).toBe(false)
   })

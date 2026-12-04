@@ -91,13 +91,13 @@ describe('React Compiler coverage', () => {
     expect(config).toContain("['babel-plugin-react-compiler'")
   })
 
-  it.each(sourceFiles)('compiles %s', (file) => {
+  it.each(Object.keys(KNOWN_BAILOUTS))('still does not compile %s', (file) => {
     const bailouts = compilerBailouts(file)
-    if (file in KNOWN_BAILOUTS) {
-      expect(bailouts, `${file} compiles now; remove it from KNOWN_BAILOUTS`).not.toEqual([])
-    } else {
-      expect(bailouts).toEqual([])
-    }
+    expect(bailouts, `${file} compiles now; remove it from KNOWN_BAILOUTS`).not.toEqual([])
+  })
+
+  it.each(sourceFiles.filter((file) => !(file in KNOWN_BAILOUTS)))('compiles %s', (file) => {
+    expect(compilerBailouts(file)).toEqual([])
   })
 
   it('lists only files that exist', () => {

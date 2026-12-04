@@ -67,8 +67,6 @@ try {
   supportsDesktopSqlite = false
 }
 
-const itWithDesktopSqlite = supportsDesktopSqlite ? it : it.skip
-
 async function createSqliteRunbookStore(): Promise<DesktopRunbookStore> {
   const db = new DbClient({ datasources: { db: { url: ':memory:' } } })
   sqliteRunbookClients.push(db)
@@ -677,10 +675,9 @@ const cardsNamed = (service: AgentRuntimeService, sessionId: string, toolName: s
 const visibleToolText = (card: ToolCallCard | undefined) => [card?.error, card?.output, card?.modelContext].join('\n')
 
 describe('AgentRuntimeService access levels', () => {
-  it.each([
-    { accessLevel: 'auto-accept-edits' as const, shouldExecuteShell: false },
-    { accessLevel: 'full-access' as const, shouldExecuteShell: true },
-  ])('gates API provider shell execution by access level: $accessLevel', async ({ accessLevel, shouldExecuteShell }) => {
+  const restrictedToolNames = ['execute_shell_command', 'ssh_journal_query', 'list_log_sources', 'get_checkpoint']
+
+  async function runShellAtAccessLevel(accessLevel: 'auto-accept-edits' | 'full-access') {
     const llmAdapter = scriptedLlm(
       { content: 'I will inspect the working directory.', toolCalls: [tool('call-shell', 'execute_shell_command', { command: 'pwd' })] },
       { content: 'Inspection complete.' },
@@ -699,20 +696,26 @@ describe('AgentRuntimeService access levels', () => {
       },
     })
 
-    const restrictedToolNames = ['execute_shell_command', 'ssh_journal_query', 'list_log_sources', 'get_checkpoint']
     const firstRequest = llmAdapter.chatWithTools.mock.calls[0]?.[0]
     const availableToolNames = firstRequest?.tools.map((availableTool: { name: string }) => availableTool.name) ?? []
     const shellToolCall = getAllAgentToolCalls(service, sessionId).find((toolCall) => toolCall.toolName === 'execute_shell_command')
+    return { availableToolNames, shellToolCall }
+  }
+
+  it('withholds shell tools from API providers in Safe Tools mode', async () => {
+    const { availableToolNames, shellToolCall } = await runShellAtAccessLevel('auto-accept-edits')
+
     expect(shellToolCall).toBeDefined()
-    if (shouldExecuteShell) {
-      expect(availableToolNames).toEqual(expect.arrayContaining(restrictedToolNames))
-      expect(shellToolCall?.error).toBeUndefined()
-      expect(shellToolCall?.output).toContain('/')
-    } else {
-      expect(availableToolNames).not.toEqual(expect.arrayContaining(restrictedToolNames))
-      expect(shellToolCall?.error).toContain('unavailable to API providers in Safe Tools mode')
-      expect(shellToolCall?.output).toBeUndefined()
-    }
+    expect(availableToolNames).not.toEqual(expect.arrayContaining(restrictedToolNames))
+    expect(shellToolCall).toMatchObject({ error: expect.stringContaining('unavailable to API providers in Safe Tools mode'), output: undefined })
+  })
+
+  it('allows shell tools for API providers in All Tools mode', async () => {
+    const { availableToolNames, shellToolCall } = await runShellAtAccessLevel('full-access')
+
+    expect(shellToolCall).toBeDefined()
+    expect(availableToolNames).toEqual(expect.arrayContaining(restrictedToolNames))
+    expect(shellToolCall).toMatchObject({ error: undefined, output: expect.stringContaining('/') })
   })
 
   it('passes the session access level into agent-started runbooks', async () => {
@@ -891,7 +894,7 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
     expect([...rows.values()][0]?.runbook.actions).toHaveLength(1)
   })
 
-  itWithDesktopSqlite('persists an approval through the real SQLite store after every action row is written', async () => {
+  it.skipIf(!supportsDesktopSqlite)('persists an approval through the real SQLite store after every action row is written', async () => {
     const service = createRuntime({
       llmAdapter: scriptedLlm(
         { content: 'I will draft a runbook for review.', toolCalls: [tool('call-propose-create', 'propose_runbook_create', { prompt: 'Create a status runbook.', draftRunbook: { title: 'New runbook', description: 'Collect status.', actions: [{ id: 'update-claude-code', type: 'shell', title: 'Collect status', command: 'systemctl status bitsentry', parameters: [{ id: 'target-host', key: 'host' }] }, { id: 'update-codex', type: 'shell', title: 'Collect uptime', command: 'uptime' }] } })] },
@@ -1425,23 +1428,25 @@ describe('incident chat runbook journeys', () => {
       steps: [{ actionId: 'step-1', order: 1, type: 'external_source', title: 'Retrieve errors from Sentry', status: 'completed', output: 'New Sentry matrix generated.' }],
     })
     const missingExecutionId = '77777777-7777-4777-8777-777777777777'
-    const inspections: Array<{
+    type RunbookInspection = {
       name: string
       startsFirst?: RunbookExecutionRecord
       inspectArgs: JsonObject
       persisted: RunbookExecutionRecord[]
       latest?: RunbookExecutionRecord
-      state: 'done' | 'failed'
       shows: string
-      hides?: string
-    }> = [
-      { name: 'the execution started in the same turn', startsFirst: sentry, inspectArgs: {}, persisted: [sentry], state: 'done', shows: 'SERVER-292 last seen' },
-      { name: 'an explicitly named prior execution', startsFirst: fresh, inspectArgs: { executionId: prior.executionId }, persisted: [fresh, prior], state: 'done', shows: 'Prior backend logs are still available.', hides: 'lookupDeferred' },
-      { name: 'the real execution when the model invents an id', startsFirst: sentry, inspectArgs: { executionId: '66666666-6666-4666-8666-666666666666' }, persisted: [sentry], state: 'done', shows: 'SERVER-292 last seen', hides: 'Runbook execution not found' },
-      { name: 'not found instead of the latest execution', inspectArgs: { executionId: missingExecutionId }, persisted: [], latest: prior, state: 'failed', shows: `Runbook execution not found: ${missingExecutionId}`, hides: 'Prior backend logs are still available.' },
-      { name: 'a failure for a malformed id instead of the latest execution', inspectArgs: { executionId: 123 }, persisted: [], latest: prior, state: 'failed', shows: 'get_runbook_execution', hides: 'Prior backend logs are still available.' },
+      hides: string
+    }
+    const completedInspections: RunbookInspection[] = [
+      { name: 'the execution started in the same turn', startsFirst: sentry, inspectArgs: {}, persisted: [sentry], shows: 'SERVER-292 last seen', hides: 'Runbook execution not found' },
+      { name: 'an explicitly named prior execution', startsFirst: fresh, inspectArgs: { executionId: prior.executionId }, persisted: [fresh, prior], shows: 'Prior backend logs are still available.', hides: 'lookupDeferred' },
+      { name: 'the real execution when the model invents an id', startsFirst: sentry, inspectArgs: { executionId: '66666666-6666-4666-8666-666666666666' }, persisted: [sentry], shows: 'SERVER-292 last seen', hides: 'Runbook execution not found' },
     ]
-    for (const inspection of inspections) {
+    const failedInspections: RunbookInspection[] = [
+      { name: 'not found instead of the latest execution', inspectArgs: { executionId: missingExecutionId }, persisted: [], latest: prior, shows: `Runbook execution not found: ${missingExecutionId}`, hides: 'Prior backend logs are still available.' },
+      { name: 'a failure for a malformed id instead of the latest execution', inspectArgs: { executionId: 123 }, persisted: [], latest: prior, shows: 'get_runbook_execution', hides: 'Prior backend logs are still available.' },
+    ]
+    async function runInspection(inspection: RunbookInspection) {
       const toolCalls = [tool('call-get', 'get_runbook_execution', inspection.inspectArgs)]
       if (inspection.startsFirst !== undefined) toolCalls.unshift(tool('call-execute', 'execute_runbook', { runbookTitle: SENTRY_TITLE }))
       const service = createRuntime({
@@ -1455,15 +1460,25 @@ describe('incident chat runbook journeys', () => {
         }),
       })
       const sessionId = await runToEnd(service, { prompt: 'Retrieve Jagad Sentry errors and inspect the runbook output.', incidentThreadId: 'incident-1' })
+      return { service, sessionId }
+    }
+    for (const inspection of completedInspections) {
+      const { service, sessionId } = await runInspection(inspection)
 
       expect(lastAgent(service, sessionId).finalText, inspection.name).toBe(`Inspected ${inspection.name}.`)
       const [card] = cardsNamed(service, sessionId, 'get_runbook_execution')
-      expect(card, inspection.name).toMatchObject({ state: inspection.state })
-      // A resolved inspection shows the execution on the card; a refused one explains why.
-      const shown = inspection.state === 'done' ? card?.output ?? '' : visibleToolText(card)
-      expect(shown, inspection.name).toContain(inspection.shows)
-      if (inspection.hides !== undefined) expect(visibleToolText(card), inspection.name).not.toContain(inspection.hides)
-      if (inspection.state === 'done') expect(card?.error, inspection.name).toBeUndefined()
+      expect(card, inspection.name).toMatchObject({ state: 'done', error: undefined })
+      expect(card?.output ?? '', inspection.name).toContain(inspection.shows)
+      expect(visibleToolText(card), inspection.name).not.toContain(inspection.hides)
+    }
+    for (const inspection of failedInspections) {
+      const { service, sessionId } = await runInspection(inspection)
+
+      expect(lastAgent(service, sessionId).finalText, inspection.name).toBe(`Inspected ${inspection.name}.`)
+      const [card] = cardsNamed(service, sessionId, 'get_runbook_execution')
+      expect(card, inspection.name).toMatchObject({ state: 'failed', error: expect.any(String) })
+      expect(visibleToolText(card), inspection.name).toContain(inspection.shows)
+      expect(visibleToolText(card), inspection.name).not.toContain(inspection.hides)
     }
   })
 

@@ -150,126 +150,139 @@ describe('local runbook execution host', () => {
     }
   }
 
-  // These barriers assert actual Unix-socket errno; named-pipe coverage remains below.
-  it.skipIf(process.platform === 'win32').each(['write', 'remote-response', 'unsafe-fields', 'wait-response'] as const)(
-    'prints bounded %s context without leaking request data',
-    async (kind) => {
-      const hostModule = await import('../src/runtime/local-runbook-execution-host')
-      const directory = await createUserDataDirectory()
-      const sentinel = 'DO_NOT_LOG_TOKEN_ARGS_ENV_PATH_STACK'
-      const endpoint = path.join(directory, `${sentinel}.sock`)
-      const executions: string[] = []
-      let host: InstanceType<typeof hostModule.LocalRunbookExecutionHost> | undefined
-      let server: net.Server | undefined
-      let failure: unknown
-      const sockets = new Set<net.Socket>()
-      if (kind === 'remote-response') {
-        const runtime = createRuntime('diagnostic')
-        runtime.executeRunbook = async (input) => {
-          executions.push(input.runbookId)
-          throw await createBrokenWrite(directory)
-        }
-        host = new hostModule.LocalRunbookExecutionHost({ userDataPath: directory, runtime })
-        await host.start()
-      } else {
-        let peerClosed!: () => void
-        const closed = new Promise<void>((resolve) => { peerClosed = resolve })
-        let accepted = false
-        server = net.createServer((socket) => {
-          sockets.add(socket)
-          socket.once('close', () => sockets.delete(socket))
-          if (accepted) {
-            if (kind === 'wait-response') {
-              socket.once('data', (data: Buffer) => {
-                const request = JSON.parse(data.toString()) as { args: [{ runbookId: string }] }
-                executions.push(request.args[0].runbookId)
-                socket.end('{')
-              })
-              return
-            }
-            socket.once('close', peerClosed)
-            socket.destroy()
+  async function runBoundedFailure(kind: 'write' | 'remote-response' | 'unsafe-fields' | 'wait-response') {
+    const hostModule = await import('../src/runtime/local-runbook-execution-host')
+    const directory = await createUserDataDirectory()
+    const sentinel = 'DO_NOT_LOG_TOKEN_ARGS_ENV_PATH_STACK'
+    const endpoint = path.join(directory, `${sentinel}.sock`)
+    const executions: string[] = []
+    let host: InstanceType<typeof hostModule.LocalRunbookExecutionHost> | undefined
+    let server: net.Server | undefined
+    let failure: unknown
+    const sockets = new Set<net.Socket>()
+    if (kind === 'remote-response') {
+      const runtime = createRuntime('diagnostic')
+      runtime.executeRunbook = async (input) => {
+        executions.push(input.runbookId)
+        throw await createBrokenWrite(directory)
+      }
+      host = new hostModule.LocalRunbookExecutionHost({ userDataPath: directory, runtime })
+      await host.start()
+    } else {
+      let peerClosed!: () => void
+      const closed = new Promise<void>((resolve) => { peerClosed = resolve })
+      let accepted = false
+      server = net.createServer((socket) => {
+        sockets.add(socket)
+        socket.once('close', () => sockets.delete(socket))
+        if (accepted) {
+          if (kind === 'wait-response') {
+            socket.once('data', (data: Buffer) => {
+              const request = JSON.parse(data.toString()) as { args: [{ runbookId: string }] }
+              executions.push(request.args[0].runbookId)
+              socket.end('{')
+            })
             return
           }
-          accepted = true
-          socket.once('data', (data: Buffer) => {
-            const request = JSON.parse(data.toString()) as { id: string }
-            socket.end(`${JSON.stringify({ id: request.id, result: null })}\n`)
-          })
+          socket.once('close', peerClosed)
+          socket.destroy()
+          return
+        }
+        accepted = true
+        socket.once('data', (data: Buffer) => {
+          const request = JSON.parse(data.toString()) as { id: string }
+          socket.end(`${JSON.stringify({ id: request.id, result: null })}\n`)
         })
-        await new Promise<void>((resolve) => server!.listen(endpoint, resolve))
-        await writeFile(path.join(directory, 'runbook-execution-host.json'), JSON.stringify({
-          version: 1, endpoint, token: sentinel,
-        }))
-        // Hold only the execute write until its real peer has closed.
-        const connect = net.createConnection.bind(net)
+      })
+      await new Promise<void>((resolve) => server!.listen(endpoint, resolve))
+      await writeFile(path.join(directory, 'runbook-execution-host.json'), JSON.stringify({
+        version: 1, endpoint, token: sentinel,
+      }))
+      // Hold only the execute write until its real peer has closed.
+      const connect = net.createConnection.bind(net)
+      const client = await hostModule.createLocalRunbookExecutionClient({
+        userDataPath: directory,
+        createHeadlessRuntime: async () => { throw new Error('Unexpected execution replay') },
+      })
+      vi.spyOn(net, 'createConnection').mockImplementationOnce((...args: Parameters<typeof net.createConnection>) => {
+        const socket = connect.call(net, ...args) as net.Socket
+        if (kind === 'wait-response') return socket
+        socket.pause()
+        const write = socket.write
+        socket.write = ((...writeArgs: Parameters<typeof socket.write>) => {
+          void closed.then(() => write.call(socket, ...writeArgs))
+          return true
+        }) as typeof socket.write
+        socket.once('error', (error) => {
+          Object.assign(error, { path: sentinel, stack: sentinel, env: sentinel })
+          if (kind === 'unsafe-fields') Object.assign(error, { code: sentinel, syscall: sentinel })
+        })
+        return socket
+      })
+      try { await client.executeRunbook({ runbookId: sentinel }) } catch (error) { failure = error }
+      await client.destroy()
+    }
+    try {
+      if (host !== undefined) {
         const client = await hostModule.createLocalRunbookExecutionClient({
           userDataPath: directory,
           createHeadlessRuntime: async () => { throw new Error('Unexpected execution replay') },
         })
-        vi.spyOn(net, 'createConnection').mockImplementationOnce((...args: Parameters<typeof net.createConnection>) => {
-          const socket = connect.call(net, ...args) as net.Socket
-          if (kind === 'wait-response') return socket
-          socket.pause()
-          const write = socket.write
-          socket.write = ((...writeArgs: Parameters<typeof socket.write>) => {
-            void closed.then(() => write.call(socket, ...writeArgs))
-            return true
-          }) as typeof socket.write
-          socket.once('error', (error) => {
-            Object.assign(error, { path: sentinel, stack: sentinel, env: sentinel })
-            if (kind === 'unsafe-fields') Object.assign(error, { code: sentinel, syscall: sentinel })
-          })
-          return socket
-        })
         try { await client.executeRunbook({ runbookId: sentinel }) } catch (error) { failure = error }
         await client.destroy()
       }
+      entryRun.mockRejectedValueOnce(failure)
+      const output: string[] = []
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { output.push(String(chunk)); return true })
+      const previousExitCode = process.exitCode
       try {
-        if (host !== undefined) {
-          const client = await hostModule.createLocalRunbookExecutionClient({
-            userDataPath: directory,
-            createHeadlessRuntime: async () => { throw new Error('Unexpected execution replay') },
-          })
-          try { await client.executeRunbook({ runbookId: sentinel }) } catch (error) { failure = error }
-          await client.destroy()
-          expect(executions).toEqual([sentinel])
-        }
-        let message = 'write EPIPE'
-        if (kind === 'wait-response') {
-          message = 'Local runbook host closed the connection before responding.'
-        }
-        if (kind === 'wait-response') expect(executions).toEqual([sentinel])
-        expect(failure).toMatchObject({ message })
-        entryRun.mockRejectedValueOnce(failure)
-        const output: string[] = []
-        vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { output.push(String(chunk)); return true })
-        const previousExitCode = process.exitCode
-        try {
-          await runDesktopRunbooksEntry(entryRun)
-          await vi.waitFor(() => expect(output.join('').split('\n').filter(Boolean)).toHaveLength(2))
-          const lines = output.join('').split('\n').filter(Boolean)
-          expect(lines[0]).toBe(message)
-          expect(lines[1]!.length).toBeLessThan(384)
-          const context = JSON.parse(lines[1]!.replace('[local-runbook-host] ', '')) as unknown
-          expect(context).toEqual({
-            requestId: expect.stringMatching(/^[a-f0-9]{24}$/),
-            method: 'executeRunbook', phase: kind === 'unsafe-fields' ? 'write' : kind,
-            pid: process.pid, requestWasSent: true,
-            ...(kind === 'write' ? { errno: 'EPIPE', syscall: 'write' } : {}),
-            ...(kind === 'wait-response' ? { errno: 'ECONNRESET' } : {}),
-          })
-          expect(output.join('')).not.toContain(sentinel)
-          expect(process.exitCode).toBe(1)
-        } finally { process.exitCode = previousExitCode }
-      } finally {
-        if (host !== undefined) await host.close()
-        for (const socket of sockets) socket.destroy()
-        await new Promise<void>((resolve) => {
-          if (server === undefined) resolve()
-          else server.close(() => resolve())
-        })
-      }
+        await runDesktopRunbooksEntry(entryRun)
+        await vi.waitFor(() => expect(output.join('').split('\n').filter(Boolean)).toHaveLength(2))
+        return { executions, failure, lines: output.join('').split('\n').filter(Boolean), exitCode: process.exitCode }
+      } finally { process.exitCode = previousExitCode }
+    } finally {
+      if (host !== undefined) await host.close()
+      for (const socket of sockets) socket.destroy()
+      await new Promise<void>((resolve) => {
+        if (server === undefined) resolve()
+        else server.close(() => resolve())
+      })
+    }
+  }
+
+  // These barriers assert actual Unix-socket errno; named-pipe coverage remains below.
+  it.skipIf(process.platform === 'win32').each([
+    { kind: 'write', message: 'write EPIPE', context: { phase: 'write', errno: 'EPIPE', syscall: 'write' } },
+    { kind: 'remote-response', message: 'write EPIPE', context: { phase: 'remote-response' } },
+    { kind: 'unsafe-fields', message: 'write EPIPE', context: { phase: 'write' } },
+    { kind: 'wait-response', message: 'Local runbook host closed the connection before responding.', context: { phase: 'wait-response', errno: 'ECONNRESET' } },
+  ] as const)(
+    'prints bounded $kind context without leaking request data',
+    async ({ kind, message, context }) => {
+      const result = await runBoundedFailure(kind)
+
+      expect(result.failure).toMatchObject({ message })
+      expect(result.lines[0]).toBe(message)
+      expect(result.lines[1]!.length).toBeLessThan(384)
+      expect(JSON.parse(result.lines[1]!.replace('[local-runbook-host] ', ''))).toEqual({
+        requestId: expect.stringMatching(/^[a-f0-9]{24}$/),
+        method: 'executeRunbook',
+        pid: process.pid,
+        requestWasSent: true,
+        ...context,
+      })
+      expect(result.lines.join('\n')).not.toContain('DO_NOT_LOG_TOKEN_ARGS_ENV_PATH_STACK')
+      expect(result.exitCode).toBe(1)
+    },
+    5_000,
+  )
+
+  it.skipIf(process.platform === 'win32').each(['remote-response', 'wait-response'] as const)(
+    'relays the %s execution to the host exactly once',
+    async (kind) => {
+      const result = await runBoundedFailure(kind)
+
+      expect(result.executions).toEqual(['DO_NOT_LOG_TOKEN_ARGS_ENV_PATH_STACK'])
     },
     5_000,
   )
@@ -287,54 +300,66 @@ describe('local runbook execution host', () => {
     } finally { process.exitCode = previousExitCode }
   })
 
-  it.each(['getExecution', 'executeRunbook'] as const)(
-    'settles a disconnected %s request and only retries reads',
-    async (method) => {
-      const userDataPath = await createUserDataDirectory()
-      let endpoint = path.join(userDataPath, 'host.sock')
-      if (process.platform === 'win32') {
-        endpoint = `\\\\.\\pipe\\bitsentry-disconnect-${path.basename(userDataPath)}`
-      }
-      let requests = 0
-      const server = net.createServer((socket) => {
-        socket.once('data', (data) => {
-          const request = JSON.parse(data.toString()) as { id: string; method: string }
-          if (request.method === method) {
-            requests += 1
-            if (requests === 1) {
-              // EOF before a complete response must not leave the request pending.
-              socket.end('{')
-              return
-            }
+  async function createDisconnectedRequestClient(method: 'getExecution' | 'executeRunbook') {
+    const userDataPath = await createUserDataDirectory()
+    let endpoint = path.join(userDataPath, 'host.sock')
+    if (process.platform === 'win32') {
+      endpoint = `\\\\.\\pipe\\bitsentry-disconnect-${path.basename(userDataPath)}`
+    }
+    let requests = 0
+    const server = net.createServer((socket) => {
+      socket.once('data', (data) => {
+        const request = JSON.parse(data.toString()) as { id: string; method: string }
+        if (request.method === method) {
+          requests += 1
+          if (requests === 1) {
+            // EOF before a complete response must not leave the request pending.
+            socket.end('{')
+            return
           }
-          socket.end(`${JSON.stringify({ id: request.id, result: { status: 'completed' } })}\n`)
-        })
-      })
-      await new Promise<void>((resolve) => server.listen(endpoint, resolve))
-      await writeFile(path.join(userDataPath, 'runbook-execution-host.json'), JSON.stringify({
-        version: 1, endpoint, token: 'test-capability',
-      }))
-      const client = await createLocalRunbookExecutionClient({
-        userDataPath,
-        createHeadlessRuntime: async () => createRuntime('unexpected'),
-      })
-      try {
-        if (method === 'getExecution') {
-          await expect(client.getExecution('execution')).resolves.toEqual({ status: 'completed' })
-          expect(requests).toBe(2)
-        } else {
-          await expect(client.executeRunbook({ runbookId: 'runbook' })).rejects.toThrow(
-            'Local runbook host closed the connection before responding.',
-          )
-          expect(requests).toBe(1)
         }
-      } finally {
+        socket.end(`${JSON.stringify({ id: request.id, result: { status: 'completed' } })}\n`)
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(endpoint, resolve))
+    await writeFile(path.join(userDataPath, 'runbook-execution-host.json'), JSON.stringify({
+      version: 1, endpoint, token: 'test-capability',
+    }))
+    const client = await createLocalRunbookExecutionClient({
+      userDataPath,
+      createHeadlessRuntime: async () => createRuntime('unexpected'),
+    })
+    return {
+      client,
+      requestCount: () => requests,
+      close: async () => {
         await client.destroy()
         await new Promise<void>((resolve) => server.close(() => resolve()))
-      }
-    },
-    2_000,
-  )
+      },
+    }
+  }
+
+  it('settles a disconnected getExecution request and retries the read once', async () => {
+    const connection = await createDisconnectedRequestClient('getExecution')
+    try {
+      await expect(connection.client.getExecution('execution')).resolves.toEqual({ status: 'completed' })
+      expect(connection.requestCount()).toBe(2)
+    } finally {
+      await connection.close()
+    }
+  }, 2_000)
+
+  it('settles a disconnected executeRunbook request without retrying the write', async () => {
+    const connection = await createDisconnectedRequestClient('executeRunbook')
+    try {
+      await expect(connection.client.executeRunbook({ runbookId: 'runbook' })).rejects.toThrow(
+        'Local runbook host closed the connection before responding.',
+      )
+      expect(connection.requestCount()).toBe(1)
+    } finally {
+      await connection.close()
+    }
+  }, 2_000)
 
   it('routes CLI calls to the running desktop host without constructing a second runtime', async () => {
     const userDataPath = await createUserDataDirectory()
