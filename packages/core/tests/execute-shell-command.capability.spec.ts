@@ -77,7 +77,7 @@ describe('executeShellCommandTool', () => {
     }))
   })
 
-  it('terminates the full POSIX group when an active shell execution is aborted', async () => {
+  async function runAbortedShell() {
     const child = createSpawnedShell()
     const controller = new AbortController()
     spawnMock.mockReturnValue(child)
@@ -90,15 +90,10 @@ describe('executeShellCommandTool', () => {
     await new Promise((resolve) => setImmediate(resolve))
     controller.abort()
 
-    await expect(result).resolves.toMatchObject({ error: expect.stringContaining('cancelled') })
-    if (process.platform === 'win32') {
-      expect(child.kill).toHaveBeenCalledWith('SIGTERM')
-    } else {
-      expect(groupKill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
-    }
-  })
+    return { child, groupKill, result: await result }
+  }
 
-  it('times out a never-exiting child, removes its process group, and reports timeout output', async () => {
+  async function runTimedOutShell() {
     const child = createSpawnedShell()
     let groupTerminated = false
     spawnMock.mockReturnValue(child)
@@ -115,15 +110,41 @@ describe('executeShellCommandTool', () => {
       context(),
     )
 
+    return { child, groupKill, groupTerminated, result }
+  }
+
+  it.skipIf(process.platform !== 'win32')('terminates an active Windows shell when execution is aborted', async () => {
+    const { child, result } = await runAbortedShell()
+
+    expect(result).toMatchObject({ error: expect.stringContaining('cancelled') })
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+  })
+
+  it.skipIf(process.platform === 'win32')('terminates the full POSIX group when an active shell execution is aborted', async () => {
+    const { groupKill, child, result } = await runAbortedShell()
+
+    expect(result).toMatchObject({ error: expect.stringContaining('cancelled') })
+    expect(groupKill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+  })
+
+  it.skipIf(process.platform !== 'win32')('times out a never-exiting Windows child and reports timeout output', async () => {
+    const { child, result } = await runTimedOutShell()
+
     expect(result).toMatchObject({
       error: 'Shell command timed out',
       output: expect.stringContaining('stopped this command after 10ms'),
     })
-    if (process.platform === 'win32') {
-      expect(child.kill).toHaveBeenCalledWith('SIGTERM')
-    } else {
-      expect(groupKill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
-      expect(groupTerminated).toBe(true)
-    }
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+  })
+
+  it.skipIf(process.platform === 'win32')('times out a never-exiting POSIX child, removes its process group, and reports timeout output', async () => {
+    const { child, groupKill, groupTerminated, result } = await runTimedOutShell()
+
+    expect(result).toMatchObject({
+      error: 'Shell command timed out',
+      output: expect.stringContaining('stopped this command after 10ms'),
+    })
+    expect(groupKill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+    expect(groupTerminated).toBe(true)
   })
 })

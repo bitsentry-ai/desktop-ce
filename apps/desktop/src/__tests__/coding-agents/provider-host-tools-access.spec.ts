@@ -79,16 +79,19 @@ describe.each(accessLevels)('host tools at %s', (accessLevel) => {
     for (const hostTool of getHostTools()) {
       expect(hostToolPermissions[`${HOST_MCP_SERVER_NAME}_${hostTool.name}`]).toBe('allow')
     }
+  })
+})
 
-    const permissionEnv = createOpenCodePermissionEnv(accessLevel)
-    if (accessLevel === 'auto-accept-edits') {
-      expect(JSON.parse(permissionEnv.OPENCODE_PERMISSION ?? '{}')).toMatchObject({
-        bash: 'deny',
-        edit: 'allow',
-      })
-    } else {
-      expect(permissionEnv).toEqual({})
-    }
+describe('OpenCode permission environment', () => {
+  it('denies shell commands and allows edits in auto-accept-edits mode', () => {
+    const permissionEnv = createOpenCodePermissionEnv('auto-accept-edits')
+
+    expect(permissionEnv).toEqual({ OPENCODE_PERMISSION: expect.any(String) })
+    expect(JSON.parse(permissionEnv.OPENCODE_PERMISSION ?? '{}')).toMatchObject({ bash: 'deny', edit: 'allow' })
+  })
+
+  it('adds no permission overrides in full-access mode', () => {
+    expect(createOpenCodePermissionEnv('full-access')).toEqual({})
   })
 })
 
