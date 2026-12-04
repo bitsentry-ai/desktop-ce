@@ -142,6 +142,7 @@ export function SidebarRow({
   hoverAction,
   live,
   onNavigate,
+  target,
 }: {
   to: string;
   title: string;
@@ -157,6 +158,7 @@ export function SidebarRow({
   live?: boolean;
   /** Runs only for a plain primary-button navigation click the router handles. */
   onNavigate?: () => void;
+  target?: string;
 }) {
   return (
     <div className="group/row relative">
@@ -164,6 +166,7 @@ export function SidebarRow({
         to={to}
         title={title}
         aria-current={active ? "page" : undefined}
+        target={target}
         onClick={(event) => { if (isPlainNavigationClick(event)) onNavigate?.(); }}
         className={cn(
           "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm leading-5 text-muted-foreground transition-colors",

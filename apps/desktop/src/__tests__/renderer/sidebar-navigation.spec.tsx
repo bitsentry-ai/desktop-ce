@@ -11,9 +11,9 @@ function Location() {
   return <output aria-label="Current path">{location.pathname}</output>;
 }
 
-function renderLinks(onRow: () => void, onMore: () => void) {
+function renderLinks(onRow: () => void, onMore: () => void, target?: string) {
   return render(<MemoryRouter>
-    <SidebarRow to="/incidents" title="Incidents" active={false} onNavigate={onRow} />
+    <SidebarRow to="/incidents" title="Incidents" active={false} onNavigate={onRow} target={target} />
     <SidebarMoreLink to="/results" label="View all results" onNavigate={onMore} />
     <Location />
   </MemoryRouter>);
@@ -21,13 +21,11 @@ function renderLinks(onRow: () => void, onMore: () => void) {
 
 describe("sidebar navigation callbacks", () => {
   afterEach(cleanup);
-  it("notifies once when a row navigates", () => {
+  it.each([undefined, "_self"])("notifies once when a row navigates with target %s", (target) => {
     const onNavigate = vi.fn();
-    renderLinks(onNavigate, vi.fn());
+    renderLinks(onNavigate, vi.fn(), target);
 
-    const row = screen.getByRole<HTMLAnchorElement>("link", { name: "Incidents" });
-    row.target = "_self";
-    fireEvent.click(row);
+    fireEvent.click(screen.getByRole("link", { name: "Incidents" }));
 
     expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Current path").textContent).toBe("/incidents");
@@ -45,8 +43,9 @@ describe("sidebar navigation callbacks", () => {
 
   it("ignores modified clicks the router does not handle", () => {
     const onNavigate = vi.fn();
-    renderLinks(onNavigate, vi.fn());
+    renderLinks(onNavigate, vi.fn(), "_blank");
     const row = screen.getByRole<HTMLAnchorElement>("link", { name: "Incidents" });
+    expect(row.target).toBe("_blank");
 
     const preventNativeNavigation = (event: MouseEvent) => { event.preventDefault(); };
     document.addEventListener("click", preventNativeNavigation);
@@ -54,7 +53,6 @@ describe("sidebar navigation callbacks", () => {
       fireEvent.click(row, { ctrlKey: true });
       fireEvent.click(row, { button: 1 });
       expect(screen.getByLabelText("Current path").textContent).toBe("/");
-      row.target = "_blank";
       fireEvent.click(row);
     } finally {
       document.removeEventListener("click", preventNativeNavigation);
