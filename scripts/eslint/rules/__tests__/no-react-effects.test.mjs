@@ -7,7 +7,7 @@ import { noReactEffectsRule } from "../no-react-effects.mjs";
 RuleTester.describe = describe;
 RuleTester.it = it;
 
-const tester = new RuleTester({ languageOptions: { parser: tseslint.parser } });
+const tester = new RuleTester({ languageOptions: { parser: tseslint.parser, parserOptions: { tsconfigRootDir: import.meta.dirname } } });
 const hooks = ["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent"].map((suffix) => `use${suffix}`);
 
 const invalid = (code, errors = 1) => ({ code, errors: Array.from({ length: errors }, () => ({ messageId: "banned" })) });
@@ -277,4 +277,88 @@ it("enforces the ban across React source and test files", async () => {
   }
   const [scriptResult] = await eslint.lintText("await import(getModuleName());", { filePath: "scripts/security/sample.test.mjs" });
   assert.equal(scriptResult.messages.filter(({ ruleId }) => ruleId === "local/no-react-effects").length, 0);
+});
+
+tester.run("no-react-effects require loaders", noReactEffectsRule, {
+  valid: [
+    'require("../../node_modules/reactive-lib");',
+    'createRequire(import.meta.url)("node_modules/react-foo");',
+    'module.require("better-sqlite3");',
+    'const load = require;\nload("better-sqlite3");',
+    'import type { ReactNode } from "react";\nrequire(specifier);',
+    'import { type ReactNode, type ComponentProps } from "react";\ncreateRequire(import.meta.url)(specifier);',
+    'require(specifier);\nmodule.require(specifier);\n(0, require)(specifier);',
+    'function load(require, module) {\n  require("react");\n  module.require("react");\n}',
+    'const settings = { createRequire: makeLoader };\nconst { createRequire: makeRequire } = settings;\nmakeRequire(import.meta.url)("react");',
+  ],
+  invalid: [
+    {
+      code: 'const R = createRequire(import.meta.url)("../../node_modules/react");\nR[key];',
+      errors: [
+        { messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 41 },
+        { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 6 },
+      ],
+    },
+    {
+      code: 'const DOM = require("/x/node_modules/react-dom/client");\nDOM.__INTERNALS;',
+      errors: [
+        { messageId: "banned", line: 1, column: 13, endLine: 1, endColumn: 20 },
+        { messageId: "banned", line: 2, column: 5, endLine: 2, endColumn: 16 },
+      ],
+    },
+    {
+      code: 'require("./node_modules/react/index.js").useEffect();',
+      errors: [
+        { messageId: "banned", line: 1, column: 1, endLine: 1, endColumn: 8 },
+        { messageId: "banned", line: 1, column: 42, endLine: 1, endColumn: 51 },
+      ],
+    },
+    {
+      code: 'require(specifier);\nimport { type ReactNode, useMemo } from "react";',
+      errors: [
+        { messageId: "banned", line: 1, column: 1, endLine: 1, endColumn: 8 },
+      ],
+    },
+    {
+      code: 'import "react-dom";\nconst load = require;\nload(specifier);',
+      errors: [
+        { messageId: "banned", line: 3, column: 1, endLine: 3, endColumn: 5 },
+      ],
+    },
+    {
+      code: 'const load = require;\nconst R = load("react");\nR[key];',
+      errors: [
+        { messageId: "banned", line: 2, column: 11, endLine: 2, endColumn: 15 },
+        { messageId: "banned", line: 3, column: 3, endLine: 3, endColumn: 6 },
+      ],
+    },
+    {
+      code: 'const R = module.require("react");\nR.__INTERNALS;',
+      errors: [
+        { messageId: "banned", line: 1, column: 11, endLine: 1, endColumn: 25 },
+        { messageId: "banned", line: 2, column: 3, endLine: 2, endColumn: 14 },
+      ],
+    },
+    {
+      code: 'const DOM = (0, require)("react-dom/client");\nDOM[key];',
+      errors: [
+        { messageId: "banned", line: 1, column: 14, endLine: 1, endColumn: 24 },
+        { messageId: "banned", line: 2, column: 5, endLine: 2, endColumn: 8 },
+      ],
+    },
+    {
+      code: 'import mod from "node:module";\nconst { createRequire } = mod;\nconst R = createRequire(import.meta.url)("react");\nR[key];',
+      errors: [
+        { messageId: "banned", line: 3, column: 11, endLine: 3, endColumn: 41 },
+        { messageId: "banned", line: 4, column: 3, endLine: 4, endColumn: 6 },
+      ],
+    },
+    {
+      code: 'import * as mod from "module";\nconst { createRequire: makeRequire } = mod;\nconst DOM = makeRequire(import.meta.url)("react-dom/client");\nDOM.__INTERNALS;',
+      errors: [
+        { messageId: "banned", line: 3, column: 13, endLine: 3, endColumn: 41 },
+        { messageId: "banned", line: 4, column: 5, endLine: 4, endColumn: 16 },
+      ],
+    },
+  ],
 });
