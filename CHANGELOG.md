@@ -7,7 +7,7 @@ Entries are generated from git history with [git-cliff](https://git-cliff.org) (
 
 ### Added
 
-- Initial Community Edition release: SSH runbook executor, Claude Code/Codex subprocess integration, variable passing, timeouts, log filters, global variables, runbook import/export, and folders.
+- Initial Community Edition release: runbook executor, Claude Code/Codex subprocess integration, variable passing, timeouts, log filters, global variables, runbook import/export, and folders.
 - Host runbook tools now use Model Context Protocol (MCP) across Claude Code, Cursor, Codex, and OpenCode, with a token-scoped local endpoint and host-owned execution ledger.
 
 ### Changed

@@ -1,6 +1,6 @@
 # BitSentry Desktop CE
 
-BitSentry Desktop Community Edition (Apache-2.0): an Electron app for on-call engineers that runs SSH runbooks and drives coding agent CLIs as subprocesses. Desktop Pro builds on its `@bitsentry-ce/*` packages, so treat their exports as a public API.
+BitSentry Desktop Community Edition (Apache-2.0): an Electron app for on-call engineers that runs runbooks and drives coding agent CLIs as subprocesses. Desktop Pro builds on its `@bitsentry-ce/*` packages, so treat their exports as a public API.
 
 ## Hard stops
 
