@@ -1,7 +1,6 @@
 import type { SettingRecord } from '../../contracts';
 
 export interface SettingsRepositoryPort {
-  findByKey(key: string): Promise<SettingRecord | null>;
   findManyByKeys(keys: string[]): Promise<SettingRecord[]>;
   findByKeyPrefix(prefix: string): Promise<SettingRecord[]>;
   upsert(

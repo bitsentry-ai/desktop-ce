@@ -28,17 +28,6 @@ export interface SecurityPolicy {
   ipWhitelist: string[];
 }
 
-export interface AlertRule {
-  id: string;
-  name: string;
-  enabled: boolean;
-  type: "vulnerability" | "threat" | "agent" | "scan" | "incident";
-  severity: string[];
-  channels: string[];
-  recipients: string[];
-  conditions: unknown;
-}
-
 export interface GeneralSettings {
   organizationName: string;
   timezone: string;
@@ -51,32 +40,8 @@ export interface GeneralSettings {
   lastUsedExternalSourceId?: string | null;
 }
 
-export interface NotificationSettings {
-  emailEnabled: boolean;
-  emailServer: string;
-  emailPort: number;
-  emailSecure: boolean;
-  emailFrom: string;
-  slackEnabled: boolean;
-  slackWebhookUrl?: string;
-  teamsEnabled: boolean;
-  teamsWebhookUrl?: string;
-  webhookEnabled: boolean;
-  webhookUrl?: string;
-  webhookHeaders?: unknown;
-}
-
-export interface AllSettings {
-  general: GeneralSettings;
-  security: SecurityPolicy;
-  notifications: NotificationSettings;
-  alertRules: AlertRule[];
-}
-
 export type UpdateGeneralSettingsInput = Partial<GeneralSettings>;
 export type UpdateSecurityPolicyInput = Partial<SecurityPolicy>;
-export type UpdateNotificationSettingsInput = Partial<NotificationSettings>;
-export type UpdateAlertRuleInput = Partial<Omit<AlertRule, "id">>;
 
 /**
  * Data Policy: AI redaction rules and outbound data handling

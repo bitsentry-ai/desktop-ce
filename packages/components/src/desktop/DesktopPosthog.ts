@@ -99,7 +99,6 @@ const DESKTOP_ACTION_SUCCESS_EVENTS = new Map<string, string[]>([
   ['errorSources:triggerSync', ['source_sync_started']],
   ['settings:updateGeneral', ['settings_updated']],
   ['settings:updateSecurity', ['settings_updated']],
-  ['settings:updateNotifications', ['settings_updated']],
 ])
 
 let initialized = false

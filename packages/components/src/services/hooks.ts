@@ -49,7 +49,6 @@ const queryKeys = {
   settingsRoot: [CE_QUERY_KEY_PREFIX, 'settings'] as const,
   systemSettings: () => [...queryKeys.settingsRoot, 'system'] as const,
   securitySettings: () => [...queryKeys.settingsRoot, 'security'] as const,
-  integrationSettings: () => [...queryKeys.settingsRoot, 'integration'] as const,
   globalVariablesRoot: [CE_QUERY_KEY_PREFIX, 'global-variables'] as const,
   globalVariables: () => [...queryKeys.globalVariablesRoot, 'list'] as const,
 

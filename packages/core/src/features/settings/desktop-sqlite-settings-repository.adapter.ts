@@ -24,15 +24,6 @@ export class DesktopSqliteSettingsRepositoryAdapter
 {
   constructor(private readonly db: DesktopSettingsRepositoryDatabase) {}
 
-  async findByKey(key: string): Promise<SettingRecord | null> {
-    const record = await this.db.setting.findUnique({ where: { key } });
-    if (record === null) {
-      return null;
-    }
-
-    return this.toDomain(record);
-  }
-
   async findManyByKeys(keys: string[]): Promise<SettingRecord[]> {
     const records = await this.db.setting.findMany({
       where: { key: { in: keys } },

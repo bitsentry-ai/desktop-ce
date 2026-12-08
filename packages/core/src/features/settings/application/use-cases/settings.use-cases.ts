@@ -1,15 +1,9 @@
-import { isJsonInputObject, type JsonInputObject } from "../../../../shared/json";
 import type { SettingsUseCases } from "../ports/inbound";
 import type { SettingsRepositoryPort } from "../ports/outbound";
 import type {
-  AlertRule,
-  AllSettings,
   GeneralSettings,
-  NotificationSettings,
   SecurityPolicy,
-  UpdateAlertRuleInput,
   UpdateGeneralSettingsInput,
-  UpdateNotificationSettingsInput,
   UpdateSecurityPolicyInput,
 } from "../../contracts";
 import {
@@ -33,11 +27,6 @@ type GeneralSettingAssigner = (
 
 type SecurityPolicyAssigner = (
   policy: SecurityPolicy,
-  value: unknown,
-) => void;
-
-type NotificationSettingAssigner = (
-  settings: NotificationSettings,
   value: unknown,
 ) => void;
 
@@ -74,10 +63,7 @@ function normalizeLastUsedExternalSourceId(value: unknown): string | undefined {
 
 function settingUpdates(
   prefix: string,
-  input:
-    | UpdateGeneralSettingsInput
-    | UpdateSecurityPolicyInput
-    | UpdateNotificationSettingsInput,
+  input: UpdateGeneralSettingsInput | UpdateSecurityPolicyInput,
   userId: number,
 ): SettingUpdate[] {
   const updates: SettingUpdate[] = [];
@@ -218,56 +204,6 @@ const SECURITY_POLICY_ASSIGNERS = new Map<string, SecurityPolicyAssigner>(Object
     }); },
 } satisfies Record<string, SecurityPolicyAssigner>));
 
-const NOTIFICATION_SETTING_ASSIGNERS = new Map<string, NotificationSettingAssigner>(Object.entries({
-  emailEnabled: (settings, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      settings.emailEnabled = normalized;
-    }); },
-  emailFrom: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.emailFrom = normalized;
-    }); },
-  emailPort: (settings, value) =>
-    { assignNumberValue(value, (normalized) => {
-      settings.emailPort = normalized;
-    }); },
-  emailSecure: (settings, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      settings.emailSecure = normalized;
-    }); },
-  emailServer: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.emailServer = normalized;
-    }); },
-  slackEnabled: (settings, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      settings.slackEnabled = normalized;
-    }); },
-  slackWebhookUrl: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.slackWebhookUrl = normalized;
-    }); },
-  teamsEnabled: (settings, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      settings.teamsEnabled = normalized;
-    }); },
-  teamsWebhookUrl: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.teamsWebhookUrl = normalized;
-    }); },
-  webhookEnabled: (settings, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      settings.webhookEnabled = normalized;
-    }); },
-  webhookHeaders: (settings, value) => {
-    settings.webhookHeaders = value;
-  },
-  webhookUrl: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.webhookUrl = normalized;
-    }); },
-} satisfies Record<string, NotificationSettingAssigner>));
-
 function assignGeneralSetting(
   settings: GeneralSettings,
   key: string,
@@ -284,82 +220,6 @@ function assignSecurityPolicySetting(
 ): void {
   const assign = SECURITY_POLICY_ASSIGNERS.get(key);
   if (assign !== undefined) assign(policy, value);
-}
-
-function assignNotificationSetting(
-  settings: NotificationSettings,
-  key: string,
-  value: unknown,
-): void {
-  const assign = NOTIFICATION_SETTING_ASSIGNERS.get(key);
-  if (assign !== undefined) assign(settings, value);
-}
-
-interface AlertRuleFields {
-  id: string;
-  name: string;
-  enabled: boolean;
-  type: AlertRule["type"];
-  severity: string[];
-  channels: string[];
-  recipients: string[];
-}
-
-function alertRuleFields(value: JsonInputObject): AlertRuleFields | undefined {
-  const id = stringValue(value.id);
-  const name = stringValue(value.name);
-  const type = alertRuleType(value.type);
-  const severity = stringArrayValue(value.severity);
-  const channels = stringArrayValue(value.channels);
-  const recipients = stringArrayValue(value.recipients);
-  const enabled = booleanValue(value.enabled);
-
-  if (
-    id === undefined ||
-    name === undefined ||
-    type === undefined ||
-    severity === undefined ||
-    channels === undefined ||
-    recipients === undefined ||
-    enabled === undefined
-  ) {
-    return undefined;
-  }
-
-  return {
-    id,
-    name,
-    type,
-    severity,
-    channels,
-    recipients,
-    enabled,
-  };
-}
-
-function alertRuleValue(value: unknown): AlertRule | undefined {
-  if (!isJsonInputObject(value)) return undefined;
-  const fields = alertRuleFields(value);
-  if (fields === undefined) return undefined;
-
-  return {
-    ...fields,
-    conditions: value.conditions,
-  };
-}
-
-function alertRuleType(value: unknown): AlertRule["type"] | undefined {
-  if (
-    value === "vulnerability" ||
-    value === "threat" ||
-    value === "agent" ||
-    value === "scan" ||
-    value === "incident"
-  ) {
-    return value;
-  }
-
-  return undefined;
 }
 
 export class SettingsUseCasesImpl implements SettingsUseCases {
@@ -413,18 +273,6 @@ export class SettingsUseCasesImpl implements SettingsUseCases {
       },
       { key: "security.ipWhitelistEnabled", value: false, type: "boolean" },
       { key: "security.ipWhitelist", value: [], type: "json" },
-      { key: "notifications.emailEnabled", value: true, type: "boolean" },
-      { key: "notifications.emailServer", value: "localhost", type: "string" },
-      { key: "notifications.emailPort", value: 587, type: "number" },
-      { key: "notifications.emailSecure", value: false, type: "boolean" },
-      {
-        key: "notifications.emailFrom",
-        value: "noreply@bitsentry.local",
-        type: "string",
-      },
-      { key: "notifications.slackEnabled", value: false, type: "boolean" },
-      { key: "notifications.teamsEnabled", value: false, type: "boolean" },
-      { key: "notifications.webhookEnabled", value: false, type: "boolean" },
     ];
 
     const existingKeys = (
@@ -444,22 +292,6 @@ export class SettingsUseCasesImpl implements SettingsUseCases {
     await this.settingRepository.upsertMany(
       missingSettings.map((setting) => ({ ...setting, userId })),
     );
-  }
-
-  async getAllSettings(): Promise<AllSettings> {
-    const [general, security, notifications, alertRules] = await Promise.all([
-      this.getGeneralSettings(),
-      this.getSecurityPolicy(),
-      this.getNotificationSettings(),
-      this.getAlertRules(),
-    ]);
-
-    return {
-      general,
-      security,
-      notifications,
-      alertRules,
-    };
   }
 
   async getGeneralSettings(): Promise<GeneralSettings> {
@@ -599,124 +431,5 @@ export class SettingsUseCasesImpl implements SettingsUseCases {
     }
 
     return this.getSecurityPolicy();
-  }
-
-  async getNotificationSettings(): Promise<NotificationSettings> {
-    const settings =
-      await this.settingRepository.findByKeyPrefix("notifications.");
-
-    const notificationSettings: NotificationSettings = {
-      emailEnabled: true,
-      emailServer: "localhost",
-      emailPort: 587,
-      emailSecure: false,
-      emailFrom: "noreply@bitsentry.local",
-      slackEnabled: false,
-      teamsEnabled: false,
-      webhookEnabled: false,
-    };
-
-    for (const setting of settings) {
-      const key = setting.key.replace("notifications.", "");
-      assignNotificationSetting(notificationSettings, key, setting.value);
-    }
-
-    return notificationSettings;
-  }
-
-  async updateNotificationSettings(
-    input: UpdateNotificationSettingsInput,
-    userIdValue: number | string,
-  ): Promise<NotificationSettings> {
-    const userId = normalizeUserId(userIdValue);
-    const updates = settingUpdates("notifications", input, userId);
-
-    if (updates.length > 0) {
-      await this.settingRepository.upsertMany(updates);
-    }
-
-    return this.getNotificationSettings();
-  }
-
-  async getAlertRules(): Promise<AlertRule[]> {
-    const settings =
-      await this.settingRepository.findByKeyPrefix("alertRules.");
-    const rulesMap = new Map<string, AlertRule>();
-
-    for (const setting of settings) {
-      const match = setting.key.match(/^alertRules\.(.+)$/);
-      if (match === null) {
-        continue;
-      }
-
-      const ruleId = match[1];
-      const rule = alertRuleValue(setting.value);
-      if (rule !== undefined) {
-        rulesMap.set(ruleId, rule);
-      }
-    }
-
-    return Array.from(rulesMap.values());
-  }
-
-  async createAlertRule(
-    rule: Omit<AlertRule, "id">,
-    userIdValue: number | string,
-  ): Promise<AlertRule> {
-    const userId = normalizeUserId(userIdValue);
-    const ruleId = `rule_${String(Date.now())}`;
-    const fullRule: AlertRule = {
-      id: ruleId,
-      ...rule,
-    };
-
-    await this.settingRepository.upsert(
-      `alertRules.${ruleId}`,
-      fullRule,
-      "json",
-      userId,
-      `Alert rule: ${rule.name}`,
-    );
-
-    return fullRule;
-  }
-
-  async updateAlertRule(
-    ruleId: string,
-    input: UpdateAlertRuleInput,
-    userIdValue: number | string,
-  ): Promise<AlertRule> {
-    const userId = normalizeUserId(userIdValue);
-    const existing = await this.settingRepository.findByKey(
-      `alertRules.${ruleId}`,
-    );
-
-    if (existing === null) {
-      throw new Error(`Alert rule ${ruleId} not found`);
-    }
-
-    const existingRule = alertRuleValue(existing.value);
-    if (existingRule === undefined) {
-      throw new Error(`Alert rule ${ruleId} is invalid`);
-    }
-
-    const updatedRule: AlertRule = {
-      ...existingRule,
-      ...input,
-      id: ruleId,
-    };
-
-    await this.settingRepository.upsert(
-      `alertRules.${ruleId}`,
-      updatedRule,
-      "json",
-      userId,
-    );
-
-    return updatedRule;
-  }
-
-  deleteAlertRule(ruleId: string): Promise<void> {
-    return this.settingRepository.remove(`alertRules.${ruleId}`);
   }
 }

@@ -696,67 +696,6 @@ export interface CreateReport {
   parameters: JsonObject;
 }
 
-// Integrations
-export enum IntegrationType {
-  SONARQUBE = "SONARQUBE",
-  OWASP_ZAP = "OWASP_ZAP",
-  DEPENDENCY_CHECK = "DEPENDENCY_CHECK",
-  METASPLOIT = "METASPLOIT",
-  TESTSSL = "TESTSSL",
-  SIEM = "SIEM",
-  SOAR = "SOAR",
-  SLACK = "SLACK",
-  EMAIL = "EMAIL",
-}
-
-export enum IntegrationStatus {
-  ACTIVE = "ACTIVE",
-  INACTIVE = "INACTIVE",
-  ERROR = "ERROR",
-  MAINTENANCE = "MAINTENANCE",
-}
-
-export interface IntegrationHealth {
-  id: string;
-  integrationId: string;
-  status: string;
-  responseTime?: number;
-  lastChecked: string;
-  errors?: JsonObject;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Integration {
-  id: string;
-  name: string;
-  type: IntegrationType;
-  status: IntegrationStatus;
-  configuration: JsonObject;
-  credentials?: JsonObject;
-  healthCheck?: IntegrationHealth;
-  lastSync?: string;
-  errors?: JsonObject;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface IntegrationQuery {
-  type?:
-    | "EMAIL"
-    | "SONARQUBE"
-    | "OWASP_ZAP"
-    | "DEPENDENCY_CHECK"
-    | "METASPLOIT"
-    | "TESTSSL"
-    | "SIEM"
-    | "SOAR"
-    | "SLACK";
-  status?: "ERROR" | "MAINTENANCE" | "ACTIVE" | "INACTIVE";
-  page?: number;
-  limit?: number;
-}
-
 // Settings
 export interface SystemSetting {
   key: string;
@@ -800,39 +739,6 @@ export interface SecurityPolicyDto {
   twoFactorEnforcementMode: "warn" | "block";
   ipWhitelistEnabled: boolean;
   ipWhitelist: string[];
-}
-
-export interface NotificationSettingsDto {
-  emailEnabled: boolean;
-  emailServer: string;
-  emailPort: number;
-  emailSecure: boolean;
-  emailFrom: string;
-  slackEnabled: boolean;
-  slackWebhookUrl?: string;
-  teamsEnabled: boolean;
-  teamsWebhookUrl?: string;
-  webhookEnabled: boolean;
-  webhookUrl?: string;
-  webhookHeaders?: Record<string, string>;
-}
-
-export interface AlertRuleDto {
-  id: string;
-  name: string;
-  enabled: boolean;
-  type: "vulnerability" | "threat" | "agent" | "scan" | "incident";
-  severity: string[];
-  channels: string[];
-  recipients: string[];
-  conditions: JsonObject;
-}
-
-export interface AllSettingsDto {
-  general: GeneralSettingsDto;
-  security: SecurityPolicyDto;
-  notifications: NotificationSettingsDto;
-  alertRules: AlertRuleDto[];
 }
 
 // LLM Provider Types
@@ -896,17 +802,6 @@ export interface TestConnectionResponse {
   latencyMs: number;
   responseText: string;
   requestId: string;
-}
-
-export interface UserSettings {
-  userId: number;
-  theme: "light" | "dark" | "system";
-  language: string;
-  timezone: string;
-  emailNotifications: boolean;
-  slackNotifications: boolean;
-  dashboardLayout: JsonObject;
-  preferences: JsonObject;
 }
 
 // Audit Logs
