@@ -44,6 +44,7 @@
     "desktop:start": "pnpm --filter @bitsentry-ce/desktop start",
     "desktop:package": "pnpm run build:packages && pnpm --filter @bitsentry-ce/desktop package",
     "desktop:test": "pnpm --filter @bitsentry-ce/desktop test",
+    "test:eval": "pnpm --filter @bitsentry-ce/desktop test:eval",
     "desktop:test:plugin-installation": "pnpm --filter @bitsentry-ce/desktop test:plugin-installation",
     "desktop:test:cli": "pnpm --filter @bitsentry-ce/desktop test:cli-smoke",
     "desktop:test:cli:stress": "pnpm --filter @bitsentry-ce/desktop test:cli-stress",

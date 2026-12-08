@@ -15,8 +15,10 @@
     "src/preload/**/*",
     "src/shared/**/*",
     "src/renderer/src/**/*",
+    "evals/**/*.ts",
     "electron.vite.config.ts",
     "vitest.config.ts",
-    "vitest.browser.config.ts"
+    "vitest.browser.config.ts",
+    "vitest.eval.config.ts"
   ]
 }

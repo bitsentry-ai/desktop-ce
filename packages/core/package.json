@@ -264,6 +264,10 @@
     "./test/runbook-gateway-contract": {
       "types": "./tests/runbook-gateway.contract.ts",
       "default": "./tests/runbook-gateway.contract.ts"
+    },
+    "./evals": {
+      "types": "./evals/index.ts",
+      "default": "./evals/index.ts"
     }
   },
   "scripts": {
