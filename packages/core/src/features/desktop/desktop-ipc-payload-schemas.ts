@@ -413,10 +413,6 @@ export function createDesktopIpcPayloadValidator(
       data: looseObjectSchema,
       userId: z.number().int().positive().optional(),
     }),
-    "settings:updateNotifications": z.object({
-      data: looseObjectSchema,
-      userId: z.number().int().positive().optional(),
-    }),
     "globals:create": z.object({
       key: z.string().min(1),
       value: z.string().optional(),
@@ -434,18 +430,6 @@ export function createDesktopIpcPayloadValidator(
     }),
     "globals:delete": z.object({
       id: z.string().min(1),
-    }),
-    "settings:createAlertRule": z.object({
-      rule: looseObjectSchema,
-      userId: z.number().int().positive().optional(),
-    }),
-    "settings:updateAlertRule": z.object({
-      ruleId: z.string().min(1),
-      data: looseObjectSchema,
-      userId: z.number().int().positive().optional(),
-    }),
-    "settings:deleteAlertRule": z.object({
-      ruleId: z.string().min(1),
     }),
     "settings:initializeDefaults": z
       .object({
@@ -623,12 +607,9 @@ export function createDesktopIpcPayloadValidator(
   const noPayloadChannels: DesktopRpcChannel[] = [
     "plugins:list",
     "plugins:listConnections",
-    "settings:getAll",
     "settings:getGeneral",
     "settings:getSecurity",
-    "settings:getNotifications",
     "globals:list",
-    "settings:getAlertRules",
   ];
 
   for (const channel of noPayloadChannels) {

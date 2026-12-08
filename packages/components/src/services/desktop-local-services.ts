@@ -38,9 +38,7 @@ import type {
   AgentStartRequest,
 } from './contracts'
 import type {
-  AllSettingsDto,
   GeneralSettingsDto,
-  NotificationSettingsDto,
   SecurityPolicyDto,
 } from '../types/api.types'
 
@@ -393,17 +391,11 @@ export function createDesktopLocalBitsentryServices({
       async getSecuritySettings() {
         return ipcInvoke<SecurityPolicyDto>('settings:getSecurity')
       },
-      async getIntegrationSettings() {
-        return ipcInvoke<AllSettingsDto>('settings:getAll')
-      },
       async updateSystemSettings(data) {
         return ipcInvoke<GeneralSettingsDto>('settings:updateGeneral', { data, userId: 1 })
       },
       async updateSecuritySettings(data) {
         return ipcInvoke<SecurityPolicyDto>('settings:updateSecurity', { data, userId: 1 })
-      },
-      async updateNotificationSettings(data) {
-        return ipcInvoke<NotificationSettingsDto>('settings:updateNotifications', { data, userId: 1 })
       },
     },
 

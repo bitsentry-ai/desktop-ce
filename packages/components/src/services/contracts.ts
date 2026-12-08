@@ -10,7 +10,6 @@ import type {
 } from "../chat/types";
 import type { SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
 import type {
-  AllSettingsDto,
   AuditLog,
   AuditLogQuery,
   EmailOtpRequest,
@@ -22,7 +21,6 @@ import type {
   MagicLinkResponse,
   MagicLinkVerifyRequest,
   MagicLinkVerifyResponse,
-  NotificationSettingsDto,
   SecurityPolicyDto,
   ThreatIntelligenceDto,
   User,
@@ -311,16 +309,12 @@ export interface VulnerabilitiesServicePort {
 export interface SettingsServicePort {
   getSystemSettings(): Promise<SystemSettingsView>;
   getSecuritySettings(): Promise<SecurityPolicyDto>;
-  getIntegrationSettings(): Promise<AllSettingsDto>;
   updateSystemSettings(
     data: Partial<GeneralSettingsDto>,
   ): Promise<GeneralSettingsDto>;
   updateSecuritySettings(
     data: Partial<SecurityPolicyDto>,
   ): Promise<SecurityPolicyDto>;
-  updateNotificationSettings(
-    data: Partial<NotificationSettingsDto>,
-  ): Promise<NotificationSettingsDto>;
 }
 
 export interface UsersServicePort {
