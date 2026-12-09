@@ -201,9 +201,9 @@ function AdvancedFields({ open, onOpenChange, children }: { open: boolean; onOpe
  * Whether the add/edit form shows. Once connections exist, adding one is on demand (Add connection), so the saved
  * connections lead the page; with none yet, the form is the page's main content.
  */
-function useConnectionForm(rowCount: number, editing: boolean, startNew: boolean) {
+function useConnectionForm(rowCount: number, loaded: boolean, editing: boolean, startNew: boolean) {
   const [addOpen, setAddOpen] = useState(false);
-  const formVisible = editing || addOpen || startNew || rowCount === 0;
+  const formVisible = editing || addOpen || startNew || (loaded && rowCount === 0);
   const showCancel = editing || (addOpen && rowCount > 0);
   return { addOpen, setAddOpen, formVisible, showCancel };
 }
@@ -378,7 +378,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [draftPluginId, setDraftPluginId] = useState("");
   const [draft, setDraft] = useState<{ id: number; connectionId: string | null; focusName: boolean }>({ id: 0, connectionId: null, focusName: false });
   const editingId = draft.connectionId;
-  const { setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, editingId !== null, startNew);
+  const { setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, listLoaded, editingId !== null, startNew);
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
   const plugins = catalog.data ?? [];

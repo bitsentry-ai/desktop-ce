@@ -186,6 +186,23 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('keeps the add form closed while connections load and after existing ones arrive', async () => {
+    const list = deferred<IntegrationConnection[]>()
+    const { service } = createConnectionService()
+    render(<IntegrationConnectionsPanel service={{ ...service, list: () => list.promise }} />)
+
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(screen.queryByRole('region', { name: 'settings.integrationConnections.addHeading' })).toBeNull()
+    expect(screen.queryByLabelText('settings.integrationConnections.name')).toBeNull()
+
+    await act(async () => { list.resolve(describeRows([{ ...storedConnection, enabled: true }])) })
+
+    const connections = await screen.findByRole('region', { name: 'settings.integrationConnections.connectionsHeading' })
+    expect(within(connections).getByText('Disabled')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'settings.integrationConnections.addHeading' })).toBeNull()
+    expect(screen.queryByLabelText('settings.integrationConnections.name')).toBeNull()
+  })
+
   it('offers only plugins that declare a connection contract', async () => {
     const { service } = createConnectionService([ticketing, withoutPersistence, helpdesk])
     render(<IntegrationConnectionsPanel service={service} />)
@@ -214,7 +231,7 @@ describe('IntegrationConnectionsPanel', () => {
       remove: async () => undefined,
     }
 
-    render(<IntegrationConnectionsPanel service={service} />)
+    render(<IntegrationConnectionsPanel service={service} startNew />)
     await screen.findByLabelText('Service URL')
     fill('settings.integrationConnections.name', 'Production')
     fill('Service URL', 'https://tickets.example/api')
