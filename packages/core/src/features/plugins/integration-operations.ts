@@ -5,7 +5,7 @@ import { readNamesResource } from "./integration-resources";
 import { buildPluginInputSchema } from "./desktop-plugin-registry";
 import type { ItopTicketMapping } from "./itop-ticket-mapping";
 import type { IntegrationConnection } from "./integration-connections";
-import { customerReportOrigin, ticketWriteOperationSchema } from "./itop-ticket-mapping";
+import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, ticketWriteOperationSchema } from "./itop-ticket-mapping";
 import { readItopTicketState } from "./read-itop-ticket-state";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "./plugins.types";
 import {
@@ -64,27 +64,45 @@ export function validateWrite(runtime: IntegrationWriteRuntime, request: Integra
   return input;
 }
 
-function lifecycleTransition(runtime: IntegrationWriteRuntime, ticketOperation: IntegrationWriteMeta["ticketOperation"]) {
-  return Object.entries(runtime.connection.ticketMapping?.stimuli ?? {}).find(([name]) => name === ticketOperation)?.[1];
+function lifecycleTransition(mapping: ItopTicketMapping, ticketOperation: IntegrationWriteMeta["ticketOperation"]) {
+  return Object.entries(mapping.stimuli).find(([name]) => name === ticketOperation)?.[1];
+}
+
+/**
+ * The configured mapping for its own class, and stock iTop ticket rules for every other class on the connection. A write
+ * without a class targets UserRequest, as the iTop plugin defaults it.
+ */
+function itopMapping(connection: IntegrationConnection, input: JsonInputObject) {
+  return itopTicketMappingFor(connection.ticketMapping, typeof input.class === "string" ? input.class : "UserRequest");
+}
+
+/**
+ * The close stimulus closes the ticket, even when the mapping also uses it to resolve. Any stimulus the mapping does not
+ * name as an assign, acknowledge or resolve step may close it too.
+ */
+function mayClose(mapping: ItopTicketMapping, stimulus: unknown) {
+  if (stimulus === mapping.stimuli.close?.stimulus) return true;
+  return ![mapping.stimuli.assign, mapping.stimuli.acknowledge, mapping.stimuli.resolve].some((transition) => transition?.stimulus === stimulus);
 }
 
 export function classify(runtime: IntegrationWriteRuntime, request: IntegrationWriteRequest, ticketOperation: IntegrationWriteMeta["ticketOperation"]) {
-  const mapping = runtime.connection.ticketMapping;
-  const fields = runtime.plugin.id === "itop" ? jsonObjectSchema.parse(request.input.fields ?? {}) : {};
-  if (runtime.plugin.id === "itop") {
-    if (mapping === undefined || request.input.class !== mapping.className) throw new Error("Configure a matching ticket mapping before approving writes.");
-    // Direct state changes bypass configured lifecycle semantics and are never approved. The state attribute is
+  const mapping = runtime.plugin.id === "itop" ? itopMapping(runtime.connection, request.input) : undefined;
+  const fields = mapping === undefined ? {} : jsonObjectSchema.parse(request.input.fields ?? {});
+  if (mapping !== undefined) {
+    if (typeof request.input.class === "string" && isItopParentTicketClass(request.input.class)) throw new Error("Name the ticket's own class, such as UserRequest or Incident, not Ticket.");
+    // Direct state changes bypass lifecycle stimuli and are never approved. The state attribute is
     // configurable per connection, so both it and the common `status` name are refused.
     if (["status", mapping.statusField].some((attribute) => attribute in fields)) throw new Error("Use a configured lifecycle operation to change ticket status.");
-    // A lifecycle write must come from the configured operation whose stimulus it carries.
-    if (request.actionId === "apply_stimulus" && lifecycleTransition(runtime, ticketOperation)?.stimulus !== request.input.stimulus) throw new Error("This lifecycle transition is not configured.");
+    // A ticket operation, and any stimulus on the configured class, must carry the stimulus its operation maps.
+    // iTop itself refuses a stimulus that the object's current state does not allow.
+    const configured = mapping === runtime.connection.ticketMapping;
+    if (request.actionId === "apply_stimulus" && (configured || ticketOperation !== undefined) && lifecycleTransition(mapping, ticketOperation)?.stimulus !== request.input.stimulus) throw new Error("This lifecycle transition is not configured.");
     // Whatever remains must be mapped, and the configured required fields must be present, even if the preview was made earlier.
     validateTicketFields(mapping, request, fields);
   }
   return {
-    publicUpdate: runtime.plugin.id === "outline" || (mapping !== undefined && mapping.publicLogField in fields),
-    requiresCloseRequest: runtime.plugin.id === "itop" && request.actionId === "apply_stimulus"
-      && (ticketOperation === "close" || request.input.stimulus === mapping?.stimuli.close?.stimulus),
+    publicUpdate: runtime.plugin.id === "outline" || (mapping !== undefined && itopPublicLogFields(mapping).some((field) => field in fields)),
+    requiresCloseRequest: mapping !== undefined && request.actionId === "apply_stimulus" && (ticketOperation === "close" || mayClose(mapping, request.input.stimulus)),
   };
 }
 
@@ -98,9 +116,12 @@ function assertUnchanged(runtime: IntegrationWriteRuntime, operation: Integratio
 /** A lifecycle change is checked against the ticket's state now, not the state seen at preview time. */
 export async function assertTicketState(runtime: IntegrationWriteRuntime, operation: IntegrationOperation) {
   if (runtime.plugin.id !== "itop" || operation.actionId !== "apply_stimulus") return;
-  const mapping = runtime.connection.ticketMapping;
-  const transition = lifecycleTransition(runtime, operation.ticketOperation);
-  if (mapping === undefined || transition === undefined || transition.stimulus !== operation.input.stimulus || transition.from === undefined) throw new Error("Ticket mapping changed. Create a new preview.");
+  const mapping = itopMapping(runtime.connection, operation.input);
+  const configured = mapping === runtime.connection.ticketMapping;
+  if (!configured && operation.ticketOperation === undefined) return;
+  const transition = lifecycleTransition(mapping, operation.ticketOperation);
+  if (transition === undefined || transition.stimulus !== operation.input.stimulus) throw new Error("Ticket mapping changed. Create a new preview.");
+  if (transition.from === undefined) return;
   let state: string | undefined;
   try {
     const read = await runtime.read({ connectionId: operation.connectionId, actionId: "get_object", input: { class: mapping.className, id: operation.input.id, outputFields: mapping.statusField } });
@@ -117,12 +138,12 @@ export async function assertTicketState(runtime: IntegrationWriteRuntime, operat
  * customer-visible field. Both products check this before a proposal is saved.
  */
 export function assertCustomerReportWrite(runtime: Pick<IntegrationWriteRuntime, "connection" | "plugin">, request: IntegrationWriteRequest, meta: IntegrationWriteMeta, report: CustomerReport) {
-  const mapping = runtime.connection.ticketMapping;
-  if (runtime.plugin.id !== "itop" || mapping === undefined || request.actionId !== "create_object" || meta.ticketOperation !== "create") {
+  if (runtime.plugin.id !== "itop" || request.actionId !== "create_object" || meta.ticketOperation !== "create") {
     throw new Error("A customer report can only be attached to a new iTop ticket.");
   }
+  const mapping = itopMapping(runtime.connection, request.input);
   const fields = jsonObjectSchema.parse(request.input.fields ?? {});
-  if (mapping.publicLogField in fields) throw new Error("A customer report ticket cannot write the public log.");
+  if (itopPublicLogFields(mapping).some((field) => field in fields)) throw new Error("A customer report ticket cannot write the public log.");
   const entry = z.object({ add_item: z.object({ message: z.string(), format: z.literal("text") }).strict() }).strict().safeParse(fields[mapping.internalLogField]);
   if (!entry.success || entry.data.add_item.message !== customerReportProvenance(report)) throw new Error("The customer report must be recorded unchanged in the private log.");
   // The ticket origin, when the connection maps one, must say how the report arrived.
@@ -269,7 +290,7 @@ export class IntegrationOperationService {
   async approve(threadId: string, id: string, closeRequested: boolean): Promise<IntegrationOperation> {
     const operation = await this.owned(threadId, id);
     if (operation.status !== "proposed") return operation;
-    if (operation.requiresCloseRequest && !closeRequested) throw new Error("Closing requires an explicit engineer request.");
+    if (operation.requiresCloseRequest && !closeRequested) throw new Error("This change can close the ticket, so it needs an explicit engineer request.");
     const runtime = await this.resolve(operation.connectionId);
     assertUnchanged(runtime, operation);
     validateWrite(runtime, operation);
@@ -378,22 +399,24 @@ export function remoteWriteOutcome(result: DesktopPluginExecutionResult, request
   return { status: "failed", result: result.data, message: reasons.get(result.status) ?? "remote_rejected" };
 }
 
+const itopAttributeName = /^[A-Za-z]\w*$/;
+
 function validateTicketFields(mapping: ItopTicketMapping, request: IntegrationWriteRequest, fields: JsonObject) {
   const operations: Array<keyof ItopTicketMapping["requiredFields"]> = [];
   if (request.actionId === "create_object") operations.push("create");
   for (const operation of ["acknowledge", "assign", "resolve", "close"] as const) {
     if (request.actionId === "apply_stimulus" && request.input.stimulus === mapping.stimuli[operation]?.stimulus) operations.push(operation);
   }
-  for (const [operation, field] of [["internal_log", mapping.internalLogField], ["public_log", mapping.publicLogField]] as const) {
+  const logFields: Array<["internal_log" | "public_log", string]> = [["internal_log", mapping.internalLogField], ...itopPublicLogFields(mapping).map((field): ["public_log", string] => ["public_log", field])];
+  for (const [operation, field] of logFields) {
     if (field in fields) {
       operations.push(operation);
       z.object({ add_item: z.object({ message: z.string().trim().min(1), format: z.literal("text") }).strict() }).strict().parse(fields[field]);
     }
   }
-  const allowed = new Set([...Object.values(mapping.fields), mapping.internalLogField, mapping.publicLogField, ...(mapping.originField === undefined ? [] : [mapping.originField])]);
-  if (Object.keys(fields).some((field) => !allowed.has(field))) throw new Error("Use only configured ticket field mappings.");
+  if (Object.keys(fields).some((field) => !itopAttributeName.test(field))) throw new Error("Use only iTop attribute names as ticket fields.");
   const missing = operations.flatMap((operation) => mapping.requiredFields[operation]).filter((key) => {
-    const value = fields[mapping.fields[key]];
+    const value = fields[Object.hasOwn(mapping.fields, key) ? mapping.fields[key] : key];
     return value === undefined || value === null || value === "";
   });
   if (missing.length) throw new Error(`Required ticket fields are missing: ${Array.from(new Set(missing)).join(", ")}`);

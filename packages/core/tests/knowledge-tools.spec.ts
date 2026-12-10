@@ -140,11 +140,10 @@ describe('searching earlier ticket solutions', () => {
     expect(reads).toEqual([{ connectionId: outlineConnection, actionId: 'search_documents', input: { query: 'failover', limit: 10, offset: 0 } }])
   })
 
-  it('still asks for a ticket mapping before searching tickets', async () => {
-    const { reads, result } = await search('logon', undefined)
+  it('searches solved stock UserRequest tickets when the connection maps none', async () => {
+    const { reads } = await search('logon', undefined)
 
-    expect(reads).toEqual([])
-    expect(result.error).toContain('Configure the ticket class')
+    expect(reads).toMatchObject([{ actionId: 'list_objects', input: { class: 'UserRequest', query: "SELECT UserRequest WHERE (title LIKE '%logon%' OR solution LIKE '%logon%') AND status IN ('resolved', 'closed')" } }])
   })
 
   it('treats resolved and closed as the solved states when a mapping says nothing', () => {

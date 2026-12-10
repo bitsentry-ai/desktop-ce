@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
 import type { IntegrationResource } from "../plugins/integration-resources";
 import { linkedResourceRead } from "../plugins/integration-resources";
+import { itopTicketMappingFor } from "../plugins/itop-ticket-mapping";
 import { runIntegrationTool } from "./integration-tools";
 
 export async function selectedKnowledge(context: HostToolContext): Promise<IntegrationResource[]> {
@@ -47,8 +48,8 @@ export async function searchKnowledge(context: HostToolContext, input: z.infer<t
   const connection = (await context.integrationConnections?.list() ?? []).find((row) => row.id === input.connectionId);
   if (!connection) return { error: "Select a configured knowledge connection." };
   if (connection.pluginId === "outline") return runIntegrationTool(context.integrationConnections, await context.pluginRuntime?.listPlugins() ?? [], { connectionId: input.connectionId, actionId: "search_documents", input: { query: input.query, limit: input.limit, offset: 0 } }, "read");
-  const mapping = connection.ticketMapping;
-  if (!mapping) return { error: "Configure the ticket class and optional solution/resolution/rootCause field mappings before historical ticket search." };
+  if (connection.pluginId !== "itop") return { error: "Historical search works on iTop and Outline connections." };
+  const mapping = itopTicketMappingFor(connection.ticketMapping);
   const fields = [...new Set([mapping.titleField, ...["solution", "resolution", "rootCause"].flatMap((key) => mapping.fields[key] ? [mapping.fields[key]] : [])])];
   const escaped = oqlEscape(input.query);
   const predicate = fields.map((field) => `${field} LIKE '%${escaped}%'`).join(" OR ");

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { buildPluginInputSchema } from "../plugins/desktop-plugin-registry";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "../plugins/plugins.types";
 import type { IntegrationConnection } from "../plugins/integration-connections";
-import type { TicketWriteOperation } from "../plugins/itop-ticket-mapping";
+import { isItopParentTicketClass, isItopTicketClass, type TicketWriteOperation } from "../plugins/itop-ticket-mapping";
 import type { ToolResult } from "./types";
 import { OrchestrationError } from "./shared/effect-orchestration";
 import { CustomerReportLinkError } from "../plugins/customer-reports";
@@ -34,7 +34,8 @@ export interface IntegrationToolsPort {
 
 const MAX_RESULT_CHARS = 32_000;
 const deniedActions = new Set(["delete_object", "delete_document"]);
-const ticketWriteActions = new Set(["create_object", "update_object", "apply_stimulus"]);
+/** Creates and lifecycle changes of the mapped class carry its required fields and source states, so only ticket_operation makes them. */
+const mappedTicketOnlyActions = new Set(["create_object", "apply_stimulus"]);
 function error(code: string, message: string, fields?: string[]): ToolResult {
   return { error: JSON.stringify({ code, message, ...(fields ? { fields } : {}) }) };
 }
@@ -59,15 +60,16 @@ export interface IntegrationToolOptions {
 }
 
 /**
- * Generic previews must not bypass ticket_operation's required fields and lifecycle checks:
- * without a ticket mapping no iTop write is proposed, and with one the mapped class is off limits.
+ * Generic previews must not bypass the required fields and lifecycle states a connection maps for its own ticket
+ * class, so that class goes through ticket_operation. Every other class follows the stock iTop rules at approval.
  */
 function genericWriteRefusal(connection: IntegrationConnection, action: DesktopPluginDescriptor["actions"][number], request: IntegrationActionInput, options: IntegrationToolOptions): ToolResult | undefined {
   if (connection.pluginId !== "itop" || options.ticketOperation !== undefined) return undefined;
-  const mapping = connection.ticketMapping;
-  if (!mapping) return error("TICKET_MAPPING_REQUIRED", "This iTop connection has no ticket mapping, so no generic write can be proposed. Ask the engineer to configure the ticket field and lifecycle mapping on the connection, then use ticket_operation.");
   const requestedClass = request.input.class ?? action.fields.find((field) => field.key === "class")?.defaultValue;
-  if (ticketWriteActions.has(action.id) && typeof requestedClass === "string" && requestedClass.toLowerCase() === mapping.className.toLowerCase()) {
+  if (typeof requestedClass === "string" && isItopParentTicketClass(requestedClass)) return error("CLARIFICATION_REQUIRED", "Name the ticket's own class, such as UserRequest or Incident, not Ticket.", ["class"]);
+  const mapping = connection.ticketMapping;
+  if (!mapping) return undefined;
+  if (mappedTicketOnlyActions.has(action.id) && typeof requestedClass === "string" && requestedClass.toLowerCase() === mapping.className.toLowerCase()) {
     return error("USE_TICKET_OPERATION", `${mapping.className} tickets on this connection must go through ticket_operation, which applies the configured required fields and lifecycle states. Do not retry with propose_integration_write.`);
   }
   return undefined;
@@ -81,7 +83,7 @@ function staleUpdateRefusal(connection: IntegrationConnection, request: Integrat
 
 /** A retained ticket observation needs complete state; lifecycle prechecks remain partial and uncaptured. */
 function retainedReadInput(connection: IntegrationConnection, action: DesktopPluginDescriptor["actions"][number], input: JsonInputObject, options: IntegrationToolOptions) {
-  const mappedTicket = connection.pluginId === "itop" && connection.ticketMapping !== undefined && input.class === connection.ticketMapping.className;
+  const mappedTicket = connection.pluginId === "itop" && typeof input.class === "string" && isItopTicketClass(connection.ticketMapping, input.class);
   const retainCompleteTicket = options.capture !== false && mappedTicket && action.fields.some((field) => field.key === "outputFields") &&
     (action.id === "get_object" || action.id === "list_objects");
   if (retainCompleteTicket) return { ...input, outputFields: "*" };
@@ -213,6 +215,6 @@ async function saveProposal(propose: NonNullable<IntegrationToolsPort["proposeWr
   catch (cause) {
     // A customer report refusal tells the agent what the engineer must resolve first.
     if (cause instanceof CustomerReportLinkError) return error(cause.code, cause.message);
-    return error("PROPOSAL_UNAVAILABLE", "The write proposal could not be saved. Check the connection and ticket mapping; no write was attempted.");
+    return error("PROPOSAL_UNAVAILABLE", "The write proposal could not be saved, so no write was attempted. Check the connection, the class and the fields.");
   }
 }

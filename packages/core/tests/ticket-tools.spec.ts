@@ -102,6 +102,64 @@ describe('ticket operations', () => {
     })
   })
 
+  it('previews an Incident with lookups and link lists on a connection that maps UserRequest', async () => {
+    const { context } = remote()
+    const fields = {
+      title: 'Payment API latency', org_id: { name: 'BitSentry' }, caller_id: { first_name: 'itop', name: 'poc' }, escalation_flag: 'yes',
+      contacts_list: [{ contact_id: 14044, role_code: 'manual' }], parent_problem_id: 80085,
+    }
+
+    const { error, preview } = await run(context, { connectionId: production, operation: 'create', class: 'Incident', fields })
+
+    expect(error).toBeUndefined()
+    expect(preview).toMatchObject({ requiresApproval: true, input: { class: 'Incident', fields } })
+  })
+
+  it('refuses a write on the parent Ticket class, named or taken from a linked card', async () => {
+    const { context } = remote([stored(production, '13', { ref: 'T-000013', className: 'Ticket' })])
+
+    await expect(run(context, { connectionId: production, operation: 'assign', class: 'Ticket', ticketId: '13', fields: { agent: 14 } })).resolves.toMatchObject({ error: { fields: ['class'] } })
+    await expect(run(context, { connectionId: production, operation: 'internal_log', ticketId: 'T-000013', message: 'Note' })).resolves.toMatchObject({ error: { fields: ['class'] } })
+  })
+
+  it('writes a stock class under its iTop spelling', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', class: 'incident', fields: { title: 'x' } })).resolves.toMatchObject({ preview: { input: { class: 'Incident' } } })
+  })
+
+  it('still refuses field names that are not iTop attribute names', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', class: 'Incident', fields: { title: 'x', 'caller id': 3 } })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED', fields: ['caller id'] },
+    })
+  })
+
+  it('refuses a status field and points to the lifecycle operations', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', class: 'Incident', fields: { title: 'x', status: 'closed' } })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED', fields: ['status'] },
+    })
+  })
+
+  it('reports a public log write as public whichever operation carries it', async () => {
+    const { context } = remote()
+
+    const { preview } = await run(context, { connectionId: production, operation: 'internal_log', ticketId: '12', message: 'Note', fields: { public_log: { add_item: { message: 'Visible', format: 'text' } } } })
+
+    expect(preview).toMatchObject({ publicUpdate: true })
+  })
+
+  it('accepts the iTop attribute name for a required field the mapping names by alias', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', fields: { title: 'API outage', caller_id: { email: 'ana@example.com' } } })).resolves.toMatchObject({
+      error: undefined, preview: { input: { class: 'UserRequest', fields: { title: 'API outage', caller_id: { email: 'ana@example.com' } } } },
+    })
+  })
+
   it('appends public log entries in text format and explicitly identifies the audience', async () => {
     const { context } = remote()
 
@@ -137,11 +195,11 @@ describe('ticket operations', () => {
     })
   })
 
-  it('asks for the allowed source states when a lifecycle has none configured', async () => {
+  it('previews a lifecycle with no source states configured and leaves the state check to iTop', async () => {
     const { context } = remote()
 
-    await expect(run(context, { connectionId: staging, operation: 'resolve', ticketId: '12' })).resolves.toEqual({
-      error: expect.objectContaining({ code: 'CLARIFICATION_REQUIRED', fields: ['resolve'] }), preview: undefined,
+    await expect(run(context, { connectionId: staging, operation: 'resolve', ticketId: '12' })).resolves.toMatchObject({
+      error: undefined, preview: { status: 'preview', requiresApproval: true },
     })
   })
 
@@ -199,6 +257,20 @@ const stored = (connectionId: string, externalId: string, state: IntegrationReso
 const assign = { operation: 'assign', ticketId: 'R-000013', fields: { agent: 14 } }
 
 describe('a ticket reference in a write', () => {
+  it('writes to the class a linked reference was read with, and never to another class', async () => {
+    const { context } = remote([stored(production, '83', { ref: 'I-000083', className: 'Incident' })])
+    const note = { connectionId: production, operation: 'internal_log', ticketId: 'I-000083', message: 'Checked logs' }
+
+    await expect(run(context, note)).resolves.toMatchObject({ error: undefined, preview: { input: { class: 'Incident', id: 83 } } })
+    await expect(run(context, { ...note, class: 'UserRequest' })).resolves.toMatchObject({ error: { fields: ['ticketId'] } })
+  })
+
+  it('treats a linked card saved without a class as the mapped class', async () => {
+    const { context } = remote([stored(production, '13', { ref: 'R-000013', status: 'new' })])
+
+    await expect(run(context, { connectionId: production, operation: 'internal_log', class: 'Incident', ticketId: 'R-000013', message: 'Note' })).resolves.toMatchObject({ error: { fields: ['ticketId'] } })
+  })
+
   it('resolves to the numeric id of the one ticket this conversation linked on that connection', async () => {
     const { context, received } = remote([stored(production, '13', { ref: 'R-000013', status: 'new' })])
 

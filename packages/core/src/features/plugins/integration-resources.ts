@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { IntegrationConnection } from "./integration-connections";
 import type { DesktopPluginStoredAuthStore } from "./desktop-plugin-auth-store";
 import { observeTicketDeadlines } from "./ticket-deadlines";
+import { isItopTicketClass, itopTicketMappingFor, sameItopClass } from "./itop-ticket-mapping";
 export const integrationResourceSchema = z.object({
   threadId: z.string().min(1), connectionId: z.uuid(), connectionName: z.string(),
   resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200),
@@ -60,7 +61,7 @@ function ticketStateKeys(mapping: IntegrationConnection["ticketMapping"]): strin
   return [...new Set([mapping.referenceField, mapping.statusField, ...assigned])];
 }
 /** `ticketClass` is the class the link was stored with; a later change of the mapping must not make an existing link unreadable. */
-export function extractIntegrationResources(threadId: string, connection: Pick<IntegrationConnection, "id" | "name" | "pluginId" | "target" | "ticketMapping">, raw: unknown, ticketClass?: string): IntegrationResource[] {
+export function extractIntegrationResources(threadId: string, connection: Pick<IntegrationConnection, "id" | "name" | "pluginId" | "target" | "ticketMapping">, raw: unknown, ticketClass?: string, linkedTicketClass = false): IntegrationResource[] {
   const data = record(raw);
   const now = new Date().toISOString();
   const common = { threadId, connectionId: connection.id, connectionName: connection.name, observedAt: now };
@@ -69,15 +70,18 @@ export function extractIntegrationResources(threadId: string, connection: Pick<I
       const object = record(value); const fields = record(object.fields);
       const externalId = text(object.key);
       const className = text(object.class) || key.split("::")[0];
-      if (![ticketClass ?? connection.ticketMapping?.className ?? "UserRequest", "Incident", "Ticket"].includes(className)) return [];
+      if (ticketClass !== undefined && !sameItopClass(className, ticketClass)) return [];
+      // Only tickets become ticket cards: an Organization or Service written by ID must not replace the card of a ticket
+      // with that ID. A card already linked keeps the class it was stored with, even after the mapping changes.
+      if (!(linkedTicketClass && ticketClass !== undefined) && !isItopTicketClass(connection.ticketMapping, className)) return [];
       if (!isTicketId(externalId)) return [];
       const url = new URL("pages/UI.php", connection.target.replace(/\/?$/, "/"));
       url.search = new URLSearchParams({ operation: "details", class: className, id: externalId }).toString();
-      const mapping = connection.ticketMapping;
-      const state = Object.fromEntries(ticketStateKeys(mapping).filter((key) => isStateValue(fields[key])).map((key) => [key, fields[key]]));
+      const mapping = itopTicketMappingFor(connection.ticketMapping, className);
+      const state = Object.fromEntries(ticketStateKeys(mapping === connection.ticketMapping ? mapping : undefined).filter((key) => isStateValue(fields[key])).map((key) => [key, fields[key]]));
       // Deadlines are worked out from the timestamps of this read; only their results are kept on the card.
-      const deadlines = mapping?.deadlines === undefined ? {} : { deadlines: observeTicketDeadlines(fields, text(fields[mapping.statusField]), mapping.deadlines) };
-      return [integrationResourceSchema.parse({ ...common, resourceType: "ticket", externalId, url: url.toString(), title: shortText(fields[mapping?.titleField ?? "title"]) || shortText(fields[mapping?.referenceField ?? "ref"]) || externalId, state: { ...state, ...deadlines, className } })];
+      const deadlines = mapping.deadlines === undefined ? {} : { deadlines: observeTicketDeadlines(fields, text(fields[mapping.statusField]), mapping.deadlines) };
+      return [integrationResourceSchema.parse({ ...common, resourceType: "ticket", externalId, url: url.toString(), title: shortText(fields[mapping.titleField]) || shortText(fields[mapping.referenceField]) || externalId, state: { ...state, ...deadlines, className } })];
     });
   }
   if (connection.pluginId !== "outline") {
@@ -197,7 +201,7 @@ export async function refreshLinkedIntegrationResource(input: LinkedResourceInpu
     if (result.status === 404) return markDeleted();
     throw new Error(result.status === 401 || result.status === 403 ? "Connection credentials were rejected." : "Resource is unavailable; access may have changed. Refresh again when the connection is restored.");
   }
-  const next = extractIntegrationResources(input.threadId, runtime.connection, result.data, typeof className === "string" ? className : undefined).find((row) => row.externalId === input.externalId && row.resourceType === input.resourceType);
+  const next = extractIntegrationResources(input.threadId, runtime.connection, result.data, typeof className === "string" ? className : undefined, true).find((row) => row.externalId === input.externalId && row.resourceType === input.resourceType);
   if (next) return keep({ ...next, observedAt });
   // iTop answers a read of a missing object with success and no object. An object that is there but unusable is not a deletion.
   if (readNamesResource(runtime.connection.pluginId, result.data, input.externalId)) throw new Error("The remote response did not contain this exact resource.");
@@ -212,7 +216,7 @@ export function readNamesResource(pluginId: string, data: unknown, externalId: s
     return Object.entries(record(root.objects)).some(([key, value]) => {
       const object = record(value);
       const [mapClass, mapId] = key.split("::");
-      return (text(object.key) || mapId) === externalId && (className === undefined || (text(object.class) || mapClass) === className);
+      return (text(object.key) || mapId) === externalId && (className === undefined || (typeof className === "string" && sameItopClass(text(object.class) || mapClass, className)));
     });
   }
   if (pluginId !== "outline") return (Array.isArray(root.resources) ? root.resources : []).some((value) => text(record(value).externalId) === externalId);
