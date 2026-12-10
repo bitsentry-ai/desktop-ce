@@ -4,9 +4,7 @@ import { z } from "zod";
 import type { IntegrationConnection } from "./integration-connections";
 import type { DesktopPluginStoredAuthStore } from "./desktop-plugin-auth-store";
 import { observeTicketDeadlines } from "./ticket-deadlines";
-import { itopTicketMappingFor } from "./itop-ticket-mapping";
-
-const ITOP_TICKET_CLASSES = ["Ticket", "UserRequest", "Incident", "Problem", "Change", "NormalChange", "RoutineChange", "EmergencyChange"];
+import { isItopTicketClass, itopTicketMappingFor } from "./itop-ticket-mapping";
 export const integrationResourceSchema = z.object({
   threadId: z.string().min(1), connectionId: z.uuid(), connectionName: z.string(),
   resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200),
@@ -72,7 +70,8 @@ export function extractIntegrationResources(threadId: string, connection: Pick<I
       const object = record(value); const fields = record(object.fields);
       const externalId = text(object.key);
       const className = text(object.class) || key.split("::")[0];
-      if (ticketClass === undefined ? ![connection.ticketMapping?.className, ...ITOP_TICKET_CLASSES].includes(className) : className !== ticketClass) return [];
+      // Only tickets become ticket cards: an Organization or Service written by ID must not replace the card of a ticket with that ID.
+      if (!isItopTicketClass(connection.ticketMapping, className) || (ticketClass !== undefined && className !== ticketClass)) return [];
       if (!isTicketId(externalId)) return [];
       const url = new URL("pages/UI.php", connection.target.replace(/\/?$/, "/"));
       url.search = new URLSearchParams({ operation: "details", class: className, id: externalId }).toString();

@@ -1,12 +1,13 @@
-import { jsonValueSchema } from "../../shared/json";
+import { jsonObjectSchema, jsonValueSchema } from "../../shared/json";
 import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
 import { runIntegrationTool } from "./integration-tools";
-import { customerReportOrigin, itopTicketMappingFor, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
+import { customerReportOrigin, isItopParentTicketClass, itopTicketMappingFor, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
 import { readItopTicketState } from "../plugins/read-itop-ticket-state";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
 import type { ToolResult } from "./types";
+import type { IntegrationResource } from "../plugins/integration-resources";
 
 const itopAttributeName = /^[A-Za-z]\w*$/;
 
@@ -65,12 +66,14 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
   if (input.operation === "search" || input.operation === "read") return clarification("Use a read operation.");
   // Defaults describe a new ticket; a log entry or lifecycle change must not overwrite fields of an existing one.
   const supplied = input.operation === "create" ? { ...mapping.defaults, ...input.fields } : { ...input.fields };
-  const required = mapping.requiredFields[input.operation];
-  const missing = required.filter((key) => supplied[key] === undefined || supplied[key] === null || supplied[key] === "");
-  if (missing.length > 0) return clarification("Ask the engineer for the configured required ticket fields.", missing);
-  const unknown = Object.keys(supplied).filter((key) => !(key in mapping.fields) && !itopAttributeName.test(key));
+  const unknown = Object.keys(supplied).filter((key) => !Object.hasOwn(mapping.fields, key) && !itopAttributeName.test(key));
   if (unknown.length > 0) return clarification("These are not iTop attribute names. Use the attribute names iTop shows for the class.", unknown);
-  const fields = Object.fromEntries(Object.entries(supplied).map(([key, value]) => [mapping.fields[key] ?? key, value]));
+  const attribute = (key: string) => Object.hasOwn(mapping.fields, key) ? mapping.fields[key] : key;
+  const fields = Object.fromEntries(Object.entries(supplied).map(([key, value]) => [attribute(key), value]));
+  const missing = mapping.requiredFields[input.operation].filter((key) => fields[attribute(key)] === undefined || fields[attribute(key)] === null || fields[attribute(key)] === "");
+  if (missing.length > 0) return clarification("Ask the engineer for the configured required ticket fields.", missing);
+  const statusFields = [...new Set(["status", mapping.statusField])].filter((field) => field in fields);
+  if (statusFields.length > 0) return clarification("Change the ticket status with a lifecycle operation such as assign, resolve or close, not by setting a status field.", statusFields);
   const common = { class: mapping.className, fields, outputFields: "*", comment: "BitSentry chat: engineer-reviewed ticket operation" };
   if (input.operation === "create") return createRequest(common, mapping, report);
   const id = Number(input.ticketId);
@@ -140,9 +143,15 @@ async function resolveStoredReference(context: HostToolContext, input: TicketOpe
   const reference = input.ticketId?.trim();
   if (input.operation === "create" || input.operation === "search" || input.operation === "read" || reference === undefined || reference === "" || /^\d+$/.test(reference)) return input;
   const rows = (await context.integrationConnections?.listResources?.()) ?? [];
-  const matches = rows.filter((row) => row.connectionId === input.connectionId && row.resourceType === "ticket" && String(row.state[mapping.referenceField]) === reference);
+  // A linked ticket keeps the class it was read with. Without a class in the request, the linked ticket's class is used.
+  const className = (row: IntegrationResource) => typeof row.state.className === "string" ? row.state.className : undefined;
+  const matches = rows.filter((row) => row.connectionId === input.connectionId && row.resourceType === "ticket" && String(row.state[mapping.referenceField]) === reference
+    && (input.class === undefined || className(row) === undefined || className(row)?.toLowerCase() === mapping.className.toLowerCase()));
   if (matches.length > 1) return clarification(`More than one linked ticket has the reference ${reference}. Ask the engineer which one, then use its numeric external ID.`, ["ticketId"]);
-  return matches[0] === undefined ? input : { ...input, ticketId: matches[0].externalId };
+  const match = matches[0];
+  if (match === undefined) return input;
+  const linkedClass = input.class === undefined ? className(match) : undefined;
+  return { ...input, ticketId: match.externalId, ...(linkedClass === undefined ? {} : { class: linkedClass }) };
 }
 
 /** The report named by a create, read from this conversation only. */
@@ -158,13 +167,15 @@ async function customerReportFor(context: HostToolContext, input: TicketOperatio
 export async function ticketOperation(context: HostToolContext, input: TicketOperationInput): Promise<ToolResult> {
   const connection = (await context.integrationConnections?.list())?.find((row) => row.id === input.connectionId);
   if (connection?.pluginId !== "itop") return clarification("Choose an iTop connection.");
-  const mapping = itopTicketMappingFor(connection.ticketMapping, input.class);
+  if (input.class !== undefined && isItopParentTicketClass(input.class)) return clarification("Name the ticket's own class, such as UserRequest or Incident, not Ticket.", ["class"]);
+  const readMapping = itopTicketMappingFor(connection.ticketMapping, input.class);
   const plugins = await context.pluginRuntime?.listPlugins() ?? [];
   if (input.operation === "read" || input.operation === "search") {
-    return readOperation(context, input, mapping, plugins);
+    return readOperation(context, input, readMapping, plugins);
   }
-  const resolved = await resolveStoredReference(context, input, mapping);
+  const resolved = await resolveStoredReference(context, input, readMapping);
   if (!("connectionId" in resolved)) return resolved;
+  const mapping = itopTicketMappingFor(connection.ticketMapping, resolved.class);
   const report = await customerReportFor(context, input);
   if (report !== undefined && !("channel" in report)) return report;
   const request = mutationRequest(resolved, mapping, report);
@@ -182,7 +193,9 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
   if (result.output !== undefined) {
     const preview = JSON.parse(result.output) as JsonObject;
     result.output = JSON.stringify({
-      ...preview, ticketOperation: input.operation, publicUpdate: input.operation === "public_log", requiresExplicitCloseRequest: input.operation === "close",
+      ...preview, ticketOperation: input.operation,
+      publicUpdate: preview.publicUpdate === true || input.operation === "public_log" || mapping.publicLogField in jsonObjectSchema.parse(action.input.fields ?? {}),
+      requiresExplicitCloseRequest: preview.requiresCloseRequest === true || input.operation === "close",
       ...(observedTicketState === undefined ? {} : { observedTicketState }),
     });
   }

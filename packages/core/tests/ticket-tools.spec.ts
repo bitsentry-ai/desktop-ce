@@ -123,6 +123,30 @@ describe('ticket operations', () => {
     })
   })
 
+  it('refuses a status field and points to the lifecycle operations', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', class: 'Incident', fields: { title: 'x', status: 'closed' } })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED', fields: ['status'] },
+    })
+  })
+
+  it('reports a public log write as public whichever operation carries it', async () => {
+    const { context } = remote()
+
+    const { preview } = await run(context, { connectionId: production, operation: 'internal_log', ticketId: '12', message: 'Note', fields: { public_log: { add_item: { message: 'Visible', format: 'text' } } } })
+
+    expect(preview).toMatchObject({ publicUpdate: true })
+  })
+
+  it('accepts the iTop attribute name for a required field the mapping names by alias', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', fields: { title: 'API outage', caller_id: { email: 'ana@example.com' } } })).resolves.toMatchObject({
+      error: undefined, preview: { input: { class: 'UserRequest', fields: { title: 'API outage', caller_id: { email: 'ana@example.com' } } } },
+    })
+  })
+
   it('appends public log entries in text format and explicitly identifies the audience', async () => {
     const { context } = remote()
 
@@ -220,6 +244,14 @@ const stored = (connectionId: string, externalId: string, state: IntegrationReso
 const assign = { operation: 'assign', ticketId: 'R-000013', fields: { agent: 14 } }
 
 describe('a ticket reference in a write', () => {
+  it('writes to the class a linked reference was read with, and never to another class', async () => {
+    const { context } = remote([stored(production, '83', { ref: 'I-000083', className: 'Incident' })])
+    const note = { connectionId: production, operation: 'internal_log', ticketId: 'I-000083', message: 'Checked logs' }
+
+    await expect(run(context, note)).resolves.toMatchObject({ error: undefined, preview: { input: { class: 'Incident', id: 83 } } })
+    await expect(run(context, { ...note, class: 'UserRequest' })).resolves.toMatchObject({ error: { fields: ['ticketId'] } })
+  })
+
   it('resolves to the numeric id of the one ticket this conversation linked on that connection', async () => {
     const { context, received } = remote([stored(production, '13', { ref: 'R-000013', status: 'new' })])
 

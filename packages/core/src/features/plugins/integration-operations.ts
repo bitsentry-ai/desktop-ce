@@ -5,7 +5,7 @@ import { readNamesResource } from "./integration-resources";
 import { buildPluginInputSchema } from "./desktop-plugin-registry";
 import type { ItopTicketMapping } from "./itop-ticket-mapping";
 import type { IntegrationConnection } from "./integration-connections";
-import { customerReportOrigin, itopTicketMappingFor, ticketWriteOperationSchema } from "./itop-ticket-mapping";
+import { customerReportOrigin, isItopParentTicketClass, itopTicketMappingFor, ticketWriteOperationSchema } from "./itop-ticket-mapping";
 import { readItopTicketState } from "./read-itop-ticket-state";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "./plugins.types";
 import {
@@ -68,15 +68,24 @@ function lifecycleTransition(mapping: ItopTicketMapping, ticketOperation: Integr
   return Object.entries(mapping.stimuli).find(([name]) => name === ticketOperation)?.[1];
 }
 
-/** The configured mapping for its own class, and stock iTop ticket rules for every other class on the connection. */
+/**
+ * The configured mapping for its own class, and stock iTop ticket rules for every other class on the connection. A write
+ * without a class targets UserRequest, as the iTop plugin defaults it.
+ */
 function itopMapping(connection: IntegrationConnection, input: JsonInputObject) {
-  return itopTicketMappingFor(connection.ticketMapping, typeof input.class === "string" ? input.class : undefined);
+  return itopTicketMappingFor(connection.ticketMapping, typeof input.class === "string" ? input.class : "UserRequest");
+}
+
+/** A stimulus that the class's mapping does not name as an assign, acknowledge or resolve step may close the ticket. */
+function mayClose(mapping: ItopTicketMapping, stimulus: unknown) {
+  return ![mapping.stimuli.assign, mapping.stimuli.acknowledge, mapping.stimuli.resolve].some((transition) => transition?.stimulus === stimulus);
 }
 
 export function classify(runtime: IntegrationWriteRuntime, request: IntegrationWriteRequest, ticketOperation: IntegrationWriteMeta["ticketOperation"]) {
   const mapping = runtime.plugin.id === "itop" ? itopMapping(runtime.connection, request.input) : undefined;
   const fields = mapping === undefined ? {} : jsonObjectSchema.parse(request.input.fields ?? {});
   if (mapping !== undefined) {
+    if (typeof request.input.class === "string" && isItopParentTicketClass(request.input.class)) throw new Error("Name the ticket's own class, such as UserRequest or Incident, not Ticket.");
     // Direct state changes bypass lifecycle stimuli and are never approved. The state attribute is
     // configurable per connection, so both it and the common `status` name are refused.
     if (["status", mapping.statusField].some((attribute) => attribute in fields)) throw new Error("Use a configured lifecycle operation to change ticket status.");
@@ -89,8 +98,7 @@ export function classify(runtime: IntegrationWriteRuntime, request: IntegrationW
   }
   return {
     publicUpdate: runtime.plugin.id === "outline" || (mapping !== undefined && mapping.publicLogField in fields),
-    requiresCloseRequest: runtime.plugin.id === "itop" && request.actionId === "apply_stimulus"
-      && (ticketOperation === "close" || request.input.stimulus === mapping?.stimuli.close?.stimulus),
+    requiresCloseRequest: mapping !== undefined && request.actionId === "apply_stimulus" && (ticketOperation === "close" || mayClose(mapping, request.input.stimulus)),
   };
 }
 
@@ -278,7 +286,7 @@ export class IntegrationOperationService {
   async approve(threadId: string, id: string, closeRequested: boolean): Promise<IntegrationOperation> {
     const operation = await this.owned(threadId, id);
     if (operation.status !== "proposed") return operation;
-    if (operation.requiresCloseRequest && !closeRequested) throw new Error("Closing requires an explicit engineer request.");
+    if (operation.requiresCloseRequest && !closeRequested) throw new Error("This change can close the ticket, so it needs an explicit engineer request.");
     const runtime = await this.resolve(operation.connectionId);
     assertUnchanged(runtime, operation);
     validateWrite(runtime, operation);
@@ -403,7 +411,7 @@ function validateTicketFields(mapping: ItopTicketMapping, request: IntegrationWr
   }
   if (Object.keys(fields).some((field) => !itopAttributeName.test(field))) throw new Error("Use only iTop attribute names as ticket fields.");
   const missing = operations.flatMap((operation) => mapping.requiredFields[operation]).filter((key) => {
-    const value = fields[mapping.fields[key]];
+    const value = fields[Object.hasOwn(mapping.fields, key) ? mapping.fields[key] : key];
     return value === undefined || value === null || value === "";
   });
   if (missing.length) throw new Error(`Required ticket fields are missing: ${Array.from(new Set(missing)).join(", ")}`);

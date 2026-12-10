@@ -313,12 +313,32 @@ describe('iTop write approval re-checks what may have changed since the preview'
       await service.propose('thread', { connectionId: itopId, actionId: 'create_object', input: { class: 'Problem', fields: { title: 'Disks fill up', org_id: 313, caller_id: 14180 } } }),
       await service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'Organization', id: 3, fields: { name: 'Acme' } } }),
       await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Incident', id: 80083, stimulus: 'ev_assign' } }, { ticketOperation: 'assign' }),
-      await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Change', id: 7, stimulus: 'ev_plan' } }),
+      await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'NormalChange', id: 7, stimulus: 'ev_assign' } }),
     ]
     remote.readable = false
 
     for (const proposal of proposals) await service.approve('thread', proposal.id, false)
     expect(remote.writes).toHaveLength(5)
+  })
+
+  it('needs an explicit close request for any stimulus that may close a ticket of a class the connection does not map', async () => {
+    const { remote, service } = itopSetup()
+    const stimuli = [{ class: 'NormalChange', stimulus: 'ev_finish' }, { class: 'Incident', stimulus: 'ev_autoclose' }, { class: 'Problem', stimulus: 'ev_dispatch' }]
+
+    for (const input of stimuli) {
+      const proposal = await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { ...input, id: 7 } })
+      expect(proposal.requiresCloseRequest).toBe(true)
+      await expect(service.approve('thread', proposal.id, false)).rejects.toThrow('explicit engineer request')
+    }
+    expect(remote.writes).toEqual([])
+  })
+
+  it('applies the mapped class rules to any spelling of its name and refuses the parent Ticket class', async () => {
+    const { service } = itopSetup()
+
+    await expect(service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'userrequest', id: 12, stimulus: 'ev_resolve' } })).rejects.toThrow('lifecycle transition is not configured')
+    await expect(service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Ticket', id: 12, stimulus: 'ev_resolve' } })).rejects.toThrow('not Ticket')
+    await expect(service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'Ticket', id: 12, fields: { title: 'x' } } })).rejects.toThrow('not Ticket')
   })
 
   it('keeps status edits, mismatched ticket operations and unrequested closes refused on classes the connection does not map', async () => {
