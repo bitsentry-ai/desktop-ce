@@ -348,6 +348,54 @@ export function normalizeJournalTimeWindowParameterValues(
   );
 }
 
+/** Missing required runbook parameter keys, split by whether any are secure. */
+export interface MissingRequiredRunbookParameters {
+  keys: string[];
+  secureKeys: string[];
+}
+
+function runbookParameterHasDefaultValue(
+  parameter: Pick<RunbookActionParameter, "defaultValue">,
+): boolean {
+  return (
+    parameter.defaultValue !== undefined &&
+    parameter.defaultValue.trim().length > 0
+  );
+}
+
+/** Collects required runbook parameters that lack both a default value and a supplied non-empty value. */
+export function findMissingRequiredRunbookParameters(
+  runbook: Pick<RunbookRecord, "actions">,
+  parameterValues: RunbookParameterValues | undefined,
+): MissingRequiredRunbookParameters {
+  const merged = new Map<
+    string,
+    { required: boolean; hasDefault: boolean; secure: boolean }
+  >();
+  for (const action of runbook.actions) {
+    for (const parameter of action.parameters ?? []) {
+      const existing = merged.get(parameter.key);
+      merged.set(parameter.key, {
+        required: existing?.required === true || parameter.required !== false,
+        hasDefault:
+          existing?.hasDefault === true ||
+          runbookParameterHasDefaultValue(parameter),
+        secure: existing?.secure === true || parameter.secure === true,
+      });
+    }
+  }
+  const keys: string[] = [];
+  const secureKeys: string[] = [];
+  for (const [key, meta] of merged.entries()) {
+    if (!meta.required || meta.hasDefault) continue;
+    const supplied = parameterValues?.[key];
+    if (typeof supplied === "string" && supplied.trim().length > 0) continue;
+    keys.push(key);
+    if (meta.secure) secureKeys.push(key);
+  }
+  return { keys, secureKeys };
+}
+
 const RUNBOOK_EXECUTION_SOURCE_VALUES = [
   "manual",
   "agent",

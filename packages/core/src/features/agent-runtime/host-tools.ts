@@ -17,7 +17,11 @@ import type {
   RunbookRecord,
   RunbookTriggerContext,
 } from '../runbooks/desktop-runbook.types'
-import { MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from '../runbooks/desktop-runbook.types'
+import {
+  findMissingRequiredRunbookParameters,
+  MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES,
+} from '../runbooks/desktop-runbook.types'
+import { declinesRunbookExecution } from './execution-consent'
 import { resolveRunbookMatch, type MatchableRunbook, unresolvedRunbookMessage } from '../../shared/runbook-match'
 import type { RunbookGateway } from '../runbooks/runbook.gateway'
 import {
@@ -359,6 +363,7 @@ export interface HostToolContext {
   ) => Promise<void>
   pluginRuntime?: Pick<DesktopPluginRuntimeService, 'listPlugins'>
   enabledApiProviders?: string
+  getLatestUserPrompt?: () => string | undefined
   onToolEvent?: (event: HostToolEvent) => void
 }
 
@@ -785,12 +790,30 @@ async function executeRunbook(
   context: HostToolContext,
   input: ExecuteRunbookHostToolInput,
 ): Promise<ToolResult> {
+  if (declinesRunbookExecution(context.getLatestUserPrompt?.() ?? '')) {
+    return structuredToolError(
+      'RUNBOOK_EXECUTION_DECLINED',
+      'This message appears to decline running a runbook, so none was started. Confirm with the engineer before running one.',
+    )
+  }
   const runbook = await resolveRunbookReference(context, input)
   if (runbook.description.includes('## BitSentry knowledge sources')) return { error: 'Knowledge-backed execution requires engineer review. Use the conversation execution panel to review the saved runbook, supply parameters, and approve execution. Then inspect it with get_runbook_execution.' }
   if (runbook.actions.some((action) => action.type === 'plugin' && ['itop', 'outline'].includes(action.pluginId?.trim() ?? ''))) {
     return { error: 'Use named integration read tools or an engineer-approved write proposal for ticket and document actions in chat.' }
   }
   const parameterValues = context.resolveParameterValues?.(context.session, runbook, input) ?? normalizeParameterValues(input)
+  const missing = findMissingRequiredRunbookParameters(runbook, parameterValues)
+  if (missing.keys.length > 0) {
+    let message = `Cannot execute runbook "${runbook.title}": missing required parameter(s): ${missing.keys.join(', ')}. Ask the engineer for these values, then retry execute_runbook with parameterValues.`
+    if (missing.secureKeys.length > 0) {
+      message = `Cannot execute runbook "${runbook.title}": missing required parameter(s): ${missing.keys.join(', ')}. Because ${missing.secureKeys.join(', ')} is secure, do not ask the engineer to paste it in chat; direct them to supply it in the runbook execution panel.`
+    }
+    return structuredToolError('MISSING_REQUIRED_PARAMETERS', message, {
+      runbookId: runbook.id,
+      missingParameters: missing.keys,
+      secureMissingParameters: missing.secureKeys,
+    })
+  }
   const execution = await context.gateway.start({
     runbookId: runbook.id,
     expectedRevisionNumber: runbook.revisionNumber,
@@ -1171,7 +1194,7 @@ export const hostTools = [
   },
   {
     name: 'execute_runbook',
-    description: 'Start a real runbook execution by runbookId or runbookTitle. If the user specifies placeholder values, pass them in parameterValues. Saved defaults are fallback values only.',
+    description: 'Start a real runbook execution by runbookId or runbookTitle. Do not call when the user only asks to find, list, recommend, or draft a runbook, or says not to run it. Include all required parameters without defaults in parameterValues; saved defaults are fallback values only.',
     argsSchema: executeRunbookHostToolSchema,
     handler: async (context: HostToolContext, args: ExecuteRunbookHostToolInput) => await executeRunbook(context, args),
   },
