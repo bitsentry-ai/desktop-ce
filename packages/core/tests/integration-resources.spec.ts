@@ -80,6 +80,7 @@ describe('ticket resources for a custom ticket mapping', () => {
     const other = { objects: { 'Organization::9': { class: 'Organization', key: '9', fields: { name: 'Acme' } } } }
 
     expect(extractIntegrationResources('thread', connection, other, 'Organization')).toEqual([])
+    expect(extractIntegrationResources('thread', connection, { objects: { 'Incident::9': { class: 'Incident', key: '9', fields: { ref: 'I-9' } } } }, 'incident')).toHaveLength(1)
     expect(extractIntegrationResources('thread', { ...connection, ticketMapping: problemMapping }, other)).toEqual([])
   })
 

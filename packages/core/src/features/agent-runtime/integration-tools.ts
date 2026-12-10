@@ -4,7 +4,7 @@ import { z } from "zod";
 import { buildPluginInputSchema } from "../plugins/desktop-plugin-registry";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "../plugins/plugins.types";
 import type { IntegrationConnection } from "../plugins/integration-connections";
-import type { TicketWriteOperation } from "../plugins/itop-ticket-mapping";
+import { isItopParentTicketClass, type TicketWriteOperation } from "../plugins/itop-ticket-mapping";
 import type { ToolResult } from "./types";
 import { OrchestrationError } from "./shared/effect-orchestration";
 import { CustomerReportLinkError } from "../plugins/customer-reports";
@@ -65,9 +65,10 @@ export interface IntegrationToolOptions {
  */
 function genericWriteRefusal(connection: IntegrationConnection, action: DesktopPluginDescriptor["actions"][number], request: IntegrationActionInput, options: IntegrationToolOptions): ToolResult | undefined {
   if (connection.pluginId !== "itop" || options.ticketOperation !== undefined) return undefined;
+  const requestedClass = request.input.class ?? action.fields.find((field) => field.key === "class")?.defaultValue;
+  if (typeof requestedClass === "string" && isItopParentTicketClass(requestedClass)) return error("CLARIFICATION_REQUIRED", "Name the ticket's own class, such as UserRequest or Incident, not Ticket.", ["class"]);
   const mapping = connection.ticketMapping;
   if (!mapping) return undefined;
-  const requestedClass = request.input.class ?? action.fields.find((field) => field.key === "class")?.defaultValue;
   if (mappedTicketOnlyActions.has(action.id) && typeof requestedClass === "string" && requestedClass.toLowerCase() === mapping.className.toLowerCase()) {
     return error("USE_TICKET_OPERATION", `${mapping.className} tickets on this connection must go through ticket_operation, which applies the configured required fields and lifecycle states. Do not retry with propose_integration_write.`);
   }
@@ -214,6 +215,6 @@ async function saveProposal(propose: NonNullable<IntegrationToolsPort["proposeWr
   catch (cause) {
     // A customer report refusal tells the agent what the engineer must resolve first.
     if (cause instanceof CustomerReportLinkError) return error(cause.code, cause.message);
-    return error("PROPOSAL_UNAVAILABLE", "The write proposal could not be saved. Check the connection and ticket mapping; no write was attempted.");
+    return error("PROPOSAL_UNAVAILABLE", "The write proposal could not be saved, so no write was attempted. Check the connection, the class and the fields.");
   }
 }

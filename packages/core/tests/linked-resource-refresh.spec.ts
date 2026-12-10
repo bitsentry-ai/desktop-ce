@@ -99,6 +99,16 @@ describe('refreshing a linked resource', () => {
     expect(rows()[0]?.state.deleted).toBeUndefined()
   })
 
+  it('refreshes a linked card of a custom ticket class after the mapping stops naming that class', async () => {
+    const custom = ticket({ externalId: '42', state: { className: 'ServiceTicket', ref: 'S-42', status: 'new' } })
+    const { store } = memoryStore([custom])
+    const answer = { ok: true, status: 200, data: { objects: { 'ServiceTicket::42': { key: '42', class: 'ServiceTicket', fields: { ref: 'S-42', status: 'assigned' } } } } }
+
+    const refreshed = await refreshLinkedIntegrationResource(input(custom), store, runtime('itop', answer))
+
+    expect(refreshed.state).toMatchObject({ className: 'ServiceTicket', status: 'assigned' })
+  })
+
   it('does not call a ticket deleted when the remote answer has it but in an unusable form', async () => {
     const { store, rows } = memoryStore([ticket()])
     const wrongClass = { ok: true, status: 200, data: { objects: { 'Problem::17': { key: '17', class: 'Problem', fields: {} } } } }

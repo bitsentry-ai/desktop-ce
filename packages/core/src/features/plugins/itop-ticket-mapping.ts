@@ -45,7 +45,11 @@ export const itopTicketMappingSchema = z.object({
 }).strict();
 export type ItopTicketMapping = z.infer<typeof itopTicketMappingSchema>;
 
-const sameClass = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+/** iTop class names match without regard to case. */
+export function sameItopClass(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+const sameClass = sameItopClass;
 
 /** The stock iTop ticket classes. iTop matches class names without regard to case. */
 const STOCK_ITOP_TICKET_CLASSES = ["UserRequest", "Incident", "Problem", "Change", "NormalChange", "RoutineChange", "EmergencyChange"];
@@ -69,7 +73,8 @@ export function isItopParentTicketClass(className: string): boolean {
  * refuses a transition the ticket's current state does not allow, and names the attributes a transition still needs.
  * A stock Change closes with `ev_finish` and has no resolve step.
  */
-export function stockItopTicketMapping(className: string): ItopTicketMapping {
+export function stockItopTicketMapping(requestedClass: string): ItopTicketMapping {
+  const className = STOCK_ITOP_TICKET_CLASSES.find((stockClass) => sameClass(stockClass, requestedClass)) ?? requestedClass;
   const change = STOCK_ITOP_CHANGE_CLASSES.some((changeClass) => sameClass(changeClass, className));
   const changeStimuli = { assign: { stimulus: "ev_assign" }, close: { stimulus: "ev_finish" } };
   const ticketStimuli = { assign: { stimulus: "ev_assign" }, resolve: { stimulus: "ev_resolve" }, close: { stimulus: "ev_close" } };
@@ -84,6 +89,11 @@ export function stockItopTicketMapping(className: string): ItopTicketMapping {
     requiredFields: Object.fromEntries(ticketWriteOperationSchema.options.map((operation) => [operation, []])),
     stimuli: change ? changeStimuli : ticketStimuli,
   });
+}
+
+/** The attributes that write the customer-visible log: the stock `public_log` and the one the mapping names. */
+export function itopPublicLogFields(mapping: ItopTicketMapping): string[] {
+  return [...new Set(["public_log", mapping.publicLogField])];
 }
 
 /** The connection's own mapping for its class; the stock iTop model for any other class, or when it maps none. */

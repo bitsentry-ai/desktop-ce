@@ -5,7 +5,7 @@ import { readNamesResource } from "./integration-resources";
 import { buildPluginInputSchema } from "./desktop-plugin-registry";
 import type { ItopTicketMapping } from "./itop-ticket-mapping";
 import type { IntegrationConnection } from "./integration-connections";
-import { customerReportOrigin, isItopParentTicketClass, itopTicketMappingFor, ticketWriteOperationSchema } from "./itop-ticket-mapping";
+import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, ticketWriteOperationSchema } from "./itop-ticket-mapping";
 import { readItopTicketState } from "./read-itop-ticket-state";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "./plugins.types";
 import {
@@ -76,8 +76,12 @@ function itopMapping(connection: IntegrationConnection, input: JsonInputObject) 
   return itopTicketMappingFor(connection.ticketMapping, typeof input.class === "string" ? input.class : "UserRequest");
 }
 
-/** A stimulus that the class's mapping does not name as an assign, acknowledge or resolve step may close the ticket. */
+/**
+ * The close stimulus closes the ticket, even when the mapping also uses it to resolve. Any stimulus the mapping does not
+ * name as an assign, acknowledge or resolve step may close it too.
+ */
 function mayClose(mapping: ItopTicketMapping, stimulus: unknown) {
+  if (stimulus === mapping.stimuli.close?.stimulus) return true;
   return ![mapping.stimuli.assign, mapping.stimuli.acknowledge, mapping.stimuli.resolve].some((transition) => transition?.stimulus === stimulus);
 }
 
@@ -97,7 +101,7 @@ export function classify(runtime: IntegrationWriteRuntime, request: IntegrationW
     validateTicketFields(mapping, request, fields);
   }
   return {
-    publicUpdate: runtime.plugin.id === "outline" || (mapping !== undefined && mapping.publicLogField in fields),
+    publicUpdate: runtime.plugin.id === "outline" || (mapping !== undefined && itopPublicLogFields(mapping).some((field) => field in fields)),
     requiresCloseRequest: mapping !== undefined && request.actionId === "apply_stimulus" && (ticketOperation === "close" || mayClose(mapping, request.input.stimulus)),
   };
 }
@@ -139,7 +143,7 @@ export function assertCustomerReportWrite(runtime: Pick<IntegrationWriteRuntime,
   }
   const mapping = itopMapping(runtime.connection, request.input);
   const fields = jsonObjectSchema.parse(request.input.fields ?? {});
-  if (mapping.publicLogField in fields) throw new Error("A customer report ticket cannot write the public log.");
+  if (itopPublicLogFields(mapping).some((field) => field in fields)) throw new Error("A customer report ticket cannot write the public log.");
   const entry = z.object({ add_item: z.object({ message: z.string(), format: z.literal("text") }).strict() }).strict().safeParse(fields[mapping.internalLogField]);
   if (!entry.success || entry.data.add_item.message !== customerReportProvenance(report)) throw new Error("The customer report must be recorded unchanged in the private log.");
   // The ticket origin, when the connection maps one, must say how the report arrived.
@@ -403,7 +407,8 @@ function validateTicketFields(mapping: ItopTicketMapping, request: IntegrationWr
   for (const operation of ["acknowledge", "assign", "resolve", "close"] as const) {
     if (request.actionId === "apply_stimulus" && request.input.stimulus === mapping.stimuli[operation]?.stimulus) operations.push(operation);
   }
-  for (const [operation, field] of [["internal_log", mapping.internalLogField], ["public_log", mapping.publicLogField]] as const) {
+  const logFields: Array<["internal_log" | "public_log", string]> = [["internal_log", mapping.internalLogField], ...itopPublicLogFields(mapping).map((field): ["public_log", string] => ["public_log", field])];
+  for (const [operation, field] of logFields) {
     if (field in fields) {
       operations.push(operation);
       z.object({ add_item: z.object({ message: z.string().trim().min(1), format: z.literal("text") }).strict() }).strict().parse(fields[field]);

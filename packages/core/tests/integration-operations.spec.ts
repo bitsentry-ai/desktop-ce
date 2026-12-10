@@ -333,6 +333,18 @@ describe('iTop write approval re-checks what may have changed since the preview'
     expect(remote.writes).toEqual([])
   })
 
+  it('needs an explicit close request when the mapping resolves and closes with the same stimulus', async () => {
+    const { runtime, service } = itopSetup()
+    runtime.connection.ticketMapping = itopTicketMappingSchema.parse({
+      className: 'UserRequest', fields: { title: 'title' }, requiredFields: noRequiredFields,
+      stimuli: { resolve: { stimulus: 'ev_close' }, close: { stimulus: 'ev_close' } },
+    })
+
+    const proposal = await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'UserRequest', id: 12, stimulus: 'ev_close' } }, { ticketOperation: 'resolve' })
+
+    expect(proposal.requiresCloseRequest).toBe(true)
+  })
+
   it('applies the mapped class rules to any spelling of its name and refuses the parent Ticket class', async () => {
     const { service } = itopSetup()
 

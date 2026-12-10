@@ -115,6 +115,12 @@ describe('ticket operations', () => {
     expect(preview).toMatchObject({ requiresApproval: true, input: { class: 'Incident', fields } })
   })
 
+  it('writes a stock class under its iTop spelling', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', class: 'incident', fields: { title: 'x' } })).resolves.toMatchObject({ preview: { input: { class: 'Incident' } } })
+  })
+
   it('still refuses field names that are not iTop attribute names', async () => {
     const { context } = remote()
 
@@ -250,6 +256,12 @@ describe('a ticket reference in a write', () => {
 
     await expect(run(context, note)).resolves.toMatchObject({ error: undefined, preview: { input: { class: 'Incident', id: 83 } } })
     await expect(run(context, { ...note, class: 'UserRequest' })).resolves.toMatchObject({ error: { fields: ['ticketId'] } })
+  })
+
+  it('treats a linked card saved without a class as the mapped class', async () => {
+    const { context } = remote([stored(production, '13', { ref: 'R-000013', status: 'new' })])
+
+    await expect(run(context, { connectionId: production, operation: 'internal_log', class: 'Incident', ticketId: 'R-000013', message: 'Note' })).resolves.toMatchObject({ error: { fields: ['ticketId'] } })
   })
 
   it('resolves to the numeric id of the one ticket this conversation linked on that connection', async () => {
