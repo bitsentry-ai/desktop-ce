@@ -56,15 +56,21 @@ const ticketWrites: Array<[string, JsonObject]> = [
 ]
 
 describe('generic iTop write proposals', () => {
-  it.each(ticketWrites)('refuses a generic %s on a connection without a ticket mapping', async (actionId, input) => {
-    await expect(proposeWrite(unmappedConnection, actionId, input)).resolves.toEqual({
-      error: expect.objectContaining({ code: 'TICKET_MAPPING_REQUIRED' }), preview: undefined,
+  it.each(ticketWrites)('previews a generic %s on a connection without a ticket mapping', async (actionId, input) => {
+    await expect(proposeWrite(unmappedConnection, actionId, input)).resolves.toMatchObject({
+      error: undefined, preview: { status: 'preview', requiresApproval: true },
     })
   })
 
-  it.each(ticketWrites)('refuses a generic %s on the mapped ticket class', async (actionId, input) => {
+  it.each(ticketWrites.filter(([actionId]) => actionId !== 'update_object'))('refuses a generic %s on the mapped ticket class', async (actionId, input) => {
     await expect(proposeWrite(mappedConnection, actionId, input)).resolves.toEqual({
       error: expect.objectContaining({ code: 'USE_TICKET_OPERATION' }), preview: undefined,
+    })
+  })
+
+  it('previews a plain field update on the mapped ticket class', async () => {
+    await expect(proposeWrite(mappedConnection, 'update_object', { class: 'UserRequest', id: 12, fields: { escalation_flag: 'yes', contacts_list: [{ contact_id: 14044, role_code: 'manual' }] } })).resolves.toMatchObject({
+      error: undefined, preview: { status: 'preview', requiresApproval: true },
     })
   })
 

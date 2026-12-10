@@ -76,8 +76,8 @@ describe('ticket resources for a custom ticket mapping', () => {
     expect(JSON.stringify(rows)).not.toContain('yyyy')
   })
 
-  it('still ignores a class that is neither mapped nor a default ticket class', () => {
-    const other = { objects: { 'Change::9': { class: 'Change', key: '9', fields: { problem_ref: 'C-9' } } } }
+  it('still ignores a class that is neither mapped nor a stock ticket class', () => {
+    const other = { objects: { 'Organization::9': { class: 'Organization', key: '9', fields: { name: 'Acme' } } } }
 
     expect(extractIntegrationResources('thread', { ...connection, ticketMapping: problemMapping }, other)).toEqual([])
   })

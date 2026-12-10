@@ -4,6 +4,9 @@ import { z } from "zod";
 import type { IntegrationConnection } from "./integration-connections";
 import type { DesktopPluginStoredAuthStore } from "./desktop-plugin-auth-store";
 import { observeTicketDeadlines } from "./ticket-deadlines";
+import { itopTicketMappingFor } from "./itop-ticket-mapping";
+
+const ITOP_TICKET_CLASSES = ["Ticket", "UserRequest", "Incident", "Problem", "Change", "NormalChange", "RoutineChange", "EmergencyChange"];
 export const integrationResourceSchema = z.object({
   threadId: z.string().min(1), connectionId: z.uuid(), connectionName: z.string(),
   resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200),
@@ -69,15 +72,15 @@ export function extractIntegrationResources(threadId: string, connection: Pick<I
       const object = record(value); const fields = record(object.fields);
       const externalId = text(object.key);
       const className = text(object.class) || key.split("::")[0];
-      if (![ticketClass ?? connection.ticketMapping?.className ?? "UserRequest", "Incident", "Ticket"].includes(className)) return [];
+      if (ticketClass === undefined ? ![connection.ticketMapping?.className, ...ITOP_TICKET_CLASSES].includes(className) : className !== ticketClass) return [];
       if (!isTicketId(externalId)) return [];
       const url = new URL("pages/UI.php", connection.target.replace(/\/?$/, "/"));
       url.search = new URLSearchParams({ operation: "details", class: className, id: externalId }).toString();
-      const mapping = connection.ticketMapping;
-      const state = Object.fromEntries(ticketStateKeys(mapping).filter((key) => isStateValue(fields[key])).map((key) => [key, fields[key]]));
+      const mapping = itopTicketMappingFor(connection.ticketMapping, className);
+      const state = Object.fromEntries(ticketStateKeys(mapping === connection.ticketMapping ? mapping : undefined).filter((key) => isStateValue(fields[key])).map((key) => [key, fields[key]]));
       // Deadlines are worked out from the timestamps of this read; only their results are kept on the card.
-      const deadlines = mapping?.deadlines === undefined ? {} : { deadlines: observeTicketDeadlines(fields, text(fields[mapping.statusField]), mapping.deadlines) };
-      return [integrationResourceSchema.parse({ ...common, resourceType: "ticket", externalId, url: url.toString(), title: shortText(fields[mapping?.titleField ?? "title"]) || shortText(fields[mapping?.referenceField ?? "ref"]) || externalId, state: { ...state, ...deadlines, className } })];
+      const deadlines = mapping.deadlines === undefined ? {} : { deadlines: observeTicketDeadlines(fields, text(fields[mapping.statusField]), mapping.deadlines) };
+      return [integrationResourceSchema.parse({ ...common, resourceType: "ticket", externalId, url: url.toString(), title: shortText(fields[mapping.titleField]) || shortText(fields[mapping.referenceField]) || externalId, state: { ...state, ...deadlines, className } })];
     });
   }
   if (connection.pluginId !== "outline") {

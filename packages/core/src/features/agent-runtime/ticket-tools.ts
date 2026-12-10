@@ -3,18 +3,22 @@ import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
 import { runIntegrationTool } from "./integration-tools";
-import { customerReportOrigin, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
+import { customerReportOrigin, itopTicketMappingFor, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
 import { readItopTicketState } from "../plugins/read-itop-ticket-state";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
 import type { ToolResult } from "./types";
 
+const itopAttributeName = /^[A-Za-z]\w*$/;
+
 export const ticketOperationToolSchema = z.object({
   connectionId: z.uuid(),
   operation: z.enum(["create", "search", "read", "acknowledge", "assign", "internal_log", "public_log", "resolve", "close"]),
+  class: z.string().regex(/^[A-Za-z]\w*$/).max(100).optional().describe("iTop class, such as UserRequest, Incident, Problem or Change. Defaults to the class the connection maps, or UserRequest."),
   ticketId: z.string().min(1).max(100).optional().describe("Numeric external ID for writes; reads also accept a human ticket reference."),
   query: z.string().trim().min(1).max(300).optional(),
   limit: z.number().int().min(1).max(50).default(20),
-  fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).default({}),
+  fields: z.record(z.string(), jsonValueSchema).default({})
+    .describe("iTop attributes by name. A linked record such as the caller takes its numeric ID, or the attributes that find exactly one record, for example {\"first_name\":\"Budi\",\"name\":\"Santoso\"}. A link list such as contacts_list takes an array, for example [{\"contact_id\":14044,\"role_code\":\"manual\"}]."),
   message: z.string().trim().min(1).max(32_000).optional(),
   customerReportId: z.uuid().optional().describe("Create only: the id from a [customer-report] message header. The report goes to the ticket's private log, never to the description or public log."),
 }).strict();
@@ -64,9 +68,9 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
   const required = mapping.requiredFields[input.operation];
   const missing = required.filter((key) => supplied[key] === undefined || supplied[key] === null || supplied[key] === "");
   if (missing.length > 0) return clarification("Ask the engineer for the configured required ticket fields.", missing);
-  const unknown = Object.keys(supplied).filter((key) => !Object.keys(mapping.fields).includes(key));
-  if (unknown.length > 0) return clarification("These field names are not mapped for this connection. Use the configured names.", unknown);
-  const fields = Object.fromEntries(Object.entries(supplied).map(([key, value]) => [mapping.fields[key], value]));
+  const unknown = Object.keys(supplied).filter((key) => !(key in mapping.fields) && !itopAttributeName.test(key));
+  if (unknown.length > 0) return clarification("These are not iTop attribute names. Use the attribute names iTop shows for the class.", unknown);
+  const fields = Object.fromEntries(Object.entries(supplied).map(([key, value]) => [mapping.fields[key] ?? key, value]));
   const common = { class: mapping.className, fields, outputFields: "*", comment: "BitSentry chat: engineer-reviewed ticket operation" };
   if (input.operation === "create") return createRequest(common, mapping, report);
   const id = Number(input.ticketId);
@@ -78,8 +82,8 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
   }
   const transition = mapping.stimuli[input.operation];
   if (transition === undefined) return clarification("This lifecycle operation has no configured mapping. Ask the engineer to configure its iTop stimulus.", [input.operation]);
-  if (transition.from === undefined) return clarification("This lifecycle operation has no allowed source states configured. Ask the engineer to configure them for this connection.", [input.operation]);
-  return { actionId: "apply_stimulus", input: { ...common, id, stimulus: transition.stimulus }, allowedStates: transition.from };
+  // Without listed source states, iTop itself refuses a transition the ticket's current state does not allow.
+  return { actionId: "apply_stimulus", input: { ...common, id, stimulus: transition.stimulus }, ...(transition.from === undefined ? {} : { allowedStates: transition.from }) };
 }
 
 /** Reads the mapped status field of one ticket through the selected connection's read path. */
@@ -153,21 +157,22 @@ async function customerReportFor(context: HostToolContext, input: TicketOperatio
 
 export async function ticketOperation(context: HostToolContext, input: TicketOperationInput): Promise<ToolResult> {
   const connection = (await context.integrationConnections?.list())?.find((row) => row.id === input.connectionId);
-  if (connection?.pluginId !== "itop" || connection.ticketMapping === undefined) return clarification("Choose an iTop connection with ticket field and lifecycle mappings configured.");
+  if (connection?.pluginId !== "itop") return clarification("Choose an iTop connection.");
+  const mapping = itopTicketMappingFor(connection.ticketMapping, input.class);
   const plugins = await context.pluginRuntime?.listPlugins() ?? [];
   if (input.operation === "read" || input.operation === "search") {
-    return readOperation(context, input, connection.ticketMapping, plugins);
+    return readOperation(context, input, mapping, plugins);
   }
-  const resolved = await resolveStoredReference(context, input, connection.ticketMapping);
+  const resolved = await resolveStoredReference(context, input, mapping);
   if (!("connectionId" in resolved)) return resolved;
   const report = await customerReportFor(context, input);
   if (report !== undefined && !("channel" in report)) return report;
-  const request = mutationRequest(resolved, connection.ticketMapping, report);
+  const request = mutationRequest(resolved, mapping, report);
   if (!("actionId" in request)) return request;
   const { allowedStates, ...action } = request;
   let observedTicketState: ObservedTicketState | undefined;
   if (allowedStates !== undefined) {
-    const observed = await checkTicketState(context, input, connection.ticketMapping, action.input.id, allowedStates, plugins);
+    const observed = await checkTicketState(context, input, mapping, action.input.id, allowedStates, plugins);
     if (!("value" in observed)) return observed;
     observedTicketState = observed;
   }

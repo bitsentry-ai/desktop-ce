@@ -18,6 +18,7 @@ export const itopTicketMappingSchema = z.object({
   statusField: identifier.default("status"),
   /** States in which a ticket counts as solved, for searching earlier solutions. */
   solvedStates: z.array(z.string().trim().min(1).max(100)).min(1).max(50).default(["resolved", "closed"]),
+  /** Short names for iTop attributes. Any other iTop attribute name is accepted too and written unchanged. */
   fields: z.record(identifier, identifier),
   requiredFields: z.record(ticketWriteOperationSchema, z.array(identifier).max(50)),
   defaults: z.record(identifier, z.union([z.string(), z.number(), z.boolean(), z.null()])).default({}),
@@ -43,6 +44,30 @@ export const itopTicketMappingSchema = z.object({
   }).strict(),
 }).strict();
 export type ItopTicketMapping = z.infer<typeof itopTicketMappingSchema>;
+
+/**
+ * The stock iTop ticket model, used for every class a connection does not map itself. No source states are listed: iTop refuses a transition the ticket's current state does not allow, and names the
+ * attributes a transition still needs.
+ */
+export function stockItopTicketMapping(className: string): ItopTicketMapping {
+  return itopTicketMappingSchema.parse({
+    className,
+    ...(["UserRequest", "Incident"].includes(className) ? { originField: "origin" } : {}),
+    fields: {
+      title: "title", description: "description", organization: "org_id", caller: "caller_id", team: "team_id", agent: "agent_id",
+      service: "service_id", service_subcategory: "servicesubcategory_id", impact: "impact", urgency: "urgency",
+      solution: "solution", resolution_code: "resolution_code", pending_reason: "pending_reason",
+    },
+    requiredFields: Object.fromEntries(ticketWriteOperationSchema.options.map((operation) => [operation, []])),
+    stimuli: { assign: { stimulus: "ev_assign" }, resolve: { stimulus: "ev_resolve" }, close: { stimulus: "ev_close" } },
+  });
+}
+
+/** The connection's own mapping for its class; the stock iTop model for any other class, or when it maps none. */
+export function itopTicketMappingFor(configured: ItopTicketMapping | undefined, className?: string): ItopTicketMapping {
+  if (configured !== undefined && (className === undefined || className === configured.className)) return configured;
+  return stockItopTicketMapping(className ?? "UserRequest");
+}
 
 /** Stock iTop `origin` values (in_person, chat, mail, phone, portal, monitoring) for each report channel. */
 export const DEFAULT_CHANNEL_ORIGINS: Readonly<Record<"whatsapp" | "email" | "phone", string>> = { whatsapp: "chat", email: "mail", phone: "phone" };

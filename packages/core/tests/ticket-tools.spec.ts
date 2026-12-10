@@ -102,6 +102,27 @@ describe('ticket operations', () => {
     })
   })
 
+  it('previews an Incident with lookups and link lists on a connection that maps UserRequest', async () => {
+    const { context } = remote()
+    const fields = {
+      title: 'Payment API latency', org_id: { name: 'BitSentry' }, caller_id: { first_name: 'itop', name: 'poc' }, escalation_flag: 'yes',
+      contacts_list: [{ contact_id: 14044, role_code: 'manual' }], parent_problem_id: 80085,
+    }
+
+    const { error, preview } = await run(context, { connectionId: production, operation: 'create', class: 'Incident', fields })
+
+    expect(error).toBeUndefined()
+    expect(preview).toMatchObject({ requiresApproval: true, input: { class: 'Incident', fields } })
+  })
+
+  it('still refuses field names that are not iTop attribute names', async () => {
+    const { context } = remote()
+
+    await expect(run(context, { connectionId: production, operation: 'create', class: 'Incident', fields: { title: 'x', 'caller id': 3 } })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED', fields: ['caller id'] },
+    })
+  })
+
   it('appends public log entries in text format and explicitly identifies the audience', async () => {
     const { context } = remote()
 
@@ -137,11 +158,11 @@ describe('ticket operations', () => {
     })
   })
 
-  it('asks for the allowed source states when a lifecycle has none configured', async () => {
+  it('previews a lifecycle with no source states configured and leaves the state check to iTop', async () => {
     const { context } = remote()
 
-    await expect(run(context, { connectionId: staging, operation: 'resolve', ticketId: '12' })).resolves.toEqual({
-      error: expect.objectContaining({ code: 'CLARIFICATION_REQUIRED', fields: ['resolve'] }), preview: undefined,
+    await expect(run(context, { connectionId: staging, operation: 'resolve', ticketId: '12' })).resolves.toMatchObject({
+      error: undefined, preview: { status: 'preview', requiresApproval: true },
     })
   })
 

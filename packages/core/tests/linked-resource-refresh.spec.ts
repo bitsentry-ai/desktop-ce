@@ -141,7 +141,7 @@ describe('reading a ticket ID or class from a stored link', () => {
   })
 
   it('keeps the class the link was stored with when the current mapping differs', () => {
-    expect(extractIntegrationResources('thread-1', connection, mapping)).toEqual([])
+    expect(extractIntegrationResources('thread-1', connection, mapping, 'UserRequest')).toEqual([])
     expect(extractIntegrationResources('thread-1', connection, mapping, 'Problem')[0]).toMatchObject({ externalId: '42', state: { className: 'Problem' } })
   })
 })

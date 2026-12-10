@@ -208,6 +208,7 @@ function itopSetup() {
       actions: [
         { id: 'apply_stimulus', title: 'Transition', description: 'Transition', riskLevel: 'write', fields: fieldsOf('class', 'id', 'stimulus', 'fields', 'outputFields', 'comment') },
         { id: 'update_object', title: 'Update', description: 'Update', riskLevel: 'write', fields: fieldsOf('class', 'id', 'fields', 'outputFields', 'comment') },
+        { id: 'create_object', title: 'Create', description: 'Create', riskLevel: 'write', fields: fieldsOf('class', 'fields', 'outputFields', 'comment') },
         { id: 'get_object', title: 'Read', description: 'Read', riskLevel: 'read', fields: fieldsOf('class', 'id', 'outputFields') },
       ],
     },
@@ -304,10 +305,31 @@ describe('iTop write approval re-checks what may have changed since the preview'
     await expect(service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'UserRequest', id: 12, stimulus: 'ev_assign' } }, { ticketOperation: 'close' })).rejects.toThrow('lifecycle transition is not configured')
   })
 
-  it('refuses a write on an iTop class that is not the mapped ticket class', async () => {
-    const { service } = itopSetup()
+  it('writes other iTop classes through the same connection and leaves their state checks to iTop', async () => {
+    const { remote, service } = itopSetup()
+    const caller = { first_name: 'itop', name: 'poc' }
+    const proposals = [
+      await service.propose('thread', { connectionId: itopId, actionId: 'create_object', input: { class: 'Incident', fields: { title: 'Disk full on db-2', org_id: { name: 'BitSentry' }, caller_id: caller, impact: '2', urgency: '3', origin: 'monitoring' } } }, { ticketOperation: 'create' }),
+      await service.propose('thread', { connectionId: itopId, actionId: 'create_object', input: { class: 'Problem', fields: { title: 'Disks fill up', org_id: 313, caller_id: 14180 } } }),
+      await service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'Organization', id: 3, fields: { name: 'Acme' } } }),
+      await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Incident', id: 80083, stimulus: 'ev_assign' } }, { ticketOperation: 'assign' }),
+      await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Change', id: 7, stimulus: 'ev_plan' } }),
+    ]
+    remote.readable = false
 
-    await expect(service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'Organization', id: 3, fields: { name: 'Acme' } } })).rejects.toThrow('matching ticket mapping')
+    for (const proposal of proposals) await service.approve('thread', proposal.id, false)
+    expect(remote.writes).toHaveLength(5)
+  })
+
+  it('keeps status edits, mismatched ticket operations and unrequested closes refused on classes the connection does not map', async () => {
+    const { remote, service } = itopSetup()
+
+    await expect(service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'Incident', id: 80083, fields: { status: 'closed' } } })).rejects.toThrow('configured lifecycle operation')
+    await expect(service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Incident', id: 80083, stimulus: 'ev_close' } }, { ticketOperation: 'assign' })).rejects.toThrow('lifecycle transition is not configured')
+    const close = await service.propose('thread', { connectionId: itopId, actionId: 'apply_stimulus', input: { class: 'Incident', id: 80083, stimulus: 'ev_close' } })
+    expect(close.requiresCloseRequest).toBe(true)
+    await expect(service.approve('thread', close.id, false)).rejects.toThrow('explicit engineer request')
+    expect(remote.writes).toEqual([])
   })
 
   it('labels a public log update as public and writes it without a state check', async () => {
