@@ -4,7 +4,7 @@ import { z } from "zod";
 import { buildPluginInputSchema } from "../plugins/desktop-plugin-registry";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "../plugins/plugins.types";
 import type { IntegrationConnection } from "../plugins/integration-connections";
-import { isItopParentTicketClass, type TicketWriteOperation } from "../plugins/itop-ticket-mapping";
+import { isItopParentTicketClass, isItopTicketClass, type TicketWriteOperation } from "../plugins/itop-ticket-mapping";
 import type { ToolResult } from "./types";
 import { OrchestrationError } from "./shared/effect-orchestration";
 import { CustomerReportLinkError } from "../plugins/customer-reports";
@@ -83,7 +83,7 @@ function staleUpdateRefusal(connection: IntegrationConnection, request: Integrat
 
 /** A retained ticket observation needs complete state; lifecycle prechecks remain partial and uncaptured. */
 function retainedReadInput(connection: IntegrationConnection, action: DesktopPluginDescriptor["actions"][number], input: JsonInputObject, options: IntegrationToolOptions) {
-  const mappedTicket = connection.pluginId === "itop" && connection.ticketMapping !== undefined && input.class === connection.ticketMapping.className;
+  const mappedTicket = connection.pluginId === "itop" && typeof input.class === "string" && isItopTicketClass(connection.ticketMapping, input.class);
   const retainCompleteTicket = options.capture !== false && mappedTicket && action.fields.some((field) => field.key === "outputFields") &&
     (action.id === "get_object" || action.id === "list_objects");
   if (retainCompleteTicket) return { ...input, outputFields: "*" };

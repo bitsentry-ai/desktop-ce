@@ -345,6 +345,17 @@ describe('iTop write approval re-checks what may have changed since the preview'
     expect(proposal.requiresCloseRequest).toBe(true)
   })
 
+  it('counts the stock public log as public when the mapping renames its public log', async () => {
+    const { runtime, service } = itopSetup()
+    runtime.connection.ticketMapping = itopTicketMappingSchema.parse({ className: 'UserRequest', publicLogField: 'customer_log', fields: { title: 'title' }, requiredFields: noRequiredFields, stimuli: {} })
+    const entry = { add_item: { message: 'Visible', format: 'text' } }
+
+    for (const field of ['public_log', 'customer_log']) {
+      const proposal = await service.propose('thread', { connectionId: itopId, actionId: 'update_object', input: { class: 'UserRequest', id: 12, fields: { [field]: entry } } })
+      expect(proposal.publicUpdate).toBe(true)
+    }
+  })
+
   it('applies the mapped class rules to any spelling of its name and refuses the parent Ticket class', async () => {
     const { service } = itopSetup()
 

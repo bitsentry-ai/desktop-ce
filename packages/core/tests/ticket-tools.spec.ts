@@ -115,6 +115,13 @@ describe('ticket operations', () => {
     expect(preview).toMatchObject({ requiresApproval: true, input: { class: 'Incident', fields } })
   })
 
+  it('refuses a write on the parent Ticket class, named or taken from a linked card', async () => {
+    const { context } = remote([stored(production, '13', { ref: 'T-000013', className: 'Ticket' })])
+
+    await expect(run(context, { connectionId: production, operation: 'assign', class: 'Ticket', ticketId: '13', fields: { agent: 14 } })).resolves.toMatchObject({ error: { fields: ['class'] } })
+    await expect(run(context, { connectionId: production, operation: 'internal_log', ticketId: 'T-000013', message: 'Note' })).resolves.toMatchObject({ error: { fields: ['class'] } })
+  })
+
   it('writes a stock class under its iTop spelling', async () => {
     const { context } = remote()
 

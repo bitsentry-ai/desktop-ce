@@ -84,6 +84,12 @@ describe('generic iTop write proposals', () => {
     })
   })
 
+  it('asks for the ticket class instead of the parent Ticket class', async () => {
+    await expect(proposeWrite(unmappedConnection, 'update_object', { class: 'Ticket', id: 12, fields: { title: 'Renamed' } })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED' }, preview: undefined,
+    })
+  })
+
   it('still previews a generic write on an iTop class that is not the mapped ticket class', async () => {
     await expect(proposeWrite(mappedConnection, 'create_object', { class: 'Organization', fields: { name: 'Acme' } })).resolves.toMatchObject({
       error: undefined, preview: { status: 'preview', requiresApproval: true, input: { class: 'Organization' } },
