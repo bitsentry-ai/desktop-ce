@@ -137,7 +137,13 @@ export function nextIntakeQuestion(intake: Pick<CustomerReportIntake, "needsOrig
   return intake.lastRequestId === null && intake.customerReportId === null ? "confirm" : null;
 }
 
-const normalize = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase();
+const normalize = (value: string) =>
+  value
+    .normalize("NFKC")
+    .replace(/^[ \t]*(?:>[ \t]*)+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase();
 
 /** A received time may be a few minutes ahead of the server's clock, but not later than that. */
 const FUTURE_TOLERANCE_MS = 5 * 60_000;

@@ -193,6 +193,20 @@ describe('a forwarded customer email in chat', () => {
     expect(started.known).not.toHaveProperty('reportText')
   })
 
+  it('grounds multi-line quoted text when the model omits leading email blockquote markers', async () => {
+    const forwarded = 'Forwarded from the client:\n> Hi team, our portal has been down since 08:00. Please check urgently.\n> Regards, Andi (PT Sinar)'
+    const unquotedBody = 'Hi team, our portal has been down since 08:00. Please check urgently.\nRegards, Andi (PT Sinar)'
+    const chat = conversation([forwarded])
+    const started = await chat.tool({ origin: 'customer', extracted: [
+      { field: 'sender', value: 'Andi (PT Sinar)', quote: 'Regards, Andi (PT Sinar)' },
+      { field: 'reportText', value: unquotedBody, quote: unquotedBody },
+    ] })
+    expect(started.known).toMatchObject({
+      sender: 'Andi (PT Sinar)',
+      reportText: unquotedBody,
+    })
+  })
+
   it('never takes a subject from the complaint itself', async () => {
     const chat = conversation(['We just got a customer report by email: the service desk keeps loading and times out for them.'])
     const started = await chat.tool({ origin: 'customer', extracted: [

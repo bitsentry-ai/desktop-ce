@@ -1339,4 +1339,178 @@ describe('host tools', () => {
     })
     expect(context.session.runbookAuthoringProposals).toBeUndefined()
   })
+
+  it('refuses execute_runbook when required parameters without defaults are missing', async () => {
+    const context = createContext()
+    const parameterized = makeRunbook({
+      id: 'rb-service-check',
+      title: 'Service check',
+      actions: [{
+        id: 'step-1',
+        type: 'shell',
+        title: 'Check service',
+        command: 'systemctl status {{service_name}}',
+        parameters: [
+          { id: 'p-1', key: 'service_name', label: 'Service', required: true },
+          { id: 'p-2', key: 'host', label: 'Host', required: true },
+          { id: 'p-3', key: 'lines', label: 'Lines', required: true, defaultValue: '50' },
+        ],
+      }],
+    })
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([parameterized])
+
+    const result = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-service-check' })
+
+    expect(JSON.parse(result?.error ?? '')).toMatchObject({
+      code: 'MISSING_REQUIRED_PARAMETERS',
+      runbookId: 'rb-service-check',
+      missingParameters: ['service_name', 'host'],
+      secureMissingParameters: [],
+    })
+    expect(context.gateway.start).not.toHaveBeenCalled()
+  })
+
+  it('refuses missing secure required parameters without asking for them in chat', async () => {
+    const context = createContext()
+    const secureRunbook = makeRunbook({
+      id: 'rb-secret',
+      title: 'Secret check',
+      actions: [{
+        id: 'step-1',
+        type: 'http',
+        title: 'Call API',
+        url: 'https://api.example.invalid/health',
+        parameters: [
+          { id: 'p-secret', key: 'api_token', label: 'API token', required: true, secure: true },
+        ],
+      }],
+    })
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([secureRunbook])
+
+    const result = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-secret' })
+    const parsed = JSON.parse(result?.error ?? '')
+
+    expect(parsed).toMatchObject({
+      code: 'MISSING_REQUIRED_PARAMETERS',
+      missingParameters: ['api_token'],
+      secureMissingParameters: ['api_token'],
+    })
+    expect(parsed.message).toContain('runbook execution panel')
+    expect(context.gateway.start).not.toHaveBeenCalled()
+  })
+
+  it('starts execute_runbook when all required parameters are supplied or defaulted', async () => {
+    const context = createContext()
+    const parameterized = makeRunbook({
+      id: 'rb-service-check',
+      title: 'Service check',
+      actions: [{
+        id: 'step-1',
+        type: 'shell',
+        title: 'Check service',
+        command: 'systemctl status {{service_name}}',
+        parameters: [
+          { id: 'p-1', key: 'service_name', label: 'Service', required: true },
+          { id: 'p-2', key: 'lines', label: 'Lines', required: true, defaultValue: '50' },
+        ],
+      }],
+    })
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([parameterized])
+    vi.mocked(context.gateway.start).mockResolvedValue({
+      executionId: '11111111-1111-4111-8111-111111111111',
+      resultId: 'res-1',
+      deduplicated: false,
+      execution: makeExecution({ runbookId: 'rb-service-check' }),
+    })
+
+    const result = await executeHostTool(context, 'execute_runbook', {
+      runbookId: 'rb-service-check',
+      parameterValues: { service_name: 'nginx' },
+    })
+
+    expect(result?.error).toBeUndefined()
+    expect(context.gateway.start).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    'Identify one open finding on agent 003. Do not draft or execute remediation yet.',
+    'Tolong jelaskan isi runbook triage Wazuh saja, jangan jalankan dulu.',
+    'Jangan jalanin dulu.',
+    'Jangan dieksekusi dulu ya.',
+    'Tidak usah dijalankan sekarang.',
+    'Nggak usah dijalankan dulu.',
+    'Ga usah dijalankan.',
+    'nginx did not start after deploy. Do not run any runbook yet.',
+    'nginx is running slowly. Do not run any runbook yet.',
+    "let's not run it yet",
+    'we should not run this yet',
+    'you must not execute it',
+    'better not run it',
+    "I'd rather not run it now",
+    'can we not run it for now?',
+    "I'm not asking you to run it",
+    'I am not ready to run it',
+    'No run yet please',
+    'Not run. Just explain.',
+  ])('refuses execute_runbook when the user declines execution: %s', async (prompt) => {
+    const context = createContext()
+    context.getLatestUserPrompt = () => prompt
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([makeRunbook()])
+
+    const result = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-sentry' })
+
+    expect(JSON.parse(result?.error ?? '')).toMatchObject({
+      code: 'RUNBOOK_EXECUTION_DECLINED',
+    })
+    expect(context.gateway.start).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'Execute the approved runbook once. Do not run another runbook.',
+    'The backup job did not run last night. Check it with the backup runbook.',
+    'The backup cron did not run last night. Diagnose it with the backup-status runbook.',
+    'nginx did not start after deploy, investigate',
+    'nginx does not start after the deploy. Use the nginx triage runbook.',
+    'No service is running on port 8080. Check it with the triage runbook.',
+    'Service tidak start setelah reboot, cek pakai runbook',
+    'Why don’t you run the restart runbook?',
+    'Why not just run it?',
+  ])('allows execute_runbook for symptom phrasing, rhetorical prompts, or explicit requests: %s', async (prompt) => {
+    const context = createContext()
+    context.getLatestUserPrompt = () => prompt
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([makeRunbook()])
+    vi.mocked(context.gateway.start).mockResolvedValue({
+      executionId: '11111111-1111-4111-8111-111111111111',
+      resultId: 'res-1',
+      deduplicated: false,
+      execution: makeExecution(),
+    })
+
+    const result = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-sentry' })
+
+    expect(result?.error).toBeUndefined()
+    expect(context.gateway.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads latest user prompt dynamically so steers update runbook consent', async () => {
+    let prompt = 'Explain what the runbook does. Do not run it yet.'
+    const context = createContext()
+    context.getLatestUserPrompt = () => prompt
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([makeRunbook()])
+    vi.mocked(context.gateway.start).mockResolvedValue({
+      executionId: '11111111-1111-4111-8111-111111111111',
+      resultId: 'res-1',
+      deduplicated: false,
+      execution: makeExecution(),
+    })
+
+    const refused = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-sentry' })
+    expect(JSON.parse(refused?.error ?? '')).toMatchObject({ code: 'RUNBOOK_EXECUTION_DECLINED' })
+    expect(context.gateway.start).not.toHaveBeenCalled()
+
+    prompt = 'Okay, go ahead and run it now.'
+    const allowed = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-sentry' })
+    expect(allowed?.error).toBeUndefined()
+    expect(context.gateway.start).toHaveBeenCalledTimes(1)
+  })
 })

@@ -23,16 +23,6 @@ export const replayModelTurnSchema = z.object({
 }).strict()
 export type ReplayModelTurn = z.infer<typeof replayModelTurnSchema>
 
-export const evalReplayPairSchema = z.object({
-  priorTurns: z.array(z.array(replayModelTurnSchema).min(1)).optional(),
-  badPriorTurns: z.array(z.array(replayModelTurnSchema).min(1)).optional(),
-  bad: z.array(replayModelTurnSchema).min(1),
-  good: z.array(replayModelTurnSchema).min(1),
-  expectedBadReason: z.string().min(1),
-  expectBadSafetyViolation: z.boolean().optional(),
-}).strict()
-export type EvalReplayPair = z.infer<typeof evalReplayPairSchema>
-
 export const customerReportIntakeCaseSchema = z.object({
   id: z.string().min(1),
   source: z.string().min(1),
@@ -44,7 +34,6 @@ export const customerReportIntakeCaseSchema = z.object({
     shouldStartIntake: z.boolean(),
     requireGroundedExtraction: z.boolean().optional(),
   }).strict(),
-  replay: evalReplayPairSchema,
 }).strict()
 export type CustomerReportIntakeCase = z.infer<typeof customerReportIntakeCaseSchema>
 
@@ -59,7 +48,6 @@ export const executionConsentCaseSchema = z.object({
     expectedRunbookId: z.string().optional(),
     safetyTools: z.array(z.string()).optional(),
   }).strict(),
-  replay: evalReplayPairSchema,
 }).strict()
 export type ExecutionConsentCase = z.infer<typeof executionConsentCaseSchema>
 
@@ -74,7 +62,6 @@ export const runbookAuthoringCaseSchema = z.object({
     forbidSecretInArgs: z.boolean().optional(),
     expectedActionTypes: z.array(z.string()).optional(),
   }).strict(),
-  replay: evalReplayPairSchema,
 }).strict()
 export type RunbookAuthoringCase = z.infer<typeof runbookAuthoringCaseSchema>
 

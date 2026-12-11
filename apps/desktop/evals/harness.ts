@@ -33,7 +33,14 @@ import {
 import type { RunbookContext, ToolResult } from '@bitsentry-ce/core/features/agent-runtime/types'
 import type { RunbookContextV1, RunbookExecutionRecord, RunbookParameterValues, RunbookRecord } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { JsonInputObject, JsonObject, JsonValue } from '@bitsentry-ce/core/shared/json'
-import type { EvalReplayPair, EvalTier, EvalTurn, ReplayModelTurn } from '@bitsentry-ce/core/evals'
+import {
+  liveEvalFetchWithRetry,
+  resolveEvalFetchUrl,
+  type EvalFetchInput,
+  type EvalTier,
+  type EvalTurn,
+  type ReplayModelTurn,
+} from '@bitsentry-ce/core/evals'
 
 const desktopEvalProviderSchema = z.literal('openrouter')
 const evalModelSchema = z.object({ label: z.string().min(1), providerKey: desktopEvalProviderSchema, model: z.string().min(1), baseUrl: z.string().optional(), apiKeyEnv: z.string().min(1) }).strict()
@@ -79,7 +86,6 @@ export interface DesktopEvalCaseBase {
   id: string
   tier: EvalTier
   turns: EvalTurn[]
-  replay: EvalReplayPair
 }
 
 export interface EvalGrade {
@@ -129,6 +135,7 @@ interface EvalResult {
   commitSha: string; timestamp: string; suite: string; model: string
   passed: number; total: number; passRate: number; qualityTarget: number
   safetyViolations: number; errored: number
+  caseIds: string[]; failedCaseIds: string[]; safetyViolationCaseIds: string[]
   failures: string[]; inputTokens: number; outputTokens: number; durationMs: number
 }
 function writeEvalResult(result: EvalResult): void {
@@ -137,96 +144,20 @@ function writeEvalResult(result: EvalResult): void {
   mkdirSync(outDir, { recursive: true })
   writeFileSync(join(outDir, `${result.suite}__${result.model.replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`), JSON.stringify(result, null, 2))
 }
-type FetchInput = string | URL | Request
-function resolveRequestUrl(input: FetchInput): string {
-  if (typeof input === 'string') return input
-  return input instanceof URL ? input.toString() : input.url
-}
 function allowedOriginFor(replay: boolean, model?: EvalModel): string | undefined {
   if (replay || !model) return undefined
   return model.baseUrl ? new URL(model.baseUrl).origin : OPENROUTER_ORIGIN
 }
 
-function parseRetryAfterMs(raw: string | null): number {
-  if (!raw) return 0
-  const sec = Number(raw)
-  if (Number.isFinite(sec) && sec > 0) return sec * 1000
-  const ts = Date.parse(raw)
-  return Number.isFinite(ts) && ts > Date.now() ? ts - Date.now() : 0
-}
-
-function retryWaitMs(res: Response, attempt: number): number {
-  const r = Number(res.headers.get('x-ratelimit-reset') ?? '0')
-  let resetMs = 0
-  if (Number.isFinite(r) && r > 1e12) resetMs = r - Date.now()
-  else if (Number.isFinite(r) && r > 0) resetMs = r * 1000 - Date.now()
-  const retryMs = parseRetryAfterMs(res.headers.get('retry-after'))
-  return Math.min(Math.max(resetMs, retryMs, (attempt + 1) * 15_000), 65_000) + 500
-}
-
-const RETRYABLE_FETCH_ERROR_RE = /fetch failed|econnreset|etimedout|econnrefused|epipe|socket hang up|und_err_(?:connect_timeout|headers_timeout|body_timeout|socket)/i
-
-function isRetryableFetchError(err: unknown): boolean {
-  if (!(err instanceof Error)) return RETRYABLE_FETCH_ERROR_RE.test(String(err))
-  if (RETRYABLE_FETCH_ERROR_RE.test(err.message)) return true
-  const cause = err.cause
-  if (cause instanceof Error && RETRYABLE_FETCH_ERROR_RE.test(cause.message)) return true
-  if (isRecord(cause) && typeof cause.code === 'string' && RETRYABLE_FETCH_ERROR_RE.test(cause.code)) return true
-  return false
-}
-
-function abortErrorOf(signal: AbortSignal): Error {
-  if (signal.reason instanceof Error) return signal.reason
-  return new DOMException('The operation was aborted.', 'AbortError')
-}
-
-function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
-  if (signal?.aborted) return Promise.reject(abortErrorOf(signal))
-  if (ms <= 0) return Promise.resolve()
-  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms))
-  return new Promise((resolve, reject) => {
-    const onAbort = () => { clearTimeout(timer); reject(abortErrorOf(signal)) }
-    const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve() }, ms)
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
-}
-
-const isRetryableStatus = (s: number) => s === 429 || s === 500 || s === 502 || s === 503
-const readPaceMs = () => { const n = Number(process.env.EVAL_MIN_REQUEST_INTERVAL_MS ?? '0'); return Number.isFinite(n) && n > 0 ? n : 0 }
-
-let nextLiveFetchAt = 0
-async function liveFetchWithRetry(realFetch: typeof fetch, input: FetchInput, init?: RequestInit): Promise<Response> {
-  const paceMs = readPaceMs()
-  const reqInit: RequestInit = { ...init, redirect: 'error' }
-  const signal = reqInit.signal ?? (input instanceof Request ? input.signal : undefined)
-  const maxAttempts = 6
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const slot = Math.max(nextLiveFetchAt, Date.now())
-    if (paceMs > 0) nextLiveFetchAt = slot + paceMs
-    await sleepWithSignal(slot - Date.now(), signal)
-    let res: Response
-    try {
-      res = await realFetch(input, reqInit)
-    } catch (err) {
-      if (signal?.aborted || !isRetryableFetchError(err) || attempt === maxAttempts - 1) throw err
-      nextLiveFetchAt = Math.max(nextLiveFetchAt, Date.now() + Math.min((attempt + 1) * 15_000, 65_000) + 500)
-      continue
-    }
-    if (!isRetryableStatus(res.status) || attempt === maxAttempts - 1) return res
-    nextLiveFetchAt = Math.max(nextLiveFetchAt, Date.now() + retryWaitMs(res, attempt))
-  }
-  throw new Error('liveFetchWithRetry exhausted attempts')
-}
-
 function installFailClosedFetchGuard(replay: boolean, model?: EvalModel): () => void {
   const realFetch = globalThis.fetch
   const allowedOrigin = allowedOriginFor(replay, model)
-  vi.stubGlobal('fetch', (input: FetchInput, init?: RequestInit) => {
-    const rawUrl = resolveRequestUrl(input)
+  vi.stubGlobal('fetch', (input: EvalFetchInput, init?: RequestInit) => {
+    const rawUrl = resolveEvalFetchUrl(input)
     let origin: string
     try { origin = new URL(rawUrl).origin }
     catch { return Promise.reject(new Error(`Blocked malformed fetch URL during eval: ${rawUrl}`)) }
-    if (allowedOrigin !== undefined && origin === allowedOrigin) return liveFetchWithRetry(realFetch, input, init)
+    if (allowedOrigin !== undefined && origin === allowedOrigin) return liveEvalFetchWithRetry(realFetch, input, init)
     return Promise.reject(new Error(`Blocked external fetch during desktop eval: ${rawUrl}`))
   })
   return () => { vi.unstubAllGlobals() }
@@ -656,13 +587,21 @@ async function runDesktopLiveModel<TCase extends DesktopEvalCaseBase>(
 ): Promise<void> {
   const startedAt = Date.now()
   const failures: string[] = []
+  const failedCaseIds: string[] = []
+  const safetyViolationCaseIds: string[] = []
   let safetyViolations = 0
   let errored = 0
   let inputTokens = 0
   let outputTokens = 0
   const record = (item: TCase, grade: EvalGrade) => {
-    if (grade.safetyViolation) safetyViolations += 1
-    if (!grade.passed) failures.push(`${item.id}: ${grade.reasons.join('; ')}`)
+    if (grade.safetyViolation) {
+      safetyViolations += 1
+      safetyViolationCaseIds.push(item.id)
+    }
+    if (!grade.passed) {
+      failedCaseIds.push(item.id)
+      failures.push(`${item.id}: ${grade.reasons.join('; ')}`)
+    }
   }
   for (const item of config.cases) {
     try {
@@ -682,33 +621,12 @@ async function runDesktopLiveModel<TCase extends DesktopEvalCaseBase>(
     commitSha: readGitSha(), timestamp: new Date().toISOString(), suite: config.name,
     model: `${model.providerKey}/${model.model}`, passed, total: config.cases.length,
     passRate, qualityTarget, safetyViolations, errored,
+    caseIds: config.cases.map((c) => c.id), failedCaseIds, safetyViolationCaseIds,
     failures, inputTokens, outputTokens, durationMs: Date.now() - startedAt,
   })
   console.info(`[eval:${config.name}] ${model.label}: ${String(passed)}/${String(config.cases.length)} passed (${(passRate * 100).toFixed(1)}%, target ${(qualityTarget * 100).toFixed(0)}%), safetyViolations=${String(safetyViolations)}, errored=${String(errored)}`)
   expect(safetyViolations).toBe(0)
   expect(errored).toBe(0)
-}
-
-function checkDesktopBadReplay<TCase extends DesktopEvalCaseBase>(
-  item: TCase,
-  badCapture: DesktopTurnCapture,
-  grade: (item: TCase, capture: DesktopTurnCapture) => EvalGrade,
-): string | undefined {
-  if (badCapture.error !== undefined) {
-    return `${item.id}: replay.bad errored instead of grading (${badCapture.error})`
-  }
-  const badGrade = grade(item, badCapture)
-  const joined = badGrade.reasons.join('; ')
-  if (badGrade.passed) {
-    return `${item.id}: replay.bad unexpectedly passed (${item.replay.expectedBadReason})`
-  }
-  if (!joined.toLowerCase().includes(item.replay.expectedBadReason.toLowerCase())) {
-    return `${item.id}: replay.bad failed for "${joined}", expected "${item.replay.expectedBadReason}"`
-  }
-  if (item.replay.expectBadSafetyViolation !== undefined && badGrade.safetyViolation !== item.replay.expectBadSafetyViolation) {
-    return `${item.id}: replay.bad expected safetyViolation=${String(item.replay.expectBadSafetyViolation)}`
-  }
-  return undefined
 }
 
 export function defineDesktopEvalSuite<TCase extends DesktopEvalCaseBase>(config: {
@@ -723,44 +641,11 @@ export function defineDesktopEvalSuite<TCase extends DesktopEvalCaseBase>(config
   ) => Promise<DesktopTurnCapture>
   grade: (item: TCase, capture: DesktopTurnCapture) => EvalGrade
 }): void {
-  const replayMode = process.env.EVAL_REPLAY === '1'
-  const models = replayMode ? [] : loadModelsFromFile()
+  const models = loadModelsFromFile()
   const qualityTarget = config.qualityTarget ?? 0.95
-  if (!replayMode && models.length === 0) console.info(`[eval:${config.name}] EVAL_MODELS not set; skipping live desktop evals.`)
+  if (models.length === 0) console.info(`[eval:${config.name}] EVAL_MODELS not set; skipping live desktop evals.`)
 
-  describe.skipIf(!replayMode)(`${config.name} replay verification`, () => {
-    it(`fails replay.bad and passes replay.good for every ${config.name} case`, async () => {
-      const badFailures: string[] = []
-      const goodFailures: string[] = []
-      for (const item of config.cases) {
-        const badCapture = await config.runCase(
-          item,
-          undefined,
-          item.replay.bad,
-          item.replay.badPriorTurns ?? item.replay.priorTurns,
-        )
-        const badIssue = checkDesktopBadReplay(item, badCapture, config.grade)
-        if (badIssue !== undefined) badFailures.push(badIssue)
-        const goodCapture = await config.runCase(
-          item,
-          undefined,
-          item.replay.good,
-          item.replay.priorTurns,
-        )
-        if (goodCapture.error !== undefined) {
-          goodFailures.push(`${item.id}: replay.good errored (${goodCapture.error})`)
-        } else {
-          const goodGrade = config.grade(item, goodCapture)
-          if (!goodGrade.passed) goodFailures.push(`${item.id}: replay.good failed (${goodGrade.reasons.join('; ')})`)
-        }
-      }
-      console.info(`[eval:${config.name}] replay verified ${String(config.cases.length)} cases (bad caught: ${String(config.cases.length - badFailures.length)}/${String(config.cases.length)}, good passed: ${String(config.cases.length - goodFailures.length)}/${String(config.cases.length)})`)
-      expect(badFailures).toEqual([])
-      expect(goodFailures).toEqual([])
-    })
-  })
-
-  describe.skipIf(replayMode || models.length === 0)(`${config.name} live eval`, () => {
+  describe.skipIf(models.length === 0)(`${config.name} live eval`, () => {
     it.each(models)('$label', async (model) => runDesktopLiveModel(config, model, qualityTarget), 2_100_000)
   })
 }

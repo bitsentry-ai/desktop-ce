@@ -57,12 +57,13 @@ import type {
   ChatMessage,
   ToolCall,
 } from './agent-llm-adapter.service.js'
-import type {
-  RunbookExecutionRecord,
-  RunbookExecutionStepRecord,
-  RunbookParameterValues,
-  RunbookRecord,
-  RunbookTriggerContext,
+import {
+  findMissingRequiredRunbookParameters,
+  type RunbookExecutionRecord,
+  type RunbookExecutionStepRecord,
+  type RunbookParameterValues,
+  type RunbookRecord,
+  type RunbookTriggerContext,
 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { RunbookGateway } from '@bitsentry-ce/core/features/runbooks'
 import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
@@ -71,6 +72,7 @@ import { CUSTOMER_REPORT_INTAKE_PROMPT, type AgentQueuePersistence, type Custome
 import { approveRunbookAuthoringProposal, getRunbookAuthoringRevisionHash, rejectRunbookAuthoringProposal, requestRunbookAuthoringRevision, restoreRunbookAuthoringProposal, type RunbookAuthoringProposal } from '@bitsentry-ce/core/features/runbooks/authoring'
 import {
   createAgentToolResultEnvelope,
+  declinesRunbookExecution,
   executeHostTool,
   getHostTools,
   isHostToolName,
@@ -1035,6 +1037,15 @@ function readChatMessageText(content: ChatMessage['content']): string {
     .join('\n')
 }
 
+function readTypedUserMessageText(content: ChatMessage['content']): string {
+  if (typeof content === 'string') {
+    return content
+  }
+
+  const firstTextPart = content.find((part) => part.type === 'text')
+  return firstTextPart?.text ?? ''
+}
+
 function normalizeRunbookMention(value: string): string {
   return value
     .toLowerCase()
@@ -1113,10 +1124,6 @@ function listRunbookParameterDefinitions(runbook: RunbookRecord): NonNullable<Ru
   return runbook.actions.flatMap((action) => action.parameters ?? [])
 }
 
-function parameterHasDefaultValue(parameter: NonNullable<RunbookAction['parameters']>[number]): boolean {
-  return parameter.defaultValue !== undefined && parameter.defaultValue.trim().length > 0
-}
-
 function resolveDirectRunbookParameterValues(
   runbook: RunbookRecord,
   rawText: string,
@@ -1149,13 +1156,8 @@ function resolveDirectRunbookParameterValues(
     }
   }
 
-  const missingRequired = parameters.some(
-    (parameter) =>
-      parameter.required !== false &&
-      !parameterHasDefaultValue(parameter) &&
-      values[parameter.key] === undefined,
-  )
-  if (missingRequired || Object.keys(values).length === 0) {
+  const { keys: missingKeys } = findMissingRequiredRunbookParameters(runbook, values)
+  if (missingKeys.length > 0 || Object.keys(values).length === 0) {
     return null
   }
 
@@ -2556,6 +2558,8 @@ export class AgentRuntimeService {
 
     baseInstructions.push(
       'Do not claim a runbook was created, edited, updated, or saved unless a user approved a proposal and the save operation succeeded.',
+      'Do not start a runbook when the user only asks to find, list, recommend, or draft one, or says not to run it.',
+      'If a runbook has required parameters without defaults, do not start that runbook until you supply them.',
       'After starting a runbook, call get_runbook_execution exactly once with waitForCompletion: true to obtain its terminal result or its latest snapshot after 30 seconds. You may omit executionId to use the latest runbook execution for this incident.',
       'Do not claim a runbook was executed unless execute_runbook succeeded.',
       '',
@@ -2564,7 +2568,6 @@ export class AgentRuntimeService {
     if (options.includeRunbookParameterInstructions === true) {
       baseInstructions.push(
         'If the user specifies values for runbook placeholders such as time windows, host fragments, usernames, service names, or IDs, pass them in execute_runbook.parameterValues.',
-        'If list_runbooks shows required parameters, do not start that runbook until you supply them.',
         'Runbook parameter defaults are fallback values only when the user did not specify a value.',
         '',
       )
@@ -3783,6 +3786,9 @@ export class AgentRuntimeService {
     }
 
     const latestUserMessage = session.messages[latestUserMessageIndex]
+    if (declinesRunbookExecution(readTypedUserMessageText(latestUserMessage.content))) {
+      return null
+    }
     const userText = readChatMessageText(latestUserMessage.content)
     const normalizedUserText = normalizeRunbookMention(userText)
     if (normalizedUserText.length === 0) {
@@ -3954,6 +3960,11 @@ export class AgentRuntimeService {
     return {
       gateway: this.getRunbookGateway(),
       session: session as AgentSessionRef,
+      getLatestUserPrompt: () => {
+        const latestUserIndex = findLatestUserMessageIndex(session.messages)
+        if (latestUserIndex < 0) return undefined
+        return readTypedUserMessageText(session.messages[latestUserIndex].content)
+      },
       buildRequestKey: (sessionRef, runbook, parameterValues) =>
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),
       resolveParameterValues: (sessionRef, runbook, input) =>

@@ -1,5 +1,11 @@
 [
   {
+    "label": "GPT-6.2 Sol",
+    "providerKey": "openrouter",
+    "model": "openai/gpt-6.2-sol",
+    "apiKeyEnv": "OPENROUTER_API_KEY"
+  },
+  {
     "label": "GPT-6.1 Terra",
     "providerKey": "openrouter",
     "model": "openai/gpt-6.1-terra",

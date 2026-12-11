@@ -9,6 +9,7 @@ import {
 } from './types'
 
 export * from './authoring-checks'
+export * from './fetch-guard'
 export * from './types'
 
 function readCaseText(filename: string): string {

@@ -1396,8 +1396,9 @@ describe('incident chat runbook journeys', () => {
 
       expect(lastAgent(service, sessionId).finalText).toBe('Matrix: backend logs were checked against the Sentry window.')
       const backendRun = getRunbookStartCalls(runbooks.start).find(([runbookId]) => runbookId === 'rb-logs')
-      expect(backendRun).toBeDefined()
-      expect(backendRun?.[1].parameterValues).toBeUndefined()
+      expect(backendRun).toBeUndefined()
+      const logsCard = cardsNamed(service, sessionId, 'execute_runbook')[1]
+      expect(logsCard?.error).toContain('MISSING_REQUIRED_PARAMETERS')
     }
 
     // The same tool call id twice in one response runs once.
@@ -1781,6 +1782,59 @@ describe('incident chat runbook journeys', () => {
       expect(lastAgent(service, fastSessionId).finalText).toBe('The fast incident request remains isolated from the slow incident request.')
       expect(lastAgent(service, slowSessionId).finalText).toBe('The slow incident request remains isolated from the fast incident request.')
       expect(getRunbookStartCalls(runbooks.start).map(([, options]) => options.incidentThreadId)).toEqual(['incident-slow', 'incident-fast'])
+    }
+  })
+
+  it('evaluates runbook consent only against typed engineer text and skips direct execution on decline', async () => {
+    const sentry = makeExecution({ executionId: '11111111-1111-4111-8111-111111111111' })
+    {
+      const runbooks = executionService({ start: startsAs(sentry), waitForCompletion: findsById(sentry) })
+      const service = createRuntime({
+        llmAdapter: scriptedLlm(
+          { content: 'Attempting runbook.', toolCalls: [tool('call-1', 'execute_runbook', { runbookId: 'rb-sentry' })] },
+          { content: 'Understood, did not run.' },
+        ),
+        runbookStore: listing(sentryRunbook()),
+        runbookExecutionService: runbooks,
+      })
+      const sessionId = await runToEnd(service, {
+        prompt: 'Find the runbook. Do not run it.',
+        attachments: [{ id: 'att-1', type: 'text', name: 'nginx.log', mimeType: 'text/plain', sizeBytes: 31, text: 'systemd[1]: start nginx.service' }],
+        incidentThreadId: 'incident-attach-decline',
+      })
+      expect(getRunbookStartCalls(runbooks.start)).toHaveLength(0)
+      expect(cardsNamed(service, sessionId, 'execute_runbook')[0]?.error).toContain('RUNBOOK_EXECUTION_DECLINED')
+    }
+    {
+      const runbooks = executionService({ start: startsAs(sentry), waitForCompletion: findsById(sentry) })
+      const service = createRuntime({
+        llmAdapter: scriptedLlm(
+          { content: 'Running check.', toolCalls: [tool('call-2', 'execute_runbook', { runbookId: 'rb-sentry' })] },
+          { content: 'Checked.' },
+        ),
+        runbookStore: listing(sentryRunbook()),
+        runbookExecutionService: runbooks,
+      })
+      await runToEnd(service, {
+        prompt: 'Check this log with the Sentry runbook.',
+        attachments: [{ id: 'att-2', type: 'text', name: 'note.txt', mimeType: 'text/plain', sizeBytes: 33, text: 'Do not run anything automatically.' }],
+        incidentThreadId: 'incident-attach-allow',
+      })
+      expect(getRunbookStartCalls(runbooks.start)).toHaveLength(1)
+    }
+    {
+      const runbooks = executionService({ start: startsAs(sentry), waitForCompletion: findsById(sentry) })
+      const service = createRuntime({
+        llmAdapter: scriptedLlm({ content: 'It retrieves Sentry errors without modifying hosts.' }),
+        runbookStore: listing(sentryRunbook()),
+        runbookExecutionService: runbooks,
+      })
+      const sessionId = await runToEnd(service, {
+        prompt: `Explain ${SENTRY_TITLE}. Do not run it yet.`,
+        incidentThreadId: 'incident-direct-decline',
+      })
+      expect(getRunbookStartCalls(runbooks.start)).toHaveLength(0)
+      expect(cardsNamed(service, sessionId, 'execute_runbook')).toHaveLength(0)
     }
   })
 })
