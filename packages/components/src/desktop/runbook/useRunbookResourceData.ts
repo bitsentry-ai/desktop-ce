@@ -26,6 +26,7 @@ type DesktopIpcInvoke = <T>(
 const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
 function providerModelIds(provider: LLMProviderDto): string[] {
+  if (provider.providerKey === "typesafe") return [];
   if (provider.providerKey !== "openai_compatible") {
     return mergeProviderModels(
       provider.providerKey,
@@ -157,6 +158,7 @@ export function useRunbookResourceData({
     () =>
       llmProviders.reduce<Partial<Record<RunbookLlmProviderKey, string>>>(
         (labels, provider) => {
+          if (provider.providerKey === "typesafe") return labels;
           labels[provider.providerKey] = provider.displayName;
           return labels;
         },
@@ -171,6 +173,7 @@ export function useRunbookResourceData({
 
     selectableLlmProviders.forEach((provider) => {
       const providerKey = provider.providerKey;
+      if (providerKey === "typesafe") return;
       const models = providerModelIds(provider);
 
       models.forEach((modelId) => {
@@ -180,7 +183,7 @@ export function useRunbookResourceData({
         if (seen.has(dedupeKey)) return;
         seen.add(dedupeKey);
         options.push({
-          providerKey: provider.providerKey,
+          providerKey,
           modelId: normalized,
           label: providerKey === "openai_compatible" ? normalized : getModelDisplayName(providerKey, normalized),
         });

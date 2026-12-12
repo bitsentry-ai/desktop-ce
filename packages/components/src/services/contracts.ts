@@ -1417,6 +1417,7 @@ export const providerKeySchema = z.enum([
   "anthropic",
   "gemini",
   "openrouter",
+  "typesafe",
   "claude_code",
   "codex",
   "opencode",
