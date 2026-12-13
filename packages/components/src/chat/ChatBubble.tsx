@@ -361,10 +361,16 @@ export const ChatBubble = memo(function ChatBubble({
   providerKey,
   collapsedJsonLabel,
   actions,
+  children,
 }: {
   msg: ChatMessage;
   providerKey?: string | null;
   collapsedJsonLabel?: string;
+  /**
+   * Host content that is part of an agent's reply, such as rows the reader can act on. It sits under the reply
+   * text and above the answer row, so copy and the host's actions stay last.
+   */
+  children?: ReactNode;
   /**
    * More controls for the answer row, after copy, such as a host's feedback buttons. The reply is the
    * `group/answer` hover and focus group, so an action can reveal its label while the reader is on the reply.
@@ -417,6 +423,8 @@ export const ChatBubble = memo(function ChatBubble({
           <TurnTimeline msg={msg} nowMs={nowMs} collapsedJsonLabel={collapsedJsonLabel} />
 
           {errorStatusContent}
+
+          {children}
 
           {(copyResponseButton !== null || actions !== undefined) && (
             <div className="-ml-1.5 flex flex-wrap items-center gap-0.5" onClick={(event) => {

@@ -85,6 +85,36 @@ describe('incident response copy and markdown extraction', () => {
     expect(container.textContent).not.toContain('{"value":1}');
   });
 
+  it("shows host content under the reply text and above copy and the host's actions", () => {
+    const { container } = render(
+      <TooltipProvider>
+        <ChatBubble
+          msg={makeAgentMessage({ iterations: [], finalText: "Pick a runbook.", status: "done" })}
+          actions={<button type="button">Helpful</button>}
+        >
+          <button type="button">Run</button>
+        </ChatBubble>
+      </TooltipProvider>,
+    );
+    const text = container.textContent;
+    expect(text.indexOf("Pick a runbook.")).toBeLessThan(text.indexOf("Run"));
+    expect(Array.from(container.querySelectorAll("button"), (button) => button.textContent || button.getAttribute("aria-label"))).toEqual([
+      "Run",
+      "Copy response as Markdown",
+      "Helpful",
+    ]);
+  });
+
+  it("shows no host content on a user message", () => {
+    render(
+      <ChatBubble msg={{ kind: "user", text: "Which runbook?" }}>
+        <button type="button">Run</button>
+      </ChatBubble>,
+    );
+    expect(screen.getByText("Which runbook?")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  });
+
   it('keeps inline code pipes inside one markdown table cell', () => {
     render(
       <TooltipProvider>
