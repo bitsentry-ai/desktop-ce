@@ -97,6 +97,7 @@ describe('incident response copy and markdown extraction', () => {
       </TooltipProvider>,
     );
     const text = container.textContent;
+    expect(text).toContain("Pick a runbook.");
     expect(text.indexOf("Pick a runbook.")).toBeLessThan(text.indexOf("Run"));
     expect(Array.from(container.querySelectorAll("button"), (button) => button.textContent || button.getAttribute("aria-label"))).toEqual([
       "Run",
