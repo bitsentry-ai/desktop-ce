@@ -1,7 +1,7 @@
 import { jsonInputObjectSchema } from "../../shared/json";
 import type { JsonInputObject } from "../../shared/json";
 import { z } from "zod";
-import { buildPluginInputSchema } from "../plugins/desktop-plugin-registry";
+import { buildPluginInputSchema } from "@bitsentry/plugin-sdk";
 import type { DesktopPluginDescriptor, DesktopPluginExecutionResult } from "../plugins/plugins.types";
 import type { IntegrationConnection } from "../plugins/integration-connections";
 import { isItopParentTicketClass, isItopTicketClass, type TicketWriteOperation } from "../plugins/itop-ticket-mapping";
@@ -112,11 +112,12 @@ export async function runIntegrationTool(
   if (Object.keys(request.input).some((key) => !keys.has(key))) return error("INVALID_FIELDS", "Use only the input fields declared by list_plugins. Credentials are resolved by the runtime.");
   const parsed = buildPluginInputSchema(action.fields).safeParse(request.input);
   if (!parsed.success) return error("CLARIFICATION_REQUIRED", "Ask the engineer for the missing or invalid action fields before retrying.", parsed.error.issues.map((issue) => issue.path.join(".")));
-  const missing = action.fields.filter((field) => field.required && (parsed.data[field.key] === undefined || parsed.data[field.key] === null || parsed.data[field.key] === "")).map((field) => field.key);
+  const validatedInput = jsonInputObjectSchema.parse(parsed.data);
+  const missing = action.fields.filter((field) => field.required && (validatedInput[field.key] === undefined || validatedInput[field.key] === null || validatedInput[field.key] === "")).map((field) => field.key);
   if (missing.length > 0) return error("CLARIFICATION_REQUIRED", "Ask the engineer for these required fields before retrying.", missing);
-  if (mode === "preview") return writeProposal(port, connection, { ...request, input: parsed.data }, options);
+  if (mode === "preview") return writeProposal(port, connection, { ...request, input: validatedInput }, options);
   if (port.executeRead === undefined) return error("INTEGRATION_UNAVAILABLE", "Read execution is unavailable in this runtime.");
-  return executeReadTool(port.executeRead, connection, { ...request, input: retainedReadInput(connection, action, parsed.data, options) }, options.capture === false ? { capture: false } : undefined);
+  return executeReadTool(port.executeRead, connection, { ...request, input: retainedReadInput(connection, action, validatedInput, options) }, options.capture === false ? { capture: false } : undefined);
 }
 
 /** Saves the write as a durable proposal when the runtime can, and otherwise shows a preview only. */
@@ -193,7 +194,7 @@ function readFailure(status: number): ToolResult {
  * each need a different next step, so none of them is reported as a generic failure. Anything unrecognised stays generic.
  */
 function classifyReadFailure(cause: unknown): ToolResult {
-  if (cause instanceof OrchestrationError && cause.kind === "timeout") {
+  if ((cause instanceof OrchestrationError && cause.kind === "timeout") || (cause instanceof Error && cause.name === "TimeoutError")) {
     return error("INTEGRATION_READ_TIMEOUT", "The integration did not respond before the read time limit. No write was attempted. Check that the connection is reachable, then retry the read.");
   }
   if ((cause instanceof OrchestrationError && cause.kind === "cancelled") || (cause instanceof Error && cause.name === "AbortError")) {
@@ -201,7 +202,7 @@ function classifyReadFailure(cause: unknown): ToolResult {
   }
   const original = cause instanceof OrchestrationError ? cause.cause : undefined;
   const text = [cause, original].map((value) => (value instanceof Error ? value.message : "")).join(" ");
-  if (/ITOP_ALLOWED_BASE_URLS|OUTLINE_ALLOWED_API_BASES/.test(text)) {
+  if (/_ALLOWED_BASE_URLS\b|OUTLINE_ALLOWED_API_BASES/.test(text)) {
     return error("DESTINATION_NOT_ALLOWED", "This destination is not allowed on this host. Ask the engineer to add the exact HTTPS endpoint to the host allowlist. Do not switch instances or try to bypass the allowlist. No write was attempted.");
   }
   if (/connection or plugin is unavailable|plugin unavailable|connection unavailable|connection is missing or disabled/i.test(text)) {

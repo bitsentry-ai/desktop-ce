@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { LocalPluginCredentialsStore } from '../src/runtime/plugin-credentials-store'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -10,6 +10,8 @@ import {
   type RunbookCliRuntimeFactory,
 } from '../src/cli/runRunbooksCli'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+type FetchInput = string | URL | Request
 
 const unusedRunbookRuntimeFactory: RunbookCliRuntimeFactory = () =>
   Promise.reject(new Error('Plugin commands must not create the runbook runtime'))
@@ -372,10 +374,11 @@ exports.plugin = {
       pluginId: 'github-release-plugin-test',
     })
     const artifact = await readFile(artifactPath)
+    const sha256 = createHash('sha256').update(artifact).digest('hex')
     const indexUrl = 'https://plugins.bitsentry.ai/index.yaml'
     const artifactUrl =
       'https://github.com/bitsentry-ai/desktop-ce/releases/download/plugin-catalog/github-release-plugin-test.plugin.js'
-    const fetchMock = vi.fn((input: string | URL | Request) => {
+    const fetchMock = vi.fn((input: FetchInput) => {
       const url = input instanceof Request ? input.url : input.toString()
       if (url === indexUrl) {
         return new Response(
@@ -384,6 +387,7 @@ exports.plugin = {
             '  github-release-plugin-test:',
             '    description: Test plugin from a GitHub release.',
             `    artifactUrl: ${artifactUrl}`,
+            `    sha256: ${sha256}`,
             '',
           ].join('\n'),
           { status: 200 },
@@ -425,9 +429,10 @@ exports.plugin = {
       pluginId: 'remote-index-plugin-test',
     })
     const artifact = await readFile(artifactPath)
+    const sha256 = createHash('sha256').update(artifact).digest('hex')
     const indexUrl = 'https://plugins.bitsentry.ai/index.yaml'
     const artifactUrl = 'https://plugins.bitsentry.ai/remote-index-plugin-test.plugin.js'
-    const fetchMock = vi.fn((input: string | URL | Request) => {
+    const fetchMock = vi.fn((input: FetchInput) => {
       let url: string
       if (typeof input === 'string') {
         url = input
@@ -443,6 +448,7 @@ exports.plugin = {
             '  remote-index-plugin-test:',
             '    description: Test plugin from the remote first-party index.',
             '    artifactUrl: ./remote-index-plugin-test.plugin.js',
+            `    sha256: ${sha256}`,
             '',
           ].join('\n'),
           { status: 200 },
@@ -480,5 +486,54 @@ exports.plugin = {
       artifactUrl,
       descriptor: { id: 'remote-index-plugin-test' },
     })
+  })
+
+  it('refuses to install a remote artifact whose SHA-256 does not match the index', async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-cli-'))
+    tempRoots.push(tempRoot)
+
+    const artifactPath = await writePluginArtifact({
+      tempRoot,
+      pluginId: 'tampered-plugin-test',
+    })
+    const artifact = await readFile(artifactPath)
+    const indexUrl = 'https://plugins.bitsentry.ai/index.yaml'
+    const artifactUrl = 'https://plugins.bitsentry.ai/tampered-plugin-test.plugin.js'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: FetchInput) => {
+        const url = input instanceof Request ? input.url : input.toString()
+        if (url === indexUrl) {
+          return new Response(
+            [
+              'plugins:',
+              '  tampered-plugin-test:',
+              '    description: Tampered plugin fixture.',
+              '    artifactUrl: ./tampered-plugin-test.plugin.js',
+              `    sha256: ${'a'.repeat(64)}`,
+              '',
+            ].join('\n'),
+            { status: 200 },
+          )
+        }
+        if (url === artifactUrl) {
+          return new Response(artifact, { status: 200 })
+        }
+        return new Response('not found', { status: 404 })
+      }),
+    )
+
+    await expect(
+      runPluginCli([
+        'plugin',
+        'install',
+        'tampered-plugin-test',
+        '--index-url',
+        indexUrl,
+        '--plugin-dir',
+        path.join(tempRoot, 'plugins'),
+        '--json',
+      ]),
+    ).rejects.toThrow('SHA-256 mismatch')
   })
 })

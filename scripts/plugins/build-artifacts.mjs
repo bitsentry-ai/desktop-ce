@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
-import { mkdir, readdir, rm, rename, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rm, rename, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
+import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 const workspaceRoot = path.resolve(
@@ -15,7 +17,12 @@ const workspaceRoot = path.resolve(
 const pluginPackagesRoot = path.join(workspaceRoot, "packages", "plugins");
 const artifactRoot = path.join(workspaceRoot, "build", "plugins");
 const tempArtifactRoot = path.join(artifactRoot, ".tmp");
-const { desktopCodePluginSchema } = require(
+const {
+  assertPluginPersistenceContract,
+  assertSupportedPluginContractVersion,
+  desktopCodePluginSchema,
+  toPluginDescriptor,
+} = require(
   path.join(workspaceRoot, "packages/plugin-sdk/dist/index.js"),
 );
 
@@ -89,6 +96,69 @@ async function listPluginPackageDirectories() {
   return directories.sort((left, right) => left.localeCompare(right));
 }
 
+const PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN =
+  /@bitsentry[\\/]+plugin-sdk[\\/]+dist[\\/]+esm[\\/]+(?:index|persistence)\.js$/;
+
+const treeShakePluginSdkSchemas = {
+  name: "tree-shake-plugin-sdk-schemas",
+  setup(build) {
+    build.onResolve({ filter: /^zod$/ }, async (args) => {
+      if (
+        args.pluginData?.skipSdkZodResolve === true ||
+        !PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN.test(args.importer)
+      ) {
+        return null;
+      }
+      const resolved = await build.resolve(args.path, {
+        importer: args.importer,
+        resolveDir: args.resolveDir,
+        kind: args.kind,
+        pluginData: { skipSdkZodResolve: true },
+      });
+      if (resolved.errors.length > 0) {
+        return { errors: resolved.errors };
+      }
+      return { path: resolved.path, sideEffects: false };
+    });
+
+    build.onLoad({ filter: PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN }, async (args) => {
+      const source = await readFile(args.path, "utf8");
+      const sourceFile = ts.createSourceFile(
+        args.path,
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const edits = [];
+      for (const statement of sourceFile.statements) {
+        if (!ts.isVariableStatement(statement)) {
+          continue;
+        }
+        for (const declaration of statement.declarationList.declarations) {
+          if (!declaration.initializer || !ts.isIdentifier(declaration.name)) {
+            continue;
+          }
+          if (
+            declaration.name.text.endsWith("Schema") ||
+            ts.isNewExpression(declaration.initializer)
+          ) {
+            edits.push({
+              start: declaration.initializer.getStart(sourceFile),
+              end: declaration.initializer.getEnd(),
+            });
+          }
+        }
+      }
+      let contents = source;
+      for (const edit of edits.reverse()) {
+        const expr = contents.slice(edit.start, edit.end);
+        contents = `${contents.slice(0, edit.start)}/* @__PURE__ */ (() => (${expr}))()${contents.slice(edit.end)}`;
+      }
+      return { contents, loader: "js" };
+    });
+  },
+};
+
 async function buildPluginArtifact(pluginDirectory) {
   const packageName = path.basename(pluginDirectory);
   const tempArtifactPath = path.join(tempArtifactRoot, `${packageName}.plugin.js`);
@@ -106,13 +176,18 @@ async function buildPluginArtifact(pluginDirectory) {
     external: ["cpu-features"],
     legalComments: "none",
     logLevel: "silent",
+    plugins: [treeShakePluginSdkSchemas],
   });
 
   const modulePath = require.resolve(tempArtifactPath);
   Reflect.deleteProperty(require.cache, modulePath);
   const plugin = desktopCodePluginSchema.parse(readExportedPlugin(require(modulePath)));
+  assertPluginPersistenceContract(plugin);
+  assertSupportedPluginContractVersion(toPluginDescriptor(plugin));
   const pluginId = readNonEmptyString(plugin?.id, "id");
   const description = readNonEmptyString(plugin?.description, "description");
+  const artifactBytes = await readFile(tempArtifactPath);
+  const sha256 = createHash("sha256").update(artifactBytes).digest("hex");
   const artifactName = `${pluginId}.plugin.js`;
   const artifactPath = path.join(artifactRoot, artifactName);
 
@@ -122,6 +197,7 @@ async function buildPluginArtifact(pluginDirectory) {
     pluginId,
     description,
     artifactName,
+    sha256,
   };
 }
 
@@ -132,6 +208,7 @@ function renderIndex(entries) {
     lines.push(`  ${entry.pluginId}:`);
     lines.push(`    description: ${yamlString(entry.description)}`);
     lines.push(`    artifactUrl: ${yamlString(artifactUrlFor(entry.artifactName))}`);
+    lines.push(`    sha256: ${yamlString(entry.sha256)}`);
   }
 
   lines.push("");

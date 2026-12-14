@@ -137,12 +137,17 @@ export function describeIntegrationConnection(
   };
 }
 
+export type IntegrationDestinationPolicy = Readonly<Record<string, string | undefined>>;
+
 /** Apply host-owned exact destination allowlists before a connection is exposed or executed. */
-export function applyIntegrationDestinationPolicy(connection: IntegrationConnection, policy: { itop?: string; outline?: string }): IntegrationConnection {
+export function applyIntegrationDestinationPolicy(
+  connection: IntegrationConnection,
+  policy: IntegrationDestinationPolicy,
+): IntegrationConnection {
   if (connection.availability !== "configured") return connection;
   try {
     const target = normalizeIntegrationTarget(connection.target);
-    const configured = connection.pluginId === "itop" ? policy.itop : policy.outline;
+    const configured = policy[connection.pluginId];
     const allowed = (configured ?? "").split(",").map((value) => value.trim()).filter(Boolean).map(normalizeIntegrationTarget);
     if (allowed.includes(target) || (connection.pluginId === "outline" && target === "https://app.getoutline.com/api")) return connection;
   } catch { /* Invalid host policy blocks the connection. */ }

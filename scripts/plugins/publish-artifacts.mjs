@@ -131,6 +131,12 @@ async function assertReleaseArtifactIndex() {
         `Plugin ${pluginId} must use an approved GitHub release artifact URL.`,
       );
     }
+
+    if (typeof entry?.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256.trim())) {
+      throw new Error(
+        `Plugin ${pluginId} is missing a valid sha256 checksum in build/plugins/index.yaml.`,
+      );
+    }
   }
 }
 

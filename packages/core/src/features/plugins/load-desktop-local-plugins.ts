@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import * as pluginSdk from "@bitsentry/plugin-sdk";
+import type { DesktopPluginLoadError } from "./desktop-plugin-registry";
 
 const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
 const localRequire = createRequire(localRequirePath);
@@ -12,6 +13,11 @@ export type LoadedDesktopCodePlugin = {
   entryPath: string;
   pluginRoot: string;
   referenceRepositoryPath: string;
+};
+
+type LoadDesktopLocalPluginsOptions = {
+  strict?: boolean;
+  onError?: (error: DesktopPluginLoadError) => void;
 };
 
 function resolveWorkspaceRoot(): string {
@@ -108,6 +114,7 @@ function loadPluginEntry(entryPath: string): LoadedDesktopCodePlugin {
   const moduleExports = localRequire(entryPath) as unknown;
   const plugin = readPluginExport(moduleExports);
   pluginSdk.assertPluginPersistenceContract(plugin);
+  pluginSdk.assertSupportedPluginContractVersion(pluginSdk.toPluginDescriptor(plugin));
   let referenceRepositoryPath = relativePluginRoot;
   if (plugin.referenceRepositoryPath !== undefined) {
     referenceRepositoryPath = plugin.referenceRepositoryPath;
@@ -125,24 +132,33 @@ function loadPluginEntry(entryPath: string): LoadedDesktopCodePlugin {
 
 export function loadDesktopLocalPlugins(
   directories: string[],
+  options?: LoadDesktopLocalPluginsOptions,
 ): LoadedDesktopCodePlugin[] {
-  const loaded: LoadedDesktopCodePlugin[] = [];
+  const plugins: LoadedDesktopCodePlugin[] = [];
+  const errors: DesktopPluginLoadError[] = [];
 
   for (const directory of directories) {
     for (const entryPath of collectPluginEntryPaths(directory)) {
       try {
-        loaded.push(loadPluginEntry(entryPath));
+        plugins.push(loadPluginEntry(entryPath));
       } catch (error) {
-        let message = String(error);
-        if (error instanceof Error) {
-          message = error.message;
-        }
-        console.warn(
-          `[desktop-plugin-loader] Skipping invalid code plugin at ${entryPath}: ${message}`,
+        const message = error instanceof Error ? error.message : String(error);
+        const loadError = { entryPath, message };
+        errors.push(loadError);
+        options?.onError?.(loadError);
+        console.error(
+          `[desktop-plugin-loader] Failed to load code plugin at ${entryPath}: ${message}`,
         );
       }
     }
   }
 
-  return loaded;
+  if (options?.strict === true && errors.length > 0) {
+    const details = errors
+      .map((error) => `${error.entryPath}: ${error.message}`)
+      .join("; ");
+    throw new Error(`Failed to load ${String(errors.length)} local code plugin(s): ${details}`);
+  }
+
+  return plugins;
 }

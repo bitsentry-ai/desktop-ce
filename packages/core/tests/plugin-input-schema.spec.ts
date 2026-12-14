@@ -1,8 +1,7 @@
 import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { buildPluginInputSchema } from '../src/features/plugins/desktop-plugin-registry'
-import type { DesktopPluginFieldDefinition } from '../src/features/plugins'
+import { buildPluginInputSchema, type DesktopPluginFieldDefinition } from '../src/features/plugins'
 
 function stringField(
   overrides: Partial<DesktopPluginFieldDefinition> = {},
