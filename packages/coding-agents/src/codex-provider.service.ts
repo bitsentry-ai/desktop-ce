@@ -16,6 +16,13 @@ import { getErrorMessage } from '@bitsentry-ce/core'
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import { buildRunbookOnlyScope } from './runbook-only-scope.js'
 import { borrowCodexAppServer } from './codex-app-server-pool.js'
+import {
+  asNumber,
+  asRecord,
+  firstNumberField,
+  readString,
+  readStringField,
+} from './subprocess-stream.js'
 
 type LocalAiTextStreamDelta = LocalAiStreamDelta & { type: 'text'; text?: string }
 
@@ -42,34 +49,6 @@ export interface CodexExecutionOptions {
   onDelta?: (delta: LocalAiStreamDelta) => void
   debug?: CodexDebugRecorder
   systemPrompt?: string
-}
-
-function asRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined
-  }
-  return Object.fromEntries(Object.entries(value))
-}
-
-function asNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value
-  }
-  return undefined
-}
-
-function readString(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.length > 0) {
-    return value
-  }
-  return undefined
-}
-
-function readStringField(
-  record: JsonObject | undefined,
-  key: string,
-): string | undefined {
-  return readString(record?.[key])
 }
 
 type CodexApprovalChoice = 'allow-host-tool' | 'allow-file-change' | 'allow-full-access' | 'deny'
@@ -125,6 +104,7 @@ export function chooseCodexApprovalResponse(
   params: unknown,
   accessLevel: AccessLevel,
   isBitsentryHostToolCall = false,
+  runbookOnly = false,
 ): CodexApprovalResponse | undefined {
   switch (method) {
     case CODEX_MCP_ELICITATION_METHOD:
@@ -132,10 +112,19 @@ export function chooseCodexApprovalResponse(
     case 'item/tool/requestUserInput':
       return chooseCodexUserInputResponse(params, isBitsentryHostToolCall)
     case 'item/fileChange/requestApproval':
+      if (runbookOnly) {
+        return { choice: 'deny', result: { decision: 'decline' } }
+      }
       return chooseCodexFileChangeApprovalResponse(accessLevel)
     case 'item/commandExecution/requestApproval':
+      if (runbookOnly) {
+        return { choice: 'deny', result: { decision: 'decline' } }
+      }
       return chooseCodexCommandApprovalResponse(accessLevel)
     case 'item/permissions/requestApproval':
+      if (runbookOnly) {
+        return { choice: 'deny', result: { permissions: {}, scope: 'turn' } }
+      }
       return chooseCodexPermissionsApprovalResponse(params, accessLevel)
     default:
       return undefined
@@ -194,20 +183,6 @@ function firstNumber(...values: unknown[]): number | undefined {
   for (const value of values) {
     const parsed = asNumber(value)
     if (parsed !== undefined) return parsed
-  }
-  return undefined
-}
-
-function firstNumberField(
-  records: Array<JsonObject | undefined>,
-  keys: string[],
-): number | undefined {
-  for (const record of records) {
-    if (record === undefined) continue
-    for (const key of keys) {
-      const parsed = asNumber(record[key])
-      if (parsed !== undefined) return parsed
-    }
   }
   return undefined
 }
@@ -387,9 +362,13 @@ function hasCodexReasoningSummaryOverride(args: string[]): boolean {
   return args.some((arg, index) => arg.startsWith('model_reasoning_summary=') && args[index - 1] === '-c')
 }
 
-function withCodexAccessArgs(codexArgs: string[], accessLevel: AccessLevel): string[] {
+function withCodexAccessArgs(
+  codexArgs: string[],
+  accessLevel: AccessLevel,
+  runbookOnly = false,
+): string[] {
   const args = [...codexArgs]
-  if (accessLevel === 'auto-accept-edits') {
+  if (runbookOnly || accessLevel === 'auto-accept-edits') {
     args.push('-c', 'features.shell_tool=false')
   }
   return args
@@ -415,7 +394,7 @@ function codexThreadConfig(mcpEndpoint: CodexExecutionOptions['mcpEndpoint']) {
     include_apps_instructions: false,
     include_collaboration_mode_instructions: false,
     project_doc_max_bytes: 0,
-    features: { apps: false, plugins: false },
+    features: { apps: false, plugins: false, shell_tool: false },
     skills: { include_instructions: false },
     mcp_servers: {
       bitsentry: {
@@ -690,7 +669,11 @@ async function startCodexTurn(
   effectiveAccessLevel: AccessLevel,
   threadId: string | undefined,
 ): Promise<string | undefined> {
-  const policies = getCodexPolicies(effectiveAccessLevel)
+  const runbookOnly = options.mcpEndpoint !== undefined
+  let policies = getCodexPolicies(effectiveAccessLevel)
+  if (runbookOnly) {
+    policies = { approvalPolicy: 'untrusted', sandboxPolicy: { type: 'readOnly' } }
+  }
   const effortValue = options.traitValues?.effort
   let prompt = options.prompt
   if (options.mcpEndpoint === undefined && options.systemPrompt?.trim()) {
@@ -799,17 +782,19 @@ export async function executeCodex(
   const effectiveAccessLevel = normalizeAccessLevel(
     options.accessLevel ?? DEFAULT_ACCESS_LEVEL,
   )
+  const runbookOnly = options.mcpEndpoint !== undefined
   // Codex treats its thread cwd as the workspace sandbox root. Safe Tools
-  // must never inherit the broad system temp directory, where unrelated app
-  // data (including the live SQLite database) can be readable.
+  // and incident-chat runbook-only turns must never inherit the broad system
+  // temp directory, where unrelated app data can be readable.
   let scratchDirectory: string | undefined
-  if (options.cwd === undefined && effectiveAccessLevel !== 'full-access') {
+  if (options.cwd === undefined && (runbookOnly || effectiveAccessLevel !== 'full-access')) {
     scratchDirectory = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
   }
   const cwd = options.cwd ?? scratchDirectory ?? os.tmpdir()
   const codexArgs = withCodexAccessArgs(
     withCodexModelArgs(options.codexArgs ?? [], options.model),
     effectiveAccessLevel,
+    runbookOnly,
   )
   let effectiveCodexArgs: string[] | undefined
   if (codexArgs.length > 0) {
@@ -858,6 +843,7 @@ export async function executeCodex(
       request.params,
       effectiveAccessLevel,
       itemId !== undefined && state.bitsentryMcpToolItemIds.has(itemId),
+      runbookOnly,
     )
     let elicitation: ReturnType<typeof summarizeCodexMcpElicitation> | undefined
     if (request.method === CODEX_MCP_ELICITATION_METHOD) {

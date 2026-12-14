@@ -77,6 +77,10 @@ function buildDerivedSecureValues(value: string): string[] {
     }
   }
 
+  if (value.includes("'")) {
+    derived.add(value.replace(/'/g, "'\"'\"'"));
+  }
+
   return [...derived];
 }
 

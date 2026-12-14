@@ -11,7 +11,7 @@ const runtimeDirectory = await mkdtemp(path.join(tmpdir(), 'credential-runtime-'
 after(() => rm(runtimeDirectory, { recursive: true, force: true }));
 const runtimePath = path.join(runtimeDirectory, 'store.mjs');
 const storePath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/plugin-credentials-store.js', import.meta.url));
-const cipherPath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/keychain-plugin-cipher.js', import.meta.url));
+const cipherPath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/keychainPluginCredentialCipher.js', import.meta.url));
 
 // Bundle the built public store for Node, as the standalone CLI does. Only the
 // external OS keychain is replaced; locking, encryption and disk I/O are real.

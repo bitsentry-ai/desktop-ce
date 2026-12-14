@@ -56,6 +56,7 @@ import {
   normalizeRunbookTriggerContext,
   normalizeRunbookIdleTimeout,
   parseRunbookExecutionSource,
+  validateRunbookParameterValues,
   type RunbookActionRecord,
   type RunbookActionParameter,
   type RunbookContextV1,
@@ -78,6 +79,7 @@ const PLUGIN_ACTION_STEP_TIMEOUT_MS = 60_000;
 const RUNBOOK_SHELL_STEP_TIMEOUT_MS = 300_000;
 const RUNBOOK_LLM_STEP_TIMEOUT_MS = 300_000;
 const SHELL_STEP_EMIT_THROTTLE_MS = 250;
+const STREAMING_DB_PERSIST_INTERVAL_MS = 1_000;
 const EXECUTION_CONTROL_HEARTBEAT_INTERVAL_MS = 2_000;
 export const runbookExecutionEditionSchema = z.enum([
   "pro",
@@ -406,6 +408,24 @@ interface RunbookExecutionSession {
   heartbeatTimer?: ReturnType<typeof setInterval>;
   controlCompleted?: boolean;
   emitQueue?: Promise<void>;
+  runPromise?: Promise<void>;
+  lastDbPersistAt?: number;
+  lastHeartbeatAt?: number;
+}
+
+class ShellStepExecutionError extends Error {
+  readonly exitCode?: number;
+  readonly output?: string;
+
+  constructor(
+    message: string,
+    details: { exitCode?: number; output?: string } = {},
+  ) {
+    super(message);
+    this.name = "ShellStepExecutionError";
+    this.exitCode = details.exitCode;
+    this.output = details.output;
+  }
 }
 
 class RunbookExecutionSnapshotRejectedError extends Error {
@@ -520,12 +540,18 @@ export class RunbookExecutionService {
     private readonly externalSourceQueryExecutor: ExternalSourceRunbookQueryExecutor,
     private readonly resultStore: RunbookResultPersistence,
     private readonly windowGetter: () => RunbookExecutionWindowPort | null,
-    options?: { httpTimeoutMs?: number; edition?: RunbookExecutionEdition },
+    options: { httpTimeoutMs?: number; edition: RunbookExecutionEdition },
     private readonly localAiProvider?: RunbookExecutionLocalAiProvider,
     private readonly pluginRuntime: DesktopPluginRuntimeService = createDesktopNodePluginRuntimeService(),
   ) {
-    this.httpTimeoutMs = options?.httpTimeoutMs ?? HTTP_STEP_TIMEOUT_MS;
-    this.edition = options?.edition ?? "pro";
+    const parsedEdition = runbookExecutionEditionSchema.safeParse(options?.edition);
+    if (!parsedEdition.success) {
+      throw new Error(
+        "RunbookExecutionService requires an explicit edition ('ce' or 'pro').",
+      );
+    }
+    this.httpTimeoutMs = options.httpTimeoutMs ?? HTTP_STEP_TIMEOUT_MS;
+    this.edition = parsedEdition.data;
   }
 
   async start(
@@ -538,6 +564,18 @@ export class RunbookExecutionService {
     const rawParameterValues = this.normalizeParameterValues(
       options?.parameterValues,
     );
+    const parameterIssues = validateRunbookParameterValues(
+      runbook,
+      rawParameterValues,
+    );
+    if (parameterIssues.length > 0) {
+      const details = parameterIssues
+        .map((issue) => `${issue.key}: ${issue.reason}`)
+        .join("; ");
+      throw new Error(
+        `Invalid parameter value(s) for runbook "${runbook.title}": ${details}`,
+      );
+    }
     const { source, incidentThreadId, triggerContext } =
       resolveStartContext(options);
     const executionId = randomUUID();
@@ -599,7 +637,7 @@ export class RunbookExecutionService {
     this.startExecutionHeartbeat(session);
     await this.emitSnapshot(session);
 
-    void this.runExecution(session, runbook);
+    session.runPromise = this.runExecution(session, runbook);
     return { executionId, resultId };
   }
 
@@ -818,6 +856,7 @@ export class RunbookExecutionService {
   }
 
   async destroy(): Promise<void> {
+    const activeRuns: Promise<void>[] = [];
     for (const session of this.sessions.values()) {
       if (
         session.snapshot.status === "running" &&
@@ -825,10 +864,36 @@ export class RunbookExecutionService {
       ) {
         session.shuttingDown = true;
         session.abortController.abort();
-        await this.markFailedOnShutdown(session);
+      }
+      if (session.runPromise !== undefined) {
+        activeRuns.push(session.runPromise);
       }
       this.stopIdleWatchdog(session);
       this.stopExecutionHeartbeat(session);
+    }
+
+    const destroyWaitMs = 5_000;
+    let destroyTimeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(activeRuns),
+        new Promise<void>((resolve) => {
+          destroyTimeout = setTimeout(resolve, destroyWaitMs);
+        }),
+      ]);
+    } finally {
+      if (destroyTimeout !== undefined) {
+        clearTimeout(destroyTimeout);
+      }
+    }
+
+    for (const session of this.sessions.values()) {
+      if (session.snapshot.status === "running") {
+        await this.markFailedOnShutdown(session);
+      }
+      if (session.emitQueue !== undefined) {
+        await session.emitQueue;
+      }
     }
     this.sessions.clear();
   }
@@ -937,12 +1002,30 @@ export class RunbookExecutionService {
     actionIndex: number,
     error: unknown,
   ): Promise<void> {
+    const step = session.snapshot.steps[actionIndex];
+    let exitCode: number | undefined;
+    let output = step.output;
+    let metadata = step.metadata;
+    if (error instanceof ShellStepExecutionError) {
+      exitCode = error.exitCode;
+      if (error.output !== undefined && error.output.length > 0) {
+        output = redactSharedExecutionString(session.redactor, error.output);
+      }
+      if (exitCode !== undefined) {
+        metadata = mergeSharedStepMetadata(session.redactor, metadata, {
+          exitCode,
+        });
+      }
+    }
     markSharedStepFailed(session.snapshot, actionIndex, {
       completedAt: new Date().toISOString(),
       error: redactSharedExecutionString(
         session.redactor,
         getErrorMessage(error),
       ),
+      output,
+      metadata,
+      exitCode,
       completionReason: "step_failed",
     });
     this.stopIdleWatchdog(session);
@@ -1066,11 +1149,21 @@ export class RunbookExecutionService {
           parameters,
           "raw",
           shellParameterValues,
+          { shellQuote: true },
+        );
+        const displayCommand = this.resolveRequiredTemplate(
+          session,
+          action.command,
+          "Shell command",
+          parameters,
+          "placeholder",
+          shellParameterValues,
+          { shellQuote: true },
         );
         this.setStepInput(session, actionIndex, {
           actionType: "shell",
           commandTemplate: action.command,
-          command,
+          command: displayCommand,
           parameterValues: session.redactedParameterValues,
         });
         await this.emitSnapshot(session);
@@ -1291,14 +1384,41 @@ export class RunbookExecutionService {
     command: string,
   ): Promise<ExecutedStepResult> {
     const step = session.snapshot.steps[actionIndex];
+    const secretOverlap = Math.max(0, session.redactor.maxSecretLength - 1);
+    const maxPendingBeforeCompact = MAX_STEP_OUTPUT_LENGTH * 2;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
-    let rawOutput = "";
+    let retainedOutput = "";
+    const pendingChunks: string[] = [];
+    let pendingLength = 0;
+
+    const compactAndRedactOutput = (): void => {
+      if (pendingChunks.length === 0) {
+        return;
+      }
+      const pending = pendingChunks.join("");
+      pendingChunks.length = 0;
+      pendingLength = 0;
+      const combined = `${retainedOutput}${pending}`;
+      const directRedactCeiling = MAX_STEP_OUTPUT_LENGTH * 3;
+      let redacted: string;
+      if (combined.length <= directRedactCeiling) {
+        redacted = redactSharedExecutionString(session.redactor, combined);
+      } else {
+        const windowLength = MAX_STEP_OUTPUT_LENGTH + secretOverlap;
+        const candidate = combined.slice(combined.length - windowLength);
+        const redactedCandidate = redactSharedExecutionString(session.redactor, candidate);
+        redacted = secretOverlap > 0 ? redactedCandidate.slice(secretOverlap) : redactedCandidate;
+      }
+      retainedOutput = redacted.length > MAX_STEP_OUTPUT_LENGTH ? redacted.slice(redacted.length - MAX_STEP_OUTPUT_LENGTH) : redacted;
+      step.output = retainedOutput;
+    };
 
     const flushOutput = async () => {
       if (flushTimer !== null) {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
+      compactAndRedactOutput();
       await this.emitSnapshot(session, { stepIndex: actionIndex });
     };
 
@@ -1308,6 +1428,7 @@ export class RunbookExecutionService {
       }
       flushTimer = setTimeout(() => {
         flushTimer = null;
+        compactAndRedactOutput();
         void this.emitSnapshot(session, { stepIndex: actionIndex });
       }, SHELL_STEP_EMIT_THROTTLE_MS);
     };
@@ -1327,11 +1448,11 @@ export class RunbookExecutionService {
         signal: session.abortController.signal,
         onChunk: (chunk: string) => {
           this.recordActivity(session);
-          rawOutput = `${rawOutput}${chunk}`.slice(-MAX_STEP_OUTPUT_LENGTH);
-          step.output = redactSharedExecutionString(
-            session.redactor,
-            rawOutput,
-          );
+          pendingChunks.push(chunk);
+          pendingLength += chunk.length;
+          if (pendingLength >= maxPendingBeforeCompact) {
+            compactAndRedactOutput();
+          }
           scheduleFlush();
         },
       },
@@ -1339,11 +1460,19 @@ export class RunbookExecutionService {
 
     await flushOutput();
 
-    if (result.error !== undefined && result.error.length > 0) {
-      throw new Error(result.error);
+    let finalOutput = retainedOutput;
+    if (result.output !== undefined && result.output.length > 0) {
+      const redactedResult = redactSharedExecutionString(session.redactor, result.output);
+      finalOutput = redactedResult.length > MAX_STEP_OUTPUT_LENGTH ? redactedResult.slice(redactedResult.length - MAX_STEP_OUTPUT_LENGTH) : redactedResult;
     }
 
-    const finalOutput = result.output ?? rawOutput;
+    if (result.error !== undefined && result.error.length > 0) {
+      throw new ShellStepExecutionError(result.error, {
+        exitCode: result.exitCode,
+        output: finalOutput,
+      });
+    }
+
     let output = finalOutput;
     if (output.length === 0) {
       output = "Command completed with no output.";
@@ -1352,7 +1481,7 @@ export class RunbookExecutionService {
     return {
       output,
       metadata: {
-        exitCode: 0,
+        exitCode: result.exitCode ?? 0,
       },
     };
   }
@@ -2923,11 +3052,16 @@ export class RunbookExecutionService {
       return;
     }
 
-    await this.resultStore.touchExecutionHeartbeat(
-      session.snapshot.executionId,
-      this.runtimeOwnerId,
-      timestamp,
-    );
+    const nowMs = Date.now();
+    const lastHeartbeatAt = session.lastHeartbeatAt ?? 0;
+    if (nowMs - lastHeartbeatAt >= EXECUTION_CONTROL_HEARTBEAT_INTERVAL_MS) {
+      await this.resultStore.touchExecutionHeartbeat(
+        session.snapshot.executionId,
+        this.runtimeOwnerId,
+        timestamp,
+      );
+      session.lastHeartbeatAt = nowMs;
+    }
 
     const cancellationRequested =
       await this.resultStore.isExecutionCancellationRequested(
@@ -3029,40 +3163,78 @@ export class RunbookExecutionService {
     return queued;
   }
 
+  private shouldSkipStreamingDbPersist(
+    session: RunbookExecutionSession,
+    options?: { failOnReject?: boolean; stepIndex?: number },
+  ): boolean {
+    const isStreamingOutputFlush =
+      options?.stepIndex !== undefined &&
+      session.snapshot.status === "running" &&
+      options.failOnReject !== true;
+    return (
+      isStreamingOutputFlush &&
+      Date.now() - (session.lastDbPersistAt ?? 0) < STREAMING_DB_PERSIST_INTERVAL_MS
+    );
+  }
+
+  private async attemptPersistSnapshot(
+    session: RunbookExecutionSession,
+    options?: { failOnReject?: boolean; stepIndex?: number },
+  ): Promise<"done" | "retry"> {
+    bumpExecutionSnapshotVersion(session.snapshot);
+    const snapshot = this.snapshotForBoundary(session);
+    if (snapshot.snapshotVersion === undefined) {
+      throw new Error("Runbook execution snapshot version is required");
+    }
+    const heartbeat = snapshot.status === "running" ? { ownerId: this.runtimeOwnerId, timestamp: new Date().toISOString() } : undefined;
+    const eventOutcome = await this.resultStore.applyExecutionSnapshotEvent(
+      session.resultId,
+      {
+        eventId: `snapshot:${snapshot.executionId}:${String(snapshot.snapshotVersion)}`,
+        expectedSnapshotVersion: snapshot.snapshotVersion - 1,
+        snapshot,
+        ...(heartbeat === undefined ? {} : { heartbeat }),
+      },
+    );
+    if (eventOutcome === "accepted") {
+      const persistedAt = Date.now();
+      session.lastDbPersistAt = persistedAt;
+      if (snapshot.status === "running") {
+        session.lastHeartbeatAt = persistedAt;
+      }
+      await this.publishAcceptedSnapshot(session, snapshot, options?.stepIndex);
+      return "done";
+    }
+    if (eventOutcome !== "stale") {
+      if (options?.failOnReject === true) {
+        throw new RunbookExecutionSnapshotRejectedError(
+          eventOutcome,
+          snapshot.executionId,
+        );
+      }
+      return "done";
+    }
+    return (await this.resyncStaleSnapshot(session, snapshot)) ? "done" : "retry";
+  }
+
   private async emitSnapshotNow(
     session: RunbookExecutionSession,
     options?: { failOnReject?: boolean; stepIndex?: number },
   ): Promise<void> {
+    if (this.shouldSkipStreamingDbPersist(session, options)) {
+      this.notifySnapshotSubscribers(
+        session,
+        this.snapshotForBoundary(session),
+        options?.stepIndex,
+      );
+      return;
+    }
+
     const maxAttempts = 3;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      bumpExecutionSnapshotVersion(session.snapshot);
-      const snapshot = this.snapshotForBoundary(session);
-      if (snapshot.snapshotVersion === undefined) {
-        throw new Error("Runbook execution snapshot version is required");
-      }
-      const eventOutcome = await this.resultStore.applyExecutionSnapshotEvent(
-        session.resultId,
-        {
-          eventId: `snapshot:${snapshot.executionId}:${String(snapshot.snapshotVersion)}`,
-          expectedSnapshotVersion: snapshot.snapshotVersion - 1,
-          snapshot,
-        },
-      );
-      if (eventOutcome === "accepted") {
-        await this.publishAcceptedSnapshot(session, snapshot, options?.stepIndex);
+      if ((await this.attemptPersistSnapshot(session, options)) === "done") {
         return;
       }
-      if (eventOutcome !== "stale") {
-        if (options?.failOnReject === true) {
-          throw new RunbookExecutionSnapshotRejectedError(
-            eventOutcome,
-            snapshot.executionId,
-          );
-        }
-        return;
-      }
-
-      if (await this.resyncStaleSnapshot(session, snapshot)) return;
     }
     if (options?.failOnReject === true) {
       throw new RunbookExecutionSnapshotRejectedError(
@@ -3112,6 +3284,14 @@ export class RunbookExecutionService {
       }
     }
 
+    this.notifySnapshotSubscribers(session, snapshot, stepIndex);
+  }
+
+  private notifySnapshotSubscribers(
+    session: RunbookExecutionSession,
+    snapshot: RunbookExecutionRecord,
+    stepIndex?: number,
+  ): void {
     const payload: RunbookExecutionServiceEvent = {
       resultId: session.resultId,
       executionId: snapshot.executionId,
@@ -3190,6 +3370,15 @@ export class RunbookExecutionService {
     if (parameter.required !== undefined) {
       item.required = parameter.required;
     }
+    if (parameter.raw === true) {
+      item.raw = true;
+    }
+    if (parameter.allowedValues !== undefined && parameter.allowedValues.length > 0) {
+      item.allowedValues = [...parameter.allowedValues];
+    }
+    if (parameter.pattern !== undefined && parameter.pattern.length > 0) {
+      item.pattern = parameter.pattern;
+    }
   }
 
   private resolveRequiredTemplate(
@@ -3199,6 +3388,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
+    templateOptions?: { shellQuote?: boolean },
   ): string {
     if (typeof value !== "string" || value.trim().length === 0) {
       throw new Error(`${fieldLabel} is required`);
@@ -3210,6 +3400,7 @@ export class RunbookExecutionService {
       parameters,
       secureValueMode,
       parameterValuesOverride,
+      templateOptions,
     );
     if (resolved.missing.length > 0) {
       throw new Error(
@@ -3255,6 +3446,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
+    templateOptions?: { shellQuote?: boolean },
   ): TemplateResolutionResult {
     return new TemplateResolver({
       params: parameterValuesOverride ?? session.parameterValues,
@@ -3267,6 +3459,7 @@ export class RunbookExecutionService {
     }).resolve(template, {
       preserveMissing: true,
       secureValueMode,
+      shellQuote: templateOptions?.shellQuote,
     });
   }
 

@@ -21,11 +21,11 @@ import {
   readStoredStepDraft,
   writeStoredStepDraft,
 } from "./stepDraftStore";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
-  DesktopRpcChannel,
   RunbookActionRecord,
   RunbookRecord,
-} from "../../services";
+} from "../../services/contracts";
 import type { DraftReconcileMode } from "./useRunbookCatalogFlow";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
 

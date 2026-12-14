@@ -2,13 +2,13 @@ import type { JsonInputObject } from '../../json.types'
 import { useCallback, useRef, useState, type SetStateAction } from "react";
 
 import { toast as showToast } from "../../hooks/use-toast";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
-  DesktopRpcChannel,
   RunbookExportArtifactV1,
   RunbookImportOptions,
   RunbookImportSummary,
   RunbookRecord,
-} from "../../services";
+} from "../../services/contracts";
 import { getDesktopApi } from "../../services/desktop-api";
 import type { TranslationFn } from "./types";
 import type { RunbookImportConflictPolicy } from "../../runbook/RunbookImportDialog";

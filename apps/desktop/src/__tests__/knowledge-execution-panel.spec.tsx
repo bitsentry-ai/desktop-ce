@@ -313,6 +313,19 @@ describe('KnowledgeExecutionPanel', () => {
     await tick(2200)
     expect(vi.mocked(runbooks.getExecution).mock.calls.length).toBeGreaterThan(before)
   })
+
+  it('stops polling once execution reaches a terminal status', async () => {
+    const { world, runbooks, services } = setup()
+    world.execution = { ...world.execution, status: 'completed', completedAt: '2026-09-30T09:10:05.000Z' }
+    renderPanel(services)
+    await review()
+    run()
+
+    expect(await screen.findByText('common.incidentArtifactsRail.status.completed')).toBeTruthy()
+    const afterComplete = vi.mocked(runbooks.getExecution).mock.calls.length
+    await tick(6000)
+    expect(vi.mocked(runbooks.getExecution).mock.calls).toHaveLength(afterComplete)
+  })
 })
 
 describe('the integrations rail sources view', () => {

@@ -20,10 +20,8 @@ import {
   summarizeRunbookActionForTelemetry,
   summarizeRunbookForTelemetry,
 } from "./runbook/runbookRecordHelpers";
-import type {
-  DesktopRpcChannel,
-} from "../services";
-import { useGlobalVariables } from "../services";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
+import { useGlobalVariables } from "../services/hooks";
 import {
   type DesktopBitsentryApi,
   getDesktopApi,

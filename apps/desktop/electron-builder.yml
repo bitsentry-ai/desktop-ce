@@ -23,6 +23,7 @@ directories:
 # Files to include in the app
 files:
   - out/**/*
+  - "!out/cli-bundle/**"
   - "!node_modules/@bitsentry/**"
 
 extraResources:

@@ -15,7 +15,8 @@ import {
 } from "./runbookRecordHelpers";
 import type { TranslationFn } from "./types";
 import type { DraftReconcileMode } from "./useRunbookCatalogFlow";
-import type { DesktopRpcChannel, RunbookRecord } from "../../services";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
+import type { RunbookRecord } from "../../services/contracts";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,

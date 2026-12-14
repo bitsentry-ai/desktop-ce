@@ -87,17 +87,17 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
   const { t } = useTranslation();
   const parametersId = useId();
   const queryOptions = { gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, networkMode: "always" } as const;
+  const [selected, setSelected] = useState<RunbookRecord | null>(null);
   const catalogQuery = useQuery({
     ...queryOptions,
     queryKey: [CE_QUERY_KEY_PREFIX, "knowledge-runbooks", threadId],
     queryFn: () => runbooks.list(),
     enabled: active,
-    refetchInterval: active ? 5000 : false,
-    refetchIntervalInBackground: true,
+    refetchInterval: active && selected !== null ? 5000 : false,
+    refetchIntervalInBackground: false,
   });
   const catalog = catalogQuery.data ?? [];
   const catalogLoaded = catalogQuery.isFetched;
-  const [selected, setSelected] = useState<RunbookRecord | null>(null);
   const [parameters, setParameters] = useState("{}");
   const [approved, setApproved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -110,8 +110,14 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
     queryKey: [CE_QUERY_KEY_PREFIX, "knowledge-execution", executionId],
     enabled: executionId !== null,
     queryFn: () => executionId === null ? null : runbooks.getExecution(executionId),
-    refetchInterval: 2000,
-    refetchIntervalInBackground: true,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status === "completed" || status === "failed" || status === "cancelled" || status === "claim_expired") {
+        return false;
+      }
+      return 2000;
+    },
+    refetchIntervalInBackground: false,
   });
   const currentExecution = executionQuery.data;
   const loadError = catalogQuery.isError || executionQuery.isError;

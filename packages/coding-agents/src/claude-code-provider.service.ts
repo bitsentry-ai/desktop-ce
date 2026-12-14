@@ -23,6 +23,7 @@ import {
 } from './windows-cmd.js'
 import { terminateProcessTree, waitForProcessExit } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
+import { asNumber, asRecord, asString, attachUtf8DataListener } from './subprocess-stream.js'
 import { z } from "zod";
 
 export const claudeCodeAccessLevelSchema = z.enum([
@@ -76,6 +77,7 @@ export interface ClaudeCodeQueryOptions {
   allowDangerouslySkipPermissions?: boolean
   betas?: ClaudeCodeSdkBeta[]
   allowedTools?: string[]
+  disallowedTools?: string[]
   tools?: string[]
   skills?: string[]
   mcpServers?: { bitsentry?: McpSdkServerConfigWithInstance }
@@ -265,6 +267,28 @@ async function createNeutralClaudeScratchDirectory(): Promise<string> {
 }
 
 // Matches the SDK's own grace between closing stdin and signalling the CLI.
+const CLAUDE_BUILTIN_DISALLOWED_TOOLS = [
+  'Bash',
+  'BashOutput',
+  'KillShell',
+  'Read',
+  'Edit',
+  'MultiEdit',
+  'Write',
+  'Glob',
+  'Grep',
+  'LS',
+  'WebFetch',
+  'WebSearch',
+  'NotebookRead',
+  'NotebookEdit',
+  'TodoWrite',
+  'Skill',
+  'SlashCommand',
+  'Task',
+  'Agent',
+] as const
+
 const CLAUDE_CLOSE_GRACE_MS = 2_000
 
 function attachSubprocessTermination(child: ChildProcess, signal: AbortSignal | undefined): void {
@@ -330,7 +354,9 @@ function createClaudeCodeSpawner(
       child = getCodingAgentsProcessRuntime().spawn(options.command, options.args, spawnOptions)
     }
     children.add(child)
-    child.stderr?.on('data', (chunk: Buffer) => { log.info(`[claude-code-provider] stderr: ${chunk.toString()}`) })
+    attachUtf8DataListener(child.stderr, (text) => {
+      log.info('[claude-code-provider] stderr', { text })
+    })
     attachSubprocessTermination(child, options.signal)
 
     return child
@@ -356,26 +382,16 @@ export function resolveClaudeAllowedTools(
   return includeHostTools ? [...CLAUDE_HOST_MCP_ALLOWED_TOOLS] : allowedTools
 }
 
-function asRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined
+export function resolveClaudeDisallowedTools(
+  accessLevel: ClaudeCodeAccessLevel,
+  includeHostTools: boolean,
+): string[] | undefined {
+  if (includeHostTools) {
+    return [...CLAUDE_BUILTIN_DISALLOWED_TOOLS]
   }
-  return value as JsonObject
-}
-
-function asNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value
+  if (accessLevel === 'auto-accept-edits') {
+    return ['Bash']
   }
-
-  return undefined
-}
-
-function asString(value: unknown): string | undefined {
-  if (typeof value === 'string') {
-    return value
-  }
-
   return undefined
 }
 
@@ -713,6 +729,13 @@ function buildClaudeCodeQueryOptions(
   applyClaudePermissionOptions(queryOptions, permissionMode)
   applyClaudeContextWindowOption(queryOptions, options.contextWindow)
   applyClaudeToolOptions(queryOptions, resolvedTools)
+  const disallowedTools = resolveClaudeDisallowedTools(
+    effectiveAccessLevel,
+    mcpServer !== undefined,
+  )
+  if (disallowedTools !== undefined) {
+    queryOptions.disallowedTools = disallowedTools
+  }
   queryOptions.spawnClaudeCodeProcess = createClaudeCodeSpawner(shouldWrapWindowsCmdShim, children)
   if (mcpServer !== undefined) {
     queryOptions.mcpServers = { [HOST_MCP_SERVER_NAME]: mcpServer }

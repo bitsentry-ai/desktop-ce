@@ -1,4 +1,5 @@
 import type { JsonInputObject, JsonObject, JsonValue } from './json.types.js'
+import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'os'
 import path from 'path'
 import { CursorAcpClient, type CursorJsonRpcId } from './cursor-acp-client.js'
@@ -13,6 +14,7 @@ import {
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import { resolveCatalogModelId } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { prependRunbookOnlyScope } from './runbook-only-scope.js'
+import { asArray, asRecord, readString as asString } from './subprocess-stream.js'
 
 export interface CodingAgentDebugRecorder {
   recordEvent(stage: string, data: JsonInputObject): void
@@ -84,29 +86,6 @@ const TOOL_KIND_PATTERNS: Array<{ kind: CursorToolKind; pattern: RegExp }> = [
   { kind: 'fetch', pattern: /\b(fetch|web|url|http)\b/ },
   { kind: 'execute', pattern: /\b(run|exec|execute|bash|shell|terminal|command|cmd|powershell)\b/ },
 ]
-
-function asRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined
-  }
-  return value as JsonObject
-}
-
-function asArray(value: unknown): unknown[] {
-  if (Array.isArray(value)) {
-    return value
-  }
-
-  return []
-}
-
-function asString(value: unknown): string | undefined {
-  if (typeof value === 'string' && value.length > 0) {
-    return value
-  }
-
-  return undefined
-}
 
 function hasOwn(record: JsonObject, key: string): boolean {
   return Object.hasOwn(record, key)
@@ -383,6 +362,7 @@ export function chooseCursorPermissionResponse(
   requestParams: unknown,
   accessLevel: AccessLevel,
   isAborted = false,
+  runbookOnly = false,
 ): CursorPermissionResponse {
   if (isAborted) {
     return { outcome: { outcome: 'cancelled' } }
@@ -391,8 +371,10 @@ export function chooseCursorPermissionResponse(
   const params = asRecord(requestParams)
   const toolCall = asRecord(params?.toolCall)
   const options = normalizePermissionOptions(params?.options)
-  const allow = isBitsentryHostToolCall(toolCall)
-    || canAllowTool(accessLevel, inferToolKind(toolCall))
+  let allow = isBitsentryHostToolCall(toolCall)
+  if (!allow && !runbookOnly) {
+    allow = canAllowTool(accessLevel, inferToolKind(toolCall))
+  }
   const selected = chooseOption(options, allow)
 
   if (selected === undefined) {
@@ -936,6 +918,7 @@ function registerCursorServerRequestHandler(
         request.params,
         accessLevel,
         isAbortSignalAborted(options.abortController.signal),
+        options.mcpEndpoint !== undefined,
       )
       log.info('[cursor-provider] permission decision', {
         agentSessionId: options.mcpEndpoint?.agentSessionId ?? 'unknown',
@@ -1159,7 +1142,11 @@ export async function executeCursor(
     return { output: '', exitCode: -1 }
   }
 
-  const cwd = path.resolve(options.cwd ?? os.tmpdir())
+  let scratchCwd: string | undefined
+  if (options.cwd === undefined && options.mcpEndpoint !== undefined) {
+    scratchCwd = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-cursor-'))
+  }
+  const cwd = path.resolve(options.cwd ?? scratchCwd ?? os.tmpdir())
   const accessLevel = normalizeAccessLevel(options.accessLevel ?? DEFAULT_ACCESS_LEVEL)
   const client = new CursorAcpClient(options.binaryPath, cwd)
   const state: CursorExecutionState = { output: '', sessionId: undefined }
@@ -1195,5 +1182,8 @@ export async function executeCursor(
       })
     }
     await client.kill()
+    if (scratchCwd !== undefined) {
+      await rm(scratchCwd, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 }

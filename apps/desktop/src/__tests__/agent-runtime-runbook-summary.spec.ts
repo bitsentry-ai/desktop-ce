@@ -718,6 +718,66 @@ describe('AgentRuntimeService access levels', () => {
     expect(shellToolCall).toMatchObject({ error: undefined, output: expect.stringContaining('/') })
   })
 
+  it('strips direct shell and HTTP tools for API providers in incident chat even at All Tools', async () => {
+    const llmAdapter = scriptedLlm(
+      { content: 'Attempting direct shell.', toolCalls: [tool('call-shell', 'execute_shell_command', { command: 'pwd' })] },
+      { content: 'Done.' },
+    )
+    const runbooks = executionService()
+    const service = createRuntime({
+      llmAdapter,
+      runbookStore: listing(makeRunbook('rb-shell', 'Shell runbook', [{ id: 'step-1', type: 'shell', title: 'Run', command: 'pwd' }])),
+      runbookExecutionService: runbooks,
+    })
+
+    const sessionId = await runToEnd(service, {
+      prompt: 'Check the host.',
+      accessLevel: 'full-access',
+      llm: { providerKey: 'anthropic', model: 'claude-sonnet-4-6' },
+      runbookContext: {
+        id: 'rb-shell',
+        title: 'Shell runbook',
+        description: '',
+        actions: [{ id: 'step-1', type: 'shell', title: 'Run', command: 'pwd' }],
+      },
+    })
+
+    const firstRequest = llmAdapter.chatWithTools.mock.calls[0]?.[0]
+    const availableToolNames = firstRequest?.tools.map((availableTool: { name: string }) => availableTool.name) ?? []
+    expect(availableToolNames).not.toContain('execute_shell_command')
+    expect(availableToolNames).not.toContain('execute_http_request')
+    expect(availableToolNames).toContain('execute_runbook')
+
+    const shellToolCall = getAllAgentToolCalls(service, sessionId).find((toolCall) => toolCall.toolName === 'execute_shell_command')
+    expect(shellToolCall).toMatchObject({
+      error: expect.stringContaining('unavailable in incident chat'),
+      output: undefined,
+    })
+
+    const plainIncidentLlm = scriptedLlm(
+      { content: 'Attempting ssh directly.', toolCalls: [tool('call-ssh', 'ssh_journal_query', { host: 'app-01', username: 'ubuntu', since: '1 hour ago' })] },
+      { content: 'Done.' },
+    )
+    const plainIncidentService = createRuntime({
+      llmAdapter: plainIncidentLlm,
+      runbookStore: listing(makeRunbook('rb-shell', 'Shell runbook', [{ id: 'step-1', type: 'shell', title: 'Run', command: 'pwd' }])),
+      runbookExecutionService: executionService(),
+    })
+    const plainSessionId = await runToEnd(plainIncidentService, {
+      prompt: 'Check logs.',
+      accessLevel: 'full-access',
+      llm: { providerKey: 'anthropic', model: 'claude-sonnet-4-6' },
+    })
+    const plainToolNames = plainIncidentLlm.chatWithTools.mock.calls[0]?.[0]?.tools.map((t: { name: string }) => t.name) ?? []
+    expect(plainToolNames).not.toContain('ssh_journal_query')
+    expect(plainToolNames).not.toContain('execute_shell_command')
+    const sshToolCall = getAllAgentToolCalls(plainIncidentService, plainSessionId).find((toolCall) => toolCall.toolName === 'ssh_journal_query')
+    expect(sshToolCall).toMatchObject({
+      error: expect.stringContaining('unavailable in incident chat'),
+      output: undefined,
+    })
+  })
+
   it('passes the session access level into agent-started runbooks', async () => {
     const execution = makeExecution({ runbookId: 'rb-summary', runbookTitle: 'Summarize runbook output' })
     const runbooks = executionService({ start: startsAs(execution), waitForCompletion: vi.fn().mockResolvedValue(execution) })

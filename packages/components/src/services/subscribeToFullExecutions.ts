@@ -71,7 +71,8 @@ export function subscribeToFullExecutions<T extends ExecutionShape>(
       fetchExecution(event);
       return;
     }
-    if (version <= previousVersion) return;
+    if (version < previousVersion) return;
+    if (version === previousVersion && TERMINAL_STATUSES.has(previous.status)) return;
     const steps = [...previous.steps];
     steps[step.index] = step.record;
     deliver(event, { ...event.execution, steps } as T);

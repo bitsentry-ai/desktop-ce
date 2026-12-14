@@ -18,6 +18,7 @@ const agentToolResultSchema = z.object({
   output: z.string().optional(),
   artifactId: z.string().min(1).optional(),
   error: z.string().min(1).optional(),
+  exitCode: z.number().int().optional(),
 }).strict()
 
 const agentToolResultEnvelopeSchema = z.object({

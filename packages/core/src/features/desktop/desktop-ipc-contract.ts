@@ -89,4 +89,40 @@ export type DesktopRpcChannel = (typeof DESKTOP_RPC_CHANNELS)[number];
 
 export const DESKTOP_RPC_CHANNEL_SET = new Set<string>(DESKTOP_RPC_CHANNELS);
 
+export const DESKTOP_QUERY_CHANNELS = [
+  'plugins:list',
+  'plugins:get',
+  'plugins:getStoredAuth',
+  'plugins:listResources',
+  'plugins:listOperations',
+  'plugins:getCustomerReportIntake',
+  'plugins:listConnections',
+  'plugins:listAvailable',
+  'errorSources:getAll',
+  'errorSources:getOne',
+  'errorIssues:list',
+  'errorEvents:list',
+  'errorEvents:getOne',
+  'settings:getGeneral',
+  'settings:getSecurity',
+  'globals:list',
+  'agent:getStatus',
+  'agent:getSnapshot',
+  'agent:listRunbookAuthoringProposals',
+  'runbooks:list',
+  'runbooks:get',
+  'runbooks:exportContext',
+  'runbooks:export',
+  'runbooks:readImportArtifact',
+  'runbooks:getExecution',
+  'incidents:list',
+  'incidents:getThreadMessages',
+] as const satisfies readonly DesktopRpcChannel[];
+
+const DESKTOP_QUERY_CHANNEL_SET = new Set<string>(DESKTOP_QUERY_CHANNELS);
+
+export function isDesktopQueryChannel(channel: DesktopRpcChannel): boolean {
+  return DESKTOP_QUERY_CHANNEL_SET.has(channel);
+}
+
 export function desktopChannelToTrpcPath(channel: DesktopRpcChannel): string { return channel; }

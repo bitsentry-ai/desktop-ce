@@ -18,8 +18,10 @@ import type {
   RunbookTriggerContext,
 } from '../runbooks/desktop-runbook.types'
 import {
+  collectKnownRunbookParameterKeys,
   findMissingRequiredRunbookParameters,
   MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES,
+  validateRunbookParameterValues,
 } from '../runbooks/desktop-runbook.types'
 import { declinesRunbookExecution } from './execution-consent'
 import { resolveRunbookMatch, type MatchableRunbook, unresolvedRunbookMessage } from '../../shared/runbook-match'
@@ -103,7 +105,7 @@ const runbookActionProposalBaseSchema = z.object({
   headers: z.array(z.object({ key: z.string().min(1), value: z.string() }).strict()).optional(), body: z.string().optional(),
   pluginId: z.string().optional(), pluginActionId: z.string().optional(), pluginInput: z.string().optional(), pluginAuth: z.string().optional(),
   query: z.string().optional(), sourceId: z.string().optional(),
-  parameters: z.array(z.object({ id: z.string().min(1), key: z.string().min(1), label: z.string().optional(), description: z.string().optional(), defaultValue: z.string().optional(), required: z.boolean().optional(), secure: z.boolean().optional() }).strict()).optional(),
+  parameters: z.array(z.object({ id: z.string().min(1), key: z.string().min(1), label: z.string().optional(), description: z.string().optional(), defaultValue: z.string().optional(), required: z.boolean().optional(), secure: z.boolean().optional(), raw: z.boolean().optional(), allowedValues: z.array(z.string()).optional(), pattern: z.string().optional() }).strict()).optional(),
 }).strict()
 
 type RunbookActionProposal = z.infer<typeof runbookActionProposalBaseSchema>
@@ -801,7 +803,33 @@ async function executeRunbook(
   if (runbook.actions.some((action) => action.type === 'plugin' && ['itop', 'outline'].includes(action.pluginId?.trim() ?? ''))) {
     return { error: 'Use named integration read tools or an engineer-approved write proposal for ticket and document actions in chat.' }
   }
-  const parameterValues = context.resolveParameterValues?.(context.session, runbook, input) ?? normalizeParameterValues(input)
+  const rawExplicitParameters = normalizeParameterValues(input)
+  const resolvedParameters = context.resolveParameterValues?.(context.session, runbook, input) ?? rawExplicitParameters
+  let parameterValues = resolvedParameters
+  if (resolvedParameters !== undefined && context.resolveParameterValues !== undefined) {
+    const knownKeys = collectKnownRunbookParameterKeys(runbook)
+    if (knownKeys.size > 0) {
+      const explicitKeys = new Set(Object.keys(rawExplicitParameters ?? {}))
+      const filteredEntries = Object.entries(resolvedParameters).filter(
+        ([key]) => explicitKeys.has(key) || knownKeys.has(key),
+      )
+      parameterValues = filteredEntries.length > 0 ? Object.fromEntries(filteredEntries) : undefined
+    }
+  }
+  const validationIssues = validateRunbookParameterValues(runbook, parameterValues, {
+    rejectUnknownKeys: true,
+  })
+  if (validationIssues.length > 0) {
+    const details = validationIssues.map((issue) => `${issue.key}: ${issue.reason}`).join('; ')
+    return structuredToolError(
+      'INVALID_PARAMETER_VALUES',
+      `Cannot execute runbook "${runbook.title}": invalid parameter value(s): ${details}.`,
+      {
+        runbookId: runbook.id,
+        invalidParameters: validationIssues.map((issue) => ({ key: issue.key, reason: issue.reason })),
+      },
+    )
+  }
   const missing = findMissingRequiredRunbookParameters(runbook, parameterValues)
   if (missing.keys.length > 0) {
     let message = `Cannot execute runbook "${runbook.title}": missing required parameter(s): ${missing.keys.join(', ')}. Ask the engineer for these values, then retry execute_runbook with parameterValues.`

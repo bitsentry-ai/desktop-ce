@@ -44,7 +44,7 @@ parentPort.on('message', (request) => {
 parentPort.postMessage('ready')
 `
 
-const CHECKPOINT_INTERVAL_MS = 2000
+const CHECKPOINT_INTERVAL_MS = 15_000
 // Matches busy_timeout, so a read waiting on a lock still gets to finish.
 const CLOSE_TIMEOUT_MS = 5000
 

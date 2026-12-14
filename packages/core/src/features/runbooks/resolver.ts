@@ -1,5 +1,6 @@
 import type { JsonInputObject, JsonValue } from "../../shared/json";
 import { jsonValueSchema } from '../../shared/json'
+import { shellEscape } from "../agent-runtime/shared/ssh-journal-query-builder";
 import { getSecureRedactionMarker } from "./redactor";
 import { isRecord } from "../../shared/values";
 import { z } from "zod";
@@ -9,12 +10,14 @@ export interface TemplateParameterDefinition {
   defaultValue?: string;
   required?: boolean;
   secure?: boolean;
+  raw?: boolean;
 }
 
 export interface TemplateGlobalDefinition {
   key: string;
   value?: string;
   secure?: boolean;
+  raw?: boolean;
 }
 
 export interface TemplateStepOutputRecord {
@@ -49,6 +52,8 @@ export type TemplateSecureValueMode = z.infer<typeof templateSecureValueModeSche
 export interface TemplateResolutionOptions {
   preserveMissing?: boolean;
   secureValueMode?: TemplateSecureValueMode;
+  shellQuote?: boolean;
+  shellPlatform?: "posix" | "win32";
 }
 
 export interface TemplateResolutionResult {
@@ -64,32 +69,327 @@ interface LookupResult {
   resolved: boolean;
   value?: string;
   secure: boolean;
+  raw?: boolean;
   marker?: string;
   missingReference?: string;
 }
 
-function replaceDelimitedReferences(
-  template: string,
-  opening: string,
-  closing: string,
-  isValid: (reference: string) => boolean,
-  replace: (match: string, reference: string) => string,
-): string {
-  let result = "";
-  let cursor = 0;
-  while (cursor < template.length) {
-    const start = template.indexOf(opening, cursor);
-    if (start < 0) return result + template.slice(cursor);
-    const end = template.indexOf(closing, start + opening.length);
-    if (end < 0) return result + template.slice(cursor);
+type ShellQuoteState = "none" | "single" | "double" | "ansiSingle";
 
-    const match = template.slice(start, end + closing.length);
-    const reference = template.slice(start + opening.length, end).trim();
-    result += template.slice(cursor, start);
-    result += isValid(reference) ? replace(match, reference) : match;
-    cursor = end + closing.length;
+interface ShellContextFrame {
+  quote: ShellQuoteState;
+  closingKind: "root" | "paren" | "backtick";
+  parenDepth: number;
+}
+
+interface ShellQuoteTracker {
+  frames: ShellContextFrame[];
+  escaped: boolean;
+  inComment: boolean;
+  atWordStart: boolean;
+  pendingHeredoc: { delimiter: string; quoted: boolean } | null;
+  activeHeredoc: { delimiter: string; quoted: boolean } | null;
+  lineBuffer: string;
+}
+
+function createShellQuoteTracker(): ShellQuoteTracker {
+  return {
+    frames: [{ quote: "none", closingKind: "root", parenDepth: 0 }],
+    escaped: false,
+    inComment: false,
+    atWordStart: true,
+    pendingHeredoc: null,
+    activeHeredoc: null,
+    lineBuffer: "",
+  };
+}
+
+function currentShellFrame(state: ShellQuoteTracker): ShellContextFrame {
+  return state.frames[state.frames.length - 1] ?? { quote: "none", closingKind: "root", parenDepth: 0 };
+}
+
+interface NextTemplateDelimiter {
+  start: number;
+  kind: "legacy" | "context";
+  closing: "}}" | "}";
+}
+
+function findNextTemplateDelimiter(
+  template: string,
+  cursor: number,
+): NextTemplateDelimiter | null {
+  const nextLegacy = template.indexOf("{{", cursor);
+  const nextContext = template.indexOf("${", cursor);
+  if (nextLegacy >= 0 && (nextContext < 0 || nextLegacy < nextContext)) {
+    return { start: nextLegacy, kind: "legacy", closing: "}}" };
   }
-  return result;
+  if (nextContext >= 0) {
+    return { start: nextContext, kind: "context", closing: "}" };
+  }
+  return null;
+}
+
+function escapeWindowsCmdValue(value: string, quoteState: ShellQuoteState): string {
+  if (/[\r\n]/.test(value)) {
+    throw new Error("Shell parameter value must not contain newlines on Windows.");
+  }
+  const escaped = value.replace(/%/g, "%%").replace(/"/g, '""');
+  return quoteState === "double" ? escaped : `"${escaped}"`;
+}
+
+function escapeHeredocValue(
+  value: string,
+  heredoc: { delimiter: string; quoted: boolean },
+): string {
+  const lines = value.split(/\r?\n/);
+  if (lines.some((line) => line.trim() === heredoc.delimiter)) {
+    throw new Error(
+      `Shell parameter value must not contain heredoc delimiter "${heredoc.delimiter}".`,
+    );
+  }
+  if (heredoc.quoted) {
+    return value;
+  }
+  return value.replace(/([\\$`])/g, "\\$1");
+}
+
+function shellQuoteForContext(
+  value: string,
+  state: ShellQuoteTracker,
+  platform: "posix" | "win32",
+): string {
+  const frame = currentShellFrame(state);
+  const wasEscaped = state.escaped;
+  state.escaped = false;
+
+  if (platform === "win32") {
+    return escapeWindowsCmdValue(value, frame.quote);
+  }
+  if (state.inComment) {
+    return value.replace(/[\r\n]+/g, " ");
+  }
+  if (state.activeHeredoc !== null) {
+    return escapeHeredocValue(value, state.activeHeredoc);
+  }
+  if (frame.quote === "single") {
+    return value.replace(/'/g, "'\"'\"'");
+  }
+  if (frame.quote === "ansiSingle") {
+    return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+  const prefix = wasEscaped ? "\\" : "";
+  if (frame.quote === "double") {
+    return `${prefix}"${shellEscape(value)}"`;
+  }
+  return `${prefix}${shellEscape(value)}`;
+}
+
+const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\r", "\n", ";", "|", "&", "(", "{"]);
+
+function parseUnquotedHeredocDelimiter(
+  text: string,
+  startCursor: number,
+): { delimiter: string; quoted: boolean; endIndex: number } | null {
+  let cursor = startCursor;
+  let escaped = false;
+  let delimiter = "";
+  while (cursor < text.length) {
+    const ch = text[cursor] ?? "";
+    if (ch === "\\") {
+      escaped = true;
+      cursor += 1;
+      if (cursor < text.length) {
+        delimiter += text[cursor] ?? "";
+        cursor += 1;
+      }
+      continue;
+    }
+    if (!/[\w-]/.test(ch)) break;
+    delimiter += ch;
+    cursor += 1;
+  }
+  return delimiter.length > 0 ? { delimiter, quoted: escaped, endIndex: cursor } : null;
+}
+
+function parseHeredocHeader(text: string, startIndex: number): { delimiter: string; quoted: boolean; endIndex: number } | null {
+  let cursor = startIndex + 2;
+  if (text[cursor] === "<") return null;
+  if (text[cursor] === "-") cursor += 1;
+  while (cursor < text.length && (text[cursor] === " " || text[cursor] === "\t")) {
+    cursor += 1;
+  }
+  const quoteChar = text[cursor];
+  if (quoteChar === "'" || quoteChar === '"') {
+    const close = text.indexOf(quoteChar, cursor + 1);
+    if (close > cursor + 1) {
+      return { delimiter: text.slice(cursor + 1, close), quoted: true, endIndex: close + 1 };
+    }
+    return null;
+  }
+  return parseUnquotedHeredocDelimiter(text, cursor);
+}
+
+function advanceNewlineState(state: ShellQuoteTracker): void {
+  state.inComment = false;
+  state.atWordStart = true;
+  if (state.activeHeredoc !== null) {
+    if (state.lineBuffer.trim() === state.activeHeredoc.delimiter) {
+      state.activeHeredoc = null;
+    }
+    state.lineBuffer = "";
+    return;
+  }
+  if (state.pendingHeredoc !== null) {
+    state.activeHeredoc = state.pendingHeredoc;
+    state.pendingHeredoc = null;
+    state.lineBuffer = "";
+  }
+}
+
+function tryAdvanceUnquotedSpecialPair(
+  state: ShellQuoteTracker,
+  frame: ShellContextFrame,
+  text: string,
+  index: number,
+): number | null {
+  const character = text[index] ?? "";
+  const next = text[index + 1] ?? "";
+  if (character === "$" && next === "'") {
+    frame.quote = "ansiSingle";
+    state.atWordStart = false;
+    return 2;
+  }
+  if (character === "$" && next === "(") {
+    state.frames.push({ quote: "none", closingKind: "paren", parenDepth: 0 });
+    state.atWordStart = true;
+    return 2;
+  }
+  if (character === "<" && next === "<" && state.pendingHeredoc === null) {
+    const parsed = parseHeredocHeader(text, index);
+    if (parsed !== null) {
+      state.pendingHeredoc = { delimiter: parsed.delimiter, quoted: parsed.quoted };
+      state.atWordStart = false;
+      return parsed.endIndex - index;
+    }
+  }
+  return null;
+}
+
+function advanceParenDepth(state: ShellQuoteTracker, frame: ShellContextFrame, character: string): void {
+  if (frame.closingKind !== "paren") return;
+  if (character === "(") {
+    frame.parenDepth += 1;
+    return;
+  }
+  if (character !== ")") return;
+  if (frame.parenDepth === 0) {
+    state.frames.pop();
+  } else {
+    frame.parenDepth -= 1;
+  }
+}
+
+function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: number): number {
+  const frame = currentShellFrame(state);
+  const character = text[index] ?? "";
+  if (character === "\n") {
+    advanceNewlineState(state);
+    return 1;
+  }
+  if (character === "#" && state.atWordStart) {
+    state.inComment = true;
+    return 1;
+  }
+  if (character === "\\") {
+    state.escaped = true;
+    state.atWordStart = false;
+    return 1;
+  }
+  const pairAdvance = tryAdvanceUnquotedSpecialPair(state, frame, text, index);
+  if (pairAdvance !== null) return pairAdvance;
+  if (character === "`") {
+    if (frame.closingKind === "backtick") state.frames.pop();
+    else state.frames.push({ quote: "none", closingKind: "backtick", parenDepth: 0 });
+    state.atWordStart = true;
+    return 1;
+  }
+  if (character === "'" || character === '"') {
+    frame.quote = character === "'" ? "single" : "double";
+    state.atWordStart = false;
+    return 1;
+  }
+  advanceParenDepth(state, frame, character);
+  state.atWordStart = WORD_BOUNDARY_CHARS.has(character);
+  return 1;
+}
+
+function advanceDoubleQuotedChar(state: ShellQuoteTracker, text: string, index: number): number {
+  const frame = currentShellFrame(state);
+  const character = text[index] ?? "";
+  const next = text[index + 1] ?? "";
+  if (character === "\\") {
+    state.escaped = true;
+    return 1;
+  }
+  if (character === "$" && next === "(") {
+    state.frames.push({ quote: "none", closingKind: "paren", parenDepth: 0 });
+    state.atWordStart = true;
+    return 2;
+  }
+  if (character === "`") {
+    state.frames.push({ quote: "none", closingKind: "backtick", parenDepth: 0 });
+    state.atWordStart = true;
+    return 1;
+  }
+  if (character === '"') {
+    frame.quote = "none";
+  }
+  return 1;
+}
+
+function advanceSingleQuotedChar(
+  state: ShellQuoteTracker,
+  frame: ShellContextFrame,
+  character: string,
+): number {
+  if (frame.quote === "ansiSingle" && character === "\\") {
+    state.escaped = true;
+  } else if (character === "'") {
+    frame.quote = "none";
+  }
+  return 1;
+}
+
+function advanceQuoteStep(state: ShellQuoteTracker, text: string, index: number): number {
+  const character = text[index] ?? "";
+  if (state.activeHeredoc !== null) {
+    if (character === "\n") advanceNewlineState(state);
+    else state.lineBuffer += character;
+    return 1;
+  }
+  if (state.inComment) {
+    if (character === "\n") advanceNewlineState(state);
+    return 1;
+  }
+  if (state.escaped) {
+    state.escaped = false;
+    return 1;
+  }
+  const frame = currentShellFrame(state);
+  if (frame.quote === "single" || frame.quote === "ansiSingle") {
+    return advanceSingleQuotedChar(state, frame, character);
+  }
+  if (frame.quote === "double") {
+    return advanceDoubleQuotedChar(state, text, index);
+  }
+  return advanceUnquotedChar(state, text, index);
+}
+
+function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): void {
+  let index = 0;
+  while (index < text.length) {
+    index += advanceQuoteStep(state, text, index);
+  }
 }
 
 function isLegacyParameterKey(value: string): boolean {
@@ -146,11 +446,14 @@ export class TemplateResolver {
     const secureReferences: string[] = [];
     const preserveMissing = options.preserveMissing ?? true;
     const secureValueMode = options.secureValueMode ?? "raw";
+    const shellQuote = options.shellQuote === true;
+    const shellPlatform = options.shellPlatform ?? (process.platform === "win32" ? "win32" : "posix");
 
     const replaceLookup = (
       match: string,
       reference: string,
       lookup: LookupResult,
+      quoteTracker: ShellQuoteTracker,
     ) => {
       addUnique(references, reference);
 
@@ -163,27 +466,19 @@ export class TemplateResolver {
         addUnique(secureReferences, reference);
       }
 
-      return resolvedReplacement(reference, lookup, secureValueMode);
+      const rawValue = resolvedReplacement(reference, lookup, secureValueMode);
+      if (
+        shellQuote &&
+        lookup.raw !== true &&
+        !(lookup.secure && secureValueMode === "placeholder")
+      ) {
+        return shellQuoteForContext(rawValue, quoteTracker, shellPlatform);
+      }
+      quoteTracker.escaped = false;
+      return rawValue;
     };
 
-    const legacyResolved = replaceDelimitedReferences(
-      template,
-      "{{",
-      "}}",
-      (key) =>
-        isLegacyParameterKey(key) &&
-        (!isGoTemplateKeyword(key) || this.hasParam(key)),
-      (match, key: string) =>
-        replaceLookup(match, `params.${key}`, this.lookupParam(key)),
-    );
-
-    const value = replaceDelimitedReferences(
-      legacyResolved,
-      "${",
-      "}",
-      isExecutionContextReference,
-      (match, reference) => replaceLookup(match, reference, this.lookupReference(reference)),
-    );
+    const value = this.resolveTemplateSinglePass(template, replaceLookup);
 
     const warnings = missing.map(
       (reference) => `Missing template value: ${reference}`,
@@ -197,6 +492,97 @@ export class TemplateResolver {
       secureReferences,
       warnings,
     };
+  }
+
+  private resolveMatchedToken(
+    kind: "legacy" | "context",
+    match: string,
+    reference: string,
+    quoteState: ShellQuoteTracker,
+    replaceLookup: (
+      match: string,
+      reference: string,
+      lookup: LookupResult,
+      quoteTracker: ShellQuoteTracker,
+    ) => string,
+  ): string {
+    if (kind === "legacy") {
+      const isValid =
+        isLegacyParameterKey(reference) &&
+        (!isGoTemplateKeyword(reference) || this.hasParam(reference));
+      if (isValid) {
+        return replaceLookup(
+          match,
+          `params.${reference}`,
+          this.lookupParam(reference),
+          quoteState,
+        );
+      }
+      advanceQuoteStateOverText(quoteState, match);
+      return match;
+    }
+
+    if (isExecutionContextReference(reference)) {
+      return replaceLookup(
+        match,
+        reference,
+        this.lookupReference(reference),
+        quoteState,
+      );
+    }
+
+    advanceQuoteStateOverText(quoteState, match);
+    return match;
+  }
+
+  private resolveTemplateSinglePass(
+    template: string,
+    replaceLookup: (
+      match: string,
+      reference: string,
+      lookup: LookupResult,
+      quoteTracker: ShellQuoteTracker,
+    ) => string,
+  ): string {
+    const quoteState = createShellQuoteTracker();
+    let result = "";
+    let cursor = 0;
+
+    while (cursor < template.length) {
+      const next = findNextTemplateDelimiter(template, cursor);
+      if (next === null) {
+        result += template.slice(cursor);
+        break;
+      }
+
+      const prefix = template.slice(cursor, next.start);
+      result += prefix;
+      advanceQuoteStateOverText(quoteState, prefix);
+
+      const end = template.indexOf(next.closing, next.start + 2);
+      if (end < 0) {
+        const opener = template.slice(next.start, next.start + 2);
+        result += opener;
+        advanceQuoteStateOverText(quoteState, opener);
+        cursor = next.start + 2;
+        continue;
+      }
+
+      const tokenEnd = end + next.closing.length;
+      const match = template.slice(next.start, tokenEnd);
+      const reference = template.slice(next.start + 2, end).trim();
+      result += this.resolveMatchedToken(
+        next.kind,
+        match,
+        reference,
+        quoteState,
+        replaceLookup,
+      );
+
+      cursor = tokenEnd;
+    }
+
+    return result;
   }
 
   resolveRequired(
@@ -248,6 +634,7 @@ export class TemplateResolver {
     return this.lookupScalarValue({
       value,
       secure,
+      raw: definition?.raw === true,
       missingReference: `params.${key}`,
       marker: getSecureRedactionMarker({ key, namespace: "params" }),
     });
@@ -262,6 +649,7 @@ export class TemplateResolver {
     return this.lookupScalarValue({
       value,
       secure,
+      raw: definition?.raw === true,
       missingReference: `globals.${key}`,
       marker: getSecureRedactionMarker({ key, namespace: "globals" }),
     });
@@ -305,6 +693,7 @@ export class TemplateResolver {
   private lookupScalarValue(input: {
     value?: string;
     secure: boolean;
+    raw?: boolean;
     missingReference: string;
     marker?: string;
   }): LookupResult {
@@ -312,6 +701,7 @@ export class TemplateResolver {
       return {
         resolved: false,
         secure: input.secure,
+        raw: input.raw,
         missingReference: input.missingReference,
       };
     }
@@ -320,6 +710,7 @@ export class TemplateResolver {
       resolved: true,
       value: input.value,
       secure: input.secure,
+      raw: input.raw,
       marker: input.marker,
     };
   }

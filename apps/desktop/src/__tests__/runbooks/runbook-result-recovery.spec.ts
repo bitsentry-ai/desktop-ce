@@ -85,17 +85,19 @@ class InMemoryRunbookResultDatabase {
     ],
   }
 
-  async $executeRawUnsafe(query: string): Promise<null> {
-    if (query.includes('"completedAt" =')) {
+  async $executeRaw(query: TemplateStringsArray | string): Promise<number> {
+    const sql = typeof query === 'string' ? query : query.join('?')
+    if (sql.includes('"completedAt" =')) {
       this.control = {
         ...this.control,
         completedAt: '2026-07-13T00:02:00.000Z',
       }
+      return 1
     }
-    return null
+    return 0
   }
 
-  async $queryRawUnsafe<T>(): Promise<T[]> {
+  async $queryRaw<T>(): Promise<T[]> {
     if (this.control === null) {
       return []
     }
@@ -175,19 +177,34 @@ class EventJournalDatabase {
     findMany: () => Promise.resolve([]),
   }
 
-  $executeRawUnsafe(query: string): Promise<null> {
-    const eventId = query.match(/VALUES \(\s*'[^']+',\s*'([^']+)'/)?.[1]
-    if (eventId !== undefined) {
-      this.journal.add(eventId)
+  $executeRaw(query: TemplateStringsArray | string, ...params: unknown[]): Promise<number> {
+    const sql = typeof query === 'string' ? query : query.join('?')
+    if (sql.includes('INSERT INTO "RunbookExecutionEventJournal"')) {
+      const eventId = params[1]
+      if (typeof eventId === 'string') {
+        this.journal.add(eventId)
+      }
+      return Promise.resolve(1)
     }
-    return Promise.resolve(null)
+    if (sql.includes('DELETE FROM "RunbookExecutionEventJournal"')) {
+      const keepEventId = params[1]
+      for (const existing of [...this.journal]) {
+        if (existing !== keepEventId) {
+          this.journal.delete(existing)
+        }
+      }
+      return Promise.resolve(1)
+    }
+    return Promise.resolve(0)
   }
 
-  $queryRawUnsafe<T>(query: string): Promise<T[]> {
-    const eventId = query.match(/"eventId" = '([^']+)'/)?.[1]
-    if (eventId !== undefined && this.journal.has(eventId)) {
-      // Generic raw-query fixtures need to emulate the database adapter's cast.
-      return Promise.resolve([{ eventId } as T])
+  $queryRaw<T>(query: TemplateStringsArray | string, ...params: unknown[]): Promise<T[]> {
+    const sql = typeof query === 'string' ? query : query.join('?')
+    if (sql.includes('FROM "RunbookExecutionEventJournal"')) {
+      const eventId = params[1]
+      if (typeof eventId === 'string' && this.journal.has(eventId)) {
+        return Promise.resolve([{ eventId } as T])
+      }
     }
     return Promise.resolve([])
   }
@@ -237,11 +254,11 @@ class TerminalSnapshotRecoveryDatabase {
     findMany: async () => this.row.status === 'running' ? [this.row] : [],
   }
 
-  async $executeRawUnsafe(): Promise<null> {
-    return null
+  async $executeRaw(): Promise<number> {
+    return 0
   }
 
-  async $queryRawUnsafe<T>(): Promise<T[]> {
+  async $queryRaw<T>(): Promise<T[]> {
     return []
   }
 

@@ -11,6 +11,10 @@
  */
 
 import { spawn } from 'child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { z } from 'zod'
 import type {
@@ -29,6 +33,66 @@ import { acquireChildProcess } from '../shared/local-process'
 const log = console
 const SSH_JOURNAL_QUERY_TIMEOUT_MS = 60_000
 const SSH_JOURNAL_QUERY_OPERATION = 'SSH journal query'
+const MAX_UNIX_SOCKET_PATH_BYTES = 103
+const OPENSSH_CONTROL_TEMP_SUFFIX_BYTES = 17
+const MAX_SSH_CONTROL_PATH_BYTES = MAX_UNIX_SOCKET_PATH_BYTES - OPENSSH_CONTROL_TEMP_SUFFIX_BYTES
+
+let configuredSshControlBaseDir: string | undefined
+
+/** Configures the base directory (typically Electron `userData`) for SSH ControlMaster sockets. */
+export function setSshControlBaseDirectory(directory: string | undefined): void {
+  configuredSshControlBaseDir = directory
+}
+
+function ensurePrivateControlDirectory(controlDir: string): boolean {
+  try {
+    mkdirSync(controlDir, { recursive: true, mode: 0o700 })
+    const stat = lstatSync(controlDir)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      return false
+    }
+    const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
+    if (uid !== undefined && stat.uid !== uid) {
+      return false
+    }
+    if ((stat.mode & 0o777) !== 0o700) {
+      chmodSync(controlDir, 0o700)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function fitsControlSocketBudget(socketPath: string): boolean {
+  return Buffer.byteLength(socketPath, 'utf8') <= MAX_SSH_CONTROL_PATH_BYTES
+}
+
+/** Resolves a safe, sun_path-bounded SSH ControlPath for a given target, or undefined if unavailable. */
+export function resolveSshControlPath(
+  target: Pick<SshJournalQueryInput, 'username' | 'host' | 'port'>,
+  baseDir: string | undefined = configuredSshControlBaseDir,
+): string | undefined {
+  if (process.platform === 'win32') {
+    return undefined
+  }
+
+  const targetKey = `${target.username}@${target.host}:${String(target.port ?? 22)}`
+  const targetHash = createHash('sha256').update(targetKey).digest('hex').slice(0, 12)
+  const socketFileName = `c-${targetHash}`
+
+  const uidSuffix = typeof process.getuid === 'function' ? String(process.getuid()) : 'user'
+  const shortFallbackDir = path.join(path.sep, 'tmp', `bs-ssh-${uidSuffix}`)
+  const preferredDir = baseDir === undefined ? shortFallbackDir : path.join(baseDir, 'ssh')
+  const preferredSocketPath = path.join(preferredDir, socketFileName)
+  const controlDir = fitsControlSocketBudget(preferredSocketPath) ? preferredDir : shortFallbackDir
+  const socketPath = path.join(controlDir, socketFileName)
+
+  if (!fitsControlSocketBudget(socketPath)) {
+    return undefined
+  }
+  return ensurePrivateControlDirectory(controlDir) ? socketPath : undefined
+}
 
 /**
  * Zod schema for ssh_journal_query tool input.
@@ -37,7 +101,7 @@ const SSH_JOURNAL_QUERY_OPERATION = 'SSH journal query'
 const sshJournalQuerySchema = z.object({
   sourceId: z.string().optional(),
   host: z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/, 'Invalid hostname format'),
-  username: z.string().min(1).max(32).regex(/^[a-zA-Z0-9._-]+$/, 'Invalid username format'),
+  username: z.string().min(1).max(32).regex(/^\w[\w.-]*$/, 'Invalid username format'),
   since: z.string().min(1).max(100).regex(/^[a-zA-Z0-9:\-'" ]+$/, 'Invalid since format'),
   until: z.string().max(100).regex(/^[a-zA-Z0-9:\-'" ]*$/).optional(),
   cursor: z.string().max(500).optional(),
@@ -45,7 +109,6 @@ const sshJournalQuerySchema = z.object({
   units: z.array(z.string().max(255).regex(/^[a-zA-Z0-9._@-]+$/)).max(10).optional(),
   priorities: z.array(z.enum(['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug'])).max(8).optional(),
   limit: z.number().int().positive().max(100000).optional(),
-  follow: z.boolean().optional(),
 })
 
 /**
@@ -84,7 +147,11 @@ async function executeSshJournalQuery(
   const { sessionId, toolCallId, signal, onChunk } = context
 
   // Build allowlisted command
-  const command = buildSshJournalctlCommand(input)
+  const controlPath = resolveSshControlPath(input)
+  const command = buildSshJournalctlCommand(
+    { ...input, follow: false },
+    controlPath === undefined ? undefined : { controlPath },
+  )
   log.info(`[agent-runtime:${sessionId}] Executing ssh_journal_query:`, {
     toolCallId,
     host: input.host,
@@ -109,8 +176,9 @@ async function executeSshJournalQuery(
 
     // Stream stdout chunks
     const stdoutChunks = new Promise<void>((resolve) => {
-      sshProcess.stdout.on('data', (data: Buffer) => {
-        const chunk = data.toString('utf-8')
+      const stdoutDecoder = new StringDecoder('utf8')
+      const handleStdoutChunk = (chunk: string): void => {
+        if (chunk.length === 0) return
         if (outputBuffer.length + chunk.length > MAX_TOOL_OUTPUT) {
           outputTruncated = true
         }
@@ -122,19 +190,32 @@ async function executeSshJournalQuery(
         } else {
           onChunk(chunk)
         }
+      }
+      sshProcess.stdout.on('data', (data: Buffer | string) => {
+        handleStdoutChunk(typeof data === 'string' ? data : stdoutDecoder.write(data))
       })
 
-      sshProcess.stdout.on('end', resolve)
+      sshProcess.stdout.on('end', () => {
+        handleStdoutChunk(stdoutDecoder.end())
+        resolve()
+      })
     })
 
     // Capture stderr
     const stderrChunks = new Promise<void>((resolve) => {
-      sshProcess.stderr.on('data', (data: Buffer) => {
-        const chunk = data.toString('utf-8')
+      const stderrDecoder = new StringDecoder('utf8')
+      const handleStderrChunk = (chunk: string): void => {
+        if (chunk.length === 0) return
         stderrBuffer = appendBoundedOutput(stderrBuffer, chunk, MAX_TOOL_OUTPUT)
+      }
+      sshProcess.stderr.on('data', (data: Buffer | string) => {
+        handleStderrChunk(typeof data === 'string' ? data : stderrDecoder.write(data))
       })
 
-      sshProcess.stderr.on('end', resolve)
+      sshProcess.stderr.on('end', () => {
+        handleStderrChunk(stderrDecoder.end())
+        resolve()
+      })
     })
 
     const exited = new Promise<void>((resolve, reject) => {

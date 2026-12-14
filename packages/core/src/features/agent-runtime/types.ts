@@ -464,6 +464,7 @@ export interface ToolResult {
   output?: string
   artifactId?: string  // Reference to stored full output if too large
   error?: string
+  exitCode?: number
 }
 /**
  * Runbook action types (mirrors renderer RunbookAction).

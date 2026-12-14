@@ -5,6 +5,7 @@ import readline from 'readline'
 import { EventEmitter } from 'events'
 import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
 import { codingAgentsLogger as log } from './logger.js'
+import { attachUtf8DataListener } from './subprocess-stream.js'
 import { terminateProcessTree } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 
 const REQUEST_TIMEOUT_MS = 300_000
@@ -180,8 +181,7 @@ export class CursorAcpClient extends EventEmitter {
 
     this.output = readline.createInterface({ input: this.child.stdout })
 
-    this.child.stderr.on('data', (chunk: Buffer) => {
-      const text = chunk.toString()
+    attachUtf8DataListener(this.child.stderr, (text) => {
       this.stderrBuffer = (this.stderrBuffer + text).slice(-MAX_STDERR_BUFFER)
     })
 

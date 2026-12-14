@@ -57,16 +57,40 @@ interface InvestigationSessionTable {
   findMany(args: FindManyArgs): Promise<DesktopRunbookResultRow[]>
 }
 
+type SqliteScalarParameter = string | number | bigint | Buffer | null
+
 export interface DesktopRunbookResultDatabase {
   investigationSession: InvestigationSessionTable
   auditLog?: {
     create(args: { data: DbRow }): Promise<DbRow>
   }
-  $executeRawUnsafe(query: string): Promise<null>
-  $queryRawUnsafe<T = DesktopRunbookResultRow>(
-    query: string,
+  $executeRaw(
+    query: TemplateStringsArray | string,
+    ...parameters: SqliteScalarParameter[]
+  ): Promise<number>
+  $queryRaw<T = DesktopRunbookResultRow>(
+    query: TemplateStringsArray | string,
+    ...parameters: SqliteScalarParameter[]
   ): Promise<T[]>
   $transaction?<T>(operation: () => Promise<T>): Promise<T>
+}
+
+function isStateTransitionSnapshot(
+  current: RunbookExecutionRecord,
+  next: RunbookExecutionSnapshot,
+): boolean {
+  if (current.status !== next.status || isTerminalExecutionStatus(next.status)) {
+    return true
+  }
+  if (current.steps.length !== next.steps.length) {
+    return true
+  }
+  for (let index = 0; index < next.steps.length; index += 1) {
+    if (current.steps[index]?.status !== next.steps[index]?.status) {
+      return true
+    }
+  }
+  return false
 }
 
 function isTerminalExecutionStatus(
@@ -166,6 +190,10 @@ export interface ApplyExecutionSnapshotEventInput {
   eventId: string
   expectedSnapshotVersion: number
   snapshot: RunbookExecutionSnapshot
+  heartbeat?: {
+    ownerId: string
+    timestamp: string
+  }
 }
 export const executionSnapshotEventOutcomeSchema = z.enum([
   "accepted",
@@ -191,11 +219,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     ownerId: string,
     startedAt: string,
   ): Promise<void> {
-    const safeExecutionId = executionId.replace(/'/g, "''")
-    const safeOwnerId = ownerId.replace(/'/g, "''")
-    const safeStartedAt = startedAt.replace(/'/g, "''")
-
-    await this.db.$executeRawUnsafe(`
+    await this.db.$executeRaw`
       INSERT INTO "RunbookExecutionControl" (
         "executionId",
         "ownerId",
@@ -205,13 +229,13 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         "createdAt",
         "updatedAt"
       ) VALUES (
-        '${safeExecutionId}',
-        '${safeOwnerId}',
-        '${safeStartedAt}',
+        ${executionId},
+        ${ownerId},
+        ${startedAt},
         NULL,
         NULL,
-        '${safeStartedAt}',
-        '${safeStartedAt}'
+        ${startedAt},
+        ${startedAt}
       )
       ON CONFLICT("executionId") DO UPDATE SET
         "ownerId" = excluded."ownerId",
@@ -219,7 +243,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         "cancelRequestedAt" = NULL,
         "completedAt" = NULL,
         "updatedAt" = excluded."updatedAt"
-    `)
+    `
   }
 
   async createRunbookResultSession(
@@ -295,15 +319,13 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     input: ApplyExecutionSnapshotEventInput,
   ): Promise<ExecutionSnapshotEventOutcome> {
     const outcome = await this.inTransaction(async () => {
-      const safeExecutionId = input.snapshot.executionId.replace(/'/g, "''")
-      const safeEventId = input.eventId.replace(/'/g, "''")
-      const existing = await this.db.$queryRawUnsafe<{ eventId: string }>(`
+      const existing = await this.db.$queryRaw<{ eventId: string }>`
         SELECT "eventId"
         FROM "RunbookExecutionEventJournal"
-        WHERE "executionId" = '${safeExecutionId}'
-          AND "eventId" = '${safeEventId}'
+        WHERE "executionId" = ${input.snapshot.executionId}
+          AND "eventId" = ${input.eventId}
         LIMIT 1
-      `)
+      `
       if (existing.length > 0) {
         return 'duplicate'
       }
@@ -317,28 +339,44 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         return 'stale'
       }
 
+      const stateTransition = isStateTransitionSnapshot(current, input.snapshot)
       await this.persistExecutionSnapshot(resultId, input.snapshot)
-      const safeResultId = resultId.replace(/'/g, "''")
-      const safeAppliedAt = new Date().toISOString().replace(/'/g, "''")
-      await this.recordExecutionSnapshotAudit({
-        resultId,
-        executionId: input.snapshot.executionId,
-        eventId: input.eventId,
-        expectedSnapshotVersion: input.expectedSnapshotVersion,
-        acceptedSnapshotVersion: input.snapshot.snapshotVersion,
-        status: input.snapshot.status,
-        acceptedAt: safeAppliedAt,
-      })
-      await this.db.$executeRawUnsafe(`
-        INSERT INTO "RunbookExecutionEventJournal" (
-          "executionId", "eventId", "resultId", "expectedSnapshotVersion",
-          "acceptedSnapshotVersion", "acceptedAt"
-        ) VALUES (
-          '${safeExecutionId}', '${safeEventId}', '${safeResultId}',
-          ${String(input.expectedSnapshotVersion)}, ${String(input.snapshot.snapshotVersion)},
-          '${safeAppliedAt}'
+      if (input.heartbeat !== undefined && !isTerminalExecutionStatus(input.snapshot.status)) {
+        await this.touchExecutionHeartbeat(
+          input.snapshot.executionId,
+          input.heartbeat.ownerId,
+          input.heartbeat.timestamp,
         )
-      `)
+      }
+      if (stateTransition) {
+        const appliedAt = new Date().toISOString()
+        await this.recordExecutionSnapshotAudit({
+          resultId,
+          executionId: input.snapshot.executionId,
+          eventId: input.eventId,
+          expectedSnapshotVersion: input.expectedSnapshotVersion,
+          acceptedSnapshotVersion: input.snapshot.snapshotVersion,
+          status: input.snapshot.status,
+          acceptedAt: appliedAt,
+        })
+        await this.db.$executeRaw`
+          INSERT INTO "RunbookExecutionEventJournal" (
+            "executionId", "eventId", "resultId", "expectedSnapshotVersion",
+            "acceptedSnapshotVersion", "acceptedAt"
+          ) VALUES (
+            ${input.snapshot.executionId}, ${input.eventId}, ${resultId},
+            ${input.expectedSnapshotVersion}, ${input.snapshot.snapshotVersion ?? 0},
+            ${appliedAt}
+          )
+        `
+        if (isTerminalExecutionStatus(input.snapshot.status)) {
+          await this.db.$executeRaw`
+            DELETE FROM "RunbookExecutionEventJournal"
+            WHERE "executionId" = ${input.snapshot.executionId}
+              AND "eventId" <> ${input.eventId}
+          `
+        }
+      }
       return 'accepted'
     })
 
@@ -424,11 +462,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     ownerId: string,
     timestamp = new Date().toISOString(),
   ): Promise<void> {
-    const safeExecutionId = executionId.replace(/'/g, "''")
-    const safeOwnerId = ownerId.replace(/'/g, "''")
-    const safeTimestamp = timestamp.replace(/'/g, "''")
-
-    await this.db.$executeRawUnsafe(`
+    await this.db.$executeRaw`
       INSERT INTO "RunbookExecutionControl" (
         "executionId",
         "ownerId",
@@ -438,37 +472,35 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         "createdAt",
         "updatedAt"
       ) VALUES (
-        '${safeExecutionId}',
-        '${safeOwnerId}',
-        '${safeTimestamp}',
+        ${executionId},
+        ${ownerId},
+        ${timestamp},
         NULL,
         NULL,
-        '${safeTimestamp}',
-        '${safeTimestamp}'
+        ${timestamp},
+        ${timestamp}
       )
       ON CONFLICT("executionId") DO UPDATE SET
         "ownerId" = excluded."ownerId",
         "heartbeatAt" = excluded."heartbeatAt",
         "updatedAt" = excluded."updatedAt"
-    `)
+    `
   }
 
   async requestExecutionCancellation(
     executionId: string,
     requestedAt = new Date().toISOString(),
   ): Promise<boolean> {
-    const safeExecutionId = executionId.replace(/'/g, "''")
-    const safeRequestedAt = requestedAt.replace(/'/g, "''")
-    const result = await this.db.$executeRawUnsafe(`
+    const changes = await this.db.$executeRaw`
       UPDATE "RunbookExecutionControl"
       SET
-        "cancelRequestedAt" = COALESCE("cancelRequestedAt", '${safeRequestedAt}'),
-        "updatedAt" = '${safeRequestedAt}'
-      WHERE "executionId" = '${safeExecutionId}'
+        "cancelRequestedAt" = COALESCE("cancelRequestedAt", ${requestedAt}),
+        "updatedAt" = ${requestedAt}
+      WHERE "executionId" = ${executionId}
         AND "completedAt" IS NULL
-    `)
+    `
 
-    return Number(result) > 0
+    return Number(changes) > 0
   }
 
   async isExecutionCancellationRequested(executionId: string): Promise<boolean> {
@@ -486,19 +518,15 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     ownerId: string,
     completedAt = new Date().toISOString(),
   ): Promise<void> {
-    const safeExecutionId = executionId.replace(/'/g, "''")
-    const safeOwnerId = ownerId.replace(/'/g, "''")
-    const safeCompletedAt = completedAt.replace(/'/g, "''")
-
-    await this.db.$executeRawUnsafe(`
+    await this.db.$executeRaw`
       UPDATE "RunbookExecutionControl"
       SET
-        "ownerId" = '${safeOwnerId}',
-        "heartbeatAt" = '${safeCompletedAt}',
-        "completedAt" = '${safeCompletedAt}',
-        "updatedAt" = '${safeCompletedAt}'
-      WHERE "executionId" = '${safeExecutionId}'
-    `)
+        "ownerId" = ${ownerId},
+        "heartbeatAt" = ${completedAt},
+        "completedAt" = ${completedAt},
+        "updatedAt" = ${completedAt}
+      WHERE "executionId" = ${executionId}
+    `
   }
 
   async markStaleRunningSessionsFailed(
@@ -571,13 +599,12 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
   private async findExecutionControlRow(
     executionId: string,
   ): Promise<ExecutionControlRow | null> {
-    const safeExecutionId = executionId.replace(/'/g, "''")
-    const rows = await this.db.$queryRawUnsafe<ExecutionControlRow>(`
+    const rows = await this.db.$queryRaw<ExecutionControlRow>`
       SELECT "heartbeatAt", "cancelRequestedAt", "completedAt"
       FROM "RunbookExecutionControl"
-      WHERE "executionId" = '${safeExecutionId}'
+      WHERE "executionId" = ${executionId}
       LIMIT 1
-    `)
+    `
 
     return rows[0] ?? null
   }

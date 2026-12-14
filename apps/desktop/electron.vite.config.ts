@@ -46,10 +46,6 @@ export default defineConfig({
         },
         input: {
           index: resolve(__dirname, 'src/main/platform/app/electron/index.ts'),
-          cli: resolve(
-            __dirname,
-            '../../packages/desktop-cli/src/cli/desktop-runbooks-entry.ts',
-          ),
         },
         external: [
           'better-sqlite3',
