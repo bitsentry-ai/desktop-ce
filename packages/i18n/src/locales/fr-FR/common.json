@@ -794,6 +794,8 @@
   "common.results.showMore": "Afficher plus",
   "common.results.showLess": "Afficher moins",
   "common.results.resizeColumns": "Redimensionner les colonnes {{before}} et {{after}}",
+  "common.results.outputTruncatedRunning": "Seuls les {{maxChars}} derniers caractères de sortie sont affichés pendant l'exécution de cette étape.",
+  "common.results.outputTruncatedCompleted": "Seuls les {{maxChars}} derniers caractères de sortie sont affichés.",
   "common.results.outcomeCompleted_one": "Terminé : {{completed}}/{{count}} étape en {{duration}}",
   "common.results.outcomeCompleted_other": "Terminé : {{completed}}/{{count}} étapes en {{duration}}",
   "common.results.outcomeCompletedSteps_one": "Terminé : {{completed}}/{{count}} étape",

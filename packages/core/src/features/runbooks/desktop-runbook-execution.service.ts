@@ -416,15 +416,19 @@ interface RunbookExecutionSession {
 class ShellStepExecutionError extends Error {
   readonly exitCode?: number;
   readonly output?: string;
+  readonly outputTruncated?: boolean;
+  readonly maxOutputBytes?: number;
 
   constructor(
     message: string,
-    details: { exitCode?: number; output?: string } = {},
+    details: { exitCode?: number; output?: string; outputTruncated?: boolean; maxOutputBytes?: number } = {},
   ) {
     super(message);
     this.name = "ShellStepExecutionError";
     this.exitCode = details.exitCode;
     this.output = details.output;
+    this.outputTruncated = details.outputTruncated;
+    this.maxOutputBytes = details.maxOutputBytes;
   }
 }
 
@@ -1011,10 +1015,16 @@ export class RunbookExecutionService {
       if (error.output !== undefined && error.output.length > 0) {
         output = redactSharedExecutionString(session.redactor, error.output);
       }
+      const shellMetadata: JsonInputObject = {};
       if (exitCode !== undefined) {
-        metadata = mergeSharedStepMetadata(session.redactor, metadata, {
-          exitCode,
-        });
+        shellMetadata.exitCode = exitCode;
+      }
+      if (error.outputTruncated === true) {
+        shellMetadata.outputTruncated = true;
+        shellMetadata.maxOutputBytes = error.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH;
+      }
+      if (Object.keys(shellMetadata).length > 0) {
+        metadata = mergeSharedStepMetadata(session.redactor, metadata, shellMetadata);
       }
     }
     markSharedStepFailed(session.snapshot, actionIndex, {
@@ -1388,8 +1398,33 @@ export class RunbookExecutionService {
     const maxPendingBeforeCompact = MAX_STEP_OUTPUT_LENGTH * 2;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     let retainedOutput = "";
+    let outputTruncated = false;
     const pendingChunks: string[] = [];
     let pendingLength = 0;
+
+    const markOutputTruncated = (): void => {
+      if (outputTruncated) {
+        return;
+      }
+      outputTruncated = true;
+      step.metadata = mergeSharedStepMetadata(session.redactor, step.metadata, {
+        outputTruncated: true,
+        maxOutputBytes: MAX_STEP_OUTPUT_LENGTH,
+      });
+    };
+
+    const clearRunningTruncationMetadata = (): void => {
+      if (step.metadata === undefined || !("outputTruncated" in step.metadata)) {
+        return;
+      }
+      const nextMetadata: JsonInputObject = {};
+      for (const [key, value] of Object.entries(step.metadata)) {
+        if (key !== "outputTruncated" && key !== "maxOutputBytes") {
+          nextMetadata[key] = value;
+        }
+      }
+      step.metadata = Object.keys(nextMetadata).length > 0 ? nextMetadata : undefined;
+    };
 
     const compactAndRedactOutput = (): void => {
       if (pendingChunks.length === 0) {
@@ -1404,12 +1439,18 @@ export class RunbookExecutionService {
       if (combined.length <= directRedactCeiling) {
         redacted = redactSharedExecutionString(session.redactor, combined);
       } else {
+        markOutputTruncated();
         const windowLength = MAX_STEP_OUTPUT_LENGTH + secretOverlap;
         const candidate = combined.slice(combined.length - windowLength);
         const redactedCandidate = redactSharedExecutionString(session.redactor, candidate);
         redacted = secretOverlap > 0 ? redactedCandidate.slice(secretOverlap) : redactedCandidate;
       }
-      retainedOutput = redacted.length > MAX_STEP_OUTPUT_LENGTH ? redacted.slice(redacted.length - MAX_STEP_OUTPUT_LENGTH) : redacted;
+      if (redacted.length > MAX_STEP_OUTPUT_LENGTH) {
+        markOutputTruncated();
+        retainedOutput = redacted.slice(redacted.length - MAX_STEP_OUTPUT_LENGTH);
+      } else {
+        retainedOutput = redacted;
+      }
       step.output = retainedOutput;
     };
 
@@ -1441,6 +1482,7 @@ export class RunbookExecutionService {
         treatTimeoutAsSuccess: false,
         treatMaxOutputAsSuccess: true,
         terminateOnMaxOutput: false,
+        includeOutputLimitNote: false,
       },
       {
         sessionId: session.snapshot.executionId,
@@ -1461,15 +1503,25 @@ export class RunbookExecutionService {
     await flushOutput();
 
     let finalOutput = retainedOutput;
+    let finalOutputTruncated = outputTruncated;
     if (result.output !== undefined && result.output.length > 0) {
       const redactedResult = redactSharedExecutionString(session.redactor, result.output);
-      finalOutput = redactedResult.length > MAX_STEP_OUTPUT_LENGTH ? redactedResult.slice(redactedResult.length - MAX_STEP_OUTPUT_LENGTH) : redactedResult;
+      const redactedTrimmed = redactedResult.length > MAX_STEP_OUTPUT_LENGTH;
+      finalOutput = redactedTrimmed ? redactedResult.slice(redactedResult.length - MAX_STEP_OUTPUT_LENGTH) : redactedResult;
+      finalOutputTruncated = result.outputTruncated === true || redactedTrimmed;
+    } else if (result.outputTruncated === true) {
+      finalOutputTruncated = true;
+    }
+
+    if (!finalOutputTruncated) {
+      clearRunningTruncationMetadata();
     }
 
     if (result.error !== undefined && result.error.length > 0) {
       throw new ShellStepExecutionError(result.error, {
         exitCode: result.exitCode,
         output: finalOutput,
+        ...(finalOutputTruncated ? { outputTruncated: true, maxOutputBytes: result.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH } : {}),
       });
     }
 
@@ -1482,6 +1534,7 @@ export class RunbookExecutionService {
       output,
       metadata: {
         exitCode: result.exitCode ?? 0,
+        ...(finalOutputTruncated ? { outputTruncated: true, maxOutputBytes: result.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH } : {}),
       },
     };
   }

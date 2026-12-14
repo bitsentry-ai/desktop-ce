@@ -44,6 +44,7 @@ const executeShellCommandSchema = z.object({
   treatTimeoutAsSuccess: z.boolean().optional(),
   treatMaxOutputAsSuccess: z.boolean().optional(),
   terminateOnMaxOutput: z.boolean().optional(),
+  includeOutputLimitNote: z.boolean().optional(),
 })
 
 type ExecuteShellCommandInput = z.infer<typeof executeShellCommandSchema>
@@ -54,6 +55,8 @@ interface ShellExecutionState {
   exitCode: number | null
   timedOut: boolean
   outputLimitReached: boolean
+  stdoutTrimmed: boolean
+  stderrTrimmed: boolean
   forcedTermination: boolean
   childExited: boolean
   termination: Promise<unknown> | null
@@ -131,11 +134,30 @@ function appendOutputChunk(input: {
     state.outputLimitReached = true
   }
   if (stream === 'stdout') {
+    if (state.outputBuffer.length + chunk.length > maxOutputBytes) {
+      state.stdoutTrimmed = true
+    }
     state.outputBuffer = trimToLimit(state.outputBuffer + chunk, maxOutputBytes)
     return
   }
 
+  if (state.stderrBuffer.length + chunk.length > maxOutputBytes) {
+    state.stderrTrimmed = true
+  }
   state.stderrBuffer = trimToLimit(state.stderrBuffer + chunk, maxOutputBytes)
+}
+
+function wasReturnedOutputTruncated(
+  state: ShellExecutionState,
+  terminateOnMaxOutput: boolean,
+): boolean {
+  if (terminateOnMaxOutput) {
+    return state.outputLimitReached
+  }
+  if (state.outputBuffer.length > 0) {
+    return state.stdoutTrimmed
+  }
+  return state.stderrTrimmed
 }
 
 function createOutputListener(input: {
@@ -243,21 +265,25 @@ function buildShellSuccessResult(
   timeoutMs: number | null,
   maxOutputBytes: number,
   terminateOnMaxOutput: boolean,
+  includeOutputLimitNote: boolean,
   emptyFallback: string,
 ): ToolResult {
+  const outputTruncated = wasReturnedOutputTruncated(state, terminateOnMaxOutput)
   const output = thisCommandOutput(
     state.outputBuffer,
     state.stderrBuffer,
     state.timedOut,
-    state.outputLimitReached,
+    outputTruncated,
     timeoutMs,
     maxOutputBytes,
     terminateOnMaxOutput,
+    includeOutputLimitNote,
   )
   const exitCode = state.exitCode ?? undefined
   return {
     output: optionalOutput(output) ?? emptyFallback,
     ...(exitCode === undefined ? {} : { exitCode }),
+    ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
   }
 }
 
@@ -270,6 +296,7 @@ async function executeShellCommand(
   const timeoutMs = resolveTimeoutMs(input.timeoutMs)
   const maxOutputBytes = input.maxOutputBytes ?? 100_000
   const terminateOnMaxOutput = input.terminateOnMaxOutput ?? true
+  const includeOutputLimitNote = input.includeOutputLimitNote ?? true
   const childEnv = createChildEnv()
 
   const child = spawnProcess(input.command, {
@@ -288,6 +315,8 @@ async function executeShellCommand(
     exitCode: null,
     timedOut: false,
     outputLimitReached: false,
+    stdoutTrimmed: false,
+    stderrTrimmed: false,
     forcedTermination: false,
     childExited: false,
     termination: null,
@@ -363,6 +392,7 @@ async function executeShellCommand(
       timeoutMs,
       maxOutputBytes,
       terminateOnMaxOutput,
+      includeOutputLimitNote,
       'Command completed with no output.',
     )
   } catch (error) {
@@ -378,19 +408,22 @@ async function executeShellCommand(
           timeoutMs,
           maxOutputBytes,
           terminateOnMaxOutput,
+          includeOutputLimitNote,
           'Command timed out with no output.',
         )
       }
     }
 
+    const outputTruncated = wasReturnedOutputTruncated(state, terminateOnMaxOutput)
     const output = thisCommandOutput(
       state.outputBuffer,
       state.stderrBuffer,
       state.timedOut,
-      state.outputLimitReached,
+      outputTruncated,
       timeoutMs,
       maxOutputBytes,
       terminateOnMaxOutput,
+      includeOutputLimitNote,
     )
     let errorMessage = 'Unknown shell execution error'
     if (error instanceof Error) {
@@ -402,6 +435,7 @@ async function executeShellCommand(
       error: errorMessage,
       output: optionalOutput(output),
       ...(exitCode === undefined ? {} : { exitCode }),
+      ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
     }
   } finally {
     // Safety net for a still-running shell only: after a normal exit with
@@ -421,6 +455,7 @@ function thisCommandOutput(
   timeoutMs: number | null,
   maxOutputBytes: number,
   terminateOnMaxOutput: boolean,
+  includeOutputLimitNote: boolean,
 ): string {
   let base = stdout
   if (base.length === 0) {
@@ -432,7 +467,7 @@ function thisCommandOutput(
     notes.push(`[BitSentry stopped this command after ${String(timeoutMs)}ms to avoid a hung runbook.]`)
   }
 
-  if (outputLimitReached) {
+  if (outputLimitReached && includeOutputLimitNote) {
     notes.push(outputLimitNote(terminateOnMaxOutput, maxOutputBytes))
   }
 
@@ -451,7 +486,7 @@ function outputLimitNote(
     return `[BitSentry stopped this command after capturing ${String(maxOutputBytes)} bytes of output.]`
   }
 
-  return `[BitSentry is showing only the most recent ${String(maxOutputBytes)} bytes of output while the command keeps running.]`
+  return `[BitSentry kept only the most recent ${String(maxOutputBytes)} bytes of output.]`
 }
 
 export const executeShellCommandTool: ToolDefinition<ExecuteShellCommandInput> = {

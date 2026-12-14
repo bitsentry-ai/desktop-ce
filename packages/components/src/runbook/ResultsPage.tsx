@@ -50,6 +50,7 @@ import type {
 } from "../services/contracts";
 import { useRunbooksService } from "../services/hooks";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { StepOutputTruncationNotice } from "./StepOutputTruncationNotice";
 import { actionTypeLabel, stepStatusLabel } from "./stepLabels";
 
 type RunResultStatus =
@@ -538,7 +539,13 @@ function StepsPanel({
   );
 }
 
-function OutputPanel({ step }: { step: RunbookExecutionStepRecord | null }) {
+function OutputPanel({
+  step,
+  executionStatus,
+}: {
+  step: RunbookExecutionStepRecord | null;
+  executionStatus?: RunbookExecutionRecord["status"];
+}) {
   const { t } = useTranslation();
   const inputText = stringifyForOutput(step?.input);
   let content: ReactNode = (
@@ -594,6 +601,7 @@ function OutputPanel({ step }: { step: RunbookExecutionStepRecord | null }) {
             value={step.output ?? ""}
             emptyMessage={outputEmptyMessage}
           />
+          <StepOutputTruncationNotice step={step} executionStatus={executionStatus} />
         </div>
         <StreamDeltaInspector deltas={step.streamDeltas} />
         <StructuredOutputDisplay
@@ -1059,7 +1067,7 @@ export default function ResultsPage() {
                     onSelect={handleSelectStep}
                   />
                 }
-                output={<OutputPanel step={activeStep} />}
+                output={<OutputPanel step={activeStep} executionStatus={activeExecution?.status} />}
                 stepsProgress={stepsProgressOf(activeExecution)}
               />
             </div>

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { useTranslation as useTranslationBase } from "react-i18next";
 
 import {
@@ -22,6 +23,8 @@ export interface UseLocaleResult {
 type I18nInstance = ReturnType<typeof useTranslationBase>["i18n"];
 
 const localeChangers = new WeakMap<I18nInstance, UseLocaleResult["setLocale"]>();
+const localeSubscribers = new WeakMap<I18nInstance, (onStoreChange: () => void) => () => void>();
+const localeSnapshots = new WeakMap<I18nInstance, () => SupportedLocale>();
 
 async function changeLocale(
   next: SupportedLocale,
@@ -49,12 +52,38 @@ function getLocaleChanger(i18n: I18nInstance): UseLocaleResult["setLocale"] {
   return changer;
 }
 
-export function useLocale(): UseLocaleResult {
-  const { i18n } = useTranslationBase();
-  const current =
+function getLocaleSubscriber(i18n: I18nInstance): (onStoreChange: () => void) => () => void {
+  const cached = localeSubscribers.get(i18n);
+  if (cached !== undefined) return cached;
+  const subscribe = (onStoreChange: () => void) => {
+    if (typeof i18n.on !== "function" || typeof i18n.off !== "function") {
+      return () => undefined;
+    }
+    i18n.on("languageChanged", onStoreChange);
+    return () => {
+      i18n.off("languageChanged", onStoreChange);
+    };
+  };
+  localeSubscribers.set(i18n, subscribe);
+  return subscribe;
+}
+
+function getLocaleSnapshot(i18n: I18nInstance): () => SupportedLocale {
+  const cached = localeSnapshots.get(i18n);
+  if (cached !== undefined) return cached;
+  const snapshot = () =>
     resolveSupportedLocale(i18n.language) ??
     resolveSupportedLocale(i18n.resolvedLanguage) ??
     DEFAULT_LOCALE;
+  localeSnapshots.set(i18n, snapshot);
+  return snapshot;
+}
+
+export function useLocale(): UseLocaleResult {
+  const { i18n } = useTranslationBase();
+  const subscribe = getLocaleSubscriber(i18n);
+  const snapshot = getLocaleSnapshot(i18n);
+  const current = useSyncExternalStore(subscribe, snapshot, snapshot);
 
   const setLocale = getLocaleChanger(i18n);
 

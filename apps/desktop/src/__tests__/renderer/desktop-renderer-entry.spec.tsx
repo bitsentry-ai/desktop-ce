@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { renderDesktopRendererEntry } from "@bitsentry-ce/components/desktop/renderDesktopRendererEntry";
-import { requireIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { requireIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import type { DesktopStateBootstrapProps } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapView";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
@@ -32,6 +32,13 @@ function Bootstrap({ children }: DesktopStateBootstrapProps) {
 
 function BrokenApp(): never {
   throw new Error("render exploded");
+}
+
+function IncidentsSubscriberProbe() {
+  requireIncidentSessions();
+  const messagesMap = useIncidentSessionStore((state) => state.messagesMap);
+  const location = useLocation();
+  return <span>{`${location.pathname}:${String(Object.keys(messagesMap).length)}`}</span>;
 }
 
 describe("desktop renderer incident sessions", () => {
@@ -85,6 +92,7 @@ describe("desktop renderer incident sessions", () => {
       expect(capture).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ componentStack: expect.any(String) }));
     });
     window.dispatchEvent(new Event("unload"));
+    capture.mockRestore();
   });
 
   it("refreshes provider configs when the Electron window gains focus", async () => {
@@ -112,6 +120,38 @@ describe("desktop renderer incident sessions", () => {
     } finally {
       window.dispatchEvent(new Event("unload"));
       api.mockRestore();
+    }
+  });
+
+  it("does not report a render error when unloading while on /incidents", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    localStorage.setItem("bitsentry.e2e.enabled", "true");
+    localStorage.setItem("bitsentry.e2e.initialRoute", "/incidents?id=incident-1");
+    const capture = vi.spyOn(sentry, "captureRendererException").mockImplementation(() => undefined);
+    const workspaceSpy = vi.spyOn(workspace, "installDesktopWorkspace").mockReturnValue({
+      getSnapshot: () => true,
+      subscribe: () => () => undefined,
+      dispose: () => undefined,
+    });
+    try {
+      await renderDesktopRendererEntry({
+        App: IncidentsSubscriberProbe,
+        DesktopStateBootstrap: Bootstrap,
+        services: { agent: createAgentServicePort(), runbooks: createRunbookServices() },
+        initDesktopAnalytics: () => undefined,
+        initSentryRenderer: async () => undefined,
+      });
+
+      expect(await screen.findByText("/incidents:0")).toBeTruthy();
+      await act(async () => {
+        window.dispatchEvent(new Event("unload"));
+      });
+      expect(capture).not.toHaveBeenCalled();
+    } finally {
+      workspaceSpy.mockRestore();
+      capture.mockRestore();
+      localStorage.removeItem("bitsentry.e2e.enabled");
+      localStorage.removeItem("bitsentry.e2e.initialRoute");
     }
   });
 });

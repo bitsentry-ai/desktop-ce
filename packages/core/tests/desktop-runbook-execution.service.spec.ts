@@ -299,6 +299,123 @@ describe('RunbookExecutionService lifecycle', () => {
     executeSpy.mockRestore()
     await service.destroy()
   })
+
+  it('records structured output truncation metadata without appending the English trailer for shell steps', async () => {
+    const executeSpy = vi.spyOn(executeShellCommandTool, 'execute').mockResolvedValue({
+      output: 'x'.repeat(50_000),
+      exitCode: 0,
+      outputTruncated: true,
+      maxOutputBytes: 50_000,
+    })
+    const runbook = makeShellRunbook()
+    const service = new RunbookExecutionService(
+      { getRunbookOrThrow: async () => runbook } as never,
+      { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+      {} as RunbookExecutionLlmAdapter,
+      {} as never,
+      createInMemoryResultStore(async () => true),
+      () => null,
+      { edition: 'ce' },
+      undefined,
+      {} as never,
+    )
+    const started = await service.start(runbook.id)
+    await waitFor(async () => (await service.get(started.executionId))?.status === 'completed')
+
+    expect(executeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        terminateOnMaxOutput: false,
+        includeOutputLimitNote: false,
+      }),
+      expect.anything(),
+    )
+    const completed = await service.get(started.executionId)
+    expect(completed?.steps[0]).toMatchObject({
+      status: 'completed',
+      output: 'x'.repeat(50_000),
+      metadata: {
+        exitCode: 0,
+        outputTruncated: true,
+        maxOutputBytes: 50_000,
+      },
+    })
+
+    executeSpy.mockRestore()
+    await service.destroy()
+  })
+
+  it('clears running truncation metadata when combined live chunks exceeded the limit but final stdout was complete', async () => {
+    const executeSpy = vi.spyOn(executeShellCommandTool, 'execute').mockImplementation(
+      async (_input, context) => {
+        context.onChunk('s'.repeat(30_000))
+        context.onChunk('e'.repeat(30_000))
+        return {
+          output: 's'.repeat(30_000),
+          exitCode: 0,
+        }
+      },
+    )
+    const runbook = makeShellRunbook()
+    const service = new RunbookExecutionService(
+      { getRunbookOrThrow: async () => runbook } as never,
+      { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+      {} as RunbookExecutionLlmAdapter,
+      {} as never,
+      createInMemoryResultStore(async () => true),
+      () => null,
+      { edition: 'ce' },
+      undefined,
+      {} as never,
+    )
+    const started = await service.start(runbook.id)
+    await waitFor(async () => (await service.get(started.executionId))?.status === 'completed')
+
+    const completed = await service.get(started.executionId)
+    expect(completed?.steps[0]?.output).toBe('s'.repeat(30_000))
+    expect(completed?.steps[0]?.metadata?.outputTruncated).toBeUndefined()
+    expect(completed?.steps[0]?.metadata?.maxOutputBytes).toBeUndefined()
+
+    executeSpy.mockRestore()
+    await service.destroy()
+  })
+
+  it('preserves output truncation metadata when a shell step fails or times out', async () => {
+    const executeSpy = vi.spyOn(executeShellCommandTool, 'execute').mockResolvedValue({
+      error: 'Shell command timed out',
+      output: 't'.repeat(50_000),
+      exitCode: 124,
+      outputTruncated: true,
+      maxOutputBytes: 50_000,
+    })
+    const runbook = makeShellRunbook()
+    const service = new RunbookExecutionService(
+      { getRunbookOrThrow: async () => runbook } as never,
+      { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+      {} as RunbookExecutionLlmAdapter,
+      {} as never,
+      createInMemoryResultStore(async () => true),
+      () => null,
+      { edition: 'ce' },
+      undefined,
+      {} as never,
+    )
+    const started = await service.start(runbook.id)
+    await waitFor(async () => (await service.get(started.executionId))?.status === 'failed')
+
+    const failed = await service.get(started.executionId)
+    expect(failed?.steps[0]).toMatchObject({
+      status: 'failed',
+      error: 'Shell command timed out',
+      metadata: {
+        exitCode: 124,
+        outputTruncated: true,
+        maxOutputBytes: 50_000,
+      },
+    })
+
+    executeSpy.mockRestore()
+    await service.destroy()
+  })
 })
 
 describe('RunbookExecutionService plugin steps', () => {

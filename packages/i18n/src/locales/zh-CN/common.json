@@ -794,6 +794,8 @@
   "common.results.showMore": "显示更多",
   "common.results.showLess": "收起",
   "common.results.resizeColumns": "调整{{before}}和{{after}}列的宽度",
+  "common.results.outputTruncatedRunning": "此步骤运行期间仅显示最近 {{maxChars}} 个字符的输出。",
+  "common.results.outputTruncatedCompleted": "仅显示最近 {{maxChars}} 个字符的输出。",
   "common.results.outcomeCompleted_one": "已完成 {{completed}}/{{count}} 个步骤，用时 {{duration}}",
   "common.results.outcomeCompleted_other": "已完成 {{completed}}/{{count}} 个步骤，用时 {{duration}}",
   "common.results.outcomeCompletedSteps_one": "已完成 {{completed}}/{{count}} 个步骤",

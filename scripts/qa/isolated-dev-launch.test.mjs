@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import {
   acquireProfileLock,
   buildDevArgs,
+  createSqliteLogParser,
   findChangedFiles,
   findUnsafeLinks,
   forceKillProcessGroup,
@@ -838,7 +839,7 @@ function writeFakeApp() {
     setTimeout(() => {
       fs.mkdirSync(path.join(dir, 'diagnostics'), { recursive: true });
       fs.writeFileSync(path.join(dir, 'diagnostics', 'startup-diagnostics.json'), JSON.stringify({ paths: { userData: dir } }));
-      console.log('[database] Initializing SQLite at ' + path.join(dir, 'bitsentry.db'));
+      console.log('[database] Initializing SQLite', { databasePath: path.join(dir, 'bitsentry.db') });
       net.createServer().listen(port, '127.0.0.1');
       let n = fs.existsSync(history) ? fs.readFileSync(history, 'utf8').split('\\n').filter(Boolean).length : 0;
       setInterval(() => fs.appendFileSync(history, 'message ' + String(++n) + '\\n'), 100);
@@ -932,4 +933,59 @@ test('end to end: the launcher refuses to relaunch anything that is not a launch
   assert.notEqual(relative.code, 0);
   assert.match(relative.output, /absolute profile path/);
   assert.equal(existsSync(path.join(marked, '.bitsentry-qa-launcher.lock')), false);
+});
+
+test('SQLite log parser extracts structured single-line, wrapped multi-line, ANSI-colored, quoted, Windows, and legacy paths', () => {
+  const singleLine = createSqliteLogParser();
+  assert.equal(
+    singleLine.push("22:03:48.360 › [database] Initializing SQLite { databasePath: '/var/folders/xx/yy/T/bitsentry-qa-abc/bitsentry.db' }\n"),
+    '/var/folders/xx/yy/T/bitsentry-qa-abc/bitsentry.db',
+  );
+
+  const doubleQuoted = createSqliteLogParser();
+  assert.equal(
+    doubleQuoted.push('22:03:48.365 › [database] Initializing SQLite { databasePath: "/tmp/path with spaces/it\'s/bitsentry.db" }\n'),
+    "/tmp/path with spaces/it's/bitsentry.db",
+  );
+
+  const backtickQuoted = createSqliteLogParser();
+  assert.equal(
+    backtickQuoted.push('22:03:48.365 › [database] Initializing SQLite { databasePath: `/tmp/a\'b"c/bitsentry.db` }\n'),
+    '/tmp/a\'b"c/bitsentry.db',
+  );
+
+  const jsonLine = createSqliteLogParser();
+  assert.equal(
+    jsonLine.push('[database] Initializing SQLite {"databasePath":"C:\\\\Users\\\\qa\\\\bitsentry.db"}\r\n'),
+    'C:\\Users\\qa\\bitsentry.db',
+  );
+
+  const wrapped = createSqliteLogParser();
+  assert.equal(wrapped.push('22:03:48.366 › [database] Initializing SQLite {\r\n'), undefined);
+  assert.equal(wrapped.push('  nested: { ok: true },\r\n'), undefined);
+  assert.equal(wrapped.push("  databasePath: '/var/folders/2z/very-long-folder-name/"), undefined);
+  assert.equal(
+    wrapped.push("T/bitsentry-qa-123456/bitsentry.db'\r\n}\r\n"),
+    '/var/folders/2z/very-long-folder-name/T/bitsentry-qa-123456/bitsentry.db',
+  );
+
+  const colored = createSqliteLogParser();
+  assert.equal(
+    colored.push("\u001b[32m22:03:48.366 › [database] Initializing SQLite { databasePath: \u001b[33m'/tmp/bitsentry-qa-color/bitsentry.db'\u001b[39m }\u001b[39m\n"),
+    '/tmp/bitsentry-qa-color/bitsentry.db',
+  );
+
+  const legacy = createSqliteLogParser();
+  assert.equal(
+    legacy.push('[database] Initializing SQLite at /tmp/bitsentry-qa-legacy/bitsentry.db\n'),
+    '/tmp/bitsentry-qa-legacy/bitsentry.db',
+  );
+
+  const unterminated = createSqliteLogParser();
+  const started = Date.now();
+  assert.equal(
+    unterminated.push(`Initializing SQLite { databasePath: '${'a\\\\'.repeat(40)}\n`),
+    undefined,
+  );
+  assert.ok(Date.now() - started < 500, 'unterminated backslash-heavy line must not backtrack exponentially');
 });
