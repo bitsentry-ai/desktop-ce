@@ -25,9 +25,10 @@ describe("protectedChanges", () => {
     );
   });
 
-  it("flags workflows, git hooks, the root manifest, tsconfigs and test runner configs", () => {
+  it("flags workflows, actions, git hooks, the root manifest, tsconfigs and test runner configs", () => {
     assert.deepEqual(
       protectedChanges([
+        { filename: ".github/actions/init-submodules/action.yml", status: "added" },
         { filename: ".github/workflows/dashboard-quality.yml", status: "modified" },
         { filename: ".github/scripts/plan.mjs", status: "modified" },
         { filename: "lefthook.yml", status: "modified" },
@@ -36,7 +37,7 @@ describe("protectedChanges", () => {
         { filename: "apps/desktop/vitest.config.ts", status: "modified" },
         { filename: "packages/components/vitest.workspace.ts", status: "added" },
       ]).length,
-      7,
+      8,
     );
   });
 

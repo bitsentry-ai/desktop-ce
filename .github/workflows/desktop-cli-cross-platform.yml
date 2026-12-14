@@ -8,6 +8,7 @@ on:
     branches:
       - main
     paths:
+      - '.github/actions/**'
       - '.github/workflows/desktop-cli-cross-platform.yml'
       - 'apps/desktop/**'
       - 'packages/**'
@@ -34,7 +35,7 @@ jobs:
           fetch-depth: 2
       - id: changes
         run: |
-          inputs='^(\.github/workflows/desktop-cli-cross-platform\.yml|apps/desktop/.*|packages/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+          inputs='^(\.github/actions/.*|\.github/workflows/desktop-cli-cross-platform\.yml|apps/desktop/.*|packages/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
           if git diff --name-only HEAD^1 HEAD | grep -qE "$inputs"; then
             echo "smoke=true" >> "$GITHUB_OUTPUT"
           else
@@ -69,31 +70,22 @@ jobs:
           fetch-depth: 0
 
       - name: Initialize workspace submodules
-        shell: bash
-        run: |
-          git config submodule.packages/electron-trpc.url https://github.com/bitsentry-ai/electron-trpc.git
-          git config submodule.packages/plugin-sdk.url https://github.com/bitsentry-ai/-bitsentry-plugin-sdk.git
-          git config submodule.packages/plugins/github.url https://github.com/bitsentry-ai/bitsentry-plugin-github.git
-          git config submodule.packages/plugins/linux-cve-status.url https://github.com/bitsentry-ai/bitsentry-plugin-linux-cve-status.git
-          git config submodule.packages/plugins/posthog.url https://github.com/bitsentry-ai/bitsentry-plugin-posthog.git
-          git config submodule.packages/plugins/sentry.url https://github.com/bitsentry-ai/bitsentry-plugin-sentry.git
-          git config submodule.packages/plugins/wazuh.url https://github.com/bitsentry-ai/bitsentry-plugin-wazuh.git
-          git config submodule.packages/plugins/itop.url https://github.com/bitsentry-ai/bitsentry-plugin-itop.git
-          git config submodule.packages/plugins/outline.url https://github.com/bitsentry-ai/bitsentry-plugin-outline.git
-          git config submodule.packages/plugins/workos.url https://github.com/bitsentry-ai/bitsentry-plugin-workos.git
-          git -c url.https://github.com/.insteadOf=git@github.com: \
-            submodule update --init --force --depth=1 --recursive
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: ./.github/actions/init-submodules
         with:
-          node-version-file: '.nvmrc'
+          recursive: 'true'
+          force: 'true'
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
 
       - name: Install Linux runtime dependencies
         if: runner.os == 'Linux'
@@ -114,13 +106,18 @@ jobs:
             libatk-bridge2.0-0 \
             xvfb
 
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/Library/Caches/electron
+            ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Install dependencies
         shell: bash
-        run: pnpm install --frozen-lockfile
-
-      - name: Install electron-trpc dependencies
-        shell: bash
-        run: pnpm --dir packages/electron-trpc install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.cpu=current
 
       - name: Ensure Electron binary is installed
         shell: bash
@@ -137,9 +134,7 @@ jobs:
 
       - name: Rebuild pending native dependencies
         shell: bash
-        run: |
-          pnpm rebuild --pending
-          pnpm --dir packages/electron-trpc rebuild --pending
+        run: pnpm rebuild --pending
 
       - name: Build shared packages
         shell: bash
