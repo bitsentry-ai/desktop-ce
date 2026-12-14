@@ -284,6 +284,7 @@ describe('DesktopPluginRuntimeService', () => {
       'posthog',
       'sentry',
       'wazuh',
+      'workos',
     ]
 
     await Promise.all(
