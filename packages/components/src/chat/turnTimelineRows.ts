@@ -53,9 +53,9 @@ function visibleIterationText(message: AgentMessage, iteration: AgentIteration, 
 
 /**
  * Orders one iteration's text and tool calls by when they started. The text
- * sits at its first streamed chunk; a coding agent CLI streams nothing, so its
- * text comes after the tools it ran. Calls recorded before tool timing existed
- * keep the old order: text, then tools.
+ * sits at its first streamed chunk; text that never streamed comes after the
+ * tools. Calls recorded before tool timing existed keep the old order: text,
+ * then tools.
  */
 function iterationEntries(message: AgentMessage, iteration: AgentIteration, isLast: boolean, tools: Map<string, ToolCallCard>): TurnEntry[] {
   const ordered: Array<{ at: number; order: number; entry: TurnEntry }> = [];

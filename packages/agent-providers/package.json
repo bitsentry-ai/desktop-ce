@@ -1,0 +1,76 @@
+{
+  "name": "@bitsentry-ce/agent-providers",
+  "version": "0.1.0",
+  "description": "Standalone, Effect-free Node.js SDK for driving local coding agents (ACP v1/v2, Codex app-server, Claude Code, OpenCode v1/v2, Antigravity ACP) with fingerprinted binary probing and idle-TTL process pooling.",
+  "license": "Apache-2.0",
+  "private": false,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./acp": {
+      "types": "./dist/acp/index.d.ts",
+      "default": "./dist/acp/index.js"
+    },
+    "./codex": {
+      "types": "./dist/codex/index.d.ts",
+      "default": "./dist/codex/index.js"
+    },
+    "./claude": {
+      "types": "./dist/claude/index.d.ts",
+      "default": "./dist/claude/index.js"
+    },
+    "./antigravity": {
+      "types": "./dist/antigravity/index.d.ts",
+      "default": "./dist/antigravity/index.js"
+    },
+    "./opencode": {
+      "types": "./dist/opencode/index.d.ts",
+      "default": "./dist/opencode/index.js"
+    },
+    "./probe": {
+      "types": "./dist/probe/index.d.ts",
+      "default": "./dist/probe/index.js"
+    },
+    "./process": {
+      "types": "./dist/process/index.d.ts",
+      "default": "./dist/process/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "lint": "node ../../scripts/eslint/ts7-unavailable.mjs",
+    "lint:fix": "eslint . --fix"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": ">=0.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.2.138",
+    "@types/node": "^25.3.0",
+    "typescript": "^7.0.2"
+  }
+}

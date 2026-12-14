@@ -246,6 +246,7 @@ function hasValidLlmModel(
   }
 
   if (action.llmProviderKey === "openai_compatible") return true;
+  if (action.llmProviderKey === "cursor") return false;
 
   const model = action.llmModel.trim();
   if (/^\{\{[^{}]+\}\}$/.test(model)) {

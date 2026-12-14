@@ -32,7 +32,6 @@
       ],
       "ignoreDependencies": [
         "@alcyone-labs/zod-to-json-schema",
-        "@anthropic-ai/claude-agent-sdk",
         "@babel/core",
         "@bitsentry-ce/desktop-cli",
         "@electron/rebuild",
@@ -134,6 +133,16 @@
       ],
       "ignoreDependencies": [
         "react"
+      ]
+    },
+    "packages/agent-providers": {
+      "entry": [
+        "src/{index,logger,types}.ts",
+        "src/{acp,antigravity,claude,codex,opencode,probe,process}/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "*.{ts,mjs}"
       ]
     },
     "packages/coding-agents": {

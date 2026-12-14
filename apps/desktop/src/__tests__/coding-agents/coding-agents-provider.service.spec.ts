@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setCodingAgentsProcessRuntimeForTesting } from "@bitsentry-ce/coding-agents/process-runtime";
+import { setAgentProcessRuntimeForTesting } from "@bitsentry-ce/agent-providers/process";
 
 const execFileMock = vi.fn();
-setCodingAgentsProcessRuntimeForTesting({ execFile: execFileMock });
+setAgentProcessRuntimeForTesting({ execFile: execFileMock });
 
 import { ChildProcess } from "child_process";
 import {
@@ -21,11 +21,11 @@ const cli = {
   probeClaudeCode: vi.fn(),
   probeCodex: vi.fn(),
   probeOpenCode: vi.fn(),
-  probeCursor: vi.fn(),
+  probeAntigravity: vi.fn(),
   executeClaudeCode: vi.fn(),
   executeCodex: vi.fn(),
   executeOpenCode: vi.fn(),
-  executeCursor: vi.fn(),
+  executeAntigravity: vi.fn(),
 };
 
 const {
@@ -52,13 +52,13 @@ function createService(
     executeOpenCode: cli.executeOpenCode as never,
     executeClaudeCode: cli.executeClaudeCode as never,
     executeCodex: cli.executeCodex as never,
-    executeCursor: cli.executeCursor as never,
+    executeAntigravity: cli.executeAntigravity as never,
     detectBinary: cli.detectBinary as never,
     doctor: cli.doctor as never,
     probeClaudeCode: cli.probeClaudeCode as never,
     probeCodex: cli.probeCodex as never,
     probeOpenCode: cli.probeOpenCode as never,
-    probeCursor: cli.probeCursor as never,
+    probeAntigravity: cli.probeAntigravity as never,
     reportError: vi.fn(),
   };
   return new CodingAgentsProviderService(db, dependencies);
@@ -168,24 +168,38 @@ describe("CodingAgentsProviderService", () => {
     expect(models).toEqual(["resolved/opencode-model"]);
   });
 
-  it("uses catalog Cursor models without spawning Cursor ACP during model sync", async () => {
+  it("uses catalog Antigravity models without spawning Antigravity ACP during model sync", async () => {
     const db = createDbMock();
     const service = createService(db);
     await service.saveSettings({
-      cursor: {
+      antigravity: {
         enabled: true,
-        binaryPath: "cursor-agent",
+        binaryPath: "agy",
       },
     });
 
-    const models = await service.listModels("cursor");
+    const models = await service.listModels("antigravity");
 
-    expect(models).toEqual(getCatalogModelIds("cursor"));
+    expect(models).toEqual(getCatalogModelIds("antigravity"));
+    expect(models.length).toBeGreaterThan(0);
     for (const modelId of models) {
-      expect(getCatalogModel("cursor", modelId)).toBeDefined();
+      expect(getCatalogModel("antigravity", modelId)).toBeDefined();
     }
     expect(detectBinary).not.toHaveBeenCalled();
-    expect(service.getSettings().cursor.binaryPath).toBe("cursor-agent");
+    expect(service.getSettings().antigravity.binaryPath).toBe("agy");
+  });
+
+  it("drops saved Cursor settings and starts Antigravity disabled", async () => {
+    const db = createDbMock();
+    vi.mocked(db.setting.findUnique).mockResolvedValue({
+      value: JSON.stringify({ cursor: { enabled: true, binaryPath: "cursor-agent" } }),
+    });
+    const service = createService(db);
+
+    const settings = await service.loadSettings();
+
+    expect(Object.keys(settings).sort()).toEqual(["antigravity", "claudeCode", "codex", "opencode"]);
+    expect(settings.antigravity).toEqual({ enabled: false, binaryPath: "agy" });
   });
 
   it("silently detects and uses the resolved opencode binary without changing the saved path", async () => {
@@ -318,6 +332,88 @@ describe("CodingAgentsProviderService", () => {
     ])
   })
 
+  it('reuses cached probe state across turns without spawning extra probes or DB writes', async () => {
+    vi.mocked(detectBinary).mockResolvedValue('/opt/homebrew/bin/codex')
+    vi.mocked(probeCodex).mockResolvedValue({
+      installed: true,
+      version: '0.159.0',
+      auth: { status: 'authenticated' },
+      status: 'ready',
+    })
+    vi.mocked(executeCodex).mockImplementation(({ prompt }) =>
+      Promise.resolve({ output: `reply:${prompt}` }),
+    )
+
+    const db = createDbMock()
+    const service = createService(db)
+    await service.saveSettings({
+      codex: {
+        enabled: true,
+        binaryPath: 'codex',
+      },
+    })
+    vi.mocked(db.setting.upsert).mockClear()
+
+    const first = await service.execute('codex', 'turn-1', new AbortController())
+    const second = await service.execute('codex', 'turn-2', new AbortController())
+
+    expect(first.output).toBe('reply:turn-1')
+    expect(second.output).toBe('reply:turn-2')
+    expect(detectBinary).toHaveBeenCalledTimes(1)
+    expect(probeCodex).toHaveBeenCalledTimes(1)
+    expect(db.setting.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it('caches OpenCode model lists across sequential calls and invalidates on settings change or probe', async () => {
+    vi.mocked(detectBinary).mockResolvedValue('/opt/homebrew/bin/opencode')
+    vi.mocked(probeOpenCode).mockResolvedValue({
+      installed: true,
+      version: '2.0.0',
+      auth: { status: 'authenticated' },
+      status: 'ready',
+    })
+    let calls = 0
+    execFileMock.mockImplementation((_command, _args, options, callback) => {
+      let cb = callback
+      if (typeof options === 'function') {
+        cb = options
+      }
+      calls += 1
+      cb?.(null, `opencode/model-${calls}\n`, '')
+      return new ChildProcess()
+    })
+
+    const db = createDbMock()
+    const service = createService(db)
+    await service.saveSettings({
+      opencode: {
+        enabled: true,
+        binaryPath: 'opencode',
+      },
+    })
+
+    const first = await service.listModels('opencode')
+    const second = await service.listModels('opencode')
+    expect(first).toEqual(['opencode/model-1'])
+    expect(second).toEqual(['opencode/model-1'])
+    expect(execFileMock).toHaveBeenCalledTimes(1)
+
+    await service.probe('opencode')
+    const afterProbe = await service.listModels('opencode')
+    expect(afterProbe).toEqual(['opencode/model-2'])
+    expect(execFileMock).toHaveBeenCalledTimes(2)
+
+    await service.saveSettings({
+      opencode: {
+        enabled: true,
+        binaryPath: '/usr/local/bin/opencode',
+      },
+    })
+    const afterSettingsChange = await service.listModels('opencode')
+    expect(afterSettingsChange).toEqual(['opencode/model-3'])
+    expect(execFileMock).toHaveBeenCalledTimes(3)
+  })
+
   it('passes persisted non-array provider args to doctor as undefined', async () => {
     const db = createDbMock();
     vi.mocked(db.setting.findUnique).mockResolvedValue({
@@ -370,5 +466,33 @@ describe("CodingAgentsProviderService", () => {
     await service.runDoctor('codex');
 
     expect(cli.doctor).toHaveBeenCalledWith('codex', 'codex', ['--model', 5]);
+  });
+  it.each([
+    { version: '2.5.1', expectedArgs: ['models', '--standalone'] },
+    { version: '1.3.0', expectedArgs: ['models'] },
+  ])('lists OpenCode $version models without leaving a background service running', async ({ version, expectedArgs }) => {
+    vi.mocked(detectBinary).mockResolvedValue('/opt/homebrew/bin/opencode');
+    vi.mocked(probeOpenCode).mockResolvedValue({
+      installed: true,
+      version,
+      auth: { status: 'authenticated' },
+      status: 'ready',
+    });
+    execFileMock.mockImplementation((_command, _args, options, callback) => {
+      let cb = callback;
+      if (typeof options === 'function') {
+        cb = options;
+      }
+      cb?.(null, 'opencode/big-pickle\n', '');
+      return new ChildProcess();
+    });
+    const service = createService(createDbMock());
+    await service.saveSettings({ opencode: { enabled: true, binaryPath: 'opencode' } });
+    await service.probe('opencode');
+
+    await service.listModels('opencode');
+
+    const args: unknown = execFileMock.mock.calls.at(-1)?.[1];
+    expect(Array.isArray(args) ? args.slice(-expectedArgs.length) : args).toEqual(expectedArgs);
   });
 });

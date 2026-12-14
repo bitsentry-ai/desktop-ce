@@ -3,20 +3,20 @@ import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { jsonValueSchema, type JsonObject, type JsonValue } from '@bitsentry-ce/core/shared/json'
-import { CursorAcpClient } from '@bitsentry-ce/coding-agents'
+import { AntigravityAcpClient } from '@bitsentry-ce/agent-providers/antigravity'
 
 const tmpDirs: string[] = []
 
-interface CursorNotification {
+interface AcpNotification {
   method: string
   params: unknown
 }
 
-interface CursorServerRequest extends CursorNotification {
+interface AcpServerRequest extends AcpNotification {
   id: string | number | null
 }
 
-interface LoggedCursorMessage {
+interface LoggedAcpMessage {
   jsonrpc?: string
   id?: string | number | null
   method?: string
@@ -35,11 +35,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }
 
-function isCursorNotification(value: unknown): value is CursorNotification {
+function isAcpNotification(value: unknown): value is AcpNotification {
   return isRecord(value) && typeof value.method === 'string'
 }
 
-function isCursorServerRequest(value: unknown): value is CursorServerRequest {
+function isAcpServerRequest(value: unknown): value is AcpServerRequest {
   return (
     isRecord(value) &&
     typeof value.method === 'string' &&
@@ -47,21 +47,21 @@ function isCursorServerRequest(value: unknown): value is CursorServerRequest {
   )
 }
 
-function parseLoggedCursorMessage(line: string): LoggedCursorMessage {
+function parseLoggedAcpMessage(line: string): LoggedAcpMessage {
   const parsed = parseJsonLine(line)
   if (!isRecord(parsed)) {
-    throw new Error(`Expected logged cursor message object: ${line}`)
+    throw new Error(`Expected logged ACP message object: ${line}`)
   }
 
   return parsed
 }
 
-async function createMockCursorAgent(): Promise<{ binaryPath: string; logPath: string; cwd: string }> {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'cursor-acp-client-'))
+async function createMockAntigravity(): Promise<{ binaryPath: string; logPath: string; cwd: string }> {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'antigravity-acp-client-'))
   tmpDirs.push(cwd)
 
   const logPath = path.join(cwd, 'messages.jsonl')
-  const scriptPath = path.join(cwd, 'mock-cursor-agent.cjs')
+  const scriptPath = path.join(cwd, 'mock-agy.cjs')
   const script = `
 const fs = require('fs')
 const readline = require('readline')
@@ -123,7 +123,7 @@ rl.on('line', (line) => {
     process.stdout.write(JSON.stringify({
       jsonrpc: '2.0',
       id: message.id,
-      error: { code: -32001, message: 'mock Cursor RPC failure' },
+      error: { code: -32001, message: 'mock Antigravity RPC failure' },
     }) + '\\n')
   }
 
@@ -156,22 +156,22 @@ setInterval(() => {}, 1000)
   await writeFile(scriptPath, script)
 
   if (process.platform === 'win32') {
-    const binaryPath = path.join(cwd, 'cursor-agent.cmd')
+    const binaryPath = path.join(cwd, 'agy.cmd')
     await writeFile(binaryPath, `@"${process.execPath}" "${scriptPath}" %*\r\n`)
     return { binaryPath, logPath, cwd }
   }
 
-  const binaryPath = path.join(cwd, 'cursor-agent')
+  const binaryPath = path.join(cwd, 'agy')
   await writeFile(binaryPath, `#!/usr/bin/env node\n${script}`)
   await chmod(binaryPath, 0o755)
   return { binaryPath, logPath, cwd }
 }
 
-async function createExitingMockCursorAgent(stderr: string): Promise<{ binaryPath: string; cwd: string }> {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'cursor-acp-client-exit-'))
+async function createExitingMockAntigravity(stderr: string): Promise<{ binaryPath: string; cwd: string }> {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'antigravity-acp-client-exit-'))
   tmpDirs.push(cwd)
 
-  const scriptPath = path.join(cwd, 'mock-cursor-agent-exit.cjs')
+  const scriptPath = path.join(cwd, 'mock-agy-exit.cjs')
   const script = `
 const readline = require('readline')
 
@@ -188,24 +188,24 @@ rl.on('line', () => {
   await writeFile(scriptPath, script)
 
   if (process.platform === 'win32') {
-    const binaryPath = path.join(cwd, 'cursor-agent.cmd')
+    const binaryPath = path.join(cwd, 'agy.cmd')
     await writeFile(binaryPath, `@"${process.execPath}" "${scriptPath}" %*\r\n`)
     return { binaryPath, cwd }
   }
 
-  const binaryPath = path.join(cwd, 'cursor-agent')
+  const binaryPath = path.join(cwd, 'agy')
   await writeFile(binaryPath, `#!/usr/bin/env node\n${script}`)
   await chmod(binaryPath, 0o755)
   return { binaryPath, cwd }
 }
 
-async function readLoggedMessages(logPath: string): Promise<LoggedCursorMessage[]> {
+async function readLoggedMessages(logPath: string): Promise<LoggedAcpMessage[]> {
   const contents = await readFile(logPath, 'utf8').catch(() => '')
   return contents
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line) => parseLoggedCursorMessage(line))
+    .map((line) => parseLoggedAcpMessage(line))
 }
 
 async function waitFor(
@@ -226,27 +226,31 @@ async function waitFor(
   throw lastError
 }
 
+function geminiDirFor(cwd: string): string {
+  return path.join(cwd, 'gemini')
+}
+
 afterEach(async () => {
   await Promise.all(tmpDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-describe('CursorAcpClient', () => {
+describe('AntigravityAcpClient', () => {
   it('frames JSON-RPC 2.0 requests, routes notifications and responds to server requests', async () => {
-    const mock = await createMockCursorAgent()
+    const mock = await createMockAntigravity()
 
-    const client = new CursorAcpClient(mock.binaryPath, mock.cwd)
-    const notifications: CursorNotification[] = []
-    const serverRequests: CursorServerRequest[] = []
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd) })
+    const notifications: AcpNotification[] = []
+    const serverRequests: AcpServerRequest[] = []
     client.on('notification', (notification: unknown) => {
-      if (!isCursorNotification(notification)) {
-        throw new Error('Cursor notification payload was invalid')
+      if (!isAcpNotification(notification)) {
+        throw new Error('ACP notification payload was invalid')
       }
 
       notifications.push(notification)
     })
     client.on('serverRequest', (request) => {
-      if (!isCursorServerRequest(request)) {
-        throw new Error('Cursor server request payload was invalid')
+      if (!isAcpServerRequest(request)) {
+        throw new Error('ACP server request payload was invalid')
       }
 
       serverRequests.push(request)
@@ -311,17 +315,17 @@ describe('CursorAcpClient', () => {
     }
   })
 
-  it('starts ACP without model flags', async () => {
-    const mock = await createMockCursorAgent()
+  it('starts ACP against the run config folder without model flags', async () => {
+    const mock = await createMockAntigravity()
 
-    const client = new CursorAcpClient(mock.binaryPath, mock.cwd)
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd) })
 
     try {
-      await client.start('composer-2.5')
+      await client.start()
 
       await waitFor(async () => {
         const messages = await readLoggedMessages(mock.logPath)
-        expect(messages[0]).toEqual({ argv: ['--approve-mcps', 'acp'] })
+        expect(messages[0]).toEqual({ argv: ['acp', '--gemini-dir', geminiDirFor(mock.cwd)] })
       })
     } finally {
       await client.kill()
@@ -329,13 +333,13 @@ describe('CursorAcpClient', () => {
   })
 
   it('includes stderr when the ACP process exits with a pending request', async () => {
-    const mock = await createExitingMockCursorAgent('not logged in; run cursor-agent login\\n')
-    const client = new CursorAcpClient(mock.binaryPath, mock.cwd)
+    const mock = await createExitingMockAntigravity('Error: not signed in; run \'agy login\' to sign in\\n')
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd) })
 
     try {
       await client.start()
       await expect(client.sendRequest('initialize', { protocolVersion: 1 })).rejects.toThrow(
-        /Cursor ACP client process exited: pending initialize cancelled[\s\S]*not logged in; run cursor-agent login/,
+        /Antigravity ACP client process exited: pending initialize cancelled[\s\S]*not signed in; run 'agy login' to sign in/,
       )
     } finally {
       await client.kill()
@@ -343,14 +347,14 @@ describe('CursorAcpClient', () => {
   })
 
   it('surfaces RPC failures and malformed frames without losing a later response', async () => {
-    const mock = await createMockCursorAgent()
-    const client = new CursorAcpClient(mock.binaryPath, mock.cwd)
+    const mock = await createMockAntigravity()
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd) })
     const parseErrors: Array<{ error: string; raw: string }> = []
     client.on('parseError', (error) => parseErrors.push(error as { error: string; raw: string }))
 
     try {
       await client.start()
-      await expect(client.sendRequest('test/rpc-error')).rejects.toThrow('mock Cursor RPC failure')
+      await expect(client.sendRequest('test/rpc-error')).rejects.toThrow('mock Antigravity RPC failure')
       await expect(client.sendRequest('test/malformed-frame')).resolves.toEqual({ recovered: true })
       await waitFor(() => {
         expect(parseErrors).toHaveLength(1)
@@ -362,17 +366,17 @@ describe('CursorAcpClient', () => {
   })
 
   it('times out a hung request and remains usable for later requests', async () => {
-    const mock = await createMockCursorAgent()
-    const client = new CursorAcpClient(mock.binaryPath, mock.cwd, { requestTimeoutMs: 100 })
+    const mock = await createMockAntigravity()
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd), requestTimeoutMs: 100 })
 
     try {
       await client.start()
       await waitFor(async () => {
         const messages = await readLoggedMessages(mock.logPath)
-        expect(messages).toContainEqual({ argv: ['--approve-mcps', 'acp'] })
+        expect(messages).toContainEqual({ argv: ['acp', '--gemini-dir', geminiDirFor(mock.cwd)] })
       })
       await expect(client.sendRequest('test/hang')).rejects.toThrow(
-        'Cursor ACP RPC test/hang timed out after 0.1s',
+        'Antigravity ACP RPC test/hang timed out after 0.1s',
       )
       await expect(client.sendRequest('test/fast-second')).resolves.toEqual({ request: 'fast-second' })
     } finally {
@@ -381,8 +385,8 @@ describe('CursorAcpClient', () => {
   })
 
   it('reassembles fragmented frames and correlates overlapping replies by request id', async () => {
-    const mock = await createMockCursorAgent()
-    const client = new CursorAcpClient(mock.binaryPath, mock.cwd)
+    const mock = await createMockAntigravity()
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd) })
 
     try {
       await client.start()

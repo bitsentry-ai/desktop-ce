@@ -1,16 +1,63 @@
-import { existsSync, readFileSync, readdirSync } from 'fs'
-import path from 'path'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
 
 const PREFERRED_NODE_MAJOR = 22
 
-const SAFE_CODING_AGENT_ENVIRONMENT_KEYS = new Set([
-  'HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'NVM_DIR', 'LANG', 'TERM',
-  'COLORTERM', 'TMP', 'TEMP', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME',
-  'XDG_DATA_HOME', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'SYSTEMROOT',
-  'COMSPEC', 'WINDIR',
+export const SAFE_CODING_AGENT_ENVIRONMENT_KEYS = new Set([
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'PATH',
+  'NVM_DIR',
+  'LANG',
+  'TERM',
+  'COLORTERM',
+  'TMP',
+  'TEMP',
+  'TMPDIR',
+  'XDG_CONFIG_HOME',
+  'XDG_CACHE_HOME',
+  'XDG_DATA_HOME',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'PROGRAMDATA',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'WINDIR',
 ])
 
-function createSafeCodingAgentEnvironment(
+const CLAUDE_CODE_SUBSCRIPTION_STRIP_KEYS = new Set<string>([
+  // API/cloud billing vars that would hijack a logged-in subscription.
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_UNIX_SOCKET',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_MANTLE',
+  'CLAUDE_CODE_USE_VERTEX',
+  // Host Claude Code session vars (T3 Code Drivers/ClaudeHome.ts parity).
+  'CLAUDECODE',
+  'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_HOST_SESSION_ID',
+  'CLAUDE_CODE_CHILD_SESSION',
+  'CLAUDE_CODE_SESSION_ATTENDED',
+  'CLAUDE_CODE_MESSAGING_SOCKET',
+  'CLAUDE_CODE_MESSAGING_TOKEN',
+  'CLAUDE_CODE_EXECPATH',
+  'CLAUDE_CODE_DESKTOP_APP_VERSION',
+  'CLAUDE_EFFORT',
+  'CLAUDE_PID',
+  'CLAUDE_AGENT_SDK_VERSION',
+  'ELECTRON_RUN_AS_NODE',
+])
+
+export function createSafeCodingAgentEnvironment(
   baseEnv: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
@@ -24,23 +71,11 @@ function createSafeCodingAgentEnvironment(
 
 function parseVersionPart(part: string): number {
   const parsed = Number.parseInt(part, 10)
-  if (Number.isNaN(parsed)) {
-    return 0
-  }
-
-  return parsed
-}
-
-function normalizeParsedVersionPart(value: number | undefined): number {
-  if (value === undefined || Number.isNaN(value)) {
-    return 0
-  }
-
-  return value
+  return Number.isNaN(parsed) ? 0 : parsed
 }
 
 function parseNodeMajor(version: string): number | null {
-  const match = version.trim().match(/^v?(\d+)\./)
+  const match = /^v?(\d+)\./.exec(version.trim())
   if (match === null) return null
   return Number.parseInt(match[1], 10)
 }
@@ -51,10 +86,8 @@ function compareNodeVersions(left: string, right: string): number {
   const maxLength = Math.max(leftParts.length, rightParts.length)
 
   for (let index = 0; index < maxLength; index += 1) {
-    const leftPart = leftParts[index]
-    const rightPart = rightParts[index]
-    const leftNumber = normalizeParsedVersionPart(leftPart)
-    const rightNumber = normalizeParsedVersionPart(rightPart)
+    const leftNumber = leftParts[index] ?? 0
+    const rightNumber = rightParts[index] ?? 0
     const diff = leftNumber - rightNumber
     if (diff !== 0) return diff
   }
@@ -82,22 +115,13 @@ function resolveAliasNode22BinDir(nvmDir: string, versionsDir: string): string |
   }
 
   const aliasVersion = readFileSync(aliasDefaultPath, 'utf8').trim()
-  const aliasMajor = parseNodeMajor(aliasVersion)
-  if (aliasMajor !== PREFERRED_NODE_MAJOR) {
+  if (parseNodeMajor(aliasVersion) !== PREFERRED_NODE_MAJOR) {
     return undefined
   }
 
-  let versionDir = aliasVersion
-  if (!aliasVersion.startsWith('v')) {
-    versionDir = `v${aliasVersion}`
-  }
-
+  const versionDir = aliasVersion.startsWith('v') ? aliasVersion : `v${aliasVersion}`
   const aliasBinDir = path.join(versionsDir, versionDir, 'bin')
-  if (existsSync(aliasBinDir)) {
-    return aliasBinDir
-  }
-
-  return undefined
+  return existsSync(aliasBinDir) ? aliasBinDir : undefined
 }
 
 function resolveLatestNode22BinDir(versionsDir: string): string | undefined {
@@ -109,11 +133,7 @@ function resolveLatestNode22BinDir(versionsDir: string): string | undefined {
   if (latest === undefined) return undefined
 
   const binDir = path.join(versionsDir, latest, 'bin')
-  if (existsSync(binDir)) {
-    return binDir
-  }
-
-  return undefined
+  return existsSync(binDir) ? binDir : undefined
 }
 
 function resolvePreferredNode22BinDir(baseEnv: NodeJS.ProcessEnv): string | undefined {
@@ -123,12 +143,7 @@ function resolvePreferredNode22BinDir(baseEnv: NodeJS.ProcessEnv): string | unde
   const versionsDir = path.join(nvmDir, 'versions', 'node')
   if (!existsSync(versionsDir)) return undefined
 
-  const aliasBinDir = resolveAliasNode22BinDir(nvmDir, versionsDir)
-  if (aliasBinDir !== undefined) {
-    return aliasBinDir
-  }
-
-  return resolveLatestNode22BinDir(versionsDir)
+  return resolveAliasNode22BinDir(nvmDir, versionsDir) ?? resolveLatestNode22BinDir(versionsDir)
 }
 
 function getPathVariableKeys(baseEnv: NodeJS.ProcessEnv): string[] {
@@ -151,8 +166,7 @@ export function createCodingAgentsProcessEnv(
 
   const pathEntries = (currentPathValue ?? '')
     .split(path.delimiter)
-    .filter((entry) => entry !== '')
-    .filter((entry) => entry !== preferredNode22BinDir)
+    .filter((entry) => entry !== '' && entry !== preferredNode22BinDir)
 
   const nextPathValue = [preferredNode22BinDir, ...pathEntries].join(path.delimiter)
 
@@ -163,6 +177,35 @@ export function createCodingAgentsProcessEnv(
 
   for (const key of pathVariableKeys) {
     env[key] = nextPathValue
+  }
+
+  return env
+}
+
+export interface ClaudeCodeSubscriptionEnvOptions {
+  /** Optional `CLAUDE_AGENT_SDK_CLIENT_APP` header value. Pass `null` to omit. */
+  clientApp?: string | null
+  /** Optional `CLAUDE_CODE_ENTRYPOINT` value. */
+  entrypoint?: string
+}
+
+export function createClaudeCodeSubscriptionEnv(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  options: ClaudeCodeSubscriptionEnvOptions = {},
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(createCodingAgentsProcessEnv(baseEnv))) {
+    if (!CLAUDE_CODE_SUBSCRIPTION_STRIP_KEYS.has(key)) {
+      env[key] = value
+    }
+  }
+
+  if (options.clientApp !== undefined && options.clientApp !== null && options.clientApp !== '') {
+    env.CLAUDE_AGENT_SDK_CLIENT_APP = options.clientApp
+  }
+
+  if (options.entrypoint !== undefined && options.entrypoint !== '') {
+    env.CLAUDE_CODE_ENTRYPOINT = options.entrypoint
   }
 
   return env

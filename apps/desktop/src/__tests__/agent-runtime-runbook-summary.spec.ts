@@ -1132,9 +1132,10 @@ describe('incident chat runbook journeys', () => {
       })
 
       expect(llmAdapter.chatWithTools).toHaveBeenCalledTimes(1)
-      const finalText = lastAgent(service, sessionId).finalText
-      expect(finalText).toContain('Runbook result: Sentry Desktop Error Check')
-      expect(finalText).toContain('Sentry Desktop Error Check completed successfully after fetching 5 issues.')
+      const message = lastAgent(service, sessionId)
+      const workLog = message.iterations.filter((iteration) => iteration.hasCommandOutput === true).map((iteration) => iteration.text).join('\n')
+      expect(workLog).toContain('Runbook result: Sentry Desktop Error Check')
+      expect(message.finalText).toBe('Sentry Desktop Error Check completed successfully after fetching 5 issues.')
       expect(getAllAgentToolCalls(service, sessionId)).toEqual([
         expect.objectContaining({ toolName: 'list_runbooks', state: 'done' }),
         expect.objectContaining({ toolName: 'execute_runbook', state: 'done' }),
@@ -1234,10 +1235,10 @@ describe('incident chat runbook journeys', () => {
 
       const agentMessage = lastAgent(service, sessionId)
       expect(agentMessage).toMatchObject({ kind: 'agent', status: 'done' })
-      const visibleText = agentMessage.finalText ?? agentMessage.iterations.at(-1)?.text ?? ''
-      expect(visibleText).toContain('Backend logs matched the Sentry window.')
-      expect(visibleText).toContain('Summary: the backend logs match the Sentry window.')
-      expect(visibleText.match(/Runbook result: Check Logs in the Jagad backend server/g) ?? []).toHaveLength(1)
+      const turnText = agentMessage.iterations.map((iteration) => iteration.text).join('\n')
+      expect(turnText).toContain('Backend logs matched the Sentry window.')
+      expect(turnText.match(/Runbook result: Check Logs in the Jagad backend server/g) ?? []).toHaveLength(1)
+      expect(agentMessage.finalText).toBe('Summary: the backend logs match the Sentry window.')
     }
 
     // A large plugin result reaches the model as its top ten issue titles, without the raw payload.
@@ -1592,7 +1593,7 @@ describe('incident chat runbook journeys', () => {
       expect(sentEvents.some((payload) => payload.kind === 'snapshot' && payload.event.type === 'cancelled')).toBe(false)
     }
 
-    // Cursor stopping after a start acknowledgement does not get the runbook output pasted under its words.
+    // Antigravity stopping after a start acknowledgement does not get the runbook output pasted under its words.
     {
       const completed = logsExecution('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '# Error Matrix Table\n\n| Issue ID | Root Cause Analysis |\n| --- | --- |\n| LOG-001 | Missing bot startup artifact. |')
       const service = createRuntime({
@@ -1603,7 +1604,7 @@ describe('incident chat runbook journeys', () => {
         runbookStore: listing(makeRunbook('rb-logs', LOGS_TITLE, [{ id: 'step-1', type: 'llm', title: 'Make an AI summarization out of the results' }])),
         runbookExecutionService: executionService({ start: startsAs(completed), waitForCompletion: vi.fn().mockResolvedValue(completed) }),
       })
-      const sessionId = await runToEnd(service, { prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-cursor-no-result', llm: { providerKey: 'cursor', model: 'composer-2.5' } })
+      const sessionId = await runToEnd(service, { prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-antigravity-no-result', llm: { providerKey: 'antigravity', model: 'gemini-4-neon' } })
 
       const agentMessage = lastAgent(service, sessionId)
       const visibleText = agentMessage.finalText ?? agentMessage.iterations.at(-1)?.text ?? ''
@@ -1718,6 +1719,25 @@ describe('incident chat runbook journeys', () => {
         vi.useRealTimers()
       }
     }
+  })
+
+  it('streams coding agent text live so the text before a tool call stays out of the answer', async () => {
+    const llmAdapter = {
+      chatWithTools: vi.fn().mockImplementation(async (input: LlmChatRequest) => {
+        const context = input.hostToolContext
+        if (context === undefined) throw new Error('Expected MCP host-tool context')
+        input.onDelta?.({ type: 'text', text: "I'll call the tool now." })
+        await executeHostTool(context, 'list_runbooks', {})
+        input.onDelta?.({ type: 'text', text: '\n\nThe tool returned 0 runbooks.' })
+        return { content: "I'll call the tool now.\n\nThe tool returned 0 runbooks.", toolCalls: [], toolProtocol: 'mcp' as const }
+      }),
+    }
+    const service = createRuntime({ llmAdapter, runbookStore: listing(), runbookExecutionService: executionService() })
+    const sessionId = await runToEnd(service, { prompt: 'List my runbooks.', incidentThreadId: 'incident-streamed-text', llm: CLAUDE_SONNET_5 })
+
+    const agent = lastAgent(service, sessionId)
+    expect(agent.finalText).toBe('The tool returned 0 runbooks.')
+    expect(agent.iterations.map((iteration) => iteration.text.trim())).toEqual(["I'll call the tool now.", 'The tool returned 0 runbooks.'])
   })
 
   it('keeps one active session per incident and carries the chat across turns', async () => {

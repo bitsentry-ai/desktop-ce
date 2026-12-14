@@ -4,5 +4,5 @@ export const CODING_AGENT_PRIORITY = [
   "codex",
   "claude_code",
   "opencode",
-  "cursor",
+  "antigravity",
 ] as const satisfies readonly CodingAgentId[];

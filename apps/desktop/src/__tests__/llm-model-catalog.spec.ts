@@ -19,11 +19,13 @@ import {
   getModelCatalogProviders,
   isApiProviderEnabled,
   filterSelectableModelIds,
-  resolveCatalogModelRuntimeSelection,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { getProviderModelOptions } from '@bitsentry-ce/components/chat/utils'
 import { resolveIncidentModelSelection } from '@bitsentry-ce/components/investigation/provider-selection'
-import { buildDesktopLocalProviderRecords } from '@bitsentry-ce/core/features/desktop/desktop-llm-provider-settings'
+import {
+  buildDesktopLocalProviderRecords,
+  getDesktopLocalPrimaryProviderKey,
+} from '@bitsentry-ce/core/features/desktop/desktop-llm-provider-settings'
 import { resolveSyncedDefaultModel } from '@bitsentry-ce/components/settings/resolveSyncedDefaultModel'
 
 function providerConfig(
@@ -49,7 +51,7 @@ const commonTranslationsByLocale = {
   'id-ID': idIDCommon,
 }
 
-const cliProviders = ['claude_code', 'codex', 'opencode', 'cursor'] as const
+const cliProviders = ['claude_code', 'codex', 'opencode', 'antigravity'] as const
 
 function getCliEffortLabelKeys(providerKey: (typeof cliProviders)[number]): string[] {
   const capabilities = [
@@ -223,7 +225,7 @@ describe('local model catalog selection', () => {
       'claude_code',
       'codex',
       'opencode',
-      'cursor',
+      'antigravity',
     ] as const
     const effortSelectors = providerKeys.flatMap((providerKey) =>
       getProviderCatalogModels(providerKey)
@@ -433,7 +435,7 @@ describe('local model catalog selection', () => {
       claude_code: 'high',
       codex: 'high',
       opencode: 'medium',
-      cursor: 'high',
+      antigravity: 'high',
     } as const
 
     for (const [providerKey, defaultValue] of Object.entries(expectedDefaults) as Array<[
@@ -478,19 +480,9 @@ describe('local model catalog selection', () => {
     expect(options).not.toContain('openai/gpt-5.5-fast')
   })
 
-  it('normalizes the legacy Cursor default ID to the Cursor ACP auto ID', () => {
-    const cursorModels = getCatalogModelIds('cursor')
-
-    expect(cursorModels).toContain('auto')
-    expect(cursorModels).not.toContain('default')
-    expect(getCatalogModel('cursor', 'default')?.id).toBe('auto')
-    expect(getProviderModelOptions('cursor', {
-      cursor: providerConfig('default', ['default']),
-    })).toContain('auto')
-    expect(resolveCatalogModelRuntimeSelection('cursor', 'default')).toEqual({
-      modelId: 'auto',
-      traitValues: {},
-    })
+  it('falls back to Codex when the saved primary coding agent is Cursor', () => {
+    expect(getDesktopLocalPrimaryProviderKey('cursor')).toBe('codex')
+    expect(getDesktopLocalPrimaryProviderKey('antigravity')).toBe('antigravity')
   })
 
   it('reads the persisted availability snapshot when discovery is empty', async () => {
@@ -500,7 +492,7 @@ describe('local model catalog selection', () => {
         claudeCode: { enabled: false },
         codex: { enabled: true },
         opencode: { enabled: false },
-        cursor: { enabled: false },
+        antigravity: { enabled: false },
       }),
       isReady: () => true,
       listModels: async () => [],
@@ -525,7 +517,7 @@ describe('local model catalog selection', () => {
           claudeCode: { enabled: true },
           codex: { enabled: true },
           opencode: { enabled: false },
-          cursor: { enabled: false },
+          antigravity: { enabled: false },
         }),
         isReady: () => true,
         listModels: async () => [],
@@ -557,7 +549,7 @@ describe('local model catalog selection', () => {
           claudeCode: { enabled: false },
           codex: { enabled: false },
           opencode: { enabled: true },
-          cursor: { enabled: false },
+          antigravity: { enabled: false },
         }),
         isReady: (providerKey) => providerKey === 'opencode',
         listModels: async () => [],
@@ -587,7 +579,7 @@ describe('local model catalog selection', () => {
     ])).toBe('gpt-5.6-terra')
   })
 
-  it('keeps Claude and Cursor catalog options independent of Codex filtering', () => {
+  it('keeps Claude and Antigravity catalog options independent of Codex filtering', () => {
     expect(getProviderModelOptions('claude_code', {
       claude_code: providerConfig('claude-sonnet-5', [
         'claude-sonnet-5',
@@ -597,8 +589,8 @@ describe('local model catalog selection', () => {
     expect(getProviderModelOptions('claude_code', {
       claude_code: providerConfig('claude-opus-4-8', ['claude-sonnet-5']),
     })).not.toContain('claude-opus-4-8')
-    expect(getProviderModelOptions('cursor', {
-      cursor: providerConfig('', []),
-    })).toContain('composer-2.5')
+    expect(getProviderModelOptions('antigravity', {
+      antigravity: providerConfig('', []),
+    })).toContain('gemini-4-neon')
   })
 })

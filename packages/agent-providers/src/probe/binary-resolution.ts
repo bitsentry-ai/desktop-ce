@@ -11,7 +11,6 @@ function existingFile(candidate: string | null | undefined): string | null {
     if (statSync(candidate).isFile()) {
       return candidate
     }
-
     return null
   } catch {
     return null
@@ -23,11 +22,7 @@ function uniqueCandidates(candidates: Array<string | null | undefined>): string[
   const result: string[] = []
   for (const candidate of candidates) {
     if (candidate === null || candidate === undefined || candidate === '') continue
-    let normalized = candidate
-    if (process.platform === 'win32') {
-      normalized = candidate.toLowerCase()
-    }
-
+    const normalized = process.platform === 'win32' ? candidate.toLowerCase() : candidate
     if (seen.has(normalized)) continue
     seen.add(normalized)
     result.push(candidate)
@@ -42,19 +37,20 @@ function addAppDataCandidates(candidates: string[], appData: string | undefined)
 }
 
 function addLocalAppDataCandidates(candidates: string[], localAppData: string | undefined): void {
-  if (localAppData === undefined || localAppData === '') {
-    return
-  }
-
-  candidates.push(path.join(localAppData, 'pnpm'), path.join(localAppData, 'Programs', 'nodejs'), path.join(localAppData, 'Volta', 'bin'))
+  if (localAppData === undefined || localAppData === '') return
+  candidates.push(
+    path.join(localAppData, 'pnpm'),
+    path.join(localAppData, 'Programs', 'nodejs'),
+    path.join(localAppData, 'Volta', 'bin'),
+  )
 }
 
 function addUserProfileCandidates(candidates: string[], userProfile: string | undefined): void {
-  if (userProfile === undefined || userProfile === '') {
-    return
-  }
-
-  candidates.push(path.join(userProfile, '.bun', 'bin'), path.join(userProfile, 'scoop', 'shims'))
+  if (userProfile === undefined || userProfile === '') return
+  candidates.push(
+    path.join(userProfile, '.bun', 'bin'),
+    path.join(userProfile, 'scoop', 'shims'),
+  )
 }
 
 function getWindowsCliDirs(): string[] {
@@ -73,9 +69,7 @@ function getWindowsCliDirs(): string[] {
 }
 
 function addOpenCodeDirectoryCandidates(candidates: string[], trimmed: string): void {
-  if (!existsSync(trimmed)) {
-    return
-  }
+  if (!existsSync(trimmed)) return
 
   candidates.push(
     path.join(trimmed, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
@@ -89,11 +83,13 @@ function addOpenCodeDirectoryCandidates(candidates: string[], trimmed: string): 
 }
 
 function isOpenCodeCommandName(normalized: string): boolean {
-  return normalized === 'opencode' ||
+  return (
+    normalized === 'opencode' ||
     normalized.endsWith('\\opencode') ||
     normalized.endsWith('/opencode') ||
     normalized.endsWith('\\opencode.cmd') ||
     normalized.endsWith('/opencode.cmd')
+  )
 }
 
 function getOpenCodeWindowsCandidates(binaryPath: string): string[] {
@@ -121,11 +117,24 @@ function getOpenCodeWindowsCandidates(binaryPath: string): string[] {
   return uniqueCandidates(candidates)
 }
 
+function quoteWindowsCmdArgument(value: string): string {
+  const escaped = value
+    .replace(/\r?\n/g, ' ')
+    .replace(/(["^&|<>()%!])/g, '^$1')
+  return `"${escaped}"`
+}
+
+/** A command and its arguments, ready to spawn on the current platform. */
+export interface CommandInvocation {
+  command: string
+  args: string[]
+}
+
 export function createCommandInvocation(
   command: string,
   args: string[],
   platform: NodeJS.Platform = process.platform,
-) {
+): CommandInvocation {
   if (platform !== 'win32') {
     return { command, args }
   }
@@ -134,13 +143,6 @@ export function createCommandInvocation(
   }
   const commandLine = [command, ...args].map(quoteWindowsCmdArgument).join(' ')
   return { command: 'cmd.exe', args: ['/d', '/s', '/c', commandLine] }
-}
-
-function quoteWindowsCmdArgument(value: string): string {
-  const escaped = value
-    .replace(/\r?\n/g, ' ')
-    .replace(/(["^&|<>()%!])/g, '^$1')
-  return `"${escaped}"`
 }
 
 export function resolveOpenCodeWindowsBinary(binaryPath: string): string {

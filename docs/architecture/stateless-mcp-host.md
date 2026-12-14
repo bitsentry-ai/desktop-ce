@@ -11,7 +11,7 @@ client capabilities, discovery, and cache metadata. The bearer token is an
 authentication capability only. Each tool call uses a `contextId` handle that
 is checked against the token scope before the host tool runs.
 
-Codex, Cursor, and OpenCode connect through the generated stdio shim. The shim
+Codex, OpenCode, and Antigravity connect through the generated stdio shim. The shim
 answers their legacy `initialize` request from `server/discover`, then converts
 each legacy JSON-RPC request to stateless HTTP. It sets the required headers,
 adds client metadata, preserves W3C tracing metadata when provided, and adds

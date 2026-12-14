@@ -48,7 +48,7 @@ function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
     claude_code: "Claude Code",
     codex: "Codex",
     opencode: "OpenCode",
-    cursor: "Cursor",
+    antigravity: "Antigravity",
   } satisfies Record<string, string>));
   const providerTypes = new Map<string, LLMProviderDto["providerType"]>(Object.entries({
     groq: "third_party",
@@ -60,7 +60,7 @@ function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
     claude_code: "research_lab",
     codex: "research_lab",
     opencode: "research_lab",
-    cursor: "research_lab",
+    antigravity: "research_lab",
   } satisfies Record<string, LLMProviderDto["providerType"]>));
 
   return Object.entries(providers).map(([providerKey, config]) => {

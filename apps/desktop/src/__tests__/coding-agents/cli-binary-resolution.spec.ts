@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   createCommandInvocation,
   resolveOpenCodeWindowsBinary,
-} from '@bitsentry-ce/coding-agents/cli-binary-resolution'
+} from '@bitsentry-ce/agent-providers/probe'
 
 describe('cli binary resolution', () => {
   const tempDirs: string[] = []

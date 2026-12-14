@@ -46,6 +46,7 @@ export const runbookLlmProviderKeyWithCliSchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
+  "antigravity",
   "cursor",
 ]);
 

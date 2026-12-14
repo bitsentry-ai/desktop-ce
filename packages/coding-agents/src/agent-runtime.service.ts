@@ -151,7 +151,6 @@ export interface RunbookAuthoringProposalReview { status: RunbookAuthoringPropos
 export interface RunbookAuthoringProposalDecisionResult { proposal: RunbookAuthoringProposalReview; savedRunbook?: RunbookRecord; approvedOperationIds?: string[]; reason?: string; requestedEdit?: string }
 
 export interface AgentRuntimeDebugHooks {
-  isLocalCodingAgentDeltaStreamingEnabled(): boolean
   recordCodingAgentDebugEvent(
     stage: string,
     data: JsonObject,
@@ -163,9 +162,6 @@ export interface AgentRuntimeDebugHooks {
 }
 
 const DEFAULT_AGENT_RUNTIME_DEBUG_HOOKS: AgentRuntimeDebugHooks = {
-  isLocalCodingAgentDeltaStreamingEnabled() {
-    return false
-  },
   recordCodingAgentDebugEvent() {},
   recordCodingAgentDebugAnomaly() {},
 }
@@ -720,7 +716,7 @@ type TurnTokenUsage = {
   contextLimit?: number
 }
 
-type LocalCodingAgentProviderKey = Extract<AgentProviderKey, 'claude_code' | 'codex' | 'opencode' | 'cursor'>
+type LocalCodingAgentProviderKey = Extract<AgentProviderKey, 'claude_code' | 'codex' | 'opencode' | 'antigravity'>
 
 const API_ACCESS_RESTRICTED_TOOL_NAMES = new Set([
   'execute_shell_command',
@@ -739,7 +735,7 @@ function getLocalCodingAgentProviderKey(selection: AgentLlmSelection | undefined
     providerKey === 'codex' ||
     providerKey === 'claude_code' ||
     providerKey === 'opencode' ||
-    providerKey === 'cursor'
+    providerKey === 'antigravity'
   ) {
     return providerKey
   }
@@ -2715,7 +2711,6 @@ export class AgentRuntimeService {
     session: AgentSession,
     toolDefinitions: Parameters<AgentLlmAdapterService['chatWithTools']>[0]['tools'],
     observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
-    shouldEmitAssistantDeltas: boolean,
   ): Promise<Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>> {
     const { id: sessionId, abortController, llmAdapter } = session
     const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
@@ -2749,13 +2744,11 @@ export class AgentRuntimeService {
                     deltaLength: deltaText.length,
                   })
                 }
-                if (shouldEmitAssistantDeltas) {
-                  this.sendEvent(sessionId, {
-                    type: 'assistant_delta',
-                    timestamp: new Date().toISOString(),
-                    delta: deltaText,
-                  })
-                }
+                this.sendEvent(sessionId, {
+                  type: 'assistant_delta',
+                  timestamp: new Date().toISOString(),
+                  delta: deltaText,
+                })
               }
             } else if (delta.type === 'steer_handle') {
               this.acceptSteerHandle(session, delta.steer)
@@ -2895,7 +2888,6 @@ export class AgentRuntimeService {
     response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
     fallbackResults: CompletedToolResult[] | null,
     observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
-    shouldEmitAssistantDeltas: boolean,
   ): string {
     const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
     const hasVisiblePostToolResult = this.hasVisibleRunbookToolResult(fallbackResults)
@@ -2920,13 +2912,11 @@ export class AgentRuntimeService {
           finalTextLength: responseContent.length,
         })
       }
-      if (shouldEmitAssistantDeltas) {
-        this.sendEvent(session.id, {
-          type: 'assistant_delta',
-          timestamp: new Date().toISOString(),
-          delta: responseContent,
-        })
-      }
+      this.sendEvent(session.id, {
+        type: 'assistant_delta',
+        timestamp: new Date().toISOString(),
+        delta: responseContent,
+      })
     }
     return responseContent
   }
@@ -2965,7 +2955,6 @@ export class AgentRuntimeService {
     response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
     fallbackResults: CompletedToolResult[] | null,
     observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
-    shouldEmitAssistantDeltas: boolean,
     shouldEmitThinkingStart: boolean,
   ): ToolCall[] | null {
     const responseContent = this.emitAgentLoopResponseContent(
@@ -2973,7 +2962,6 @@ export class AgentRuntimeService {
       response,
       fallbackResults,
       observedIteration,
-      shouldEmitAssistantDeltas,
     )
     if (response.tokenUsage !== undefined) {
       state.turnTokenUsage = mergeTurnTokenUsage(state.turnTokenUsage, response.tokenUsage)
@@ -3076,14 +3064,10 @@ export class AgentRuntimeService {
         timestamp: new Date().toISOString(),
       })
     }
-    const shouldEmitAssistantDeltas =
-      !isLocalCodingAgentProvider ||
-      this.debugHooks.isLocalCodingAgentDeltaStreamingEnabled()
     const response = await this.requestAgentLoopLlmResponse(
       session,
       toolDefinitions,
       observedIteration,
-      shouldEmitAssistantDeltas,
     )
     if (isAbortSignalAborted(session.abortController.signal)) {
       session.state = 'CANCELLED'
@@ -3095,7 +3079,6 @@ export class AgentRuntimeService {
       response,
       fallbackResultsForThisLlmCall,
       observedIteration,
-      shouldEmitAssistantDeltas,
       shouldEmitThinkingStart,
     )
     if (toolCalls === null) return true

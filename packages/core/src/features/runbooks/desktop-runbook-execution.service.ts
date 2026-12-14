@@ -91,7 +91,7 @@ export const localAiProviderKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ]);
 export type LocalAiProviderKey =
   z.infer<typeof localAiProviderKeySchema>;
@@ -180,7 +180,7 @@ export interface LlmToolDefinition {
 }
 
 export interface LlmSelection {
-  providerKey?: Exclude<RunbookActionRecord["llmProviderKey"], "openai_compatible">;
+  providerKey?: Exclude<RunbookActionRecord["llmProviderKey"], "openai_compatible" | "cursor">;
   model?: string;
   thinkingEnabled?: boolean;
 }
@@ -253,6 +253,9 @@ type RunbookActionContextPayload = RunbookActionContext["payload"];
 const SELF_HOSTED_PROVIDER_REFUSAL =
   "Self-hosted OpenAI-compatible providers run in the Dashboard. Choose a Desktop provider for this step.";
 
+const RETIRED_CURSOR_PROVIDER_REFUSAL =
+  "This runbook step uses Cursor, which BitSentry no longer supports. Choose another coding agent for the step and run it again.";
+
 function isLocalLlmProviderKey(
   value: RunbookActionRecord["llmProviderKey"],
 ): value is LocalAiProviderKey {
@@ -260,7 +263,7 @@ function isLocalLlmProviderKey(
     case "claude_code":
     case "codex":
     case "opencode":
-    case "cursor":
+    case "antigravity":
       return true;
     default:
       return false;
@@ -274,6 +277,10 @@ function assertDesktopRunnableProviders(runbook: RunbookRecord): void {
       action.type === "llm" && action.llmProviderKey === "openai_compatible",
   );
   if (pinned) throw new Error(SELF_HOSTED_PROVIDER_REFUSAL);
+  const retired = runbook.actions.some(
+    (action) => action.type === "llm" && action.llmProviderKey === "cursor",
+  );
+  if (retired) throw new Error(RETIRED_CURSOR_PROVIDER_REFUSAL);
 }
 
 function formatActionStepTitle(actionIndex: number, title: string): string {
@@ -1997,6 +2004,9 @@ export class RunbookExecutionService {
     if (providerKey === "openai_compatible") {
       throw new Error(SELF_HOSTED_PROVIDER_REFUSAL);
     }
+    if (providerKey === "cursor") {
+      throw new Error(RETIRED_CURSOR_PROVIDER_REFUSAL);
+    }
 
     if (this.shouldUseDedicatedLocalAiExecution(providerKey)) {
       return this.executeLocalAiStep(
@@ -2042,6 +2052,9 @@ export class RunbookExecutionService {
     let model = llmModel?.value;
     if (action.llmProviderKey === "openai_compatible") {
       throw new Error(SELF_HOSTED_PROVIDER_REFUSAL);
+    }
+    if (action.llmProviderKey === "cursor") {
+      throw new Error(RETIRED_CURSOR_PROVIDER_REFUSAL);
     }
     let providerKey: LlmSelection["providerKey"] = action.llmProviderKey;
     if (model !== undefined && model.trim().length > 0) {
@@ -2528,7 +2541,7 @@ export class RunbookExecutionService {
       providerKey === "claude_code" ||
       providerKey === "codex" ||
       providerKey === "opencode" ||
-      providerKey === "cursor"
+      providerKey === "antigravity"
     ) {
       return providerKey;
     }

@@ -11,12 +11,12 @@ on:
       claude:
         type: boolean
         default: true
-      cursor:
-        type: boolean
-        default: true
       opencode:
         type: boolean
         default: true
+      antigravity:
+        type: boolean
+        default: false
 
 jobs:
   authenticated-provider-probes:
@@ -28,8 +28,8 @@ jobs:
     env:
       BITSENTRY_REAL_CODEX_PROBE: ${{ github.event_name == 'schedule' || inputs.codex && '1' || '0' }}
       BITSENTRY_REAL_CLAUDE_PROBE: ${{ github.event_name == 'schedule' || inputs.claude && '1' || '0' }}
-      BITSENTRY_REAL_CURSOR_PROBE: ${{ github.event_name == 'schedule' || inputs.cursor && '1' || '0' }}
       BITSENTRY_REAL_OPENCODE_PROBE: ${{ github.event_name == 'schedule' || inputs.opencode && '1' || '0' }}
+      BITSENTRY_REAL_ANTIGRAVITY_PROBE: ${{ inputs.antigravity && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/init-submodules

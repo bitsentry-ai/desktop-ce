@@ -17,7 +17,7 @@ type NativeDialogFilter = {
 }
 
 type AgentSnapshot = JsonObject | null
-type DesktopLocalProviderKey = 'claude_code' | 'codex' | 'opencode' | 'cursor'
+type DesktopLocalProviderKey = 'claude_code' | 'codex' | 'opencode' | 'antigravity'
 type DesktopRemoteProviderKey =
   | 'groq'
   | 'kilocode'
@@ -165,26 +165,26 @@ function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
         claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
         opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-        cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+        antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
       }> => {
         return bridge.invoke('bitsentry:llm:local:getSettings') as Promise<{
           claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
           codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
           opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-          cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+          antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         }>
       },
       saveSettings: (patch: JsonInputObject): Promise<{
         claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
         opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-        cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+        antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
       }> => {
         return bridge.invoke('bitsentry:llm:local:saveSettings', patch) as Promise<{
           claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
           codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
           opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-          cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+          antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
         }>
       },
       probe: (provider: DesktopLocalProviderKey): Promise<{

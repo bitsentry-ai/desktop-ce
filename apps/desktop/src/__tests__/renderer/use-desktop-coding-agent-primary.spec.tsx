@@ -156,7 +156,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
         isSelectable: boolean;
         isPrimary: boolean;
       };
-      cursor: {
+      antigravity: {
         hasApiKey: boolean;
         baseUrl: string;
         model: string;
@@ -188,11 +188,11 @@ describe("useDesktopPrimaryAgentSelection", () => {
     });
 
     act(() => {
-      result.current.handleSetPrimaryAgent("cursor");
+      result.current.handleSetPrimaryAgent("antigravity");
     });
 
     await waitFor(() => {
-      expect(saveProvider).toHaveBeenCalledWith("cursor", { isPrimary: true });
+      expect(saveProvider).toHaveBeenCalledWith("antigravity", { isPrimary: true });
     });
 
     await act(async () => {
@@ -205,11 +205,11 @@ describe("useDesktopPrimaryAgentSelection", () => {
           isSelectable: true,
           isPrimary: true,
         },
-        cursor: {
+        antigravity: {
           hasApiKey: true,
           baseUrl: "",
-          model: "composer-2.5",
-          availableModels: ["composer-2.5"],
+          model: "gemini-4-neon",
+          availableModels: ["gemini-4-neon"],
           isSelectable: true,
           isPrimary: false,
         },
@@ -217,7 +217,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
       await deferred.promise;
     });
 
-    expect(result.current.primaryAgent).toBe("cursor");
+    expect(result.current.primaryAgent).toBe("antigravity");
   });
 
   it("reloads the saved primary when the first optimistic save fails", async () => {
@@ -238,7 +238,7 @@ describe("useDesktopPrimaryAgentSelection", () => {
     const { result } = renderHook(() => useDesktopPrimaryAgentSelection({ captureDesktopAnalyticsEvent: () => {} }), { wrapper: queryWrapper() });
     await waitFor(() => { expect(getProviders).toHaveBeenCalledTimes(1); });
 
-    act(() => { result.current.handleSetPrimaryAgent("cursor"); });
+    act(() => { result.current.handleSetPrimaryAgent("antigravity"); });
     await waitFor(() => { expect(saveProvider).toHaveBeenCalled(); });
     await waitFor(() => { expect(getProviders).toHaveBeenCalledTimes(2); });
     await act(async () => {

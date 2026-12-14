@@ -969,6 +969,29 @@ describe("runbook authoring", () => {
     );
   });
 
+  it("rejects a step pinned to the retired Cursor agent before approval", () => {
+    const proposal = createRunbookCreationProposal({
+      id: "proposal-retired-cursor",
+      prompt: "Create a summary runbook on Cursor.",
+      draftRunbook: {
+        title: "Cursor summary",
+        description: "The retired provider should be rejected.",
+        actions: [{
+          id: "action-summary",
+          type: "llm",
+          title: "Summarize evidence",
+          prompt: "Summarize the evidence.",
+          llmProviderKey: "cursor",
+        }],
+      },
+    });
+
+    expect(proposal.validation.valid).toBe(false);
+    expect(proposal.validation.errors).toContain(
+      'LLM action "Summarize evidence" uses Cursor, which BitSentry no longer supports. Choose another coding agent for the step.',
+    );
+  });
+
   it("keeps the existing action risk-label regression matrix intact", () => {
     const cases = [
       {

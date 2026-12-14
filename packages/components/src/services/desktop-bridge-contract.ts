@@ -39,7 +39,7 @@ export const desktopLlmProviderKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ]);
 
 export type DesktopLlmProviderKey =
@@ -270,7 +270,7 @@ export interface DesktopBitsentryBridge<
           opencodeArgs?: string[];
           lastProbe?: unknown;
         };
-        cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
+        antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
       }>;
       saveSettings: (patch: JsonInputObject) => Promise<DesktopLocalLlmSettings>;
       probe: (provider: DesktopLlmProviderKey) => Promise<{

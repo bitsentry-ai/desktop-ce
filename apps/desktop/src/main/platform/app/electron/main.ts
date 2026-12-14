@@ -23,7 +23,7 @@ import { createIPCHandler } from 'electron-trpc/main'
 import log from 'electron-log'
 import MenuBuilder from './menu'
 import { DesktopIpcDispatcher, createDesktopTrpcRouter } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
-import { getCatalogModel, getCatalogModelIds } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { getCatalogModel } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import {
   createDesktopElectronShell,
   createDesktopMainWindow,
@@ -731,7 +731,6 @@ app
           isReady: boolean,
         ): Promise<string[]> => {
           if (!isReady) return []
-          if (providerKey === 'cursor') return getCatalogModelIds('cursor')
           return provider.listModels(providerKey)
         }
 

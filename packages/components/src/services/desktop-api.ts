@@ -59,7 +59,7 @@ export type DesktopLocalLlmSettings = {
     opencodeArgs?: string[];
     lastProbe?: unknown;
   };
-  cursor: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
+  antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
 };
 
 export type DesktopSavedLlmProviderConfig = {

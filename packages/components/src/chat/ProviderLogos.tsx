@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 /**
  * Inline SVG logos for LLM providers. Sources: https://svgl.app and
  * official provider brand assets where noted.
@@ -205,18 +207,30 @@ export function OpenCodeLogo({ size = 16, className }: LogoProps) {
   );
 }
 
-export function CursorLogo({ size = 16, className }: LogoProps) {
+/** Antigravity mark: an arch in Google brand colors. */
+export function AntigravityLogo({ size = 16, className }: LogoProps) {
+  const gradientId = `antigravity-${useId()}`;
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 466.73 532.09"
-      fill="currentColor"
-      preserveAspectRatio="xMidYMid"
+      viewBox="0 0 24 24"
+      fill="none"
       className={className}
     >
+      <defs>
+        <linearGradient id={gradientId} x1="4" y1="12" x2="20" y2="12" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#4285F4" />
+          <stop offset="0.35" stopColor="#EA4335" />
+          <stop offset="0.65" stopColor="#FBBC04" />
+          <stop offset="1" stopColor="#34A853" />
+        </linearGradient>
+      </defs>
       <path
-        d="M457.43 125.94 244.42 2.96c-6.84-3.95-15.28-3.95-22.12 0L9.3 125.94C3.55 129.26 0 135.4 0 142.05v247.99c0 6.65 3.55 12.79 9.3 16.11l213.01 122.98c6.84 3.95 15.28 3.95 22.12 0l213.01-122.98c5.75-3.32 9.3-9.46 9.3-16.11V142.05c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05 151.99 238.42 508.15c-1.39 2.4-5.06 1.42-5.06-1.36V273.58c0-4.66-2.49-8.97-6.53-11.31L24.87 145.67c-2.4-1.39-1.42-5.06 1.36-5.06h411.26c5.84 0 9.49 6.33 6.57 11.39h-.01Z"
+        d="M5 20.5V12a7 7 0 0 1 14 0v8.5"
+        stroke={`url(#${gradientId})`}
+        strokeWidth="3.5"
+        strokeLinecap="round"
       />
     </svg>
   );
@@ -247,7 +261,7 @@ const PROVIDER_LOGO_MAP = new Map<string, ProviderLogoComponent>(Object.entries(
   claude_code: ClaudeCodeLogo,
   codex: CodexLogo,
   opencode: OpenCodeLogo,
-  cursor: CursorLogo,
+  antigravity: AntigravityLogo,
   anthropic: AnthropicLogo,
   openai: OpenAILogo,
   gemini: GeminiLogo,

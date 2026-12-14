@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { executeCodex, withCodexModelArgs } from '@bitsentry-ce/coding-agents/codex-provider.service'
+import { executeCodex } from '@bitsentry-ce/coding-agents/codex-provider.service'
 import {
   codexStreamDeltasFromNotification,
   normalizeCodexExecutionError,
@@ -13,7 +13,7 @@ import { HOST_MCP_SERVER_NAME } from '@bitsentry-ce/coding-agents/host-mcp-serve
 import {
   closePooledProcesses,
   setProcessPoolIdleTtlForTesting,
-} from '@bitsentry-ce/coding-agents/process-pool'
+} from '@bitsentry-ce/agent-providers/process'
 
 const tempDirs: string[] = []
 async function createMultiItemCodexAppServer(options: { readsGlobalCodexInstructions?: boolean } = {}): Promise<{
@@ -254,7 +254,7 @@ describe('Codex provider behavior', () => {
       message.method === 'item/started' || message.method === 'item/completed',
     )
 
-    expect(args).toEqual(expect.arrayContaining(['-c', 'features.shell_tool=false', 'app-server']))
+    expect(args).toEqual(expect.arrayContaining(['-c', 'features.shell_tool=false', 'features.unified_exec=false', 'app-server']))
     expect(executionItems.some((message) => {
       const params = message.params as { item?: { type?: unknown } } | undefined
       return params?.item?.type === 'commandExecution'
@@ -328,6 +328,12 @@ describe('Codex provider behavior', () => {
       })
 
       expect(result.output).toBe('Incident instruction boundary preserved.')
+      expect(JSON.parse(await readFile(mock.argsPath, 'utf8'))).toEqual(expect.arrayContaining([
+        'features.shell_tool=false',
+        'features.unified_exec=false',
+        'web_search="disabled"',
+        'features.view_image=false',
+      ]))
     } finally {
       if (originalHome === undefined) {
         delete process.env.HOME
@@ -443,45 +449,6 @@ rl.on('line', (line) => {
   await chmod(binaryPath, 0o755)
   return { binaryPath, cwd }
 }
-
-describe('Codex model argument handling', () => {
-  it('keeps user-supplied model overrides untouched', () => {
-    expect(withCodexModelArgs(['--model', 'x'], 'gpt-5.4-mini')).toEqual(['--model', 'x'])
-    expect(withCodexModelArgs(['-c', 'model="x"'], 'gpt-5.4-mini')).toEqual(['-c', 'model="x"'])
-  })
-
-  it('disables reasoning summaries for Codex Spark only', () => {
-    expect(withCodexModelArgs([], 'gpt-5.3-codex-spark')).toEqual([
-      '-c',
-      'model="gpt-5.3-codex-spark"',
-      '-c',
-      'model_reasoning_summary="none"',
-    ])
-    expect(withCodexModelArgs([], 'gpt-5.6-terra')).toEqual([
-      '-c',
-      'model="gpt-5.6-terra"',
-    ])
-  })
-
-  it('keeps a user-supplied Spark reasoning summary override', () => {
-    expect(
-      withCodexModelArgs(
-        ['-c', 'model_reasoning_summary="concise"'],
-        'gpt-5.3-codex-spark',
-      ),
-    ).toEqual([
-      '-c',
-      'model_reasoning_summary="concise"',
-      '-c',
-      'model="gpt-5.3-codex-spark"',
-    ])
-  })
-
-  it('passes no override when the action has no model', () => {
-    expect(withCodexModelArgs([], undefined)).toEqual([])
-    expect(withCodexModelArgs([], '')).toEqual([])
-  })
-})
 
 describe('Codex failed turn handling', () => {
   it('rejects when the turn completes in a failed state instead of returning empty output', async () => {

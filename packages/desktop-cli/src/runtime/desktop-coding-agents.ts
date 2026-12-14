@@ -1,8 +1,18 @@
 import log from 'electron-log'
+import { createDesktopCodingAgentBindings } from '@bitsentry-ce/coding-agents/createDesktopCodingAgentBindings'
+import type {
+  CodingAgentsErrorContext,
+  CodingAgentsSettingsStore,
+} from '@bitsentry-ce/coding-agents/coding-agents-provider.service'
+import type { ClaudeCodeExecutionOptions } from '@bitsentry-ce/coding-agents/claude-code-provider.service'
 import {
-  type CodingAgentsErrorContext,
-  createDesktopCodingAgentBindings,
-} from '@bitsentry-ce/coding-agents'
+  codexStreamDeltasFromNotification,
+  normalizeCodexExecutionError,
+  type CodexExecutionOptions,
+} from '@bitsentry-ce/coding-agents/codex-provider.service'
+import type {
+  OpenCodeExecutionOptions,
+} from '@bitsentry-ce/coding-agents/opencode-provider.service'
 import {
   addBreadcrumb,
   captureException as captureDesktopSentryException,
@@ -12,15 +22,13 @@ import {
 export type {
   ClaudeCodeExecutionOptions,
   CodingAgentsSettingsStore,
-  CodexDebugRecorder,
   CodexExecutionOptions,
-  OpenCodeDebugRecorder,
   OpenCodeExecutionOptions,
-} from '@bitsentry-ce/coding-agents'
+}
 export {
   codexStreamDeltasFromNotification,
   normalizeCodexExecutionError,
-} from '@bitsentry-ce/coding-agents'
+}
 
 const desktopCodingAgentBindings = createDesktopCodingAgentBindings({
   log,
@@ -45,8 +53,6 @@ const desktopCodingAgentBindings = createDesktopCodingAgentBindings({
 })
 
 export function isCodingAgentDebugEnabled() { return desktopCodingAgentBindings.isCodingAgentDebugEnabled(); }
-
-export function isLocalCodingAgentDeltaStreamingEnabled() { return desktopCodingAgentBindings.isLocalCodingAgentDeltaStreamingEnabled(); }
 
 export function recordCodingAgentDebugEvent(...args: Parameters<typeof desktopCodingAgentBindings.recordCodingAgentDebugEvent>) {
     desktopCodingAgentBindings.recordCodingAgentDebugEvent(...args)

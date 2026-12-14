@@ -88,6 +88,52 @@ function createIteration(timestamp: string): AgentIteration {
   };
 }
 
+/**
+ * A coding agent CLI runs its tools inside one model call, so the text it writes after a tool call would land in the
+ * same iteration as the text before it. Opening a new iteration for that text, and for runbook output streamed between
+ * them, lets the timeline fold the earlier text with the tool calls and keep only the last text as the answer.
+ */
+function startIterationForTextAfterToolCall(
+  message: Extract<ChatMessage, { kind: "agent" }>,
+  event: Extract<RuntimeProjectionEvent, { type: "assistant_delta" }>,
+): Extract<ChatMessage, { kind: "agent" }> {
+  const active = message.iterations.find((iteration) => iteration.id === message.activeIterationId);
+  if (active?.textStartedAt === undefined || active.text.trim().length === 0) return message;
+  if (active.hasCommandOutput === true) {
+    if (event.kind === "command_output") return message;
+  } else {
+    if (active.toolCallIds.length === 0) return message;
+    const textStartedMs = Date.parse(active.textStartedAt);
+    const toolCallAfterText = active.toolCallIds.some((toolCallId) => {
+      const startedAt = message.toolCalls.find((toolCall) => toolCall.toolCallId === toolCallId)?.startedAt;
+      return startedAt !== undefined && Date.parse(startedAt) >= textStartedMs;
+    });
+    if (!toolCallAfterText) return message;
+  }
+  const next: AgentIteration = { ...createIteration(event.timestamp), followsToolCall: true };
+  return {
+    ...message,
+    activeIterationId: next.id,
+    iterations: [
+      ...message.iterations.map((iteration) =>
+        iteration.id === active.id ? { ...iteration, status: "done" as const, completedAt: iteration.completedAt ?? event.timestamp } : iteration,
+      ),
+      next,
+    ],
+  };
+}
+
+/** The text a model call streamed: its last iteration and the ones it continues after tool calls, without tool output. */
+function streamedModelCallText(iterations: readonly AgentIteration[]): string {
+  let start = iterations.length - 1;
+  while (start > 0 && iterations[start].followsToolCall === true) start -= 1;
+  return iterations
+    .slice(Math.max(start, 0))
+    .filter((iteration) => iteration.hasCommandOutput !== true)
+    .map((iteration) => iteration.text)
+    .join("");
+}
+
 function appendAgentMessage(
   messages: ChatMessage[],
 ): Array<ChatMessage> {
@@ -325,7 +371,7 @@ export function reduceAgentThreadSnapshot(
         ...snapshot,
         threadState: "RUNNING",
         messages: mapLastAgentMessage(snapshot.messages, (message) => {
-          const withIteration = ensureActiveIteration(message, event.timestamp);
+          const withIteration = startIterationForTextAfterToolCall(ensureActiveIteration(message, event.timestamp), event);
           return {
             ...withIteration,
             status: "streaming",
@@ -511,11 +557,14 @@ export function reduceAgentThreadSnapshot(
           }
           const shouldAppendFinalResponse =
             finalResponse.length > 0 && lastIteration?.hasCommandOutput === true;
+          const answersAfterToolCall =
+            lastIteration?.followsToolCall === true &&
+            finalResponse === streamedModelCallText(message.iterations).trim();
           const shouldPreserveStreamedResponse =
             streamedResponse.length > 0 &&
             !shouldAppendFinalResponse &&
-            (finalResponse.length === 0 || finalResponse === streamedResponse);
-          let visibleFinalText = finalResponse;
+            (finalResponse.length === 0 || finalResponse === streamedResponse || answersAfterToolCall);
+          let visibleFinalText = answersAfterToolCall ? streamedResponse : finalResponse;
           if (shouldAppendFinalResponse && lastIteration !== undefined) {
             visibleFinalText = [lastIteration.text.trim(), finalResponse]
               .filter((value) => value.length > 0)

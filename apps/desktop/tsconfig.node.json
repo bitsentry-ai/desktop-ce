@@ -14,6 +14,8 @@
     "paths": {
       "@bitsentry-ce/desktop-cli": ["../../packages/desktop-cli/src/index.ts"],
       "@bitsentry-ce/desktop-cli/*": ["../../packages/desktop-cli/src/*"],
+      "@bitsentry-ce/agent-providers": ["../../packages/agent-providers/src/index.ts"],
+      "@bitsentry-ce/agent-providers/*": ["../../packages/agent-providers/src/*"],
       "@bitsentry-ce/coding-agents": ["../../packages/coding-agents/src/index.ts"],
       "@bitsentry-ce/coding-agents/*": ["../../packages/coding-agents/src/*"],
       "@bitsentry-ce/components": ["../../packages/components/src/index.ts"],

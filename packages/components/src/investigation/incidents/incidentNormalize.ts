@@ -63,7 +63,7 @@ export function isModelCatalogProviderKey(
     value === "claude_code" ||
     value === "codex" ||
     value === "opencode" ||
-    value === "cursor" ||
+    value === "antigravity" ||
     value === "openai" ||
     value === "anthropic" ||
     value === "gemini" ||
@@ -418,6 +418,7 @@ function normalizeAgentIterations(value: unknown): Extract<ChatMessage, { kind: 
       text: getString(record, "text") ?? "",
       ...(record.hasCommandOutput === true ? { hasCommandOutput: true as const } : {}),
       ...(typeof record.textStartedAt === "string" ? { textStartedAt: record.textStartedAt } : {}),
+      ...(record.followsToolCall === true ? { followsToolCall: true as const } : {}),
       toolCallIds: dedupeToolCallIds(record.toolCallIds),
       status: normalizeIterationStatus(record.status),
     };

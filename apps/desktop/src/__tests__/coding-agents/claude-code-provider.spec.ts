@@ -1,7 +1,7 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { EventEmitter } from 'events'
 import { existsSync } from 'fs'
-import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
+import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClaudeCodeQueryOptions, ClaudeSdkQuery } from '@bitsentry-ce/coding-agents'
 import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
@@ -41,7 +41,7 @@ const logMock = {
 }
 
 setCodingAgentsLoggerForTesting(logMock)
-setCodingAgentsProcessRuntimeForTesting({ spawn: spawnMock, spawnSync: spawnSyncMock })
+setAgentProcessRuntimeForTesting({ spawn: spawnMock, spawnSync: spawnSyncMock })
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
 
@@ -192,8 +192,7 @@ describe('executeClaudeCode', () => {
       },
     })
 
-    expect(streamed.join('')).toBe('## Summary\n- first finding')
-    expect(streamed.length).toBeGreaterThan(2)
+    expect(streamed).toEqual(['## Summary\n', '- first finding'])
     expect(result.output).toBe('## Summary\n- first finding')
     expect(result.tokenUsage).toEqual({
       inputTokens: 5,
