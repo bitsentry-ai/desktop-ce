@@ -16,7 +16,6 @@ export type LoadedDesktopCodePlugin = {
 };
 
 type LoadDesktopLocalPluginsOptions = {
-  strict?: boolean;
   onError?: (error: DesktopPluginLoadError) => void;
 };
 
@@ -114,7 +113,6 @@ function loadPluginEntry(entryPath: string): LoadedDesktopCodePlugin {
   const moduleExports = localRequire(entryPath) as unknown;
   const plugin = readPluginExport(moduleExports);
   pluginSdk.assertPluginPersistenceContract(plugin);
-  pluginSdk.assertSupportedPluginContractVersion(pluginSdk.toPluginDescriptor(plugin));
   let referenceRepositoryPath = relativePluginRoot;
   if (plugin.referenceRepositoryPath !== undefined) {
     referenceRepositoryPath = plugin.referenceRepositoryPath;
@@ -135,7 +133,6 @@ export function loadDesktopLocalPlugins(
   options?: LoadDesktopLocalPluginsOptions,
 ): LoadedDesktopCodePlugin[] {
   const plugins: LoadedDesktopCodePlugin[] = [];
-  const errors: DesktopPluginLoadError[] = [];
 
   for (const directory of directories) {
     for (const entryPath of collectPluginEntryPaths(directory)) {
@@ -143,21 +140,12 @@ export function loadDesktopLocalPlugins(
         plugins.push(loadPluginEntry(entryPath));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        const loadError = { entryPath, message };
-        errors.push(loadError);
-        options?.onError?.(loadError);
+        options?.onError?.({ entryPath, message });
         console.error(
           `[desktop-plugin-loader] Failed to load code plugin at ${entryPath}: ${message}`,
         );
       }
     }
-  }
-
-  if (options?.strict === true && errors.length > 0) {
-    const details = errors
-      .map((error) => `${error.entryPath}: ${error.message}`)
-      .join("; ");
-    throw new Error(`Failed to load ${String(errors.length)} local code plugin(s): ${details}`);
   }
 
   return plugins;

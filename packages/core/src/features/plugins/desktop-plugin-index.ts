@@ -1,5 +1,5 @@
 import type { JsonObject } from "../../shared/json";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -213,17 +213,10 @@ function verifyPluginArtifactSha256(
   expectedSha256: string,
   pluginName: string,
 ): void {
-  const normalizedExpected = expectedSha256.trim().toLowerCase();
-  if (!SHA256_HEX_PATTERN.test(normalizedExpected)) {
-    throw new Error(
-      `Invalid sha256 checksum for plugin "${pluginName}" in plugin index`,
-    );
-  }
-
   const actual = createHash("sha256").update(artifact).digest("hex");
-  if (!timingSafeEqual(Buffer.from(actual, "utf8"), Buffer.from(normalizedExpected, "utf8"))) {
+  if (actual !== expectedSha256) {
     throw new Error(
-      `Plugin "${pluginName}" artifact SHA-256 mismatch (expected ${normalizedExpected}, got ${actual}). Refusing to install.`,
+      `Plugin "${pluginName}" artifact SHA-256 mismatch (expected ${expectedSha256}, got ${actual}). Refusing to install.`,
     );
   }
 }

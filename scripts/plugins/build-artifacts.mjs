@@ -97,30 +97,13 @@ async function listPluginPackageDirectories() {
 }
 
 const PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN =
-  /@bitsentry[\\/]+plugin-sdk[\\/]+dist[\\/]+esm[\\/]+(?:index|persistence)\.js$/;
+  /(?:@bitsentry[\\/]+plugin-sdk|packages[\\/]+plugin-sdk)[\\/]+dist[\\/]+esm[\\/]+(?:index|persistence)\.js$/;
+
+let sdkSchemaFilesRewritten = 0;
 
 const treeShakePluginSdkSchemas = {
   name: "tree-shake-plugin-sdk-schemas",
   setup(build) {
-    build.onResolve({ filter: /^zod$/ }, async (args) => {
-      if (
-        args.pluginData?.skipSdkZodResolve === true ||
-        !PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN.test(args.importer)
-      ) {
-        return null;
-      }
-      const resolved = await build.resolve(args.path, {
-        importer: args.importer,
-        resolveDir: args.resolveDir,
-        kind: args.kind,
-        pluginData: { skipSdkZodResolve: true },
-      });
-      if (resolved.errors.length > 0) {
-        return { errors: resolved.errors };
-      }
-      return { path: resolved.path, sideEffects: false };
-    });
-
     build.onLoad({ filter: PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN }, async (args) => {
       const source = await readFile(args.path, "utf8");
       const sourceFile = ts.createSourceFile(
@@ -148,6 +131,9 @@ const treeShakePluginSdkSchemas = {
             });
           }
         }
+      }
+      if (edits.length > 0) {
+        sdkSchemaFilesRewritten += 1;
       }
       let contents = source;
       for (const edit of edits.reverse()) {
@@ -231,6 +217,9 @@ async function main() {
       if (!entries.some((entry) => entry.pluginId === required)) {
         throw new Error(`Required chat plugin ${required} is missing; initialize its submodule before building.`);
       }
+    }
+    if (sdkSchemaFilesRewritten === 0) {
+      throw new Error("Plugin SDK schema tree-shaker did not match any SDK files; check PLUGIN_SDK_ESM_SCHEMA_FILE_PATTERN.");
     }
     await writeFile(path.join(artifactRoot, "index.yaml"), renderIndex(entries));
 

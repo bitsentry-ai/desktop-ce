@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -135,6 +136,29 @@ async function assertReleaseArtifactIndex() {
     if (typeof entry?.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256.trim())) {
       throw new Error(
         `Plugin ${pluginId} is missing a valid sha256 checksum in build/plugins/index.yaml.`,
+      );
+    }
+
+    const expectedSha256 = entry.sha256.trim().toLowerCase();
+    const localArtifactBytes = await readFile(path.join(artifactRoot, `${pluginId}.plugin.js`));
+    const localSha256 = createHash("sha256").update(localArtifactBytes).digest("hex");
+    if (localSha256 !== expectedSha256) {
+      throw new Error(
+        `Plugin ${pluginId} local artifact SHA-256 mismatch (index=${expectedSha256}, local=${localSha256}).`,
+      );
+    }
+
+    const response = await fetch(artifactUrl);
+    if (!response.ok) {
+      throw new Error(
+        `Plugin ${pluginId} release artifact could not be fetched for checksum verification (${String(response.status)} ${response.statusText}).`,
+      );
+    }
+    const publishedBytes = Buffer.from(await response.arrayBuffer());
+    const publishedSha256 = createHash("sha256").update(publishedBytes).digest("hex");
+    if (publishedSha256 !== expectedSha256) {
+      throw new Error(
+        `Plugin ${pluginId} published release artifact SHA-256 mismatch (index=${expectedSha256}, release=${publishedSha256}). Refusing to publish mismatched index.`,
       );
     }
   }

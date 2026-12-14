@@ -373,8 +373,10 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
 
     const descriptor = this.getPlugin(installResult.pluginId);
     if (descriptor === null) {
-      const installedEntryPath = path.join(installResult.installedPath, installResult.extractedEntryPath);
-      const loadError = this.loadErrors.find((error) => error.entryPath === installedEntryPath);
+      const installedEntryPath = path.resolve(installResult.installedPath, installResult.extractedEntryPath);
+      const loadError = this.loadErrors.find(
+        (error) => path.resolve(error.entryPath) === installedEntryPath,
+      );
       const detail = loadError === undefined ? "" : `: ${loadError.message}`;
       throw new Error(
         `Installed plugin "${installResult.pluginId}" could not be loaded${detail}.`,

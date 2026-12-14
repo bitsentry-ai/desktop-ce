@@ -108,7 +108,7 @@ async function runWithOperationDeadline<T>(
   let remainingMs: number | undefined;
   if (deadlineAt !== undefined) {
     if (!Number.isFinite(deadlineAt)) {
-      throw timeoutError();
+      throw new Error(`Plugin action "${pluginId}/${actionId}" received an invalid deadline.`);
     }
     remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
@@ -118,6 +118,7 @@ async function runWithOperationDeadline<T>(
 
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let settledByAbort = false;
 
   const onParentAbort = () => {
     controller.abort(toAbortError(parentSignal?.reason, cancelledFallback));
@@ -134,19 +135,32 @@ async function runWithOperationDeadline<T>(
   let onControllerAbort: (() => void) | undefined;
   const abortPromise = new Promise<never>((_resolve, reject) => {
     onControllerAbort = () => {
+      settledByAbort = true;
       reject(toAbortError(controller.signal.reason, cancelledFallback));
     };
-    if (controller.signal.aborted) {
-      onControllerAbort();
-      return;
-    }
     controller.signal.addEventListener("abort", onControllerAbort, { once: true });
   });
 
   const executionPromise = Promise.resolve().then(() =>
     run({ ...operation, signal: controller.signal }),
   );
-  executionPromise.catch(() => undefined);
+  executionPromise.then(
+    () => {
+      if (settledByAbort) {
+        console.warn(
+          `[desktop-plugin-runtime] Plugin action "${pluginId}/${actionId}" resolved after deadline/cancellation.`,
+        );
+      }
+    },
+    (error: unknown) => {
+      if (settledByAbort) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(
+          `[desktop-plugin-runtime] Plugin action "${pluginId}/${actionId}" rejected after deadline/cancellation: ${message}`,
+        );
+      }
+    },
+  );
 
   try {
     return await Promise.race([executionPromise, abortPromise]);
@@ -226,9 +240,8 @@ function createActionRuntime(
     fields: action.fields,
     referencePath: action.referencePath,
     async execute(request) {
-      const validatedInput = jsonInputObjectSchema.parse(
-        inputSchema.parse(stripUndefinedObject(request.input)),
-      );
+      const sanitizedInput = stripUndefinedObject(jsonInputObjectSchema.parse(request.input));
+      const validatedInput = jsonInputObjectSchema.parse(inputSchema.parse(sanitizedInput));
       const result: unknown = await runWithOperationDeadline(
         pluginId,
         action.id,
@@ -254,21 +267,33 @@ function createActionRuntime(
         summary?: unknown;
         data?: unknown;
       };
-      if (typeof record.ok !== "boolean") {
+      const contractVersion = context.loadedPlugin.plugin.metadata?.contractVersion ?? 1;
+      let ok: boolean;
+      if (typeof record.ok === "boolean") {
+        if (record.ok && typeof record.status === "number" && record.status >= 400) {
+          throw new Error(
+            `Plugin action "${pluginId}/${action.id}" returned contradictory result: ok=true with error status ${String(record.status)}.`,
+          );
+        }
+        ok = record.ok;
+      } else if (
+        record.ok === undefined &&
+        contractVersion < 2 &&
+        typeof record.status === "number" &&
+        Number.isInteger(record.status) &&
+        record.status >= 0
+      ) {
+        ok = record.status >= 200 && record.status < 400;
+      } else {
         throw new Error(
-          `Plugin action "${pluginId}/${action.id}" must return an explicit boolean "ok" field (received status ${String(record.status)}).`,
-        );
-      }
-      if (record.ok && typeof record.status === "number" && record.status >= 400) {
-        throw new Error(
-          `Plugin action "${pluginId}/${action.id}" returned contradictory result: ok=true with error status ${String(record.status)}.`,
+          `Plugin action "${pluginId}/${action.id}" must return an explicit boolean "ok" field (received status ${String(record.status)}). Update plugin "${pluginId}" if it is outdated.`,
         );
       }
 
       return desktopPluginExecutionResultSchema.parse({
         pluginId,
         actionId: action.id,
-        ok: record.ok,
+        ok,
         status: record.status,
         summary: record.summary,
         data: validateNormalizedResources(context.loadedPlugin.plugin, record.data),
@@ -374,13 +399,12 @@ export class DesktopPluginRegistry {
     onError?: (error: DesktopPluginLoadError) => void,
   ) {
     for (const plugin of localPlugins) {
-      if (onError === undefined) {
-        this.register(createPluginRuntime(plugin, context));
-        continue;
-      }
       try {
         this.register(createPluginRuntime(plugin, context));
       } catch (error) {
+        if (onError === undefined) {
+          throw error;
+        }
         onError({
           entryPath: plugin.entryPath,
           message: error instanceof Error ? error.message : String(error),

@@ -532,20 +532,56 @@ describe('DesktopPluginRuntimeService', () => {
     }
   })
 
-  it('refuses plugin action results that omit ok or pair ok=true with an error status', async () => {
+  it('derives ok from status for legacy plugins and enforces explicit non-contradictory ok for contract v2', async () => {
     const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-ok-'))
 
     try {
       const pluginRoot = path.join(tempRoot, 'plugins')
       await writeCodePlugin({
         root: pluginRoot,
-        pluginId: 'broken-ok',
+        pluginId: 'legacy-ok',
         source: `
           module.exports = {
-            id: "broken-ok",
-            name: "Broken Ok",
+            id: "legacy-ok",
+            name: "Legacy Ok",
             version: "0.1.0",
-            description: "Returns malformed ok fields.",
+            description: "Legacy plugin omitting ok.",
+            auth: { fields: [] },
+            actions: [
+              {
+                id: "legacy_200",
+                title: "Legacy 200",
+                description: "Omits ok on 200.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  return { status: 200, summary: "Legacy ok." };
+                },
+              },
+              {
+                id: "legacy_500",
+                title: "Legacy 500",
+                description: "Omits ok on 500.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  return { status: 500, summary: "Legacy failure." };
+                },
+              },
+            ],
+          };
+        `,
+      })
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'v2-ok',
+        source: `
+          module.exports = {
+            id: "v2-ok",
+            name: "V2 Ok",
+            version: "0.2.0",
+            description: "Contract v2 plugin returning malformed ok fields.",
+            metadata: { contractVersion: 2 },
             auth: { fields: [] },
             actions: [
               {
@@ -577,7 +613,25 @@ describe('DesktopPluginRuntimeService', () => {
 
       await expect(
         service.executeAction({
-          pluginId: 'broken-ok',
+          pluginId: 'legacy-ok',
+          actionId: 'legacy_200',
+          auth: {},
+          input: {},
+        }),
+      ).resolves.toMatchObject({ ok: true, status: 200 })
+
+      await expect(
+        service.executeAction({
+          pluginId: 'legacy-ok',
+          actionId: 'legacy_500',
+          auth: {},
+          input: {},
+        }),
+      ).resolves.toMatchObject({ ok: false, status: 500 })
+
+      await expect(
+        service.executeAction({
+          pluginId: 'v2-ok',
           actionId: 'missing_ok_500',
           auth: {},
           input: {},
@@ -586,7 +640,7 @@ describe('DesktopPluginRuntimeService', () => {
 
       await expect(
         service.executeAction({
-          pluginId: 'broken-ok',
+          pluginId: 'v2-ok',
           actionId: 'contradictory_ok_500',
           auth: {},
           input: {},
@@ -597,7 +651,7 @@ describe('DesktopPluginRuntimeService', () => {
     }
   })
 
-  it('enforces host-side AbortController deadline on hung and expired plugin executions', async () => {
+  it('enforces host-side AbortController deadline, cancellation, and sync errors on plugin executions', async () => {
     const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-deadline-'))
 
     try {
@@ -627,6 +681,16 @@ describe('DesktopPluginRuntimeService', () => {
                   return new Promise(() => {});
                 },
               },
+              {
+                id: "sync_throw",
+                title: "Sync Throw",
+                description: "Throws synchronously.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  throw new Error("boom sync");
+                },
+              },
             ],
           };
         `,
@@ -637,16 +701,47 @@ describe('DesktopPluginRuntimeService', () => {
       await expect(
         service.executeAction(
           { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+          { deadlineAt: Number.NaN },
+        ),
+      ).rejects.toThrow('invalid deadline')
+
+      const preAborted = new AbortController()
+      preAborted.abort()
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+          { signal: preAborted.signal },
+        ),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+
+      const midFlight = new AbortController()
+      const midFlightPromise = service.executeAction(
+        { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+        { signal: midFlight.signal, deadlineAt: Date.now() + 30_000 },
+      )
+      setTimeout(() => midFlight.abort(), 15)
+      await expect(midFlightPromise).rejects.toMatchObject({ name: 'AbortError' })
+
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'sync_throw', auth: {}, input: {} },
+          { deadlineAt: Date.now() + 30_000 },
+        ),
+      ).rejects.toThrow('boom sync')
+
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
           { deadlineAt: Date.now() - 1 },
         ),
-      ).rejects.toThrow('timed out')
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
 
       await expect(
         service.executeAction(
           { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
           { deadlineAt: Date.now() + 40 },
         ),
-      ).rejects.toThrow('timed out')
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
 
       await expect(access(markerPath)).resolves.toBeUndefined()
     } finally {
