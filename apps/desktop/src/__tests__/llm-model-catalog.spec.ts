@@ -42,8 +42,8 @@ function providerConfig(
 
 const commonTranslationsByLocale = {
   'en-US': enUSCommon,
-  'en-GB': enGBCommon,
-  'en-AU': enAUCommon,
+  'en-GB': { ...enUSCommon, ...enGBCommon },
+  'en-AU': { ...enUSCommon, ...enGBCommon, ...enAUCommon },
   'fr-FR': frFRCommon,
   'zh-CN': zhCNCommon,
   'id-ID': idIDCommon,

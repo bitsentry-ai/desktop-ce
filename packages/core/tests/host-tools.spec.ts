@@ -1432,6 +1432,59 @@ describe('host tools', () => {
     expect(context.gateway.start).toHaveBeenCalledTimes(1)
   })
 
+  it('refuses execute_runbook when supplied parameter values violate enum, pattern, null-byte, or declared-key schemas', async () => {
+    const context = createContext()
+    const constrained = makeRunbook({
+      id: 'rb-constrained',
+      title: 'Constrained check',
+      actions: [{
+        id: 'step-1',
+        type: 'shell',
+        title: 'Check env',
+        command: 'systemctl status {{service_name}} --env {{env}}',
+        parameters: [
+          { id: 'p-1', key: 'service_name', required: true, pattern: '^[a-z0-9-]+$' },
+          { id: 'p-2', key: 'env', required: true, allowedValues: ['staging', 'prod'] },
+        ],
+      }],
+    })
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([constrained])
+
+    const badEnum = await executeHostTool(context, 'execute_runbook', {
+      runbookId: 'rb-constrained',
+      parameterValues: { service_name: 'nginx', env: 'dev' },
+    })
+    expect(JSON.parse(badEnum?.error ?? '')).toMatchObject({
+      code: 'INVALID_PARAMETER_VALUES',
+    })
+
+    const badPattern = await executeHostTool(context, 'execute_runbook', {
+      runbookId: 'rb-constrained',
+      parameterValues: { service_name: 'nginx; id', env: 'prod' },
+    })
+    expect(JSON.parse(badPattern?.error ?? '')).toMatchObject({
+      code: 'INVALID_PARAMETER_VALUES',
+    })
+
+    const unknownKey = await executeHostTool(context, 'execute_runbook', {
+      runbookId: 'rb-constrained',
+      parameterValues: { service_name: 'nginx', env: 'prod', extra: 'injected' },
+    })
+    expect(JSON.parse(unknownKey?.error ?? '')).toMatchObject({
+      code: 'INVALID_PARAMETER_VALUES',
+    })
+
+    const nullByte = await executeHostTool(context, 'execute_runbook', {
+      runbookId: 'rb-constrained',
+      parameterValues: { service_name: 'nginx\0', env: 'prod' },
+    })
+    expect(JSON.parse(nullByte?.error ?? '')).toMatchObject({
+      code: 'INVALID_PARAMETER_VALUES',
+    })
+
+    expect(context.gateway.start).not.toHaveBeenCalled()
+  })
+
   it.each([
     'Identify one open finding on agent 003. Do not draft or execute remediation yet.',
     'Tolong jelaskan isi runbook triage Wazuh saja, jangan jalankan dulu.',

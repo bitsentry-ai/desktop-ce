@@ -69,6 +69,9 @@ export const runbookActionParameterSchema = z
     defaultValue: z.string().optional(),
     required: z.boolean().optional(),
     secure: z.boolean().optional(),
+    raw: z.boolean().optional(),
+    allowedValues: z.array(z.string()).optional(),
+    pattern: z.string().optional(),
   })
   .superRefine((parameter, ctx) => {
     if (parameter.secure === true && parameter.defaultValue !== undefined) {

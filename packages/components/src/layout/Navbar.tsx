@@ -18,8 +18,6 @@ import {
   type DesktopBitsentryApi,
   type DesktopUpdaterState,
 } from "../services/desktop-api";
-import type {
-} from "../services";
 import {
   Settings,
   Search,

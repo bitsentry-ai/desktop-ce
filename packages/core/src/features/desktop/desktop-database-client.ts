@@ -35,6 +35,9 @@ import {
 
 
 
+type SqliteParameter = string | number | bigint | Buffer | null
+type RawSqlStatement = string | TemplateStringsArray
+
 const settingTable = sqliteTable('Setting', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   key: text('key').notNull(),
@@ -861,7 +864,7 @@ export class DbClient {
   /** Read-only query on the worker connection; it sees only committed data. */
   async $queryRawInWorker<T = DbRow>(
     statement: string,
-    ...parameters: (string | number | bigint | Buffer | null)[]
+    ...parameters: SqliteParameter[]
   ): Promise<T[]> {
     if (this.worker === null) return this.$queryRaw<T>(statement, ...parameters)
     try {
@@ -885,12 +888,22 @@ export class DbClient {
     return Promise.resolve(rows)
   }
 
-  /** Parameterized single-statement access for operational stores. */
+  /** Parameterized single-statement query for operational stores (supports positional or tagged-template SQL). */
   $queryRaw<T = DbRow>(
-    statement: string,
-    ...parameters: (string | number | bigint | Buffer | null)[]
+    statement: RawSqlStatement,
+    ...parameters: SqliteParameter[]
   ): Promise<T[]> {
-    return Promise.resolve(this.prepareCached(statement).all(...parameters) as T[])
+    const sql = typeof statement === 'string' ? statement : statement.join('?')
+    return Promise.resolve(this.prepareCached(sql).all(...parameters) as T[])
+  }
+
+  /** Parameterized single-statement mutation for operational stores (supports positional or tagged-template SQL). */
+  $executeRaw(
+    statement: RawSqlStatement,
+    ...parameters: SqliteParameter[]
+  ): Promise<number> {
+    const sql = typeof statement === 'string' ? statement : statement.join('?')
+    return Promise.resolve(this.prepareCached(sql).run(...parameters).changes)
   }
 
   /** Synchronous transaction: unrelated async IPC work cannot join this batch. */

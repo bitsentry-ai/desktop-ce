@@ -160,4 +160,52 @@ describe("desktop job state races", () => {
     expect(handler).not.toHaveBeenCalled();
     expect(row.status).toBe("cancelled");
   });
+
+  it("does not poll SQLite while idle and wakes immediately when a job is enqueued", async () => {
+    vi.useFakeTimers();
+    try {
+      const findMany = vi.fn(async () => []);
+      const findFirst = vi.fn(async () => null);
+      const create = vi.fn(async ({ data }: { data: DbRow }) => ({
+        ...data,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }));
+      const db: DesktopJobRuntimeDatabase = {
+        jobRun: {
+          create,
+          findUnique: async () => null,
+          update: async () => ({}),
+          updateMany: async () => ({ count: 0 }),
+          findMany,
+          findFirst,
+        },
+        jobSchedule: {
+          findMany: async () => [],
+          upsert: async () => ({}),
+          findUnique: async () => null,
+          update: async () => ({}),
+        },
+      };
+      const runtime = new DesktopJobRuntime(db, {
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        cron: { validate: () => true, schedule: () => ({ stop: () => {} }) },
+      });
+
+      runtime.start();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(findMany).toHaveBeenCalledTimes(1);
+
+      await runtime.enqueue({ type: "test" });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(findMany).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(findMany).toHaveBeenCalledTimes(2);
+
+      await runtime.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

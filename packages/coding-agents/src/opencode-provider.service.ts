@@ -22,6 +22,13 @@ import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint, type HostMcpIdentity } from
 import { createProcessPool } from './process-pool.js'
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import { prependRunbookOnlyScope } from './runbook-only-scope.js'
+import {
+  asNonEmptyString,
+  asRecord,
+  attachUtf8DataListener,
+  firstNumberField as firstNumberFromRecords,
+  firstStringField,
+} from './subprocess-stream.js'
 
 export interface OpenCodeDebugRecorder {
   recordEvent(stage: string, data: JsonObject): void
@@ -70,55 +77,8 @@ const CONTEXT_TOKEN_FIELDS = ['contextTokens', 'context_tokens', 'totalTokens', 
 const CONTEXT_LIMIT_FIELDS = ['contextLimit', 'context_limit', 'modelContextWindow', 'model_context_window'] as const
 const ERROR_MESSAGE_FIELDS = ['message', 'description', 'reason'] as const
 
-function asRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined
-  }
-  return value as JsonObject
-}
-
-function asNumber(value: unknown): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return undefined
-  }
-
-  return value
-}
-
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  if (trimmed.length === 0) {
-    return undefined
-  }
-
-  return trimmed
-}
-
 function firstNumberField(record: JsonObject, fields: readonly string[]): number | undefined {
-  for (const field of fields) {
-    const value = asNumber(record[field])
-    if (value !== undefined) {
-      return value
-    }
-  }
-
-  return undefined
-}
-
-function firstStringField(record: JsonObject | undefined, fields: readonly string[]): string | undefined {
-  if (record === undefined) {
-    return undefined
-  }
-
-  for (const field of fields) {
-    const value = asNonEmptyString(record[field])
-    if (value !== undefined) {
-      return value
-    }
-  }
-
-  return undefined
+  return firstNumberFromRecords([record], fields)
 }
 
 function stringField(record: JsonObject | undefined, field: string): string | undefined {
@@ -151,7 +111,42 @@ const OPENCODE_2_RESTRICTED_PERMISSION = {
   browser: 'deny',
 } as const
 
-export function createOpenCodePermissionEnv(accessLevel: AccessLevel): NodeJS.ProcessEnv {
+const OPENCODE_RUNBOOK_ONLY_PERMISSION = {
+  '*': 'deny',
+  read: 'deny',
+  list: 'deny',
+  glob: 'deny',
+  grep: 'deny',
+  lsp: 'deny',
+  edit: 'deny',
+  write: 'deny',
+  patch: 'deny',
+  bash: 'deny',
+  webfetch: 'deny',
+  websearch: 'deny',
+  codesearch: 'deny',
+  external_directory: 'deny',
+  task: 'deny',
+  todowrite: 'deny',
+  skill: 'deny',
+  question: 'allow',
+  execute: 'deny',
+  browser: 'deny',
+} as const
+
+export function createOpenCodePermissionEnv(
+  accessLevel: AccessLevel,
+  runbookOnly = false,
+): NodeJS.ProcessEnv {
+  if (runbookOnly) {
+    return {
+      OPENCODE_PERMISSION: JSON.stringify({
+        ...OPENCODE_RUNBOOK_ONLY_PERMISSION,
+        ...getOpenCodeHostToolPermissions(),
+      }),
+    }
+  }
+
   if (accessLevel === 'full-access') {
     return {}
   }
@@ -527,7 +522,7 @@ function buildOpenCode1Args(
     args.push('--variant', variant)
   }
 
-  if (accessLevel === 'full-access') {
+  if (accessLevel === 'full-access' && options.mcpEndpoint === undefined) {
     args.push('--dangerously-skip-permissions')
   }
 
@@ -553,7 +548,7 @@ function buildOpenCode2Args(
     args.push('--model', model)
   }
 
-  if (accessLevel === 'full-access') {
+  if (accessLevel === 'full-access' && options.mcpEndpoint === undefined) {
     args.push('--auto')
   }
 
@@ -648,7 +643,10 @@ async function createOpenCodeMcpConfig(
   const configPath = path.join(directory, 'opencode.json')
   await writeFile(configPath, JSON.stringify({
     mcp: createHostMcpConfig(endpoint),
-    permission: getLoggedHostToolPermissions(endpoint, accessLevel),
+    permission: {
+      ...OPENCODE_RUNBOOK_ONLY_PERMISSION,
+      ...getLoggedHostToolPermissions(endpoint, accessLevel),
+    },
   }), 'utf8')
   return { directory, path: configPath }
 }
@@ -659,17 +657,19 @@ function createOpenCode2Env(
   endpoint: HostMcpEndpoint | undefined,
   accessLevel: AccessLevel,
 ): NodeJS.ProcessEnv {
-  const restrictions = accessLevel === 'full-access' ? {} : OPENCODE_2_RESTRICTED_PERMISSION
   if (endpoint === undefined) {
     if (accessLevel === 'full-access') return {}
-    return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: restrictions }) }
+    return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: OPENCODE_2_RESTRICTED_PERMISSION }) }
   }
 
   return {
     ...endpoint.env,
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       mcp: createHostMcpConfig(endpoint),
-      permission: { ...restrictions, ...getLoggedHostToolPermissions(endpoint, accessLevel) },
+      permission: {
+        ...OPENCODE_RUNBOOK_ONLY_PERMISSION,
+        ...getLoggedHostToolPermissions(endpoint, accessLevel),
+      },
     }),
   }
 }
@@ -680,7 +680,7 @@ function createOpenCode1Env(
   configPath: string | undefined,
 ): NodeJS.ProcessEnv {
   return {
-    ...createOpenCodePermissionEnv(accessLevel),
+    ...createOpenCodePermissionEnv(accessLevel, endpoint !== undefined),
     ...endpoint?.env,
     ...(configPath === undefined ? {} : { OPENCODE_CONFIG: configPath }),
   }
@@ -805,8 +805,8 @@ function wireOpenCodeProcess(
     handleOpenCodeStdoutLine(line, state, options, appendOutput, accessLevel)
   })
 
-  child.stderr.on('data', (chunk: Buffer) => {
-    state.stderr = (state.stderr + chunk.toString('utf8')).slice(-MAX_STDERR_LENGTH)
+  attachUtf8DataListener(child.stderr, (text) => {
+    state.stderr = (state.stderr + text).slice(-MAX_STDERR_LENGTH)
   })
 
   const onAbort = createOpenCodeAbortHandler(state, options, child)
@@ -887,20 +887,29 @@ const OPENCODE_SERVER_START_TIMEOUT_MS = 30_000
 function waitForOpenCodeServer(child: OpenCodeChildProcess): Promise<string> {
   let output = ''
   return new Promise<string>((resolve, reject) => {
-    const fail = (reason: string): void => {
+    const cleanups: (() => void)[] = []
+    const cleanup = (): void => {
       clearTimeout(timer)
+      for (const detach of cleanups) detach()
+    }
+    const fail = (reason: string): void => {
+      cleanup()
       reject(new Error(`OpenCode server ${reason}: ${output.trim() || 'no output'}`))
     }
     const timer = setTimeout(() => { fail('did not start in time') }, OPENCODE_SERVER_START_TIMEOUT_MS)
-    const collect = (chunk: Buffer): void => {
-      output = (output + chunk.toString('utf8')).slice(-MAX_STDERR_LENGTH)
+    const collectText = (text: string): void => {
+      output = (output + text).slice(-MAX_STDERR_LENGTH)
       const url = /listening on (http:\/\/\S+)/.exec(output)?.[1]
       if (url === undefined) return
-      clearTimeout(timer)
+      cleanup()
+      child.stdout.resume()
+      child.stderr.resume()
       resolve(url)
     }
-    child.stdout.on('data', collect)
-    child.stderr.on('data', collect)
+    cleanups.push(
+      attachUtf8DataListener(child.stdout, collectText),
+      attachUtf8DataListener(child.stderr, collectText),
+    )
     child.on('error', (error) => { fail(error.message) })
     child.once('exit', (code) => { fail(`exited with code ${String(code)}`) })
   })

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
-import { resolveClaudeAllowedTools } from '@bitsentry-ce/coding-agents/claude-code-provider.service'
+import {
+  resolveClaudeAllowedTools,
+  resolveClaudeDisallowedTools,
+} from '@bitsentry-ce/coding-agents/claude-code-provider.service'
 import {
   chooseCodexApprovalResponse,
 } from '@bitsentry-ce/coding-agents/codex-provider.service'
@@ -123,5 +126,73 @@ describe('Codex native approval behavior', () => {
       },
       'auto-accept-edits',
     )).toEqual({ choice: 'deny', result: { action: 'decline', content: null, _meta: null } })
+  })
+})
+
+describe('incident-chat runbook-only runtime tool stripping (H3)', () => {
+  it.each(accessLevels)('disallows built-in tools for Claude Code in incident chat (%s)', (accessLevel) => {
+    const disallowed = resolveClaudeDisallowedTools(accessLevel, true)
+    expect(disallowed).toContain('Bash')
+    expect(disallowed).toContain('Edit')
+    expect(disallowed).toContain('Write')
+    expect(disallowed).toContain('Read')
+  })
+
+  it.each(accessLevels)('denies Codex native shell, file-change, and permission approvals in runbook-only mode (%s)', (accessLevel) => {
+    expect(chooseCodexApprovalResponse(
+      'item/commandExecution/requestApproval',
+      {},
+      accessLevel,
+      false,
+      true,
+    )).toEqual({ choice: 'deny', result: { decision: 'decline' } })
+    expect(chooseCodexApprovalResponse(
+      'item/fileChange/requestApproval',
+      {},
+      accessLevel,
+      false,
+      true,
+    )).toEqual({ choice: 'deny', result: { decision: 'decline' } })
+    expect(chooseCodexApprovalResponse(
+      'item/permissions/requestApproval',
+      { permissions: { network: true } },
+      accessLevel,
+      false,
+      true,
+    )).toEqual({ choice: 'deny', result: { permissions: {}, scope: 'turn' } })
+  })
+
+  it.each(accessLevels)('denies Cursor non-host tools in runbook-only mode even at full-access (%s)', (accessLevel) => {
+    expect(chooseCursorPermissionResponse(
+      {
+        toolCall: { kind: 'execute', title: 'Run bash command', toolCallId: 'bash-1' },
+        options: permissionOptions,
+      },
+      accessLevel,
+      false,
+      true,
+    )).toEqual({ outcome: { outcome: 'selected', optionId: 'reject-once' } })
+    expect(chooseCursorPermissionResponse(
+      {
+        toolCall: { kind: 'read', title: 'Read file', toolCallId: 'read-1' },
+        options: permissionOptions,
+      },
+      accessLevel,
+      false,
+      true,
+    )).toEqual({ outcome: { outcome: 'selected', optionId: 'reject-once' } })
+  })
+
+  it.each(accessLevels)('denies OpenCode built-in tools in runbook-only mode even at full-access (%s)', (accessLevel) => {
+    const env = createOpenCodePermissionEnv(accessLevel, true)
+    const parsed = JSON.parse(env.OPENCODE_PERMISSION ?? '{}') as Record<string, string>
+    expect(parsed.bash).toBe('deny')
+    expect(parsed.edit).toBe('deny')
+    expect(parsed.read).toBe('deny')
+    expect(parsed.execute).toBe('deny')
+    expect(parsed.browser).toBe('deny')
+    for (const hostTool of getHostTools()) {
+      expect(parsed[`${HOST_MCP_SERVER_NAME}_${hostTool.name}`]).toBe('allow')
+    }
   })
 })

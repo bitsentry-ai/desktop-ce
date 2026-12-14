@@ -1,6 +1,7 @@
 import { spawn } from 'child_process'
 import type { ChildProcessByStdio } from 'child_process'
 import type { Readable } from 'stream'
+import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
 import type { ToolContext, ToolDefinition, ToolResult } from '../types'
 import {
@@ -10,6 +11,29 @@ import {
 import { terminateProcessTree } from '../shared/local-process'
 
 const CLI_WRAPPER_NODE_PATH_ENV = 'BITSENTRY_CLI_WRAPPER_NODE_PATH'
+const STRIPPED_SECRET_ENV_KEYS = new Set([
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_FOUNDRY_API_KEY',
+  'OPENAI_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GROQ_API_KEY',
+  'OPENROUTER_API_KEY',
+  'KILOCODE_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'SENTRY_DSN',
+  'SENTRY_AUTH_TOKEN',
+  'POSTHOG_API_KEY',
+  'BITSENTRY_HOST_MCP_TOKEN',
+  'BITSENTRY_SENTRY_DSN',
+  'BITSENTRY_POSTHOG_KEY',
+  'BITSENTRY_TOKEN',
+  'WORKOS_BACKEND_API_KEY',
+])
+const STRIPPED_SECRET_ENV_PATTERNS = [
+  /^BITSENTRY_.*(?:TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL|DSN)$/i,
+]
 const log = console
 type ShellChildProcess = ChildProcessByStdio<null, Readable, Readable>
 
@@ -27,6 +51,7 @@ type ExecuteShellCommandInput = z.infer<typeof executeShellCommandSchema>
 interface ShellExecutionState {
   outputBuffer: string
   stderrBuffer: string
+  exitCode: number | null
   timedOut: boolean
   outputLimitReached: boolean
   forcedTermination: boolean
@@ -42,18 +67,31 @@ function resolveTimeoutMs(value: number | null | undefined): number | null {
   return value ?? 30_000
 }
 
-function createChildEnv(): NodeJS.ProcessEnv {
-  const childEnv = { ...process.env }
-  const wrapperNodePath = childEnv[CLI_WRAPPER_NODE_PATH_ENV]
-  delete childEnv.ELECTRON_RUN_AS_NODE
+function isStrippedSecretEnvKey(key: string): boolean {
+  const upper = key.toUpperCase()
+  if (STRIPPED_SECRET_ENV_KEYS.has(upper)) {
+    return true
+  }
 
+  return STRIPPED_SECRET_ENV_PATTERNS.some((pattern) => pattern.test(upper))
+}
+
+function createChildEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const childEnv: NodeJS.ProcessEnv = {}
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (key === 'ELECTRON_RUN_AS_NODE' || isStrippedSecretEnvKey(key)) {
+      continue
+    }
+    childEnv[key] = value
+  }
+
+  const wrapperNodePath = childEnv[CLI_WRAPPER_NODE_PATH_ENV]
   if (
     typeof wrapperNodePath === 'string' &&
     wrapperNodePath.length > 0 &&
     childEnv.NODE_PATH === wrapperNodePath
   ) {
     delete childEnv.NODE_PATH
-    return { ...childEnv, CI: '1' }
   }
 
   return { ...childEnv, CI: '1' }
@@ -116,8 +154,9 @@ function createOutputListener(input: {
     if (input.stream === 'stderr') {
       stream = input.child.stderr
     }
-    stream.on('data', (data: Buffer) => {
-      const chunk = data.toString('utf-8')
+    const decoder = new StringDecoder('utf8')
+    const handleChunk = (chunk: string): void => {
+      if (chunk.length === 0) return
       appendOutputChunk({
         chunk,
         stream: input.stream,
@@ -132,8 +171,14 @@ function createOutputListener(input: {
         })
         input.terminateChild()
       }
+    }
+    stream.on('data', (data: Buffer | string) => {
+      handleChunk(typeof data === 'string' ? data : decoder.write(data))
     })
-    stream.on('end', resolve)
+    stream.on('end', () => {
+      handleChunk(decoder.end())
+      resolve()
+    })
   })
 }
 
@@ -156,6 +201,64 @@ function optionalOutput(value: string): string | undefined {
   }
 
   return undefined
+}
+
+function waitForShellChildExit(
+  child: ChildProcessByStdio<null, Readable, Readable>,
+  state: ShellExecutionState,
+  maxOutputBytes: number,
+  terminateOnMaxOutput: boolean,
+  treatMaxOutputAsSuccess: boolean,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    child.on('exit', (code) => {
+      state.exitCode = code
+      if (code !== 0 && !state.forcedTermination) {
+        reject(new Error(errorOutputForExit(state.stderrBuffer, code)))
+        return
+      }
+      if (state.outputLimitReached) {
+        if (!terminateOnMaxOutput || treatMaxOutputAsSuccess) {
+          resolve()
+          return
+        }
+        reject(new Error(`Command output exceeded ${String(maxOutputBytes)} bytes`))
+        return
+      }
+      if (code === 0) {
+        resolve()
+        return
+      }
+      reject(new Error(errorOutputForExit(state.stderrBuffer, code)))
+    })
+
+    child.on('error', (error) => {
+      reject(new Error(`Failed to spawn command: ${error.message}`))
+    })
+  })
+}
+
+function buildShellSuccessResult(
+  state: ShellExecutionState,
+  timeoutMs: number | null,
+  maxOutputBytes: number,
+  terminateOnMaxOutput: boolean,
+  emptyFallback: string,
+): ToolResult {
+  const output = thisCommandOutput(
+    state.outputBuffer,
+    state.stderrBuffer,
+    state.timedOut,
+    state.outputLimitReached,
+    timeoutMs,
+    maxOutputBytes,
+    terminateOnMaxOutput,
+  )
+  const exitCode = state.exitCode ?? undefined
+  return {
+    output: optionalOutput(output) ?? emptyFallback,
+    ...(exitCode === undefined ? {} : { exitCode }),
+  }
 }
 
 async function executeShellCommand(
@@ -182,6 +285,7 @@ async function executeShellCommand(
   const state: ShellExecutionState = {
     outputBuffer: '',
     stderrBuffer: '',
+    exitCode: null,
     timedOut: false,
     outputLimitReached: false,
     forcedTermination: false,
@@ -238,27 +342,13 @@ async function executeShellCommand(
         executionSignal.addEventListener('abort', abortHandler, { once: true })
         try {
           await Promise.all([
-            new Promise<void>((resolve, reject) => {
-              child.on('exit', (code) => {
-                if (state.outputLimitReached) {
-                  if (!terminateOnMaxOutput || input.treatMaxOutputAsSuccess === true) {
-                    resolve()
-                    return
-                  }
-                  reject(new Error(`Command output exceeded ${String(maxOutputBytes)} bytes`))
-                  return
-                }
-                if (code === 0) {
-                  resolve()
-                  return
-                }
-                reject(new Error(errorOutputForExit(state.stderrBuffer, code)))
-              })
-
-              child.on('error', (error) => {
-                reject(new Error(`Failed to spawn command: ${error.message}`))
-              })
-            }),
+            waitForShellChildExit(
+              child,
+              state,
+              maxOutputBytes,
+              terminateOnMaxOutput,
+              input.treatMaxOutputAsSuccess === true,
+            ),
             stdoutDone,
             stderrDone,
           ])
@@ -268,20 +358,13 @@ async function executeShellCommand(
       },
     })
 
-    const output = thisCommandOutput(
-      state.outputBuffer,
-      state.stderrBuffer,
-      state.timedOut,
-      state.outputLimitReached,
+    return buildShellSuccessResult(
+      state,
       timeoutMs,
       maxOutputBytes,
       terminateOnMaxOutput,
+      'Command completed with no output.',
     )
-    if (output.length > 0) {
-      return { output }
-    }
-
-    return { output: 'Command completed with no output.' }
   } catch (error) {
     if (error instanceof OrchestrationError && error.kind === 'timeout') {
       state.timedOut = true
@@ -290,16 +373,13 @@ async function executeShellCommand(
         timeoutMs,
       })
       if (input.treatTimeoutAsSuccess === true) {
-        const output = thisCommandOutput(
-          state.outputBuffer,
-          state.stderrBuffer,
-          state.timedOut,
-          state.outputLimitReached,
+        return buildShellSuccessResult(
+          state,
           timeoutMs,
           maxOutputBytes,
           terminateOnMaxOutput,
+          'Command timed out with no output.',
         )
-        return { output: optionalOutput(output) ?? 'Command timed out with no output.' }
       }
     }
 
@@ -317,9 +397,11 @@ async function executeShellCommand(
       errorMessage = error.message
     }
 
+    const exitCode = state.exitCode ?? undefined
     return {
       error: errorMessage,
       output: optionalOutput(output),
+      ...(exitCode === undefined ? {} : { exitCode }),
     }
   } finally {
     // Safety net for a still-running shell only: after a normal exit with

@@ -796,7 +796,7 @@ describe('OpenCode 2 server reuse', () => {
     expect(client.env.BITSENTRY_MCP_TOKEN).toBeUndefined()
   })
 
-  it('keeps access limits per server and never shares a server between incidents', async () => {
+  it('enforces runbook-only permissions across access levels and never shares a server between incidents', async () => {
     const { servers, clients } = mockOpenCode2Processes()
     const runTurn = async (agentSessionId: string, accessLevel: 'auto-accept-edits' | 'full-access') => {
       const { result, client } = await startTurn({ clients, agentSessionId, accessLevel })
@@ -809,12 +809,12 @@ describe('OpenCode 2 server reuse', () => {
     const fullAccessClient = await runTurn('incident-1', 'full-access')
     await runTurn('incident-2', 'auto-accept-edits')
 
-    expect(servers).toHaveLength(3)
+    expect(servers).toHaveLength(2)
     const permissionOf = (server: MockChildProcess) =>
       (JSON.parse(spawnOptions(server).env.OPENCODE_CONFIG_CONTENT ?? '{}') as { permission: Record<string, string> }).permission
     const restricted = permissionOf(servers[0])
     expect(restricted).toMatchObject({
-      bash: 'deny', task: 'deny', webfetch: 'deny', external_directory: 'deny', execute: 'deny', browser: 'deny', edit: 'allow',
+      bash: 'deny', task: 'deny', webfetch: 'deny', external_directory: 'deny', execute: 'deny', browser: 'deny', edit: 'deny', read: 'deny',
     })
     for (const hostTool of getHostTools()) {
       expect(restricted[`bitsentry_${hostTool.name}`]).toBe('allow')
@@ -823,10 +823,9 @@ describe('OpenCode 2 server reuse', () => {
       mcp: { bitsentry: { type: 'local', command: [process.execPath, MCP_ENDPOINT.args[0]] } },
     })
     expect(spawnOptions(reusedClient).args).not.toContain('--auto')
-    expect(Object.values(permissionOf(servers[1]))).toEqual(getHostTools().map(() => 'allow'))
-    expect(spawnOptions(fullAccessClient).args).toContain('--auto')
-    expect(permissionOf(servers[2])).toEqual(restricted)
-    expect(spawnOptions(servers[2]).env.BITSENTRY_MCP_TOKEN).not.toBe(spawnOptions(servers[0]).env.BITSENTRY_MCP_TOKEN)
+    expect(spawnOptions(fullAccessClient).args).not.toContain('--auto')
+    expect(permissionOf(servers[1])).toEqual(restricted)
+    expect(spawnOptions(servers[1]).env.BITSENTRY_MCP_TOKEN).not.toBe(spawnOptions(servers[0]).env.BITSENTRY_MCP_TOKEN)
     expect(mocks.execFile).toHaveBeenCalledTimes(1)
   })
 

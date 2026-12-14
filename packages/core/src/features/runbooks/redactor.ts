@@ -51,6 +51,10 @@ export class SecureRedactor {
       .sort((left, right) => right.value.length - left.value.length);
   }
 
+  get maxSecretLength(): number {
+    return this.replacements[0]?.value.length ?? 0;
+  }
+
   redactString(value: string): string {
     return this.replacements.reduce(
       (current, replacement) =>

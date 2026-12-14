@@ -79,9 +79,12 @@ function toRunbookReference(runbook: RunbookRecord): RunbookReference {
   };
 }
 
+let gatewayEventSequence = 0;
+
 function toExecutionEvent(event: ExecutionServiceEvent): DesktopRunbookExecutionEvent {
+  gatewayEventSequence += 1;
   return desktopRunbookExecutionEventSchema.parse({
-    eventId: `snapshot:${event.executionId}:${String(event.execution.snapshotVersion ?? 0)}`,
+    eventId: `snapshot:${event.executionId}:${String(event.execution.snapshotVersion ?? 0)}:${String(gatewayEventSequence)}`,
     occurredAt:
       event.execution.completedAt ??
       event.execution.lastActivityAt ??

@@ -58,15 +58,16 @@ export default defineConfig({
     ],
   },
   build: {
-    emptyOutDir: false,
+    emptyOutDir: true,
     outDir: resolve(__dirname, 'out/cli-bundle'),
     target: 'node20',
     sourcemap: false,
-    ssr: resolve(
-      __dirname,
-      '../../packages/desktop-cli/src/cli/desktop-runbooks-entry.ts',
-    ),
+    ssr: true,
     rollupOptions: {
+      input: resolve(
+        __dirname,
+        '../../packages/desktop-cli/src/cli/desktop-runbooks-entry.ts',
+      ),
       external: ['electron', 'better-sqlite3', '@napi-rs/keyring'],
       output: {
         entryFileNames: 'cli.js',

@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from "react";
+import React, { useMemo, useSyncExternalStore } from "react";
 import { themeSchema, type Theme, type ThemeProviderProps } from "./theme.types";
 import { ThemeContext } from "./ThemeContext";
 
@@ -44,8 +44,9 @@ export function toggleTheme() {
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const current = useSyncExternalStore(subscribeTheme, () => theme, () => theme);
+  const value = useMemo(() => ({ theme: current, toggleTheme }), [current]);
   return (
-    <ThemeContext.Provider value={{ theme: current, toggleTheme }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

@@ -67,7 +67,10 @@ describe('executeShellCommandTool', () => {
     const result = executeShellCommandTool.execute({ command }, context())
     queueMicrotask(() => exitChild(child, 0, null))
 
-    await expect(result).resolves.toEqual({ output: 'Command completed with no output.' })
+    await expect(result).resolves.toEqual({
+      output: 'Command completed with no output.',
+      exitCode: 0,
+    })
     expect(spawnMock).toHaveBeenCalledWith(command, expect.objectContaining({
       shell: true,
       detached: process.platform !== 'win32',
@@ -145,5 +148,114 @@ describe('executeShellCommandTool', () => {
     })
     expect(groupKill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
     expect(groupTerminated).toBe(true)
+  })
+
+  it('fails with the real exit code when output exceeds maxOutputBytes and terminateOnMaxOutput is false', async () => {
+    const child = createSpawnedShell()
+    spawnMock.mockReturnValue(child as ChildProcess)
+
+    const resultPromise = executeShellCommandTool.execute(
+      {
+        command: 'noisy-failing-command',
+        maxOutputBytes: 100,
+        terminateOnMaxOutput: false,
+        treatMaxOutputAsSuccess: true,
+      },
+      context(),
+    )
+
+    queueMicrotask(() => {
+      child.stdout.write('x'.repeat(250))
+      child.stderr.write('fatal error after lots of output')
+      exitChild(child, 2, null)
+    })
+
+    const result = await resultPromise
+    expect(result.error).toContain('fatal error after lots of output')
+    expect(result.exitCode).toBe(2)
+  })
+
+  it('succeeds with exitCode 0 when output exceeds maxOutputBytes and command exits 0', async () => {
+    const child = createSpawnedShell()
+    spawnMock.mockReturnValue(child as ChildProcess)
+
+    const resultPromise = executeShellCommandTool.execute(
+      {
+        command: 'noisy-ok-command',
+        maxOutputBytes: 100,
+        terminateOnMaxOutput: false,
+        treatMaxOutputAsSuccess: true,
+      },
+      context(),
+    )
+
+    queueMicrotask(() => {
+      child.stdout.write('y'.repeat(250))
+      exitChild(child, 0, null)
+    })
+
+    const result = await resultPromise
+    expect(result.error).toBeUndefined()
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain('showing only the most recent 100 bytes')
+  })
+
+  it('decodes multi-byte UTF-8 characters split across chunks without replacement characters', async () => {
+    const child = createSpawnedShell()
+    spawnMock.mockReturnValue(child as ChildProcess)
+    const rocket = Buffer.from('status: 🚀 ok', 'utf8')
+    const splitAt = rocket.indexOf(0xf0) + 2
+
+    const resultPromise = executeShellCommandTool.execute({ command: 'utf8-command' }, context())
+    queueMicrotask(() => {
+      child.stdout.write(rocket.subarray(0, splitAt))
+      child.stdout.write(rocket.subarray(splitAt))
+      exitChild(child, 0, null)
+    })
+
+    const result = await resultPromise
+    expect(result.error).toBeUndefined()
+    expect(result.output).toBe('status: 🚀 ok')
+    expect(result.output).not.toContain('\uFFFD')
+  })
+
+  it('strips secret environment variables before spawning shell commands', async () => {
+    const previousAnthropic = process.env.ANTHROPIC_API_KEY
+    const previousOpenAi = process.env.OPENAI_API_KEY
+    const previousMcpToken = process.env.BITSENTRY_HOST_MCP_TOKEN
+    const previousSafe = process.env.BITSENTRY_SAFE_TEST_FLAG
+    const previousAwsSecret = process.env.AWS_SECRET_ACCESS_KEY
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-secret'
+    process.env.OPENAI_API_KEY = 'sk-openai-secret'
+    process.env.BITSENTRY_HOST_MCP_TOKEN = 'mcp-secret'
+    process.env.BITSENTRY_SAFE_TEST_FLAG = 'keep-me'
+    process.env.AWS_SECRET_ACCESS_KEY = 'user-aws-secret'
+
+    try {
+      const child = createSpawnedShell()
+      spawnMock.mockReturnValue(child as ChildProcess)
+      const resultPromise = executeShellCommandTool.execute({ command: 'env' }, context())
+      queueMicrotask(() => exitChild(child, 0, null))
+      await resultPromise
+
+      const spawnOptions = spawnMock.mock.calls[0]?.[1] as { env: Record<string, string | undefined> }
+      expect(spawnOptions.env.ANTHROPIC_API_KEY).toBeUndefined()
+      expect(spawnOptions.env.OPENAI_API_KEY).toBeUndefined()
+      expect(spawnOptions.env.BITSENTRY_HOST_MCP_TOKEN).toBeUndefined()
+      expect(spawnOptions.env.BITSENTRY_SAFE_TEST_FLAG).toBe('keep-me')
+      expect(spawnOptions.env.AWS_SECRET_ACCESS_KEY).toBe('user-aws-secret')
+      expect(spawnOptions.env.CI).toBe('1')
+    } finally {
+      if (previousAnthropic === undefined) delete process.env.ANTHROPIC_API_KEY
+      else process.env.ANTHROPIC_API_KEY = previousAnthropic
+      if (previousOpenAi === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = previousOpenAi
+      if (previousMcpToken === undefined) delete process.env.BITSENTRY_HOST_MCP_TOKEN
+      else process.env.BITSENTRY_HOST_MCP_TOKEN = previousMcpToken
+      if (previousSafe === undefined) delete process.env.BITSENTRY_SAFE_TEST_FLAG
+      else process.env.BITSENTRY_SAFE_TEST_FLAG = previousSafe
+      if (previousAwsSecret === undefined) delete process.env.AWS_SECRET_ACCESS_KEY
+      else process.env.AWS_SECRET_ACCESS_KEY = previousAwsSecret
+    }
   })
 })

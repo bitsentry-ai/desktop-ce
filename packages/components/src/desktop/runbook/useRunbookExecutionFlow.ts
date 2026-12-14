@@ -9,11 +9,11 @@ import {
 } from "./editorStateHelpers";
 import { persistRunningRunResult } from "./storageHelpers";
 import type { TranslationFn } from "./types";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
-  DesktopRpcChannel,
   RunbookContextV1,
   RunbookRecord,
-} from "../../services";
+} from "../../services/contracts";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,

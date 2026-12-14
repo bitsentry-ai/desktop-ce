@@ -34,6 +34,9 @@ export interface RunbookActionParameter {
   defaultValue?: string;
   required?: boolean;
   secure?: boolean;
+  raw?: boolean;
+  allowedValues?: string[];
+  pattern?: string;
 }
 
 export type RunbookParameterValues = Record<string, string>;
@@ -394,6 +397,158 @@ export function findMissingRequiredRunbookParameters(
     if (meta.secure) secureKeys.push(key);
   }
   return { keys, secureKeys };
+}
+
+/** Validation violation for a supplied runbook parameter value. */
+export interface RunbookParameterValidationIssue {
+  key: string;
+  reason: string;
+}
+
+const MAX_PARAMETER_PATTERN_LENGTH = 256;
+const TEMPLATE_PARAM_KEY_PATTERN = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}|\$\{\s*params\.([A-Za-z_][\w.-]*)\s*\}/g;
+
+function extractActionTemplateStrings(action: RunbookActionRecord): string[] {
+  const values: string[] = [];
+  for (const field of [action.command, action.prompt, action.url, action.body, action.query]) {
+    if (typeof field === "string" && field.length > 0) {
+      values.push(field);
+    }
+  }
+  for (const header of action.headers ?? []) {
+    if (header.value.length > 0) values.push(header.value);
+  }
+  return values;
+}
+
+/** Collects all parameter keys declared on actions or referenced in action templates. */
+export function collectKnownRunbookParameterKeys(
+  runbook: Pick<RunbookRecord, "actions">,
+): Set<string> {
+  const keys = new Set<string>();
+  for (const action of runbook.actions) {
+    for (const parameter of action.parameters ?? []) {
+      keys.add(parameter.key);
+    }
+    for (const text of extractActionTemplateStrings(action)) {
+      for (const match of text.matchAll(TEMPLATE_PARAM_KEY_PATTERN)) {
+        const key = match[1] ?? match[2];
+        if (key !== undefined) keys.add(key);
+      }
+    }
+  }
+  return keys;
+}
+
+function collectDeclaredParametersByKey(
+  runbook: Pick<RunbookRecord, "actions">,
+): Map<string, RunbookActionParameter[]> {
+  const declaredByKey = new Map<string, RunbookActionParameter[]>();
+  for (const action of runbook.actions) {
+    for (const parameter of action.parameters ?? []) {
+      const existing = declaredByKey.get(parameter.key) ?? [];
+      existing.push(parameter);
+      declaredByKey.set(parameter.key, existing);
+    }
+  }
+  return declaredByKey;
+}
+
+function compileAnchoredPattern(pattern: string): RegExp | null {
+  if (pattern.length > MAX_PARAMETER_PATTERN_LENGTH) {
+    return null;
+  }
+  try {
+    return new RegExp(`^(?:${pattern})$`);
+  } catch {
+    return null;
+  }
+}
+
+function validateParameterAgainstDefinition(
+  key: string,
+  value: string,
+  definition: RunbookActionParameter,
+): RunbookParameterValidationIssue | null {
+  if (definition.required !== true && value === "") {
+    return null;
+  }
+
+  if (
+    Array.isArray(definition.allowedValues) &&
+    definition.allowedValues.length > 0 &&
+    !definition.allowedValues.includes(value)
+  ) {
+    return {
+      key,
+      reason: `must be one of: ${definition.allowedValues.join(", ")}`,
+    };
+  }
+
+  if (definition.pattern === undefined || definition.pattern.length === 0) {
+    return null;
+  }
+
+  const regex = compileAnchoredPattern(definition.pattern);
+  if (regex === null) {
+    return { key, reason: "has an invalid parameter validation pattern" };
+  }
+  if (!regex.test(value)) {
+    return {
+      key,
+      reason: `does not match required pattern ${definition.pattern}`,
+    };
+  }
+  return null;
+}
+
+function validateParameterAgainstDefinitions(
+  key: string,
+  value: string,
+  definitions: RunbookActionParameter[],
+): RunbookParameterValidationIssue | null {
+  for (const definition of definitions) {
+    const issue = validateParameterAgainstDefinition(key, value, definition);
+    if (issue !== null) return issue;
+  }
+  return null;
+}
+
+/** Validates supplied parameter values against declared runbook parameter schemas, enums, and safety constraints. */
+export function validateRunbookParameterValues(
+  runbook: Pick<RunbookRecord, "actions">,
+  parameterValues: RunbookParameterValues | undefined,
+  options: { rejectUnknownKeys?: boolean } = {},
+): RunbookParameterValidationIssue[] {
+  if (parameterValues === undefined) {
+    return [];
+  }
+
+  const declaredByKey = collectDeclaredParametersByKey(runbook);
+  const knownKeys = collectKnownRunbookParameterKeys(runbook);
+  const issues: RunbookParameterValidationIssue[] = [];
+
+  for (const [key, value] of Object.entries(parameterValues)) {
+    if (value.includes("\0")) {
+      issues.push({ key, reason: "must not contain null bytes" });
+      continue;
+    }
+
+    const definitions = declaredByKey.get(key);
+    if (definitions === undefined) {
+      if (options.rejectUnknownKeys === true && knownKeys.size > 0 && !knownKeys.has(key)) {
+        issues.push({ key, reason: "is not a declared parameter on this runbook" });
+      }
+      continue;
+    }
+
+    const issue = validateParameterAgainstDefinitions(key, value, definitions);
+    if (issue !== null) {
+      issues.push(issue);
+    }
+  }
+
+  return issues;
 }
 
 const RUNBOOK_EXECUTION_SOURCE_VALUES = [

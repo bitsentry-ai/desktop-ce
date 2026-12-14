@@ -8,13 +8,13 @@ import {
   modelCatalogProviderKeySchema,
   type ModelCatalogProviderKey,
 } from "@bitsentry-ce/core/features/llm/modelCatalog";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
-  DesktopRpcChannel,
   ErrorSourceRow,
   LLMProviderDto,
   PluginDescriptor,
   RunbookLlmProviderKey,
-} from "../../services";
+} from "../../services/contracts";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
 import { useDesktopProviderConfigs, type DesktopProviderConfigMap } from "../useDesktopProviderConfigs";
 

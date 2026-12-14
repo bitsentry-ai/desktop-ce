@@ -2683,19 +2683,26 @@ export class AgentRuntimeService {
     return [...baseInstructions, ...runbookInstructions].join('\n')
   }
 
-  private getAgentLoopToolDefinitions(session: AgentSession) {
+  private isCapabilityToolAllowed(session: AgentSession, toolName: string): boolean {
     const hasShellAction = session.runbookContext?.actions.some((action) => action.type === 'shell') ?? false
     const hasHttpAction = session.runbookContext?.actions.some((action) => action.type === 'http') ?? false
-    const isApiProviderWithSafeAccess = isApiProviderWithSafeTools(session)
-    const sshToolNames = ['ssh_journal_query', 'list_log_sources', 'get_checkpoint']
+    if (this.hasRunbookTools() && (toolName === 'execute_shell_command' || toolName === 'execute_http_request')) {
+      return false
+    }
+    if (isApiProviderWithSafeTools(session) && API_ACCESS_RESTRICTED_TOOL_NAMES.has(toolName)) {
+      return false
+    }
+    if (toolName === 'execute_shell_command') return hasShellAction
+    if (toolName === 'execute_http_request') return hasHttpAction
+    if (toolName === 'ssh_journal_query' || toolName === 'list_log_sources' || toolName === 'get_checkpoint') {
+      return hasShellAction
+    }
+    return !this.hasRunbookTools()
+  }
+
+  private getAgentLoopToolDefinitions(session: AgentSession) {
     return getAllToolDefinitions()
-      .filter((tool) => {
-        if (isApiProviderWithSafeAccess && API_ACCESS_RESTRICTED_TOOL_NAMES.has(tool.name)) return false
-        if (tool.name === 'execute_shell_command') return hasShellAction
-        if (tool.name === 'execute_http_request') return hasHttpAction
-        if (sshToolNames.includes(tool.name)) return hasShellAction
-        return true
-      })
+      .filter((tool) => this.isCapabilityToolAllowed(session, tool.name))
       .map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -3519,6 +3526,13 @@ export class AgentRuntimeService {
       if (isApiProviderWithSafeTools(session) && API_ACCESS_RESTRICTED_TOOL_NAMES.has(toolName)) {
         emitToolStart()
         throw new Error(`Tool ${toolName} is unavailable to API providers in Safe Tools mode`)
+      }
+
+      if (!this.isCapabilityToolAllowed(session, toolName)) {
+        emitToolStart()
+        throw new Error(
+          `Tool ${toolName} is unavailable in incident chat. Use BitSentry runbook tools instead.`,
+        )
       }
 
       const toolDef = getTool(toolName)

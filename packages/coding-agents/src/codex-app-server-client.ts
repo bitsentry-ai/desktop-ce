@@ -5,6 +5,7 @@ import readline from 'readline'
 import { EventEmitter } from 'events'
 import { codingAgentsLogger as log } from './logger.js'
 import { createCodingAgentsProcessEnv } from './createCodingAgentsProcessEnv.js'
+import { asRecord, attachUtf8DataListener, readStringField } from './subprocess-stream.js'
 import { terminateProcessTree } from '@bitsentry-ce/core/features/agent-runtime/shared/local-process'
 
 const REQUEST_TIMEOUT_MS = 300_000
@@ -44,26 +45,8 @@ interface JsonRpcNotification {
   params?: unknown
 }
 
-function asRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined
-  }
-  return Object.fromEntries(Object.entries(value))
-}
-
 function readJsonRpcId(value: unknown): JsonRpcId | undefined {
   if (typeof value === 'number' || typeof value === 'string') {
-    return value
-  }
-  return undefined
-}
-
-function readStringField(
-  record: JsonObject,
-  key: string,
-): string | undefined {
-  const value = record[key]
-  if (typeof value === 'string' && value.length > 0) {
     return value
   }
   return undefined
@@ -115,8 +98,7 @@ export class CodexAppServerClient extends EventEmitter {
 
     this.output = readline.createInterface({ input: this.child.stdout })
 
-    this.child.stderr.on('data', (chunk: Buffer) => {
-      const text = chunk.toString()
+    attachUtf8DataListener(this.child.stderr, (text) => {
       this.stderrLength += text.length
       this.stderrBuffer = (this.stderrBuffer + text).slice(-MAX_STDERR_BUFFER)
     })

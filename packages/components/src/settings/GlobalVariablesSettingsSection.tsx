@@ -6,8 +6,8 @@ import {
   useDeleteGlobalVariable,
   useGlobalVariables,
   useUpdateGlobalVariable,
-  type GlobalVariable,
-} from "../services";
+} from "../services/hooks";
+import type { GlobalVariable } from "../services/contracts";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { useToast } from "../hooks/use-toast";

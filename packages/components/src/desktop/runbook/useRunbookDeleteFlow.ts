@@ -1,7 +1,8 @@
 import type { JsonInputObject } from '../../json.types'
 import { useCallback, useRef, useState } from "react";
 
-import type { DesktopRpcChannel, RunbookRecord } from "../../services";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
+import type { RunbookRecord } from "../../services/contracts";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,

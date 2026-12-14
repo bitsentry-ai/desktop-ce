@@ -22,25 +22,91 @@ function emptyStore(): CredentialsFile {
   return { version: 1, sources: {} };
 }
 
+function isEnoentError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "ENOENT"
+  );
+}
+
+/** Raised when the error-source credentials store cannot be read or parsed. */
+export class ErrorSourceCredentialsReadError extends Error {
+  readonly corrupt: boolean;
+
+  constructor(message: string, options?: { cause?: unknown; corrupt?: boolean }) {
+    super(message, options);
+    this.name = "ErrorSourceCredentialsReadError";
+    this.corrupt = options?.corrupt === true;
+  }
+}
+
+/** Raised when OS keychain / safeStorage encryption is unavailable. */
+export class ErrorSourceCredentialsKeychainError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ErrorSourceCredentialsKeychainError";
+  }
+}
+
+/** Raised when stored error-source credentials fail decryption or decoding. */
+export class ErrorSourceCredentialsDecryptError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ErrorSourceCredentialsDecryptError";
+  }
+}
+
 async function readStore(storePath: string): Promise<CredentialsFile> {
+  let raw: string;
   try {
-    const parsed = JSON.parse(await readFile(storePath, "utf8")) as Partial<CredentialsFile>;
-    return { version: 1, sources: parsed.sources ?? {} };
-  } catch {
-    return emptyStore();
+    raw = await readFile(storePath, "utf8");
+  } catch (error) {
+    if (isEnoentError(error)) {
+      return emptyStore();
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ErrorSourceCredentialsReadError(
+      `Failed to read error-source credentials store: ${detail}`,
+      { cause: error },
+    );
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("Expected credentials store root to be an object.");
+    }
+    const sources = (parsed as Partial<CredentialsFile>).sources;
+    if (sources !== undefined && (typeof sources !== "object" || sources === null || Array.isArray(sources))) {
+      throw new Error("Expected credentials store sources to be an object.");
+    }
+    return { version: 1, sources: sources ?? {} };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ErrorSourceCredentialsReadError(
+      `Failed to parse error-source credentials store: ${detail}`,
+      { cause: error, corrupt: true },
+    );
   }
 }
 
 async function writeStore(storePath: string, data: CredentialsFile): Promise<void> {
   await mkdir(path.dirname(storePath), { recursive: true });
   const temporaryPath = `${storePath}.tmp-${String(process.pid)}-${String(Date.now())}`;
-  await writeFile(temporaryPath, JSON.stringify(data), { encoding: "utf8", mode: 0o600 });
   try {
-    await rename(temporaryPath, storePath);
+    await writeFile(temporaryPath, JSON.stringify(data), { encoding: "utf8", mode: 0o600 });
+    try {
+      await rename(temporaryPath, storePath);
+    } catch (error) {
+      if (process.platform !== "win32") throw error;
+      await rm(storePath, { force: true });
+      await rename(temporaryPath, storePath);
+    }
   } catch (error) {
-    if (process.platform !== "win32") throw error;
-    await rm(storePath, { force: true });
-    await rename(temporaryPath, storePath);
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -48,6 +114,19 @@ export interface ErrorSourceCredentialEncryption {
   isEncryptionAvailable(): boolean
   encryptString(value: string): Buffer
   decryptString(value: Buffer): string
+}
+
+async function readStoreForWrite(storePath: string): Promise<CredentialsFile> {
+  try {
+    return await readStore(storePath);
+  } catch (error) {
+    if (!(error instanceof ErrorSourceCredentialsReadError) || !error.corrupt) {
+      throw error;
+    }
+    const quarantinePath = `${storePath}.corrupt-${String(Date.now())}`;
+    await rename(storePath, quarantinePath).catch(() => undefined);
+    return emptyStore();
+  }
 }
 
 export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreContract {
@@ -63,7 +142,9 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
 
   private assertEncryptionAvailable(): void {
     if (!this.encryption.isEncryptionAvailable()) {
-      throw new Error("Error-source credential encryption is unavailable on this device.");
+      throw new ErrorSourceCredentialsKeychainError(
+        "Error-source credential encryption is unavailable on this device.",
+      );
     }
   }
 
@@ -82,24 +163,31 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
   }
 
   async get(sourceId: string): Promise<ErrorSourceCredentials> {
-    const record = (await readStore(this.storePath)).sources[sourceId];
+    const store = await readStore(this.storePath);
+    if (!Object.hasOwn(store.sources, sourceId)) return { accessToken: null, refreshToken: null };
+    const record = store.sources[sourceId];
     if (record === undefined) return { accessToken: null, refreshToken: null };
+    this.assertEncryptionAvailable();
     try {
-      this.assertEncryptionAvailable();
-      const parsed = JSON.parse(this.encryption.decryptString(Buffer.from(record.encryptedValue, "base64"))) as Partial<ErrorSourceCredentials>;
+      const decrypted = this.encryption.decryptString(Buffer.from(record.encryptedValue, "base64"));
+      const parsed = JSON.parse(decrypted) as Partial<ErrorSourceCredentials>;
       return {
         accessToken: typeof parsed.accessToken === "string" && parsed.accessToken.trim().length > 0 ? parsed.accessToken : null,
         refreshToken: typeof parsed.refreshToken === "string" && parsed.refreshToken.trim().length > 0 ? parsed.refreshToken : null,
       };
-    } catch {
-      return { accessToken: null, refreshToken: null };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new ErrorSourceCredentialsDecryptError(
+        `Failed to decrypt error-source credentials for "${sourceId}": ${detail}`,
+        { cause: error },
+      );
     }
   }
 
   async set(sourceId: string, credentials: ErrorSourceCredentials): Promise<void> {
     this.assertEncryptionAvailable();
     await this.withSerializedWrite(async () => {
-      const store = await readStore(this.storePath);
+      const store = await readStoreForWrite(this.storePath);
       if (credentials.accessToken === null && credentials.refreshToken === null) {
         store.sources = removeCredential(store.sources, sourceId);
       } else {
@@ -113,8 +201,8 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
 
   async clear(sourceId: string): Promise<void> {
     await this.withSerializedWrite(async () => {
-      const store = await readStore(this.storePath);
-      if (store.sources[sourceId] === undefined) return;
+      const store = await readStoreForWrite(this.storePath);
+      if (!Object.hasOwn(store.sources, sourceId)) return;
       store.sources = removeCredential(store.sources, sourceId);
       await writeStore(this.storePath, store);
     });

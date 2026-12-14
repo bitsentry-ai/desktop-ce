@@ -13,7 +13,7 @@ import type {
   RunbookExportArtifactV1,
   RunbookImportOptions,
   RunbookImportSummary,
-} from "@bitsentry-ce/components/services";
+} from "../services/contracts";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { ReactNode } from "react";
 

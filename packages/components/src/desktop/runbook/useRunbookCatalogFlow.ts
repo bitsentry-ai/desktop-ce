@@ -10,7 +10,8 @@ import {
 } from "react";
 
 import { preserveDraftActions } from "@bitsentry-ce/core";
-import type { DesktopRpcChannel, RunbookRecord } from "../../services";
+import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
+import type { RunbookRecord } from "../../services/contracts";
 import { getActiveEditingRunbook, cloneRunbook } from "./runbookRecordHelpers";
 import {
   readStoredRunbooks,

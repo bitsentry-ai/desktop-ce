@@ -48,4 +48,26 @@ describe('runbook execution events', () => {
 
     expect(seen.map((execution) => [execution.status, execution.steps.map((step) => step.output)])).toEqual([['running', ['a']], ['completed', ['done']]])
   })
+
+  it('applies same-version streaming step deltas while running and drops them once terminal', () => {
+    const handlers: Array<(event: Event) => void> = []
+    const emit = (event: Event) => { for (const handler of handlers) handler(event) }
+    const getExecution = vi.fn(async () => null)
+    const seen: Execution[] = []
+    subscribeToFullExecutions<Execution>((handler) => { handlers.push(handler); return () => undefined }, getExecution, (event) => { seen.push(event.execution) })
+
+    emit(full(2, ['line 1']))
+    emit(flush(2, 0, 'line 1\nline 2'))
+    emit(flush(2, 0, 'line 1\nline 2\nline 3'))
+    emit(full(3, ['final'], 'completed'))
+    emit(flush(3, 0, 'late delta'))
+
+    expect(seen.map((execution) => execution.steps.map((step) => step.output))).toEqual([
+      ['line 1'],
+      ['line 1\nline 2'],
+      ['line 1\nline 2\nline 3'],
+      ['final'],
+    ])
+    expect(getExecution).not.toHaveBeenCalled()
+  })
 })

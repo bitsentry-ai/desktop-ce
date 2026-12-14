@@ -76,6 +76,7 @@ import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/e
 import { SqliteRunbookResultStore } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-result.store'
 import { SqliteRunbookAuthoringProposalStore } from '@bitsentry-ce/core/features/runbooks'
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
+import { setSshControlBaseDirectory } from '@bitsentry-ce/core/features/agent-runtime/capabilities/ssh-journal-query.capability'
 import { SqliteErrorSourcesRepositoryAdapter } from '@bitsentry-ce/core/features/error-sources/desktop-sqlite-error-sources.adapter'
 import { createDesktopErrorSourcesHandlers, stopDesktopErrorSourcesSyncScheduler } from '@bitsentry-ce/core/features/error-sources/desktop-error-sources.handlers'
 import { AgentRuntimeService } from '@bitsentry-ce/desktop-cli/runtime/desktop-agent-runtime'
@@ -456,9 +457,35 @@ app.on('before-quit', (event) => {
   })
 })
 
+const STARTUP_TASK_TIMEOUT_MS = 10_000
+
+async function runBoundedStartupTask<T>(
+  label: string,
+  operation: () => Promise<T>,
+  timeoutMs = STARTUP_TASK_TIMEOUT_MS,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label} timed out after ${String(timeoutMs)}ms`))
+        }, timeoutMs)
+      }),
+    ])
+  } catch (error) {
+    log.warn('[main] Bounded startup task failed', { label }, error)
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 app
   .whenReady()
   .then(async () => {
+    const startupStartedAt = Date.now()
     log.info(formatDesktopStartupFingerprint(buildGitSha, new Date().toISOString()))
 
     // Set app name and dock icon (overrides default Electron branding in dev)
@@ -477,13 +504,19 @@ app
     createSplashWindow()
 
     try {
-      // Initialize database and compose services before creating window
-      const db = await initializeDatabase()
-      await initSentryIfEnabled(db)
-
-      services = await composeServices(db)
-      const desktopServices = services
       const userDataPath = app.getPath('userData')
+      setSshControlBaseDirectory(userDataPath)
+
+      // Initialize database, then run Sentry init and service composition in parallel
+      const db = await initializeDatabase()
+      const dbReadyMs = Date.now() - startupStartedAt
+      const [, composedServices] = await Promise.all([
+        runBoundedStartupTask('initSentryIfEnabled', () => initSentryIfEnabled(db)),
+        composeServices(db),
+      ])
+      services = composedServices
+      const desktopServices = services
+      const servicesReadyMs = Date.now() - startupStartedAt
       const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath, safeStorage)
       const pluginCredentialsStore = new LocalPluginCredentialsStore(userDataPath)
       const pluginRuntime = createDesktopNodePluginRuntimeService(
@@ -518,23 +551,7 @@ app
         errorSourceCredentialsStore,
       )
       const runbookResultStore = new SqliteRunbookResultStore(db)
-      // Best-effort startup maintenance: never let recovery of a stale runbook
-      // row prevent the app from launching.
-      try {
-        await runbookResultStore.markStaleRunningSessionsFailed({
-          onRowError: (error, context) => {
-            log.error(
-              "[runbooks] Stale-session recovery skipped result",
-              { resultId: context.resultId, executionId: context.executionId },
-              error,
-            )
-          },
-        })
-      } catch (error) {
-        log.error('[runbooks] Stale-session recovery failed:', error)
-      }
       localAiProvider = new CodingAgentsProviderService(db)
-      await localAiProvider.loadSettings()
       registerCodingAgentsHandlers(ipcMain, localAiProvider)
       registerDesktopManagedLlmModelHandler(ipcMain)
       agentLlmAdapter.setLocalAiProvider(localAiProvider)
@@ -562,7 +579,7 @@ app
       }, { edition: 'ce', runbookGateway })
       dispatcher.registerAll(runbookHandlers)
       localRunbookExecutionHost = new LocalRunbookExecutionHost({
-        userDataPath: app.getPath('userData'),
+        userDataPath,
         runtime: {
           listRunbooks: () => runbookHandlers['runbooks:list'](),
           deleteRunbook: (runbookId) => runbookHandlers['runbooks:delete']({ id: runbookId }),
@@ -598,7 +615,6 @@ app
           },
         },
       })
-      await localRunbookExecutionHost.start()
       dispatcher.registerAll(createDesktopStateHandlers(db))
       dispatcher.registerAll(
         createDesktopDialogHandlers({
@@ -689,9 +705,6 @@ app
         return { ok: true }
       })
 
-      // Initialize settings defaults after registration
-      await desktopServices.settingsUseCases.initializeDefaults(1)
-
       const upsertSetting = async (
         key: string,
         value: string,
@@ -705,23 +718,6 @@ app
           create: { key, value, type, description, createdAt: now, updatedAt: now },
         })
       }
-
-      // Start job runtime with recovery
-      await desktopServices.jobRuntime.resumePending()
-      desktopServices.jobRuntime.start()
-
-      // Pause/resume job runtime on system suspend/resume
-      powerMonitor.on('suspend', () => {
-        services?.jobRuntime.pause()
-      })
-      powerMonitor.on('resume', () => {
-        services?.jobRuntime.resume()
-      })
-
-      log.debug("[main] Registered IPC channels", {
-        count: dispatcher.getRegisteredChannels().length,
-      })
-      await writeStartupDiagnosticsArtifact(desktopServices, dispatcher)
 
       ipcMain.handle('bitsentry:llm:getProviders', async () => {
         const primarySetting = await db.setting.findUnique({ where: { key: 'llm.provider' } })
@@ -792,13 +788,59 @@ app
         return { ok: true }
       })
 
+      // Register the tRPC IPC handler BEFORE creating the window so early renderer RPCs never race startup.
+      const trpcIpcHandler = createIPCHandler({
+        router: createDesktopTrpcRouter(dispatcher),
+        windows: [],
+      })
+
+      const activeLocalAiProvider = localAiProvider
+      const activeLocalRunbookExecutionHost = localRunbookExecutionHost
+      // Run SQLite startup recovery and defaults sequentially so DbClient.$transaction
+      // calls never interleave on the shared better-sqlite3 connection.
+      await runBoundedStartupTask('markStaleRunningSessionsFailed', () =>
+        runbookResultStore.markStaleRunningSessionsFailed({
+          onRowError: (error, context) => {
+            log.error(
+              "[runbooks] Stale-session recovery skipped result",
+              { resultId: context.resultId, executionId: context.executionId },
+              error,
+            )
+          },
+        }),
+      )
+      await desktopServices.settingsUseCases.initializeDefaults(1)
+      await runBoundedStartupTask('localAiProvider.loadSettings', () => activeLocalAiProvider.loadSettings())
+      await desktopServices.jobRuntime.resumePending()
+      await runBoundedStartupTask('localRunbookExecutionHost.start', () => activeLocalRunbookExecutionHost.start())
+
+      desktopServices.jobRuntime.start()
+
+      // Pause/resume job runtime on system suspend/resume
+      powerMonitor.on('suspend', () => {
+        services?.jobRuntime.pause()
+      })
+      powerMonitor.on('resume', () => {
+        services?.jobRuntime.resume()
+      })
+
+      log.debug("[main] Registered IPC channels", {
+        count: dispatcher.getRegisteredChannels().length,
+      })
+      void writeStartupDiagnosticsArtifact(desktopServices, dispatcher)
+
+      const ipcReadyMs = Date.now() - startupStartedAt
       await createWindow()
-      if (desktopShell.mainWindow !== null) {
-        createIPCHandler({
-          router: createDesktopTrpcRouter(dispatcher),
-          windows: [getBrowserWindow()].filter((window): window is BrowserWindow => window !== null),
-        })
+      const mainWindow = getBrowserWindow()
+      if (mainWindow !== null) {
+        trpcIpcHandler.attachWindow(mainWindow)
       }
+      log.info('[main] Startup timing', {
+        dbReadyMs,
+        servicesReadyMs,
+        ipcReadyMs,
+        windowReadyMs: Date.now() - startupStartedAt,
+      })
 
       if (isSmokeTest && isRunbookSmokeScenario) {
         await waitForRendererReady()
@@ -839,7 +881,18 @@ app
       }
 
       app.on('activate', () => {
-        if (desktopShell.mainWindow === null) void createWindow()
+        if (desktopShell.mainWindow === null) {
+          void createWindow()
+            .then(() => {
+              const reopened = getBrowserWindow()
+              if (reopened !== null) {
+                trpcIpcHandler.attachWindow(reopened)
+              }
+            })
+            .catch((error: unknown) => {
+              log.error('[main] Failed to recreate window on activate', error)
+            })
+        }
       })
     } catch (error) {
       closeSplashWindow()

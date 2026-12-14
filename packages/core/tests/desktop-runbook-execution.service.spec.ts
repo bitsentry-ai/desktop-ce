@@ -154,7 +154,7 @@ describe('RunbookExecutionService lifecycle', () => {
       externalSourceQueryExecutor,
       resultStore,
       () => null,
-      undefined,
+      { edition: 'ce' },
       undefined,
       {} as never,
     )
@@ -201,7 +201,7 @@ describe('RunbookExecutionService lifecycle', () => {
       {} as never,
       resultStore,
       () => null,
-      undefined,
+      { edition: 'ce' },
       undefined,
       {} as never,
     )
@@ -214,7 +214,7 @@ describe('RunbookExecutionService lifecycle', () => {
     const service = new RunbookExecutionService(
       {} as never, {} as never, {} as never, {} as never,
       createInMemoryResultStore(async () => false), () => null,
-      undefined, undefined, {} as never,
+      { edition: 'ce' }, undefined, {} as never,
     )
 
     await expect(service.cancel(randomUUID())).rejects.toThrow('is no longer cancellable')
@@ -232,7 +232,7 @@ describe('RunbookExecutionService lifecycle', () => {
     })
     const service = new RunbookExecutionService(
       {} as never, {} as never, {} as never, {} as never, resultStore,
-      () => null, undefined, undefined, {} as never,
+      () => null, { edition: 'ce' }, undefined, {} as never,
     )
 
     await expect(service.cancel(executionId)).resolves.toBeUndefined()
@@ -253,7 +253,7 @@ describe('RunbookExecutionService lifecycle', () => {
       {} as never,
       createInMemoryResultStore(async () => false),
       () => null,
-      undefined,
+      { edition: 'ce' },
       undefined,
       {} as never,
     )
@@ -283,7 +283,7 @@ describe('RunbookExecutionService lifecycle', () => {
       {} as never,
       createInMemoryResultStore(async () => true),
       () => null,
-      undefined,
+      { edition: 'ce' },
       undefined,
       {} as never,
     )
@@ -348,7 +348,7 @@ describe('RunbookExecutionService plugin steps', () => {
       { execute: () => { throw new Error('External source executor should not be used for plugin runbook execution') } } as never,
       createInMemoryResultStore(async () => false),
       () => null,
-      undefined,
+      { edition: 'ce' },
       undefined,
       pluginRuntime,
     )
@@ -514,5 +514,136 @@ exports.plugin = {
       },
     })
     expect(JSON.parse(String(init?.body))).toEqual({ title: issue.title, body: issue.body })
+  })
+
+  it('requires an explicit edition instead of defaulting to pro', () => {
+    expect(() => new RunbookExecutionService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      createInMemoryResultStore(async () => false),
+      () => null,
+      undefined as never,
+      undefined,
+      {} as never,
+    )).toThrow("explicit edition ('ce' or 'pro')")
+  })
+
+  it('fails a shell step with its real exitCode when output exceeds 50 KB', async () => {
+    const executeSpy = vi.spyOn(executeShellCommandTool, 'execute').mockImplementation(
+      async (_input, context) => {
+        context.onChunk('a'.repeat(55_000))
+        return {
+          error: 'Command exited with code 3',
+          output: 'a'.repeat(50_000),
+          exitCode: 3,
+        }
+      },
+    )
+    const runbook = makeShellRunbook()
+    const service = new RunbookExecutionService(
+      { getRunbookOrThrow: async () => runbook } as never,
+      { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+      {} as RunbookExecutionLlmAdapter,
+      {} as never,
+      createInMemoryResultStore(async () => false),
+      () => null,
+      { edition: 'ce' },
+      undefined,
+      {} as never,
+    )
+    try {
+      const { executionId } = await service.start(runbook.id)
+      const execution = await service.waitForCompletion(executionId, { timeoutMs: 2_000 })
+      expect(execution?.status).toBe('failed')
+      expect(execution?.steps[0]).toMatchObject({
+        status: 'failed',
+        exitCode: 3,
+        metadata: { exitCode: 3 },
+      })
+    } finally {
+      executeSpy.mockRestore()
+      await service.destroy()
+    }
+  })
+
+  it('redacts secrets spanning the 50 KB tail boundary before trimming output', async () => {
+    const secret = 'SUPER_SECRET_TOKEN_BOUNDARY_987654321'
+    const executeSpy = vi.spyOn(executeShellCommandTool, 'execute').mockImplementation(
+      async (_input, context) => {
+        context.onChunk('x'.repeat(2_000))
+        context.onChunk(secret)
+        context.onChunk('y'.repeat(49_985))
+        return { output: 'ignored-because-chunks-streamed', exitCode: 0 }
+      },
+    )
+    const runbook: RunbookRecord = {
+      ...makeShellRunbook(),
+      actions: [{
+        id: 'step-secret',
+        type: 'shell',
+        title: 'Secret stream',
+        command: 'echo {{api_token}}',
+        parameters: [{ id: 'p-secret', key: 'api_token', secure: true }],
+      }],
+    }
+    const service = new RunbookExecutionService(
+      { getRunbookOrThrow: async () => runbook } as never,
+      { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+      {} as RunbookExecutionLlmAdapter,
+      {} as never,
+      createInMemoryResultStore(async () => false),
+      () => null,
+      { edition: 'ce' },
+      undefined,
+      {} as never,
+    )
+    try {
+      const { executionId } = await service.start(runbook.id, {
+        parameterValues: { api_token: secret },
+      })
+      const execution = await service.waitForCompletion(executionId, { timeoutMs: 2_000 })
+      expect(execution?.status).toBe('completed')
+      expect(execution?.steps[0]?.output).not.toContain('987654321')
+      expect(execution?.steps[0]?.output).not.toContain(secret)
+    } finally {
+      executeSpy.mockRestore()
+      await service.destroy()
+    }
+  })
+
+  it('awaits active shell termination before destroy() resolves', async () => {
+    let childTerminated = false
+    const executeSpy = vi.spyOn(executeShellCommandTool, 'execute').mockImplementation(
+      async (_input, context) => await new Promise((resolve) => {
+        context.signal.addEventListener('abort', () => {
+          setTimeout(() => {
+            childTerminated = true
+            resolve({ error: 'Shell command cancelled' })
+          }, 40)
+        }, { once: true })
+      }),
+    )
+    const runbook = makeShellRunbook()
+    const service = new RunbookExecutionService(
+      { getRunbookOrThrow: async () => runbook } as never,
+      { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+      {} as RunbookExecutionLlmAdapter,
+      {} as never,
+      createInMemoryResultStore(async () => false),
+      () => null,
+      { edition: 'ce' },
+      undefined,
+      {} as never,
+    )
+    try {
+      await service.start(runbook.id)
+      await waitFor(() => executeSpy.mock.calls.length === 1)
+      await service.destroy()
+      expect(childTerminated).toBe(true)
+    } finally {
+      executeSpy.mockRestore()
+    }
   })
 })

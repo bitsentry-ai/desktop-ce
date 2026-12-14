@@ -1,7 +1,8 @@
 import { createTRPCClient, type TRPCClient } from '@trpc/client'
-import type { DesktopTrpcRouter } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
+import type { DesktopIpcResult, DesktopTrpcRouter } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
+import { isDesktopQueryChannel } from '@bitsentry-ce/core/features/desktop/desktop-ipc-contract'
 import { ipcLink } from 'electron-trpc/renderer'
-import { configureDesktopIpcClientRuntime } from '../services'
+import { configureDesktopIpcClientRuntime } from '../services/desktop-ipc-client'
 import { captureDesktopAnalyticsEvent } from './DesktopPosthogRenderer'
 
 let trpcClient: TRPCClient<DesktopTrpcRouter> | null = null
@@ -15,7 +16,21 @@ function getTrpcClient(): TRPCClient<DesktopTrpcRouter> {
   return trpcClient
 }
 
+interface CallableDesktopTrpcProcedure {
+  query?: (input: unknown) => Promise<DesktopIpcResult>
+  mutate?: (input: unknown) => Promise<DesktopIpcResult>
+}
+
 export const { ipcInvoke } = configureDesktopIpcClientRuntime({
   captureDesktopAnalyticsEvent,
-  invokeMutation: (channel, payload) => getTrpcClient()[channel].mutate(payload),
+  invokeMutation: (channel, payload) => {
+    const procedure = getTrpcClient()[channel] as CallableDesktopTrpcProcedure
+    if (isDesktopQueryChannel(channel) && typeof procedure.query === 'function') {
+      return procedure.query(payload)
+    }
+    if (typeof procedure.mutate === 'function') {
+      return procedure.mutate(payload)
+    }
+    throw new Error(`tRPC procedure "${channel}" is not callable`)
+  },
 })

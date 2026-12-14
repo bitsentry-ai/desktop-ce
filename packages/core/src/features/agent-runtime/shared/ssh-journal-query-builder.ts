@@ -146,6 +146,13 @@ function appendJournalLimitArgs(journalParts: string[], input: SshJournalQueryIn
   }
 }
 
+const SAFE_SSH_USERNAME_PATTERN = /^\w[\w.-]*$/
+const SAFE_SSH_HOST_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/
+
+export interface SshJournalctlCommandOptions {
+  controlPath?: string
+}
+
 /**
  * Builds allowlisted SSH + journalctl command arguments from validated inputs.
  *
@@ -157,16 +164,39 @@ function appendJournalLimitArgs(journalParts: string[], input: SshJournalQueryIn
  * - guardrail: always includes -o json for structured output
  *
  * @param input - Validated SSH journal query input
+ * @param options - Optional SSH multiplexing configuration
  * @returns Command args with safe display string
  */
-export function buildSshJournalctlCommand(input: SshJournalQueryInput): SshJournalctlCommand {
-  const args: string[] = []
+export function buildSshJournalctlCommand(
+  input: SshJournalQueryInput,
+  options?: SshJournalctlCommandOptions,
+): SshJournalctlCommand {
+  if (!SAFE_SSH_USERNAME_PATTERN.test(input.username)) {
+    throw new Error('Invalid SSH username: must start with an alphanumeric character or underscore')
+  }
+  if (!SAFE_SSH_HOST_PATTERN.test(input.host)) {
+    throw new Error('Invalid SSH hostname format')
+  }
 
-  args.push('-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes')
+  const args: string[] = [
+    '-o', 'ConnectTimeout=10',
+    '-o', 'BatchMode=yes',
+    '-o', 'ServerAliveInterval=5',
+    '-o', 'ServerAliveCountMax=2',
+  ]
+
+  if (options?.controlPath !== undefined && options.controlPath.length > 0) {
+    args.push(
+      '-o', 'ControlMaster=auto',
+      '-o', `ControlPath=${options.controlPath}`,
+      '-o', 'ControlPersist=60',
+    )
+  }
+
   appendSshPortArg(args, input)
 
   const target = `${input.username}@${input.host}`
-  args.push(target)
+  args.push('--', target)
 
   // guardrail: always use JSON output for structured parsing by agent
   const journalParts: string[] = ['journalctl', '--no-pager', '--output', 'json', '--since', shellEscape(input.since)]

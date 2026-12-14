@@ -571,6 +571,23 @@ function normalizeRunbookParameters(
       normalizedParameter.secure = true;
     }
 
+    if (parameter.raw === true) {
+      normalizedParameter.raw = true;
+    }
+
+    if (Array.isArray(parameter.allowedValues)) {
+      const allowedValues = parameter.allowedValues.filter(
+        (entry): entry is string => typeof entry === "string",
+      );
+      if (allowedValues.length > 0) {
+        normalizedParameter.allowedValues = allowedValues;
+      }
+    }
+
+    if (typeof parameter.pattern === "string" && parameter.pattern.length > 0) {
+      normalizedParameter.pattern = parameter.pattern;
+    }
+
     return [normalizedParameter];
   });
 

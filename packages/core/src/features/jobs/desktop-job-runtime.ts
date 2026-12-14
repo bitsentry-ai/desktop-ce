@@ -58,7 +58,9 @@ export interface UpsertScheduleOptions {
 
 export type JobHandler = (payload: unknown, signal: AbortSignal) => Promise<JsonValue> | Promise<void>
 
-const TICK_INTERVAL_MS = 2000
+const MAX_WAKE_DELAY_MS = 60 * 60 * 1000
+const SAFETY_WAKE_INTERVAL_MS = 30_000
+const ERROR_RETRY_DELAY_MS = 5_000
 const MAX_CONCURRENT = 2
 const DEFAULT_MAX_ATTEMPTS = 3
 const DEFAULT_TIMEOUT_MS = 300_000
@@ -225,7 +227,9 @@ export class DesktopJobRuntime {
   // Bumped by stop(); runs from an older generation make no further DB writes.
   private generation = 0
   private scheduledTasks = new Map<string, DesktopJobScheduledTask>()
-  private tickTimer: ReturnType<typeof setInterval> | null = null
+  private started = false
+  private wakeTimer: ReturnType<typeof setTimeout> | null = null
+  private wakeAtMs: number | null = null
   private paused = false
   private catchUpComplete = false
 
@@ -255,7 +259,10 @@ export class DesktopJobRuntime {
         completedAt: null,
       },
     })
-    return this.toDomain(row)
+    const record = this.toDomain(row)
+    const delayMs = options.scheduledAt === undefined ? 0 : options.scheduledAt.getTime() - Date.now()
+    this.scheduleWake(delayMs)
+    return record
   }
 
   async cancel(id: string): Promise<JobRunRecord | null> {
@@ -274,6 +281,7 @@ export class DesktopJobRuntime {
       data: { status: 'cancelled', completedAt: new Date() },
     })
     const row = await this.db.jobRun.findUnique({ where: { id } })
+    this.scheduleWake(0)
     return row === null ? null : this.toDomain(row)
   }
 
@@ -299,6 +307,7 @@ export class DesktopJobRuntime {
       },
     })
     const row = await this.db.jobRun.findUnique({ where: { id } })
+    this.scheduleWake(0)
     return row === null ? null : this.toDomain(row)
   }
 
@@ -360,7 +369,7 @@ export class DesktopJobRuntime {
       },
     })
 
-    if (this.tickTimer !== null) {
+    if (this.started) {
       await this.syncCronSchedules()
     }
     return this.toScheduleDomain(row)
@@ -375,7 +384,7 @@ export class DesktopJobRuntime {
       where: { jobKey },
       data: { enabled, updatedAt: new Date() },
     })
-    if (this.tickTimer !== null) {
+    if (this.started) {
       await this.syncCronSchedules()
     }
     return this.toScheduleDomain(row)
@@ -391,29 +400,27 @@ export class DesktopJobRuntime {
       this.dependencies.logger.info(
         `[jobs] Recovered ${String(count)} stale running job(s) to queued`,
       )
+      this.scheduleWake(0)
     }
     return count
   }
 
   start(): void {
-    if (this.tickTimer !== null) return
+    if (this.started) return
+    this.started = true
     this.paused = false
     void this.syncCronSchedules()
       .then(() => this.runScheduleCatchUp())
       .catch((error: unknown) => {
         this.dependencies.logger.error('[jobs] Failed to initialize cron schedules:', error)
       })
-    this.tickTimer = setInterval(() => {
-      void this.tick()
-    }, TICK_INTERVAL_MS)
+    this.scheduleWake(0)
     this.dependencies.logger.info('[jobs] Job runtime started')
   }
 
   async stop(): Promise<void> {
-    if (this.tickTimer !== null) {
-      clearInterval(this.tickTimer)
-      this.tickTimer = null
-    }
+    this.started = false
+    this.clearWakeTimer()
 
     for (const [, task] of this.scheduledTasks) {
       this.stopTask(task)
@@ -448,16 +455,59 @@ export class DesktopJobRuntime {
 
   pause(): void {
     this.paused = true
+    this.clearWakeTimer()
     this.dependencies.logger.info('[jobs] Job runtime paused')
   }
 
   resume(): void {
     this.paused = false
+    this.scheduleWake(0)
     this.dependencies.logger.info('[jobs] Job runtime resumed')
   }
 
+  private clearWakeTimer(): void {
+    if (this.wakeTimer !== null) {
+      clearTimeout(this.wakeTimer)
+      this.wakeTimer = null
+      this.wakeAtMs = null
+    }
+  }
+
+  private scheduleWake(delayMs: number): void {
+    if (!this.started || this.paused) return
+    const clampedDelay = Math.max(0, Math.min(delayMs, MAX_WAKE_DELAY_MS))
+    const targetMs = Date.now() + clampedDelay
+    if (this.wakeTimer !== null && this.wakeAtMs !== null && this.wakeAtMs <= targetMs) {
+      return
+    }
+    this.clearWakeTimer()
+    this.wakeAtMs = targetMs
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = null
+      this.wakeAtMs = null
+      void this.tick()
+    }, clampedDelay)
+  }
+
+  private async scheduleNextFutureJob(now: Date): Promise<void> {
+    const nextJob = await this.db.jobRun.findFirst({
+      where: {
+        status: jobStatusSchema.enum.queued,
+        scheduledAt: { gt: now },
+      },
+      orderBy: { scheduledAt: 'asc' },
+    })
+    const nextScheduledAt = nextJob === null ? undefined : optionalDate(nextJob.scheduledAt)
+    if (nextScheduledAt !== undefined) {
+      const nextDelay = Math.max(50, nextScheduledAt.getTime() - Date.now())
+      this.scheduleWake(Math.min(nextDelay, SAFETY_WAKE_INTERVAL_MS))
+      return
+    }
+    this.scheduleWake(SAFETY_WAKE_INTERVAL_MS)
+  }
+
   private async tick(): Promise<void> {
-    if (this.paused) return
+    if (!this.started || this.paused) return
     if (this.runningJobs.size >= MAX_CONCURRENT) return
 
     try {
@@ -474,13 +524,18 @@ export class DesktopJobRuntime {
       })
 
       for (const candidate of candidates) {
-        if (this.tickTimer === null || this.runningJobs.size >= MAX_CONCURRENT) break
+        if (!this.started || this.runningJobs.size >= MAX_CONCURRENT) break
         void this.executeJob(candidate).catch((error: unknown) => {
           this.dependencies.logger.error('[jobs] Execution failed:', error)
         })
       }
+
+      if (this.started && !this.paused && candidates.length < slotsAvailable) {
+        await this.scheduleNextFutureJob(now)
+      }
     } catch (error) {
       this.dependencies.logger.error('[jobs] Tick error:', error)
+      this.scheduleWake(ERROR_RETRY_DELAY_MS)
     }
   }
 
@@ -520,6 +575,9 @@ export class DesktopJobRuntime {
     } finally {
       clearTimeout(timeout)
       if (this.runningJobs.get(job.id)?.controller === controller) this.runningJobs.delete(job.id)
+      if (this.started && !this.paused) {
+        this.scheduleWake(0)
+      }
     }
   }
 
@@ -629,6 +687,7 @@ export class DesktopJobRuntime {
         startedAt: null,
       },
     })
+    this.scheduleWake(delayMs)
     this.dependencies.logger.info(
       `[jobs] Job ${job.id} (${job.type}) failed attempt ${String(job.attempt)}/${String(job.maxAttempts)}, retrying in ${String(delayMs)}ms`,
     )

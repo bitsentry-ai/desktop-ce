@@ -275,7 +275,7 @@ export function useErrorSources(refetchInterval: number | false = false) {
     queryKey: queryKeys.errorSourcesList(),
     queryFn: () => port.getAll(),
     refetchInterval,
-    refetchIntervalInBackground: true,
+    refetchIntervalInBackground: false,
     staleTime: 1000 * 30,
     gcTime: 1000 * 60 * 5,
   });
