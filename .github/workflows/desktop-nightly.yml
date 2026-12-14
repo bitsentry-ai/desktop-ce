@@ -72,14 +72,15 @@ jobs:
         shell: bash
         run: bash scripts/release/init-nightly-submodules.sh
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
 
       - name: Install desktop runtime dependencies
         run: |
@@ -93,16 +94,23 @@ jobs:
             libgbm1 \
             libatk-bridge2.0-0
 
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/electron-trpc install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.cpu=current
 
       - name: Run TypeScript 6 ESLint bridge
         run: pnpm run lint:ts6
 
       - name: Ensure Electron binary is installed
         run: pnpm --dir apps/desktop exec node node_modules/electron/install.js
+
+      - name: Build plugin artifacts and SDK
+        run: pnpm run plugins:build
 
       - name: Run desktop tests
         run: pnpm --filter @bitsentry-ce/desktop test
@@ -153,24 +161,20 @@ jobs:
         shell: bash
         run: bash scripts/release/init-nightly-submodules.sh
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
       - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir packages/electron-trpc install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.cpu=current
 
       - name: Build shared packages
-        run: |
-          pnpm run build:packages
-          pnpm --dir packages/electron-trpc --filter electron-trpc build
+        run: pnpm run build:packages
 
       - name: Build desktop scripts and package the app
         working-directory: apps/desktop

@@ -31,10 +31,20 @@
         "*.{ts,mjs,cjs}"
       ],
       "ignoreDependencies": [
-        "@electron/rebuild",
-        "@bitsentry-ce/desktop-cli",
+        "@alcyone-labs/zod-to-json-schema",
+        "@anthropic-ai/claude-agent-sdk",
         "@babel/core",
-        "babel-plugin-react-compiler"
+        "@bitsentry-ce/desktop-cli",
+        "@electron/rebuild",
+        "@tanstack/query-core",
+        "babel-plugin-react-compiler",
+        "bindings",
+        "driver.js",
+        "drizzle-orm",
+        "electron-updater",
+        "file-uri-to-path",
+        "node-cron",
+        "posthog-js"
       ]
     },
     "packages/core": {
@@ -67,16 +77,12 @@
         "tests/**/*.ts",
         "evals/**/*.ts",
         "*.{ts,mjs}"
-      ],
-      "ignoreDependencies": [
-        "electron"
       ]
     },
     "packages/components": {
       "entry": [
         "src/chat/{AccessSelector,ChatBubble,Composer,CustomerReportPanel,ModeToggle,ModelPicker,ProviderLogos,RemediationQuestionPanel,SendButton,StreamDeltaInspector,ToolCallCard,TraitsDropdown}.tsx",
         "src/chat/{customerReport,runtimeProjection,types,useCustomerReportIntake}.ts",
-        "src/desktop/desktop-app.css",
         "src/desktop/runbook/editorStateHelpers.ts",
         "src/desktop/runbook/{RunbookActionList,RunbookActionLogFilterSection,RunbookActionParametersSection,RunbookCollapsedActionCard,RunbookEditorHeader,RunbookExpandedActionCard,RunbookExternalSourceActionFields,RunbookHttpActionFields,RunbookLlmActionFields,RunbookPluginActionFields,RunbookShellActionFields,actionHelpers}.tsx",
         "src/desktop/{DesktopAppSettingsPage,DesktopRendererApp,DesktopRendererBrowserEntry}.tsx",
@@ -94,7 +100,7 @@
         "src/services/context.tsx",
         "src/services/{contracts,desktop-api,hooks}.ts",
         "src/settings/{AppearanceSettingsSection,CodingAgentProvidersSection,GlobalVariablesSettingsSection}.tsx",
-        "src/tutorial/previews/{TourDashboardPreview,TourIncidentsPreview,TourResultsPreview,TourRunbooksPreview}.tsx",
+        "src/tutorial/previews/{TourIncidentsPreview,TourResultsPreview,TourRunbooksPreview}.tsx",
         "src/tutorial/{index,useTour}.ts",
         "src/types/api.types.ts",
         "src/ui/{alert-dialog,alert,badge,button,dialog,dropdown-menu,input,label,select,sonner,textarea,tooltip}.tsx",
@@ -109,7 +115,7 @@
         "src/chat/ComposerBlockedNotice.tsx"
       ],
       "project": [
-        "src/**/*.{ts,tsx,css}",
+        "src/**/*.{ts,tsx}",
         "*.{ts,mjs}",
         "types/**/*.d.ts"
       ],
@@ -182,15 +188,6 @@
     "packages/components/src/desktop/DesktopSentry.tsx": [
       "exports",
       "types"
-    ],
-    "apps/desktop/package.json": [
-      "dependencies"
-    ],
-    "packages/components/package.json": [
-      "dependencies"
-    ],
-    "packages/i18n/package.json": [
-      "devDependencies"
     ],
     "packages/core/src/features/diagnosis-workflow/application/ports/outbound/EvidenceVerificationService.ts": [
       "types"

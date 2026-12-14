@@ -3,6 +3,7 @@ const submodules = /^packages\/(electron-trpc|plugin-sdk|plugins\/[^/]+)(\/|$)/;
 const checkFiles = [
   /^eslint\.config\.[cm]?[jt]s$/,
   /^scripts\/eslint\//,
+  /^\.github\/actions\//,
   /^\.github\/workflows\//,
   /^\.github\/scripts\//,
   /^\.?lefthook(-local)?\.(ya?ml|toml|jsonc?)$/,

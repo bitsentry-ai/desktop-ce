@@ -7,46 +7,130 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: desktop-quality-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  deterministic-desktop:
+  lint-and-typecheck:
+    name: Lint, i18n and typecheck
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: Initialize package submodules
-        run: |
-          git config submodule.packages/electron-trpc.url https://github.com/bitsentry-ai/electron-trpc.git
-          git config submodule.packages/plugin-sdk.url https://github.com/bitsentry-ai/-bitsentry-plugin-sdk.git
-          git config submodule.packages/plugins/github.url https://github.com/bitsentry-ai/bitsentry-plugin-github.git
-          git config submodule.packages/plugins/linux-cve-remediate.url https://github.com/bitsentry-ai/bitsentry-plugin-linux-cve-remediate.git
-          git config submodule.packages/plugins/linux-cve-status.url https://github.com/bitsentry-ai/bitsentry-plugin-linux-cve-status.git
-          git config submodule.packages/plugins/posthog.url https://github.com/bitsentry-ai/bitsentry-plugin-posthog.git
-          git config submodule.packages/plugins/sentry.url https://github.com/bitsentry-ai/bitsentry-plugin-sentry.git
-          git config submodule.packages/plugins/wazuh.url https://github.com/bitsentry-ai/bitsentry-plugin-wazuh.git
-          git config submodule.packages/plugins/itop.url https://github.com/bitsentry-ai/bitsentry-plugin-itop.git
-          git config submodule.packages/plugins/outline.url https://github.com/bitsentry-ai/bitsentry-plugin-outline.git
-          git config submodule.packages/plugins/workos.url https://github.com/bitsentry-ai/bitsentry-plugin-workos.git
-          git submodule update --init --depth 1 \
-            packages/electron-trpc \
-            packages/plugin-sdk \
-            packages/plugins/github \
-            packages/plugins/linux-cve-remediate \
-            packages/plugins/linux-cve-status \
-            packages/plugins/posthog \
-            packages/plugins/sentry \
-            packages/plugins/wazuh \
-            packages/plugins/itop \
-            packages/plugins/outline \
-            packages/plugins/workos
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
+          fetch-depth: 1
+      - uses: ./.github/actions/init-submodules
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: pnpm install --frozen-lockfile --config.cpu=current
+      - name: Run TypeScript 6 ESLint bridge
+        run: pnpm run lint:ts6
+      - name: Verify locale integrity
+        run: pnpm --filter @bitsentry-ce/i18n audit:integrity
+      - name: Typecheck desktop sources and tests
+        run: |
+          pnpm run electron-trpc:build:if-needed
+          pnpm run plugin-sdk:build
+          pnpm run desktop:typecheck:test
+      - name: Verify isolated QA launch guards
+        run: node --test scripts/qa/isolated-dev-launch.test.mjs
+      - name: Verify CE release scripts
+        run: node --test scripts/release/release-scripts.test.mjs
+      - name: Verify CE nightly scripts
+        run: node --test scripts/release/nightly-scripts.test.mjs
+
+  unit-tests:
+    name: Unit and plugin tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/init-submodules
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: pnpm install --frozen-lockfile --config.cpu=current
+      - name: Build plugin artifacts and SDK
+        run: pnpm run plugins:build
+      - name: Run desktop unit tests
+        run: pnpm --filter @bitsentry-ce/desktop test
+      - name: Test plugin packages
+        run: pnpm run plugins:test
+      - name: Run core tests
+        run: pnpm --filter @bitsentry-ce/core test
+      - name: Verify encrypted plugin credential migration
+        run: pnpm --filter @bitsentry-ce/desktop-cli test
+
+  browser-tests:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/init-submodules
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: pnpm install --frozen-lockfile --config.cpu=current
+      - name: Build plugin SDK for browser test imports
+        run: pnpm run plugin-sdk:build
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium
+        run: pnpm --dir apps/desktop exec playwright install --with-deps --only-shell chromium
+      - name: Run browser tests in headless Chromium
+        run: pnpm --filter @bitsentry-ce/desktop test:browser
+
+  build-and-smoke:
+    name: Build and smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/init-submodules
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
       - name: Install desktop runtime dependencies
         run: |
           sudo apt-get update
@@ -58,29 +142,15 @@ jobs:
             libasound2t64 \
             libgbm1 \
             libatk-bridge2.0-0
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir packages/electron-trpc install --frozen-lockfile
-      - name: Run TypeScript 6 ESLint bridge
-        run: pnpm run lint:ts6
-      - name: Verify locale integrity
-        run: pnpm --filter @bitsentry-ce/i18n audit:integrity
       - run: pnpm --dir apps/desktop exec node node_modules/electron/install.js
-      - run: pnpm --filter @bitsentry-ce/desktop test
-      - name: Test plugin packages
-        run: pnpm run plugins:test
-      - name: Run browser tests in headless Chromium
-        run: |
-          pnpm --dir apps/desktop exec playwright install --with-deps --only-shell chromium
-          pnpm --filter @bitsentry-ce/desktop test:browser
-      - run: pnpm --filter @bitsentry-ce/core test
-      - name: Verify encrypted plugin credential migration
-        run: pnpm --filter @bitsentry-ce/desktop-cli test
-      - name: Typecheck desktop sources and tests
-        run: |
-          pnpm --dir packages/electron-trpc --filter electron-trpc build
-          pnpm run desktop:typecheck:test
-      # Vitest executes under Node, whereas Electron needs a separately rebuilt
-      # native module ABI. Rebuild only after deterministic Node tests finish.
+      # Vitest runs under Node ABI in the unit-tests job; this job rebuilds native
+      # modules for Electron's ABI before building and running the smoke scenario.
       - run: pnpm --dir apps/desktop run prepare:native-deps
       - run: pnpm run build
       - name: Verify target architecture keyring packaging
@@ -89,13 +159,38 @@ jobs:
           node --test scripts/security/keyring-packaging.test.mjs
       - name: Verify cross-process credential coordination
         run: node --test scripts/security/credential-lock.test.mjs
-      - name: Verify isolated QA launch guards
-        run: node --test scripts/qa/isolated-dev-launch.test.mjs
-      - name: Verify CE release scripts
-        run: node --test scripts/release/release-scripts.test.mjs
-      - name: Verify CE nightly scripts
-        run: node --test scripts/release/nightly-scripts.test.mjs
       - name: Run local runbook smoke scenario
         env:
           BITSENTRY_DESKTOP_SMOKE_NO_SANDBOX: '1'
         run: xvfb-run -a pnpm run desktop:test:smoke:runbook
+
+  # The required check in repository rulesets. Uses always() so cancelling a run
+  # fails this gate instead of skipping it (GitHub treats skipped required checks
+  # as passing). Passes only when every parallel quality job above succeeds.
+  deterministic-desktop:
+    needs: [lint-and-typecheck, unit-tests, browser-tests, build-and-smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all quality jobs succeeded
+        env:
+          LINT_AND_TYPECHECK: ${{ needs.lint-and-typecheck.result }}
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+          BROWSER_TESTS: ${{ needs.browser-tests.result }}
+          BUILD_AND_SMOKE: ${{ needs.build-and-smoke.result }}
+        run: |
+          failed=0
+          for entry in \
+            "lint-and-typecheck:${LINT_AND_TYPECHECK}" \
+            "unit-tests:${UNIT_TESTS}" \
+            "browser-tests:${BROWSER_TESTS}" \
+            "build-and-smoke:${BUILD_AND_SMOKE}"; do
+            job="${entry%%:*}"
+            result="${entry#*:}"
+            if [ "${result}" != "success" ]; then
+              echo "::error::Quality job ${job} did not succeed (result: ${result})."
+              failed=1
+            fi
+          done
+          exit "${failed}"

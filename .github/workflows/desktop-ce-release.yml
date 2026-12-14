@@ -48,6 +48,7 @@ jobs:
   resolve-release-metadata:
     name: Resolve CE Release Metadata
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       release_tag: ${{ steps.metadata.outputs.release_tag }}
       release_version: ${{ steps.metadata.outputs.release_version }}
@@ -72,6 +73,7 @@ jobs:
     if: github.event.inputs.release_targets == 'all' || github.event.inputs.release_targets == 'mac'
     needs: resolve-release-metadata
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
       ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
@@ -112,19 +114,19 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.cpu=current
 
       - name: Set CE release version
         run: |
@@ -135,9 +137,6 @@ jobs:
 
       - name: Build release helper scripts
         run: pnpm --filter @bitsentry-ce/desktop run build:scripts
-
-      - name: Build CE electron-trpc package
-        run: pnpm --filter electron-trpc build
 
       - name: Build CE desktop bundles
         working-directory: ./apps/desktop
@@ -190,6 +189,7 @@ jobs:
     if: github.event.inputs.release_targets == 'all' || github.event.inputs.release_targets == 'windows'
     needs: resolve-release-metadata
     runs-on: windows-2025
+    timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
       ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
@@ -212,19 +212,19 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --config.cpu=current
 
       - name: Set CE release version
         shell: bash
@@ -235,9 +235,6 @@ jobs:
 
       - name: Build release helper scripts
         run: pnpm --filter @bitsentry-ce/desktop run build:scripts
-
-      - name: Build CE electron-trpc package
-        run: pnpm --filter electron-trpc build
 
       - name: Build CE desktop bundles
         working-directory: ./apps/desktop
@@ -280,6 +277,7 @@ jobs:
     if: github.event.inputs.release_targets == 'all' || github.event.inputs.release_targets == 'linux'
     needs: resolve-release-metadata
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
       ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
@@ -314,16 +312,16 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
           run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
 
       - name: Install system dependencies
         run: |
@@ -331,7 +329,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends dpkg fakeroot rpm libgtk-3-dev libwebkit2gtk-4.1-dev libnss3 libxss1 libasound2t64
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            pnpm install --frozen-lockfile --config.cpu=current
+          else
+            pnpm install --frozen-lockfile
+          fi
 
       - name: Set CE release version
         run: node -e "const fs=require('node:fs'); const p='apps/desktop/package.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.env.CE_RELEASE_VERSION; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\\n')"
@@ -341,9 +344,6 @@ jobs:
 
       - name: Build release helper scripts
         run: pnpm --filter @bitsentry-ce/desktop run build:scripts
-
-      - name: Build CE electron-trpc package
-        run: pnpm --filter electron-trpc build
 
       - name: Build CE desktop bundles
         working-directory: ./apps/desktop
@@ -419,6 +419,7 @@ jobs:
       }}
     needs: [resolve-release-metadata, build-macos, build-windows, build-linux]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
