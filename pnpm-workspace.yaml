@@ -5,6 +5,7 @@ packages:
   # These submodules install/build independently using their own lockfiles.
   - '!packages/plugins/itop'
   - '!packages/plugins/outline'
+  - '!packages/plugins/workos'
   - 'packages/electron-trpc/packages/*'
 supportedArchitectures:
   cpu:

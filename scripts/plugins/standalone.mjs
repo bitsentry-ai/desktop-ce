@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // These repositories own their dependencies and lockfiles. Do not install them
 // through the Desktop workspace or silently resolve new dependency versions.
-const plugins = ["itop", "outline"];
+const plugins = ["itop", "outline", "workos"];
 const operation = process.argv[2] ?? "build";
 if (!["build", "lint", "typecheck", "test"].includes(operation)) {
   throw new Error("Usage: node scripts/plugins/standalone.mjs build|lint|typecheck|test");
