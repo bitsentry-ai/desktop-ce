@@ -794,6 +794,8 @@
   "common.results.showMore": "Tampilkan lebih banyak",
   "common.results.showLess": "Tampilkan lebih sedikit",
   "common.results.resizeColumns": "Ubah ukuran kolom {{before}} dan {{after}}",
+  "common.results.outputTruncatedRunning": "Hanya menampilkan {{maxChars}} karakter output terbaru saat langkah ini berjalan.",
+  "common.results.outputTruncatedCompleted": "Hanya menampilkan {{maxChars}} karakter output terbaru.",
   "common.results.outcomeCompleted_one": "Selesai {{completed}} dari {{count}} langkah dalam {{duration}}",
   "common.results.outcomeCompleted_other": "Selesai {{completed}} dari {{count}} langkah dalam {{duration}}",
   "common.results.outcomeCompletedSteps_one": "Selesai {{completed}} dari {{count}} langkah",

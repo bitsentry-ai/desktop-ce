@@ -30,7 +30,65 @@ import { fileURLToPath } from 'node:url';
 const SEPARATOR = '--';
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const MOCK_KEYCHAIN = '--use-mock-keychain';
-const SQLITE_LOG_PATTERN = /Initializing SQLite at (\S+)/;
+const ANSI_ESCAPE_PATTERN = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, 'g');
+const SQLITE_LEGACY_LOG_PATTERN = /Initializing SQLite at (\S+)/;
+const SQLITE_STRUCTURED_PREFIX_PATTERN = /Initializing SQLite\s*\{/;
+const SQLITE_CLOSING_BRACE_LINE_PATTERN = /^\s*\}\s*$/;
+const SQLITE_DATABASE_PATH_PATTERN = /["']?databasePath["']?\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])+)\1/;
+
+function unescapeLoggedPath(value) {
+  return value.replace(/\\(.)/g, '$1');
+}
+
+function matchDatabasePath(line) {
+  const match = SQLITE_DATABASE_PATH_PATTERN.exec(line);
+  return match === null ? undefined : unescapeLoggedPath(match[2]);
+}
+
+/**
+ * Extracts the SQLite database path from app stdout/stderr chunks. Supports both the structured
+ * `Initializing SQLite { databasePath: '...' }` format (single-line or util.inspect-wrapped across lines,
+ * single-, double-, or backtick-quoted, with or without ANSI color codes) and the legacy
+ * `Initializing SQLite at <path>` line.
+ */
+export function createSqliteLogParser() {
+  let pending = '';
+  let awaitingDatabasePath = false;
+  let found;
+
+  const inspectLine = (rawLine) => {
+    const line = rawLine.replace(ANSI_ESCAPE_PATTERN, '').replace(/\r$/, '');
+    if (awaitingDatabasePath) {
+      const candidate = matchDatabasePath(line);
+      if (candidate !== undefined) {
+        awaitingDatabasePath = false;
+        return candidate;
+      }
+      if (SQLITE_CLOSING_BRACE_LINE_PATTERN.test(line)) awaitingDatabasePath = false;
+      return undefined;
+    }
+    if (!line.includes('Initializing SQLite')) return undefined;
+    if (SQLITE_STRUCTURED_PREFIX_PATTERN.test(line)) {
+      const inline = matchDatabasePath(line);
+      if (inline !== undefined) return inline;
+      awaitingDatabasePath = !line.includes('}');
+      return undefined;
+    }
+    return SQLITE_LEGACY_LOG_PATTERN.exec(line)?.[1];
+  };
+
+  return {
+    push(text) {
+      if (found !== undefined) return found;
+      const lines = (pending + text).split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) {
+        found ??= inspectLine(line);
+      }
+      return found;
+    },
+  };
+}
 const STARTUP_TIMEOUT_MS = 180_000;
 const POLL_MS = 500;
 const ACTIVE_PROFILE_WINDOW_MS = 10_000;
@@ -708,16 +766,16 @@ async function main() {
     const startedAtMs = Date.now();
     const child = spawn('pnpm', args, { cwd: desktopDir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env });
     let sqlitePath;
-    let pending = '';
-    const onOutput = (chunk) => {
-      const text = chunk.toString();
-      process.stdout.write(text);
-      const lines = (pending + text).split('\n');
-      pending = lines.pop() ?? '';
-      for (const line of lines) sqlitePath ??= SQLITE_LOG_PATTERN.exec(line)?.[1];
+    const attachOutputStream = (stream) => {
+      const parser = createSqliteLogParser();
+      stream.on('data', (chunk) => {
+        const text = chunk.toString();
+        process.stdout.write(text);
+        sqlitePath ??= parser.push(text);
+      });
     };
-    child.stdout.on('data', onOutput);
-    child.stderr.on('data', onOutput);
+    attachOutputStream(child.stdout);
+    attachOutputStream(child.stderr);
     const verifyLaunch = async (state) => {
       for (const deadline = Date.now() + STARTUP_TIMEOUT_MS; Date.now() < deadline;) {
         if (state.interrupted) return 'interrupted before the app was verified';

@@ -197,7 +197,66 @@ describe('executeShellCommandTool', () => {
     const result = await resultPromise
     expect(result.error).toBeUndefined()
     expect(result.exitCode).toBe(0)
-    expect(result.output).toContain('showing only the most recent 100 bytes')
+    expect(result.outputTruncated).toBe(true)
+    expect(result.maxOutputBytes).toBe(100)
+    expect(result.output).toContain('kept only the most recent 100 bytes of output')
+    expect(result.output).not.toContain('while the command keeps running')
+  })
+
+  it('omits the English truncation trailer when includeOutputLimitNote is false while still reporting metadata', async () => {
+    const child = createSpawnedShell()
+    spawnMock.mockReturnValue(child as ChildProcess)
+
+    const resultPromise = executeShellCommandTool.execute(
+      {
+        command: 'noisy-ok-command',
+        maxOutputBytes: 100,
+        terminateOnMaxOutput: false,
+        treatMaxOutputAsSuccess: true,
+        includeOutputLimitNote: false,
+      },
+      context(),
+    )
+
+    queueMicrotask(() => {
+      child.stdout.write('z'.repeat(250))
+      exitChild(child, 0, null)
+    })
+
+    const result = await resultPromise
+    expect(result.error).toBeUndefined()
+    expect(result.exitCode).toBe(0)
+    expect(result.outputTruncated).toBe(true)
+    expect(result.maxOutputBytes).toBe(100)
+    expect(result.output).toBe('z'.repeat(100))
+  })
+
+  it('does not mark stdout as truncated when stdout and stderr exceed maxOutputBytes only when combined', async () => {
+    const child = createSpawnedShell()
+    spawnMock.mockReturnValue(child as ChildProcess)
+
+    const resultPromise = executeShellCommandTool.execute(
+      {
+        command: 'split-stream-command',
+        maxOutputBytes: 100,
+        terminateOnMaxOutput: false,
+        treatMaxOutputAsSuccess: true,
+      },
+      context(),
+    )
+
+    queueMicrotask(() => {
+      child.stdout.write('a'.repeat(60))
+      child.stderr.write('b'.repeat(60))
+      exitChild(child, 0, null)
+    })
+
+    const result = await resultPromise
+    expect(result.error).toBeUndefined()
+    expect(result.exitCode).toBe(0)
+    expect(result.outputTruncated).toBeUndefined()
+    expect(result.maxOutputBytes).toBeUndefined()
+    expect(result.output).toBe('a'.repeat(60))
   })
 
   it('decodes multi-byte UTF-8 characters split across chunks without replacement characters', async () => {

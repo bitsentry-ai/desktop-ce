@@ -794,6 +794,8 @@
   "common.results.showMore": "Show more",
   "common.results.showLess": "Show less",
   "common.results.resizeColumns": "Resize {{before}} and {{after}} columns",
+  "common.results.outputTruncatedRunning": "Showing only the most recent {{maxChars}} characters of output while this step is running.",
+  "common.results.outputTruncatedCompleted": "Showing only the most recent {{maxChars}} characters of output.",
   "common.results.outcomeCompleted_one": "Completed {{completed}} of {{count}} step in {{duration}}",
   "common.results.outcomeCompleted_other": "Completed {{completed}} of {{count}} steps in {{duration}}",
   "common.results.outcomeCompletedSteps_one": "Completed {{completed}} of {{count}} step",

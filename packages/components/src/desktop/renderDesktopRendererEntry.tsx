@@ -113,17 +113,21 @@ export async function renderDesktopRendererEntry(options: {
   window.addEventListener('focus', refreshProviders)
   window.addEventListener('unload', () => {
     window.removeEventListener('focus', refreshProviders)
-    stopLocale()
-    stopWorkspace()
-    stopSessions?.()
-    stopShortcuts()
-    navbar.dispose()
-    stopCatalog()
-    stopNavigation()
-    router.dispose()
-    localeState.dispose()
-    workspace.dispose()
-    stopExecutionEvents()
+    try {
+      root.unmount()
+    } finally {
+      stopLocale()
+      stopWorkspace()
+      stopSessions?.()
+      stopShortcuts()
+      navbar.dispose()
+      stopCatalog()
+      stopNavigation()
+      router.dispose()
+      localeState.dispose()
+      workspace.dispose()
+      stopExecutionEvents()
+    }
   }, { once: true })
   root.render(
     <QueryClientProvider client={queryClient}>

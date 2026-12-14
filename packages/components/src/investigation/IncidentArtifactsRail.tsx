@@ -25,6 +25,7 @@ import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
 import { formatJsonBlockForDisplay } from "../lib/jsonDisplay";
 import { StructuredOutputDisplay } from "../runbook/StructuredOutputDisplay";
+import { StepOutputTruncationNotice } from "../runbook/StepOutputTruncationNotice";
 import { StructuredValue } from "../runbook/StructuredValue";
 import { detectRunOutputFormat, parseJsonContainer, type JsonContainer } from "../runbook/runOutputFormat";
 import { readableKey } from "../runbook/recordTable";
@@ -1324,6 +1325,10 @@ function ArtifactDetails({
             <OutputContent
               value={selectedOutput}
               emptyMessage={t("common.incidentArtifactsRail.empty.output")}
+            />
+            <StepOutputTruncationNotice
+              step={selectedStep}
+              executionStatus={artifact.execution?.status}
             />
             <StructuredOutputDisplay
               metadata={selectedStep?.metadata}
