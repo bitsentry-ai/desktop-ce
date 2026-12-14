@@ -1,4 +1,5 @@
 import type { JsonObject } from "../../shared/json";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ import { parse as parseYaml } from "yaml";
 // R2, while public plugin artifacts are served from the approved Desktop CE
 // GitHub Release. Override the index URL with BITSENTRY_PLUGIN_INDEX_URL (it
 // must stay on the first-party R2 origin).
-export const DEFAULT_PLUGIN_INDEX_URL = "https://plugins.bitsentry.ai/index.yaml";
+const DEFAULT_PLUGIN_INDEX_URL = "https://plugins.bitsentry.ai/index.yaml";
 const DEFAULT_PLUGIN_INDEX_ORIGIN = new URL(
   DEFAULT_PLUGIN_INDEX_URL,
 ).origin;
@@ -17,17 +18,28 @@ const FIRST_PARTY_PLUGIN_RELEASE_ORIGIN = "https://github.com";
 const FIRST_PARTY_PLUGIN_RELEASE_PATH =
   /^\/bitsentry-ai\/desktop-ce\/releases\/download\/[^/]+\/[^/]+\.plugin\.js$/;
 
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
+
 export type PluginIndexEntry = {
   name: string;
   artifactUrl: string;
   description?: string;
+  sha256?: string;
 };
 
-export type PluginInstallRuntime = {
+export type PluginInstallArtifactResult = {
+  pluginId: string;
+  installedPath: string;
+  extractedEntryPath: string;
+};
+
+export type PluginInstallRuntime<
+  TResult extends PluginInstallArtifactResult = PluginInstallArtifactResult,
+> = {
   installFromArtifact(input: {
     artifactBase64: string;
     installRoot?: string;
-  }): Promise<{ pluginId: string; installedPath: string; extractedEntryPath: string }>;
+  }): Promise<TResult>;
 };
 
 function isRemoteUrl(source: string): boolean {
@@ -172,6 +184,43 @@ function pluginIndexEntryList(entry: PluginIndexEntry | null): PluginIndexEntry[
   return [entry];
 }
 
+function readIndexEntrySha256(
+  pluginName: string,
+  record: JsonObject,
+): string | undefined {
+  if (!("sha256" in record) || record.sha256 === undefined) {
+    return undefined;
+  }
+
+  if (typeof record.sha256 !== "string") {
+    throw new Error(
+      `Invalid sha256 checksum for plugin "${pluginName}" in plugin index`,
+    );
+  }
+
+  const normalized = record.sha256.trim().toLowerCase();
+  if (!SHA256_HEX_PATTERN.test(normalized)) {
+    throw new Error(
+      `Invalid sha256 checksum for plugin "${pluginName}" in plugin index`,
+    );
+  }
+
+  return normalized;
+}
+
+function verifyPluginArtifactSha256(
+  artifact: Buffer,
+  expectedSha256: string,
+  pluginName: string,
+): void {
+  const actual = createHash("sha256").update(artifact).digest("hex");
+  if (actual !== expectedSha256) {
+    throw new Error(
+      `Plugin "${pluginName}" artifact SHA-256 mismatch (expected ${expectedSha256}, got ${actual}). Refusing to install.`,
+    );
+  }
+}
+
 function parsePluginIndexEntry(
   name: string,
   value: unknown,
@@ -186,10 +235,13 @@ function parsePluginIndexEntry(
     return null;
   }
 
+  const entryName = readIndexEntryName(name, record);
+  const sha256 = readIndexEntrySha256(entryName, record);
   return {
-    name: readIndexEntryName(name, record),
+    name: entryName,
     artifactUrl: artifactUrl.trim(),
     description: readIndexEntryDescription(record),
+    ...(sha256 === undefined ? {} : { sha256 }),
   };
 }
 
@@ -245,27 +297,36 @@ async function resolvePluginIndexEntry(
   return { entry, indexUrl: index.indexUrl };
 }
 
-export type InstallPluginFromIndexResult = {
-  pluginId: string;
-  installedPath: string;
-  extractedEntryPath: string;
+export type InstallPluginFromIndexResult<
+  TResult extends PluginInstallArtifactResult = PluginInstallArtifactResult,
+> = TResult & {
   name: string;
   indexUrl: string;
   artifactUrl: string;
 };
 
-export async function installPluginFromIndex(options: {
-  runtime: PluginInstallRuntime;
+export async function installPluginFromIndex<
+  TResult extends PluginInstallArtifactResult = PluginInstallArtifactResult,
+>(options: {
+  runtime: PluginInstallRuntime<TResult>;
   name: string;
   indexUrl?: string;
   installRoot?: string;
-}): Promise<InstallPluginFromIndexResult> {
+}): Promise<InstallPluginFromIndexResult<TResult>> {
   const { entry, indexUrl } = await resolvePluginIndexEntry(
     options.name,
     options.indexUrl,
   );
   const artifactUrl = sourceRelativeUrl(indexUrl, entry.artifactUrl);
+  if (entry.sha256 === undefined && (isRemoteUrl(indexUrl) || isRemoteUrl(artifactUrl))) {
+    throw new Error(
+      `Plugin "${entry.name}" in remote index is missing a sha256 checksum. Refusing to install.`,
+    );
+  }
   const artifact = await readBinarySource(artifactUrl);
+  if (entry.sha256 !== undefined) {
+    verifyPluginArtifactSha256(artifact, entry.sha256, entry.name);
+  }
   const result = await options.runtime.installFromArtifact({
     artifactBase64: artifact.toString("base64"),
     installRoot: options.installRoot,

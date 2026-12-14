@@ -126,7 +126,12 @@ function toOrchestrationError(
     return cause;
   }
 
-  const kind = options.signal.aborted ? "cancelled" : "operation";
+  let kind: OrchestrationFailureKind = "operation";
+  if (options.signal.aborted) {
+    kind = "cancelled";
+  } else if (cause instanceof Error && cause.name === "TimeoutError") {
+    kind = "timeout";
+  }
   return new OrchestrationError(kind, options.operation, cause);
 }
 

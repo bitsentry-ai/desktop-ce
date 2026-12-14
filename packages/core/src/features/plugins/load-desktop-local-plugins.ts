@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import * as pluginSdk from "@bitsentry/plugin-sdk";
+import type { DesktopPluginLoadError } from "./desktop-plugin-registry";
 
 const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
 const localRequire = createRequire(localRequirePath);
@@ -12,6 +13,10 @@ export type LoadedDesktopCodePlugin = {
   entryPath: string;
   pluginRoot: string;
   referenceRepositoryPath: string;
+};
+
+type LoadDesktopLocalPluginsOptions = {
+  onError?: (error: DesktopPluginLoadError) => void;
 };
 
 function resolveWorkspaceRoot(): string {
@@ -125,24 +130,23 @@ function loadPluginEntry(entryPath: string): LoadedDesktopCodePlugin {
 
 export function loadDesktopLocalPlugins(
   directories: string[],
+  options?: LoadDesktopLocalPluginsOptions,
 ): LoadedDesktopCodePlugin[] {
-  const loaded: LoadedDesktopCodePlugin[] = [];
+  const plugins: LoadedDesktopCodePlugin[] = [];
 
   for (const directory of directories) {
     for (const entryPath of collectPluginEntryPaths(directory)) {
       try {
-        loaded.push(loadPluginEntry(entryPath));
+        plugins.push(loadPluginEntry(entryPath));
       } catch (error) {
-        let message = String(error);
-        if (error instanceof Error) {
-          message = error.message;
-        }
-        console.warn(
-          `[desktop-plugin-loader] Skipping invalid code plugin at ${entryPath}: ${message}`,
+        const message = error instanceof Error ? error.message : String(error);
+        options?.onError?.({ entryPath, message });
+        console.error(
+          `[desktop-plugin-loader] Failed to load code plugin at ${entryPath}: ${message}`,
         );
       }
     }
   }
 
-  return loaded;
+  return plugins;
 }

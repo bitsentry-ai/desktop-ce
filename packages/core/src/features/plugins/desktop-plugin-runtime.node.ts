@@ -20,10 +20,12 @@ import type {
   DesktopPluginInstallResult,
 } from "./plugins.types";
 import {
-  desktopCodePluginSchema,
   assertPluginPersistenceContract,
+  assertSupportedPluginContractVersion,
+  desktopCodePluginSchema,
   desktopPluginInstallFromArtifactRequestSchema,
   desktopPluginInstallFromArtifactResultSchema,
+  toPluginDescriptor,
 } from "./plugins.types";
 import {
   NOOP_DESKTOP_PLUGIN_STORED_AUTH_STORE,
@@ -35,6 +37,7 @@ import {
   DesktopPluginRegistry,
   DesktopPluginRuntimeService,
   type DesktopPluginExecutionPolicy,
+  type DesktopPluginLoadError,
 } from "./desktop-plugin-registry";
 
 const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
@@ -101,6 +104,7 @@ async function installPluginFromArtifact(input: {
 
     const parsedPlugin = desktopCodePluginSchema.parse(rawPlugin);
     assertPluginPersistenceContract(parsedPlugin);
+    assertSupportedPluginContractVersion(toPluginDescriptor(parsedPlugin));
     const pluginId = readTrimmedString(parsedPlugin.id);
     if (pluginId === undefined) {
       throw new Error("Downloaded code plugin is missing a valid id.");
@@ -271,8 +275,24 @@ export interface DesktopIntegrationStorage {
   customerReportIntakes?: import("./customer-report-intake").CustomerReportIntakeStore;
 }
 
+function readAllowedBaseUrlsForPlugin(
+  pluginId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const prefix = pluginId.replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase();
+  const candidates = [env[`${prefix}_ALLOWED_BASE_URLS`]];
+  if (pluginId === "outline") {
+    candidates.push(env.OUTLINE_ALLOWED_API_BASES);
+  }
+  const combined = candidates
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .join(",");
+  return combined.length > 0 ? combined : undefined;
+}
+
 class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
   private readonly connections: IntegrationConnectionStorage;
+  private loadErrors: DesktopPluginLoadError[] = [];
   constructor(
     private readonly storedAuthStore: DesktopPluginStoredAuthStore,
     private readonly localPluginDirectories: string[],
@@ -307,8 +327,14 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   private reloadRegistry(): void {
+    const loadErrors: DesktopPluginLoadError[] = [];
+    const loadedPlugins = loadDesktopLocalPlugins(this.localPluginDirectories, {
+      onError: (error) => {
+        loadErrors.push(error);
+      },
+    });
     this.registry = new DesktopPluginRegistry(
-      loadDesktopLocalPlugins(this.localPluginDirectories),
+      loadedPlugins,
       {
         localPluginDirectories: this.localPluginDirectories,
         reloadPlugins: () => {
@@ -316,7 +342,18 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
           return Promise.resolve();
         },
       },
+      (error) => {
+        loadErrors.push(error);
+        console.error(
+          `[desktop-plugin-loader] Failed to register code plugin at ${error.entryPath}: ${error.message}`,
+        );
+      },
     );
+    this.loadErrors = loadErrors;
+  }
+
+  override getPluginLoadErrors(): DesktopPluginLoadError[] {
+    return [...this.loadErrors];
   }
 
   override async installFromArtifact(
@@ -336,8 +373,13 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
 
     const descriptor = this.getPlugin(installResult.pluginId);
     if (descriptor === null) {
+      const installedEntryPath = path.resolve(installResult.installedPath, installResult.extractedEntryPath);
+      const loadError = this.loadErrors.find(
+        (error) => path.resolve(error.entryPath) === installedEntryPath,
+      );
+      const detail = loadError === undefined ? "" : `: ${loadError.message}`;
       throw new Error(
-        `Installed plugin "${installResult.pluginId}" could not be loaded.`,
+        `Installed plugin "${installResult.pluginId}" could not be loaded${detail}.`,
       );
     }
 
@@ -411,8 +453,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
 
   private applyDestinationPolicy(connection: IntegrationConnection): IntegrationConnection {
     return applyIntegrationDestinationPolicy(connection, {
-      itop: process.env.ITOP_ALLOWED_BASE_URLS,
-      outline: process.env.OUTLINE_ALLOWED_API_BASES,
+      [connection.pluginId]: readAllowedBaseUrlsForPlugin(connection.pluginId),
     });
   }
 

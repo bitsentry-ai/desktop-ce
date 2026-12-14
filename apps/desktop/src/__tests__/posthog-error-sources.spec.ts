@@ -244,9 +244,9 @@ describe('posthog error source support', () => {
     })
     const [projectUrl, projectRequestInit] = fetchMock.mock.calls[0]
     expect(projectUrl).toBe('https://eu.posthog.com/api/projects/177710/')
-    expect(projectRequestInit?.headers).toMatchObject({
-      Authorization: 'Bearer phx-token',
-    })
+    expect(new Headers(projectRequestInit?.headers).get('Authorization')).toBe(
+      'Bearer phx-token',
+    )
   })
 
   it('routes PostHog OAuth authorize and token requests through the selected base URL', async () => {

@@ -7,16 +7,14 @@ import {
   type ChildProcess,
   type SpawnOptions,
 } from 'child_process'
-import { fileURLToPath } from 'url'
-import { parse as parseYaml } from 'yaml'
 
 import {
   createDesktopNodePluginRuntimeService,
   resolveDesktopPluginDirectories,
 } from '@bitsentry-ce/core/features/plugins/node'
 import {
-  assertFirstPartyRemoteUrl,
-  DEFAULT_PLUGIN_INDEX_URL,
+  fetchPluginIndex,
+  installPluginFromIndex as installIndexedPlugin,
 } from '@bitsentry-ce/core/features/plugins/desktop-plugin-index'
 import type { ErrorSourceType } from '@bitsentry-ce/core/features/error-sources'
 import type {
@@ -119,11 +117,6 @@ type CliScope = 'runbooks' | 'plugin'
 type ResolvedCliCommand = {
   scope: CliScope
   command: string
-}
-type PluginIndexEntry = {
-  name: string
-  artifactUrl: string
-  description?: string
 }
 
 // A detached worker may need to wait for a concurrent CLI process to release
@@ -811,51 +804,6 @@ function redactStoredAuth(
   return redacted
 }
 
-async function readBinarySource(source: string): Promise<Buffer> {
-  if (source.startsWith('http://') || source.startsWith('https://')) {
-    const response = await fetch(source)
-    if (!response.ok) {
-      throw new Error(`Failed to download plugin artifact (${String(response.status)} ${response.statusText})`)
-    }
-
-    return Buffer.from(await response.arrayBuffer())
-  }
-
-  if (source.startsWith('file://')) {
-    return readFile(fileURLToPath(source))
-  }
-
-  return readFile(path.resolve(source))
-}
-
-async function readTextSource(source: string): Promise<string> {
-  if (source.startsWith('http://') || source.startsWith('https://')) {
-    const response = await fetch(source)
-    if (!response.ok) {
-      throw new Error(`Failed to download plugin index (${String(response.status)} ${response.statusText})`)
-    }
-
-    return response.text()
-  }
-
-  if (source.startsWith('file://')) {
-    return readFile(fileURLToPath(source), 'utf-8')
-  }
-
-  return readFile(path.resolve(source), 'utf-8')
-}
-
-function resolvePluginIndexUrl(args: ParsedArgs): string {
-  const configured = getFlag(args, 'index-url') ?? process.env.BITSENTRY_PLUGIN_INDEX_URL
-  if (configured !== undefined && configured.trim().length > 0 && configured !== 'true') {
-    const indexUrl = configured.trim()
-    assertFirstPartyRemoteUrl(indexUrl, 'indexes')
-    return indexUrl
-  }
-
-  return DEFAULT_PLUGIN_INDEX_URL
-}
-
 function readPluginName(args: ParsedArgs): string {
   const name = args.positionals.at(2)
   if (name === undefined || name.trim().length === 0) {
@@ -863,144 +811,6 @@ function readPluginName(args: ParsedArgs): string {
   }
 
   return name.trim()
-}
-
-function sourceRelativeUrl(source: string, relativeUrl: string): string {
-  if (relativeUrl.startsWith('http://') || relativeUrl.startsWith('https://')) {
-    return relativeUrl
-  }
-
-  if (source.startsWith('http://') || source.startsWith('https://')) {
-    return new URL(relativeUrl, source).toString()
-  }
-
-  if (source.startsWith('file://')) {
-    return path.resolve(path.dirname(fileURLToPath(source)), relativeUrl)
-  }
-
-  return path.resolve(path.dirname(path.resolve(source)), relativeUrl)
-}
-
-function readIndexEntryRecord(value: unknown): JsonObject {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-
-  return value as JsonObject
-}
-
-function readIndexEntryName(
-  fallbackName: string,
-  record: JsonObject,
-): string {
-  const entryName = record.name
-  if (typeof entryName === 'string' && entryName.trim().length > 0) {
-    return entryName.trim()
-  }
-
-  const entryId = record.id
-  if (typeof entryId === 'string' && entryId.trim().length > 0) {
-    return entryId.trim()
-  }
-
-  return fallbackName
-}
-
-function readIndexEntryDescription(
-  record: JsonObject,
-): string | undefined {
-  const description = record.description
-  if (typeof description !== 'string') {
-    return undefined
-  }
-
-  const normalized = description.trim()
-  if (normalized.length === 0) {
-    return undefined
-  }
-
-  return normalized
-}
-
-function pluginIndexEntryListItem(entry: PluginIndexEntry | null): PluginIndexEntry[] {
-  if (entry === null) {
-    return []
-  }
-
-  return [entry]
-}
-
-function parsePluginIndexEntry(name: string, value: unknown): PluginIndexEntry | null {
-  const record = readIndexEntryRecord(value)
-  if ('version' in record || 'versions' in record) {
-    throw new Error('Plugin index must not include version fields in v1')
-  }
-
-  const artifactUrl = record.artifactUrl ?? record.artifact_url ?? record.url
-  if (typeof artifactUrl !== 'string' || artifactUrl.trim().length === 0) {
-    return null
-  }
-
-  return {
-    name: readIndexEntryName(name, record),
-    artifactUrl: artifactUrl.trim(),
-    description: readIndexEntryDescription(record),
-  }
-}
-
-function parsePluginIndex(raw: string): PluginIndexEntry[] {
-  const parsed = parseYaml(raw) as unknown
-  const root = readIndexEntryRecord(parsed)
-  if ('version' in root || 'versions' in root) {
-    throw new Error('Plugin index must not include version fields in v1')
-  }
-
-  const plugins = root.plugins
-  if (Array.isArray(plugins)) {
-    return plugins.flatMap((entry) => {
-      const parsedEntry = parsePluginIndexEntry('', entry)
-      return pluginIndexEntryListItem(parsedEntry)
-    })
-  }
-
-  const pluginRecord = readIndexEntryRecord(plugins)
-  return Object.entries(pluginRecord).flatMap(([name, entry]) => {
-    const parsedEntry = parsePluginIndexEntry(name, entry)
-    return pluginIndexEntryListItem(parsedEntry)
-  })
-}
-
-async function readPluginIndex(args: ParsedArgs): Promise<{
-  entries: PluginIndexEntry[]
-  indexUrl: string
-}> {
-  const indexUrl = resolvePluginIndexUrl(args)
-  const raw = await readTextSource(indexUrl)
-  const entries = parsePluginIndex(raw)
-  for (const entry of entries) {
-    assertFirstPartyRemoteUrl(sourceRelativeUrl(indexUrl, entry.artifactUrl), 'artifacts')
-  }
-
-  return {
-    entries,
-    indexUrl,
-  }
-}
-
-async function resolvePluginIndexEntry(args: ParsedArgs, name: string): Promise<{
-  entry: PluginIndexEntry
-  indexUrl: string
-}> {
-  const index = await readPluginIndex(args)
-  const entry = index.entries.find((candidate) => candidate.name === name)
-  if (entry === undefined) {
-    throw new Error(`Plugin "${name}" was not found in the first-party index`)
-  }
-
-  return {
-    entry,
-    indexUrl: index.indexUrl,
-  }
 }
 
 function handlePluginListCommand({ args, asJson }: PluginCommandContext): void {
@@ -1017,10 +827,15 @@ async function handlePluginInfoCommand({ args, asJson }: PluginCommandContext): 
     return
   }
 
-  const { entry, indexUrl } = await resolvePluginIndexEntry(args, pluginName)
+  const index = await fetchPluginIndex(getFlag(args, 'index-url'))
+  const entry = index.entries.find((candidate) => candidate.name === pluginName)
+  if (entry === undefined) {
+    throw new Error(`Plugin "${pluginName}" was not found in the first-party index`)
+  }
+
   printOutput({
     ...entry,
-    indexUrl,
+    indexUrl: index.indexUrl,
     installed: false,
   }, asJson)
 }
@@ -1034,20 +849,12 @@ async function installPluginFromIndex(
   }
 
   const { runtime, installRoot } = createPluginRuntime(args)
-  const { entry, indexUrl } = await resolvePluginIndexEntry(args, pluginName)
-  const artifactUrl = sourceRelativeUrl(indexUrl, entry.artifactUrl)
-  const artifact = await readBinarySource(artifactUrl)
-  const result = await runtime.installFromArtifact({
-    artifactBase64: artifact.toString('base64'),
+  return installIndexedPlugin({
+    runtime,
+    name: pluginName,
+    indexUrl: getFlag(args, 'index-url'),
     installRoot,
   })
-
-  return {
-    ...result,
-    name: entry.name,
-    indexUrl,
-    artifactUrl,
-  }
 }
 
 async function handlePluginInstallCommand({ args, asJson }: PluginCommandContext): Promise<void> {

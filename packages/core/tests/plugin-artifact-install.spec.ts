@@ -240,6 +240,7 @@ ${patch}
       await writeFile(path.join(pluginRoot, 'plugin.js'), invalidSource)
       const localService = createDesktopNodePluginRuntimeService([localRoot])
       expect(localService.listPlugins()).toEqual([])
+      expect(localService.getPluginLoadErrors()).toHaveLength(1)
       await expect(localService.executeAction({
         pluginId: installed.pluginId,
         actionId: 'ping',
@@ -248,4 +249,23 @@ ${patch}
       })).rejects.toThrow('Unknown plugin')
     },
   )
+
+  it('rejects artifacts declaring an unsupported contract version during installation', async () => {
+    const tempRoot = await createTempRoot()
+    const installRoot = path.join(tempRoot, 'plugins')
+    const service = createDesktopNodePluginRuntimeService([installRoot])
+    const futureSource = `${pluginArtifactSource({
+      pluginId: 'future-plugin-test',
+      summary: 'future',
+    })}
+exports.plugin.metadata = { contractVersion: 999 }
+`
+
+    await expect(
+      service.installFromArtifact({
+        artifactBase64: artifactBase64(futureSource),
+      }),
+    ).rejects.toThrow('contract version 999')
+    expect(service.getPlugin('future-plugin-test')).toBeNull()
+  })
 })

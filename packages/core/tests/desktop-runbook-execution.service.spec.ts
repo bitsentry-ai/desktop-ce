@@ -521,7 +521,7 @@ exports.plugin = {
             metadata: context.auth.metadata,
           }),
         });
-        return { status: response.status, summary: "Ops config inspection completed.", data: await response.json() };
+        return { ok: response.ok, status: response.status, summary: "Ops config inspection completed.", data: await response.json() };
       },
     },
   ],
@@ -598,6 +598,7 @@ exports.plugin = {
           },
         );
         return {
+          ok: response.ok,
           status: response.status,
           summary: "POST /repos/" + context.input.owner + "/" + context.input.repo + "/issues completed successfully.",
           data: await response.json(),

@@ -1,7 +1,14 @@
-import { jsonInputObjectSchema, jsonInputValueSchema, jsonObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonInputValue } from "../../shared/json";
-import { hasPluginCredentials, validatePluginConnectionConfig, validatePluginResourceState } from "@bitsentry/plugin-sdk";
+import { jsonInputObjectSchema, jsonObjectSchema, type JsonInputObject, type JsonInputValue, type JsonObject, type JsonValue } from "../../shared/json";
+import {
+  assertSupportedPluginContractVersion,
+  buildPluginInputSchema,
+  hasPluginCredentials,
+  toPluginDescriptor,
+  validatePluginConnectionConfig,
+  validatePluginResourceState,
+} from "@bitsentry/plugin-sdk";
 import type { IntegrationConnection, DesktopIntegrationConnectionInput } from "./integration-connections";
-import { z, type ZodType } from "zod";
+import { z } from "zod";
 
 import type {
   DesktopCodePlugin,
@@ -23,9 +30,15 @@ import {
   desktopPluginDataSourceRecordSchema,
   desktopPluginExecutionRequestSchema,
   desktopPluginExecutionResultSchema,
-  desktopPluginDescriptorSchema,
 } from "./plugins.types";
 import type { LoadedDesktopCodePlugin } from "./load-desktop-local-plugins";
+
+export type DesktopPluginLoadError = {
+  entryPath: string;
+  message: string;
+};
+
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type PluginActionRuntime = {
   id: string;
@@ -34,7 +47,6 @@ type PluginActionRuntime = {
   riskLevel: "read" | "write";
   fields: DesktopPluginFieldDefinition[];
   referencePath?: string;
-  inputSchema: ZodType<JsonInputObject>;
   execute(input: {
     config?: JsonObject;
     auth: JsonInputObject;
@@ -57,48 +69,112 @@ type LoadedPluginRuntimeContext = {
   reloadPlugins(): Promise<void>;
 };
 
-export function buildPluginInputSchema(
-  fields: DesktopPluginFieldDefinition[],
-): ZodType<JsonInputObject> {
-  const shape: Record<string, z.ZodType<JsonInputValue | undefined>> = {};
+function createNamedError(name: "AbortError" | "TimeoutError", message: string): Error {
+  const error = new Error(message);
+  error.name = name;
+  return error;
+}
 
-  for (const field of fields) {
-    let schema: z.ZodType<JsonInputValue | undefined>;
-    switch (field.type) {
-      case "number":
-        schema = z.number();
-        break;
-      case "boolean":
-        schema = z.boolean();
-        break;
-      case "json":
-        schema = jsonInputValueSchema;
-        break;
-      case "string_array":
-        schema = z.array(z.string());
-        break;
-      default:
-        schema = z.string();
-        break;
-    }
+function toAbortError(reason: unknown, fallback: () => Error): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  if (typeof reason === "string" && reason.trim().length > 0) {
+    return createNamedError("AbortError", reason);
+  }
+  return fallback();
+}
 
-    if (field.type === "string" && field.enumValues !== undefined) {
-      const enumValues = field.enumValues;
-      schema = z.enum(enumValues, {
-        error: () => `${field.label} must be one of: ${enumValues.join(", ")}.`,
-      });
-    }
-
-    if (field.defaultValue !== undefined) {
-      schema = schema.default(jsonValueSchema.parse(field.defaultValue));
-    } else if (!field.required) {
-      schema = schema.optional();
-    }
-
-    shape[field.key] = schema;
+async function runWithOperationDeadline<T>(
+  pluginId: string,
+  actionId: string,
+  operation: DesktopPluginOperationContext | undefined,
+  run: (effectiveOperation: DesktopPluginOperationContext | undefined) => T | Promise<T>,
+): Promise<T> {
+  const parentSignal = operation?.signal;
+  const deadlineAt = operation?.deadlineAt;
+  if (parentSignal === undefined && deadlineAt === undefined) {
+    return await run(operation);
   }
 
-  return z.looseObject(shape);
+  const cancelledFallback = () => createNamedError("AbortError", "Plugin action was cancelled.");
+  const timeoutError = () =>
+    createNamedError("TimeoutError", `Plugin action "${pluginId}/${actionId}" timed out.`);
+
+  if (parentSignal?.aborted) {
+    throw toAbortError(parentSignal.reason, cancelledFallback);
+  }
+
+  let remainingMs: number | undefined;
+  if (deadlineAt !== undefined) {
+    if (!Number.isFinite(deadlineAt)) {
+      throw new Error(`Plugin action "${pluginId}/${actionId}" received an invalid deadline.`);
+    }
+    remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      throw timeoutError();
+    }
+  }
+
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settledByAbort = false;
+
+  const onParentAbort = () => {
+    controller.abort(toAbortError(parentSignal?.reason, cancelledFallback));
+  };
+  if (parentSignal !== undefined) {
+    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  if (remainingMs !== undefined) {
+    timer = setTimeout(() => {
+      controller.abort(timeoutError());
+    }, Math.min(remainingMs, MAX_TIMEOUT_MS));
+  }
+
+  let onControllerAbort: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onControllerAbort = () => {
+      settledByAbort = true;
+      reject(toAbortError(controller.signal.reason, cancelledFallback));
+    };
+    controller.signal.addEventListener("abort", onControllerAbort, { once: true });
+  });
+
+  const executionPromise = Promise.resolve().then(() =>
+    run({ ...operation, signal: controller.signal }),
+  );
+  executionPromise.then(
+    () => {
+      if (settledByAbort) {
+        console.warn(
+          `[desktop-plugin-runtime] Plugin action "${pluginId}/${actionId}" resolved after deadline/cancellation.`,
+        );
+      }
+    },
+    (error: unknown) => {
+      if (settledByAbort) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(
+          `[desktop-plugin-runtime] Plugin action "${pluginId}/${actionId}" rejected after deadline/cancellation: ${message}`,
+        );
+      }
+    },
+  );
+
+  try {
+    return await Promise.race([executionPromise, abortPromise]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (parentSignal !== undefined) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+    if (onControllerAbort !== undefined) {
+      controller.signal.removeEventListener("abort", onControllerAbort);
+    }
+  }
 }
 
 function createPluginHostContext(
@@ -123,6 +199,32 @@ function validateNormalizedResources<T>(plugin: DesktopCodePlugin, data: T): T {
   return { ...result, resources } as T;
 }
 
+function stripUndefinedValue(value: JsonInputValue): JsonValue {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefinedValue);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  return stripUndefinedObject(value);
+}
+
+function stripUndefinedObject(value: JsonInputObject): JsonObject {
+  const normalized: JsonObject = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry === undefined) {
+      continue;
+    }
+    Object.defineProperty(normalized, key, {
+      value: stripUndefinedValue(entry),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return normalized;
+}
+
 function createActionRuntime(
   pluginId: string,
   action: DesktopCodePluginAction,
@@ -137,26 +239,64 @@ function createActionRuntime(
     riskLevel: action.riskLevel,
     fields: action.fields,
     referencePath: action.referencePath,
-    inputSchema,
     async execute(request) {
-      const validatedInput = inputSchema.parse(request.input);
-      const result = await action.execute({
+      const sanitizedInput = stripUndefinedObject(jsonInputObjectSchema.parse(request.input));
+      const validatedInput = jsonInputObjectSchema.parse(inputSchema.parse(sanitizedInput));
+      const result: unknown = await runWithOperationDeadline(
         pluginId,
-        actionId: action.id,
-        auth: request.auth,
-        config: request.config,
-        input: validatedInput,
-        host: createPluginHostContext(context),
-        operation: request.operation,
-      });
+        action.id,
+        request.operation,
+        (effectiveOperation) =>
+          action.execute({
+            pluginId,
+            actionId: action.id,
+            auth: request.auth,
+            config: request.config,
+            input: validatedInput,
+            host: createPluginHostContext(context),
+            operation: effectiveOperation,
+          }),
+      );
+
+      if (result === null || typeof result !== "object") {
+        throw new Error(`Plugin action "${pluginId}/${action.id}" returned an invalid result.`);
+      }
+      const record = result as {
+        ok?: unknown;
+        status?: unknown;
+        summary?: unknown;
+        data?: unknown;
+      };
+      const contractVersion = context.loadedPlugin.plugin.metadata?.contractVersion ?? 1;
+      let ok: boolean;
+      if (typeof record.ok === "boolean") {
+        if (record.ok && typeof record.status === "number" && record.status >= 400) {
+          throw new Error(
+            `Plugin action "${pluginId}/${action.id}" returned contradictory result: ok=true with error status ${String(record.status)}.`,
+          );
+        }
+        ok = record.ok;
+      } else if (
+        record.ok === undefined &&
+        contractVersion < 2 &&
+        typeof record.status === "number" &&
+        Number.isInteger(record.status) &&
+        record.status >= 0
+      ) {
+        ok = record.status >= 200 && record.status < 400;
+      } else {
+        throw new Error(
+          `Plugin action "${pluginId}/${action.id}" must return an explicit boolean "ok" field (received status ${String(record.status)}). Update plugin "${pluginId}" if it is outdated.`,
+        );
+      }
 
       return desktopPluginExecutionResultSchema.parse({
         pluginId,
         actionId: action.id,
-        ok: result.ok ?? true,
-        status: result.status,
-        summary: result.summary,
-        data: validateNormalizedResources(context.loadedPlugin.plugin, result.data),
+        ok,
+        status: record.status,
+        summary: record.summary,
+        data: validateNormalizedResources(context.loadedPlugin.plugin, record.data),
       });
     },
   };
@@ -170,18 +310,8 @@ function createPluginRuntime(
     ...loadedPlugin.plugin,
     referenceRepositoryPath: loadedPlugin.referenceRepositoryPath,
   };
-  const descriptor = desktopPluginDescriptorSchema.parse({
-    id: plugin.id,
-    name: plugin.name,
-    version: plugin.version,
-    description: plugin.description,
-    referenceRepositoryPath: plugin.referenceRepositoryPath,
-    metadata: plugin.metadata,
-    auth: plugin.auth,
-    actions: plugin.actions.map(
-      ({ execute: _execute, ...action }) => action,
-    ),
-  });
+  const descriptor = toPluginDescriptor(plugin);
+  assertSupportedPluginContractVersion(descriptor);
   const runtimeContext = {
     ...context,
     loadedPlugin: {
@@ -266,9 +396,20 @@ export class DesktopPluginRegistry {
         return Promise.resolve();
       },
     },
+    onError?: (error: DesktopPluginLoadError) => void,
   ) {
     for (const plugin of localPlugins) {
-      this.register(createPluginRuntime(plugin, context));
+      try {
+        this.register(createPluginRuntime(plugin, context));
+      } catch (error) {
+        if (onError === undefined) {
+          throw error;
+        }
+        onError({
+          entryPath: plugin.entryPath,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
 
@@ -337,6 +478,10 @@ export class DesktopPluginRuntimeService {
 
   listPlugins(): DesktopPluginDescriptor[] {
     return this.registry.list();
+  }
+
+  getPluginLoadErrors(): DesktopPluginLoadError[] {
+    return [];
   }
 
   getPlugin(pluginId: string): DesktopPluginDescriptor | null {

@@ -111,6 +111,7 @@ describe('DesktopPluginRuntimeService', () => {
                 ],
                 async execute(context) {
                   return {
+                    ok: true,
                     status: 200,
                     summary: "Loaded " + context.input.team + " checks.",
                     data: {
@@ -188,7 +189,7 @@ describe('DesktopPluginRuntimeService', () => {
                 fields: [],
                 async execute() {
                   require("fs").writeFileSync(${JSON.stringify(writeMarkerPath)}, "written");
-                  return { status: 200, summary: "Ticket updated." };
+                  return { ok: true, status: 200, summary: "Ticket updated." };
                 },
               },
             ],
@@ -235,6 +236,7 @@ describe('DesktopPluginRuntimeService', () => {
                 fields: [],
                 execute(context) {
                   return {
+                    ok: true,
                     status: 200,
                     summary: "Operation inspected.",
                     data: {
@@ -251,6 +253,7 @@ describe('DesktopPluginRuntimeService', () => {
       })
 
       const controller = new AbortController()
+      const deadlineAt = Date.now() + 60_000
       const service = createDesktopNodePluginRuntimeService([pluginRoot])
       const result = await service.executeAction({
         pluginId: 'operation-aware',
@@ -259,13 +262,13 @@ describe('DesktopPluginRuntimeService', () => {
         input: {},
       }, {
         signal: controller.signal,
-        deadlineAt: 1_700_000_000_000,
+        deadlineAt,
         executionId: 'execution-123',
       })
 
       expect(result.data).toEqual({
         executionId: 'execution-123',
-        deadlineAt: 1_700_000_000_000,
+        deadlineAt,
         aborted: false,
       })
     } finally {
@@ -378,6 +381,7 @@ describe('DesktopPluginRuntimeService', () => {
                 fields: [],
                 async execute(context) {
                   return {
+                    ok: true,
                     status: 200,
                     summary: "Config inspected.",
                     data: context.auth,
@@ -457,7 +461,7 @@ describe('DesktopPluginRuntimeService', () => {
               riskLevel: "read",
               fields: [],
               async execute(context) {
-                return { status: 200, summary: context.auth.baseUrl, data: { target: context.auth.baseUrl } };
+                return { ok: true, status: 200, summary: context.auth.baseUrl, data: { target: context.auth.baseUrl } };
               }
             }]
           };
@@ -524,6 +528,363 @@ describe('DesktopPluginRuntimeService', () => {
     } finally {
       if (originalAllowlist === undefined) delete process.env.ITOP_ALLOWED_BASE_URLS
       else process.env.ITOP_ALLOWED_BASE_URLS = originalAllowlist
+      await rm(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('derives ok from status for legacy plugins and enforces explicit non-contradictory ok for contract v2', async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-ok-'))
+
+    try {
+      const pluginRoot = path.join(tempRoot, 'plugins')
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'legacy-ok',
+        source: `
+          module.exports = {
+            id: "legacy-ok",
+            name: "Legacy Ok",
+            version: "0.1.0",
+            description: "Legacy plugin omitting ok.",
+            auth: { fields: [] },
+            actions: [
+              {
+                id: "legacy_200",
+                title: "Legacy 200",
+                description: "Omits ok on 200.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  return { status: 200, summary: "Legacy ok." };
+                },
+              },
+              {
+                id: "legacy_500",
+                title: "Legacy 500",
+                description: "Omits ok on 500.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  return { status: 500, summary: "Legacy failure." };
+                },
+              },
+            ],
+          };
+        `,
+      })
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'v2-ok',
+        source: `
+          module.exports = {
+            id: "v2-ok",
+            name: "V2 Ok",
+            version: "0.2.0",
+            description: "Contract v2 plugin returning malformed ok fields.",
+            metadata: { contractVersion: 2 },
+            auth: { fields: [] },
+            actions: [
+              {
+                id: "missing_ok_500",
+                title: "Missing Ok 500",
+                description: "Omits ok on 500.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  return { status: 500, summary: "Upstream failure." };
+                },
+              },
+              {
+                id: "contradictory_ok_500",
+                title: "Contradictory Ok 500",
+                description: "Returns ok=true with status 500.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  return { ok: true, status: 500, summary: "Contradictory failure." };
+                },
+              },
+            ],
+          };
+        `,
+      })
+
+      const service = createDesktopNodePluginRuntimeService([pluginRoot])
+
+      await expect(
+        service.executeAction({
+          pluginId: 'legacy-ok',
+          actionId: 'legacy_200',
+          auth: {},
+          input: {},
+        }),
+      ).resolves.toMatchObject({ ok: true, status: 200 })
+
+      await expect(
+        service.executeAction({
+          pluginId: 'legacy-ok',
+          actionId: 'legacy_500',
+          auth: {},
+          input: {},
+        }),
+      ).resolves.toMatchObject({ ok: false, status: 500 })
+
+      await expect(
+        service.executeAction({
+          pluginId: 'v2-ok',
+          actionId: 'missing_ok_500',
+          auth: {},
+          input: {},
+        }),
+      ).rejects.toThrow('explicit boolean "ok"')
+
+      await expect(
+        service.executeAction({
+          pluginId: 'v2-ok',
+          actionId: 'contradictory_ok_500',
+          auth: {},
+          input: {},
+        }),
+      ).rejects.toThrow('contradictory result')
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces host-side AbortController deadline, cancellation, and sync errors on plugin executions', async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-deadline-'))
+
+    try {
+      const pluginRoot = path.join(tempRoot, 'plugins')
+      const markerPath = path.join(tempRoot, 'signal-aborted')
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'hung-plugin',
+        source: `
+          module.exports = {
+            id: "hung-plugin",
+            name: "Hung Plugin",
+            version: "0.1.0",
+            description: "Ignores deadlineAt and hangs forever.",
+            auth: { fields: [] },
+            actions: [
+              {
+                id: "hang",
+                title: "Hang",
+                description: "Never resolves.",
+                riskLevel: "read",
+                fields: [],
+                execute(context) {
+                  context.operation?.signal?.addEventListener("abort", () => {
+                    require("fs").writeFileSync(${JSON.stringify(markerPath)}, "aborted");
+                  });
+                  return new Promise(() => {});
+                },
+              },
+              {
+                id: "sync_throw",
+                title: "Sync Throw",
+                description: "Throws synchronously.",
+                riskLevel: "read",
+                fields: [],
+                execute() {
+                  throw new Error("boom sync");
+                },
+              },
+            ],
+          };
+        `,
+      })
+
+      const service = createDesktopNodePluginRuntimeService([pluginRoot])
+
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+          { deadlineAt: Number.NaN },
+        ),
+      ).rejects.toThrow('invalid deadline')
+
+      const preAborted = new AbortController()
+      preAborted.abort()
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+          { signal: preAborted.signal },
+        ),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+
+      const midFlight = new AbortController()
+      const midFlightPromise = service.executeAction(
+        { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+        { signal: midFlight.signal, deadlineAt: Date.now() + 30_000 },
+      )
+      setTimeout(() => midFlight.abort(), 15)
+      await expect(midFlightPromise).rejects.toMatchObject({ name: 'AbortError' })
+
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'sync_throw', auth: {}, input: {} },
+          { deadlineAt: Date.now() + 30_000 },
+        ),
+      ).rejects.toThrow('boom sync')
+
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+          { deadlineAt: Date.now() - 1 },
+        ),
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
+
+      await expect(
+        service.executeAction(
+          { pluginId: 'hung-plugin', actionId: 'hang', auth: {}, input: {} },
+          { deadlineAt: Date.now() + 40 },
+        ),
+      ).rejects.toMatchObject({ name: 'TimeoutError' })
+
+      await expect(access(markerPath)).resolves.toBeUndefined()
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('reports invalid local plugins and unsupported contract versions while loading valid siblings', async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-load-errors-'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    try {
+      const pluginRoot = path.join(tempRoot, 'plugins')
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'healthy',
+        source: `
+          module.exports = {
+            id: "healthy",
+            name: "Healthy",
+            version: "1.0.0",
+            description: "Valid plugin.",
+            auth: { fields: [] },
+            actions: [],
+          };
+        `,
+      })
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'broken-syntax',
+        source: `module.exports = { id: "broken-syntax" };`,
+      })
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'future-contract',
+        source: `
+          module.exports = {
+            id: "future-contract",
+            name: "Future Contract",
+            version: "1.0.0",
+            description: "Requires future contract version.",
+            metadata: { contractVersion: 999 },
+            auth: { fields: [] },
+            actions: [],
+          };
+        `,
+      })
+
+      const service = createDesktopNodePluginRuntimeService([pluginRoot])
+
+      expect(service.listPlugins().map((plugin) => plugin.id)).toEqual(['healthy'])
+      const errors = service.getPluginLoadErrors()
+      expect(errors).toHaveLength(2)
+      expect(errors.some((entry) => entry.entryPath.includes('broken-syntax'))).toBe(true)
+      expect(errors.some((entry) => entry.entryPath.includes('future-contract') && entry.message.includes('contract version 999'))).toBe(true)
+      expect(errorSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('forwards standardized <PLUGIN>_ALLOWED_BASE_URLS and legacy OUTLINE_ALLOWED_API_BASES allowlists', async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-allowlist-'))
+    vi.stubEnv('OUTLINE_ALLOWED_BASE_URLS', 'https://wiki.example/api')
+    vi.stubEnv('CUSTOM_TICKET_ALLOWED_BASE_URLS', 'https://tickets.example')
+
+    try {
+      const pluginRoot = path.join(tempRoot, 'plugins')
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'outline',
+        source: `
+          module.exports = {
+            id: "outline",
+            name: "Outline",
+            version: "1.0.0",
+            description: "Outline test plugin.",
+            auth: { fields: [
+              { key: "apiBase", label: "API Base", type: "string", required: true },
+              { key: "accessToken", label: "Token", type: "string", required: true, secret: true },
+            ] },
+            actions: [],
+          };
+        `,
+      })
+      await writeCodePlugin({
+        root: pluginRoot,
+        pluginId: 'custom-ticket',
+        source: `
+          module.exports = {
+            id: "custom-ticket",
+            name: "Custom Ticket",
+            version: "1.0.0",
+            description: "Generic plugin allowlist test.",
+            metadata: {
+              persistence: {
+                configVersion: 1,
+                configFields: [{ key: "baseUrl", label: "Base URL", type: "string", required: true }],
+                destinationField: "baseUrl",
+                resources: [],
+                eventChannels: [],
+              },
+            },
+            persistence: {
+              validateConfig: (config) => config,
+              validateResourceState: ({ state }) => state,
+            },
+            auth: { fields: [
+              { key: "apiKey", label: "API Key", type: "string", required: true, secret: true },
+            ] },
+            actions: [],
+          };
+        `,
+      })
+
+      const values = new Map<string, DesktopPluginStoredAuthRecord>()
+      const service = createDesktopNodePluginRuntimeService([pluginRoot], {
+        get: async (key) => values.get(key) ?? {},
+        set: async (key, value) => { values.set(key, value); return value },
+        clear: async (key) => { values.delete(key) },
+      })
+
+      await service.saveIntegrationConnection({
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Self-hosted Outline',
+        pluginId: 'outline',
+        enabled: true,
+        auth: { apiBase: 'https://wiki.example/api', accessToken: 'secret' },
+      })
+      await service.saveIntegrationConnection({
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'Custom Tickets',
+        pluginId: 'custom-ticket',
+        enabled: true,
+        configVersion: 1,
+        config: { baseUrl: 'https://tickets.example' },
+        auth: { apiKey: 'secret' },
+      })
+
+      const connections = await service.listIntegrationConnections()
+      expect(connections.find((row) => row.pluginId === 'outline')?.availability).toBe('configured')
+      expect(connections.find((row) => row.pluginId === 'custom-ticket')?.availability).toBe('configured')
+    } finally {
       await rm(tempRoot, { recursive: true, force: true })
     }
   })

@@ -1,8 +1,8 @@
-import { jsonObjectSchema } from "../../shared/json";
+import { jsonInputObjectSchema, jsonObjectSchema } from "../../shared/json";
 import type { JsonInputObject, JsonObject } from "../../shared/json";
+import { buildPluginInputSchema } from "@bitsentry/plugin-sdk";
 import { z } from "zod";
 import { readNamesResource } from "./integration-resources";
-import { buildPluginInputSchema } from "./desktop-plugin-registry";
 import type { ItopTicketMapping } from "./itop-ticket-mapping";
 import type { IntegrationConnection } from "./integration-connections";
 import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, ticketWriteOperationSchema } from "./itop-ticket-mapping";
@@ -57,7 +57,7 @@ export function validateWrite(runtime: IntegrationWriteRuntime, request: Integra
   const action = runtime.plugin.actions.find((row) => row.id === request.actionId);
   if (runtime.connection.availability !== "configured" || action?.riskLevel !== "write" || ["delete_object", "delete_document"].includes(request.actionId)) throw new Error("This write is unavailable.");
   if (Object.keys(request.input).some((key) => !action.fields.some((field) => field.key === key))) throw new Error("Unknown action field.");
-  const input = buildPluginInputSchema(action.fields).parse(request.input);
+  const input = jsonInputObjectSchema.parse(buildPluginInputSchema(action.fields).parse(request.input));
   if (action.fields.some((field) => field.required && (input[field.key] === undefined || input[field.key] === null || input[field.key] === ""))) throw new Error("Required fields are missing.");
   // An update must name the revision the engineer saw, or it could overwrite a newer edit.
   if (runtime.plugin.id === "outline" && action.id === "update_document" && !Number.isSafeInteger(input.lastRevision)) throw new Error("Read the current document revision before proposing an update.");
@@ -357,7 +357,7 @@ function genericRecoveryRead(operation: IntegrationOperation, externalId: string
     if (!action) throw new Error("Resource verification is unavailable.");
     if (operation.input.id !== undefined && String(operation.input.id) !== externalId) throw new Error("Verify the exact targeted resource.");
     const id = action.fields.find((field) => field.key === "id")?.type === "number" ? Number(externalId) : externalId;
-    return { connectionId: operation.connectionId, actionId: action.id, input: buildPluginInputSchema(action.fields).parse({ id }) };
+    return { connectionId: operation.connectionId, actionId: action.id, input: jsonInputObjectSchema.parse(buildPluginInputSchema(action.fields).parse({ id })) };
 }
 
 export function recoveryRead(operation: IntegrationOperation, externalId: string, plugin?: DesktopPluginDescriptor): IntegrationWriteRequest {
