@@ -116,3 +116,165 @@ it("handles shell comments, command substitutions, heredocs, escapes, unmatched 
     }),
   ).toBe('echo "nginx; id"');
 });
+
+it("expands globals inside author-defined parameter defaultValue when runtime value is omitted", () => {
+  const resolver = new TemplateResolver({
+    globals: {
+      HOST: "prod.example.com; id",
+      SECRET_TOKEN: "s3cr3t-token",
+      INDIRECT: "${globals.SECRET_TOKEN} {{host}}",
+    },
+    globalDefinitions: [
+      { key: "HOST", secure: false },
+      { key: "SECRET_TOKEN", secure: true },
+      { key: "INDIRECT", secure: false },
+    ],
+    parameterDefinitions: [
+      { key: "host", defaultValue: "${globals.HOST}" },
+      { key: "token", defaultValue: "Bearer ${globals.SECRET_TOKEN}" },
+      { key: "missingHost", defaultValue: "${globals.UNSET_HOST}" },
+      { key: "indirect", defaultValue: "${globals.INDIRECT}" },
+    ],
+  });
+
+  const rawResult = resolver.resolve("ssh {{host}} restart", {
+    shellQuote: true,
+    shellPlatform: "posix",
+  });
+  expect(rawResult).toMatchObject({
+    value: "ssh 'prod.example.com; id' restart",
+    ok: true,
+    missing: [],
+    references: ["params.host", "globals.HOST"],
+    secureReferences: [],
+  });
+
+  const contextSyntaxResult = resolver.resolve("ssh ${params.host} restart");
+  expect(contextSyntaxResult).toMatchObject({
+    value: "ssh prod.example.com; id restart",
+    ok: true,
+    missing: [],
+    references: ["params.host", "globals.HOST"],
+    secureReferences: [],
+  });
+
+  const secureRaw = resolver.resolve("curl -H {{token}} https://api.example", {
+    secureValueMode: "raw",
+  });
+  expect(secureRaw).toMatchObject({
+    value: "curl -H Bearer s3cr3t-token https://api.example",
+    ok: true,
+    missing: [],
+    references: ["params.token", "globals.SECRET_TOKEN"],
+    secureReferences: ["globals.SECRET_TOKEN"],
+  });
+
+  const securePlaceholder = resolver.resolve("curl -H {{token}} https://api.example", {
+    secureValueMode: "placeholder",
+    shellQuote: true,
+    shellPlatform: "posix",
+  });
+  expect(securePlaceholder).toMatchObject({
+    value: "curl -H Bearer [secure-global:SECRET_TOKEN] https://api.example",
+    ok: true,
+    missing: [],
+    references: ["params.token", "globals.SECRET_TOKEN"],
+    secureReferences: ["globals.SECRET_TOKEN"],
+  });
+
+  const missingPreserved = resolver.resolve("ssh {{missingHost}} restart", {
+    preserveMissing: true,
+  });
+  expect(missingPreserved).toMatchObject({
+    value: "ssh ${globals.UNSET_HOST} restart",
+    ok: false,
+    missing: ["globals.UNSET_HOST"],
+    references: ["params.missingHost", "globals.UNSET_HOST"],
+  });
+
+  const missingStripped = resolver.resolve("ssh {{missingHost}} restart", {
+    preserveMissing: false,
+  });
+  expect(missingStripped).toMatchObject({
+    value: "ssh  restart",
+    ok: false,
+    missing: ["globals.UNSET_HOST"],
+  });
+
+  const nonRecursive = resolver.resolve("echo {{indirect}}");
+  expect(nonRecursive).toMatchObject({
+    value: "echo ${globals.SECRET_TOKEN} {{host}}",
+    ok: true,
+    missing: [],
+    references: ["params.indirect", "globals.INDIRECT"],
+    secureReferences: [],
+  });
+});
+
+it("keeps runtime-supplied parameter values literal while allowing verbatim author defaults from run dialogs", () => {
+  const resolver = new TemplateResolver({
+    params: {
+      note: "${globals.N}",
+      host: "${globals.HOST}",
+      injected: "${globals.N}",
+    },
+    globals: {
+      N: "expanded-secret",
+      HOST: "prod.example.com",
+      PORT: "8443",
+      RAW_FLAGS: "-la /var/log",
+    },
+    globalDefinitions: [
+      { key: "N", secure: true },
+      { key: "HOST", secure: false },
+      { key: "PORT", secure: false },
+      { key: "RAW_FLAGS", secure: false, raw: true },
+    ],
+    parameterDefinitions: [
+      { key: "note" },
+      { key: "host", defaultValue: "${globals.HOST}" },
+      { key: "injected", defaultValue: "${globals.HOST}" },
+      { key: "endpoint", defaultValue: "https://${ globals.HOST }:${globals.PORT}" },
+      { key: "rawParam", defaultValue: "${globals.RAW_FLAGS}", raw: true },
+      { key: "quotedRawGlobal", defaultValue: "${globals.RAW_FLAGS}" },
+      { key: "malformed", defaultValue: "${globals.}" },
+    ],
+  });
+
+  const result = resolver.resolve("echo ${params.note} {{host}} {{injected}}", {
+    shellQuote: true,
+    shellPlatform: "posix",
+  });
+  expect(result).toMatchObject({
+    value: "echo '${globals.N}' 'prod.example.com' '${globals.N}'",
+    ok: true,
+    missing: [],
+    references: ["params.note", "params.host", "globals.HOST", "params.injected"],
+    secureReferences: [],
+  });
+
+  expect(
+    resolver.resolve("curl {{endpoint}} && ls {{rawParam}} && ls {{quotedRawGlobal}}", {
+      shellQuote: true,
+      shellPlatform: "posix",
+    }),
+  ).toMatchObject({
+    value: "curl 'https://prod.example.com:8443' && ls -la /var/log && ls '-la /var/log'",
+    ok: true,
+    missing: [],
+    references: [
+      "params.endpoint",
+      "globals.HOST",
+      "globals.PORT",
+      "params.rawParam",
+      "globals.RAW_FLAGS",
+      "params.quotedRawGlobal",
+    ],
+  });
+
+  expect(resolver.resolve("echo {{malformed}}")).toMatchObject({
+    value: "echo ${globals.}",
+    ok: false,
+    missing: ["globals."],
+  });
+});

@@ -70,9 +70,17 @@ interface LookupResult {
   value?: string;
   secure: boolean;
   raw?: boolean;
+  fromDefaultValue?: boolean;
   marker?: string;
   missingReference?: string;
 }
+
+interface DefaultValueExpansion {
+  value: string;
+  hasSecurePlaceholder: boolean;
+}
+
+const DEFAULT_VALUE_GLOBAL_PATTERN = /\$\{\s*globals\.([^}]*)\}/g;
 
 type ShellQuoteState = "none" | "single" | "double" | "ansiSingle";
 
@@ -466,12 +474,23 @@ export class TemplateResolver {
         addUnique(secureReferences, reference);
       }
 
-      const rawValue = resolvedReplacement(reference, lookup, secureValueMode);
-      if (
-        shellQuote &&
-        lookup.raw !== true &&
-        !(lookup.secure && secureValueMode === "placeholder")
-      ) {
+      let rawValue = resolvedReplacement(reference, lookup, secureValueMode);
+      const paramIsPlaceholder = lookup.secure && secureValueMode === "placeholder";
+      let hasSecurePlaceholder = paramIsPlaceholder;
+      if (lookup.fromDefaultValue === true) {
+        const expanded = this.expandDefaultValueGlobals(lookup.value ?? "", {
+          preserveMissing,
+          secureValueMode,
+          references,
+          secureReferences,
+          missing,
+        });
+        if (!paramIsPlaceholder) {
+          rawValue = expanded.value;
+          hasSecurePlaceholder = expanded.hasSecurePlaceholder;
+        }
+      }
+      if (shellQuote && lookup.raw !== true && !hasSecurePlaceholder) {
         return shellQuoteForContext(rawValue, quoteTracker, shellPlatform);
       }
       quoteTracker.escaped = false;
@@ -625,16 +644,57 @@ export class TemplateResolver {
     );
   }
 
+  private expandDefaultValueGlobals(
+    defaultValue: string,
+    options: {
+      preserveMissing: boolean;
+      secureValueMode: TemplateSecureValueMode;
+      references: string[];
+      secureReferences: string[];
+      missing: string[];
+    },
+  ): DefaultValueExpansion {
+    if (!defaultValue.includes("${")) {
+      return { value: defaultValue, hasSecurePlaceholder: false };
+    }
+    let hasSecurePlaceholder = false;
+    const value = defaultValue.replace(
+      DEFAULT_VALUE_GLOBAL_PATTERN,
+      (match, rawKey: string) => {
+        const key = rawKey.trimEnd();
+        const reference = `globals.${key}`;
+        addUnique(options.references, reference);
+        const lookup = this.lookupGlobal(key);
+        if (!lookup.resolved) {
+          addUnique(options.missing, lookup.missingReference ?? reference);
+          return missingReplacement(match, options.preserveMissing);
+        }
+        if (lookup.secure) {
+          addUnique(options.secureReferences, reference);
+          if (options.secureValueMode === "placeholder") {
+            hasSecurePlaceholder = true;
+          }
+        }
+        return resolvedReplacement(reference, lookup, options.secureValueMode);
+      },
+    );
+    return { value, hasSecurePlaceholder };
+  }
+
   private lookupParam(key: string): LookupResult {
     const definition = this.parameterDefinitions.get(key);
     const runtimeValue = this.context.params?.[key];
     const value = runtimeValue ?? definition?.defaultValue;
     const secure = this.secureParams.has(key) || definition?.secure === true;
+    const matchesAuthorDefault =
+      definition?.defaultValue !== undefined &&
+      (runtimeValue === undefined || runtimeValue === definition.defaultValue);
 
     return this.lookupScalarValue({
       value,
       secure,
       raw: definition?.raw === true,
+      fromDefaultValue: matchesAuthorDefault,
       missingReference: `params.${key}`,
       marker: getSecureRedactionMarker({ key, namespace: "params" }),
     });
@@ -694,6 +754,7 @@ export class TemplateResolver {
     value?: string;
     secure: boolean;
     raw?: boolean;
+    fromDefaultValue?: boolean;
     missingReference: string;
     marker?: string;
   }): LookupResult {
@@ -711,6 +772,7 @@ export class TemplateResolver {
       value: input.value,
       secure: input.secure,
       raw: input.raw,
+      fromDefaultValue: input.fromDefaultValue,
       marker: input.marker,
     };
   }
