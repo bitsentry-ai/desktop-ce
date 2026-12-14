@@ -51,7 +51,7 @@ beforeEach(() => {
     claudeCode: { enabled: true, binaryPath: 'claude' },
     codex: { enabled: true, binaryPath: 'codex', codexArgs: [] },
     opencode: { enabled: true, binaryPath: 'opencode', opencodeArgs: [] },
-    cursor: { enabled: true, binaryPath: 'cursor-agent' },
+    antigravity: { enabled: true, binaryPath: 'agy' },
   })
   mocks.getProviders.mockResolvedValue({
     opencode: {

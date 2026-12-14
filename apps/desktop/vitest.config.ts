@@ -13,6 +13,7 @@ export default defineConfig({
       react: resolve(desktopNodeModules, 'react'),
       'react-dom': resolve(desktopNodeModules, 'react-dom'),
       '@bitsentry-ce/desktop-cli': resolve(__dirname, '../../packages/desktop-cli/src'),
+      '@bitsentry-ce/agent-providers': resolve(__dirname, '../../packages/agent-providers/src'),
       '@bitsentry-ce/coding-agents': resolve(__dirname, '../../packages/coding-agents/src'),
       '@bitsentry-ce/components': resolve(__dirname, '../../packages/components/src'),
       '@bitsentry-ce/core/evals': resolve(__dirname, '../../packages/core/evals/index.ts'),

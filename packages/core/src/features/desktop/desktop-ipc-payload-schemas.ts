@@ -10,7 +10,7 @@ const DESKTOP_CE_LLM_PROVIDER_KEYS = [
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ] as const satisfies DesktopIpcEnumValues;
 
 const DESKTOP_PRO_LLM_PROVIDER_KEYS = [

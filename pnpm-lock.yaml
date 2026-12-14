@@ -118,6 +118,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.2.138
         version: 0.2.138(zod@4.6.7)
+      '@bitsentry-ce/agent-providers':
+        specifier: workspace:*
+        version: link:../../packages/agent-providers
       '@bitsentry-ce/coding-agents':
         specifier: workspace:*
         version: link:../../packages/coding-agents
@@ -285,6 +288,22 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@25.3.0)(@vitest/browser-playwright@4.1.5)(jsdom@26.1.0)(vite@7.3.8(@types/node@25.3.0)(jiti@1.21.7)(yaml@2.9.0))
 
+  packages/agent-providers:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: ^0.2.138
+        version: 0.2.138(zod@4.6.7)
+      '@types/node':
+        specifier: ^25.3.0
+        version: 25.3.0
+      typescript:
+        specifier: npm:@typescript/typescript6@^6.0.2
+        version: '@typescript/typescript6@6.0.2'
+
   packages/coding-agents:
     dependencies:
       '@alcyone-labs/zod-to-json-schema':
@@ -293,6 +312,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.2.138
         version: 0.2.138(zod@4.6.7)
+      '@bitsentry-ce/agent-providers':
+        specifier: workspace:*
+        version: link:../agent-providers
       '@bitsentry-ce/components':
         specifier: workspace:*
         version: link:../components

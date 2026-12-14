@@ -12,7 +12,7 @@ export const modelCatalogProviderKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ]);
 
 export type ModelCatalogProviderKey = z.infer<typeof modelCatalogProviderKeySchema>
@@ -153,7 +153,7 @@ export interface ModelCatalogEntry {
    * thinking toggle, etc.). When absent, the toolbar falls back to deriving
    * controls from `reasoningOptions` and `thinkingMode`.
    *
- * CLI provider models (claude_code, codex, opencode, cursor) should always have this set.
+ * CLI provider models (claude_code, codex, opencode, antigravity) should always have this set.
    * Cloud LLM models may omit it and rely on the fallback derivation.
    */
   composerOptions?: ComposerOptionDescriptor[]
@@ -304,8 +304,6 @@ const LEGACY_CATALOG_MODEL_ID_ALIASES: Partial<Record<
   ModelCatalogProviderKey,
   Readonly<Record<string, string>>
 >> = {
-  // Cursor ACP uses `auto`; older Desktop CE settings stored this as `default`.
-  cursor: { default: 'auto' },
   opencode: {
     'openai/gpt-5.5-fast': 'openai/gpt-5.5',
     'openai/gpt-5.4-fast': 'openai/gpt-5.4',
@@ -383,7 +381,7 @@ const CLI_FALLBACK_EFFORT_OPTIONS: Partial<
       { value: 'high', label: 'common.traitsDropdown.reasoningHigh' },
     ],
   },
-  cursor: {
+  antigravity: {
     id: 'effort',
     label: 'common.traitsDropdown.reasoning',
     type: 'select',
@@ -391,6 +389,11 @@ const CLI_FALLBACK_EFFORT_OPTIONS: Partial<
       { value: 'low', label: 'common.traitsDropdown.reasoningLow' },
       { value: 'medium', label: 'common.traitsDropdown.reasoningMedium' },
       { value: 'high', label: 'common.traitsDropdown.reasoningHigh', isDefault: true },
+      {
+        value: 'xhigh',
+        label: 'common.traitsDropdown.reasoningExtraHigh',
+        shortLabel: 'common.traitsDropdown.reasoningExtraHighShort',
+      },
     ],
   },
 }
@@ -557,12 +560,6 @@ const LEGACY_RUNTIME_SELECTIONS: Partial<Record<
     'claude-opus-4-8-fast': {
       modelId: 'claude-opus-4-8',
       traitValues: { fastMode: true },
-    },
-  },
-  cursor: {
-    default: {
-      modelId: 'auto',
-      traitValues: {},
     },
   },
 }
@@ -743,7 +740,7 @@ export function getModelContextWindowLimit(
  * Check whether a provider is a CLI provider (local agent) vs cloud API.
  */
 export function isCliProvider(providerKey: ModelCatalogProviderKey): boolean {
-  return providerKey === 'claude_code' || providerKey === 'codex' || providerKey === 'opencode' || providerKey === 'cursor'
+  return providerKey === 'claude_code' || providerKey === 'codex' || providerKey === 'opencode' || providerKey === 'antigravity'
 }
 
 /**

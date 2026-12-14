@@ -48,7 +48,7 @@ export const llmProviderKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ]);
 
 export type LlmProviderKey = z.infer<typeof llmProviderKeySchema>
@@ -59,7 +59,7 @@ const CLI_PROVIDER_RESOLUTION_ORDER: readonly LlmProviderKey[] = [
   'claude_code',
   'codex',
   'opencode',
-  'cursor',
+  'antigravity',
 ]
 
 // model id -> CLI providers that serve it. A model can belong to several
@@ -263,7 +263,7 @@ const DEFAULT_MODELS: Record<LlmProviderKey, string> = {
   claude_code: 'claude-sonnet-4-6',
   codex: 'gpt-5.4',
   opencode: 'openai/gpt-5',
-  cursor: 'composer-2.5',
+  antigravity: 'gemini-4-neon',
 }
 
 function isLlmProviderKey(value: string): value is LlmProviderKey {
@@ -275,7 +275,7 @@ function isLocalAiProviderKey(providerKey: LlmProviderKey): providerKey is Local
     case 'claude_code':
     case 'codex':
     case 'opencode':
-    case 'cursor':
+    case 'antigravity':
       return true
     default:
       return false
@@ -1965,7 +1965,7 @@ export class AgentLlmAdapterService {
       claude_code: '',
       codex: '',
       opencode: '',
-      cursor: '',
+      antigravity: '',
     }
     return defaults[providerKey]
   }

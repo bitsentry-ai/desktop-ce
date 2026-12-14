@@ -947,11 +947,55 @@ describe("Runbook import handlers", () => {
         options: { dryRun: true },
       }),
     ).rejects.toThrow(
-      'Runbook "Kanye Rest" action "What did kanye say?" uses unsupported LLM provider "groq". Supported providers: claude_code, codex, opencode, cursor.',
+      'Runbook "Kanye Rest" action "What did kanye say?" uses unsupported LLM provider "groq". Supported providers: claude_code, codex, opencode, antigravity.',
     );
   });
 
-  it("imports cursor CLI provider actions through the handler", async () => {
+  it("imports antigravity CLI provider actions through the handler", async () => {
+    const db = createDb();
+    const executionService = {};
+    const globalVariablesService = {
+      list: vi.fn(async () => []),
+    };
+    const handlers = createRunbookHandlers(
+      db as never,
+      {
+        executionService: executionService as never,
+        globalVariablesService: globalVariablesService as never,
+      },
+    );
+
+    await expect(
+      handlers["runbooks:import"]({
+        artifact: {
+          format: "bitsentry.runbooks.export",
+          version: 1,
+          exportedAt: "2026-06-15T00:00:00.000Z",
+          runbooks: [
+            {
+              title: "Local CLI Providers Test Suite",
+              actions: [
+                {
+                  type: "llm",
+                  title: "antigravity test-action",
+                  prompt: "Reply OK",
+                  llmProviderKey: "antigravity",
+                },
+              ],
+            },
+          ],
+        },
+        options: { dryRun: true },
+      }),
+    ).resolves.toMatchObject({
+      imported: 1,
+      skipped: 0,
+      failed: 0,
+      results: [expect.objectContaining({ status: "imported" })],
+    });
+  });
+
+  it("still imports retired cursor actions so old exports keep loading", async () => {
     const db = createDb();
     const executionService = {};
     const globalVariablesService = {

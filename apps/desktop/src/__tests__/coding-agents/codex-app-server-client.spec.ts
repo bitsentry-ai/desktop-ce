@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CodexAppServerClient } from '@bitsentry-ce/coding-agents/codex-app-server-client'
+import { CodexAppServerClient } from '@bitsentry-ce/agent-providers/codex'
 
 const tmpDirs: string[] = []
 
@@ -96,7 +96,7 @@ rl.on('line', (line) => {
   logMessage(message)
 
   if (message.method === 'initialize') {
-    logMessage({ method: 'environment', params: { home: process.env.HOME ?? null } })
+    logMessage({ method: 'environment', params: { home: process.env.HOME ?? null, codexHome: process.env.CODEX_HOME ?? null } })
     if (stderr) process.stderr.write(stderr)
     if (emitMalformedFrame) process.stdout.write('{not json}\\n')
     respond(message.id, { userAgent: 'mock-codex-app-server' })
@@ -221,7 +221,7 @@ describe('CodexAppServerClient subprocess protocol', () => {
       await waitFor(async () => {
         await expect(readLoggedMessages(mock.logPath)).resolves.toContainEqual({
           method: 'environment',
-          params: { home: isolatedHome },
+          params: { home: isolatedHome, codexHome: path.join(isolatedHome, '.codex') },
         })
       })
     } finally {

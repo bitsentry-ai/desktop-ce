@@ -99,7 +99,7 @@ interface RunbookActionRecord {
   title: string
   command?: string
   prompt?: string
-  llmProviderKey?: 'groq' | 'kilocode' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'claude_code' | 'codex' | 'opencode' | 'cursor'
+  llmProviderKey?: 'groq' | 'kilocode' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'claude_code' | 'codex' | 'opencode' | 'antigravity' | 'cursor'
   llmModel?: string
   url?: string
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'

@@ -1,4 +1,5 @@
 import defaultLog from 'electron-log'
+import { setAgentProvidersLogger } from '@bitsentry-ce/agent-providers/logger'
 
 const TEST_LOGGER_KEY = '__BITSENTRY_CODING_AGENTS_LOGGER__'
 
@@ -28,7 +29,10 @@ export const codingAgentsLogger: CodingAgentsLogger = {
   error: (...args) => { getLogger().error(...args); },
 }
 
+setAgentProvidersLogger(codingAgentsLogger)
+
 export function setCodingAgentsLoggerForTesting(logger: CodingAgentsLogger): void {
   activeLogger = logger
   ;(globalThis as CodingAgentsGlobal)[TEST_LOGGER_KEY] = logger
+  setAgentProvidersLogger(codingAgentsLogger)
 }

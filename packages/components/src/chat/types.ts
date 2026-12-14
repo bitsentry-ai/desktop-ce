@@ -89,6 +89,11 @@ export type AgentIteration = {
   hasCommandOutput?: true;
   /** When the iteration's first text streamed in; the timeline places the text there among its tool calls. */
   textStartedAt?: string;
+  /**
+   * Set when a coding agent wrote this text after a tool call inside the same model call. Its text continues the
+   * previous iteration's reply, so the timeline can fold the earlier text into the work log like T3 Code.
+   */
+  followsToolCall?: true;
   toolCallIds: string[];
   status: "thinking" | "streaming" | "done" | "error";
 }

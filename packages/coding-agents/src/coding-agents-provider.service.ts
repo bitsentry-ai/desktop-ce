@@ -1,6 +1,10 @@
-import type { JsonObject } from './json.types.js'
+import type { JsonObject } from "./json.types.js";
+import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime } from "@bitsentry-ce/agent-providers/process";
+import { BinaryProbeCache, createCommandInvocation, resolveOpenCodeWindowsBinary } from "@bitsentry-ce/agent-providers/probe";
+import { CodexAppServerClient, listCodexModels as fetchCodexModels } from "@bitsentry-ce/agent-providers/codex";
+import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
+import type { HostToolContext } from "@bitsentry-ce/core/features/agent-runtime";
 import { codingAgentsLogger as log } from "./logger.js";
-import { getCodingAgentsProcessRuntime } from "./process-runtime.js";
 import type {
   LocalAiProviderKey,
   LocalAiSettings,
@@ -13,7 +17,7 @@ import {
   probeClaudeCode,
   probeCodex,
   probeOpenCode,
-  probeCursor,
+  probeAntigravity,
   detectBinary,
   doctor,
   parseOpenCodeModelIds,
@@ -23,33 +27,25 @@ import {
   executeClaudeCode,
   type ClaudeCodeExecutionOptions,
 } from "./claude-code-provider.service.js";
-import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
-import { CodexAppServerClient } from "./codex-app-server-client.js";
-import { closePooledProcesses } from "./process-pool.js";
 import {
   executeCodex,
   type CodexExecutionOptions,
 } from "./codex-provider.service.js";
 import type { OpenCodeExecutionOptions } from "./opencode-provider.service.js";
 import {
-  executeCursor,
-  type CursorExecutionOptions,
-} from "./cursor-provider.service.js";
-import { createCodingAgentsProcessEnv } from "./coding-agents-process-env.js";
-import {
-  createCommandInvocation,
-  resolveOpenCodeWindowsBinary,
-} from "./cli-binary-resolution.js";
-import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
+  executeAntigravity,
+  type AntigravityExecutionOptions,
+} from "./antigravity-provider.service.js";
+import type { CodingAgentsDebugRecorder } from "./coding-agents-debug-recorder.js";
 import {
   HostMcpServerService,
   type HostMcpEndpoint,
 } from "./host-mcp-server.service.js";
-import type { HostToolContext } from "@bitsentry-ce/core/features/agent-runtime";
 
 const SETTINGS_KEY = "local_ai_settings";
 const CLAUDE_CODE_CATALOG_MODELS = getCatalogModelIds("claude_code");
 const OPEN_CODE_MODELS_LOCK_RETRY_DELAYS_MS = [150, 350];
+const MODEL_LIST_CACHE_TTL_MS = 5 * 60_000;
 
 export function prependHostSystemInstructions(
   prompt: string,
@@ -58,7 +54,7 @@ export function prependHostSystemInstructions(
   const instructions = systemPrompt?.trim();
   if (instructions === undefined || instructions === "") return prompt;
 
-  // Cursor ACP, Codex app-server, and OpenCode do not expose a supported
+  // Antigravity ACP, Codex app-server, and OpenCode do not expose a supported
   // system-message field. The prompt already owns the conversation boundary.
   return [instructions, prompt].join("\n\n");
 }
@@ -76,7 +72,7 @@ export interface CodingAgentsSettingsStore {
   };
 }
 
-export type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
+export type { CodingAgentsDebugRecorder } from "./coding-agents-debug-recorder.js";
 
 export interface CodingAgentsErrorContext {
   provider: string;
@@ -102,13 +98,13 @@ export interface CodingAgentsProviderDependencies {
   executeCodex?: (
     options: CodexExecutionOptions,
   ) => Promise<LocalAiExecutionResult>;
-  executeCursor?: (
-    options: CursorExecutionOptions,
+  executeAntigravity?: (
+    options: AntigravityExecutionOptions,
   ) => Promise<LocalAiExecutionResult>;
   probeClaudeCode?: typeof probeClaudeCode;
   probeCodex?: typeof probeCodex;
   probeOpenCode?: typeof probeOpenCode;
-  probeCursor?: typeof probeCursor;
+  probeAntigravity?: typeof probeAntigravity;
   detectBinary?: typeof detectBinary;
   doctor?: typeof doctor;
 }
@@ -147,21 +143,21 @@ const PROVIDER_CONFIGS: readonly ProviderConfig[] = [
       (dependencies.probeOpenCode ?? probeOpenCode)(binaryPath, args),
   },
   {
-    provider: "cursor",
-    settingsKey: "cursor",
+    provider: "antigravity",
+    settingsKey: "antigravity",
     probe: (dependencies, binaryPath) =>
-      (dependencies.probeCursor ?? probeCursor)(binaryPath),
+      (dependencies.probeAntigravity ?? probeAntigravity)(binaryPath),
   },
 ];
 
-// Claude Code's composer effort caps the agent loop; it is not a model thinking-token budget.
+// Maps composer effort to both Claude Code's native SDK effort and a turn safety cap.
 const EFFORT_MAX_TURNS = new Map<string, number>([
-  ['low', 3],
-  ['medium', 8],
-  ['high', 16],
-  ['xhigh', 24],
-  ['max', 40],
-  ['ultrathink', 64],
+  ["low", 3],
+  ["medium", 8],
+  ["high", 16],
+  ["xhigh", 24],
+  ["max", 40],
+  ["ultrathink", 64],
 ]);
 
 function effortToMaxTurns(effort: string | undefined): number | undefined {
@@ -174,11 +170,7 @@ function readTraitString(
 ): string | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = value.trim();
-  if (normalized.length > 0) {
-    return normalized;
-  }
-
-  return undefined;
+  return normalized.length > 0 ? normalized : undefined;
 }
 
 function createDefaultLocalAiSettings(): LocalAiSettings {
@@ -189,8 +181,11 @@ function toRecord(value: unknown): JsonObject | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
-
   return value as JsonObject;
+}
+
+function getProviderConfig(provider: LocalAiProviderKey): ProviderConfig {
+  return PROVIDER_CONFIGS.find((config) => config.provider === provider) ?? PROVIDER_CONFIGS[0];
 }
 
 function getProviderSettings(
@@ -198,10 +193,6 @@ function getProviderSettings(
   provider: LocalAiProviderKey,
 ) {
   return settings[getProviderConfig(provider).settingsKey];
-}
-
-function getProviderConfig(provider: LocalAiProviderKey): ProviderConfig {
-  return PROVIDER_CONFIGS.find((config) => config.provider === provider) ?? PROVIDER_CONFIGS[0];
 }
 
 function getProviderArgs(
@@ -220,16 +211,24 @@ function argsArrayOrUndefined(args: unknown): string[] | undefined {
   return args as string[];
 }
 
+function openCodeModelsArgs(args: string[], openCodeMajorVersion: number | undefined): string[] {
+  if (openCodeMajorVersion !== undefined && openCodeMajorVersion >= 2) {
+    return [...args, "models", "--standalone"];
+  }
+  return [...args, "models"];
+}
+
 function runOpenCodeModelsCommand(
   binaryPath: string,
-  args: string[] = [],
+  args: string[],
+  openCodeMajorVersion: number | undefined,
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const invocation = createCommandInvocation(
       resolveOpenCodeWindowsBinary(binaryPath),
-      [...args, "models"],
+      openCodeModelsArgs(args, openCodeMajorVersion),
     );
-    getCodingAgentsProcessRuntime().execFile(
+    getAgentProcessRuntime().execFile(
       invocation.command,
       invocation.args,
       {
@@ -238,10 +237,7 @@ function runOpenCodeModelsCommand(
       },
       (error, stdout, stderr) => {
         if (error !== null) {
-          let message = "OpenCode models command failed";
-          if (error instanceof Error) {
-            message = error.message;
-          }
+          let message = error instanceof Error ? error.message : "OpenCode models command failed";
           if (stderr.trim().length > 0 && !message.includes(stderr.trim())) {
             message = `${message}\n${stderr.trim()}`;
           }
@@ -255,11 +251,7 @@ function runOpenCodeModelsCommand(
 }
 
 function isOpenCodeDatabaseLockedError(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  return /\bdatabase is locked\b/i.test(error.message);
+  return error instanceof Error && /\bdatabase is locked\b/i.test(error.message);
 }
 
 function wait(ms: number): Promise<void> {
@@ -268,13 +260,25 @@ function wait(ms: number): Promise<void> {
   });
 }
 
+function probeResultsEqual(
+  a: CLIProbeResult | undefined,
+  b: CLIProbeResult | undefined,
+): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export class CodingAgentsProviderService {
   private settings: LocalAiSettings = createDefaultLocalAiSettings();
   private probeCache = new Map<LocalAiProviderKey, CLIProbeResult>();
+  private readonly binaryProbeCache = new BinaryProbeCache();
   private readonly hostMcpServer = new HostMcpServerService();
-  private openCodeModelsInFlight:
-    | { key: string; promise: Promise<string[]> }
-    | undefined;
+  private readonly modelListCache = new Map<
+    string,
+    { models: string[]; cachedAtMs: number }
+  >();
+  private readonly modelListInFlight = new Map<string, Promise<string[]>>();
 
   constructor(
     private readonly db: CodingAgentsSettingsStore,
@@ -300,7 +304,10 @@ export class CodingAgentsProviderService {
             ...defaults.opencode,
             ...toRecord(parsedRecord?.opencode),
           },
-          cursor: { ...defaults.cursor, ...toRecord(parsedRecord?.cursor) },
+          antigravity: {
+            ...defaults.antigravity,
+            ...toRecord(parsedRecord?.antigravity),
+          },
         };
       }
     } catch (err) {
@@ -309,13 +316,24 @@ export class CodingAgentsProviderService {
     return this.settings;
   }
 
+  private invalidateModelListCache(provider?: LocalAiProviderKey): void {
+    if (provider === undefined) {
+      this.modelListCache.clear();
+      return;
+    }
+    const prefix = `${provider}\u0000`;
+    for (const key of this.modelListCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.modelListCache.delete(key);
+      }
+    }
+  }
+
   async saveSettings(
     patch: Partial<LocalAiSettings>,
   ): Promise<LocalAiSettings> {
     const prev = this.settings;
     this.settings = this.mergeSettingsPatch(patch);
-
-    // Clear stale probe state when binary path or args change (including clearing to empty)
     this.clearStaleProbeStates(patch, prev);
     await this.persistSettings("save settings");
     return this.settings;
@@ -332,7 +350,7 @@ export class CodingAgentsProviderService {
       claudeCode: { ...this.settings.claudeCode, ...patch.claudeCode },
       codex: { ...this.settings.codex, ...patch.codex },
       opencode: { ...this.settings.opencode, ...patch.opencode },
-      cursor: { ...this.settings.cursor, ...patch.cursor },
+      antigravity: { ...this.settings.antigravity, ...patch.antigravity },
     };
   }
 
@@ -350,35 +368,54 @@ export class CodingAgentsProviderService {
       const argsChanged =
         config.argsKey !== undefined &&
         patchSettings[config.argsKey] !== undefined &&
-        JSON.stringify(patchSettings[config.argsKey]) !== JSON.stringify(getProviderArgs(previous, config.provider));
+        JSON.stringify(patchSettings[config.argsKey]) !==
+          JSON.stringify(getProviderArgs(previous, config.provider));
       if (!binaryChanged && !argsChanged) continue;
 
       delete this.settings[config.settingsKey].lastProbe;
       this.probeCache.delete(config.provider);
+      this.binaryProbeCache.invalidateProvider(config.provider);
+      this.invalidateModelListCache(config.provider);
     }
   }
 
   async probe(provider: LocalAiProviderKey): Promise<CLIProbeResult> {
     const settings = getProviderSettings(this.settings, provider);
-    const result = await this.runProbe(provider, settings.binaryPath);
-    await this.updateProbeState(provider, result);
+    const args = getProviderArgs(this.settings, provider);
+    this.invalidateModelListCache(provider);
+    const { entry } = await this.binaryProbeCache.getOrProbe({
+      provider,
+      configuredBinaryPath: settings.binaryPath,
+      extraArgs: args,
+      forceRefresh: true,
+      compute: async () => {
+        const resolved = await (this.dependencies.detectBinary ?? detectBinary)(
+          provider,
+          settings.binaryPath,
+        );
+        const executionBinaryPath = resolved ?? settings.binaryPath;
+        const result = await this.runProbe(provider, executionBinaryPath);
+        return { resolvedBinaryPath: executionBinaryPath, probe: result };
+      },
+    });
+    await this.updateProbeState(provider, entry.probe, true);
 
-    if (result.status === "error") {
+    if (entry.probe.status === "error") {
       this.dependencies.reportError(
-        new Error(result.message ?? `Local AI probe failed for ${provider}`),
+        new Error(entry.probe.message ?? `Local AI probe failed for ${provider}`),
         {
           provider,
           operation: "probe",
           binaryPath: settings.binaryPath,
-          status: result.status,
-          installed: result.installed,
-          authStatus: result.auth.status,
-          errorKind: result.errorKind,
+          status: entry.probe.status,
+          installed: entry.probe.installed,
+          authStatus: entry.probe.auth.status,
+          errorKind: entry.probe.errorKind,
         },
       );
     }
 
-    return result;
+    return entry.probe;
   }
 
   async detect(
@@ -405,6 +442,8 @@ export class CodingAgentsProviderService {
   async runDoctor(provider: LocalAiProviderKey): Promise<DoctorResult> {
     const settings = getProviderSettings(this.settings, provider);
     const args = getProviderArgs(this.settings, provider);
+    this.binaryProbeCache.invalidateProvider(provider);
+    this.invalidateModelListCache(provider);
     const result = await (this.dependencies.doctor ?? doctor)(
       provider,
       settings.binaryPath,
@@ -454,12 +493,18 @@ export class CodingAgentsProviderService {
   private async updateProbeState(
     provider: LocalAiProviderKey,
     result: CLIProbeResult,
+    forcePersist = false,
   ): Promise<void> {
+    const settingsKey = getProviderConfig(provider).settingsKey;
+    const previousProbe = this.settings[settingsKey].lastProbe;
+    const changed = !probeResultsEqual(previousProbe, result);
+
     this.probeCache.set(provider, result);
+    this.settings[settingsKey].lastProbe = result;
 
-    this.settings[getProviderConfig(provider).settingsKey].lastProbe = result;
-
-    await this.persistSettings("persist probe state");
+    if (forcePersist || changed) {
+      await this.persistSettings("persist probe state");
+    }
   }
 
   private async runProbe(
@@ -467,29 +512,46 @@ export class CodingAgentsProviderService {
     binaryPath: string,
   ): Promise<CLIProbeResult> {
     const config = getProviderConfig(provider);
-    return config.probe(this.dependencies, binaryPath, getProviderArgs(this.settings, provider));
+    return config.probe(
+      this.dependencies,
+      binaryPath,
+      getProviderArgs(this.settings, provider),
+    );
   }
 
   private async prepareProviderForExecution(
     provider: LocalAiProviderKey,
   ): Promise<{ binaryPath: string; probe: CLIProbeResult }> {
     const settings = getProviderSettings(this.settings, provider);
-    const resolvedBinaryPath = await this.detect(provider, settings.binaryPath);
-    const executionBinaryPath = resolvedBinaryPath ?? settings.binaryPath;
-    const probe = await this.runProbe(provider, executionBinaryPath);
+    const args = getProviderArgs(this.settings, provider);
+    const { entry, fromCache } = await this.binaryProbeCache.getOrProbe({
+      provider,
+      configuredBinaryPath: settings.binaryPath,
+      extraArgs: args,
+      // Always re-probe after an error so login recovery takes effect immediately.
+      retryOnError: true,
+      compute: async () => {
+        const resolvedBinaryPath = await this.detect(provider, settings.binaryPath);
+        const executionBinaryPath = resolvedBinaryPath ?? settings.binaryPath;
+        const probe = await this.runProbe(provider, executionBinaryPath);
+        return { resolvedBinaryPath: executionBinaryPath, probe };
+      },
+    });
 
-    await this.updateProbeState(provider, probe);
+    if (!fromCache) {
+      await this.updateProbeState(provider, entry.probe);
+    }
 
-    if (probe.status === "error") {
+    if (entry.probe.status === "error") {
       throw new Error(
-        probe.message ??
+        entry.probe.message ??
           `Local AI provider "${provider}" failed its startup probe.`,
       );
     }
 
     return {
-      binaryPath: executionBinaryPath,
-      probe,
+      binaryPath: entry.resolvedBinaryPath ?? settings.binaryPath,
+      probe: entry.probe,
     };
   }
 
@@ -526,6 +588,7 @@ export class CodingAgentsProviderService {
 
     try {
       if (provider === "claude_code") {
+        const effort = readTraitString(traitValues?.effort);
         return await (this.dependencies.executeClaudeCode ?? executeClaudeCode)({
           prompt,
           binaryPath,
@@ -533,11 +596,13 @@ export class CodingAgentsProviderService {
           cwd,
           model,
           accessLevel,
-          maxTurns: effortToMaxTurns(readTraitString(traitValues?.effort)),
+          effort,
+          maxTurns: effortToMaxTurns(effort),
           contextWindow: readTraitString(traitValues?.contextWindow),
           hostToolContext,
           systemPrompt,
           onDelta,
+          debug: this.dependencies.debugRecorder,
         });
       }
 
@@ -556,8 +621,8 @@ export class CodingAgentsProviderService {
         });
       }
 
-      if (provider === "cursor") {
-        return await (this.dependencies.executeCursor ?? executeCursor)({
+      if (provider === "antigravity") {
+        return await (this.dependencies.executeAntigravity ?? executeAntigravity)({
           prompt: promptWithHostInstructions,
           binaryPath,
           abortController,
@@ -583,16 +648,19 @@ export class CodingAgentsProviderService {
         mcpEndpoint,
         systemPrompt,
         onDelta,
+        debug: this.dependencies.debugRecorder,
       });
     } finally {
-      if (mcpEndpoint !== undefined) this.hostMcpServer.closeSession(mcpEndpoint.token);
+      if (mcpEndpoint !== undefined) {
+        this.hostMcpServer.closeSession(mcpEndpoint.token);
+      }
     }
   }
 
   private async createHostMcpEndpoint(
     provider: LocalAiProviderKey,
     probe: CLIProbeResult,
-    accessLevel: "auto-accept-edits" | "full-access" | undefined,
+    _accessLevel: "auto-accept-edits" | "full-access" | undefined,
     context: HostToolContext | undefined,
   ): Promise<HostMcpEndpoint | undefined> {
     if (provider === "claude_code" || context === undefined) return undefined;
@@ -601,44 +669,78 @@ export class CodingAgentsProviderService {
         `Local AI provider "${provider}" must support MCP host tools. Update the CLI and run its doctor check again.`,
       );
     }
-    return await this.hostMcpServer.createSession(context);
+    return this.hostMcpServer.createSession(context);
   }
 
   async listModels(provider: LocalAiProviderKey): Promise<string[]> {
     if (provider === "claude_code") {
       return [...CLAUDE_CODE_CATALOG_MODELS];
     }
-
     if (provider === "opencode") {
       return this.listOpenCodeModels();
     }
-
-    if (provider === "cursor") {
-      // Cursor ACP can launch the browser login flow during passive model
-      // discovery. Keep listing side-effect-free; execution authenticates when
-      // the user intentionally runs Cursor.
-      return getCatalogModelIds("cursor");
+    if (provider === "antigravity") {
+      return getCatalogModelIds("antigravity");
     }
-
     return this.listCodexModels();
   }
 
-  private async listOpenCodeModels(): Promise<string[]> {
-    const cacheKey = JSON.stringify({
-      binaryPath: this.settings.opencode.binaryPath,
-      args: this.settings.opencode.opencodeArgs,
-    });
-    if (this.openCodeModelsInFlight?.key === cacheKey) {
-      return this.openCodeModelsInFlight.promise;
+  private buildModelListCacheKey(
+    provider: LocalAiProviderKey,
+    binaryPath: string,
+    args: string[] | undefined,
+  ): string {
+    return `${provider}\u0000${binaryPath}\u0000${JSON.stringify(args ?? [])}`;
+  }
+
+  private async getCachedOrLoadModels(
+    cacheKey: string,
+    loader: () => Promise<string[]>,
+    cacheEmpty: boolean,
+  ): Promise<string[]> {
+    const cached = this.modelListCache.get(cacheKey);
+    if (
+      cached !== undefined &&
+      Date.now() - cached.cachedAtMs < MODEL_LIST_CACHE_TTL_MS
+    ) {
+      return [...cached.models];
     }
 
-    const promise = this.loadOpenCodeModels().finally(() => {
-      if (this.openCodeModelsInFlight?.key === cacheKey) {
-        this.openCodeModelsInFlight = undefined;
-      }
-    });
-    this.openCodeModelsInFlight = { key: cacheKey, promise };
+    const active = this.modelListInFlight.get(cacheKey);
+    if (active !== undefined) {
+      return active;
+    }
+
+    const promise = loader()
+      .then((models) => {
+        if (models.length > 0 || cacheEmpty) {
+          this.modelListCache.set(cacheKey, {
+            models: [...models],
+            cachedAtMs: Date.now(),
+          });
+        }
+        return models;
+      })
+      .finally(() => {
+        if (this.modelListInFlight.get(cacheKey) === promise) {
+          this.modelListInFlight.delete(cacheKey);
+        }
+      });
+    this.modelListInFlight.set(cacheKey, promise);
     return promise;
+  }
+
+  private async listOpenCodeModels(): Promise<string[]> {
+    const cacheKey = this.buildModelListCacheKey(
+      "opencode",
+      this.settings.opencode.binaryPath,
+      this.settings.opencode.opencodeArgs,
+    );
+    return this.getCachedOrLoadModels(
+      cacheKey,
+      () => this.loadOpenCodeModels(),
+      true,
+    );
   }
 
   private async loadOpenCodeModels(): Promise<string[]> {
@@ -664,23 +766,26 @@ export class CodingAgentsProviderService {
     }
   }
 
+  private probedOpenCodeMajorVersion(): number | undefined {
+    const probe = this.probeCache.get("opencode") ?? this.settings.opencode.lastProbe;
+    const major = Number.parseInt(probe?.version ?? "", 10);
+    if (Number.isNaN(major)) return undefined;
+    return major;
+  }
+
   private async runOpenCodeModelsCommandWithLockRetry(
     binaryPath: string,
     args: string[] = [],
   ): Promise<{ stdout: string; stderr: string }> {
     let lastError: unknown;
     for (const delayMs of [0, ...OPEN_CODE_MODELS_LOCK_RETRY_DELAYS_MS]) {
-      if (delayMs > 0) {
-        await wait(delayMs);
-      }
+      if (delayMs > 0) await wait(delayMs);
 
       try {
-        return await runOpenCodeModelsCommand(binaryPath, args);
+        return await runOpenCodeModelsCommand(binaryPath, args, this.probedOpenCodeMajorVersion());
       } catch (err) {
         lastError = err;
-        if (!isOpenCodeDatabaseLockedError(err)) {
-          throw err;
-        }
+        if (!isOpenCodeDatabaseLockedError(err)) throw err;
       }
     }
 
@@ -688,23 +793,42 @@ export class CodingAgentsProviderService {
   }
 
   private async listCodexModels(): Promise<string[]> {
-    // For Codex, try model/list via a short-lived app-server probe
+    const cacheKey = this.buildModelListCacheKey(
+      "codex",
+      this.settings.codex.binaryPath,
+      this.settings.codex.codexArgs,
+    );
+    return this.getCachedOrLoadModels(
+      cacheKey,
+      () => this.loadCodexModels(),
+      false,
+    );
+  }
+
+  private async loadCodexModels(): Promise<string[]> {
     let client: CodexAppServerClient | undefined;
     try {
       const os = await import("os");
-      client = new CodexAppServerClient(
+      const detected = await (this.dependencies.detectBinary ?? detectBinary)(
+        "codex",
         this.settings.codex.binaryPath,
+      );
+      const binaryPath = detected ?? this.settings.codex.binaryPath;
+      client = new CodexAppServerClient(
+        binaryPath,
         os.tmpdir(),
         this.settings.codex.codexArgs,
       );
       await client.start();
-      const result = toRecord(await client.sendRequest("model/list", {}));
-      const models = getModelRecords(result);
-      if (models !== undefined) {
-        return models
-          .map(readModelId)
-          .filter((id): id is string => id !== null);
+      const models = await fetchCodexModels(client);
+      if (models.length > 0) {
+        return models.map((model) => model.id);
       }
+      const fallback = toRecord(await client.sendRequest("model/list", {}));
+      const legacyModels = Array.isArray(fallback?.models) ? fallback.models : [];
+      return legacyModels
+        .map((entry) => readModelId(toRecord(entry)))
+        .filter((id): id is string => id !== null);
     } catch (err) {
       log.warn("[local-ai] Failed to list Codex models:", err);
       this.dependencies.reportError(err, {
@@ -721,41 +845,18 @@ export class CodingAgentsProviderService {
 
   async destroy(): Promise<void> {
     this.probeCache.clear();
+    this.binaryProbeCache.clear();
+    this.modelListCache.clear();
+    this.modelListInFlight.clear();
     await closePooledProcesses();
     await this.hostMcpServer.stop();
   }
 }
 
-function getModelRecords(
-  result: JsonObject | null,
-): Array<JsonObject> | undefined {
-  if (Array.isArray(result?.data)) {
-    return result.data.filter(
-      (entry): entry is JsonObject => toRecord(entry) !== null,
-    );
-  }
-
-  if (Array.isArray(result?.models)) {
-    return result.models.filter(
-      (entry): entry is JsonObject => toRecord(entry) !== null,
-    );
-  }
-
-  return undefined;
-}
-
-function readModelId(model: JsonObject): string | null {
-  if (typeof model.model === "string") {
-    return model.model;
-  }
-
-  if (typeof model.slug === "string") {
-    return model.slug;
-  }
-
-  if (typeof model.id === "string") {
-    return model.id;
-  }
-
+function readModelId(model: JsonObject | null): string | null {
+  if (model === null) return null;
+  if (typeof model.model === "string") return model.model;
+  if (typeof model.slug === "string") return model.slug;
+  if (typeof model.id === "string") return model.id;
   return null;
 }

@@ -10,8 +10,8 @@ type CLIProbeResult = {
 type CanaryProbeModule = {
   probeClaudeCode(binaryPath: string): Promise<CLIProbeResult>
   probeCodex(binaryPath: string): Promise<CLIProbeResult>
-  probeCursor(binaryPath: string): Promise<CLIProbeResult>
   probeOpenCode(binaryPath: string): Promise<CLIProbeResult>
+  probeAntigravity(binaryPath: string): Promise<CLIProbeResult>
 }
 
 const canaryProbeModule = require(
@@ -27,8 +27,8 @@ type CanaryProbe = {
 const probes: CanaryProbe[] = [
   { flag: 'BITSENTRY_REAL_CODEX_PROBE', name: 'Codex', run: () => canaryProbeModule.probeCodex('codex') },
   { flag: 'BITSENTRY_REAL_CLAUDE_PROBE', name: 'Claude Code', run: () => canaryProbeModule.probeClaudeCode('claude') },
-  { flag: 'BITSENTRY_REAL_CURSOR_PROBE', name: 'Cursor', run: () => canaryProbeModule.probeCursor('cursor-agent') },
   { flag: 'BITSENTRY_REAL_OPENCODE_PROBE', name: 'OpenCode', run: () => canaryProbeModule.probeOpenCode('opencode') },
+  { flag: 'BITSENTRY_REAL_ANTIGRAVITY_PROBE', name: 'Antigravity', run: () => canaryProbeModule.probeAntigravity('agy') },
 ]
 
 function enabled(flag: string): boolean {

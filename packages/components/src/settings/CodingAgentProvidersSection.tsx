@@ -101,9 +101,9 @@ interface CodingAgentProviderState {
 }
 export const providerIdSchema = z.enum([
   "codex",
-  "cursor",
   "claude_code",
   "opencode",
+  "antigravity",
 ]);
 
 export type ProviderId = z.infer<typeof providerIdSchema>
@@ -123,12 +123,6 @@ const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
     providerSiteUrl: 'https://openai.com/codex',
     defaultModels: [],
   },
-  cursor: {
-    id: 'cursor',
-    displayName: 'Cursor',
-    providerSiteUrl: 'https://cursor.com/docs/cli/acp',
-    defaultModels: getCatalogModelIds('cursor'),
-  },
   claude_code: {
     id: 'claude_code',
     displayName: 'Claude Code',
@@ -140,6 +134,12 @@ const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
     displayName: 'OpenCode',
     providerSiteUrl: 'https://opencode.ai/docs/cli/',
     defaultModels: getCatalogModelIds('opencode'),
+  },
+  antigravity: {
+    id: 'antigravity',
+    displayName: 'Antigravity',
+    providerSiteUrl: 'https://antigravity.google',
+    defaultModels: getCatalogModelIds('antigravity'),
   },
 }
 
@@ -237,7 +237,7 @@ function providerBinaryName(provider: ProviderId): string {
   if (provider === 'claude_code') return 'claude'
   if (provider === 'codex') return 'codex'
   if (provider === 'opencode') return 'opencode'
-  return 'cursor-agent'
+  return 'agy'
 }
 
 function getProbeStatusClass(status: DesktopCliProbeResult['status'] | undefined): string {
@@ -313,8 +313,8 @@ function createSettingsPatch(provider: ProviderId, state: CodingAgentProviderSta
           opencodeArgs: state.opencodeArgs,
         },
       }
-    case 'cursor':
-      return { cursor: { enabled: state.enabled, binaryPath: state.binaryPath } }
+    case 'antigravity':
+      return { antigravity: { enabled: state.enabled, binaryPath: state.binaryPath } }
   }
 }
 
@@ -889,11 +889,11 @@ export function CodingAgentProvidersSection({
     availableModels: PROVIDER_META.opencode.defaultModels,
     probing: false,
   })
-  const [cursor, setCursor] = useState<CodingAgentProviderState>({
-    enabled: true,
-    binaryPath: 'cursor-agent',
+  const [antigravity, setAntigravity] = useState<CodingAgentProviderState>({
+    enabled: false,
+    binaryPath: 'agy',
     model: '',
-    availableModels: PROVIDER_META.cursor.defaultModels,
+    availableModels: PROVIDER_META.antigravity.defaultModels,
     probing: false,
   })
   const getProviderSetter = useCallback((provider: ProviderId): ProviderStateSetter => {
@@ -904,8 +904,8 @@ export function CodingAgentProvidersSection({
         return setCodex
       case 'opencode':
         return setOpenCode
-      case 'cursor':
-        return setCursor
+      case 'antigravity':
+        return setAntigravity
     }
   }, [])
 
@@ -917,10 +917,10 @@ export function CodingAgentProvidersSection({
         return codex.model
       case 'opencode':
         return opencode.model
-      case 'cursor':
-        return cursor.model
+      case 'antigravity':
+        return antigravity.model
     }
-  }, [claudeCode.model, codex.model, cursor.model, opencode.model])
+  }, [antigravity.model, claudeCode.model, codex.model, opencode.model])
 
   const queryClient = useQueryClient()
   const { data: settingsResult } = useQuery({
@@ -960,11 +960,11 @@ export function CodingAgentProvidersSection({
         opencodeArgs: settings.opencode.opencodeArgs,
         probe: optionalProbe(settings.opencode.lastProbe),
       }))
-      setCursor((prev) => ({
+      setAntigravity((prev) => ({
         ...prev,
-        enabled: settings.cursor.enabled,
-        binaryPath: settings.cursor.binaryPath,
-        probe: optionalProbe(settings.cursor.lastProbe),
+        enabled: settings.antigravity.enabled,
+        binaryPath: settings.antigravity.binaryPath,
+        probe: optionalProbe(settings.antigravity.lastProbe),
       }))
     }
 
@@ -974,7 +974,7 @@ export function CodingAgentProvidersSection({
       applySavedModel(setClaudeCode, 'claude_code', providerSettings.claude_code?.model ?? '')
       applySavedModel(setCodex, 'codex', providerSettings.codex?.model ?? '')
       applySavedModel(setOpenCode, 'opencode', providerSettings.opencode?.model ?? '')
-      applySavedModel(setCursor, 'cursor', providerSettings.cursor?.model ?? '')
+      applySavedModel(setAntigravity, 'antigravity', providerSettings.antigravity?.model ?? '')
     }
 
   }
@@ -1195,21 +1195,6 @@ export function CodingAgentProvidersSection({
           onModelChange={(model) => handleSaveModel('codex', model)}
         />
         <ProviderPanel
-          meta={PROVIDER_META.cursor}
-          state={cursor}
-          availableModels={mergeDiscoveredModelIds('cursor', cursor.availableModels, discoveredModels)}
-          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
-          setState={setCursor}
-          isPrimary={primaryAgent === 'cursor'}
-          isPrimarySelectionPending={isPrimarySelectionPending}
-          onSetPrimary={() => { onSetPrimaryAgent('cursor'); }}
-          onSave={(state) => handleSave('cursor', state)}
-          onDetect={() => handleDetect('cursor', cursor.binaryPath)}
-          onProbe={(state) => handleProbe('cursor', state)}
-          onSyncModels={() => handleSyncModels('cursor')}
-          onModelChange={(model) => handleSaveModel('cursor', model)}
-        />
-        <ProviderPanel
           meta={PROVIDER_META.claude_code}
           state={claudeCode}
           availableModels={mergeDiscoveredModelIds('claude_code', claudeCode.availableModels, discoveredModels)}
@@ -1238,6 +1223,21 @@ export function CodingAgentProvidersSection({
           onProbe={(state) => handleProbe('opencode', state)}
           onSyncModels={() => handleSyncModels('opencode')}
           onModelChange={(model) => handleSaveModel('opencode', model)}
+        />
+        <ProviderPanel
+          meta={PROVIDER_META.antigravity}
+          state={antigravity}
+          availableModels={mergeDiscoveredModelIds('antigravity', antigravity.availableModels, discoveredModels)}
+          loaded={settingsResult !== undefined && settingsResult === appliedSettings}
+          setState={setAntigravity}
+          isPrimary={primaryAgent === 'antigravity'}
+          isPrimarySelectionPending={isPrimarySelectionPending}
+          onSetPrimary={() => { onSetPrimaryAgent('antigravity'); }}
+          onSave={(state) => handleSave('antigravity', state)}
+          onDetect={() => handleDetect('antigravity', antigravity.binaryPath)}
+          onProbe={(state) => handleProbe('antigravity', state)}
+          onSyncModels={() => handleSyncModels('antigravity')}
+          onModelChange={(model) => handleSaveModel('antigravity', model)}
         />
       </div>
     </section>

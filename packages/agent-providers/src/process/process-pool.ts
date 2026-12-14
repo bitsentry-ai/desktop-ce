@@ -36,7 +36,9 @@ const live = new Set<{ close(): Promise<void> }>()
  * Lends running CLI processes per turn, keyed by their launch config. An idle
  * process closes after a short TTL.
  */
-export function createProcessPool<Spec, T>(adapter: ProcessPoolAdapter<Spec, T>): (spec: Spec) => ProcessLease<T> {
+export function createProcessPool<Spec, T>(
+  adapter: ProcessPoolAdapter<Spec, T>,
+): (spec: Spec) => ProcessLease<T> {
   const available = new Map<string, PooledProcess<T>>()
 
   const retire = (entry: PooledProcess<T>): void => {
@@ -53,25 +55,29 @@ export function createProcessPool<Spec, T>(adapter: ProcessPoolAdapter<Spec, T>)
       entry.retired = true
       if (available.get(key) === entry) available.delete(key)
       live.delete(entry)
-      const process = await created.catch(() => undefined)
-      if (process !== undefined) await adapter.close(process)
+      const proc = await created.catch(() => undefined)
+      if (proc !== undefined) await adapter.close(proc)
     }
     const entry: PooledProcess<T> = {
       key,
       borrowers: 0,
       retired: false,
       idleTimer: undefined,
-      ready: created.then(async (process) => {
+      ready: created.then(async (proc) => {
         if (closing !== undefined) throw new Error('Process closed before it started')
-        await adapter.start(process, () => { retire(entry) })
-        return process
+        await adapter.start(proc, () => {
+          retire(entry)
+        })
+        return proc
       }),
       close: () => {
         closing ??= shutdown()
         return closing
       },
     }
-    entry.ready.catch(() => { retire(entry) })
+    entry.ready.catch(() => {
+      retire(entry)
+    })
     available.set(key, entry)
     live.add(entry)
     return entry
@@ -88,7 +94,9 @@ export function createProcessPool<Spec, T>(adapter: ProcessPoolAdapter<Spec, T>)
 
     return {
       ready: entry.ready,
-      retire: () => { retire(entry) },
+      retire: () => {
+        retire(entry)
+      },
       abort: () => {
         retire(entry)
         if (entry.borrowers <= 1) void entry.close()
@@ -103,7 +111,9 @@ export function createProcessPool<Spec, T>(adapter: ProcessPoolAdapter<Spec, T>)
           if (available.has(key)) return entry.close()
           available.set(key, entry)
         }
-        entry.idleTimer = setTimeout(() => void entry.close(), idleTtlMs)
+        entry.idleTimer = setTimeout(() => {
+          void entry.close()
+        }, idleTtlMs)
         entry.idleTimer.unref()
         return Promise.resolve()
       },

@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises'
 import { PassThrough } from 'stream'
 import os from 'os'
 import path from 'path'
-import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
+import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentLlmAdapterService,
@@ -24,7 +24,7 @@ const mocks = {
     info: vi.fn(),
   },
 }
-setCodingAgentsProcessRuntimeForTesting({
+setAgentProcessRuntimeForTesting({
   execFile: mocks.execFile,
   spawn: mocks.spawn,
   spawnSync: mocks.spawnSync,
@@ -141,7 +141,7 @@ describe('executeOpenCode', () => {
   })
 
   afterEach(async () => {
-    const { closePooledProcesses } = await import('@bitsentry-ce/coding-agents/process-pool')
+    const { closePooledProcesses } = await import('@bitsentry-ce/agent-providers/process')
     await closePooledProcesses()
     vi.mocked(process.kill).mockRestore()
     mocks.execFile.mockReset()
@@ -240,7 +240,8 @@ describe('executeOpenCode', () => {
     for (const hostTool of getHostTools()) {
       expect(scope).toContain(hostTool.name)
     }
-    expect(scope).toContain('This direct-tool restriction does not prevent you from proposing operator-reviewed runbooks that contain shell or local-software actions.')
+    expect(scope).toContain('their shell, http, plugin, and other actions are content, not direct tool access')
+    expect(scope).not.toContain('auto-accept-edits mode')
     expect(JSON.parse(await readFile(configPath!, 'utf8'))).toMatchObject({
       mcp: {
         bitsentry: {
@@ -256,11 +257,12 @@ describe('executeOpenCode', () => {
     for (const hostTool of getHostTools()) {
       expect(config.permission[`bitsentry_${hostTool.name}`]).toBe('allow')
     }
+    expect(config.permission).toMatchObject({ read: 'deny', edit: 'deny', bash: 'deny' })
     expect(infos).toContainEqual([
       '[opencode-provider] configured host tool permissions',
       {
         agentSessionId: 'agent-session-opencode',
-        accessLevel: 'auto-accept-edits',
+        accessLevel: 'runbook-only',
         toolNames: getHostTools().map((tool) => tool.name),
       },
     ])
@@ -744,7 +746,7 @@ describe('OpenCode 2 server reuse', () => {
   })
 
   afterEach(async () => {
-    const { closePooledProcesses } = await import('@bitsentry-ce/coding-agents/process-pool')
+    const { closePooledProcesses } = await import('@bitsentry-ce/agent-providers/process')
     await closePooledProcesses()
     vi.mocked(process.kill).mockRestore()
     mocks.execFile.mockReset()

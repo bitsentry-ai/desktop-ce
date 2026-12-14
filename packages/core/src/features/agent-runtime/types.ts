@@ -188,7 +188,7 @@ export const agentProviderKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ]);
 
 export type AgentProviderKey = z.infer<typeof agentProviderKeySchema>

@@ -3,7 +3,7 @@ import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { createCodingAgentsProcessEnv } from '@bitsentry-ce/coding-agents/coding-agents-process-env'
+import { createCodingAgentsProcessEnv } from '@bitsentry-ce/agent-providers/process'
 
 const TEST_HOME = path.join(os.tmpdir(), 'bitsentry-home')
 

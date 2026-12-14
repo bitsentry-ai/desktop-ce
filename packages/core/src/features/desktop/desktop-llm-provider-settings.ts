@@ -2,7 +2,7 @@ export const DESKTOP_LOCAL_AI_PROVIDER_KEYS = [
   'claude_code',
   'codex',
   'opencode',
-  'cursor',
+  'antigravity',
 ] as const
 
 export type DesktopLocalAiProviderKey =
@@ -26,7 +26,7 @@ export interface DesktopLocalAiProviderPort {
     claudeCode: DesktopLocalProviderSettings
     codex: DesktopLocalProviderSettings
     opencode: DesktopLocalProviderSettings
-    cursor: DesktopLocalProviderSettings
+    antigravity: DesktopLocalProviderSettings
   }
   isReady(providerKey: DesktopLocalAiProviderKey): boolean
   listModels(providerKey: DesktopLocalAiProviderKey): Promise<string[]>
@@ -91,10 +91,10 @@ const LOCAL_PROVIDER_SETTINGS = [
     ): boolean => settings.opencode.enabled,
   },
   {
-    key: 'cursor',
+    key: 'antigravity',
     isEnabled: (
       settings: ReturnType<DesktopLocalAiProviderPort['getSettings']>,
-    ): boolean => settings.cursor.enabled,
+    ): boolean => settings.antigravity.enabled,
   },
 ] as const satisfies ReadonlyArray<{
   key: DesktopLocalAiProviderKey

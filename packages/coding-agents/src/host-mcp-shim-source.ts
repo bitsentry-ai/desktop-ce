@@ -1,5 +1,5 @@
 // Source of the stdio-to-HTTP MCP shim spawned by CLI providers (Codex,
-// Cursor, OpenCode). Kept as an embedded string because the desktop app's
+// Antigravity, OpenCode). Kept as an embedded string because the desktop app's
 // main bundle cannot ship adjacent script files: electron-vite folds this
 // package into out/main and a packaged app serves code from an asar archive,
 // which external CLI processes cannot spawn from. The endpoint writes this
@@ -85,6 +85,10 @@ function requestLabel(message) {
   return typeof message.params?.name === 'string' ? \`tools/call \${message.params.name}\` : 'tools/call'
 }
 
+function failedResponseError(response, body) {
+  return new Error(\`Host MCP request failed with status \${response.status}: \${body || response.statusText}\`)
+}
+
 async function sendModernRequest(message) {
   const translated = modernRequest(message)
   const abortController = new AbortController()
@@ -93,9 +97,7 @@ async function sendModernRequest(message) {
   try {
     const response = await fetch(url, { method: 'POST', ...translated, signal: abortController.signal })
     const body = await response.text()
-    if (!response.ok) {
-      throw new Error(\`Host MCP request failed with status \${response.status}: \${body || response.statusText}\`)
-    }
+    if (!response.ok) throw failedResponseError(response, body)
     return parseResponse(response, body)
   } catch (error) {
     if (abortController.signal.aborted) {
@@ -105,6 +107,68 @@ async function sendModernRequest(message) {
   } finally {
     clearTimeout(timeout)
   }
+}
+
+const openListens = new Map()
+const listenCancelled = Symbol('listen cancelled')
+
+async function forwardEventStream(response, writeMessage) {
+  const decoder = new TextDecoder()
+  let buffered = ''
+  const forwardLines = async () => {
+    let newline = buffered.indexOf('\\n')
+    while (newline !== -1) {
+      const line = buffered.slice(0, newline).trim()
+      buffered = buffered.slice(newline + 1)
+      const data = line.startsWith('data:') ? line.slice('data:'.length).trim() : ''
+      if (data.length > 0) await writeMessage(JSON.parse(data))
+      newline = buffered.indexOf('\\n')
+    }
+  }
+  for await (const chunk of response.body) {
+    buffered += decoder.decode(chunk, { stream: true })
+    await forwardLines()
+  }
+  buffered += \`\${decoder.decode()}\\n\`
+  await forwardLines()
+}
+
+async function forwardListen(message, writeMessage) {
+  const abortController = new AbortController()
+  openListens.set(message.id, abortController)
+  const timeout = setTimeout(() => abortController.abort(), shortRequestTimeoutMs)
+  let answered = false
+  const relay = async (reply) => {
+    if (reply?.id === message.id) answered = true
+    await writeMessage(reply)
+  }
+  try {
+    const response = await fetch(url, { method: 'POST', ...modernRequest(message), signal: abortController.signal })
+    clearTimeout(timeout)
+    if (!response.ok) throw failedResponseError(response, await response.text())
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      await forwardEventStream(response, relay)
+    } else {
+      for (const reply of parseResponse(response, await response.text())) await relay(reply)
+    }
+    if (!answered) throw new Error('Host MCP subscriptions/listen stream ended without a result')
+  } catch (error) {
+    if (abortController.signal.reason === listenCancelled) return
+    if (abortController.signal.aborted) {
+      throw new Error(\`Host MCP subscriptions/listen exceeded its \${shortRequestTimeoutMs}ms budget and was aborted\`)
+    }
+    throw error
+  } finally {
+    clearTimeout(timeout)
+    openListens.delete(message.id)
+  }
+}
+
+function cancelListen(requestId) {
+  const abortController = openListens.get(requestId)
+  if (abortController === undefined) return false
+  abortController.abort(listenCancelled)
+  return true
 }
 
 let discovery
@@ -167,6 +231,11 @@ if (!url || !token || !contextId) {
       let request
       try {
         request = JSON.parse(line)
+        if (request.method === 'subscriptions/listen') {
+          await forwardListen(request, writeMessage)
+          return
+        }
+        if (request.method === 'notifications/cancelled' && cancelListen(request.params?.requestId)) return
         const messages = await handleLegacyRequest(request)
         for (const message of messages) await writeMessage(message)
       } catch (error) {
@@ -184,6 +253,7 @@ if (!url || !token || !contextId) {
       const task = handleLine(line).finally(() => pending.delete(task))
       pending.add(task)
     }
+    for (const requestId of [...openListens.keys()]) cancelListen(requestId)
     await Promise.allSettled(pending)
   })()
 }

@@ -632,6 +632,7 @@ export const runbookLlmProviderKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
+  "antigravity",
   "cursor",
 ]);
 export type RunbookLlmProviderKey =
@@ -1290,7 +1291,7 @@ export interface AgentLlmSelection {
     | "claude_code"
     | "codex"
     | "opencode"
-    | "cursor";
+    | "antigravity";
   model?: string;
   thinkingEnabled?: boolean;
 }
@@ -1421,7 +1422,7 @@ export const providerKeySchema = z.enum([
   "claude_code",
   "codex",
   "opencode",
-  "cursor",
+  "antigravity",
 ]);
 export const providerTypeSchema = z.enum([
   "research_lab",

@@ -49,11 +49,17 @@ export function buildRunbookOnlyScope(options: RunbookOnlyScopeOptions = {}): st
   return instructions.join(' ')
 }
 
-export function prependRunbookOnlyScope(prompt: string, options: RunbookOnlyScopeOptions = {}): string {
+function prependRunbookOnlyScope(prompt: string, options: RunbookOnlyScopeOptions = {}): string {
   return [
     '## BitSentry incident-session scope',
     buildRunbookOnlyScope(options),
     '## Conversation',
     prompt,
   ].join('\n\n')
+}
+
+/** Prompt formatter for a provider turn: the runbook-only scope when host tools are attached, else none. */
+export function runbookScopeFormatter(mcpEndpoint: { scopeOptions?: RunbookOnlyScopeOptions } | undefined): ((prompt: string) => string) | undefined {
+  if (mcpEndpoint === undefined) return undefined
+  return (prompt) => prependRunbookOnlyScope(prompt, mcpEndpoint.scopeOptions)
 }

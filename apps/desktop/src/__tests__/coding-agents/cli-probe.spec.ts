@@ -1,5 +1,5 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
-import { setCodingAgentsProcessRuntimeForTesting } from '@bitsentry-ce/coding-agents/process-runtime'
+import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
 
@@ -16,7 +16,7 @@ const mocks = {
   spawnSync: vi.fn(),
 }
 setCodingAgentsLoggerForTesting(mocks.log)
-setCodingAgentsProcessRuntimeForTesting({
+setAgentProcessRuntimeForTesting({
   execFile: mocks.execFile,
   spawn: mocks.spawn,
   spawnSync: mocks.spawnSync,
@@ -472,71 +472,68 @@ describe('cli-probe service', () => {
     expect(mocks.execFile.mock.calls.some(([command]) => command === 'cmd.exe')).toBe(false)
   })
 
-  it('uses Cursor about to detect a logged-out CLI after status reports authenticated', async () => {
+  it('reports a signed-out Antigravity CLI without starting ACP', async () => {
     // Arrange
     stubPlatform('linux')
     mockExecFile((command, args) => {
-      if (command === 'which' && args[0] === 'cursor-agent') {
-        return { stdout: '/usr/local/bin/cursor-agent\n' }
+      if (command === 'which' && args[0] === 'agy') {
+        return { stdout: '/usr/local/bin/agy\n' }
       }
 
-      if (command === '/usr/local/bin/cursor-agent' && args[0] === '--version') {
-        return { stdout: '2026.07.01\n' }
+      if (command === '/usr/local/bin/agy' && args[0] === '--version') {
+        return { stdout: '1.5.30\n' }
       }
 
-      if (command === '/usr/local/bin/cursor-agent' && args[0] === 'status') {
-        return { stdout: 'Logged in as wira@example.com\n' }
-      }
-
-      if (command === '/usr/local/bin/cursor-agent' && args[0] === 'about') {
-        return { stdout: 'User Email          Not logged in\n' }
+      if (command === '/usr/local/bin/agy' && args[0] === 'login' && args[1] === '--status') {
+        return { stderr: "Error: not signed in; run 'agy login' to sign in\n", error: createExecError(1) }
       }
 
       throw new Error(`Unexpected execFile call: ${command} ${JSON.stringify(args)}`)
     })
 
-    const { probeCursor } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
+    const { probeAntigravity } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
 
     // Act
-    const result = await probeCursor('cursor-agent')
+    const result = await probeAntigravity('agy')
 
     // Assert
     expect(result.auth).toEqual({ status: 'unauthenticated' })
     expect(result.status).toBe('error')
     expect(result.errorKind).toBe('unauthenticated')
+    expect(result.message).toBe('Antigravity is not signed in. Run `agy login` and try again.')
     expect(mocks.spawn).not.toHaveBeenCalled()
   })
 
-  it('does not invoke Cursor about after status reports unauthenticated', async () => {
+  it('keeps the signed-in account out of the Antigravity probe result', async () => {
     // Arrange
     stubPlatform('linux')
+    mocks.spawn.mockImplementation(() => {
+      throw new Error('spawn blocked in test')
+    })
     mockExecFile((command, args) => {
-      if (command === 'which' && args[0] === 'cursor-agent') {
-        return { stdout: '/usr/local/bin/cursor-agent\n' }
+      if (command === 'which' && args[0] === 'agy') {
+        return { stdout: '/usr/local/bin/agy\n' }
       }
 
-      if (command === '/usr/local/bin/cursor-agent' && args[0] === '--version') {
-        return { stdout: '2026.07.01\n' }
+      if (command === '/usr/local/bin/agy' && args[0] === '--version') {
+        return { stdout: '1.5.30\n' }
       }
 
-      if (command === '/usr/local/bin/cursor-agent' && args[0] === 'status') {
-        return { stdout: 'Not logged in\n' }
+      if (command === '/usr/local/bin/agy' && args[0] === 'login' && args[1] === '--status') {
+        return { stdout: 'Signed in as oncall@example.com\n' }
       }
 
       throw new Error(`Unexpected execFile call: ${command} ${JSON.stringify(args)}`)
     })
 
-    const { probeCursor } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
+    const { probeAntigravity } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
 
     // Act
-    const result = await probeCursor('cursor-agent')
+    const result = await probeAntigravity('agy')
 
     // Assert
-    expect(result.auth).toEqual({ status: 'unauthenticated' })
-    expect(result.status).toBe('error')
-    expect(result.errorKind).toBe('unauthenticated')
-    expect(mocks.execFile.mock.calls.some(([, args]) => args[0] === 'about')).toBe(false)
-    expect(mocks.spawn).not.toHaveBeenCalled()
+    expect(result.auth).toEqual({ status: 'authenticated' })
+    expect(JSON.stringify(result)).not.toContain('oncall@example.com')
   })
 
   it('does not rewrite Windows Codex .exe detection into a command shim', async () => {
@@ -602,16 +599,5 @@ describe('cli-probe service', () => {
       status: 'ready',
       message: 'OpenCode free hosted models are available.',
     })
-  })
-
-  it.each([
-    ['unauthenticated', 'unauthenticated'],
-    ['[error] unauthenticated', 'unauthenticated'],
-    ['User Email          Not logged in', 'unauthenticated'],
-    ['Logged in as wira@example.com', 'authenticated'],
-  ])('reads Cursor auth output %j as %s', async (stdout, status) => {
-    const { parseCursorAuthOutput } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
-
-    expect(parseCursorAuthOutput(stdout, '')).toEqual({ status })
   })
 })

@@ -28,7 +28,7 @@ function isLocalAiProvider(value: unknown): value is LocalAiProviderKey {
     case 'claude_code':
     case 'codex':
     case 'opencode':
-    case 'cursor':
+    case 'antigravity':
       return true
     default:
       return false

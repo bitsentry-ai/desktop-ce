@@ -3103,59 +3103,14 @@
       ]
     },
     {
-      "providerKey": "cursor",
-      "displayName": "Cursor",
+      "providerKey": "antigravity",
+      "displayName": "Antigravity",
       "providerType": "cli",
       "supportsPlanMode": false,
       "models": [
         {
-          "id": "auto",
-          "displayName": "Auto",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": []
-        },
-        {
-          "id": "composer-2.5",
-          "displayName": "Composer 2.5",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": [
-            {
-              "id": "effort",
-              "label": "common.traitsDropdown.reasoning",
-              "type": "select",
-              "options": [
-                {
-                  "value": "low",
-                  "label": "common.traitsDropdown.reasoningLow"
-                },
-                {
-                  "value": "medium",
-                  "label": "common.traitsDropdown.reasoningMedium"
-                },
-                {
-                  "value": "high",
-                  "label": "common.traitsDropdown.reasoningHigh",
-                  "isDefault": true
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "opus-5",
-          "displayName": "Opus 5",
+          "id": "gemini-4-neon",
+          "displayName": "Gemini 4 Neon",
           "supportsImageInput": false,
           "supportsAudioInput": false,
           "supportsVideoInput": false,
@@ -3192,8 +3147,8 @@
           ]
         },
         {
-          "id": "opus-4.8",
-          "displayName": "Opus 4.8",
+          "id": "gemini-4-carbon",
+          "displayName": "Gemini 4 Carbon",
           "supportsImageInput": false,
           "supportsAudioInput": false,
           "supportsVideoInput": false,
@@ -3230,8 +3185,8 @@
           ]
         },
         {
-          "id": "gpt-5.6",
-          "displayName": "GPT-5.6",
+          "id": "gemini-4-hydrogen",
+          "displayName": "Gemini 4 Hydrogen",
           "supportsImageInput": false,
           "supportsAudioInput": false,
           "supportsVideoInput": false,
@@ -3268,41 +3223,8 @@
           ]
         },
         {
-          "id": "gpt-5.5",
-          "displayName": "GPT-5.5",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": [
-            {
-              "id": "effort",
-              "label": "common.traitsDropdown.reasoning",
-              "type": "select",
-              "options": [
-                {
-                  "value": "low",
-                  "label": "common.traitsDropdown.reasoningLow"
-                },
-                {
-                  "value": "medium",
-                  "label": "common.traitsDropdown.reasoningMedium",
-                  "isDefault": true
-                },
-                {
-                  "value": "high",
-                  "label": "common.traitsDropdown.reasoningHigh"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "fable-5",
-          "displayName": "Fable 5",
+          "id": "claude-opus-5-5",
+          "displayName": "Claude Opus 5.5",
           "supportsImageInput": false,
           "supportsAudioInput": false,
           "supportsVideoInput": false,
@@ -3328,142 +3250,10 @@
                   "value": "high",
                   "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "sonnet-5",
-          "displayName": "Sonnet 5",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": [
-            {
-              "id": "effort",
-              "label": "common.traitsDropdown.reasoning",
-              "type": "select",
-              "options": [
-                {
-                  "value": "low",
-                  "label": "common.traitsDropdown.reasoningLow"
-                },
-                {
-                  "value": "medium",
-                  "label": "common.traitsDropdown.reasoningMedium"
-                },
-                {
-                  "value": "high",
-                  "label": "common.traitsDropdown.reasoningHigh",
-                  "isDefault": true
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "sonnet-4.6",
-          "displayName": "Sonnet 4.6",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": [
-            {
-              "id": "effort",
-              "label": "common.traitsDropdown.reasoning",
-              "type": "select",
-              "options": [
-                {
-                  "value": "low",
-                  "label": "common.traitsDropdown.reasoningLow"
-                },
-                {
-                  "value": "medium",
-                  "label": "common.traitsDropdown.reasoningMedium",
-                  "isDefault": true
-                },
-                {
-                  "value": "high",
-                  "label": "common.traitsDropdown.reasoningHigh"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "codex-5.3",
-          "displayName": "Codex 5.3",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": [
-            {
-              "id": "effort",
-              "label": "common.traitsDropdown.reasoning",
-              "type": "select",
-              "options": [
-                {
-                  "value": "low",
-                  "label": "common.traitsDropdown.reasoningLow"
-                },
-                {
-                  "value": "medium",
-                  "label": "common.traitsDropdown.reasoningMedium",
-                  "isDefault": true
-                },
-                {
-                  "value": "high",
-                  "label": "common.traitsDropdown.reasoningHigh"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": "opus-4.7",
-          "displayName": "Opus 4.7",
-          "supportsImageInput": false,
-          "supportsAudioInput": false,
-          "supportsVideoInput": false,
-          "supportsPdfInput": false,
-          "supportsThinking": false,
-          "thinkingMode": "unsupported",
-          "reasoningOptions": [],
-          "composerOptions": [
-            {
-              "id": "effort",
-              "label": "common.traitsDropdown.reasoning",
-              "type": "select",
-              "options": [
-                {
-                  "value": "low",
-                  "label": "common.traitsDropdown.reasoningLow"
-                },
-                {
-                  "value": "medium",
-                  "label": "common.traitsDropdown.reasoningMedium"
-                },
-                {
-                  "value": "high",
-                  "label": "common.traitsDropdown.reasoningHigh"
                 },
                 {
                   "value": "xhigh",
                   "label": "common.traitsDropdown.reasoningExtraHigh",
-                  "isDefault": true,
                   "shortLabel": "common.traitsDropdown.reasoningExtraHighShort"
                 }
               ]
@@ -3471,8 +3261,8 @@
           ]
         },
         {
-          "id": "grok-build-0.1",
-          "displayName": "Grok Build 0.1",
+          "id": "claude-sonnet-5-5",
+          "displayName": "Claude Sonnet 5.5",
           "supportsImageInput": false,
           "supportsAudioInput": false,
           "supportsVideoInput": false,
@@ -3480,7 +3270,33 @@
           "supportsThinking": false,
           "thinkingMode": "unsupported",
           "reasoningOptions": [],
-          "composerOptions": []
+          "composerOptions": [
+            {
+              "id": "effort",
+              "label": "common.traitsDropdown.reasoning",
+              "type": "select",
+              "options": [
+                {
+                  "value": "low",
+                  "label": "common.traitsDropdown.reasoningLow"
+                },
+                {
+                  "value": "medium",
+                  "label": "common.traitsDropdown.reasoningMedium"
+                },
+                {
+                  "value": "high",
+                  "label": "common.traitsDropdown.reasoningHigh",
+                  "isDefault": true
+                },
+                {
+                  "value": "xhigh",
+                  "label": "common.traitsDropdown.reasoningExtraHigh",
+                  "shortLabel": "common.traitsDropdown.reasoningExtraHighShort"
+                }
+              ]
+            }
+          ]
         }
       ]
     }

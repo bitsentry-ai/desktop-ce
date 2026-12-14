@@ -137,6 +137,33 @@ async function runShim(
   })
 }
 
+function startInteractiveShim(endpoint: HostMcpEndpoint) {
+  const child = spawn(endpoint.command, endpoint.args, {
+    env: { ...process.env, ...endpoint.env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const messages: JsonValue[] = []
+  let stdout = ''
+  child.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString()
+    const lines = stdout.split('\n')
+    stdout = lines.pop() ?? ''
+    for (const line of lines) {
+      if (line.length > 0) messages.push(jsonValueSchema.parse(JSON.parse(line)))
+    }
+  })
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', resolve)
+  })
+  return {
+    messages,
+    exited,
+    send: (body: JsonObject) => { child.stdin.write(`${JSON.stringify(body)}\n`) },
+    end: () => { child.stdin.end() },
+  }
+}
+
 async function requestInChunks(endpoint: HostMcpEndpoint, body: Buffer, splitAt: number): Promise<number> {
   const url = new URL(endpoint.url)
   const requestBody = JSON.parse(body.toString()) as {
@@ -730,6 +757,52 @@ describe('HostMcpServerService', () => {
       status: 'completed',
     })
   })
+
+  it('relays the subscriptions/listen acknowledgement through the shim while the stream stays open', async () => {
+    const server = new HostMcpServerService()
+    servers.push(server)
+    const endpoint = await server.createSession(createContext())
+    endpoint.env.BITSENTRY_MCP_SHORT_TIMEOUT_MS = '200'
+    const shim = startInteractiveShim(endpoint)
+
+    shim.send({
+      jsonrpc: '2.0',
+      id: 'listen-1',
+      method: 'subscriptions/listen',
+      params: { notifications: { toolsListChanged: true } },
+    })
+    await vi.waitFor(() => {
+      expect(shim.messages).toHaveLength(1)
+    }, { timeout: 1_000 })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    shim.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'listen-1' } })
+    shim.end()
+
+    await expect(shim.exited).resolves.toBe(0)
+    expect(shim.messages).toEqual([
+      expect.objectContaining({ method: 'notifications/subscriptions/acknowledged' }),
+    ])
+  }, 3_000)
+
+  it('stops an open subscriptions/listen stream when the shim input closes', async () => {
+    const server = new HostMcpServerService()
+    servers.push(server)
+    const endpoint = await server.createSession(createContext())
+    const shim = startInteractiveShim(endpoint)
+
+    shim.send({
+      jsonrpc: '2.0',
+      id: 'listen-2',
+      method: 'subscriptions/listen',
+      params: { notifications: { toolsListChanged: true } },
+    })
+    await vi.waitFor(() => {
+      expect(shim.messages).toHaveLength(1)
+    }, { timeout: 1_000 })
+    shim.end()
+
+    await expect(shim.exited).resolves.toBe(0)
+  }, 3_000)
 
   it('keeps a shim tool call open beyond the short request timeout', async () => {
     const server = new HostMcpServerService()

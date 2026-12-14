@@ -24,7 +24,7 @@ const SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS = {
     "claude_code",
     "codex",
     "opencode",
-    "cursor",
+    "antigravity",
   ],
   pro: [
     "groq",
@@ -36,9 +36,11 @@ const SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS = {
     "claude_code",
     "codex",
     "opencode",
-    "cursor",
+    "antigravity",
   ],
 } as const;
+/** Providers that still import so old runbooks keep loading; execution refuses their steps with a way forward. */
+const RETIRED_RUNBOOK_IMPORT_LLM_PROVIDERS = ["cursor"] as const;
 const ALL_SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS = [
   ...SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS.pro,
 ] as const;
@@ -228,7 +230,10 @@ function assertSupportedRunbookImportProviders(
   edition: DesktopRunbookImportEdition,
 ): void {
   const supportedProviders = SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS[edition];
-  const supportedProviderSet = new Set<string>(supportedProviders);
+  const supportedProviderSet = new Set<string>([
+    ...supportedProviders,
+    ...RETIRED_RUNBOOK_IMPORT_LLM_PROVIDERS,
+  ]);
 
   for (const runbook of artifact.runbooks) {
     const runbookTitle = runbook.title.trim() || "Imported runbook";

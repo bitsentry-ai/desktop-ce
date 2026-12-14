@@ -17,12 +17,10 @@ import {
 } from './coding-agents-provider.service.js'
 import {
   executeCodex as executeSharedCodex,
-  type CodexDebugRecorder,
   type CodexExecutionOptions,
 } from './codex-provider.service.js'
 import {
   executeOpenCode as executeSharedOpenCode,
-  type OpenCodeDebugRecorder,
   type OpenCodeExecutionOptions,
 } from './opencode-provider.service.js'
 
@@ -67,7 +65,6 @@ function sanitizeDebugData(
 
 export type DesktopCodingAgentBindings = {
   isCodingAgentDebugEnabled(): boolean
-  isLocalCodingAgentDeltaStreamingEnabled(): boolean
   recordCodingAgentDebugEvent(stage: string, data: JsonObject): void
   recordCodingAgentDebugAnomaly(stage: string, data: JsonObject): void
   executeClaudeCode(options: ClaudeCodeExecutionOptions): ReturnType<typeof executeSharedClaudeCode>
@@ -90,10 +87,6 @@ export function createDesktopCodingAgentBindings(
 
   function isCodingAgentDebugEnabled(): boolean {
     return isTruthyEnvFlag(env, 'BITSENTRY_ENABLE_CODING_AGENT_DEBUG')
-  }
-
-  function isLocalCodingAgentDeltaStreamingEnabled(): boolean {
-    return isTruthyEnvFlag(env, 'BITSENTRY_ENABLE_LOCAL_AGENT_DELTAS')
   }
 
   function recordCodingAgentDebugEvent(
@@ -128,8 +121,6 @@ export function createDesktopCodingAgentBindings(
     recordAnomaly: recordCodingAgentDebugAnomaly,
   }
 
-  const codexDebugRecorder: CodexDebugRecorder = debugRecorder
-  const openCodeDebugRecorder: OpenCodeDebugRecorder = debugRecorder
 
   async function executeClaudeCode(
     input: ClaudeCodeExecutionOptions,
@@ -145,7 +136,7 @@ export function createDesktopCodingAgentBindings(
   ): ReturnType<typeof executeSharedCodex> {
     return executeSharedCodex({
       ...input,
-      debug: input.debug ?? (isCodingAgentDebugEnabled() ? codexDebugRecorder : undefined),
+      debug: input.debug ?? (isCodingAgentDebugEnabled() ? debugRecorder : undefined),
     })
   }
 
@@ -154,7 +145,7 @@ export function createDesktopCodingAgentBindings(
   ): ReturnType<typeof executeSharedOpenCode> {
     return executeSharedOpenCode({
       ...input,
-      debug: input.debug ?? (isCodingAgentDebugEnabled() ? openCodeDebugRecorder : undefined),
+      debug: input.debug ?? (isCodingAgentDebugEnabled() ? debugRecorder : undefined),
     })
   }
 
@@ -172,7 +163,6 @@ export function createDesktopCodingAgentBindings(
 
   return {
     isCodingAgentDebugEnabled,
-    isLocalCodingAgentDeltaStreamingEnabled,
     recordCodingAgentDebugEvent,
     recordCodingAgentDebugAnomaly,
     executeClaudeCode,

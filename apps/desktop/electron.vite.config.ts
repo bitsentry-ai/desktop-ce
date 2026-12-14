@@ -32,6 +32,7 @@ export default defineConfig({
       externalizeDeps: {
         exclude: [
           '@bitsentry-ce/desktop-cli',
+          '@bitsentry-ce/agent-providers',
           '@bitsentry-ce/coding-agents',
           '@bitsentry-ce/components',
           '@bitsentry-ce/core',
@@ -56,6 +57,7 @@ export default defineConfig({
     resolve: {
       alias: {
         '@bitsentry-ce/desktop-cli': resolve(__dirname, '../../packages/desktop-cli/src'),
+        '@bitsentry-ce/agent-providers': resolve(__dirname, '../../packages/agent-providers/src'),
         '@bitsentry-ce/coding-agents': resolve(__dirname, '../../packages/coding-agents/src'),
         '@bitsentry-ce/core': resolve(__dirname, '../../packages/core/src'),
         '@bitsentry-ce/components': resolve(__dirname, '../../packages/components/src'),
@@ -74,6 +76,7 @@ export default defineConfig({
         exclude: [
           '@bitsentry-ce/desktop-cli',
           '@bitsentry-ce/components',
+          '@bitsentry-ce/agent-providers',
           '@bitsentry-ce/coding-agents',
           '@bitsentry-ce/core',
           '@bitsentry-ce/i18n',
@@ -90,6 +93,7 @@ export default defineConfig({
     resolve: {
       alias: {
         '@bitsentry-ce/desktop-cli': resolve(__dirname, '../../packages/desktop-cli/src'),
+        '@bitsentry-ce/agent-providers': resolve(__dirname, '../../packages/agent-providers/src'),
         '@bitsentry-ce/coding-agents': resolve(__dirname, '../../packages/coding-agents/src'),
         '@bitsentry-ce/core': resolve(__dirname, '../../packages/core/src'),
         '@bitsentry-ce/components': resolve(__dirname, '../../packages/components/src'),
@@ -135,6 +139,10 @@ export default defineConfig({
         '@tanstack/react-query': resolve(
           desktopNodeModules,
           '@tanstack/react-query',
+        ),
+        '@bitsentry-ce/agent-providers': resolve(
+          __dirname,
+          '../../packages/agent-providers/src',
         ),
         '@bitsentry-ce/coding-agents': resolve(
           __dirname,

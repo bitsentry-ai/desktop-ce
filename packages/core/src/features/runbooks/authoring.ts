@@ -861,6 +861,10 @@ function validateRequiredActionField(value: string | undefined, message: string,
 
 function validateLlmActionFields(action: RunbookActionRecord, errors: string[]): void {
   validateRequiredActionField(action.prompt, `LLM action "${action.title}" is missing a prompt.`, errors);
+  if (action.llmProviderKey === "cursor") {
+    errors.push(`LLM action "${action.title}" uses Cursor, which BitSentry no longer supports. Choose another coding agent for the step.`);
+    return;
+  }
   const model = normalizeString(action.llmModel);
   if (model.length === 0 || /^\{\{[^{}]+\}\}$/.test(model)) return;
   if (action.llmProviderKey === "openai_compatible") return;

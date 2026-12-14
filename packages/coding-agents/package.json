@@ -23,6 +23,7 @@
   "dependencies": {
     "@alcyone-labs/zod-to-json-schema": "^4.0.10",
     "@anthropic-ai/claude-agent-sdk": "^0.2.138",
+    "@bitsentry-ce/agent-providers": "workspace:*",
     "@bitsentry-ce/components": "workspace:*",
     "@bitsentry-ce/core": "workspace:*",
     "@modelcontextprotocol/node": "2.0.0",
