@@ -10,6 +10,7 @@ git config submodule.packages/plugins/sentry.url https://github.com/bitsentry-ai
 git config submodule.packages/plugins/wazuh.url https://github.com/bitsentry-ai/bitsentry-plugin-wazuh.git
 git config submodule.packages/plugins/itop.url https://github.com/bitsentry-ai/bitsentry-plugin-itop.git
 git config submodule.packages/plugins/outline.url https://github.com/bitsentry-ai/bitsentry-plugin-outline.git
+git config submodule.packages/plugins/workos.url https://github.com/bitsentry-ai/bitsentry-plugin-workos.git
 git submodule update --init --depth 1 \
   packages/electron-trpc \
   packages/plugin-sdk \
@@ -19,4 +20,5 @@ git submodule update --init --depth 1 \
   packages/plugins/sentry \
   packages/plugins/wazuh \
   packages/plugins/itop \
-  packages/plugins/outline
+  packages/plugins/outline \
+  packages/plugins/workos

@@ -37,3 +37,7 @@
 	path = packages/plugins/outline
 	url = git@github.com:bitsentry-ai/bitsentry-plugin-outline.git
 	branch = main
+[submodule "packages/plugins/workos"]
+	path = packages/plugins/workos
+	url = git@github.com:bitsentry-ai/bitsentry-plugin-workos.git
+	branch = main
