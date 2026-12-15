@@ -7,13 +7,13 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
-import IncidentArtifactsRail, {
-  countIncidentArtifacts,
-} from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
+import { countIncidentArtifacts } from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
+import { IncidentResultsDrawer } from "../helpers/IncidentResultsDrawer";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type {
   BitsentryServicePorts,
@@ -57,13 +57,9 @@ function formatTranslationValue(value: unknown): string {
   return "";
 }
 
-spyOnTranslation((key, options) => {
+function translateForTest(key: string, options?: Parameters<Parameters<typeof spyOnTranslation>[0]>[1]) {
   const translations = new Map<string, string>(Object.entries({
     "common.incidentArtifactsRail.actionType.llm": "LLM",
-    "common.incidentArtifactsRail.runbookExecutionCount_one":
-      "{{count}} runbook execution",
-    "common.incidentArtifactsRail.runbookExecutionCount_other":
-      "{{count}} runbook executions",
     "common.incidentArtifactsRail.status.completed": "Completed",
     "common.incidentArtifactsRail.stepStatus.completed": "Completed",
     "common.incidentArtifactsRail.stepsComplete":
@@ -76,7 +72,7 @@ spyOnTranslation((key, options) => {
   return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
     formatTranslationValue(options?.[name]),
   );
-});
+}
 
 const execution: RunbookExecutionRecord = {
   executionId: "11111111-1111-4111-8111-111111111111",
@@ -159,6 +155,21 @@ function createRailServices(
 
 let stopExecutionEvents: Array<() => void> = [];
 
+const RUNBOOK_RESULTS = "common.incidentArtifactsRail.runbookResults";
+
+function runbookResultsCount() {
+  const section = screen.getByRole("region", { name: RUNBOOK_RESULTS });
+  return within(section).getByRole("heading", { name: RUNBOOK_RESULTS }).nextElementSibling?.textContent;
+}
+
+function stepButtons() {
+  const detail = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-detail"]');
+  if (detail === null) return [];
+  return within(detail)
+    .queryAllByRole("button")
+    .filter((button) => button.hasAttribute("aria-pressed"));
+}
+
 function createRailHost(services: BitsentryServicePorts) {
   const queryClient = new QueryClient();
   stopExecutionEvents.push(installRunbookExecutionEvents(services.runbooks, queryClient));
@@ -173,7 +184,7 @@ function renderRail() {
   const host = createRailHost(createRailServices());
 
   return render(host(
-    <IncidentArtifactsRail
+    <IncidentResultsDrawer
       isOpen
       onClose={() => {}}
       messages={[
@@ -194,6 +205,7 @@ function renderRail() {
 }
 
 beforeEach(() => {
+  spyOnTranslation(translateForTest);
   globalThis.localStorage?.clear?.();
 });
 
@@ -217,7 +229,7 @@ describe("IncidentArtifactsRail step selection", () => {
     ]));
     const host = createRailHost(createRailServices(vi.fn()));
     const rail = (isOpen: boolean) => host(
-      <IncidentArtifactsRail isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />,
+      <IncidentResultsDrawer isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />,
     );
     const runButton = (title: string) => screen.getAllByText(title)[0]?.closest("button");
     const { rerender } = render(rail(true));
@@ -232,45 +244,41 @@ describe("IncidentArtifactsRail step selection", () => {
     rerender(rail(false));
     const aside = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-rail"]');
     if (aside === null) throw new Error("Artifacts rail not found");
-    fireEvent.transitionEnd(aside);
-    await waitFor(() => { expect(screen.queryByText(unselected)).toBeNull(); });
+    expect(aside.getAttribute("aria-hidden")).toBe("true");
     rerender(rail(true));
 
     await waitFor(() => { expect(runButton(unselected)?.getAttribute("aria-current")).toBe("true"); });
   });
 
-  it("unmounts a closed rail immediately when no transition runs", async () => {
+  it("keeps a closed drawer mounted but hidden from assistive tech and inert", async () => {
     localStorage.setItem("bitsentry_results", JSON.stringify([{ id: "result-1", incidentThreadId: "incident-1", runbookId: "runbook-1", runbookTitle: "Check backend logs", status: "completed", startedAt: "2026-05-26T01:00:00.000Z", completedAt: "2026-05-26T01:00:00.000Z" }]));
-    const media: MediaQueryList = {
-      matches: true, media: "(prefers-reduced-motion: reduce)", onchange: null,
-      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
-    };
-    vi.stubGlobal("matchMedia", vi.fn(() => media));
     const host = createRailHost(createRailServices(vi.fn()));
-    const rail = (isOpen: boolean) => host(<IncidentArtifactsRail isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />);
+    const rail = (isOpen: boolean) => host(<IncidentResultsDrawer isOpen={isOpen} incidentId="incident-1" onClose={() => {}} messages={[]} />);
     const { rerender } = render(rail(true));
     await waitFor(() => { expect(screen.getAllByText("Check backend logs").length).toBeGreaterThan(0); });
 
     rerender(rail(false));
 
-    expect(screen.queryAllByText("Check backend logs")).toHaveLength(0);
+    const aside = screen.getByRole("complementary", { hidden: true });
+    expect(aside.getAttribute("aria-hidden")).toBe("true");
+    expect(aside.hasAttribute("inert")).toBe(true);
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.getAllByText("Check backend logs").length).toBeGreaterThan(0);
   });
 
   it("selects only the clicked step when execution steps share an action id", async () => {
     renderRail();
 
-    let stepButtons: HTMLElement[] = [];
+    let steps: HTMLElement[] = [];
     await waitFor(() => {
-      stepButtons = screen
-        .getAllByRole("button")
-        .filter((button) => button.hasAttribute("aria-pressed"));
-      expect(stepButtons).toHaveLength(2);
+      steps = stepButtons();
+      expect(steps).toHaveLength(2);
     });
 
-    const sentryStep = stepButtons.find((button) =>
+    const sentryStep = steps.find((button) =>
       button.textContent.includes("Retrieve errors from Sentry"),
     );
-    const timestampsStep = stepButtons.find((button) =>
+    const timestampsStep = steps.find((button) =>
       button.textContent.includes("Retrieve the errors and timestamps"),
     );
 
@@ -284,7 +292,7 @@ describe("IncidentArtifactsRail step selection", () => {
       expect(sentryStep.getAttribute("aria-pressed")).toBe("true");
       expect(timestampsStep.getAttribute("aria-pressed")).toBe("false");
       expect(
-        stepButtons.filter(
+        steps.filter(
           (button) => button.getAttribute("aria-pressed") === "true",
         ),
       ).toHaveLength(1);
@@ -343,7 +351,7 @@ describe("IncidentArtifactsRail step selection", () => {
     ];
     const host = createRailHost(createRailServices(vi.fn().mockResolvedValue(null)));
     const rail = (snapshot: RunbookExecutionRecord) => host(
-      <IncidentArtifactsRail
+      <IncidentResultsDrawer
         isOpen
         incidentId="incident-1"
         onClose={() => {}}
@@ -382,17 +390,14 @@ describe("IncidentArtifactsRail step selection", () => {
     ];
     const host = createRailHost(createRailServices(vi.fn().mockResolvedValue(null)));
     const rail = (railMessages: typeof messages) => host(
-      <IncidentArtifactsRail
+      <IncidentResultsDrawer
         isOpen
         incidentId="incident-1"
         onClose={() => {}}
         messages={railMessages}
       />,
     );
-    const pressedStepButtons = () =>
-      screen
-        .getAllByRole("button")
-        .filter((button) => button.hasAttribute("aria-pressed"));
+    const pressedStepButtons = stepButtons;
     const sentryStep = () =>
       pressedStepButtons().find((button) =>
         button.textContent.includes("Retrieve errors from Sentry"),
@@ -456,7 +461,7 @@ describe("IncidentArtifactsRail step selection", () => {
     const host = createRailHost(createRailServices());
 
     render(host(
-      <IncidentArtifactsRail
+      <IncidentResultsDrawer
         isOpen
         incidentId="incident-1"
         onClose={() => {}}
@@ -491,7 +496,7 @@ describe("IncidentArtifactsRail step selection", () => {
     const host = createRailHost(createRailServices(getExecution));
 
     render(host(
-      <IncidentArtifactsRail
+      <IncidentResultsDrawer
         isOpen
         onClose={() => {}}
         messages={[
@@ -591,7 +596,7 @@ describe("IncidentArtifactsRail step selection", () => {
     expect(countIncidentArtifacts(messages)).toBe(2);
 
     const host = createRailHost(createRailServices(getExecution));
-    render(host(<IncidentArtifactsRail isOpen onClose={() => {}} messages={messages} />));
+    render(host(<IncidentResultsDrawer isOpen onClose={() => {}} messages={messages} />));
 
     await waitFor(() => {
       expect(screen.getAllByText("PostHog API returned 403.").length).toBeGreaterThan(0);
@@ -646,7 +651,7 @@ describe("IncidentArtifactsRail step selection", () => {
     const host = createRailHost(createRailServices(vi.fn()));
 
     render(host(
-      <IncidentArtifactsRail
+      <IncidentResultsDrawer
         isOpen
         incidentId="incident-dup"
         onClose={() => {}}
@@ -664,8 +669,7 @@ describe("IncidentArtifactsRail step selection", () => {
         throw new Error("Expected incident artifacts rail and list to render");
       }
 
-      const railText = rail.textContent.replace(/\s+/g, " ");
-      expect(railText).toContain("2 runbook executions");
+      expect(runbookResultsCount()).toBe("2");
       expect(artifactList.children).toHaveLength(2);
     });
   });

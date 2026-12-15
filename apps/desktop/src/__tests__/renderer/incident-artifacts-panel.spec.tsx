@@ -18,7 +18,9 @@ import { spyOnEnglishTranslation } from '../helpers/spyOnEnglishTranslation'
 
 spyOnEnglishTranslation()
 
-import IncidentArtifactsPanel, { ArtifactsPanelTrigger, useIncidentArtifactsData } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
+import IncidentArtifactsDrawer from '@bitsentry-ce/components/investigation/IncidentArtifactsDrawer'
+import { useIncidentArtifactsData } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
+import { useTranslation } from '@bitsentry-ce/i18n'
 import { useArtifactsPanelState } from '@bitsentry-ce/components/investigation/artifacts-panel-state'
 import type { IncidentArtifactsMessage } from '@bitsentry-ce/components/investigation/IncidentArtifactsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
@@ -106,15 +108,29 @@ const operationsPort = (rows: { current: IntegrationOperation[] }): IntegrationO
 const deliveriesPort = (rows: { current: IntegrationDelivery[] }): IntegrationDeliveriesPort => ({ list: async () => rows.current, retry: async () => undefined, reconcile: async () => undefined })
 
 interface Ports { resources?: IntegrationResourcesPort; operations?: IntegrationOperationsPort; deliveries?: IntegrationDeliveriesPort }
-/** The Incident host: the header button, the chat composer and the panel, with the one open state between them. */
+/** The host's header button: the artifact count and how many need the engineer, shown once there is one. */
+function HostTrigger({ state }: { state: ReturnType<typeof useArtifactsPanelState> }) {
+  const { t } = useTranslation()
+  const { summary } = state
+  if (summary.total === 0 && !state.open) return null
+  return (
+    <button type="button" onClick={state.toggle}>
+      Artifacts
+      <span>{summary.total}</span>
+      {summary.needYou > 0 && <span>{t('incidents.artifactsPanel.needYou', { count: summary.needYou })}</span>}
+    </button>
+  )
+}
+
+/** The Incident host: the header button, the chat composer and the drawer, with the one open state between them. */
 function Panel({ threadId = INCIDENT, messages = NO_MESSAGES, disabled = false, ...ports }: Ports & { threadId?: string; messages?: IncidentArtifactsMessage[]; disabled?: boolean }) {
   const data = useIncidentArtifactsData({ threadId, messages, ...ports })
   const state = useArtifactsPanelState({ incidentId: threadId, summary: data.summary })
   return (
     <>
-      <ArtifactsPanelTrigger state={state} />
+      <HostTrigger state={state} />
       <textarea aria-label="Message" />
-      <IncidentArtifactsPanel
+      <IncidentArtifactsDrawer
         key={threadId} threadId={threadId} disabled={disabled} isOpen={state.open} filter={state.filter}
         onFilterChange={state.setFilter} onClose={state.close} data={data}
       />
@@ -312,7 +328,7 @@ describe('"Needs you"', () => {
 })
 
 describe('opening the panel', () => {
-  it('opens by itself once when the incident first has runbook results, without taking focus from the chat, and stays closed once dismissed', async () => {
+  it('opens by itself once when the incident first has runbook results, takes focus from the chat, and stays closed once dismissed', async () => {
     render(<Host />)
     const composer = screen.getByRole('textbox', { name: 'Message' })
     composer.focus()
@@ -321,7 +337,7 @@ describe('opening the panel', () => {
 
     storeRuns([completedRun])
     await waitFor(() => { expect(panelIsOpen()).toBe(true) })
-    expect(document.activeElement).toBe(composer)
+    expect(panel().contains(document.activeElement)).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Close artifacts' }))
     expect(panelIsOpen()).toBe(false)
@@ -345,7 +361,7 @@ describe('opening the panel', () => {
 
     expect(panelIsOpen()).toBe(true)
     expect(names(needsYou())).toEqual(['Create ticket'])
-    expect(document.activeElement).toBe(composer)
+    expect(panel().contains(document.activeElement)).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Close artifacts' }))
     await tick(5200)

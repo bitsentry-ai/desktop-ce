@@ -15,6 +15,9 @@ import UpdateBanner from './UpdateBanner'
 const RunbookResultsPage = lazy(() =>
   Promise.all([import('../runbook/ResultsPage'), loadNamespaces(['runbooks'])]).then(([page]) => page),
 )
+const UsagePage = lazy(() =>
+  Promise.all([import('../usage/UsagePage'), loadNamespaces(['usage'])]).then(([page]) => page),
+)
 const DesktopIntegrationsPage = lazy(() =>
   Promise.all([import('./DesktopIntegrationsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
 )
@@ -52,6 +55,7 @@ export function DesktopAppShell({
             <Route path="/incidents" element={<IncidentsPage />} />
             <Route path="/runbooks" element={<RunbookPage />} />
             <Route path="/results" element={<RunbookResultsPage />} />
+            <Route path="/usage" element={<UsagePage />} />
             <Route path="/integrations" element={<DesktopIntegrationsPage />} />
 
             <Route path="/tour/incidents" element={<TourIncidentsPreview />} />

@@ -1,5 +1,6 @@
 import type { JsonInputObject, JsonObject } from '../json.types'
 import { z } from "zod";
+import type { AgentAccountsApi, AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 
 export const desktopUpdaterStatusSchema = z.enum([
   "disabled",
@@ -78,6 +79,8 @@ export type DesktopBitsentryApi = {
   database?: {
     reset: () => Promise<{ ok: boolean }>;
   };
+  agentUsage?: AgentUsageApi;
+  agentAccounts?: AgentAccountsApi;
   incidents?: {
     list: () => Promise<unknown[]>;
     /** The newest page before `before`; `before` in the result pages further back, null at the start. */

@@ -1,10 +1,10 @@
 import { replaceEqualDeep } from "@tanstack/react-query";
-import { flushSync } from "react-dom";
-import { useCallback, useId, useMemo, useState, useSyncExternalStore, type ElementType, type FocusEvent, type KeyboardEvent } from "react";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore, type ElementType, type KeyboardEvent } from "react";
 import { Link2, Plug, Ticket, Webhook, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
 import { cn } from "../lib/utils";
+import { OverlayDrawer } from "../ui/overlay-drawer";
 import { useBitsentryServices } from "../services/context";
 import type { CustomerReportIntakeClient } from "../chat/customerReport";
 import { integrationErrorKey } from "./integrationErrorKey";
@@ -159,13 +159,13 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
   return <>
     {(summary.resourceCount > 0 || sourcesActive) && <RailTrigger active={sourcesActive} icon={Link2} label={t("incidents.integrationRail.sources")}
       title={t("incidents.integrationRail.sourcesSubtitle", { linked: summary.resourceCount, selected: summary.selectedCount })}
-      count={summary.resourceCount} pending={0} onClick={() => { flushSync(() => { state.toggle("sources"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !sourcesActive, true); }} />}
+      count={summary.resourceCount} pending={0} onClick={() => { state.toggle("sources"); }} />}
     {(summary.operationCount > 0 || actionsActive) && <RailTrigger active={actionsActive} icon={Ticket} label={t("incidents.integrationRail.ticketActions")}
       title={t("incidents.integrationRail.actionsSubtitle", { total: summary.operationCount, pending: summary.pendingCount })}
-      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { flushSync(() => { state.toggle("actions"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !actionsActive, true); }} />}
+      count={summary.operationCount} pending={summary.pendingCount} onClick={() => { state.toggle("actions"); }} />}
     {(summary.deliveryCount > 0 || deliveriesActive) && <RailTrigger active={deliveriesActive} icon={Webhook} label={t("incidents.integrationRail.deliveries")}
       title={t("incidents.integrationRail.deliveriesSubtitle", { total: summary.deliveryCount, attention: summary.attentionCount })}
-      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { flushSync(() => { state.toggle("deliveries"); }); focusIncidentRail('[data-tour="incidents-integrations-rail"]', !deliveriesActive, true); }} />}
+      count={summary.deliveryCount} pending={0} attention={summary.attentionCount} onClick={() => { state.toggle("deliveries"); }} />}
   </>;
 }
 
@@ -304,24 +304,6 @@ function ViewTab({ id, panelId, active, label, count, pending, attention = 0, on
   </button>;
 }
 
-const railReturnFocus = new WeakMap<HTMLElement, HTMLElement>();
-
-export function rememberIncidentRailFocus(event: FocusEvent<HTMLElement>): void {
-  const related = event.relatedTarget;
-  if (related instanceof HTMLElement && !event.currentTarget.contains(related)) railReturnFocus.set(event.currentTarget, related);
-}
-
-export function focusIncidentRail(selector: string, open: boolean, moveFocus: boolean) {
-  const aside = document.querySelector<HTMLElement>(selector);
-  if (open) {
-    if (moveFocus) aside?.focus({ preventScroll: true });
-    return;
-  }
-  if (aside === null) return;
-  const returnTo = railReturnFocus.get(aside);
-  if (aside.contains(document.activeElement)) returnTo?.focus();
-}
-
 interface IntegrationPorts {
   resources?: IntegrationResourcesPort;
   operations?: IntegrationOperationsPort;
@@ -370,13 +352,6 @@ function RailView({ isOpen, view, onViewChange, onClose, threadId, disabled, res
   const sourceActions = useSourceActions(resources, sources.refresh);
   const tabId = (name: IntegrationsRailView) => `${baseId}-${name}-tab`;
   const panelId = (name: IntegrationsRailView) => `${baseId}-${name}-panel`;
-  const close = () => {
-    onClose();
-    focusIncidentRail('[data-tour="incidents-integrations-rail"]', false, false);
-  };
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
-  };
   const views: IntegrationsRailView[] = deliveries === undefined ? ["sources", "actions"] : ["sources", "actions", "deliveries"];
   const handleTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -393,15 +368,14 @@ function RailView({ isOpen, view, onViewChange, onClose, threadId, disabled, res
   };
   const subtitle = subtitles[view];
 
-  return <aside tabIndex={-1} data-tour="incidents-integrations-rail" aria-label={t("incidents.integrationRail.title")} aria-hidden={!isOpen} inert={!isOpen} onFocus={rememberIncidentRailFocus} onKeyDown={handleKeyDown}
-    className={cn("absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl outline-none backdrop-blur transition-transform duration-300", isOpen ? "translate-x-0" : "translate-x-full shadow-none")}>
+  return <OverlayDrawer open={isOpen} onClose={onClose} label={t("incidents.integrationRail.title")} size="md" data-tour="incidents-integrations-rail">
     <div className="flex items-center gap-3 border-b border-border px-4 py-3">
       <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20"><Plug size={16} className="text-muted-foreground" aria-hidden="true" /></div>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold">{t("incidents.integrationRail.title")}</div>
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
       </div>
-      <button type="button" onClick={close} aria-label={t("incidents.integrationRail.close")}
+      <button type="button" onClick={onClose} aria-label={t("incidents.integrationRail.close")}
         className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <X size={14} />
       </button>
@@ -421,5 +395,5 @@ function RailView({ isOpen, view, onViewChange, onClose, threadId, disabled, res
     {deliveries !== undefined && <div role="tabpanel" id={panelId("deliveries")} aria-labelledby={tabId("deliveries")} className={cn("min-h-0 flex-1 overflow-y-auto px-4 py-4", view === "deliveries" ? "block" : "hidden")}>
       <IntegrationDeliveriesView threadId={threadId} rows={deliveryRows.rows} failed={deliveryRows.failed} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />
     </div>}
-  </aside>;
+  </OverlayDrawer>;
 }

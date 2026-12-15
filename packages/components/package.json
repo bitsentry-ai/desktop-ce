@@ -71,6 +71,10 @@
       "types": "./dist/markdown.d.ts",
       "default": "./dist/markdown.js"
     },
+    "./page/*": {
+      "types": "./dist/page/*.d.ts",
+      "default": "./dist/page/*.js"
+    },
     "./runbook/*": {
       "types": "./dist/runbook/*.d.ts",
       "default": "./dist/runbook/*.js"

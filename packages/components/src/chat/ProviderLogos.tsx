@@ -207,31 +207,48 @@ export function OpenCodeLogo({ size = 16, className }: LogoProps) {
   );
 }
 
-/** Antigravity mark: an arch in Google brand colors. */
+const ANTIGRAVITY_MARK =
+  "M86 455C70 455 62 440 75 428C130 380 150 300 175 215C195 145 225 85 270 85C315 85 345 145 365 215C390 300 410 380 465 428C478 440 470 455 454 455C420 455 390 420 362 372C335 325 315 285 270 285C225 285 205 325 178 372C150 420 120 455 86 455Z";
+
+const ANTIGRAVITY_GLOWS = [
+  { name: "green", cx: 168, cy: 205, r: 135, color: "#34A853", core: "#5BB74E", strength: 0.8 },
+  { name: "red", cx: 368, cy: 160, r: 120, color: "#EA4335", core: "#F04A3A", strength: 0.8 },
+  { name: "yellow", cx: 258, cy: 80, r: 100, color: "#F9AB00", core: "#F9A31A", strength: 0.9 },
+  { name: "violet", cx: 398, cy: 262, r: 70, color: "#8C8BE8", core: "#8C8BE8", strength: 0.35 },
+  { name: "blue", cx: 275, cy: 285, r: 120, color: "#3186FF", core: "#3186FF", strength: 0.85 },
+];
+
+/** Antigravity mark: a blue peak that turns green, yellow and red toward its top. */
 export function AntigravityLogo({ size = 16, className }: LogoProps) {
   const gradientId = `antigravity-${useId()}`;
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox="52 52 436 436"
       fill="none"
       className={className}
     >
       <defs>
-        <linearGradient id={gradientId} x1="4" y1="12" x2="20" y2="12" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#4285F4" />
-          <stop offset="0.35" stopColor="#EA4335" />
-          <stop offset="0.65" stopColor="#FBBC04" />
-          <stop offset="1" stopColor="#34A853" />
-        </linearGradient>
+        {ANTIGRAVITY_GLOWS.map((glow) => (
+          <radialGradient
+            key={glow.name}
+            id={`${gradientId}-${glow.name}`}
+            cx={glow.cx}
+            cy={glow.cy}
+            r={glow.r}
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0" stopColor={glow.core} />
+            <stop offset="0.5" stopColor={glow.color} stopOpacity={glow.strength} />
+            <stop offset="1" stopColor={glow.color} stopOpacity="0" />
+          </radialGradient>
+        ))}
       </defs>
-      <path
-        d="M5 20.5V12a7 7 0 0 1 14 0v8.5"
-        stroke={`url(#${gradientId})`}
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
+      <path d={ANTIGRAVITY_MARK} fill="#3186FF" />
+      {ANTIGRAVITY_GLOWS.map((glow) => (
+        <path key={glow.name} d={ANTIGRAVITY_MARK} fill={`url(#${gradientId}-${glow.name})`} />
+      ))}
     </svg>
   );
 }

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+import { getEnvValue } from './windows-cmd.js'
 
 const PREFERRED_NODE_MAJOR = 22
 
@@ -179,6 +180,25 @@ export function createCodingAgentsProcessEnv(
     env[key] = nextPathValue
   }
 
+  return env
+}
+
+const AGENT_HOME_KEYS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'] as const
+
+/**
+ * Copies `CLAUDE_CONFIG_DIR` and `CODEX_HOME` from `source` into `env`, so a
+ * CLI started with `env` reads the same account and history as the user's
+ * terminal. On Windows their names match in any case. Returns `env`.
+ */
+export function withAgentHomeEnv(
+  env: NodeJS.ProcessEnv,
+  source: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  for (const key of AGENT_HOME_KEYS) {
+    const value = (platform === 'win32' ? getEnvValue(source, key) : source[key])?.trim()
+    if (value !== undefined && value !== '') env[key] = value
+  }
   return env
 }
 

@@ -174,7 +174,7 @@ describe('the integrations rail beside the Incident chat', () => {
     expect(railIsOpen()).toBe(false)
   })
 
-  it('opens Ticket actions once when a proposal arrives, without stealing focus, and does not reopen a dismissed rail', async () => {
+  it('opens Ticket actions once when a proposal arrives, moves focus into it, and does not reopen a dismissed rail', async () => {
     const rows = { current: [] as IntegrationOperation[] }
     render(<Host operations={operationsPort(rows)} />)
     const composer = screen.getByRole('textbox', { name: 'Message' })
@@ -187,7 +187,7 @@ describe('the integrations rail beside the Incident chat', () => {
 
     expect(railIsOpen()).toBe(true)
     expect(tab('ticketActions').getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(composer)
+    expect(railElement().contains(document.activeElement)).toBe(true)
     expect((await actionsTrigger()).textContent).toContain('1 pending')
 
     fireEvent.click(screen.getByRole('button', { name: 'incidents.integrationRail.close' }))

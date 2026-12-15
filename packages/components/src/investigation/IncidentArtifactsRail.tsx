@@ -1,7 +1,6 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRunbookResultHistory, useRunbookResultHistory } from "../runbook/executionEvents";
-import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { useMemo, useState, type ReactNode } from "react";
@@ -18,7 +17,6 @@ import {
   Puzzle,
   ScanSearch,
   Terminal,
-  X,
 } from "lucide-react";
 
 import { MarkdownContent } from "../markdown";
@@ -45,7 +43,6 @@ import RunbookProposalArtifact, {
 } from "./RunbookProposalArtifact";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { actionTypeLabel, stepStatusLabel } from "../runbook/stepLabels";
-import { z } from "zod";
 
 type IncidentArtifactsToolCallState = "running" | "done" | "failed";
 
@@ -1095,19 +1092,11 @@ const EMPTY_ARTIFACT_CLASS = cn(
   "rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6",
   "text-center text-sm text-muted-foreground",
 );
-const EMPTY_ARTIFACT_PANEL_CLASS = "flex h-full items-center justify-center";
 const ARTIFACT_DETAILS_CLASS = cn(
   "rounded-2xl border border-border bg-card",
 );
 const ARTIFACT_DETAILS_FLOW_CLASS = "flex min-w-0 flex-col overflow-hidden";
-const ARTIFACT_DETAILS_PANEL_CLASS = "flex h-full min-w-0 flex-col overflow-hidden";
-const ARTIFACT_STEPS_GRID_CLASS =
-  "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(180px,0.9fr)]";
 const ARTIFACT_OUTPUT_FLOW_CLASS = "min-w-0 overflow-x-hidden border-t border-border px-4 py-4";
-const ARTIFACT_OUTPUT_PANEL_CLASS = cn(
-  "min-h-0 min-w-0 overflow-y-auto overflow-x-hidden",
-  "border-t border-border px-4 py-4",
-);
 
 function reconcileSelectedStepKey(
   artifact: IncidentArtifactEntry | null,
@@ -1129,13 +1118,10 @@ function reconcileSelectedStepKey(
 
 function ArtifactDetails({
   artifact,
-  layout,
 }: {
   artifact: IncidentArtifactEntry | null;
-  layout: RunbookResultsLayout;
 }) {
   const { t } = useTranslation();
-  const flow = layout === "flow";
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
   const [previousArtifact, setPreviousArtifact] = useState<
     IncidentArtifactEntry | null | undefined
@@ -1166,7 +1152,7 @@ function ArtifactDetails({
       <div
         className={cn(
           EMPTY_ARTIFACT_CLASS,
-          flow ? "py-6" : EMPTY_ARTIFACT_PANEL_CLASS,
+          "py-6",
         )}
       >
         {t("common.incidentArtifactsRail.selectARunbookExecutionTo")}
@@ -1183,24 +1169,10 @@ function ArtifactDetails({
     <div
       className={cn(
         ARTIFACT_DETAILS_CLASS,
-        flow ? ARTIFACT_DETAILS_FLOW_CLASS : ARTIFACT_DETAILS_PANEL_CLASS,
+        ARTIFACT_DETAILS_FLOW_CLASS,
       )}
     >
-      <div className={cn("border-b border-border px-4", flow ? "py-2" : "py-3")}>
-        {/* In the flow layout the selected run's card sits right above, with the same title and status. */}
-        {!flow && (
-          <div className="mb-1 flex flex-wrap items-center gap-2">
-            <div className="text-sm font-semibold">{artifact.runbookTitle}</div>
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-xs font-medium",
-                statusClasses(artifact.status),
-              )}
-            >
-              {statusLabel(t, artifact.status)}
-            </span>
-          </div>
-        )}
+      <div className="border-b border-border px-4 py-2">
         <div className="text-xs text-muted-foreground">
           {artifact.executionId !== null &&
             t("common.incidentArtifactsRail.executionShortId", {
@@ -1211,10 +1183,8 @@ function ArtifactDetails({
         </div>
       </div>
 
-      <div
-        className={cn(!flow && ARTIFACT_STEPS_GRID_CLASS)}
-      >
-        <div className={cn("px-4 py-4", !flow && "min-h-0 overflow-y-auto")}>
+      <div>
+        <div className="px-4 py-4">
           <div className="mb-3 flex items-center justify-between text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
             <span>
               {stepsLabel}
@@ -1299,9 +1269,7 @@ function ArtifactDetails({
         </div>
 
         <div
-          className={cn(
-            flow ? ARTIFACT_OUTPUT_FLOW_CLASS : ARTIFACT_OUTPUT_PANEL_CLASS,
-          )}
+          className={ARTIFACT_OUTPUT_FLOW_CLASS}
         >
           <div className="space-y-3">
             <div>
@@ -1425,13 +1393,11 @@ export function useRunbookResults({
   incidentId,
   sessionId,
   selection,
-  enabled = true,
 }: {
   messages: IncidentArtifactsMessage[];
   incidentId?: string | null;
   sessionId?: string | null;
   selection: RunbookResultsSelection;
-  enabled?: boolean;
 }) {
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
@@ -1461,7 +1427,7 @@ export function useRunbookResults({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === incidentId ? previous : undefined,
-    enabled: enabled && agent !== undefined && Boolean(incidentId),
+    enabled: agent !== undefined && Boolean(incidentId),
     queryFn: () => agent?.listRunbookAuthoringProposals({ sessionId: sessionId ?? undefined, incidentThreadId: incidentId ?? undefined }) ?? Promise.resolve([]),
   });
   const fetchedProposals = useMemo(() => proposalsQuery.data ?? [], [proposalsQuery.data]);
@@ -1475,7 +1441,7 @@ export function useRunbookResults({
   );
   const refreshProposals = async () => { await proposalsQuery.refetch(); };
 
-  if (enabled) reconcileProposalSelection(proposals, selection);
+  reconcileProposalSelection(proposals, selection);
 
   const incidentStoredResults = useMemo(
     () => filterStoredResultsForIncident(storedResults, incidentId),
@@ -1526,7 +1492,7 @@ export function useRunbookResults({
     queries: trackedExecutionIds.map((id) => ({
       queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", id],
       queryFn: () => runbooks.getExecution(id),
-      enabled: enabled && Boolean(runbooks),
+      enabled: Boolean(runbooks),
     })),
     combine: (results) => Object.fromEntries(results.flatMap(({ data }) => data ? [[data.executionId, data]] : [])),
   });
@@ -1621,7 +1587,7 @@ export function useRunbookResults({
     [rawArtifacts],
   );
 
-  if (enabled) reconcileRunSelection(artifacts, selection);
+  reconcileRunSelection(artifacts, selection);
 
   const selectedArtifact =
     artifacts.find((artifact) => artifact.key === selectedKey) ?? null;
@@ -1687,32 +1653,18 @@ export function useRunbookResults({
     refreshProposals,
   };
 }
-const runbookResultsLayoutSchema = z.enum([
-  "fill",
-  "flow",
-]);
-
 export type RunbookResults = ReturnType<typeof useRunbookResults>;
 
 /**
- * How Runbook Results use the space they are given. "fill" is the full-height rail: the list and the details share a
- * box of fixed height and scroll inside it. "flow" takes the natural height, the list first and then the selected run
- * or draft, with nothing scrolling on its own, for a host that scrolls the whole page, such as the Artifacts panel.
- */
-export type RunbookResultsLayout = z.infer<typeof runbookResultsLayoutSchema>;
-
-/**
- * The run list, the details of the selected run and the review of the selected draft. It has no frame of its own:
- * the host gives it a box, with a height for "fill" and without one for "flow".
+ * The run list, then the details of the selected run or the review of the selected draft, at their natural height for
+ * a host that scrolls the whole panel. It has no frame of its own.
  */
 export function RunbookResultsView({
   results,
   onRevisionRequested,
-  layout = runbookResultsLayoutSchema.enum.fill,
 }: {
   results: RunbookResults;
   onRevisionRequested?: (requestedEdit: string) => void;
-  layout?: RunbookResultsLayout;
 }) {
   const { t } = useTranslation();
   const {
@@ -1763,7 +1715,7 @@ export function RunbookResultsView({
   // its element while a streamed update changes the selected run.
   let details: ReactNode;
   if (!showProposalDetails || selectedProposal === null) {
-    details = <ArtifactDetails artifact={selectedArtifact} layout={layout} />;
+    details = <ArtifactDetails artifact={selectedArtifact} />;
   } else if (agent === undefined) {
     details = (
       <div className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">
@@ -1788,105 +1740,10 @@ export function RunbookResultsView({
     );
   }
 
-  if (layout === "flow") {
-    return (
-      <div className="space-y-3">
-        <div data-tour="incidents-artifacts-list">{list}</div>
-        <div data-tour="incidents-artifacts-detail">{details}</div>
-      </div>
-    );
-  }
-
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[minmax(180px,0.9fr)_minmax(0,1.4fr)]">
-      <div
-        data-tour="incidents-artifacts-list"
-        className="min-h-0 overflow-y-auto px-4 py-4"
-      >
-        {list}
-      </div>
-
-      <div
-        data-tour="incidents-artifacts-detail"
-        className="min-h-0 px-4 pb-4"
-      >
-        {details}
-      </div>
+    <div className="space-y-3">
+      <div data-tour="incidents-artifacts-list">{list}</div>
+      <div data-tour="incidents-artifacts-detail">{details}</div>
     </div>
-  );
-}
-
-type RailProps = {
-  isOpen: boolean;
-  onClose: () => void;
-  messages: IncidentArtifactsMessage[];
-  incidentId?: string | null;
-  sessionId?: string | null;
-  onRevisionRequested?: (requestedEdit: string) => void;
-};
-
-function IncidentArtifactsRailBody({ onClose, onRevisionRequested, results }: Pick<RailProps, "onClose" | "onRevisionRequested"> & { results: RunbookResults }) {
-  const { t } = useTranslation();
-
-  return (
-    <>
-      <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-        <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20">
-          <FileText size={16} className="text-muted-foreground" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold">
-            {t("common.incidentArtifactsRail.runbookResults")}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {t("common.incidentArtifactsRail.runbookExecutionCount", {
-              count: results.summary.count,
-            })}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label={t("common.incidentArtifactsRail.closeArtifacts")}
-        >
-          <X size={14} />
-        </button>
-      </div>
-
-      <RunbookResultsView
-        results={results}
-        onRevisionRequested={onRevisionRequested}
-      />
-    </>
-  );
-}
-
-export default function IncidentArtifactsRail({ isOpen, ...bodyProps }: RailProps) {
-  // The results stay on screen for the slide-out, then unmount so a closed rail keeps no result DOM and does no work.
-  const [slidOut, setSlidOut] = useState(!isOpen);
-  const reducedMotion = usePrefersReducedMotion();
-  const bodyMounted = isOpen || (!slidOut && !reducedMotion);
-  const selection = useRunbookResultsSelection(bodyProps.incidentId);
-  if (isOpen && slidOut) setSlidOut(false);
-  const results = useRunbookResults({ ...bodyProps, selection, enabled: bodyMounted });
-
-  let railTransformClass = "translate-x-full";
-  if (isOpen) {
-    railTransformClass = "translate-x-0";
-  }
-
-  return (
-    <aside
-      onTransitionEnd={(event) => { if (!isOpen && event.target === event.currentTarget) setSlidOut(true); }}
-      data-tour="incidents-artifacts-rail"
-      className={cn(
-        "absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl transition-transform duration-300",
-        bodyMounted && "backdrop-blur",
-        railTransformClass,
-      )}
-    >
-      {bodyMounted && <IncidentArtifactsRailBody {...bodyProps} results={results} />}
-    </aside>
   );
 }

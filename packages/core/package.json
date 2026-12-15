@@ -225,6 +225,10 @@
       "types": "./dist/features/desktop/desktop-ipc-contract.d.ts",
       "default": "./dist/features/desktop/desktop-ipc-contract.js"
     },
+    "./features/desktop/query-read-only-sqlite": {
+      "types": "./dist/features/desktop/query-read-only-sqlite.d.ts",
+      "default": "./dist/features/desktop/query-read-only-sqlite.js"
+    },
     "./features/llm/modelCatalog": {
       "types": "./dist/features/llm/modelCatalog.d.ts",
       "default": "./dist/features/llm/modelCatalog.js"
@@ -274,7 +278,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "lint": "node ../../scripts/eslint/ts7-unavailable.mjs",
     "lint:fix": "eslint . --fix --max-warnings 0",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "generate:agent-model-prices": "node scripts/generate-agent-model-prices.ts"
   },
   "dependencies": {
     "@bitsentry/plugin-sdk": "workspace:*",

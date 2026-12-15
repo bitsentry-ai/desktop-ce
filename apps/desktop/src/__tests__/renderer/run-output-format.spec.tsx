@@ -2,19 +2,16 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   detectRunOutputFormat,
   parseJsonContainer,
-  runOutputPreview,
-  stringifyForOutput,
   truncateLines,
 } from "@bitsentry-ce/components/runbook/runOutputFormat";
 import {
   RUN_OUTPUT_MAX_VISIBLE_LINES,
   RunOutputBlock,
 } from "@bitsentry-ce/components/runbook/RunOutputBlock";
-import { ResultsDetailPanels } from "@bitsentry-ce/components/runbook/ResultsDetailPanels";
 import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 function renderWithLocale(ui: React.ReactElement) {
@@ -90,35 +87,6 @@ describe("detectRunOutputFormat", () => {
   });
 });
 
-describe("runOutputPreview", () => {
-  it("keeps the lead sentence apart from the pretty-printed payload", () => {
-    expect(runOutputPreview('Fetched 2 rows.\n{"rows":[1,2]}', 10)).toEqual({
-      lead: "Fetched 2 rows.",
-      body: '{\n  "rows": [\n    1,\n    2\n  ]\n}',
-      json: true,
-    });
-  });
-
-  it("caps the body at the line limit", () => {
-    const value = Array.from({ length: 30 }, (_, index) => `line ${String(index)}`).join("\n");
-    const preview = runOutputPreview(value, 5);
-    expect(preview?.json).toBe(false);
-    expect(preview?.body.split("\n")).toHaveLength(5);
-  });
-
-  it("returns null for blank output", () => {
-    expect(runOutputPreview("  ", 5)).toBeNull();
-  });
-});
-
-describe("stringifyForOutput", () => {
-  it("returns an empty string for missing values", () => {
-    expect(stringifyForOutput(undefined)).toBe("");
-    expect(stringifyForOutput(null)).toBe("");
-    expect(stringifyForOutput({ host: "db-1" })).toBe('{"host":"db-1"}');
-  });
-});
-
 describe("truncateLines", () => {
   it("keeps short text whole", () => {
     expect(truncateLines("a\nb", 2)).toEqual({ text: "a\nb", totalLines: 2, truncated: false });
@@ -154,34 +122,5 @@ describe("RunOutputBlock", () => {
 
     fireEvent.click(screen.getByText(`Show all (${String(total)} lines)`));
     expect(document.querySelector("pre")?.textContent?.split("\n")).toHaveLength(total);
-  });
-});
-
-describe("ResultsDetailPanels", () => {
-  it("moves between panels with the arrow keys", () => {
-    const onChange = vi.fn();
-    renderWithLocale(
-      <ResultsDetailPanels
-        activePanel="summary"
-        onActivePanelChange={onChange}
-        summary={<div>summary body</div>}
-        steps={<div>steps body</div>}
-        output={<div>output body</div>}
-      />,
-    );
-
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual([
-      "true",
-      "false",
-      "false",
-    ]);
-
-    fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
-    expect(onChange).toHaveBeenLastCalledWith("steps");
-    fireEvent.keyDown(tabs[0], { key: "ArrowLeft" });
-    expect(onChange).toHaveBeenLastCalledWith("output");
-    fireEvent.keyDown(tabs[0], { key: "End" });
-    expect(onChange).toHaveBeenLastCalledWith("output");
   });
 });

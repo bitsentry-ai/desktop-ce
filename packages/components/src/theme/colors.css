@@ -88,6 +88,16 @@
   /* --- Elevation --- */
   --shadow-color: 0 0% 10%;
 
+  /*
+   * --- Chart series: one colour per coding agent, in a fixed order (Codex, Claude Code, OpenCode, Antigravity, next
+   * agent). Checked for colour-blind separation on both surfaces; never reorder or substitute. Marks only, never text.
+   */
+  --chart-1: 211.8 75.1% 51.2%;
+  --chart-2: 20.2 89.9% 57.3%;
+  --chart-3: 168.3 100% 36.1%;
+  --chart-4: 41.2 100% 47.5%;
+  --chart-5: 335.7 76.6% 71.6%;
+
   /* --- Radius --- */
   --radius: 0.5rem;
 }
@@ -152,6 +162,12 @@
   --brand-emphasis-subtle: 160 60% 70%;
 
   --shadow-color: 0 0% 0%;
+
+  --chart-1: 211.3 83.8% 56.5%;
+  --chart-2: 20.3 80.2% 52.4%;
+  --chart-3: 168.6 100% 32.9%;
+  --chart-4: 40.1 95.3% 42.2%;
+  --chart-5: 335 72% 59.4%;
 }
 
 .bs-brand-tint {

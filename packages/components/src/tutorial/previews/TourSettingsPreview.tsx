@@ -13,6 +13,15 @@ import {
 } from "lucide-react";
 import Navbar from "../../layout/Navbar";
 import TopBar from "../../layout/TopBar";
+import {
+  SettingsDetailGroup,
+  SettingsDetailHeader,
+  SettingsDetailRow,
+  SettingsMasterDetail,
+  type SettingsMasterDetailGroup,
+} from "../../settings/SettingsMasterDetail";
+import { CODING_AGENTS } from "../../settings/codingAgentRegistry";
+import { Badge } from "../../ui/badge";
 
 function SectionHeader({
   title,
@@ -29,39 +38,31 @@ function SectionHeader({
   );
 }
 
-function ProviderRow({
-  name,
-  primary,
-  children,
-}: {
-  name: string;
-  primary?: boolean;
-  children?: React.ReactNode;
-}) {
-  let primaryBadge: React.ReactNode = null;
-  if (primary === true) {
-    primaryBadge = (
-      <span
-        data-tour="settings-coding-agent-primary"
-        className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-      >
-        Primary
-      </span>
-    );
-  }
+const DEMO_AGENT_STATE = new Map<string, string>([
+  ["codex", "Signed in · Pro"],
+  ["claude_code", "Signed in · Max"],
+  ["opencode", "2 providers connected"],
+]);
 
-  return (
-    <div className="border-b border-border last:border-b-0">
-      <div className="flex items-center gap-2 px-4 py-3">
-        <span className="text-sm font-medium text-foreground">{name}</span>
-        {primaryBadge}
-        <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-          research lab
-        </span>
-      </div>
-      {children}
-    </div>
-  );
+const DEMO_AGENT_GROUPS: SettingsMasterDetailGroup[] = [
+  {
+    id: "agents",
+    items: CODING_AGENTS.map((agent) => {
+      const state = DEMO_AGENT_STATE.get(agent.id);
+      return {
+        id: agent.id,
+        title: agent.displayName,
+        logo: <agent.Logo size={16} />,
+        meta: state ?? "Not installed",
+        muted: state === undefined,
+        badge: agent.id === "codex" && <Badge variant="accent">Default</Badge>,
+      };
+    }),
+  },
+];
+
+function keepDemoSelection(): undefined {
+  return undefined;
 }
 
 export default function TourSettingsPreview() {
@@ -174,45 +175,67 @@ export default function TourSettingsPreview() {
 
             <section data-tour="settings-coding-agents" className="space-y-4">
               <SectionHeader
-                title="Coding Agents"
-                description="Connect local Codex or Claude Code CLIs for assisted investigation work."
+                title="Coding agents"
+                description="Connect locally installed AI coding agents."
               />
-              <div className="overflow-hidden rounded-lg border border-border">
-                <ProviderRow name="Codex" primary>
-                  <div className="border-t border-border px-4 py-4">
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <label className="space-y-1.5 text-xs font-medium">
-                        Binary Path
-                        <div className="flex gap-2">
-                          <input
-                            readOnly
-                            value="codex"
-                            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                          />
-                          <button className="shrink-0 rounded-md border border-border px-3 py-2 text-xs">
-                            Detect and Test
-                          </button>
-                        </div>
-                      </label>
-                      <label className="space-y-1.5 text-xs font-medium">
-                        Default Model
-                        <select className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm">
-                          <option>GPT-5.3 Codex</option>
-                        </select>
-                      </label>
-                    </div>
-                    <label className="mt-4 block space-y-1.5 text-xs font-medium">
-                      Extra Args
-                      <textarea
-                        readOnly
-                        value="--profile incident-response"
-                        className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm"
-                      />
-                    </label>
-                  </div>
-                </ProviderRow>
-                <ProviderRow name="Claude Code" />
-              </div>
+              <SettingsMasterDetail
+                listLabel="Coding agents"
+                groups={DEMO_AGENT_GROUPS}
+                selectedId="codex"
+                onSelect={keepDemoSelection}
+              >
+                <SettingsDetailHeader title="Codex" subtitle="Ready" />
+                <SettingsDetailGroup title="Account">
+                  <SettingsDetailRow
+                    title="Signed in"
+                    description="Pro subscription"
+                  >
+                    <button className="rounded-md border border-border px-3 py-1.5 text-xs">
+                      Sign out
+                    </button>
+                  </SettingsDetailRow>
+                  <SettingsDetailRow
+                    title="Default agent"
+                    description="New incident chats start with this agent."
+                  >
+                    <span data-tour="settings-coding-agent-primary">
+                      <Badge variant="accent">Default</Badge>
+                    </span>
+                  </SettingsDetailRow>
+                  <SettingsDetailRow
+                    title="Usage access"
+                    description="Read this agent's session history on this computer to show tokens, cost and limits. Nothing leaves this computer."
+                  >
+                    <span className="text-xs text-muted-foreground">On</span>
+                  </SettingsDetailRow>
+                </SettingsDetailGroup>
+                <SettingsDetailGroup title="Runtime">
+                  <SettingsDetailRow
+                    title="Binary path"
+                    controlClassName="sm:w-1/2"
+                  >
+                    <input
+                      readOnly
+                      value="codex"
+                      className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm"
+                    />
+                    <button className="shrink-0 rounded-md border border-border px-3 py-2 text-xs">
+                      Detect and test
+                    </button>
+                  </SettingsDetailRow>
+                  <SettingsDetailRow
+                    title="Extra args"
+                    description="One argument per line."
+                    controlClassName="sm:w-1/2"
+                  >
+                    <textarea
+                      readOnly
+                      value="--profile incident-response"
+                      className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm"
+                    />
+                  </SettingsDetailRow>
+                </SettingsDetailGroup>
+              </SettingsMasterDetail>
             </section>
 
             <div className="border-t border-border" />

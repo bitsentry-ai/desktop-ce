@@ -87,5 +87,13 @@
   "dashboard.index.failedToLoadDiagnoses": "Échec du chargement des diagnostics",
   "dashboard.index.failedToLoadLinkedRun": "Échec du chargement de l’exécution liée",
   "dashboard.index.failedToLoadDiagnosisDetails": "Échec du chargement des détails du diagnostic",
-  "dashboard.index.failedToLoadDiagnosisActivity": "Échec du chargement de l’activité du diagnostic"
+  "dashboard.index.failedToLoadDiagnosisActivity": "Échec du chargement de l’activité du diagnostic",
+  "dashboard.page.noSearchMatches": "Aucun résultat pour votre recherche.",
+  "dashboard.page.searchResults": "Rechercher dans les résultats",
+  "dashboard.page.groupToday": "Aujourd'hui",
+  "dashboard.page.groupYesterday": "Hier",
+  "dashboard.page.groupWeek": "7 derniers jours",
+  "dashboard.page.groupMonth": "30 derniers jours",
+  "dashboard.page.groupOlder": "Plus ancien",
+  "dashboard.activity.openRunbook": "Ouvrir le runbook"
 }

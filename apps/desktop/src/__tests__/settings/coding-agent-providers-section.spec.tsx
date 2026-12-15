@@ -131,7 +131,7 @@ describe('CodingAgentProvidersSection', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'common.lLMProviderSettingsPanel.syncModels',
+        name: 'settings.codingAgents.refreshModels',
       }),
     )
 

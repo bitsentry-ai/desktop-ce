@@ -472,6 +472,63 @@ describe('cli-probe service', () => {
     expect(mocks.execFile.mock.calls.some(([command]) => command === 'cmd.exe')).toBe(false)
   })
 
+  it('asks Claude Code for its account in the config folder the user set', async () => {
+    stubPlatform('linux')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/home/person/claude-work')
+    vi.stubEnv('ANTHROPIC_API_KEY', 'made-up-key')
+    const statusEnvs: NodeJS.ProcessEnv[] = []
+    mocks.execFile.mockImplementation((
+      command: string,
+      args: string[],
+      options: { env: NodeJS.ProcessEnv },
+      callback: (error: Error | null, stdout?: string, stderr?: string) => void,
+    ) => {
+      let stdout = ''
+      if (command === 'which') stdout = '/usr/local/bin/claude\n'
+      else if (args[0] === '--version') stdout = '2.1.150 (Claude Code)\n'
+      else if (args[0] === 'auth') {
+        statusEnvs.push(options.env)
+        stdout = JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })
+      }
+      queueMicrotask(() => {
+        callback(null, stdout, '')
+      })
+      return { exitCode: 0, killed: false, kill: vi.fn(), pid: 1234 }
+    })
+
+    const { probeClaudeCode } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
+    const result = await probeClaudeCode('claude')
+
+    expect(result.auth.status).toBe('authenticated')
+    expect(statusEnvs).not.toHaveLength(0)
+    for (const env of statusEnvs) {
+      expect(env.CLAUDE_CONFIG_DIR).toBe('/home/person/claude-work')
+      expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+    }
+  })
+
+  it('asks Codex for its account in the home folder the user set', async () => {
+    stubPlatform('linux')
+    vi.stubEnv('CODEX_HOME', '/home/person/codex-work')
+    mockExecFile((command, args) => {
+      if (command === 'which' && args[0] === 'codex') return { stdout: '/usr/local/bin/codex\n' }
+      if (command === '/usr/local/bin/codex' && args[0] === '--version') return { stdout: 'codex-cli 0.135.0\n' }
+      throw new Error(`Unexpected execFile call: ${command} ${JSON.stringify(args)}`)
+    })
+    const spawnEnvs: NodeJS.ProcessEnv[] = []
+    mocks.spawn.mockImplementation((_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+      spawnEnvs.push(options.env)
+      throw new Error('spawn stopped by the test')
+    })
+
+    const { probeCodex } = await import('@bitsentry-ce/coding-agents/cli-probe.service')
+    const result = await probeCodex('codex')
+
+    expect(result.installed).toBe(true)
+    expect(spawnEnvs).toHaveLength(1)
+    expect(spawnEnvs[0].CODEX_HOME).toBe('/home/person/codex-work')
+  })
+
   it('reports a signed-out Antigravity CLI without starting ACP', async () => {
     // Arrange
     stubPlatform('linux')

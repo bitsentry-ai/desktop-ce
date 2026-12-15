@@ -43,6 +43,10 @@ export interface RunOutcomeInput {
   totalSteps: number;
   startedAt: string | undefined;
   completedAt: string | undefined;
+  /** Why the run ended, as the execution records it ("idle_timeout" when nothing happened for too long). */
+  completionReason?: string;
+  /** The run's idle timeout in minutes, when the host knows it. */
+  idleTimeoutMinutes?: number;
 }
 
 export interface RunOutcome {
@@ -126,13 +130,34 @@ function failedOutcome(input: RunOutcomeInput, t: Translate): RunOutcome {
 }
 
 const PROGRESS_OUTCOMES: Record<
-  "running" | "cancelled" | "claim_expired",
+  "running" | "claim_expired",
   { key: string; tone: RunOutcomeTone }
 > = {
   running: { key: "common.results.outcomeRunning", tone: "neutral" },
-  cancelled: { key: "common.results.outcomeCancelled", tone: "warning" },
   claim_expired: { key: "common.results.outcomeInterrupted", tone: "danger" },
 };
+
+function cancelledOutcome(input: RunOutcomeInput, t: Translate): RunOutcome {
+  const minutes = input.idleTimeoutMinutes;
+  if (
+    input.completionReason === "idle_timeout" &&
+    minutes !== undefined &&
+    Number.isFinite(minutes) &&
+    minutes > 0
+  ) {
+    return {
+      text: t("common.results.outcomeCancelledIdle", { count: minutes }),
+      tone: "warning",
+    };
+  }
+  return {
+    text: t("common.results.outcomeCancelled", {
+      completed: input.completedSteps,
+      count: input.totalSteps,
+    }),
+    tone: "warning",
+  };
+}
 
 export function describeRunOutcome(
   input: RunOutcomeInput,
@@ -148,8 +173,9 @@ export function describeRunOutcome(
       return { text: t("common.results.outcomeWaiting"), tone: "neutral" };
     case "awaiting_approval":
       return { text: t("common.results.statusAwaitingApproval"), tone: "warning" };
-    case "running":
     case "cancelled":
+      return cancelledOutcome(input, t);
+    case "running":
     case "claim_expired": {
       const { key, tone } = PROGRESS_OUTCOMES[input.status];
       return {

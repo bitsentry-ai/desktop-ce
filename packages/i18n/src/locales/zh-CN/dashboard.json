@@ -87,5 +87,13 @@
   "dashboard.index.failedToLoadDiagnoses": "诊断加载失败",
   "dashboard.index.failedToLoadLinkedRun": "关联运行加载失败",
   "dashboard.index.failedToLoadDiagnosisDetails": "诊断详情加载失败",
-  "dashboard.index.failedToLoadDiagnosisActivity": "诊断活动加载失败"
+  "dashboard.index.failedToLoadDiagnosisActivity": "诊断活动加载失败",
+  "dashboard.page.noSearchMatches": "没有符合搜索条件的内容。",
+  "dashboard.page.searchResults": "搜索结果",
+  "dashboard.page.groupToday": "今天",
+  "dashboard.page.groupYesterday": "昨天",
+  "dashboard.page.groupWeek": "最近 7 天",
+  "dashboard.page.groupMonth": "最近 30 天",
+  "dashboard.page.groupOlder": "更早",
+  "dashboard.activity.openRunbook": "打开 Runbook"
 }

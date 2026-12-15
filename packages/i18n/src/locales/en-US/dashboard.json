@@ -87,5 +87,13 @@
   "dashboard.index.failedToLoadDiagnoses": "Failed to load diagnoses",
   "dashboard.index.failedToLoadLinkedRun": "Failed to load linked run",
   "dashboard.index.failedToLoadDiagnosisDetails": "Failed to load diagnosis details",
-  "dashboard.index.failedToLoadDiagnosisActivity": "Failed to load diagnosis activity"
+  "dashboard.index.failedToLoadDiagnosisActivity": "Failed to load diagnosis activity",
+  "dashboard.page.noSearchMatches": "Nothing matches your search.",
+  "dashboard.page.searchResults": "Search results",
+  "dashboard.page.groupToday": "Today",
+  "dashboard.page.groupYesterday": "Yesterday",
+  "dashboard.page.groupWeek": "Last 7 days",
+  "dashboard.page.groupMonth": "Last 30 days",
+  "dashboard.page.groupOlder": "Older",
+  "dashboard.activity.openRunbook": "Open runbook"
 }
