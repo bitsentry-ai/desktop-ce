@@ -272,6 +272,7 @@ function statusClasses(status: IncidentArtifactEntry["status"]): string {
     case "pending":
       return "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]";
     case "awaiting_approval":
+    case "awaiting_review":
     case "running":
       return "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]";
     case "claim_expired":
@@ -292,6 +293,8 @@ function statusLabel(
   switch (status) {
     case "awaiting_approval":
       return t("common.results.statusAwaitingApproval");
+    case "awaiting_review":
+      return t("common.results.statusAwaitingReview");
     case "starting":
       return t("common.incidentArtifactsRail.status.starting");
     case "queued":
@@ -556,6 +559,7 @@ function artifactStatusPriority(
 ): number {
   switch (status) {
     case "awaiting_approval":
+    case "awaiting_review":
       return 6;
     case "running":
       return 5;
