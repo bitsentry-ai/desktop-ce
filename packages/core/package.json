@@ -209,6 +209,10 @@
       "types": "./dist/features/runbooks/export.schemas.d.ts",
       "default": "./dist/features/runbooks/export.schemas.js"
     },
+    "./features/runbooks/worker-v2.schemas": {
+      "types": "./dist/features/runbooks/worker-v2.schemas.d.ts",
+      "default": "./dist/features/runbooks/worker-v2.schemas.js"
+    },
     "./features/plugins/plugins.types": {
       "types": "./dist/features/plugins/plugins.types.d.ts",
       "default": "./dist/features/plugins/plugins.types.js"
