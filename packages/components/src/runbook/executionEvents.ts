@@ -39,7 +39,7 @@ let resultsRaw: string | null | undefined;
 let tracesRaw: string | null | undefined;
 
 function isRunResultStatus(value: unknown): value is RunResultStatus {
-  return value === "awaiting_approval" || value === "queued" || value === "pending" || value === "running" || value === "claim_expired" || value === "completed" || value === "failed" || value === "cancelled";
+  return value === "awaiting_approval" || value === "awaiting_review" || value === "queued" || value === "pending" || value === "running" || value === "claim_expired" || value === "completed" || value === "failed" || value === "cancelled";
 }
 
 function normalizeStoredResult(value: unknown): StoredRunResult | null {

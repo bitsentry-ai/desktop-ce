@@ -55,6 +55,7 @@ import { actionTypeLabel, stepStatusLabel } from "./stepLabels";
 
 type RunResultStatus =
   | "awaiting_approval"
+  | "awaiting_review"
   | "queued"
   | "pending"
   | "running"
@@ -128,6 +129,8 @@ function statusLabel(status: RunResultStatus): string {
   switch (status) {
     case "awaiting_approval":
       return "Awaiting approval";
+    case "awaiting_review":
+      return "Awaiting review";
     case "queued":
       return "Queued";
     case "pending":
@@ -152,6 +155,7 @@ function statusClass(status: RunResultStatus | "skipped"): string {
     case "pending":
       return "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]";
     case "awaiting_approval":
+    case "awaiting_review":
     case "running":
       return "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]";
     case "claim_expired":
@@ -752,6 +756,7 @@ export default function ResultsPage() {
       queued: 0,
       pending: 0,
       awaiting_approval: 0,
+      awaiting_review: 0,
       running: 0,
       claim_expired: 0,
       completed: 0,

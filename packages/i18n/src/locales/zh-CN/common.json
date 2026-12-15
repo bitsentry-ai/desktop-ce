@@ -1256,5 +1256,6 @@
   "common.structured.after": "变更后",
   "common.structured.data": "数据",
   "common.results.statusAwaitingApproval": "等待批准",
+  "common.results.statusAwaitingReview": "等待审核",
   "common.results.statusSkipped": "已跳过"
 }

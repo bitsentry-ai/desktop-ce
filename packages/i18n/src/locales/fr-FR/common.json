@@ -1256,5 +1256,6 @@
   "common.structured.after": "Après",
   "common.structured.data": "Données",
   "common.results.statusAwaitingApproval": "En attente d’approbation",
+  "common.results.statusAwaitingReview": "En attente de vérification",
   "common.results.statusSkipped": "Ignorée"
 }
