@@ -237,7 +237,11 @@ function CancelRunButton({
 }) {
   const { t } = useTranslation();
 
-  if (status !== "running" && status !== "awaiting_approval") {
+  if (
+    status !== "running" &&
+    status !== "awaiting_approval" &&
+    status !== "awaiting_review"
+  ) {
     return null;
   }
 
