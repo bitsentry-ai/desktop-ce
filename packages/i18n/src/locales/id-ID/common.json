@@ -1224,5 +1224,6 @@
   "common.structured.after": "Sesudah",
   "common.structured.data": "Data",
   "common.results.statusAwaitingApproval": "Menunggu persetujuan",
+  "common.results.statusAwaitingReview": "Menunggu peninjauan",
   "common.results.statusSkipped": "Dilewati"
 }

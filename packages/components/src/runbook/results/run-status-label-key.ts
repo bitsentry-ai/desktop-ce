@@ -6,6 +6,7 @@ export const RUN_STATUS_LABEL_KEY: Record<
   string
 > = {
   awaiting_approval: "common.results.statusAwaitingApproval",
+  awaiting_review: "common.results.statusAwaitingReview",
   skipped: "common.results.statusSkipped",
   queued: "common.results.statusQueued",
   pending: "common.results.statusPending",

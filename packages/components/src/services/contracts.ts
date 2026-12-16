@@ -857,6 +857,7 @@ export interface RunbookContextV1 {
 }
 export const runbookExecutionStatusSchema = z.enum([
   "awaiting_approval",
+  "awaiting_review",
   "queued",
   "pending",
   "running",
@@ -880,6 +881,7 @@ export const runbookExecutionCompletionReasonSchema = z.enum([
   "idle_timeout",
   "app_shutdown",
   "lease_expired",
+  "review_expired",
 ]);
 export type RunbookExecutionCompletionReason =
   z.infer<typeof runbookExecutionCompletionReasonSchema>;

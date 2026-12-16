@@ -23,6 +23,7 @@ export function RunStatusGlyph({
         </RowGlyph>
       );
     case "awaiting_approval":
+    case "awaiting_review":
       return (
         <RowGlyph tone="warning">
           <Hand />

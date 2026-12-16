@@ -3,6 +3,7 @@ import { z } from "zod";
 
 export const runOutcomeStatusSchema = z.enum([
   "awaiting_approval",
+  "awaiting_review",
   "queued",
   "pending",
   "running",
@@ -173,6 +174,8 @@ export function describeRunOutcome(
       return { text: t("common.results.outcomeWaiting"), tone: "neutral" };
     case "awaiting_approval":
       return { text: t("common.results.statusAwaitingApproval"), tone: "warning" };
+    case "awaiting_review":
+      return { text: t("common.results.statusAwaitingReview"), tone: "warning" };
     case "cancelled":
       return cancelledOutcome(input, t);
     case "running":

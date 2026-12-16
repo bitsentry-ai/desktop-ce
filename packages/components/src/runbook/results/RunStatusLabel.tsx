@@ -11,6 +11,7 @@ function statusClass(status: RunResultStatus): string {
     case "pending":
       return "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]";
     case "awaiting_approval":
+    case "awaiting_review":
       return "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]";
     case "running":
       return "bg-primary/10 text-primary";

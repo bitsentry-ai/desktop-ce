@@ -99,7 +99,7 @@ function stepStatusFor(status: RunbookExecutionStatus): RunbookExecutionStepStat
     return "pending";
   }
 
-  if (status === "claim_expired") {
+  if (status === "claim_expired" || status === "awaiting_review") {
     return "failed";
   }
 

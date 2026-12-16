@@ -11,6 +11,7 @@ const NEXT_STEP_SEGMENT: Record<RunStatus, RunStepSegment> = {
   claim_expired: "failed",
   running: "running",
   awaiting_approval: "waiting",
+  awaiting_review: "waiting",
   completed: "rest",
   cancelled: "rest",
   queued: "rest",

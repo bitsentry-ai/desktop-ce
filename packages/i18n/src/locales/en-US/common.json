@@ -1224,5 +1224,6 @@
   "common.structured.after": "After",
   "common.structured.data": "Data",
   "common.results.statusAwaitingApproval": "Awaiting approval",
+  "common.results.statusAwaitingReview": "Awaiting review",
   "common.results.statusSkipped": "Skipped"
 }

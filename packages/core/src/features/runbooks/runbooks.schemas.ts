@@ -160,6 +160,7 @@ export const runbookExecutionCompletionReasonSchema = z.enum([
   "idle_timeout",
   "app_shutdown",
   "lease_expired",
+  "review_expired",
 ]);
 
 export const runbookTriggerContextSchema = z.object({
@@ -421,6 +422,8 @@ export const exportRunbookContextOutputSchema = runbookContextSchema.nullable();
 // Execution status enum
 export const executionStatusSchema = z.enum([
   "awaiting_approval",
+  // Dashboard only (#763): a write was cut off by a worker crash or shutdown; its owner retries or skips it.
+  "awaiting_review",
   "queued",
   "pending",
   "running",
