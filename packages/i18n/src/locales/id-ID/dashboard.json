@@ -87,5 +87,13 @@
   "dashboard.index.failedToLoadDiagnoses": "Gagal memuat diagnosis",
   "dashboard.index.failedToLoadLinkedRun": "Gagal memuat eksekusi tertaut",
   "dashboard.index.failedToLoadDiagnosisDetails": "Gagal memuat detail diagnosis",
-  "dashboard.index.failedToLoadDiagnosisActivity": "Gagal memuat aktivitas diagnosis"
+  "dashboard.index.failedToLoadDiagnosisActivity": "Gagal memuat aktivitas diagnosis",
+  "dashboard.page.noSearchMatches": "Tidak ada yang cocok dengan pencarian Anda.",
+  "dashboard.page.searchResults": "Cari hasil",
+  "dashboard.page.groupToday": "Hari ini",
+  "dashboard.page.groupYesterday": "Kemarin",
+  "dashboard.page.groupWeek": "7 hari terakhir",
+  "dashboard.page.groupMonth": "30 hari terakhir",
+  "dashboard.page.groupOlder": "Lebih lama",
+  "dashboard.activity.openRunbook": "Buka runbook"
 }

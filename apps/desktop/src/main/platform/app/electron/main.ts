@@ -71,6 +71,11 @@ import {
   registerCodingAgentsHandlers,
   unregisterCodingAgentsHandlers,
 } from '@bitsentry-ce/coding-agents/coding-agents.handlers'
+import {
+  registerAgentUsageHandlers,
+  unregisterAgentUsageHandlers,
+} from '@bitsentry-ce/coding-agents/usage/agent-usage.handlers'
+import { createDesktopAgentUsage, type DesktopAgentUsage } from '@bitsentry-ce/coding-agents/usage/createDesktopAgentUsage'
 import type { LocalAiProviderKey } from '@bitsentry-ce/coding-agents'
 import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/error-sources'
 import { SqliteRunbookResultStore } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-result.store'
@@ -109,6 +114,7 @@ let agentRuntime: ReturnType<typeof createDesktopAgentService> | null = null
 let runbookExecutionService: RunbookExecutionService | null = null
 let localRunbookExecutionHost: LocalRunbookExecutionHost | null = null
 let localAiProvider: LocalAiProviderService | null = null
+let agentUsage: DesktopAgentUsage | null = null
 let updaterController: UpdaterController = null
 
 const isDebug =
@@ -406,6 +412,9 @@ const createWindow = async () => {
           await localAiProvider?.destroy()
           unregisterCodingAgentsHandlers(ipcMain)
           localAiProvider = null
+          unregisterAgentUsageHandlers(ipcMain)
+          await agentUsage?.destroy()
+          agentUsage = null
           await stopDesktopErrorSourcesSyncScheduler()
           if (services !== null) {
             await services.jobRuntime.stop()
@@ -434,6 +443,9 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
     await localAiProvider?.destroy()
     unregisterCodingAgentsHandlers(ipcMain)
     localAiProvider = null
+    unregisterAgentUsageHandlers(ipcMain)
+    await agentUsage?.destroy()
+    agentUsage = null
   },
   closeSentry,
   destroyRunbookExecution: async () => {
@@ -563,6 +575,14 @@ app
       const runbookResultStore = new SqliteRunbookResultStore(db)
       localAiProvider = new CodingAgentsProviderService(db)
       registerCodingAgentsHandlers(ipcMain, localAiProvider)
+      agentUsage = createDesktopAgentUsage({
+        db,
+        localAiProvider,
+        userDataPath,
+        openExternal: (url) => shell.openExternal(url),
+        getWindow: () => desktopShell.mainWindow,
+      })
+      registerAgentUsageHandlers(ipcMain, agentUsage)
       registerDesktopManagedLlmModelHandler(ipcMain)
       agentLlmAdapter.setLocalAiProvider(localAiProvider)
 

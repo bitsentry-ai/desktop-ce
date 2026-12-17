@@ -1,8 +1,7 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 // @vitest-environment jsdom
 
-import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   describeRunOutcome,
@@ -10,12 +9,7 @@ import {
   runDurationMs,
   type RunOutcomeInput,
 } from "@bitsentry-ce/components/runbook/runOutcome";
-import { RunOutcomeLine } from "@bitsentry-ce/components/runbook/RunOutcomeLine";
-import {
-  RESULTS_STEP_TITLE_CLASS,
-  resultsStepCardClass,
-  resultsStepStatusClass,
-} from "@bitsentry-ce/components/runbook/resultsStepStyles";
+import { RESULTS_STEP_TITLE_CLASS } from "@bitsentry-ce/components/runbook/resultsStepStyles";
 
 const messages = new Map<string, string>(Object.entries({
   "common.results.outcomeCompleted": "Completed {{completed}} of {{count}} steps in {{duration}}",
@@ -122,30 +116,8 @@ describe("describeRunOutcome", () => {
   });
 });
 
-describe("RunOutcomeLine", () => {
-  it("renders the outcome text with its tone", () => {
-    render(<RunOutcomeLine outcome={{ text: "Completed 3 of 3 steps in 0.6 s", tone: "success" }} />);
-    const line = screen.getByText("Completed 3 of 3 steps in 0.6 s").closest("p");
-    expect(line?.getAttribute("data-tone")).toBe("success");
-    expect(line?.className).toContain("text-foreground");
-  });
-});
-
-describe("results step card styles", () => {
-  it("marks selection with a neutral surface and a brand bar, not success green", () => {
-    const selected = resultsStepCardClass(true);
-    expect(selected).toContain("bg-[hsl(var(--selection))]");
-    expect(selected).toContain("before:bg-[hsl(var(--brand-emphasis))]");
-    expect(selected).toContain("before:inset-y-2.5");
-    expect(selected).not.toContain("before:inset-y-1.5");
-    expect(selected).not.toContain("primary");
-    expect(selected).not.toContain("success");
-    expect(resultsStepCardClass(false)).not.toContain("brand-emphasis");
-  });
-
-  it("keeps success colour for the completed status and clamps titles to two lines", () => {
-    expect(resultsStepStatusClass("completed")).toContain("success");
-    expect(resultsStepStatusClass("pending")).toBe("text-muted-foreground");
+describe("results step titles", () => {
+  it("wrap to two lines before they are cut off", () => {
     expect(RESULTS_STEP_TITLE_CLASS).toContain("line-clamp-2");
   });
 });

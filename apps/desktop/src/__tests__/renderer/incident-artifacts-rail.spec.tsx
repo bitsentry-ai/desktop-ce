@@ -16,7 +16,7 @@ import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import IncidentArtifactsRail from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
+import { IncidentResultsDrawer } from "../helpers/IncidentResultsDrawer";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type {
   BitsentryServicePorts,
@@ -32,10 +32,6 @@ import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 spyOnTranslation((key, options) => {
       const translations = new Map<string, string>(Object.entries({
-        "common.incidentArtifactsRail.runbookExecutionCount_one":
-          "{{count}} runbook execution",
-        "common.incidentArtifactsRail.runbookExecutionCount_other":
-          "{{count}} runbook executions",
         "common.incidentArtifactsRail.proposal.actionsUnavailableInClient":
           "Runbook proposal actions are unavailable in this client.",
         "common.incidentArtifactsRail.proposal.approve": "Approve",
@@ -215,9 +211,16 @@ function writeStoredArtifacts(
 let stopExecutionEvents: (() => void) | undefined;
 let stopIncidentSessions: (() => void) | undefined;
 
+const RUNBOOK_RESULTS = "common.incidentArtifactsRail.runbookResults";
+
+function runbookResultsCount() {
+  const section = screen.getByRole("region", { name: RUNBOOK_RESULTS });
+  return within(section).getByRole("heading", { name: RUNBOOK_RESULTS }).nextElementSibling?.textContent;
+}
+
 function renderRail(options: {
   agent?: AgentServicePort;
-  messages?: React.ComponentProps<typeof IncidentArtifactsRail>["messages"];
+  messages?: React.ComponentProps<typeof IncidentResultsDrawer>["messages"];
   incidentId?: string;
 } = {}) {
   const services: BitsentryServicePorts = {
@@ -231,7 +234,7 @@ function renderRail(options: {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <BitsentryServicesProvider services={services}>
-        <IncidentArtifactsRail
+        <IncidentResultsDrawer
           isOpen
           onClose={() => {}}
           messages={options.messages ?? []}
@@ -296,7 +299,7 @@ describe("IncidentArtifactsRail", () => {
     stopExecutionEvents = undefined;
     expect(() => render(
       <BitsentryServicesProvider services={{ runbooks: createRunbookServices() }}>
-        <IncidentArtifactsRail isOpen onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
+        <IncidentResultsDrawer isOpen onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
       </BitsentryServicesProvider>,
     )).toThrow("installRunbookExecutionEvents(runbooks, queryClient) must run at app startup before ResultsPage or useRunbookResults renders");
   });
@@ -432,24 +435,18 @@ describe("IncidentArtifactsRail", () => {
 
     expect(await within(detailPane()).findByText("Beta runbook")).toBeTruthy();
 
-    // The closed rail unmounts its results; reopening it keeps the chosen draft.
     const setOpen = (isOpen: boolean) => {
       rail.rerender(
         <QueryClientProvider client={rail.queryClient}>
           <BitsentryServicesProvider services={rail.services}>
-            <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
+            <IncidentResultsDrawer isOpen={isOpen} onClose={() => {}} messages={[]} incidentId={INCIDENT_ID} />
           </BitsentryServicesProvider>
         </QueryClientProvider>,
       );
     };
     setOpen(false);
-    fireEvent.transitionEnd(railElement());
-    await waitFor(() => { expect(screen.queryByText("Beta runbook")).toBeNull(); });
-    const loads = list.mock.calls.length;
+    expect(railElement().getAttribute("aria-hidden")).toBe("true");
     setOpen(true);
-    // Check after the reopened rail's own refresh has landed, not before it.
-    await waitFor(() => { expect(list.mock.calls.length).toBeGreaterThan(loads); });
-    await act(async () => { await list.mock.results.at(-1)?.value; });
     expect(await within(detailPane()).findByText("Beta runbook")).toBeTruthy();
   });
 
@@ -674,7 +671,7 @@ describe("IncidentArtifactsRail", () => {
     rail.rerender(
       <QueryClientProvider client={rail.queryClient}>
         <BitsentryServicesProvider services={rail.services}>
-          <IncidentArtifactsRail
+          <IncidentResultsDrawer
             isOpen
             onClose={() => {}}
             messages={[]}
@@ -739,7 +736,7 @@ describe("IncidentArtifactsRail", () => {
     await waitFor(() => {
       expect(detailOutputText()).toContain("latest journalctl success");
     });
-    expect(screen.getByText("2 runbook executions")).toBeTruthy();
+    expect(runbookResultsCount()).toBe("2");
   });
 
   it("does not show manual or other-incident results", async () => {
@@ -783,7 +780,7 @@ describe("IncidentArtifactsRail", () => {
     });
     expect(screen.queryByText("manual output should stay hidden")).toBeNull();
     expect(screen.queryByText("other incident output should stay hidden")).toBeNull();
-    expect(screen.getByText("1 runbook execution")).toBeTruthy();
+    expect(runbookResultsCount()).toBe("1");
   });
 
   it("keeps multiple executions of the same runbook distinct within the same incident", async () => {
@@ -812,9 +809,7 @@ describe("IncidentArtifactsRail", () => {
     renderRail();
 
     await waitFor(() => {
-      expect(
-        screen.getByText("2 runbook executions"),
-      ).toBeTruthy();
+      expect(runbookResultsCount()).toBe("2");
     });
     expect(screen.getAllByText("analyze server 227").length).toBeGreaterThanOrEqual(2);
   });
@@ -906,7 +901,7 @@ describe("IncidentArtifactsRail", () => {
 // Task 730: the rail used to ask the main process for the proposal list on every streamed update, which hit the IPC
 // limit of 240 requests a minute. It now asks when something that can change the list happens.
 describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
-  type Messages = React.ComponentProps<typeof IncidentArtifactsRail>["messages"];
+  type Messages = React.ComponentProps<typeof IncidentResultsDrawer>["messages"];
   type Rail = ReturnType<typeof renderRail>;
 
   function proposalReview(proposalId: string, artifactVersion: number, title: string): RunbookAuthoringProposalReview {
@@ -960,7 +955,7 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     rail.rerender(
       <QueryClientProvider client={rail.queryClient}>
         <BitsentryServicesProvider services={rail.services}>
-          <IncidentArtifactsRail isOpen={isOpen} onClose={() => {}} messages={messages} incidentId={incidentId} />
+          <IncidentResultsDrawer isOpen={isOpen} onClose={() => {}} messages={messages} incidentId={incidentId} />
         </BitsentryServicesProvider>
       </QueryClientProvider>,
     );
@@ -1127,24 +1122,22 @@ describe("IncidentArtifactsRail proposal refresh while a reply streams", () => {
     expect(list).toHaveBeenCalledTimes(before + 1);
   });
 
-  it("does no proposal work while closed, loads on open and drops the results after closing", async () => {
+  it("keeps a closed drawer's results mounted, hidden and inert, so a half-written revision survives", async () => {
     const v1 = proposalReview("proposal-stream-v1", 1, "Closed rail runbook");
     const list = vi.fn().mockResolvedValue([v1]);
-    const rail = renderRail({ agent: agentWith(list), messages: turn("streaming") });
-    await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });
-    const setOpen = (isOpen: boolean, messages: Messages) => { update(rail, messages, INCIDENT_ID, isOpen); };
+    const rail = renderRail({ agent: agentWith(list), messages: turn("done", [proposalCall(v1)]) });
+    const draft = await screen.findByPlaceholderText("Describe what the agent should revise…");
+    fireEvent.change(draft, { target: { value: "Also check the queue depth" } });
 
-    setOpen(false, turn("streaming"));
-    fireEvent.transitionEnd(railElement());
-    await waitFor(() => { expect(document.querySelector('[data-tour="incidents-artifacts-list"]')).toBeNull(); });
-    for (let delta = 0; delta < 50; delta += 1) setOpen(false, turn("streaming", [proposalCall(v1)]));
-    settle(rail, turn("done", [proposalCall(v1)]), INCIDENT_ID, false);
-    await flush();
-    expect(list).toHaveBeenCalledTimes(1);
+    update(rail, turn("done", [proposalCall(v1)]), INCIDENT_ID, false);
+    expect(railElement().getAttribute("aria-hidden")).toBe("true");
+    expect(railElement().hasAttribute("inert")).toBe(true);
+    expect(screen.getAllByText("Closed rail runbook").length).toBeGreaterThan(0);
 
-    setOpen(true, turn("done", [proposalCall(v1)]));
-    await waitFor(() => { expect(list).toHaveBeenCalledTimes(2); });
-    expect((await screen.findAllByText("Closed rail runbook")).length).toBeGreaterThan(0);
+    update(rail, turn("done", [proposalCall(v1)]), INCIDENT_ID, true);
+    expect(railElement().getAttribute("aria-hidden")).toBe("false");
+    expect((screen.getByPlaceholderText("Describe what the agent should revise…") as HTMLTextAreaElement).value)
+      .toBe("Also check the queue depth");
   });
 
   it("never lets an older response overwrite a newer one when two refreshes overlap", async () => {

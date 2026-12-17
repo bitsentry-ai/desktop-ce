@@ -14,7 +14,6 @@
   "runbooks.results.failedToLoadResults": "Impossible de charger les résultats du runbook",
   "runbooks.results.finalOutput": "Résultat final",
   "runbooks.results.goToRunbooks": "Accéder aux manuels",
-  "runbooks.results.idleTimeout": "Délai d'inactivité",
   "runbooks.results.loadingExecution": "Chargement de l'exécution du runbook...",
   "runbooks.results.loadingResults": "Chargement des résultats du runbook...",
   "runbooks.results.noCompletedStepOutputAvailable": "Aucune sortie d'étape terminée disponible.",
@@ -26,7 +25,6 @@
   "runbooks.results.running": "En cours",
   "runbooks.results.selectAResultOrRun": "Sélectionnez un résultat ou exécutez un runbook pour commencer.",
   "runbooks.results.selectAStepToInspect": "Sélectionnez une étape pour inspecter son résultat.",
-  "runbooks.results.source": "Source",
   "runbooks.results.started": "Démarré",
   "runbooks.results.started_2": "Démarré",
   "runbooks.results.status": "Statut",
@@ -474,5 +472,10 @@
   "runbooks.runbook.discardChanges": "Annuler",
   "runbooks.runbook.saveNeedsTitle": "Ajoutez un titre pour enregistrer",
   "runbooks.runbook.saveNeedsFixes": "Corrigez les champs ci-dessus pour enregistrer",
-  "runbooks.runbook.saveStepFailed": "Impossible d’enregistrer cette étape. Vos modifications sont conservées."
+  "runbooks.runbook.saveStepFailed": "Impossible d’enregistrer cette étape. Vos modifications sont conservées.",
+  "runbooks.results.finishedAt": "Terminé le {{time}}",
+  "runbooks.results.startedAt": "Démarré le {{time}}",
+  "runbooks.triggers.startedBy": "Lancé par le déclencheur {{name}}",
+  "runbooks.results.cancelNoExecutionId": "Impossible d'annuler cette exécution, car son identifiant d'exécution est manquant. Rien n'a été arrêté.",
+  "runbooks.results.cancelFailed": "Impossible d'annuler cette exécution. Elle est peut-être toujours en cours."
 }

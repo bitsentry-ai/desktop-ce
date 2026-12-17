@@ -14,7 +14,6 @@
   "runbooks.results.failedToLoadResults": "Gagal memuat hasil runbook",
   "runbooks.results.finalOutput": "Output Akhir",
   "runbooks.results.goToRunbooks": "Buka buku panduan",
-  "runbooks.results.idleTimeout": "Idle Timeout",
   "runbooks.results.loadingExecution": "Memuat eksekusi runbook...",
   "runbooks.results.loadingResults": "Memuat hasil runbook...",
   "runbooks.results.noCompletedStepOutputAvailable": "Tidak ada output langkah yang selesai tersedia.",
@@ -26,7 +25,6 @@
   "runbooks.results.running": "Berjalan",
   "runbooks.results.selectAResultOrRun": "Pilih hasil atau jalankan runbook untuk memulai.",
   "runbooks.results.selectAStepToInspect": "Pilih langkah untuk memeriksa outputnya.",
-  "runbooks.results.source": "Sumber",
   "runbooks.results.started": "Dimulai",
   "runbooks.results.started_2": "Dimulai",
   "runbooks.results.status": "Status",
@@ -474,5 +472,10 @@
   "runbooks.runbook.discardChanges": "Buang",
   "runbooks.runbook.saveNeedsTitle": "Tambahkan judul untuk menyimpan",
   "runbooks.runbook.saveNeedsFixes": "Perbaiki kolom di atas untuk menyimpan",
-  "runbooks.runbook.saveStepFailed": "Langkah ini tidak dapat disimpan. Perubahan Anda masih ada."
+  "runbooks.runbook.saveStepFailed": "Langkah ini tidak dapat disimpan. Perubahan Anda masih ada.",
+  "runbooks.results.finishedAt": "Selesai {{time}}",
+  "runbooks.results.startedAt": "Dimulai {{time}}",
+  "runbooks.triggers.startedBy": "Dimulai oleh pemicu {{name}}",
+  "runbooks.results.cancelNoExecutionId": "Proses ini tidak dapat dibatalkan karena ID eksekusinya tidak ada. Tidak ada yang dihentikan.",
+  "runbooks.results.cancelFailed": "Tidak dapat membatalkan proses ini. Mungkin masih berjalan."
 }

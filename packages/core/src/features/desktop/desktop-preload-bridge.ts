@@ -1,5 +1,6 @@
 import type { JsonInputObject, JsonObject } from "../../shared/json";
 import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
+import { createAgentUsagePreloadBridge } from '../agent-usage/create-agent-usage-preload-bridge'
 const ELECTRON_TRPC_CHANNEL = 'electron-trpc'
 
 type OAuthCallbackPayload = {
@@ -520,6 +521,7 @@ export function createDesktopBitsentryApi({
       },
     },
     agent: createAgentBridge(bridge),
+    ...createAgentUsagePreloadBridge(bridge),
     runbooks: {
       execute: async (input: {
         runbookId: string

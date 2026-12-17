@@ -14,7 +14,6 @@
   "runbooks.results.failedToLoadResults": "Failed to load runbook results",
   "runbooks.results.finalOutput": "Final output",
   "runbooks.results.goToRunbooks": "Go to runbooks",
-  "runbooks.results.idleTimeout": "Idle timeout",
   "runbooks.results.loadingExecution": "Loading runbook execution...",
   "runbooks.results.loadingResults": "Loading runbook results...",
   "runbooks.results.noCompletedStepOutputAvailable": "No completed step output available.",
@@ -26,7 +25,6 @@
   "runbooks.results.running": "Running",
   "runbooks.results.selectAResultOrRun": "Select a result or run a runbook to get started.",
   "runbooks.results.selectAStepToInspect": "Select a step to inspect its output.",
-  "runbooks.results.source": "Source",
   "runbooks.results.started": "Started",
   "runbooks.results.started_2": "Started",
   "runbooks.results.status": "Status",
@@ -474,5 +472,10 @@
   "runbooks.runbook.discardChanges": "Discard",
   "runbooks.runbook.saveNeedsTitle": "Add a title to save",
   "runbooks.runbook.saveNeedsFixes": "Fix the fields above to save",
-  "runbooks.runbook.saveStepFailed": "Couldn't save this step. Your changes are still here."
+  "runbooks.runbook.saveStepFailed": "Couldn't save this step. Your changes are still here.",
+  "runbooks.results.finishedAt": "Finished {{time}}",
+  "runbooks.results.startedAt": "Started {{time}}",
+  "runbooks.triggers.startedBy": "Started by trigger {{name}}",
+  "runbooks.results.cancelNoExecutionId": "This run cannot be cancelled because its execution ID is missing. Nothing was stopped.",
+  "runbooks.results.cancelFailed": "Could not cancel this run. It may still be running."
 }

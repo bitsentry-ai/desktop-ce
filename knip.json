@@ -50,11 +50,13 @@
       "entry": [
         "src/features/agent-runtime/shared/{effect-orchestration,local-process}.ts",
         "src/features/agent-runtime/{customer-report-intake-tool,execution-consent,host-tools,integration-tools}.ts",
+        "src/features/agent-usage/index.ts",
         "src/features/analytics/index.ts",
         "src/features/chat/citations.ts",
         "src/features/auth/{auth.schemas,index}.ts",
         "src/features/desktop-state/desktop-state.handlers.ts",
         "src/features/desktop/{desktop-database-client,desktop-database-seeding,desktop-edition-identity,desktop-electron-shell,desktop-ipc,desktop-llm-provider-settings,desktop-oauth-callback-bindings,desktop-preload-runtime}.ts",
+        "src/features/desktop/query-read-only-sqlite.ts",
         "src/features/diagnosis-workflow/domain/entities/DiagnosisRecord.ts",
         "src/features/diagnosis-workflow/domain/value-objects/index.ts",
         "src/features/diagnosis-workflow/index.ts",
@@ -80,7 +82,7 @@
     },
     "packages/components": {
       "entry": [
-        "src/chat/{AccessSelector,ChatBubble,Composer,CustomerReportPanel,ModeToggle,ModelPicker,ProviderLogos,RemediationQuestionPanel,SendButton,StreamDeltaInspector,ToolCallCard,TraitsDropdown}.tsx",
+        "src/chat/{AccessSelector,ChatBubble,Composer,CustomerReportPanel,ModeToggle,ModelPicker,ProviderLogos,RemediationQuestionPanel,SendButton,ToolCallCard,TraitsDropdown}.tsx",
         "src/chat/{customerReport,runtimeProjection,types,useCustomerReportIntake}.ts",
         "src/desktop/runbook/editorStateHelpers.ts",
         "src/desktop/runbook/{RunbookActionList,RunbookActionLogFilterSection,RunbookActionParametersSection,RunbookCollapsedActionCard,RunbookEditorHeader,RunbookExpandedActionCard,RunbookExternalSourceActionFields,RunbookHttpActionFields,RunbookLlmActionFields,RunbookPluginActionFields,RunbookShellActionFields,actionHelpers}.tsx",
@@ -108,7 +110,11 @@
         "src/shortcuts/index.ts",
         "src/settings/{SettingsEmptyState,SettingsRow,SettingsSectionNav}.tsx",
         "src/ui/empty-state.tsx",
-        "src/runbook/{FinalOutputPreview,RunOutcomeLine,RunOutputBlock}.tsx",
+        "src/runbook/RunOutputBlock.tsx",
+        "src/runbook/results/{ResultsView,RunStatusGlyph,RunStepMeter}.tsx",
+        "src/runbook/results/{results-run-summary,run-status-label-key}.ts",
+        "src/page/{ListParts,PageHeader}.tsx",
+        "src/page/{group-by-recency,matches-search,page-classes,short-relative-time}.ts",
         "src/runbook/runOutcome.ts",
         "src/layout/SidebarRows.tsx",
         "src/chat/ComposerBlockedNotice.tsx"

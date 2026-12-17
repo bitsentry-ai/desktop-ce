@@ -229,6 +229,26 @@ describe('CodexAppServerClient subprocess protocol', () => {
     }
   })
 
+  it('starts from the environment the caller passes, so CODEX_HOME reaches the app-server', async () => {
+    const mock = await createMockCodexAppServer()
+    const codexHome = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-caller-codex-home-'))
+    tmpDirs.push(codexHome)
+    const env = { ...process.env, HOME: mock.cwd, CODEX_HOME: codexHome }
+    const client = new CodexAppServerClient(mock.binaryPath, mock.cwd, [], { env })
+
+    try {
+      await client.start()
+      await waitFor(async () => {
+        await expect(readLoggedMessages(mock.logPath)).resolves.toContainEqual({
+          method: 'environment',
+          params: { home: mock.cwd, codexHome },
+        })
+      })
+    } finally {
+      await client.kill()
+    }
+  })
+
   it('surfaces malformed frames while preserving the initialized session and stderr tail', async () => {
     const mock = await createMockCodexAppServer({
       emitMalformedFrame: true,

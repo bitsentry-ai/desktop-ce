@@ -2,7 +2,6 @@ export * from "./types";
 export * from "./runtimeProjection";
 export * from "./ToolCallCard";
 export * from "./ChatBubble";
-export * from "./StreamDeltaInspector";
 export * from "./Composer";
 export * from "./AccessSelector";
 export * from "./ModeToggle";

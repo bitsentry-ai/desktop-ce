@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ResultsPage from "@bitsentry-ce/components/runbook/ResultsPage";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
+import type {
+  RunbookExecutionRecord,
+  RunbooksServicePort,
+} from "@bitsentry-ce/components/services/contracts";
+import { createRunbookServices } from "../helpers/createRunbookServices";
+import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
+import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
+import { spyOnTranslation } from "../helpers/spyOnTranslation";
+
+spyOnTranslation((key, options) => {
+  if (options === undefined) return key;
+  return `${key} ${JSON.stringify(options)}`;
+});
+vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
+vi.spyOn(TopBarModule, "default").mockReturnValue(<></>);
+
+const resultId = "55555555-5555-4555-8555-555555555555";
+const executionId = "66666666-6666-4666-8666-666666666666";
+
+function execution(overrides: Partial<RunbookExecutionRecord>): RunbookExecutionRecord {
+  return {
+    executionId,
+    runbookId: "runbook-1",
+    runbookTitle: "Disk check",
+    status: "running",
+    startedAt: "2026-12-01T10:00:00.000Z",
+    steps: [],
+    ...overrides,
+  };
+}
+
+function store(status: string, trace: RunbookExecutionRecord | null): void {
+  localStorage.setItem(
+    "bitsentry_results",
+    JSON.stringify([
+      {
+        id: resultId,
+        executionId,
+        runbookId: "runbook-1",
+        runbookTitle: "Disk check",
+        startedAt: "2026-12-01T10:00:00.000Z",
+        status,
+      },
+    ]),
+  );
+  const traces = trace === null ? {} : { [resultId]: { execution: trace } };
+  localStorage.setItem("bitsentry_result_traces", JSON.stringify(traces));
+}
+
+function open(entry: string, overrides: Partial<RunbooksServicePort> = {}) {
+  const runbooks = createRunbookServices({
+    onExecutionEvent: () => () => undefined,
+    ...overrides,
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const stop = installRunbookExecutionEvents(runbooks, queryClient);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <BitsentryServicesProvider services={{ runbooks }}>
+        <MemoryRouter initialEntries={[entry]}>
+          <ResultsPage />
+        </MemoryRouter>
+      </BitsentryServicesProvider>
+    </QueryClientProvider>,
+  );
+  return stop;
+}
+
+function stepNumbers(): string[] {
+  return Array.from(document.querySelectorAll("button[aria-pressed] span:first-child"))
+    .map((span) => span.textContent ?? "")
+    .filter((text) => text.endsWith("·"))
+    .map((text) => text.trim());
+}
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+describe("Results run state", () => {
+  it("numbers Desktop's 1-based steps by their place in the run", () => {
+    store("completed", execution({
+      status: "completed",
+      completedAt: "2026-12-01T10:00:05.000Z",
+      steps: [
+        { actionId: "a", order: 1, type: "shell", title: "Read df", status: "completed" },
+        { actionId: "b", order: 2, type: "shell", title: "Clean tmp", status: "completed" },
+        { actionId: "c", order: 3, type: "shell", title: "", status: "completed" },
+      ],
+    }));
+    const stop = open(`/results?id=${resultId}`);
+    expect(stepNumbers()).toEqual(["1 ·", "2 ·", "3 ·"]);
+    expect(screen.getAllByText('common.incidentArtifactsRail.stepNumber {"order":3}').length).toBeGreaterThan(0);
+    const selected = document.querySelector('button[aria-pressed="true"] span')?.textContent?.replace(" ·", "");
+    expect(screen.getByText(`· ${String(selected)}/3`)).toBeTruthy();
+    stop();
+  });
+
+  it("numbers the Dashboard's 0-based steps the same way", () => {
+    store("completed", execution({
+      status: "completed",
+      completedAt: "2026-12-01T10:00:05.000Z",
+      steps: [
+        { actionId: "a", order: 0, type: "shell", title: "", status: "completed" },
+        { actionId: "b", order: 1, type: "shell", title: "Clean tmp", status: "completed" },
+      ],
+    }));
+    const stop = open(`/results?id=${resultId}`);
+    expect(stepNumbers()).toEqual(["1 ·", "2 ·"]);
+    expect(screen.getAllByText('common.incidentArtifactsRail.stepNumber {"order":1}').length).toBeGreaterThan(0);
+    stop();
+  });
+
+  it("shows the fetched run's status when this window holds no trace of it", async () => {
+    store("running", null);
+    const stop = open(`/results?id=${resultId}`, {
+      getExecution: async () =>
+        execution({
+          status: "completed",
+          completedAt: "2026-12-01T10:00:07.000Z",
+          steps: [{ actionId: "a", order: 1, type: "shell", title: "Read df", status: "completed", output: "ok" }],
+        }),
+    });
+    expect(await screen.findByText("ok")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "common.actions.cancel" })).toBeNull();
+    expect(screen.queryByText("common.results.statusRunning")).toBeNull();
+    expect(screen.getByText(/common\.results\.outcomeCompleted /)).toBeTruthy();
+    stop();
+  });
+
+  it("says a run was cancelled for inactivity when the idle timeout stopped it", () => {
+    store("cancelled", execution({
+      status: "cancelled",
+      completedAt: "2026-12-01T10:15:00.000Z",
+      completionReason: "idle_timeout",
+      idleTimeoutMinutes: 15,
+      steps: [{ actionId: "a", order: 1, type: "shell", title: "Tail log", status: "cancelled" }],
+    }));
+    const stop = open(`/results?id=${resultId}`);
+    expect(screen.getByText('common.results.outcomeCancelledIdle {"count":15}')).toBeTruthy();
+    stop();
+  });
+
+  it("keeps the plain cancelled text when the idle minutes are unknown", () => {
+    store("cancelled", execution({
+      status: "cancelled",
+      completionReason: "idle_timeout",
+      steps: [{ actionId: "a", order: 1, type: "shell", title: "Tail log", status: "cancelled" }],
+    }));
+    const stop = open(`/results?id=${resultId}`);
+    expect(screen.getByText('common.results.outcomeCancelled {"completed":0,"count":1}')).toBeTruthy();
+    stop();
+  });
+
+  it("lists a runbook's runs when the link carries an empty run id", () => {
+    store("completed", null);
+    const stop = open("/results?runbook=runbook-1&id=");
+    expect(screen.getByRole("heading", { level: 1, name: "runbooks.results.resultsFor Disk check" })).toBeTruthy();
+    expect(screen.queryByText("runbooks.results.selectAResultOrRun")).toBeNull();
+    stop();
+  });
+});

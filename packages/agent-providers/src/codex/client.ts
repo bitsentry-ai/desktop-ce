@@ -60,6 +60,8 @@ export interface CodexClientInfo {
 export interface CodexAppServerClientOptions {
   requestTimeoutMs?: number
   home?: string
+  /** Environment the app-server starts from. Defaults to `createCodingAgentsProcessEnv(process.env)`. */
+  env?: NodeJS.ProcessEnv
   clientInfo?: CodexClientInfo
   originator?: string
   optOutNotificationMethods?: string[]
@@ -98,6 +100,7 @@ export class CodexAppServerClient extends EventEmitter {
   private termination: Promise<void> | null = null
   private readonly explicitTimeoutMs: number | undefined
   private readonly home: string | undefined
+  private readonly env: NodeJS.ProcessEnv | undefined
   private readonly clientInfo: CodexClientInfo
   private readonly originator: string
   private readonly optOutNotificationMethods: string[]
@@ -112,6 +115,7 @@ export class CodexAppServerClient extends EventEmitter {
     super()
     this.explicitTimeoutMs = readPositiveTimeout(options.requestTimeoutMs)
     this.home = options.home
+    this.env = options.env
     this.clientInfo = options.clientInfo ?? {
       name: 'bitsentry_desktop',
       title: 'BitSentry Desktop',
@@ -124,7 +128,7 @@ export class CodexAppServerClient extends EventEmitter {
 
   async start(): Promise<void> {
     const args = [...this.extraArgs, 'app-server']
-    const env = createCodingAgentsProcessEnv(process.env)
+    const env = { ...(this.env ?? createCodingAgentsProcessEnv(process.env)) }
     if (this.home !== undefined) {
       env.HOME = this.home
       env.CODEX_HOME = path.join(this.home, '.codex')
