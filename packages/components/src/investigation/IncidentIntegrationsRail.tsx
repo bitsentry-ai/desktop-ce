@@ -217,6 +217,7 @@ class PolledRowsStore<T> {
     };
     try {
       const rows = await this.port.list(this.threadId);
+      if (!Array.isArray(rows)) throw new TypeError("The list answer was not a list");
       if (show()) this.publish({ rows, failed: false });
     } catch {
       if (show()) this.publish({ ...this.snapshot, failed: true });
