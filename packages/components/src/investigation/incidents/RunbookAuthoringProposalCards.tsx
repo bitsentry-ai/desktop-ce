@@ -12,6 +12,7 @@ import type {
 import { errorMessage } from "./incidentDesktopApi";
 import { notifyIncidentAttentionChanged } from "../../layout/incident-nav-status";
 import { publishRunbookCatalogUpdate } from "../../desktop/runbook/runbookCatalogUpdates";
+import { getDesktopApi } from "../../services/desktop-api";
 
 function parseRunbookAuthoringProposal(
   toolCall: ToolCallCard,
@@ -117,6 +118,7 @@ export function RunbookAuthoringProposalCards({
     });
   };
 
+  const savedRunbooksNeedRevisionReview = getDesktopApi() === undefined;
   const canDecideProposals = sessionId !== null || incidentId.length > 0;
   const decisionSessionId = sessionId ?? undefined;
 
@@ -303,6 +305,11 @@ export function RunbookAuthoringProposalCards({
                 <p className="truncate text-muted-foreground">
                   {proposal.proposedRunbook.title}
                 </p>
+                {proposal.saved && savedRunbooksNeedRevisionReview && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("common.incidents.savedAsDraftNeedsReview")}
+                  </p>
+                )}
               </div>
               {isPending && (
                 <div className="flex shrink-0 flex-wrap gap-1.5">
