@@ -20,6 +20,7 @@ spyOnIncidentTranslation()
 import IncidentIntegrationsRail, {
   IntegrationsRailTriggers,
   useIntegrationsRailState,
+  usePolledActionRows,
   usePolledResourceRows,
 } from '@bitsentry-ce/components/investigation/IncidentIntegrationsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
@@ -317,6 +318,19 @@ describe('the integrations rail beside the Incident chat', () => {
 
     expect(screen.getByRole('alert').textContent).toBe('incidents.integrationResources.error')
     expect(screen.getByRole('article')).toBeTruthy()
+  })
+
+  it('keeps the last ticket actions and reports a failure when an answer is not a list', async () => {
+    const port = operationsPort({ current: [operation()] })
+    const view = renderHook(() => usePolledActionRows('incident-not-a-list', port, 2500))
+    await tick(0)
+    expect(view.result.current.rows).toEqual([operation()])
+
+    vi.mocked(port.list).mockImplementation(() => new Response('null').json())
+    await tick(2500)
+
+    expect(view.result.current.rows).toEqual([operation()])
+    expect(view.result.current.failed).toBe(true)
   })
 })
 
