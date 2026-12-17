@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Decides whether today's CE nightly runs (only from main, only with new commits since the last
 # nightly tag that change the app, not only docs, tests or other workflows) and names its
-# version, tag and R2 prefix.
+# version and tag.
 # Env: GITHUB_REF_NAME, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT, GITHUB_SHA, GITHUB_OUTPUT.
 set -euo pipefail
 
@@ -13,8 +13,6 @@ fi
 nightly_date="$(date -u +%Y%m%d)"
 nightly_version="0.1.0-nightly.${nightly_date}"
 nightly_tag="desktop-nightly-${nightly_date}.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-r2_prefix="desktop-ce/nightly/${nightly_date}/${nightly_tag}"
-artifact_version_segment="${GITHUB_SHA}"
 last_nightly_tag="$(git tag --list 'desktop-nightly-*' --sort=-creatordate | head -n 1 || true)"
 should_run=true
 NOT_IN_APP_PATTERN='^docs/|\.md$|(^|/)(__tests__|tests)/|\.(spec|test)\.[cm]?[jt]sx?$|^\.github/'
@@ -38,6 +36,4 @@ fi
   echo "nightly_date=${nightly_date}"
   echo "nightly_version=${nightly_version}"
   echo "nightly_tag=${nightly_tag}"
-  echo "r2_prefix=${r2_prefix}"
-  echo "artifact_version_segment=${artifact_version_segment}"
 } >> "${GITHUB_OUTPUT}"

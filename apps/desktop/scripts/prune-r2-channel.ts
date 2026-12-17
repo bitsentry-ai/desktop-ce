@@ -34,7 +34,6 @@ export type ListedObject = {
 export type PrunePlan = {
   keptSegments: string[];
   recentSegments: string[];
-  newestSegments: string[];
   staleSegments: string[];
   deleteKeys: string[];
 };
@@ -45,7 +44,6 @@ type KeepSource =
 
 type CliOptions = {
   keep: KeepSource;
-  keepNewest: number;
   graceHours: number;
   dryRun: boolean;
 };
@@ -87,14 +85,12 @@ export function readFeedVersionSegments(feedContent: string): string[] {
 /**
  * Plans which objects under a channel folder to delete: every version folder
  * that is not kept, except folders written within the grace period, which may
- * belong to a release that is still uploading, and the keepNewest most recently
- * written other folders. Files that sit directly in the channel folder, such
- * as the feed, are never deleted.
+ * belong to a release that is still uploading. Files that sit directly in the
+ * channel folder, such as the feed, are never deleted.
  */
 export function planChannelPrune(options: {
   channelDir: string;
   keptSegments: string[];
-  keepNewest?: number;
   objects: ListedObject[];
   now: Date;
   graceMs: number;
@@ -128,43 +124,27 @@ export function planChannelPrune(options: {
   const cutoff = options.now.getTime() - options.graceMs;
   const kept = new Set(options.keptSegments);
   const recentSegments: string[] = [];
-  const candidates: {
-    segment: string;
-    objects: ListedObject[];
-    newest: number;
-  }[] = [];
+  const staleSegments: string[] = [];
+  const deleteKeys: string[] = [];
   for (const [segment, objects] of bySegment) {
     if (kept.has(segment)) continue;
-    const newest = Math.max(
-      ...objects.map((object) => object.lastModified.getTime()),
-    );
-    if (newest > cutoff) {
+    if (objects.some((object) => object.lastModified.getTime() > cutoff)) {
       recentSegments.push(segment);
       continue;
     }
-    candidates.push({ segment, objects, newest });
+    staleSegments.push(segment);
+    deleteKeys.push(...objects.map((object) => object.key));
   }
-  candidates.sort(
-    (a, b) => b.newest - a.newest || a.segment.localeCompare(b.segment),
-  );
-  const keepNewest = options.keepNewest ?? 0;
-  const newestSegments = candidates
-    .slice(0, keepNewest)
-    .map((candidate) => candidate.segment);
-  const stale = candidates
-    .slice(keepNewest)
-    .sort((a, b) => a.segment.localeCompare(b.segment));
 
   const byName = (a: string, b: string): number => a.localeCompare(b);
   recentSegments.sort(byName);
+  staleSegments.sort(byName);
+  deleteKeys.sort(byName);
   return {
     keptSegments: [...kept].sort(byName),
     recentSegments,
-    newestSegments,
-    staleSegments: stale.map((candidate) => candidate.segment),
-    deleteKeys: stale.flatMap((candidate) =>
-      candidate.objects.map((object) => object.key),
-    ),
+    staleSegments,
+    deleteKeys,
   };
 }
 
@@ -172,22 +152,14 @@ const VALUE_FLAGS = new Set([
   "--feed",
   "--channel-dir",
   "--keep-segment",
-  "--keep-newest",
   "--grace-hours",
 ]);
 
-function readNonNegativeNumber(
-  values: Map<string, string>,
-  flag: string,
-  fallback: number,
-  requireInteger: boolean,
-): number {
-  const raw = values.get(flag);
-  if (raw === undefined) return fallback;
+function readGraceHours(raw: string | undefined): number {
+  if (raw === undefined) return DEFAULT_GRACE_HOURS;
   const parsed = Number(raw);
-  const isValid = requireInteger ? Number.isInteger : Number.isFinite;
-  if (!isValid(parsed) || parsed < 0) {
-    throw new Error(`Invalid ${flag} value: ${raw}`);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`Invalid --grace-hours value: ${raw}`);
   }
   return parsed;
 }
@@ -217,13 +189,7 @@ function parseArgs(argv: string[]): CliOptions {
       values.get("--channel-dir"),
       values.get("--keep-segment"),
     ),
-    keepNewest: readNonNegativeNumber(values, "--keep-newest", 0, true),
-    graceHours: readNonNegativeNumber(
-      values,
-      "--grace-hours",
-      DEFAULT_GRACE_HOURS,
-      false,
-    ),
+    graceHours: readGraceHours(values.get("--grace-hours")),
     dryRun,
   };
 }
@@ -366,7 +332,6 @@ async function main(): Promise<void> {
   const plan = planChannelPrune({
     channelDir,
     keptSegments,
-    keepNewest: options.keepNewest,
     objects: await listObjects(client, bucket, `${channelDir}/`),
     now: new Date(),
     graceMs: options.graceHours * 60 * 60 * 1000,
@@ -376,11 +341,6 @@ async function main(): Promise<void> {
   for (const segment of plan.recentSegments) {
     console.log(
       `Keeping ${segment}: written less than ${String(options.graceHours)} hours ago`,
-    );
-  }
-  for (const segment of plan.newestSegments) {
-    console.log(
-      `Keeping ${segment}: one of the ${String(options.keepNewest)} newest older builds`,
     );
   }
   if (plan.deleteKeys.length === 0) {

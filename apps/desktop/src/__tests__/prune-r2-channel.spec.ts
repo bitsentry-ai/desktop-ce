@@ -96,34 +96,23 @@ describe("planChannelPrune", () => {
     expect(plan.deleteKeys).toEqual([]);
   });
 
-  it("keeps the newest older builds when asked, and deletes the rest", () => {
-    const nightly = "desktop-ce/nightly";
-    const at = (day: string) => new Date(`2026-11-${day}T03:00:00Z`);
+  it("keeps the build a preview run uploaded and deletes the branch's older builds", () => {
     const plan = planChannelPrune({
-      channelDir: nightly,
-      keptSegments: ["20261103"],
-      keepNewest: 2,
+      channelDir: DIR,
+      keptSegments: [NEWER_IN_FLIGHT],
       objects: [
-        { key: `${nightly}/20261103/t3/a.dmg`, lastModified: at("03") },
-        { key: `${nightly}/20261102/t2/a.dmg`, lastModified: at("02") },
-        { key: `${nightly}/20261101/t1/a.dmg`, lastModified: at("01") },
-        {
-          key: `${nightly}/20261030/t0/a.dmg`,
-          lastModified: new Date("2026-10-30T03:00:00Z"),
-        },
-        {
-          key: `${nightly}/20261030/t0/latest-mac.yml`,
-          lastModified: new Date("2026-10-30T03:00:00Z"),
-        },
+        object(`${NEWER_IN_FLIGHT}/c.dmg`),
+        object(`${NEWER_IN_FLIGHT}/latest-mac.yml`),
+        object(`${OLD}/b.dmg`),
+        object(`${OLD}/latest-mac.yml`),
       ],
       now: NOW,
-      graceMs: DAY_MS,
+      graceMs: 60 * 60 * 1000,
     });
 
-    expect(plan.newestSegments).toEqual(["20261102", "20261101"]);
     expect(plan.deleteKeys).toEqual([
-      `${nightly}/20261030/t0/a.dmg`,
-      `${nightly}/20261030/t0/latest-mac.yml`,
+      `${DIR}/${OLD}/b.dmg`,
+      `${DIR}/${OLD}/latest-mac.yml`,
     ]);
   });
 

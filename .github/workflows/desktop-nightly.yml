@@ -9,9 +9,6 @@ concurrency:
   group: desktop-ce-nightly-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL || 'https://downloads.bitsentry.ai' }}
-
 jobs:
   change-gate:
     name: Change gate and release preflight
@@ -24,13 +21,7 @@ jobs:
       nightly_date: ${{ steps.gate.outputs.nightly_date }}
       nightly_version: ${{ steps.gate.outputs.nightly_version }}
       nightly_tag: ${{ steps.gate.outputs.nightly_tag }}
-      r2_prefix: ${{ steps.gate.outputs.r2_prefix }}
-      artifact_version_segment: ${{ steps.gate.outputs.artifact_version_segment }}
     env:
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
       MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
       MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
       MAC_CSC_PASSWORD: ${{ secrets.MAC_CSC_PASSWORD }}
@@ -138,13 +129,6 @@ jobs:
       NIGHTLY_DATE: ${{ needs.change-gate.outputs.nightly_date }}
       NIGHTLY_VERSION: ${{ needs.change-gate.outputs.nightly_version }}
       NIGHTLY_TAG: ${{ needs.change-gate.outputs.nightly_tag }}
-      R2_PREFIX: ${{ needs.change-gate.outputs.r2_prefix }}
-      ARTIFACT_VERSION_SEGMENT: ${{ needs.change-gate.outputs.artifact_version_segment }}
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL || 'https://downloads.bitsentry.ai' }}
       CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD || secrets.MAC_CSC_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -183,18 +167,6 @@ jobs:
       - name: Verify packaged app and distributables
         working-directory: apps/desktop
         run: bash ../../scripts/release/verify-nightly-macos-artifact.sh
-
-      - name: Prepare nightly updater manifest
-        working-directory: apps/desktop
-        run: |
-          node scripts/dist/rewrite-update-manifest.js \
-            --input release/build/latest-mac.yml \
-            --output release/build/channel-feed/latest-mac.yml \
-            --url-prefix "${ARTIFACT_VERSION_SEGMENT}"
-
-      - name: Verify and upload isolated nightly artifacts to R2
-        working-directory: apps/desktop
-        run: bash ../../scripts/release/upload-nightly-artifacts.sh
 
       - name: Publish GitHub prerelease
         working-directory: apps/desktop

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Maps the requested CE channel to its R2 prefix and whether GitHub release metadata is published.
-# Env: RELEASE_VERSION, RELEASE_CHANNEL, BASE_URL, GITHUB_REF_NAME, GITHUB_SHA, GITHUB_OUTPUT.
+# Maps the requested CE channel to its R2 feed prefix, where its build files go, and whether a GitHub
+# release is published. Stable and beta build files go on the GitHub release; previews stay on R2.
+# Env: RELEASE_VERSION, RELEASE_CHANNEL, BASE_URL, GITHUB_REF_NAME, GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_OUTPUT.
 set -e
 
 if [[ ! "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
@@ -37,4 +38,9 @@ fi
   echo "artifact_version_segment=${artifact_version_segment}"
   echo "artifact_base_url=${BASE_URL}/${artifact_prefix}"
   echo "publish_release_metadata=${publish_release_metadata}"
+  if [ "${publish_release_metadata}" = "true" ]; then
+    echo "asset_base_url=https://github.com/${GITHUB_REPOSITORY}/releases/download/desktop-ce-v${RELEASE_VERSION}"
+  else
+    echo "asset_base_url="
+  fi
 } >> "${GITHUB_OUTPUT}"
