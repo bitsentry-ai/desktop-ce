@@ -94,7 +94,7 @@ import {
 import { getAutoUpdaterEnablement } from '@bitsentry-ce/core/features/updater/desktop-updater-policy'
 import { startAutoUpdater } from '@bitsentry-ce/desktop-cli/runtime/desktop-updater'
 import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
-import { ErrorSourceCredentialsStore } from './error-source-credentials-store'
+import { ErrorSourceCredentialsStore, migrateLegacySqliteErrorSourceCredentials } from './error-source-credentials-store'
 import { LocalRunbookExecutionHost } from '@bitsentry-ce/desktop-cli/runtime/local-runbook-execution-host'
 import { DesktopShutdownCoordinator } from './shutdown-coordinator'
 import { formatDesktopStartupFingerprint } from './format-desktop-startup-fingerprint'
@@ -518,6 +518,15 @@ app
       const desktopServices = services
       const servicesReadyMs = Date.now() - startupStartedAt
       const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath, safeStorage)
+      try {
+        await migrateLegacySqliteErrorSourceCredentials(db, errorSourceCredentialsStore, {
+          onRowError: (error, sourceId) => {
+            log.warn('[main] Failed to move error-source tokens into encrypted storage', { sourceId }, error)
+          },
+        })
+      } catch (error) {
+        log.warn('[main] Failed to migrate legacy error-source tokens into encrypted storage:', error)
+      }
       const pluginCredentialsStore = new LocalPluginCredentialsStore(userDataPath)
       const pluginRuntime = createDesktopNodePluginRuntimeService(
         [path.join(userDataPath, 'plugins')],

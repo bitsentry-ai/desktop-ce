@@ -1,13 +1,16 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DbRow, UpdateArgs } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
 import {
   ErrorSourceCredentialsDecryptError,
   ErrorSourceCredentialsKeychainError,
   ErrorSourceCredentialsReadError,
   ErrorSourceCredentialsStore,
+  migrateLegacySqliteErrorSourceCredentials,
   type ErrorSourceCredentialEncryption,
+  type LegacyErrorSourceCredentialsDatabase,
 } from "../main/platform/app/electron/error-source-credentials-store";
 
 const encryption: ErrorSourceCredentialEncryption = {
@@ -17,8 +20,30 @@ const encryption: ErrorSourceCredentialEncryption = {
 };
 
 const temporaryDirectories: string[] = [];
+const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+
+async function createTemporaryDirectory(): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+function legacyDatabase(rows: DbRow[]): LegacyErrorSourceCredentialsDatabase {
+  return {
+    errorSource: {
+      findMany: async () => rows.map((row) => ({ ...row })),
+      update: async (args: UpdateArgs) => {
+        const row = rows.find((candidate) => candidate.id === args.where.id);
+        if (row === undefined) throw new Error("Unknown error source.");
+        Object.assign(row, args.data);
+        return { ...row };
+      },
+    },
+  };
+}
 
 afterEach(async () => {
+  if (platformDescriptor !== undefined) Object.defineProperty(process, "platform", platformDescriptor);
   await Promise.all(temporaryDirectories.splice(0).map(async (directory) => {
     await rm(directory, { recursive: true, force: true });
   }));
@@ -127,5 +152,80 @@ describe("ErrorSourceCredentialsStore", () => {
 
     const entries = await readdir(authDir);
     expect(entries.some((entry) => entry.startsWith("error-sources.json.corrupt-"))).toBe(true);
+  });
+
+  it("refuses the Linux basic_text backend so tokens never sit under a hardcoded key", async () => {
+    const directory = await createTemporaryDirectory();
+    Object.defineProperty(process, "platform", { value: "linux" });
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, {
+      ...encryption,
+      getSelectedStorageBackend: () => "basic_text",
+    });
+
+    await expect(
+      credentialsStore.set("source-1", { accessToken: "secret", refreshToken: null }),
+    ).rejects.toBeInstanceOf(ErrorSourceCredentialsKeychainError);
+    await expect(readdir(directory)).resolves.toEqual([]);
+  });
+
+  it.runIf(process.platform !== "win32")("keeps the auth folder private and the store owner-only", async () => {
+    const directory = await createTemporaryDirectory();
+    const authDir = path.join(directory, "auth");
+    await mkdir(authDir, { mode: 0o755 });
+
+    await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "secret", refreshToken: null });
+
+    expect((await stat(authDir)).mode & 0o777).toBe(0o700);
+    expect((await stat(path.join(authDir, "error-sources.json"))).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("migrateLegacySqliteErrorSourceCredentials", () => {
+  it("moves plaintext SQLite tokens into the encrypted store and clears them", async () => {
+    const directory = await createTemporaryDirectory();
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
+    const rows: DbRow[] = [
+      { id: "source-1", accessTokenRef: "access-1", refreshTokenRef: "refresh-1" },
+      { id: "source-2", accessTokenRef: null, refreshTokenRef: null },
+    ];
+
+    await migrateLegacySqliteErrorSourceCredentials(legacyDatabase(rows), credentialsStore);
+
+    await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: "access-1", refreshToken: "refresh-1" });
+    expect(rows).toEqual([
+      { id: "source-1", accessTokenRef: null, refreshTokenRef: null },
+      { id: "source-2", accessTokenRef: null, refreshTokenRef: null },
+    ]);
+  });
+
+  it("keeps tokens already in the encrypted store and is safe to run again", async () => {
+    const directory = await createTemporaryDirectory();
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
+    await credentialsStore.set("source-1", { accessToken: "encrypted-access", refreshToken: null });
+    const rows: DbRow[] = [{ id: "source-1", accessTokenRef: "stale-access", refreshTokenRef: null }];
+    const db = legacyDatabase(rows);
+
+    await migrateLegacySqliteErrorSourceCredentials(db, credentialsStore);
+    await migrateLegacySqliteErrorSourceCredentials(db, credentialsStore);
+
+    await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: "encrypted-access", refreshToken: null });
+    expect(rows).toEqual([{ id: "source-1", accessTokenRef: null, refreshTokenRef: null }]);
+  });
+
+  it("leaves the SQLite row intact and reports it when encryption fails", async () => {
+    const directory = await createTemporaryDirectory();
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, {
+      ...encryption,
+      encryptString: () => {
+        throw new Error("keychain locked");
+      },
+    });
+    const rows: DbRow[] = [{ id: "source-1", accessTokenRef: "access-1", refreshTokenRef: null }];
+    const onRowError = vi.fn();
+
+    await migrateLegacySqliteErrorSourceCredentials(legacyDatabase(rows), credentialsStore, { onRowError });
+
+    expect(rows).toEqual([{ id: "source-1", accessTokenRef: "access-1", refreshTokenRef: null }]);
+    expect(onRowError).toHaveBeenCalledWith(expect.any(Error), "source-1");
   });
 });

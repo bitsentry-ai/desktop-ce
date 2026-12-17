@@ -13,6 +13,10 @@ const holdLaunchUrl = (event: Electron.Event, url: string): void => {
 }
 app.on('open-url', holdLaunchUrl)
 
+if (process.env.BITSENTRY_DESKTOP_SMOKE_TEST === '1' && process.platform === 'darwin') {
+  app.commandLine.appendSwitch('use-mock-keychain')
+}
+
 import('./main').then(() => {
   app.removeListener('open-url', holdLaunchUrl)
   for (const url of launchUrls.splice(0)) {

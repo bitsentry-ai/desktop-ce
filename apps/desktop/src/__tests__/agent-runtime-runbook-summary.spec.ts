@@ -778,6 +778,124 @@ describe('AgentRuntimeService access levels', () => {
     })
   })
 
+  const httpRunbookContext = {
+    id: 'runbook-http',
+    title: 'Check health endpoint',
+    description: '',
+    actions: [{ id: 'step-http', type: 'http' as const, title: 'Check health', url: 'https://status.example.test/health', method: 'GET' as const }],
+  }
+  const shellRunbookContext = {
+    id: 'rb-shell',
+    title: 'Shell runbook',
+    description: '',
+    actions: [{ id: 'step-1', type: 'shell' as const, title: 'Run', command: 'pwd' }],
+  }
+  const firstRequestOf = (llmAdapter: ReturnType<typeof scriptedLlm>): LlmChatRequest | undefined => {
+    const [request]: Array<LlmChatRequest | undefined> = llmAdapter.chatWithTools.mock.calls[0] ?? []
+    return request
+  }
+  const toolNamesOf = (request: LlmChatRequest | undefined) => request?.tools?.map((availableTool) => availableTool.name) ?? []
+  const systemPromptOf = (request: LlmChatRequest | undefined) => {
+    const content = request?.messages.find((message) => message.role === 'system')?.content
+    return typeof content === 'string' ? content : ''
+  }
+
+  it('withholds and rejects HTTP requests for API providers in Safe Tools mode', async () => {
+    const llmAdapter = scriptedLlm(
+      { content: 'Checking the endpoint.', toolCalls: [tool('call-http', 'execute_http_request', { url: 'https://status.example.test/health', method: 'GET' })] },
+      { content: 'Done.' },
+    )
+    const service = createRuntime({ llmAdapter })
+
+    const sessionId = await runToEnd(service, {
+      prompt: 'Check the health endpoint.',
+      accessLevel: 'auto-accept-edits',
+      llm: { providerKey: 'anthropic', model: 'claude-sonnet-4-6' },
+      runbookContext: httpRunbookContext,
+    })
+
+    const request = firstRequestOf(llmAdapter)
+    expect(toolNamesOf(request)).not.toContain('execute_http_request')
+    expect(systemPromptOf(request)).not.toContain('execute_http_request')
+    expect(getAllAgentToolCalls(service, sessionId).find((toolCall) => toolCall.toolName === 'execute_http_request')).toMatchObject({
+      error: expect.stringContaining('unavailable to API providers in Safe Tools mode'),
+      output: undefined,
+    })
+  })
+
+  it('offers HTTP requests for API providers in All Tools mode outside incident chat', async () => {
+    const llmAdapter = scriptedLlm({ content: 'Done.' })
+    const service = createRuntime({ llmAdapter })
+
+    await runToEnd(service, {
+      prompt: 'Check the health endpoint.',
+      accessLevel: 'full-access',
+      llm: { providerKey: 'anthropic', model: 'claude-sonnet-4-6' },
+      runbookContext: httpRunbookContext,
+    })
+
+    const request = firstRequestOf(llmAdapter)
+    expect(toolNamesOf(request)).toContain('execute_http_request')
+    expect(systemPromptOf(request)).toContain('Use the execute_http_request tool')
+  })
+
+  it('does not tell the model to call direct shell or HTTP tools in Safe Tools mode', async () => {
+    const llmAdapter = scriptedLlm({ content: 'Done.' })
+    const service = createRuntime({ llmAdapter })
+
+    await runToEnd(service, {
+      prompt: 'Inspect the host.',
+      accessLevel: 'auto-accept-edits',
+      llm: { providerKey: 'anthropic', model: 'claude-sonnet-4-6' },
+      runbookContext: { ...shellRunbookContext, actions: [...shellRunbookContext.actions, ...httpRunbookContext.actions] },
+    })
+
+    const systemPrompt = systemPromptOf(firstRequestOf(llmAdapter))
+    expect(systemPrompt).not.toContain('execute_shell_command')
+    expect(systemPrompt).not.toContain('execute_http_request')
+    expect(systemPrompt).not.toContain('ssh_journal_query')
+  })
+
+  it('keeps direct shell and HTTP tools stripped in incident chat at All Tools while allowing structured journal queries', async () => {
+    const llmAdapter = scriptedLlm(
+      {
+        content: 'Attempting direct HTTP.',
+        toolCalls: [
+          tool('call-http', 'execute_http_request', { url: 'https://status.example.test/health', method: 'GET' }),
+        ],
+      },
+      { content: 'Done.' },
+    )
+    const service = createRuntime({
+      llmAdapter,
+      runbookStore: listing(makeRunbook('rb-shell', 'Shell runbook', shellRunbookContext.actions)),
+      runbookExecutionService: executionService(),
+    })
+
+    const sessionId = await runToEnd(service, {
+      prompt: 'Check the host.',
+      accessLevel: 'full-access',
+      llm: { providerKey: 'anthropic', model: 'claude-sonnet-4-6' },
+      runbookContext: { ...shellRunbookContext, actions: [...shellRunbookContext.actions, ...httpRunbookContext.actions] },
+    })
+
+    const request = firstRequestOf(llmAdapter)
+    const toolNames = toolNamesOf(request)
+    expect(toolNames).not.toContain('execute_shell_command')
+    expect(toolNames).not.toContain('execute_http_request')
+    expect(toolNames).toContain('ssh_journal_query')
+
+    const systemPrompt = systemPromptOf(request)
+    expect(systemPrompt).not.toContain('execute_shell_command')
+    expect(systemPrompt).not.toContain('execute_http_request')
+    expect(systemPrompt).toContain('Run them through execute_runbook')
+
+    expect(getAllAgentToolCalls(service, sessionId).find((toolCall) => toolCall.toolName === 'execute_http_request')).toMatchObject({
+      error: expect.stringContaining('unavailable in incident chat'),
+      output: undefined,
+    })
+  })
+
   it('passes the session access level into agent-started runbooks', async () => {
     const execution = makeExecution({ runbookId: 'rb-summary', runbookTitle: 'Summarize runbook output' })
     const runbooks = executionService({ start: startsAs(execution), waitForCompletion: vi.fn().mockResolvedValue(execution) })
