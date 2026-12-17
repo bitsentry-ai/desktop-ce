@@ -12,11 +12,11 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const VERSION = '0.1.0-nightly.20261118';
 const record = (name) => `printf '%s' "${name}" >> "$CALL_LOG"; for a in "$@"; do printf ' %s' "$a" >> "$CALL_LOG"; done; printf '\\n' >> "$CALL_LOG"`;
 const STUBS = {
-  git: 'case "$1" in tag) printf \'%s\' "${GIT_TAGS-}";; merge-base) exit "${GIT_ANCESTOR:-0}";; rev-list) echo "${GIT_COUNT:-0}";; esac',
+  git: 'case "$1" in tag) printf \'%s\' "${GIT_TAGS-}";; merge-base) exit "${GIT_ANCESTOR:-0}";; diff) printf \'%b\' "${GIT_DIFF-}";; esac',
   date: 'echo 20261118',
   node: 'case "$1" in *verify-update-manifest.js) exit "${VERIFY_EXIT:-0}";; esac',
   pnpm: '',
-  npx: 'printf \'after_sign=%s\\n\' "$DESKTOP_ENABLE_AFTER_SIGN" >> "$CALL_LOG"',
+  npx: 'printf \'after_sign=%s update_url=%s\\n\' "$DESKTOP_ENABLE_AFTER_SIGN" "$DESKTOP_UPDATE_BASE_URL" >> "$CALL_LOG"',
   codesign: 'printf \'%b\' "${CODESIGN_OUT-}" >&2',
   hdiutil: '',
   unzip: '',
@@ -61,20 +61,27 @@ function run(script, env, { cwd = '', files = [] } = {}) {
 const gate = (env) =>
   run('scripts/release/resolve-nightly-gate.sh', { GITHUB_REF_NAME: 'main', GITHUB_RUN_NUMBER: '7', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: 'abc123', ...env });
 
-test('the change gate names the nightly and skips only when nothing changed since the last nightly tag', () => {
+const LAST_TAG = 'desktop-nightly-20261117.6.1';
+
+test('the change gate names the nightly and skips only when no app file changed since the last nightly tag', () => {
   assert.deepEqual(gate({ GIT_TAGS: '' }).outputs, {
     should_run: 'true',
     nightly_date: '20261118',
     nightly_version: VERSION,
     nightly_tag: 'desktop-nightly-20261118.7.1',
-    r2_prefix: 'desktop-ce/nightly/20261118/desktop-nightly-20261118.7.1',
-    artifact_version_segment: 'abc123',
   });
-  const unchanged = gate({ GIT_TAGS: 'desktop-nightly-20261117.6.1', GIT_COUNT: '0' });
+  const unchanged = gate({ GIT_TAGS: LAST_TAG, GIT_DIFF: '' });
   assert.equal(unchanged.outputs.should_run, 'false');
-  assert.match(unchanged.stdout, /No commits changed since desktop-nightly-20261117\.6\.1/);
-  assert.equal(gate({ GIT_TAGS: 'desktop-nightly-20261117.6.1', GIT_COUNT: '3' }).outputs.should_run, 'true');
-  assert.equal(gate({ GIT_TAGS: 'desktop-nightly-20261117.6.1', GIT_ANCESTOR: '1' }).outputs.should_run, 'true');
+  assert.match(unchanged.stdout, /No app files changed since desktop-nightly-20261117\.6\.1/);
+  assert.equal(gate({ GIT_TAGS: LAST_TAG, GIT_DIFF: 'apps/desktop/src/main.ts\\n' }).outputs.should_run, 'true');
+  assert.equal(gate({ GIT_TAGS: LAST_TAG, GIT_ANCESTOR: '1' }).outputs.should_run, 'true');
+});
+
+test('the change gate skips nightlies whose changes are only docs, tests or other workflows', () => {
+  const notApp = 'docs/guide.md\\nREADME.md\\napps/desktop/src/__tests__/a.spec.ts\\npackages/core/src/b.test.ts\\n.github/workflows/desktop-quality.yml\\n';
+  assert.equal(gate({ GIT_TAGS: LAST_TAG, GIT_DIFF: notApp }).outputs.should_run, 'false');
+  assert.equal(gate({ GIT_TAGS: LAST_TAG, GIT_DIFF: `${notApp}packages/core/src/b.ts\\n` }).outputs.should_run, 'true');
+  assert.equal(gate({ GIT_TAGS: LAST_TAG, GIT_DIFF: 'docs/guide.md\\n.github/workflows/desktop-nightly.yml\\n' }).outputs.should_run, 'true');
 });
 
 test('the change gate refuses nightlies from any branch but main', () => {
@@ -85,18 +92,17 @@ test('the change gate refuses nightlies from any branch but main', () => {
 });
 
 const SECRETS = {
-  R2_ACCOUNT_ID: 'a', R2_ACCESS_KEY_ID: 'b', R2_SECRET_ACCESS_KEY: 'c', R2_BUCKET: 'd',
   MAC_CSC_LINK: 'link', MAC_CSC_KEY_PASSWORD: 'kpw', MAC_CSC_PASSWORD: '',
   APPLE_ID: 'id', APPLE_APP_PASSWORD: 'pw', APPLE_TEAM_ID: 'team',
 };
 const preflight = (overrides) => run('scripts/release/check-nightly-release-secrets.sh', { ...SECRETS, ...overrides });
 
-test('the secret preflight requires R2 and signing secrets and all-or-none Apple secrets', () => {
+test('the secret preflight requires signing secrets and all-or-none Apple secrets, and no R2 secrets', () => {
   assert.match(preflight({}).stdout, /Apple notarization is enabled/);
+  assert.equal(preflight({}).status, 0);
   assert.match(preflight({ APPLE_ID: '', APPLE_APP_PASSWORD: '', APPLE_TEAM_ID: '' }).stdout, /notarization is disabled explicitly/);
   assert.equal(preflight({ MAC_CSC_KEY_PASSWORD: '', MAC_CSC_PASSWORD: 'pw' }).status, 0);
   for (const [overrides, message] of [
-    [{ R2_BUCKET: '' }, /Missing required R2 secret: R2_BUCKET/],
     [{ MAC_CSC_LINK: '' }, /refusing to create an unsigned nightly/],
     [{ MAC_CSC_KEY_PASSWORD: '' }, /refusing to create an unsigned nightly/],
     [{ APPLE_TEAM_ID: '' }, /notarization configuration is partial/],
@@ -105,21 +111,23 @@ test('the secret preflight requires R2 and signing secrets and all-or-none Apple
     assert.equal(result.status, 1);
     assert.match(result.stderr, message);
   }
-  assert.doesNotMatch(preflight({ R2_BUCKET: '' }).stderr, /kpw|link/);
+  assert.doesNotMatch(preflight({ MAC_CSC_KEY_PASSWORD: '' }).stderr, /kpw|link/);
 });
 
 const pack = (overrides) =>
   run('../../scripts/release/package-nightly-macos.sh', {
-    NIGHTLY_VERSION: VERSION, R2_PUBLIC_BASE_URL: 'https://downloads.example', R2_PREFIX: 'desktop-ce/nightly/x',
+    NIGHTLY_VERSION: VERSION, NIGHTLY_TAG: 'desktop-nightly-20261118.7.1', GITHUB_REPOSITORY: 'bitsentry-ai/desktop-ce',
     APPLE_ID: 'id', APPLE_APP_PASSWORD: 'pw', APPLE_TEAM_ID: 'team', ...overrides,
   }, { cwd: 'apps/desktop' });
+
+const RELEASE_URL = 'https://github.com/bitsentry-ai/desktop-ce/releases/download/desktop-nightly-20261118.7.1';
 
 test('packaging enables the notarization hook only with all three Apple secrets', () => {
   const full = pack({});
   assert.equal(full.status, 0);
-  assert.equal(full.calls.at(-1), 'after_sign=true');
+  assert.equal(full.calls.at(-1), `after_sign=true update_url=${RELEASE_URL}`);
   assert.equal(full.calls.at(-2), 'npx electron-builder build --config electron-builder.ci.yml --mac --arm64 --publish never');
-  assert.equal(pack({ APPLE_TEAM_ID: '' }).calls.at(-1), 'after_sign=false');
+  assert.equal(pack({ APPLE_TEAM_ID: '' }).calls.at(-1), `after_sign=false update_url=${RELEASE_URL}`);
 });
 
 const ARTIFACTS = ['dmg', 'zip', 'dmg.blockmap', 'zip.blockmap'].map((ext) => `release/build/bitsentry-desktop-ce-${VERSION}-macos-aarch64.${ext}`);
@@ -144,36 +152,32 @@ test('artifact verification refuses anything but a Developer ID signature before
   assert.equal(verify(DEVELOPER_ID, ARTIFACTS.slice(0, 3)).status, 1);
 });
 
-const upload = (env) =>
-  run('../../scripts/release/upload-nightly-artifacts.sh', {
-    NIGHTLY_VERSION: VERSION, R2_PREFIX: 'desktop-ce/nightly/x', ARTIFACT_VERSION_SEGMENT: 'abc123', ...env,
+const publish = (env) =>
+  run('../../scripts/release/publish-nightly-prerelease.sh', {
+    NIGHTLY_TAG: 'desktop-nightly-20261118.7.1', NIGHTLY_VERSION: VERSION, GITHUB_REPOSITORY: 'bitsentry-ai/desktop-ce',
+    GITHUB_SHA: 'abc123', ...env,
   }, { cwd: 'apps/desktop' });
 
-test('R2 upload sends artifacts and the feed under the isolated nightly prefix, after manifest verification', () => {
-  const result = upload({});
-  assert.equal(result.calls.length, 3);
-  assert.match(result.calls[1], /^node scripts\/dist\/upload-r2-artifacts\.js --root release\/build --prefix desktop-ce\/nightly\/x\/macos\/arm64\/abc123 .* --include SHA256SUMS --if-no-files-found error$/);
-  assert.equal(result.calls[2], 'node scripts/dist/upload-r2-artifacts.js --root release/build/channel-feed --prefix desktop-ce/nightly/x/macos/arm64 --include latest-mac.yml --if-no-files-found error');
-  const blocked = upload({ VERIFY_EXIT: '4' });
+test('the nightly is published only to a GitHub prerelease that is never marked latest, after manifest verification', () => {
+  const result = publish({});
+  assert.equal(result.status, 0);
+  assert.equal(result.calls.length, 2);
+  assert.equal(result.calls[0], 'node scripts/dist/verify-update-manifest.js --manifest release/build/latest-mac.yml --artifact-root release/build --required-artifact-prefix bitsentry-desktop-ce-');
+  const files = [...ARTIFACTS.map((file) => file.replace('release/build/', '')), 'SHA256SUMS', 'latest-mac.yml'].map((file) => `release/build/${file}`).join(' ');
+  assert.match(result.calls[1], new RegExp(`^gh release create desktop-nightly-20261118\\.7\\.1 ${files.replaceAll('.', '\\.')} --repo bitsentry-ai/desktop-ce --target abc123 .* --prerelease --latest=false$`));
+  assert.ok(!result.calls.some((call) => call.includes('upload-r2-artifacts')));
+  const blocked = publish({ VERIFY_EXIT: '4' });
   assert.equal(blocked.status, 4);
   assert.equal(blocked.calls.length, 1);
-});
-
-test('the nightly is published as a prerelease that is never marked latest', () => {
-  const result = run('../../scripts/release/publish-nightly-prerelease.sh', {
-    NIGHTLY_TAG: 'desktop-nightly-20261118.7.1', NIGHTLY_VERSION: VERSION, GITHUB_REPOSITORY: 'bitsentry-ai/desktop-ce',
-    GITHUB_SHA: 'abc123', R2_PUBLIC_BASE_URL: 'https://downloads.example', R2_PREFIX: 'desktop-ce/nightly/x',
-  }, { cwd: 'apps/desktop' });
-  assert.equal(result.status, 0);
-  assert.match(result.calls[0], /^gh release create desktop-nightly-20261118\.7\.1 .* --target abc123 .* --prerelease --latest=false$/);
 });
 
 test('the nightly workflow calls every extracted script', () => {
   const workflow = readFileSync(path.join(repoRoot, '.github/workflows/desktop-nightly.yml'), 'utf8');
   for (const script of [
     'resolve-nightly-gate.sh', 'check-nightly-release-secrets.sh', 'init-nightly-submodules.sh', 'package-nightly-macos.sh',
-    'verify-nightly-macos-artifact.sh', 'upload-nightly-artifacts.sh', 'publish-nightly-prerelease.sh',
+    'verify-nightly-macos-artifact.sh', 'publish-nightly-prerelease.sh',
   ]) {
     assert.match(workflow, new RegExp(`run: bash (\\.\\./\\.\\./)?scripts/release/${script.replace('.', '\\.')}`), script);
   }
+  assert.doesNotMatch(workflow, /R2_|upload-r2-artifacts/);
 });

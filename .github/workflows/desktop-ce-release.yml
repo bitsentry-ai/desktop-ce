@@ -58,8 +58,14 @@ jobs:
       artifact_version_segment: ${{ steps.metadata.outputs.artifact_version_segment }}
       artifact_base_url: ${{ steps.metadata.outputs.artifact_base_url }}
       publish_release_metadata: ${{ steps.metadata.outputs.publish_release_metadata }}
+      asset_base_url: ${{ steps.metadata.outputs.asset_base_url }}
+    permissions:
+      contents: write
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Resolve release metadata
         id: metadata
         env:
@@ -68,17 +74,30 @@ jobs:
           BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
         run: bash scripts/release/resolve-ce-release-metadata.sh
 
+      - name: Create the draft GitHub release for the build files
+        if: steps.metadata.outputs.publish_release_metadata == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.metadata.outputs.release_tag }}
+          RELEASE_VERSION: ${{ steps.metadata.outputs.release_version }}
+          RELEASE_CHANNEL: ${{ steps.metadata.outputs.release_channel }}
+        run: bash scripts/release/create-ce-draft-release.sh
+
   build-macos:
     name: Build CE ${{ matrix.label }}
     if: github.event.inputs.release_targets == 'all' || github.event.inputs.release_targets == 'mac'
     needs: resolve-release-metadata
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
     timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
       ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
       ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
+      ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
+      RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
       BITSENTRY_POSTHOG_KEY: ${{ secrets.BITSENTRY_POSTHOG_KEY }}
       BITSENTRY_POSTHOG_HOST: ${{ github.event.inputs.posthog_host || vars.BITSENTRY_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
       BITSENTRY_SENTRY_DSN: ${{ secrets.BITSENTRY_SENTRY_DSN }}
@@ -173,10 +192,11 @@ jobs:
           node scripts/dist/rewrite-update-manifest.js \
             --input release/build/latest-mac.yml \
             --output release/build/channel-feed/latest-mac.yml \
-            --url-prefix "${ARTIFACT_VERSION_SEGMENT}"
+            --url-prefix "${ASSET_BASE_URL}"
 
       - name: Upload CE macOS artifacts
         env:
+          GH_TOKEN: ${{ github.token }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -184,17 +204,30 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
         run: bash scripts/release/upload-ce-macos-artifacts.sh "${{ matrix.arch }}" "${{ matrix.artifact_arch }}" "${{ needs.resolve-release-metadata.outputs.release_version }}"
 
+      - name: Hand the CE macOS feed to the publish job
+        if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ce-feed-macos-${{ matrix.arch }}
+          path: apps/desktop/release/build/channel-feed/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 1
+
   build-windows:
     name: Build CE Windows
     if: github.event.inputs.release_targets == 'all' || github.event.inputs.release_targets == 'windows'
     needs: resolve-release-metadata
     runs-on: windows-2025
+    permissions:
+      contents: write
     timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
       ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
       ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
+      ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
+      RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
       BITSENTRY_POSTHOG_KEY: ${{ secrets.BITSENTRY_POSTHOG_KEY }}
       BITSENTRY_POSTHOG_HOST: ${{ github.event.inputs.posthog_host || vars.BITSENTRY_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
       BITSENTRY_SENTRY_DSN: ${{ secrets.BITSENTRY_SENTRY_DSN }}
@@ -260,11 +293,12 @@ jobs:
         if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
         working-directory: ./apps/desktop
         shell: bash
-        run: node scripts/dist/rewrite-update-manifest.js --input release/build/latest.yml --output release/build/channel-feed/latest.yml --url-prefix "${ARTIFACT_VERSION_SEGMENT}"
+        run: node scripts/dist/rewrite-update-manifest.js --input release/build/latest.yml --output release/build/channel-feed/latest.yml --url-prefix "${ASSET_BASE_URL}"
 
       - name: Upload CE Windows artifacts
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -272,17 +306,30 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
         run: bash scripts/release/upload-ce-windows-artifacts.sh "${{ needs.resolve-release-metadata.outputs.release_version }}"
 
+      - name: Hand the CE Windows feed to the publish job
+        if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ce-feed-windows-x64
+          path: apps/desktop/release/build/channel-feed/latest.yml
+          if-no-files-found: error
+          retention-days: 1
+
   build-linux:
     name: Build CE Linux (${{ matrix.arch }})
     if: github.event.inputs.release_targets == 'all' || github.event.inputs.release_targets == 'linux'
     needs: resolve-release-metadata
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
       ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
       ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
+      ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
+      RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
       BITSENTRY_POSTHOG_KEY: ${{ secrets.BITSENTRY_POSTHOG_KEY }}
       BITSENTRY_POSTHOG_HOST: ${{ github.event.inputs.posthog_host || vars.BITSENTRY_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
       BITSENTRY_SENTRY_DSN: ${{ secrets.BITSENTRY_SENTRY_DSN }}
@@ -366,10 +413,11 @@ jobs:
       - name: Prepare CE updater manifest
         if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
         working-directory: ./apps/desktop
-        run: node scripts/dist/rewrite-update-manifest.js --input release/build/${{ matrix.update_manifest }} --output release/build/channel-feed/${{ matrix.update_manifest }} --url-prefix "${ARTIFACT_VERSION_SEGMENT}"
+        run: node scripts/dist/rewrite-update-manifest.js --input release/build/${{ matrix.update_manifest }} --output release/build/channel-feed/${{ matrix.update_manifest }} --url-prefix "${ASSET_BASE_URL}"
 
       - name: Upload CE Linux artifacts
         env:
+          GH_TOKEN: ${{ github.token }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -377,8 +425,17 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
         run: bash scripts/release/upload-ce-linux-artifacts.sh "${{ matrix.arch }}" "${{ matrix.artifact_arch }}" "${{ matrix.update_manifest }}" "${{ needs.resolve-release-metadata.outputs.release_version }}"
 
+      - name: Hand the CE Linux feed to the publish job
+        if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ce-feed-linux-${{ matrix.arch }}
+          path: apps/desktop/release/build/channel-feed/${{ matrix.update_manifest }}
+          if-no-files-found: error
+          retention-days: 1
+
   publish-release:
-    name: Publish CE GitHub Release Metadata
+    name: Publish CE GitHub Release and Feeds
     if: >-
       ${{
         always() &&
@@ -423,13 +480,31 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Publish release metadata
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the CE feeds from the build jobs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ce-feed-*
+          path: ce-feeds
+
+      - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
           RELEASE_CHANNEL: ${{ needs.resolve-release-metadata.outputs.release_channel }}
-          RELEASE_TARGETS: ${{ github.event.inputs.release_targets }}
           ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
-          ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
         run: bash scripts/release/publish-ce-release-metadata.sh
+
+      - name: Publish the CE updater feeds to R2
+        env:
+          ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
+          ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: bash scripts/release/publish-ce-feeds.sh ce-feeds

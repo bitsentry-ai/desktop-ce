@@ -96,11 +96,38 @@ function normalizePrefix(prefix: string): string {
   return prefix.slice(start, end);
 }
 
+function assertArtifactName(artifactName: string, requiredArtifactPrefix: string): string {
+  if (!artifactName.startsWith(requiredArtifactPrefix)) {
+    throw new Error(
+      `Updater manifest references artifact outside required prefix ${requiredArtifactPrefix}: ${artifactName}`,
+    );
+  }
+  return artifactName;
+}
+
+function assertDownloadUrl(
+  reference: string,
+  downloadBaseUrl: string,
+  requiredArtifactPrefix: string,
+): string {
+  let end = downloadBaseUrl.length;
+  while (end > 0 && downloadBaseUrl[end - 1] === "/") end -= 1;
+  const base = `${downloadBaseUrl.slice(0, end)}/`;
+  const artifactName = reference.startsWith(base) ? reference.slice(base.length) : "";
+  if (artifactName.length === 0 || /[\\/?#]/.test(artifactName) || artifactName === "..") {
+    throw new Error(`Updater manifest path ${reference} is not a file directly under ${base}`);
+  }
+  return assertArtifactName(artifactName, requiredArtifactPrefix);
+}
+
 function assertReferencePath(
   reference: string,
   requiredPathPrefix?: string,
   requiredArtifactPrefix = "bitsentry-desktop-ce-",
 ): string {
+  if (requiredPathPrefix?.includes("://") === true) {
+    return assertDownloadUrl(reference, requiredPathPrefix, requiredArtifactPrefix);
+  }
   if (
     reference.includes("://") ||
     reference.startsWith("/") ||
@@ -119,14 +146,7 @@ function assertReferencePath(
     }
   }
 
-  const artifactName = path.posix.basename(normalizedReference);
-  if (!artifactName.startsWith(requiredArtifactPrefix)) {
-    throw new Error(
-      `Updater manifest references artifact outside required prefix ${requiredArtifactPrefix}: ${artifactName}`,
-    );
-  }
-
-  return artifactName;
+  return assertArtifactName(path.posix.basename(normalizedReference), requiredArtifactPrefix);
 }
 
 export function validateUpdateManifest(
