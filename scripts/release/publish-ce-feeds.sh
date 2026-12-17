@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Publishes the CE updater feeds to R2 after the GitHub release is public, then deletes the build folders
 # R2 still holds under each feed, since the feeds now point to the GitHub release. Files that sit next to
-# the feed are kept. Each feed arrives in a folder named ce-feed-<os>-<arch>.
+# the feed are kept. Each feed arrives in a folder named ce-feed-<os>-<arch>. AWS CLI 2.23+ adds checksum
+# headers by default that R2 can reject, so they are sent only when a request requires them.
 # Usage: publish-ce-feeds.sh <folder holding the ce-feed-* folders>
 # Env: ARTIFACT_PREFIX, ASSET_BASE_URL, R2_ACCOUNT_ID, R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
 set -euo pipefail
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 feeds_root="$1"
 endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 shopt -s nullglob

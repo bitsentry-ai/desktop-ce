@@ -35,7 +35,7 @@ function run(script, args, env, { cwd = '', nodeFailsOn = '', files = {} } = {})
   stub(bin, 'node', nodeFailsOn ? `case "$1" in *${nodeFailsOn}) exit 3;; esac` : '');
   stub(bin, 'npx', `printf 'signing after_sign=%s apple_id=%s apple_password=%s team=%s update_url=%s artifact=%s\\n' "$DESKTOP_ENABLE_AFTER_SIGN" "\${APPLE_ID-unset}" "\${APPLE_APP_PASSWORD-unset}" "\${APPLE_TEAM_ID-unset}" "$DESKTOP_UPDATE_BASE_URL" "$DESKTOP_ARTIFACT_NAME" >> "$CALL_LOG"`);
   stub(bin, 'gh', GH_STUB);
-  stub(bin, 'aws');
+  stub(bin, 'aws', `printf 'checksums=%s/%s\\n' "$AWS_REQUEST_CHECKSUM_CALCULATION" "$AWS_RESPONSE_CHECKSUM_VALIDATION" >> "$CALL_LOG"`);
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), content);
@@ -268,7 +268,8 @@ test('each feed goes to R2 and replaces the build folders under it, which now li
   const result = feeds({ 'ce-feeds/ce-feed-linux-x64/latest-linux.yml': FEED, 'ce-feeds/ce-feed-macos-arm64/latest-mac.yml': FEED });
   assert.equal(result.status, 0);
   const endpoint = '--endpoint-url https://account.r2.cloudflarestorage.com';
-  assert.deepEqual(result.calls, [
+  assert.deepEqual(result.calls.filter((call) => call.startsWith('checksums=')), Array(4).fill('checksums=when_required/when_required'));
+  assert.deepEqual(result.calls.filter((call) => !call.startsWith('checksums=')), [
     `aws s3 cp ce-feeds/ce-feed-linux-x64/latest-linux.yml s3://bucket/desktop-ce/beta/main/linux/x64/latest-linux.yml ${endpoint} --content-type text/yaml; charset=utf-8 --cache-control no-store, max-age=0`,
     `aws s3 rm s3://bucket/desktop-ce/beta/main/linux/x64/ --recursive --exclude * --include */* ${endpoint}`,
     `aws s3 cp ce-feeds/ce-feed-macos-arm64/latest-mac.yml s3://bucket/desktop-ce/beta/main/macos/arm64/latest-mac.yml ${endpoint} --content-type text/yaml; charset=utf-8 --cache-control no-store, max-age=0`,
