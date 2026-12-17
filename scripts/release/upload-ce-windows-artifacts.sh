@@ -28,3 +28,4 @@ if [ "${BITSENTRY_RELEASE_CHANNEL}" != "preview" ]; then
 else
   node apps/desktop/scripts/dist/upload-r2-artifacts.js --root apps/desktop/release/build --prefix "${object_prefix}" --include latest.yml --if-no-files-found error
 fi
+bash scripts/release/prune-ce-channel.sh windows/x64 latest.yml
