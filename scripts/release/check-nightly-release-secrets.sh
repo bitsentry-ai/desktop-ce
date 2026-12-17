@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# Fails before any macOS runner starts when R2 or signing secrets are missing, or when Apple
+# Fails before any macOS runner starts when signing secrets are missing, or when Apple
 # notarization secrets are only partly configured. Prints secret names only, never values.
 set -euo pipefail
-
-for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
-  if [ -z "${!name:-}" ]; then
-    echo "Missing required R2 secret: ${name}" >&2
-    exit 1
-  fi
-done
 
 if [ -z "${MAC_CSC_LINK:-}" ] || \
   { [ -z "${MAC_CSC_KEY_PASSWORD:-}" ] && [ -z "${MAC_CSC_PASSWORD:-}" ]; }; then

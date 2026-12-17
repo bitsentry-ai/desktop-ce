@@ -52,9 +52,13 @@ if (packagedBinary !== undefined && packagedBinary.trim() !== "") {
 if (process.env.BITSENTRY_DESKTOP_SMOKE_NO_SANDBOX === "1") {
   commandArgs.push("--no-sandbox");
 }
+if (process.platform === "darwin") {
+  commandArgs.push("--use-mock-keychain");
+}
 const temporaryUserDataDir = mkdtempSync(
   resolve(os.tmpdir(), "bitsentry-desktop-smoke-"),
 );
+commandArgs.push(`--user-data-dir=${temporaryUserDataDir}`);
 const smokeMarkerFile = join(temporaryUserDataDir, "markers.log");
 
 const childEnv: NodeJS.ProcessEnv = {

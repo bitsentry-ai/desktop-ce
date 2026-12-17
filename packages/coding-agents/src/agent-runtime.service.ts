@@ -720,12 +720,15 @@ type LocalCodingAgentProviderKey = Extract<AgentProviderKey, 'claude_code' | 'co
 
 const API_ACCESS_RESTRICTED_TOOL_NAMES = new Set([
   'execute_shell_command',
+  'execute_http_request',
   'ssh_journal_query',
   'list_log_sources',
   'get_checkpoint',
 ])
 
-function isApiProviderWithSafeTools(session: AgentSession): boolean {
+type CapabilityToolScope = Pick<AgentSession, 'runbookContext' | 'llmSelection' | 'accessLevel'>
+
+function isApiProviderWithSafeTools(session: CapabilityToolScope): boolean {
   return getLocalCodingAgentProviderKey(session.llmSelection) === null && session.accessLevel !== 'full-access'
 }
 
@@ -2288,7 +2291,17 @@ export class AgentRuntimeService {
       traitValues: input.traitValues,
       incidentThreadId: input.incidentThreadId,
       runbookAuthoringProposals: params.proposals,
-      messages: [{ role: 'system', content: this.buildSystemPrompt(input.runbookContext) }, ...params.history],
+      messages: [
+        {
+          role: 'system',
+          content: this.buildSystemPrompt({
+            runbookContext: input.runbookContext,
+            llmSelection: input.llm,
+            accessLevel: input.accessLevel,
+          }),
+        },
+        ...params.history,
+      ],
       snapshot: params.snapshot,
       sequence: nextPayloadSequence(),
     }
@@ -2482,20 +2495,19 @@ export class AgentRuntimeService {
 
   /**
    * Build the system prompt for the LLM.
-   * @param runbookContext - Optional runbook context for contextualized responses
+   * @param scope - The session's runbook context, model selection and access level
    */
 
   private buildSystemPrompt(
-    runbookContext?: RunbookContext,
+    scope: CapabilityToolScope,
     options: {
       includeRunbookResultInstructions?: boolean
       includeRunbookParameterInstructions?: boolean
       includeMultipleRunbookInstructions?: boolean
     } = {},
   ): string {
-    const isSshRelated = runbookContext?.actions.some((a) => a.type === 'shell') ?? false
-    const hasHttpAction = runbookContext?.actions.some((a) => a.type === 'http') ?? false
-    const hasShellAction = runbookContext?.actions.some((a) => a.type === 'shell') ?? false
+    const { runbookContext } = scope
+    const isSshRelated = this.isCapabilityToolAllowed(scope, 'ssh_journal_query')
     const hasLlmAction = runbookContext?.actions.some((a) => a.type === 'llm') ?? false
 
     const baseInstructions = [
@@ -2515,8 +2527,8 @@ export class AgentRuntimeService {
     // Instructions for runbook action execution
     if (runbookContext !== undefined) {
       const executionCapabilities: string[] = []
-      if (hasHttpAction) executionCapabilities.push('execute_http_request')
-      if (hasShellAction) executionCapabilities.push('execute_shell_command')
+      if (this.isCapabilityToolAllowed(scope, 'execute_http_request')) executionCapabilities.push('execute_http_request')
+      if (this.isCapabilityToolAllowed(scope, 'execute_shell_command')) executionCapabilities.push('execute_shell_command')
       if (hasLlmAction) executionCapabilities.push('perform LLM analysis directly')
       if (this.hasRunbookTools()) executionCapabilities.push('execute_runbook (runbookId)')
 
@@ -2536,7 +2548,7 @@ export class AgentRuntimeService {
     )
 
     if (runbookContext !== undefined) {
-      return this.buildRunbookContextPrompt(baseInstructions, runbookContext)
+      return this.buildRunbookContextPrompt(baseInstructions, scope, runbookContext)
     }
 
     return baseInstructions.join('\n')
@@ -2609,20 +2621,12 @@ export class AgentRuntimeService {
   }
 
   private refreshSystemPromptForRunbookResults(session: AgentSession): void {
-    if (
-      session.latestRunbookExecutionId === undefined &&
-      session.hasRunbookParameters !== true &&
-      session.hasMultipleRunbooksInPlay !== true
-    ) {
-      return
-    }
-
     const systemMessage = session.messages.find((message) => message.role === 'system')
     if (systemMessage === undefined || typeof systemMessage.content !== 'string') {
       return
     }
 
-    systemMessage.content = this.buildSystemPrompt(session.runbookContext, {
+    systemMessage.content = this.buildSystemPrompt(session, {
       includeRunbookResultInstructions: session.latestRunbookExecutionId !== undefined,
       includeRunbookParameterInstructions: session.hasRunbookParameters === true,
       includeMultipleRunbookInstructions: session.hasMultipleRunbooksInPlay === true,
@@ -2631,6 +2635,7 @@ export class AgentRuntimeService {
 
   private buildRunbookContextPrompt(
     baseInstructions: string[],
+    scope: CapabilityToolScope,
     runbookContext: RunbookContext,
   ): string {
     const runbookInstructions: string[] = [
@@ -2659,8 +2664,7 @@ export class AgentRuntimeService {
         'For [llm] actions: YOU are the LLM. Perform the requested analysis or summarization DIRECTLY in your response.',
         'Example: For "Summarize incidents", write the actual summary - not "I will summarize".',
         '',
-        'For [http] actions: Use the execute_http_request tool with url and method.',
-        'For [shell] actions: Use the execute_shell_command tool with the command.',
+        ...this.describeDirectActionTools(scope),
         'For [external_source] actions: These require user-provided results - you cannot execute them directly.',
         '',
         '--- IMPORTANT: COMPLETE YOUR RESPONSE ---',
@@ -2679,15 +2683,35 @@ export class AgentRuntimeService {
     return [...baseInstructions, ...runbookInstructions].join('\n')
   }
 
-  private isCapabilityToolAllowed(session: AgentSession, toolName: string): boolean {
-    const hasShellAction = session.runbookContext?.actions.some((action) => action.type === 'shell') ?? false
-    const hasHttpAction = session.runbookContext?.actions.some((action) => action.type === 'http') ?? false
+  private describeDirectActionTools(scope: CapabilityToolScope): string[] {
+    if (this.hasRunbookTools()) {
+      return ['For [http] and [shell] actions: Run them through execute_runbook. Direct shell and HTTP tools are not available here.']
+    }
+    const lines: string[] = []
+    const httpAllowed = this.isCapabilityToolAllowed(scope, 'execute_http_request')
+    const shellAllowed = this.isCapabilityToolAllowed(scope, 'execute_shell_command')
+    if (httpAllowed) {
+      lines.push('For [http] actions: Use the execute_http_request tool with url and method.')
+    }
+    if (shellAllowed) {
+      lines.push('For [shell] actions: Use the execute_shell_command tool with the command.')
+    }
+    const hasDirectAction = scope.runbookContext?.actions.some((action) => action.type === 'http' || action.type === 'shell') ?? false
+    if (hasDirectAction && !httpAllowed && !shellAllowed) {
+      lines.push('For [http] and [shell] actions: These need All Tools access and cannot run in Safe Tools mode. Tell the user to switch to All Tools to run them.')
+    }
+    return lines
+  }
+
+  private isCapabilityToolAllowed(session: CapabilityToolScope, toolName: string): boolean {
     if (this.hasRunbookTools() && (toolName === 'execute_shell_command' || toolName === 'execute_http_request')) {
       return false
     }
     if (isApiProviderWithSafeTools(session) && API_ACCESS_RESTRICTED_TOOL_NAMES.has(toolName)) {
       return false
     }
+    const hasShellAction = session.runbookContext?.actions.some((action) => action.type === 'shell') ?? false
+    const hasHttpAction = session.runbookContext?.actions.some((action) => action.type === 'http') ?? false
     if (toolName === 'execute_shell_command') return hasShellAction
     if (toolName === 'execute_http_request') return hasHttpAction
     if (toolName === 'ssh_journal_query' || toolName === 'list_log_sources' || toolName === 'get_checkpoint') {
