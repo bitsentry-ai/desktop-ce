@@ -94,6 +94,7 @@ import {
 import { getAutoUpdaterEnablement } from '@bitsentry-ce/core/features/updater/desktop-updater-policy'
 import { startAutoUpdater } from '@bitsentry-ce/desktop-cli/runtime/desktop-updater'
 import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
+import { getRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { ErrorSourceCredentialsStore, migrateLegacySqliteErrorSourceCredentials } from './error-source-credentials-store'
 import { LocalRunbookExecutionHost } from '@bitsentry-ce/desktop-cli/runtime/local-runbook-execution-host'
 import { DesktopShutdownCoordinator } from './shutdown-coordinator'
@@ -517,7 +518,7 @@ app
       services = composedServices
       const desktopServices = services
       const servicesReadyMs = Date.now() - startupStartedAt
-      const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(userDataPath, safeStorage)
+      const errorSourceCredentialsStore = new ErrorSourceCredentialsStore(getRuntimeUserDataPath(), safeStorage)
       try {
         await migrateLegacySqliteErrorSourceCredentials(db, errorSourceCredentialsStore, {
           onRowError: (error, sourceId) => {

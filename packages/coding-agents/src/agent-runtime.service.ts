@@ -2621,14 +2621,6 @@ export class AgentRuntimeService {
   }
 
   private refreshSystemPromptForRunbookResults(session: AgentSession): void {
-    if (
-      session.latestRunbookExecutionId === undefined &&
-      session.hasRunbookParameters !== true &&
-      session.hasMultipleRunbooksInPlay !== true
-    ) {
-      return
-    }
-
     const systemMessage = session.messages.find((message) => message.role === 'system')
     if (systemMessage === undefined || typeof systemMessage.content !== 'string') {
       return
@@ -2696,11 +2688,17 @@ export class AgentRuntimeService {
       return ['For [http] and [shell] actions: Run them through execute_runbook. Direct shell and HTTP tools are not available here.']
     }
     const lines: string[] = []
-    if (this.isCapabilityToolAllowed(scope, 'execute_http_request')) {
+    const httpAllowed = this.isCapabilityToolAllowed(scope, 'execute_http_request')
+    const shellAllowed = this.isCapabilityToolAllowed(scope, 'execute_shell_command')
+    if (httpAllowed) {
       lines.push('For [http] actions: Use the execute_http_request tool with url and method.')
     }
-    if (this.isCapabilityToolAllowed(scope, 'execute_shell_command')) {
+    if (shellAllowed) {
       lines.push('For [shell] actions: Use the execute_shell_command tool with the command.')
+    }
+    const hasDirectAction = scope.runbookContext?.actions.some((action) => action.type === 'http' || action.type === 'shell') ?? false
+    if (hasDirectAction && !httpAllowed && !shellAllowed) {
+      lines.push('For [http] and [shell] actions: These need All Tools access and cannot run in Safe Tools mode. Tell the user to switch to All Tools to run them.')
     }
     return lines
   }

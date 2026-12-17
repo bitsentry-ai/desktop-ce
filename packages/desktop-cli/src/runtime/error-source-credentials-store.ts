@@ -1,14 +1,28 @@
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "fs/promises";
+import { chmod, mkdir, open, readFile, rename, rm } from "fs/promises";
+import { randomUUID } from "crypto";
 import path from "path";
 
 import {
   type ErrorSourceCredentials,
   type ErrorSourceCredentialsStore as ErrorSourceCredentialsStoreContract,
 } from "@bitsentry-ce/core/features/error-sources";
-import type { DbClient, SqliteCellValue } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
+import type { DbClient, DbRow, SqliteCellValue } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
 
 type StoredCredential = { encryptedValue: string };
 type CredentialsFile = { version: 1; sources: Record<string, StoredCredential> };
+
+const STORE_DISPLAY_PATH = "auth/error-sources.json";
+const RECONNECT_HINT = "Reconnect the data source to save new tokens.";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readErrorCode(error: unknown): string | undefined {
+  if (!isRecord(error)) return undefined;
+  const code = error.code;
+  return typeof code === "string" ? code : undefined;
+}
 
 function removeCredential(
   sources: Record<string, StoredCredential>,
@@ -23,13 +37,10 @@ function emptyStore(): CredentialsFile {
   return { version: 1, sources: {} };
 }
 
-function isEnoentError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
+function normalizeToken(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 /** Raised when the error-source credentials store cannot be read or parsed. */
@@ -59,58 +70,83 @@ export class ErrorSourceCredentialsDecryptError extends Error {
   }
 }
 
+function parseStore(parsed: unknown): CredentialsFile {
+  if (!isRecord(parsed)) {
+    throw new Error("Expected credentials store root to be an object.");
+  }
+  if (parsed.version !== undefined && parsed.version !== 1) {
+    throw new Error("Unsupported credentials store version.");
+  }
+  const store = emptyStore();
+  if (parsed.sources === undefined) return store;
+  if (!isRecord(parsed.sources)) {
+    throw new Error("Expected credentials store sources to be an object.");
+  }
+  for (const [sourceId, entry] of Object.entries(parsed.sources)) {
+    if (!isRecord(entry)) continue;
+    const encryptedValue = entry.encryptedValue;
+    if (typeof encryptedValue !== "string" || encryptedValue.length === 0) continue;
+    store.sources[sourceId] = { encryptedValue };
+  }
+  return store;
+}
+
 async function readStore(storePath: string): Promise<CredentialsFile> {
   let raw: string;
   try {
     raw = await readFile(storePath, "utf8");
   } catch (error) {
-    if (isEnoentError(error)) {
+    if (readErrorCode(error) === "ENOENT") {
       return emptyStore();
     }
-    const detail = error instanceof Error ? error.message : String(error);
+    const code = readErrorCode(error) ?? "unknown error";
     throw new ErrorSourceCredentialsReadError(
-      `Failed to read error-source credentials store: ${detail}`,
+      `Failed to read ${STORE_DISPLAY_PATH} (${code}).`,
       { cause: error },
     );
   }
 
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      throw new Error("Expected credentials store root to be an object.");
-    }
-    const sources = (parsed as Partial<CredentialsFile>).sources;
-    if (sources !== undefined && (typeof sources !== "object" || sources === null || Array.isArray(sources))) {
-      throw new Error("Expected credentials store sources to be an object.");
-    }
-    return { version: 1, sources: sources ?? {} };
+    return parseStore(JSON.parse(raw));
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
     throw new ErrorSourceCredentialsReadError(
-      `Failed to parse error-source credentials store: ${detail}`,
+      `${STORE_DISPLAY_PATH} is damaged and cannot be read.`,
       { cause: error, corrupt: true },
     );
   }
 }
 
-async function writeStore(storePath: string, data: CredentialsFile): Promise<void> {
+async function syncDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function writeStore(
+  storePath: string,
+  data: CredentialsFile,
+  renameFile: typeof rename,
+): Promise<void> {
   const directory = path.dirname(storePath);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") await chmod(directory, 0o700);
-  const temporaryPath = `${storePath}.tmp-${String(process.pid)}-${String(Date.now())}`;
+  const temporaryPath = `${storePath}.tmp-${randomUUID()}`;
   try {
-    await writeFile(temporaryPath, JSON.stringify(data), { encoding: "utf8", mode: 0o600 });
-    if (process.platform !== "win32") await chmod(temporaryPath, 0o600);
+    const file = await open(temporaryPath, "wx", 0o600);
     try {
-      await rename(temporaryPath, storePath);
-    } catch (error) {
-      if (process.platform !== "win32") throw error;
-      await rm(storePath, { force: true });
-      await rename(temporaryPath, storePath);
+      await file.writeFile(JSON.stringify(data, null, 2), "utf8");
+      await file.sync();
+    } finally {
+      await file.close();
     }
-  } catch (error) {
-    await rm(temporaryPath, { force: true }).catch(() => undefined);
-    throw error;
+    if (process.platform !== "win32") await chmod(temporaryPath, 0o600);
+    await renameFile(temporaryPath, storePath);
+    if (process.platform !== "win32") await syncDirectory(directory);
+  } finally {
+    await rm(temporaryPath, { force: true });
   }
 }
 
@@ -139,23 +175,30 @@ async function readStoreForWrite(storePath: string): Promise<CredentialsFile> {
 export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreContract {
   private readonly storePath: string;
   private writeQueue: Promise<void> = Promise.resolve();
+  private readonly pendingMigrationErrors = new Map<string, Error>();
 
   constructor(
     userDataPath: string,
     private readonly encryption: ErrorSourceCredentialEncryption,
+    private readonly renameFile: typeof rename = rename,
   ) {
     this.storePath = path.join(userDataPath, "auth", "error-sources.json");
   }
 
+  /** Remembers why a legacy row could not move here, so `get` reports it instead of returning no tokens. */
+  recordMigrationFailure(sourceId: string, error: Error): void {
+    this.pendingMigrationErrors.set(sourceId, error);
+  }
+
   private assertEncryptionAvailable(): void {
-    if (!this.encryption.isEncryptionAvailable()) {
-      throw new ErrorSourceCredentialsKeychainError(
-        "Error-source credential encryption is unavailable on this device.",
-      );
-    }
     if (process.platform === "linux" && this.encryption.getSelectedStorageBackend?.() === "basic_text") {
       throw new ErrorSourceCredentialsKeychainError(
-        "Error-source credentials need a persistent Secret Service keyring on Linux, but only the basic_text backend is available. Install and unlock GNOME Keyring or KWallet, then restart BitSentry.",
+        "Encrypted credential storage requires a system keyring on Linux. Install and unlock GNOME Keyring or KWallet, then restart BitSentry.",
+      );
+    }
+    if (!this.encryption.isEncryptionAvailable()) {
+      throw new ErrorSourceCredentialsKeychainError(
+        "Encrypted credential storage is unavailable on this device. Unlock your system keychain and restart BitSentry.",
       );
     }
   }
@@ -176,39 +219,63 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
 
   async get(sourceId: string): Promise<ErrorSourceCredentials> {
     const store = await readStore(this.storePath);
-    if (!Object.hasOwn(store.sources, sourceId)) return { accessToken: null, refreshToken: null };
-    const record = store.sources[sourceId];
-    if (record === undefined) return { accessToken: null, refreshToken: null };
+    const record = Object.hasOwn(store.sources, sourceId) ? store.sources[sourceId] : undefined;
+    if (record === undefined) {
+      const migrationError = this.pendingMigrationErrors.get(sourceId);
+      if (migrationError !== undefined) throw migrationError;
+      return { accessToken: null, refreshToken: null };
+    }
+    this.pendingMigrationErrors.delete(sourceId);
     this.assertEncryptionAvailable();
+    let decrypted: string;
     try {
-      const decrypted = this.encryption.decryptString(Buffer.from(record.encryptedValue, "base64"));
-      const parsed = JSON.parse(decrypted) as Partial<ErrorSourceCredentials>;
-      return {
-        accessToken: typeof parsed.accessToken === "string" && parsed.accessToken.trim().length > 0 ? parsed.accessToken : null,
-        refreshToken: typeof parsed.refreshToken === "string" && parsed.refreshToken.trim().length > 0 ? parsed.refreshToken : null,
-      };
+      decrypted = this.encryption.decryptString(Buffer.from(record.encryptedValue, "base64"));
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       throw new ErrorSourceCredentialsDecryptError(
-        `Failed to decrypt error-source credentials for "${sourceId}": ${detail}`,
+        `Saved tokens for this data source could not be decrypted. ${RECONNECT_HINT}`,
         { cause: error },
       );
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(decrypted);
+    } catch {
+      parsed = undefined;
+    }
+    if (!isRecord(parsed)) {
+      throw new ErrorSourceCredentialsDecryptError(
+        `Saved tokens for this data source are unreadable. ${RECONNECT_HINT}`,
+      );
+    }
+    return {
+      accessToken: normalizeToken(parsed.accessToken),
+      refreshToken: normalizeToken(parsed.refreshToken),
+    };
   }
 
   async set(sourceId: string, credentials: ErrorSourceCredentials): Promise<void> {
+    const accessToken = normalizeToken(credentials.accessToken);
+    const refreshToken = normalizeToken(credentials.refreshToken);
+    if (accessToken === null && refreshToken === null) {
+      await this.clear(sourceId);
+      return;
+    }
     this.assertEncryptionAvailable();
+    let encryptedValue: string;
+    try {
+      encryptedValue = this.encryption.encryptString(JSON.stringify({ accessToken, refreshToken })).toString("base64");
+    } catch (error) {
+      throw new ErrorSourceCredentialsKeychainError(
+        "Encrypted credential storage could not encrypt the tokens. Unlock your system keychain and try again.",
+        { cause: error },
+      );
+    }
     await this.withSerializedWrite(async () => {
       const store = await readStoreForWrite(this.storePath);
-      if (credentials.accessToken === null && credentials.refreshToken === null) {
-        store.sources = removeCredential(store.sources, sourceId);
-      } else {
-        store.sources[sourceId] = {
-          encryptedValue: this.encryption.encryptString(JSON.stringify(credentials)).toString("base64"),
-        };
-      }
-      await writeStore(this.storePath, store);
+      store.sources[sourceId] = { encryptedValue };
+      await writeStore(this.storePath, store, this.renameFile);
     });
+    this.pendingMigrationErrors.delete(sourceId);
   }
 
   async clear(sourceId: string): Promise<void> {
@@ -216,8 +283,9 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
       const store = await readStoreForWrite(this.storePath);
       if (!Object.hasOwn(store.sources, sourceId)) return;
       store.sources = removeCredential(store.sources, sourceId);
-      await writeStore(this.storePath, store);
+      await writeStore(this.storePath, store, this.renameFile);
     });
+    this.pendingMigrationErrors.delete(sourceId);
   }
 }
 
@@ -226,33 +294,76 @@ export interface LegacyErrorSourceCredentialsDatabase {
   errorSource: Pick<DbClient["errorSource"], "findMany" | "update">
 }
 
+/** The credentials store that legacy migration writes to, optionally told which rows failed to move. */
+type LegacyErrorSourceCredentialsTarget = ErrorSourceCredentialsStoreContract & {
+  recordMigrationFailure?: (sourceId: string, error: Error) => void
+};
+
 function nonEmptyToken(value: SqliteCellValue | undefined): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
-/**
- * Moves plaintext error-source tokens from SQLite into the encrypted store, and clears a row only after its
- * tokens are stored encrypted. A row that fails stays intact and is reported through `onRowError`.
- */
-export async function migrateLegacySqliteErrorSourceCredentials(
-  db: LegacyErrorSourceCredentialsDatabase,
-  credentialsStore: ErrorSourceCredentialsStoreContract,
-  options: { onRowError?: (error: unknown, sourceId: string) => void } = {},
-): Promise<void> {
-  const rows = await db.errorSource.findMany();
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+type LegacyTokenRow = { id: string; accessToken: string | null; refreshToken: string | null };
+
+function collectLegacyRows(rows: DbRow[]): LegacyTokenRow[] {
+  const legacyRows: LegacyTokenRow[] = [];
   for (const row of rows) {
     const id = row.id;
     const accessToken = nonEmptyToken(row.accessTokenRef);
     const refreshToken = nonEmptyToken(row.refreshTokenRef);
     if (typeof id !== "string" || (accessToken === null && refreshToken === null)) continue;
+    legacyRows.push({ id, accessToken, refreshToken });
+  }
+  return legacyRows;
+}
+
+async function migrateLegacyRow(
+  db: LegacyErrorSourceCredentialsDatabase,
+  credentialsStore: LegacyErrorSourceCredentialsTarget,
+  { id, accessToken, refreshToken }: LegacyTokenRow,
+): Promise<void> {
+  const existing = await credentialsStore.get(id);
+  if (existing.accessToken === null || existing.refreshToken === null) {
+    await credentialsStore.set(id, {
+      accessToken: existing.accessToken ?? accessToken,
+      refreshToken: existing.refreshToken ?? refreshToken,
+    });
+  }
+  await db.errorSource.update({ where: { id }, data: { accessTokenRef: null, refreshTokenRef: null } });
+}
+
+/**
+ * Moves plaintext error-source tokens from SQLite into the encrypted store, and clears a row only after its
+ * tokens are stored encrypted. A row that fails stays intact and is reported through `onRowError`. A keychain
+ * failure stops the migration so a locked keychain is not prompted once per row.
+ */
+export async function migrateLegacySqliteErrorSourceCredentials(
+  db: LegacyErrorSourceCredentialsDatabase,
+  credentialsStore: LegacyErrorSourceCredentialsTarget,
+  options: { onRowError?: (error: unknown, sourceId: string) => void } = {},
+): Promise<void> {
+  const rows = await db.errorSource.findMany({
+    where: { OR: [{ accessTokenRef: { not: null } }, { refreshTokenRef: { not: null } }] },
+    select: { id: true, accessTokenRef: true, refreshTokenRef: true },
+  });
+  const legacyRows = collectLegacyRows(rows);
+
+  for (const [index, legacyRow] of legacyRows.entries()) {
     try {
-      const existing = await credentialsStore.get(id);
-      if (existing.accessToken === null && existing.refreshToken === null) {
-        await credentialsStore.set(id, { accessToken, refreshToken });
-      }
-      await db.errorSource.update({ where: { id }, data: { accessTokenRef: null, refreshTokenRef: null } });
+      await migrateLegacyRow(db, credentialsStore, legacyRow);
     } catch (error) {
-      options.onRowError?.(error, id);
+      const failure = toError(error);
+      const isKeychainFailure = failure instanceof ErrorSourceCredentialsKeychainError;
+      const affectedRows = isKeychainFailure ? legacyRows.slice(index) : [legacyRow];
+      for (const affected of affectedRows) {
+        credentialsStore.recordMigrationFailure?.(affected.id, failure);
+      }
+      options.onRowError?.(failure, legacyRow.id);
+      if (isKeychainFailure) return;
     }
   }
 }

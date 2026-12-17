@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -156,22 +156,126 @@ describe("ErrorSourceCredentialsStore", () => {
 
   it("refuses the Linux basic_text backend so tokens never sit under a hardcoded key", async () => {
     const directory = await createTemporaryDirectory();
+    await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "secret", refreshToken: null });
+    const storeBefore = await readFile(path.join(directory, "auth", "error-sources.json"), "utf8");
     Object.defineProperty(process, "platform", { value: "linux" });
+    const basicTextBackends: ErrorSourceCredentialEncryption[] = [
+      { ...encryption, getSelectedStorageBackend: () => "basic_text" },
+      { ...encryption, isEncryptionAvailable: () => false, getSelectedStorageBackend: () => "basic_text" },
+    ];
+
+    for (const backend of basicTextBackends) {
+      const credentialsStore = new ErrorSourceCredentialsStore(directory, backend);
+      await expect(
+        credentialsStore.set("source-2", { accessToken: "secret", refreshToken: null }),
+      ).rejects.toThrow("requires a system keyring on Linux");
+      await expect(credentialsStore.get("source-1")).rejects.toThrow("requires a system keyring on Linux");
+      await expect(credentialsStore.get("source-1")).rejects.toBeInstanceOf(ErrorSourceCredentialsKeychainError);
+    }
+    await expect(readFile(path.join(directory, "auth", "error-sources.json"), "utf8")).resolves.toBe(storeBefore);
+  });
+
+  it("clears a source with only blank tokens without touching encryption", async () => {
+    const directory = await createTemporaryDirectory();
+    await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "secret", refreshToken: null });
+    const encryptString = vi.fn(() => {
+      throw new Error("encryption must not run");
+    });
     const credentialsStore = new ErrorSourceCredentialsStore(directory, {
       ...encryption,
-      getSelectedStorageBackend: () => "basic_text",
+      isEncryptionAvailable: () => false,
+      encryptString,
+    });
+
+    await credentialsStore.set("source-1", { accessToken: null, refreshToken: "   " });
+    await credentialsStore.set("source-2", { accessToken: "  ", refreshToken: null });
+
+    expect(encryptString).not.toHaveBeenCalled();
+    await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: null, refreshToken: null });
+    await expect(readdir(path.join(directory, "auth"))).resolves.toEqual(["error-sources.json"]);
+  });
+
+  it("does not move the store aside when encryption fails", async () => {
+    const directory = await createTemporaryDirectory();
+    const authDir = path.join(directory, "auth");
+    await mkdir(authDir, { recursive: true });
+    await writeFile(path.join(authDir, "error-sources.json"), "{corrupt-json", "utf8");
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, {
+      ...encryption,
+      encryptString: () => {
+        throw new Error("keychain locked");
+      },
     });
 
     await expect(
       credentialsStore.set("source-1", { accessToken: "secret", refreshToken: null }),
     ).rejects.toBeInstanceOf(ErrorSourceCredentialsKeychainError);
-    await expect(readdir(directory)).resolves.toEqual([]);
+    await expect(readdir(authDir)).resolves.toEqual(["error-sources.json"]);
+  });
+
+  it("does not echo decrypted bytes or the store path in errors", async () => {
+    const directory = await createTemporaryDirectory();
+    await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "secret", refreshToken: null });
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, {
+      ...encryption,
+      decryptString: () => "not-json secret-payload",
+    });
+
+    const failure = await credentialsStore.get("source-1").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ErrorSourceCredentialsDecryptError);
+    expect(String(failure)).toContain("Reconnect the data source to save new tokens.");
+    expect(String(failure)).not.toContain("secret-payload");
+
+    await writeFile(path.join(directory, "auth", "error-sources.json"), "{corrupt", "utf8");
+    const readFailure = await credentialsStore.get("source-1").catch((error: unknown) => error);
+    expect(readFailure).toBeInstanceOf(ErrorSourceCredentialsReadError);
+    expect(String(readFailure)).toContain("auth/error-sources.json");
+    expect(String(readFailure)).not.toContain(directory);
+  });
+
+  it("skips one damaged entry and keeps every other saved source", async () => {
+    const directory = await createTemporaryDirectory();
+    const authDir = path.join(directory, "auth");
+    await mkdir(authDir, { recursive: true });
+    const keptValue = Buffer.from(JSON.stringify({ accessToken: "kept", refreshToken: null }), "utf8").toString("base64");
+    await writeFile(path.join(authDir, "error-sources.json"), JSON.stringify({
+      version: 1,
+      sources: { "source-1": { encryptedValue: keptValue }, damaged: { encryptedValue: 42 }, empty: "nope" },
+    }), "utf8");
+
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
+    await expect(credentialsStore.get("damaged")).resolves.toEqual({ accessToken: null, refreshToken: null });
+    await credentialsStore.set("source-2", { accessToken: "added", refreshToken: null });
+
+    await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: "kept", refreshToken: null });
+    await expect(credentialsStore.get("source-2")).resolves.toEqual({ accessToken: "added", refreshToken: null });
+    await expect(readdir(authDir)).resolves.toEqual(["error-sources.json"]);
+  });
+
+  it("keeps the saved store and removes the temporary file when the final rename fails", async () => {
+    const directory = await createTemporaryDirectory();
+    await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "original", refreshToken: null });
+    const authDir = path.join(directory, "auth");
+    const storeBefore = await readFile(path.join(authDir, "error-sources.json"), "utf8");
+    const failingRename: typeof rename = async () => {
+      throw Object.assign(new Error("EPERM: file is locked"), { code: "EPERM" });
+    };
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption, failingRename);
+
+    await expect(
+      credentialsStore.set("source-2", { accessToken: "new", refreshToken: null }),
+    ).rejects.toThrow("file is locked");
+
+    await expect(readdir(authDir)).resolves.toEqual(["error-sources.json"]);
+    await expect(readFile(path.join(authDir, "error-sources.json"), "utf8")).resolves.toBe(storeBefore);
+    await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: "original", refreshToken: null });
   });
 
   it.runIf(process.platform !== "win32")("keeps the auth folder private and the store owner-only", async () => {
     const directory = await createTemporaryDirectory();
     const authDir = path.join(directory, "auth");
     await mkdir(authDir, { mode: 0o755 });
+    await chmod(authDir, 0o755);
 
     await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "secret", refreshToken: null });
 
@@ -227,5 +331,70 @@ describe("migrateLegacySqliteErrorSourceCredentials", () => {
 
     expect(rows).toEqual([{ id: "source-1", accessTokenRef: "access-1", refreshTokenRef: null }]);
     expect(onRowError).toHaveBeenCalledWith(expect.any(Error), "source-1");
+  });
+
+  it("merges a refresh token found only in SQLite with an access token already stored", async () => {
+    const directory = await createTemporaryDirectory();
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
+    await credentialsStore.set("source-1", { accessToken: "stored-access", refreshToken: null });
+    const rows: DbRow[] = [{ id: "source-1", accessTokenRef: "stale-access", refreshTokenRef: "legacy-refresh" }];
+
+    await migrateLegacySqliteErrorSourceCredentials(legacyDatabase(rows), credentialsStore);
+
+    await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: "stored-access", refreshToken: "legacy-refresh" });
+    expect(rows).toEqual([{ id: "source-1", accessTokenRef: null, refreshTokenRef: null }]);
+  });
+
+  it("stops at the first keychain failure and reports it for every unmigrated source", async () => {
+    const directory = await createTemporaryDirectory();
+    const encryptString = vi.fn((): Buffer => {
+      throw new Error("keychain locked");
+    });
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, { ...encryption, encryptString });
+    const rows: DbRow[] = [
+      { id: "source-1", accessTokenRef: "access-1", refreshTokenRef: null },
+      { id: "source-2", accessTokenRef: null, refreshTokenRef: "refresh-2" },
+    ];
+    const onRowError = vi.fn();
+
+    await migrateLegacySqliteErrorSourceCredentials(legacyDatabase(rows), credentialsStore, { onRowError });
+
+    expect(encryptString).toHaveBeenCalledTimes(1);
+    expect(onRowError).toHaveBeenCalledTimes(1);
+    expect(onRowError).toHaveBeenCalledWith(expect.any(ErrorSourceCredentialsKeychainError), "source-1");
+    await expect(credentialsStore.get("source-1")).rejects.toBeInstanceOf(ErrorSourceCredentialsKeychainError);
+    await expect(credentialsStore.get("source-2")).rejects.toBeInstanceOf(ErrorSourceCredentialsKeychainError);
+    expect(rows).toEqual([
+      { id: "source-1", accessTokenRef: "access-1", refreshTokenRef: null },
+      { id: "source-2", accessTokenRef: null, refreshTokenRef: "refresh-2" },
+    ]);
+  });
+
+  it("keeps a row whose stored tokens cannot be decrypted and still migrates the rest", async () => {
+    const directory = await createTemporaryDirectory();
+    await new ErrorSourceCredentialsStore(directory, encryption).set("source-1", { accessToken: "stored", refreshToken: null });
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, {
+      ...encryption,
+      decryptString: (value: Buffer) => {
+        const decoded = value.toString("utf8");
+        if (decoded.includes("stored")) throw new Error("bad mac");
+        return decoded;
+      },
+    });
+    const rows: DbRow[] = [
+      { id: "source-1", accessTokenRef: "legacy-1", refreshTokenRef: null },
+      { id: "source-2", accessTokenRef: "legacy-2", refreshTokenRef: null },
+    ];
+    const onRowError = vi.fn();
+
+    await migrateLegacySqliteErrorSourceCredentials(legacyDatabase(rows), credentialsStore, { onRowError });
+
+    expect(onRowError).toHaveBeenCalledTimes(1);
+    expect(onRowError).toHaveBeenCalledWith(expect.any(ErrorSourceCredentialsDecryptError), "source-1");
+    await expect(credentialsStore.get("source-2")).resolves.toEqual({ accessToken: "legacy-2", refreshToken: null });
+    expect(rows).toEqual([
+      { id: "source-1", accessTokenRef: "legacy-1", refreshTokenRef: null },
+      { id: "source-2", accessTokenRef: null, refreshTokenRef: null },
+    ]);
   });
 });

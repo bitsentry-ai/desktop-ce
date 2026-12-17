@@ -856,6 +856,39 @@ describe('AgentRuntimeService access levels', () => {
     expect(systemPrompt).not.toContain('ssh_journal_query')
   })
 
+  it('rebuilds the system prompt when the access level changes between turns', async () => {
+    const promptsAtCallTime: string[] = []
+    const toolsAtCallTime: string[][] = []
+    const chatWithTools = vi.fn().mockImplementation((request: LlmChatRequest) => {
+      promptsAtCallTime.push(systemPromptOf(request))
+      toolsAtCallTime.push(toolNamesOf(request))
+      return Promise.resolve({ content: 'Done.', toolCalls: [] })
+    })
+    const service = createRuntime({ llmAdapter: { chatWithTools } })
+    const llm = { providerKey: 'anthropic', model: 'claude-sonnet-4-6' } as const
+    const runbookContext = { ...shellRunbookContext, actions: [...shellRunbookContext.actions, ...httpRunbookContext.actions] }
+
+    const sessionId = await runToEnd(service, { prompt: 'Check the host.', accessLevel: 'full-access', llm, runbookContext })
+    await expect(service.send({ sessionId, message: 'Check it again.', accessLevel: 'auto-accept-edits', llm, runbookContext })).resolves.toBe(sessionId)
+    await waitForCondition(() => promptsAtCallTime.length === 2 && service.getStatus(sessionId).state === 'COMPLETED')
+    await expect(service.send({ sessionId, message: 'Run it with All Tools.', accessLevel: 'full-access', llm, runbookContext })).resolves.toBe(sessionId)
+    await waitForCondition(() => promptsAtCallTime.length === 3 && service.getStatus(sessionId).state === 'COMPLETED')
+
+    const [allToolsPrompt = '', safeToolsPrompt = '', restoredPrompt = ''] = promptsAtCallTime
+    expect(allToolsPrompt).toContain('Use the execute_http_request tool')
+    expect(allToolsPrompt).toContain('Use the execute_shell_command tool')
+    expect(toolsAtCallTime[0]).toContain('execute_http_request')
+
+    expect(safeToolsPrompt).not.toContain('execute_http_request')
+    expect(safeToolsPrompt).not.toContain('execute_shell_command')
+    expect(safeToolsPrompt).toContain('cannot run in Safe Tools mode')
+    expect(toolsAtCallTime[1]).not.toContain('execute_http_request')
+    expect(toolsAtCallTime[1]).not.toContain('execute_shell_command')
+
+    expect(restoredPrompt).toContain('Use the execute_http_request tool')
+    expect(restoredPrompt).not.toContain('cannot run in Safe Tools mode')
+  })
+
   it('keeps direct shell and HTTP tools stripped in incident chat at All Tools while allowing structured journal queries', async () => {
     const llmAdapter = scriptedLlm(
       {
