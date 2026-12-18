@@ -164,6 +164,23 @@ describe('durable integration approval boundary', () => {
     expect((await service.approve('thread', proposal.id, true)).status).toBe('cancelled')
     expect(remote.documents).toEqual([])
   })
+  it('proposes the same content again once the earlier proposal was rejected or failed', async () => {
+    const { service, propose, execute, remote } = setup()
+    const rejected = await propose()
+    await service.cancel('thread', rejected.id)
+
+    const retries = await Promise.all([propose(), propose(), propose()])
+    expect(new Set(retries.map((row) => row.id))).toEqual(new Set([retries[0].id]))
+    expect(retries[0]).toMatchObject({ status: 'proposed' })
+    expect(retries[0].id).not.toBe(rejected.id)
+
+    execute.mockResolvedValueOnce({ pluginId: 'outline', actionId: 'create_document', ok: false, status: 422, summary: 'refused' })
+    expect((await service.approve('thread', retries[0].id, false)).status).toBe('failed')
+    const afterFailure = await propose()
+    expect(afterFailure).toMatchObject({ status: 'proposed' })
+    expect(new Set([rejected.id, retries[0].id, afterFailure.id]).size).toBe(3)
+    expect(remote.documents).toEqual([])
+  })
   it('labels a document write as public', async () => {
     const { propose } = setup()
     expect((await propose()).publicUpdate).toBe(true)
