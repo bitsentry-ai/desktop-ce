@@ -13,15 +13,19 @@ import type { RunbookAuthoringProposalReview } from "@bitsentry-ce/components/se
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 
 const DRAFT_NOTE = /Saved as a draft\. These steps run only after/;
+const READY_NOTE = "Ready to run. Every step only reads, so it did not need review.";
 
-function approvedProposal(saved: boolean): RunbookAuthoringProposalReview {
+function approvedProposal(
+  overrides: Partial<RunbookAuthoringProposalReview> = {},
+): RunbookAuthoringProposalReview {
   return {
-    proposalId: "proposal-1", artifactId: "artifact-1", artifactVersion: 1, isLatest: true, status: "approved", approvalRequired: true, saved,
+    proposalId: "proposal-1", artifactId: "artifact-1", artifactVersion: 1, isLatest: true, status: "approved", approvalRequired: true, saved: true,
     supportsOperationApproval: false, kind: "create_new_runbook", incidentThreadId: "incident-1",
     proposedRunbook: { id: "runbook-1", title: "Check disk on db-1", description: "", revisionNumber: 1, actionCount: 1, actions: [{ id: "df", type: "shell", title: "Disk usage" }] },
     validation: { valid: true, errors: [], warnings: [] },
     operationDiffs: [{ operationId: "create-runbook", type: "create_runbook", rationale: "Create the runbook.", riskLabels: [], before: null, after: {} }],
     nextStep: "Run it.",
+    ...overrides,
   };
 }
 
@@ -43,24 +47,30 @@ function renderCard(proposal: RunbookAuthoringProposalReview) {
 
 afterEach(() => {
   cleanup();
-  Reflect.deleteProperty(window, "bitsentry");
 });
 
 describe("approved runbook proposal card", () => {
-  it("says a saved proposal is a draft that needs review in the Dashboard, where saved runbooks need an approved revision to run", async () => {
-    renderCard(approvedProposal(true));
+  it("says a proposal saved as a draft waits for review before it can run", async () => {
+    renderCard(approvedProposal({ savedAs: "draft" }));
     expect(await screen.findByText(DRAFT_NOTE)).toBeTruthy();
+    expect(screen.queryByText(READY_NOTE)).toBeNull();
   });
 
-  it("says nothing about review on Desktop, where a saved runbook can run at once", async () => {
-    Object.assign(window, { bitsentry: {} });
-    renderCard(approvedProposal(true));
-    await screen.findByText("Check disk on db-1");
+  it("says a proposal whose steps only read is ready to run", async () => {
+    renderCard(approvedProposal({ savedAs: "runnable" }));
+    expect(await screen.findByText(READY_NOTE)).toBeTruthy();
     expect(screen.queryByText(DRAFT_NOTE)).toBeNull();
   });
 
-  it("says nothing about a draft before the proposal is saved", async () => {
-    renderCard(approvedProposal(false));
+  it("says nothing about review when the app does not report it, as on Desktop where a saved runbook runs at once", async () => {
+    renderCard(approvedProposal());
+    await screen.findByText("Check disk on db-1");
+    expect(screen.queryByText(DRAFT_NOTE)).toBeNull();
+    expect(screen.queryByText(READY_NOTE)).toBeNull();
+  });
+
+  it("says nothing before the proposal is saved", async () => {
+    renderCard(approvedProposal({ status: "pending_approval", saved: false, savedAs: "draft" }));
     await screen.findByText("Check disk on db-1");
     expect(screen.queryByText(DRAFT_NOTE)).toBeNull();
   });

@@ -529,6 +529,7 @@
   "common.incidents.runbookResults": "运行手册结果",
   "common.incidents.savedAs": "已保存为 {{title}}",
   "common.incidents.savedAsDraftNeedsReview": "已保存为草稿。只有在 Runbooks 页面提交审核，并由未编写这些步骤的审批人批准后，这些步骤才能运行。",
+  "common.incidents.savedReadyToRun": "可以运行。每个步骤都只读取数据，因此无需审核。",
   "common.incidents.scrollToBottom": "滚动到底部",
   "common.incidents.selectModel": "选择模型",
   "common.incidents.sendMessage": "发送消息",

@@ -764,6 +764,11 @@ export interface RunbookAuthoringProposalReview {
   status: RunbookAuthoringProposalStatus;
   approvalRequired: boolean;
   saved: boolean;
+  /**
+   * Dashboard only, once saved: whether the saved runbook may run now, or is a draft that waits for revision review.
+   * Desktop has no revision review and leaves it out.
+   */
+  savedAs?: "runnable" | "draft";
   proposalId: string;
   artifactId: string;
   artifactVersion: number;

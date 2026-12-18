@@ -12,7 +12,6 @@ import type {
 import { errorMessage } from "./incidentDesktopApi";
 import { notifyIncidentAttentionChanged } from "../../layout/incident-nav-status";
 import { publishRunbookCatalogUpdate } from "../../desktop/runbook/runbookCatalogUpdates";
-import { getDesktopApi } from "../../services/desktop-api";
 
 function parseRunbookAuthoringProposal(
   toolCall: ToolCallCard,
@@ -82,6 +81,15 @@ function OperationDiffApprovalCheckbox({
   );
 }
 
+function savedRunbookNoteKey(
+  proposal: RunbookAuthoringProposalReview,
+): string | null {
+  if (!proposal.saved) return null;
+  if (proposal.savedAs === "draft") return "common.incidents.savedAsDraftNeedsReview";
+  if (proposal.savedAs === "runnable") return "common.incidents.savedReadyToRun";
+  return null;
+}
+
 function withSavedTitle(proposalId: string, title: string) {
   return (previous: Record<string, string>) => ({ ...previous, [proposalId]: title });
 }
@@ -118,7 +126,6 @@ export function RunbookAuthoringProposalCards({
     });
   };
 
-  const savedRunbooksNeedRevisionReview = getDesktopApi() === undefined;
   const canDecideProposals = sessionId !== null || incidentId.length > 0;
   const decisionSessionId = sessionId ?? undefined;
 
@@ -186,6 +193,7 @@ export function RunbookAuthoringProposalCards({
         const proposal =
           decisionStateByProposalId[initialProposal.proposalId] ?? liveProposalsById.get(initialProposal.proposalId) ?? initialProposal;
         const isPending = proposal.status === "pending_approval";
+        const savedNoteKey = savedRunbookNoteKey(proposal);
         const isBusy = pendingProposalId === proposal.proposalId;
         const revisionDraft = revisionDraftByProposalId[proposal.proposalId] ?? "";
         const riskLabels = [
@@ -305,9 +313,9 @@ export function RunbookAuthoringProposalCards({
                 <p className="truncate text-muted-foreground">
                   {proposal.proposedRunbook.title}
                 </p>
-                {proposal.saved && savedRunbooksNeedRevisionReview && (
+                {savedNoteKey !== null && (
                   <p className="text-xs text-muted-foreground">
-                    {t("common.incidents.savedAsDraftNeedsReview")}
+                    {t(savedNoteKey)}
                   </p>
                 )}
               </div>
