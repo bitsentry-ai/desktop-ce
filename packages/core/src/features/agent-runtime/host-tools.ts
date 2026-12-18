@@ -1158,7 +1158,7 @@ export const hostTools = [
   },
   {
     name: 'read_integration',
-    description: 'Read iTop tickets or Outline documents through a configured named connection, without a saved runbook. Do not use it to look for earlier solutions or resolved tickets to cite: use search_knowledge for that. Discover connection IDs with list_integration_connections and action fields with list_plugins. Read-only actions are enforced by the host.',
+    description: 'Read iTop tickets or Outline documents through a configured named connection, without a saved runbook. Do not use it to look for earlier solutions or resolved tickets to cite: use search_knowledge for that. Discover connection IDs with list_integration_connections and action fields with list_plugins. iTop canned response templates (predefined replies) are class PrecannedReply, with fields name, description and body. Read-only actions are enforced by the host.',
     argsSchema: integrationActionToolSchema,
     handler: async (context: HostToolContext, input: IntegrationActionInput) => runIntegrationTool(context.integrationConnections, await context.pluginRuntime?.listPlugins() ?? [], input, 'read'),
   },
