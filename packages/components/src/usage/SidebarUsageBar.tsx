@@ -4,7 +4,7 @@ import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
 import type { AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 import { cn } from "../lib/utils";
 import { getCodingAgent } from "../settings/codingAgentRegistry";
-import { closestLimitWindow, isLimitNearCap } from "./agent-limit-window";
+import { closestLimitWindow, isLimitNearCap, limitWindowLeftPercent } from "./agent-limit-window";
 import { anyUsageAccessOn, useAgentLimitsQuery, useAgentUsageAccessQuery } from "./agent-usage-queries";
 import { useLimitWindowLabel } from "./use-limit-window-label";
 
@@ -41,8 +41,8 @@ export function SidebarUsageBar({ usage }: SidebarUsageBarProps) {
   }
 
   const hot = isLimitNearCap(closest.window);
-  const leftPercent = Math.min(100, Math.max(0, 100 - closest.window.usedPercent));
-  const left = percent(Math.round(leftPercent) / 100);
+  const leftPercent = limitWindowLeftPercent(closest.window);
+  const left = percent(leftPercent / 100);
   const name = t("usage.sidebar.limit", {
     name: getCodingAgent(closest.provider).displayName,
     label: windowLabel(closest.window),
