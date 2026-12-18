@@ -86,6 +86,13 @@ describe('why an integration read stopped', () => {
     expect(result.message).toContain('untrusted')
   })
 
+  it('still reports the status when the plugin result has no summary', async () => {
+    const execute = vi.fn().mockResolvedValue({ ok: false, status: 502 })
+    const result = await runIntegrationTool({ list: async () => [connection], executeRead: execute }, [plugin], read, 'read')
+
+    expect(JSON.parse(result.error ?? '{}')).toMatchObject({ code: 'REMOTE_READ_FAILED', reason: '' })
+  })
+
   it('caps a runaway integration reason', async () => {
     const result = await failure(async () => ({ ok: false, status: 502, summary: 'x'.repeat(5_000), data: 'not an object' }))
 
