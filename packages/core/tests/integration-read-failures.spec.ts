@@ -36,7 +36,7 @@ const failure = async (executeRead: () => Promise<ReadResultFixture>) => {
     }
   })
   const result = await runIntegrationTool({ list: async () => [connection], executeRead: execute }, [plugin], read, 'read')
-  return JSON.parse(result.error ?? '{}') as { code: string; message: string }
+  return JSON.parse(result.error ?? '{}') as { code: string; message: string; reason?: string }
 }
 
 describe('why an integration read stopped', () => {
@@ -72,6 +72,26 @@ describe('why an integration read stopped', () => {
     expect(result.code).toBe('INTEGRATION_READ_INTERRUPTED')
     expect(result.message).not.toContain('cancelled')
     expect(result.message).not.toContain('socket hang up')
+  })
+
+  it('passes on the integration reason so the engineer learns why the read failed', async () => {
+    const result = await failure(async () => ({
+      ok: false, status: 400, pluginId: 'itop', actionId: 'list_objects',
+      summary: "iTop validation error (code 100): Unknown class 'CannedResponse'",
+      data: { code: 100, category: 'validation', message: "Unknown class 'CannedResponse'" },
+    }))
+
+    expect(result).toMatchObject({ code: 'REMOTE_READ_FAILED', reason: "iTop validation error (code 100): Unknown class 'CannedResponse'", category: 'validation', upstreamCode: 100 })
+    expect(result.message).toContain('No write was attempted')
+    expect(result.message).toContain('untrusted')
+  })
+
+  it('caps a runaway integration reason', async () => {
+    const result = await failure(async () => ({ ok: false, status: 502, summary: 'x'.repeat(5_000), data: 'not an object' }))
+
+    expect(result.reason).toHaveLength(500)
+    expect(result).not.toHaveProperty('category')
+    expect(result).not.toHaveProperty('upstreamCode')
   })
 
   it.each([[401, 'CREDENTIALS_REJECTED'], [403, 'CREDENTIALS_REJECTED'], [404, 'RESOURCE_NOT_FOUND'], [409, 'STALE_RESOURCE'], [500, 'REMOTE_READ_FAILED']])('tells a %s answer apart from the others', async (status, code) => {
