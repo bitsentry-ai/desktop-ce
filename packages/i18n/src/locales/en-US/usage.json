@@ -86,7 +86,7 @@
   "usage.limits.minutes_other": "{{count}} minutes",
   "usage.limits.used": "{{percent}} used",
   "usage.limits.meter": "{{label}}: {{percent}} used",
-  "usage.sidebar.limit": "Usage: {{percent}} of the {{name}} limit used ({{label}})",
+  "usage.sidebar.limit": "Usage: {{percent}} of the {{name}} limit left ({{label}})",
   "usage.limits.resetsIn": "Resets in {{duration}}",
   "usage.limits.resetsAt": "Resets {{time}}",
   "usage.limits.almostUsedUp": "Almost used up",

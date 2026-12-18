@@ -41,12 +41,12 @@ export function SidebarUsageBar({ usage }: SidebarUsageBarProps) {
   }
 
   const hot = isLimitNearCap(closest.window);
-  const used = percent(Math.round(closest.window.usedPercent) / 100);
-  const fill = Math.min(100, Math.max(0, closest.window.usedPercent));
+  const leftPercent = Math.min(100, Math.max(0, 100 - closest.window.usedPercent));
+  const left = percent(Math.round(leftPercent) / 100);
   const name = t("usage.sidebar.limit", {
     name: getCodingAgent(closest.provider).displayName,
     label: windowLabel(closest.window),
-    percent: used,
+    percent: left,
   });
   return (
     <Link
@@ -63,10 +63,10 @@ export function SidebarUsageBar({ usage }: SidebarUsageBarProps) {
           <i
             data-testid="sidebar-usage-fill"
             className={cn("absolute inset-y-0 left-0 rounded-full", hot && "bg-destructive", !hot && "bg-primary")}
-            style={{ width: `${String(fill)}%` }}
+            style={{ width: `${String(leftPercent)}%` }}
           />
         </div>
-        <span className="text-xs tabular-nums">{used}</span>
+        <span className="text-xs tabular-nums">{left}</span>
       </div>
     </Link>
   );
