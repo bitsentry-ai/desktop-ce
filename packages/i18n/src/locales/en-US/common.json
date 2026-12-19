@@ -525,6 +525,8 @@
   "common.incidents.runbookEditProposal": "Runbook edit proposal",
   "common.incidents.runbookResults": "Runbook results",
   "common.incidents.savedAs": "Saved as {{title}}",
+  "common.incidents.savedAsDraftNeedsReview": "Saved as a draft. These steps run only after someone submits them for review on the Runbooks page and an approver who did not write them approves them.",
+  "common.incidents.savedReadyToRun": "Ready to run. Every step only reads, so it did not need review.",
   "common.incidents.scrollToBottom": "Scroll to bottom",
   "common.incidents.selectModel": "Select model",
   "common.incidents.sendMessage": "Send message",

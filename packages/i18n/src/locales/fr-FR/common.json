@@ -525,6 +525,8 @@
   "common.incidents.runbookEditProposal": "Proposition de modification du runbook",
   "common.incidents.runbookResults": "Résultats du runbook",
   "common.incidents.savedAs": "Enregistré sous {{title}}",
+  "common.incidents.savedAsDraftNeedsReview": "Enregistré comme brouillon. Ces étapes ne s'exécutent qu'après leur envoi en revue depuis la page Runbooks et leur approbation par un approbateur qui ne les a pas écrites.",
+  "common.incidents.savedReadyToRun": "Prêt à être exécuté. Chaque étape ne fait que lire, il n'a donc pas eu besoin de revue.",
   "common.incidents.scrollToBottom": "Faire défiler vers le bas",
   "common.incidents.selectModel": "Sélectionner un modèle",
   "common.incidents.sendMessage": "Envoyer le message",

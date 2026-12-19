@@ -81,6 +81,15 @@ function OperationDiffApprovalCheckbox({
   );
 }
 
+function savedRunbookNoteKey(
+  proposal: RunbookAuthoringProposalReview,
+): string | null {
+  if (!proposal.saved) return null;
+  if (proposal.savedAs === "draft") return "common.incidents.savedAsDraftNeedsReview";
+  if (proposal.savedAs === "runnable") return "common.incidents.savedReadyToRun";
+  return null;
+}
+
 function withSavedTitle(proposalId: string, title: string) {
   return (previous: Record<string, string>) => ({ ...previous, [proposalId]: title });
 }
@@ -184,6 +193,7 @@ export function RunbookAuthoringProposalCards({
         const proposal =
           decisionStateByProposalId[initialProposal.proposalId] ?? liveProposalsById.get(initialProposal.proposalId) ?? initialProposal;
         const isPending = proposal.status === "pending_approval";
+        const savedNoteKey = savedRunbookNoteKey(proposal);
         const isBusy = pendingProposalId === proposal.proposalId;
         const revisionDraft = revisionDraftByProposalId[proposal.proposalId] ?? "";
         const riskLabels = [
@@ -303,6 +313,11 @@ export function RunbookAuthoringProposalCards({
                 <p className="truncate text-muted-foreground">
                   {proposal.proposedRunbook.title}
                 </p>
+                {savedNoteKey !== null && (
+                  <p className="text-xs text-muted-foreground">
+                    {t(savedNoteKey)}
+                  </p>
+                )}
               </div>
               {isPending && (
                 <div className="flex shrink-0 flex-wrap gap-1.5">
