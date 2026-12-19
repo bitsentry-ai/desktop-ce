@@ -14,7 +14,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { agentNoticeText } from "./agent-notice-text";
 import { getCodingAgent } from "../settings/codingAgentRegistry";
-import { isLimitNearCap, limitWindowElapsedPercent, limitWindowRemainingMs } from "./agent-limit-window";
+import { isLimitNearCap, limitWindowElapsedPercent, limitWindowLeftPercent, limitWindowRemainingMs } from "./agent-limit-window";
 import { useUsageFormatters } from "./use-usage-formatters";
 import { useLimitWindowLabel } from "./use-limit-window-label";
 
@@ -40,10 +40,11 @@ function LimitWindowRow({ window, label, nowMs }: { window: AgentLimitWindow; la
   const { percent, dateTime } = useFormatters();
   const formatters = useUsageFormatters();
   const hot = isLimitNearCap(window);
-  const used = percent(Math.round(window.usedPercent) / 100);
+  const fill = limitWindowLeftPercent(window);
+  const left = percent(fill / 100);
   const elapsed = limitWindowElapsedPercent(window, nowMs);
+  const evenPace = elapsed === null ? null : 100 - elapsed;
   const remaining = limitWindowRemainingMs(window, nowMs);
-  const fill = Math.min(100, Math.max(0, window.usedPercent));
   return (
     <div
       className="grid items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 sm:grid-cols-[170px_minmax(0,1fr)_130px]"
@@ -53,7 +54,7 @@ function LimitWindowRow({ window, label, nowMs }: { window: AgentLimitWindow; la
       <div>
         <div className="text-xs text-muted-foreground">{label}</div>
         <div className={cn("text-xl font-semibold leading-6 tabular-nums", hot && "text-[hsl(var(--destructive-text))]")}>
-          {t("usage.limits.used", { percent: used })}
+          {t("usage.limits.left", { percent: left })}
         </div>
       </div>
       <div
@@ -61,19 +62,19 @@ function LimitWindowRow({ window, label, nowMs }: { window: AgentLimitWindow; la
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(fill)}
-        aria-label={t("usage.limits.meter", { label, percent: used })}
+        aria-label={t("usage.limits.meter", { label, percent: left })}
         className="relative h-2.5 rounded-full bg-muted"
       >
         <i
           className={cn("absolute inset-y-0 left-0 rounded-full", hot && "bg-destructive", !hot && "bg-[hsl(var(--foreground)/0.8)]")}
           style={{ width: `${String(fill)}%` }}
         />
-        {elapsed !== null && (
+        {evenPace !== null && (
           <b
             data-testid="usage-limit-tick"
             aria-hidden="true"
             className="absolute -top-[3px] h-4 w-0.5 -translate-x-1/2 rounded-[1px] bg-foreground"
-            style={{ left: `${String(elapsed)}%` }}
+            style={{ left: `${String(evenPace)}%` }}
           />
         )}
       </div>

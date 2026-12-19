@@ -14,6 +14,11 @@ export function isLimitNearCap(window: AgentLimitWindow): boolean {
   return Math.round(window.usedPercent) >= LIMIT_NEAR_CAP_PERCENT;
 }
 
+/** What is left of a window, 0 to 100, from its rounded use, so the shown left and used always add up to 100. */
+export function limitWindowLeftPercent(window: AgentLimitWindow): number {
+  return Math.min(100, Math.max(0, 100 - Math.round(window.usedPercent)));
+}
+
 /**
  * How far through its window the limit is, 0 to 100, from when it resets and how long it lasts. Null when either is
  * unknown, so the meter shows no tick rather than a guessed one.

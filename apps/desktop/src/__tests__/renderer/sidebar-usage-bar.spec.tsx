@@ -82,14 +82,14 @@ describe('Sidebar usage bar', () => {
     expect(usage.getLimits).not.toHaveBeenCalled()
   })
 
-  it('shows the window closest to its cap and names the agent and the window', async () => {
+  it('shows what is left of the window closest to its cap and names the agent and the window', async () => {
     const usage = fakeUsage(ALL_ON, () => Promise.resolve(REPORT))
     renderBar(usage)
-    const link = await screen.findByRole('link', { name: 'Usage: 71% of the Codex limit used (Session · 5 hours)' })
-    expect(link.textContent).toContain('71%')
-    expect(link.getAttribute('title')).toBe('Usage: 71% of the Codex limit used (Session · 5 hours)')
+    const link = await screen.findByRole('link', { name: 'Usage: 29% of the Codex limit left (Session · 5 hours)' })
+    expect(link.textContent).toContain('29%')
+    expect(link.getAttribute('title')).toBe('Usage: 29% of the Codex limit left (Session · 5 hours)')
     expect(link.getAttribute('data-near-cap')).toBe('false')
-    expect(screen.getByTestId('sidebar-usage-fill').style.width).toBe('71%')
+    expect(screen.getByTestId('sidebar-usage-fill').style.width).toBe('29%')
     expect(usage.getLimits).toHaveBeenCalledWith({ refresh: false })
   })
 
@@ -99,7 +99,7 @@ describe('Sidebar usage bar', () => {
       { provider: 'claude_code', checkedAt: CHECKED_AT, windows: [{ id: 'fable', kind: 'weekly', usedPercent: 50, resetsAt: null, windowMinutes: null }] },
     ])
     renderBar(fakeUsage(ALL_ON, () => Promise.resolve(tie)))
-    expect(await screen.findByRole('link', { name: 'Usage: 50% of the Claude Code limit used (Weekly)' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Usage: 50% of the Claude Code limit left (Weekly)' })).toBeTruthy()
   })
 
   it('marks a window near its cap', async () => {
@@ -107,7 +107,7 @@ describe('Sidebar usage bar', () => {
       { provider: 'codex', checkedAt: CHECKED_AT, windows: [{ id: 'primary', kind: 'weekly', usedPercent: 96, resetsAt: null, windowMinutes: null }] },
     ])
     renderBar(fakeUsage(ALL_ON, () => Promise.resolve(near)))
-    const link = await screen.findByRole('link', { name: 'Usage: 96% of the Codex limit used (Weekly)' })
+    const link = await screen.findByRole('link', { name: 'Usage: 4% of the Codex limit left (Weekly)' })
     expect(link.getAttribute('data-near-cap')).toBe('true')
     expect(screen.getByTestId('sidebar-usage-fill').className).toContain('bg-destructive')
   })
@@ -123,7 +123,7 @@ describe('Sidebar usage bar', () => {
   it('shares one limits request with the Usage page', async () => {
     const usage = fakeUsage(ALL_ON, () => Promise.resolve(REPORT))
     const { openPage } = renderBar(usage)
-    expect(await screen.findByRole('link', { name: 'Usage: 71% of the Codex limit used (Session · 5 hours)' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Usage: 29% of the Codex limit left (Session · 5 hours)' })).toBeTruthy()
     openPage()
     expect(await screen.findByTestId('usage-limits-codex')).toBeTruthy()
     expect(usage.getLimits).toHaveBeenCalledTimes(1)
