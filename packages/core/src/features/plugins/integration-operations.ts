@@ -185,8 +185,10 @@ export class IntegrationOperationService {
     const now = new Date().toISOString();
     const report = await this.customerReportFor(threadId, runtime, { ...request, input }, meta);
     if (renewalOf === undefined) {
-      const previous = await this.previousProposal(threadId, runtime, { ...request, input }, meta, report);
-      if (previous !== undefined) return previous;
+      const { previous, closed } = await this.previousProposal(threadId, runtime, { ...request, input }, meta, report);
+      if (previous !== undefined && !proposalChangedNothing(previous.status)) return previous;
+      // Keyed by how many of these proposals closed, so concurrent retries agree on one new proposal.
+      if (previous !== undefined) return this.propose(threadId, request, meta, `retry:${String(closed)}`);
     }
     const linked = report === undefined ? undefined : await this.linkedCreate(report);
     if (linked !== undefined) return linked;
@@ -228,8 +230,12 @@ export class IntegrationOperationService {
 
   /** An identical earlier request answers a repeated submission. For a report, only the operation it points to counts. */
   private async previousProposal(threadId: string, runtime: IntegrationWriteRuntime, request: IntegrationWriteRequest, meta: IntegrationWriteMeta, report: CustomerReport | undefined) {
-    const previous = (await this.store.list(threadId)).filter((row) => row.connectionId === request.connectionId && row.target === runtime.connection.target && row.pluginId === runtime.plugin.id && row.actionId === request.actionId && row.ticketOperation === meta.ticketOperation && row.customerReport?.id === report?.id && JSON.stringify(canonical(row.input)) === JSON.stringify(canonical(request.input))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).find((row) => row.status !== "proposed" || (row.pluginVersion === runtime.plugin.version && row.connectionRevision === runtime.connection.revision));
-    return previous !== undefined && (report === undefined || previous.id === report.operationId) ? previous : undefined;
+    const same = (await this.store.list(threadId)).filter((row) => row.connectionId === request.connectionId && row.target === runtime.connection.target && row.pluginId === runtime.plugin.id && row.actionId === request.actionId && row.ticketOperation === meta.ticketOperation && row.customerReport?.id === report?.id && JSON.stringify(canonical(row.input)) === JSON.stringify(canonical(request.input))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const previous = same.find((row) => row.status !== "proposed" || (row.pluginVersion === runtime.plugin.version && row.connectionRevision === runtime.connection.revision));
+    return {
+      previous: previous !== undefined && (report === undefined || previous.id === report.operationId) ? previous : undefined,
+      closed: same.filter((row) => proposalChangedNothing(row.status)).length,
+    };
   }
 
   /** The earlier create to return instead of a new one; throws while its outcome is open or unknown. */
@@ -377,6 +383,14 @@ export function recoveryRead(operation: IntegrationOperation, externalId: string
  * version or verb, and the class rights check (webservices/rest.php, core/restservices.class.inc.php). Code 100 can
  * come after the object was written, so it is not here.
  */
+/**
+ * A proposal that was cancelled, or failed without writing, changed nothing remote. Asking again for the same content
+ * then proposes it anew instead of returning the closed proposal.
+ */
+export function proposalChangedNothing(status: IntegrationOperation["status"]): boolean {
+  return status === "cancelled" || status === "failed";
+}
+
 const ITOP_REFUSED_BEFORE_WRITE = new Set([1, 2, 3, 4, 5, 6, 10, 11]);
 const UNCONFIRMED = "The remote system did not confirm success. Inspect the remote resource before retrying.";
 

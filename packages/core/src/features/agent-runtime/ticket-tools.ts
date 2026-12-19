@@ -1,10 +1,11 @@
-import { jsonObjectSchema, jsonValueSchema } from "../../shared/json";
+import { isJsonObject, jsonObjectSchema, jsonValueSchema } from "../../shared/json";
 import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
 import { runIntegrationTool } from "./integration-tools";
 import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
 import { readItopTicketState } from "../plugins/read-itop-ticket-state";
+import { resolveTicketLookups } from "./resolve-ticket-lookups";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
 import type { ToolResult } from "./types";
 import type { IntegrationResource } from "../plugins/integration-resources";
@@ -14,7 +15,7 @@ const itopAttributeName = /^[A-Za-z]\w*$/;
 export const ticketOperationToolSchema = z.object({
   connectionId: z.uuid(),
   operation: z.enum(["create", "search", "read", "acknowledge", "assign", "internal_log", "public_log", "resolve", "close"]),
-  class: z.string().regex(/^[A-Za-z]\w*$/).max(100).optional().describe("iTop class, such as UserRequest, Incident, Problem or Change. Defaults to the class the connection maps, or UserRequest."),
+  class: z.string().regex(/^[A-Za-z]\w*$/).max(100).optional().describe("iTop class, such as UserRequest, Incident, Problem or Change. Defaults to the class the connection maps, or UserRequest. Leave it out unless the engineer names the class."),
   ticketId: z.string().min(1).max(100).optional().describe("Numeric external ID for writes; reads also accept a human ticket reference."),
   query: z.string().trim().min(1).max(300).optional(),
   limit: z.number().int().min(1).max(50).default(20),
@@ -191,7 +192,14 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
   if (report !== undefined && !("channel" in report)) return report;
   const request = mutationRequest(resolved, mapping, report);
   if (!("actionId" in request)) return request;
-  const { allowedStates, ...action } = request;
+  const { allowedStates, ...unresolvedAction } = request;
+  const suppliedFields = unresolvedAction.input.fields;
+  let action = unresolvedAction;
+  if (isJsonObject(suppliedFields)) {
+    const lookups = await resolveTicketLookups(context, plugins, input.connectionId, suppliedFields);
+    if ("refusal" in lookups) return lookups.refusal;
+    action = { ...unresolvedAction, input: { ...unresolvedAction.input, fields: lookups.fields } };
+  }
   let observedTicketState: ObservedTicketState | undefined;
   if (allowedStates !== undefined) {
     const observed = await checkTicketState(context, input, mapping, action.input.id, allowedStates, plugins);

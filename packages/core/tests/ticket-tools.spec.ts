@@ -39,6 +39,31 @@ const tickets = new Map([
   [staging, new Map([[12, { state: 'done', status: 'new' }]])],
 ])
 
+// People and organizations on the fake iTop. Its database compares text without regard to case, as iTop's MySQL does.
+const directory = new Map<string, Array<Record<string, string | number>>>([
+  ['Organization', [
+    { id: 1, name: 'BitSentry' }, { id: 3, name: 'PT Digima Asia' }, { id: 4, name: 'Bank Mandiri' }, { id: 5, name: 'Mandiri Sekuritas' },
+  ]],
+  ['Person', [
+    { id: 2, first_name: 'itop', name: 'poc' }, { id: 14, first_name: 'Ana', name: 'Lim', email: 'ana@example.com' }, { id: 90, first_name: 'Aji', name: 'Prayoga' },
+    { id: 67, first_name: 'Christian Windi', name: 'Utomo' }, { id: 13075, first_name: 'Christian Windi', name: 'Utomo' },
+  ]],
+])
+const condition = /^(\w+) (=|LIKE) '((?:[^'\\]|\\.)*)'$/
+function directoryQuery(query: string) {
+  const [, className, where] = /^SELECT (\w+) WHERE (.+)$/.exec(query) ?? []
+  const rows = directory.get(className ?? '') ?? []
+  const tests = (where ?? '').split(' AND ').map((part) => {
+    const [, key, operator, raw] = condition.exec(part) ?? []
+    const value = (raw ?? '').replace(/\\(.)/g, '$1').toLowerCase()
+    return (row: Record<string, string | number>) => {
+      const actual = String(row[key ?? ''] ?? '').toLowerCase()
+      return operator === '=' ? actual === value : actual.includes(value.replace(/^%|%$/g, ''))
+    }
+  })
+  return { className: className ?? '', rows: rows.filter((row) => tests.every((test) => test(row))) }
+}
+
 const itopFieldType = (key: string) => {
   if (key === 'fields') return 'json' as const
   return ['id', 'limit', 'page'].includes(key) ? 'number' as const : 'string' as const
@@ -70,6 +95,13 @@ function remote(resources?: IntegrationResource[]) {
       ...(resources === undefined ? {} : { listResources: async () => resources }),
       executeRead: async (request: IntegrationActionInput, _expected?: unknown, options?: IntegrationReadOptions) => {
         received.push({ connectionId: request.connectionId, actionId: request.actionId, id: request.input.id, options })
+        if (request.actionId === 'list_objects' && typeof request.input.query === 'string' && /^SELECT (Organization|Person) /.test(request.input.query)) {
+          const found = directoryQuery(request.input.query)
+          const objects = Object.fromEntries(found.rows.slice(0, Number(request.input.limit ?? 25)).map(({ id, ...fields }) => [
+            `${found.className}::${String(id)}`, { code: 0, key: String(id), class: found.className, fields: { ...fields, friendlyname: Object.values(fields).join(' ') } },
+          ]))
+          return { pluginId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects } }
+        }
         const id = Number(request.input.id)
         const ticket = tickets.get(request.connectionId)?.get(id)
         if (request.actionId !== 'get_object' || ticket === undefined) {
@@ -113,6 +145,30 @@ describe('ticket operations', () => {
 
     expect(error).toBeUndefined()
     expect(preview).toMatchObject({ requiresApproval: true, input: { class: 'Incident', fields } })
+  })
+
+  it('finds the one organization a short name points to, so the create does not fail in iTop', async () => {
+    const { context } = remote()
+    const fields = { title: 'Upgrade add new compute node', org_id: { name: 'digima' }, caller_id: { first_name: 'aji', name: 'prayoga' } }
+
+    const { error, preview } = await run(context, { connectionId: production, operation: 'create', fields })
+
+    expect(error).toBeUndefined()
+    expect(preview).toMatchObject({ input: { class: 'UserRequest', fields: { ...fields, org_id: { name: 'PT Digima Asia' } } } })
+  })
+
+  it('asks which record is meant, with names, when a lookup matches several or none, and proposes nothing', async () => {
+    const { context } = remote()
+    const create = (fields: JsonInputObject) => run(context, { connectionId: production, operation: 'create', fields: { title: 'x', caller: 2, ...fields } })
+
+    await expect(create({ org_id: { name: 'mandiri' } })).resolves.toEqual({ preview: undefined, error: expect.objectContaining({
+      code: 'CLARIFICATION_REQUIRED', fields: ['org_id'],
+      candidates: [{ field: 'org_id', id: 4, name: 'Bank Mandiri' }, { field: 'org_id', id: 5, name: 'Mandiri Sekuritas' }],
+    }) })
+    await expect(create({ agent_id: { first_name: 'christian windi', name: 'utomo' } })).resolves.toMatchObject({ error: {
+      fields: ['agent_id'], candidates: [{ id: 67, name: 'Christian Windi Utomo' }, { id: 13075, name: 'Christian Windi Utomo' }],
+    } })
+    await expect(create({ org_id: { name: 'nowhere' } })).resolves.toMatchObject({ preview: undefined, error: { code: 'CLARIFICATION_REQUIRED', fields: ['org_id'], candidates: [] } })
   })
 
   it('refuses a write on the parent Ticket class, named or taken from a linked card', async () => {
