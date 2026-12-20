@@ -22,7 +22,6 @@ export interface ArtifactsPanelSummary {
   /** Ticket actions and runbook drafts that await a decision, sorted. The host notices a new one by an ID it has not seen for this incident. */
   pendingIds: string[];
 }
-export const EMPTY_ARTIFACTS_SUMMARY: ArtifactsPanelSummary = { total: 0, needYou: 0, runbookCount: 0, pendingIds: [] };
 
 export interface ArtifactsPanelState {
   open: boolean;

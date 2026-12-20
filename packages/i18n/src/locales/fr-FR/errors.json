@@ -16,9 +16,6 @@
   "errors.offlineSync.failedToSync": "Échec de la synchronisation des données",
   "errors.passkey.failedToDelete": "Impossible de supprimer la clé d'accès. Veuillez réessayer.",
   "errors.passkey.failedToLoad": "Échec du chargement des clés d'accès",
-  "errors.passkeyLogin.operationTimedOut": "Le délai d'attente de l'opération a expiré. Veuillez réessayer.",
-  "errors.passkeyRegister.deviceUnsupportedOptions": "L'appareil ne prend pas en charge les options demandées.",
-  "errors.passkeyRegister.operationTimedOut": "Le délai d'attente de l'opération a expiré. Veuillez réessayer.",
   "errors.profile.failedToRegenerate": "Échec de la régénération des codes de secours",
   "errors.profile.failedToUpdate": "Échec de la mise à jour du profil",
   "errors.profile.invalidTotpCode": "Le code TOTP doit comporter exactement 6 chiffres",
@@ -27,6 +24,5 @@
   "errors.totpLogin.invalidTotpCode": "Veuillez saisir un code TOTP valide à 6 chiffres",
   "errors.totpSetup.failedToCopyBackupCodes": "Échec de la copie des codes de secours",
   "errors.totpSetup.failedToCopyToClipboard": "Échec de la copie dans le presse-papiers",
-  "errors.userManagement.failedToLoad": "Impossible de charger les utilisateurs. Veuillez réessayer ultérieurement.",
-  "errors.validation.fillAllFields": "Veuillez remplir tous les champs"
+  "errors.userManagement.failedToLoad": "Impossible de charger les utilisateurs. Veuillez réessayer ultérieurement."
 }

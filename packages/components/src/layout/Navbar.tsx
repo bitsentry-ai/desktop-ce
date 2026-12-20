@@ -7,11 +7,7 @@ import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
-import {
-  useAppLogout,
-  useAuthSession,
-  useRunbooksService,
-} from "../services/hooks";
+import { useAuthSession, useRunbooksService } from "../services/hooks";
 import { useBitsentryServices, useRunbookPermissions } from "../services/context";
 import {
   getDesktopApi,
@@ -20,15 +16,10 @@ import {
 } from "../services/desktop-api";
 import {
   Settings,
-  Search,
-  User,
-  LogOut,
   ChevronDown,
   ChevronRight,
   ShieldAlert,
   BookOpen,
-  Ticket,
-  CheckCircle2,
   Archive,
   FileText,
   Trash2,
@@ -49,7 +40,6 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
-import { useNavbarSubNavigation } from "./useNavbarSubNavigation";
 import { PaletteSearchButton } from "../shortcuts/PaletteSearchButton";
 import { BitSentryLogo } from "./BitSentryLogo";
 import { SidebarUsageBar } from "../usage/SidebarUsageBar";
@@ -127,7 +117,6 @@ type NavItem = {
   icon: React.ElementType;
   labelKey: string;
   href: string;
-  restrictedTo?: number[];
   desktopOnly?: boolean;
 };
 
@@ -588,7 +577,6 @@ const desktopPlatform = desktopApi?.platform?.os;
 const isDesktopMac = isDesktop && desktopPlatform === "darwin";
 
 const primaryNav: NavItem[] = [
-  { icon: Search, labelKey: "navigation.navbar.diagnosis", href: "/diagnosis" },
   {
     icon: ShieldAlert,
     labelKey: "navigation.navbar.incidents",
@@ -603,81 +591,14 @@ const primaryNav: NavItem[] = [
     desktopOnly: true,
   },
   { icon: FileText, labelKey: "navigation.navbar.results", href: "/results" },
-  // Ticket/Resolution are Dashboard-only surfaces. They remain in primaryNav so
-  // the web Dashboard renders them, and are listed in desktopHiddenHrefs below so
-  // the desktop CE app hides them.
-  {
-    icon: Ticket,
-    labelKey: "navigation.navbar.ticketManagement",
-    href: "/tickets",
-  },
-  {
-    icon: CheckCircle2,
-    labelKey: "navigation.navbar.resolutionManagement",
-    href: "/resolution",
-  },
 ];
-
-const bottomNav: NavItem[] = [
-  { icon: User, labelKey: "navigation.navbar.profile", href: "/profile" },
-  {
-    icon: Settings,
-    labelKey: "navigation.navbar.adminSettings",
-    href: "/settings",
-    restrictedTo: [1],
-  },
-  {
-    icon: Settings,
-    labelKey: "navigation.navbar.settings",
-    href: "/app-settings",
-  },
-];
-
-const adminSettingsSections = [
-  { labelKey: "navigation.navbar.systemSettings", hash: "system" },
-  { labelKey: "navigation.navbar.userManagement", hash: "users" },
-  { labelKey: "navigation.navbar.externalSources", hash: "external-sources" },
-  { labelKey: "navigation.navbar.globalVariables", hash: "global-variables" },
-  { labelKey: "navigation.navbar.llmProviders", hash: "llm-providers" },
-  { labelKey: "navigation.navbar.dataPolicy", hash: "data-policy" },
-  { labelKey: "navigation.navbar.help", hash: "help" },
-  { labelKey: "navigation.navbar.about", hash: "about" },
-] as const;
-
-const appSettingsSections = [
-  { labelKey: "navigation.navbar.appearance", hash: "appearance" },
-  { labelKey: "navigation.navbar.plugins", hash: "plugins" },
-  { labelKey: "navigation.navbar.globalVariables", hash: "global-variables" },
-  { labelKey: "navigation.navbar.codingAgents", hash: "coding-agents" },
-  { labelKey: "common.shortcuts.title", hash: "shortcuts" },
-  { labelKey: "navigation.navbar.help", hash: "help" },
-] as const;
-
-const profileSections = [
-  { labelKey: "common.profile.overview", hash: "overview" },
-  { labelKey: "common.systemSettings.sessionSecurity", hash: "sessions" },
-] as const;
 
 export type SettingsSectionLink = {
   labelKey: string;
   hash: string;
 };
 
-const filterByRole = (items: NavItem[], roleId?: number) =>
-  items.filter((item) => {
-    if (item.desktopOnly === true && !isDesktop) return false;
-    if (item.restrictedTo === undefined) return true;
-    if (roleId === undefined) return false;
-    return item.restrictedTo.includes(roleId);
-  });
-const webHiddenHrefs = new Set(["/app-settings"]);
-const desktopHiddenHrefs = new Set([
-  "/profile",
-  "/settings",
-  "/diagnosis",
-  "/tickets",
-  "/resolution",
-]);
+const visiblePrimary = primaryNav.filter((item) => item.desktopOnly !== true || isDesktop);
 
 function subscribeToDebugState(notify: () => void) {
   window.addEventListener("storage", notify);
@@ -780,7 +701,6 @@ function UpdateIslandButton() {
 }
 
 interface NavbarProps {
-  adminSettingsExtraSections?: readonly SettingsSectionLink[];
   appSettingsExtraSections?: readonly SettingsSectionLink[];
 }
 
@@ -810,10 +730,7 @@ function useRailEscapeRef(setRailOpenFor: (path: string | null) => void) {
   }, [setRailOpenFor]);
 }
 
-const Navbar = ({
-  adminSettingsExtraSections = [],
-  appSettingsExtraSections = [],
-}: NavbarProps) => {
+const Navbar: React.FC<NavbarProps> = () => {
   if (!navbarInstalled) throw new Error("installNavbar(queryClient, services) must run at app startup before Navbar renders");
   const { t } = useTranslation();
   const formatters = useFormatters();
@@ -832,11 +749,8 @@ const Navbar = ({
   const navigate = useNavigate();
   const currentPath = location.pathname;
   const { user } = useAuthSession();
-  const logout = useAppLogout();
   const runbooks = useRunbooksService();
   const services = useBitsentryServices();
-  const subNavigation = useNavbarSubNavigation();
-  const userRoleId = user?.role?.id;
 
   // Persist across remounts: pages such as Incidents render a separate
   // DashboardLayout for list and detail views, so a nav click that also
@@ -974,17 +888,6 @@ const Navbar = ({
     if (opening) loadNavbarIncidents?.(currentPath);
   };
 
-  let hiddenHrefs = webHiddenHrefs;
-  if (isDesktop) {
-    hiddenHrefs = desktopHiddenHrefs;
-  }
-  const visiblePrimary = filterByRole(primaryNav, userRoleId).filter(
-    (item) => !hiddenHrefs.has(item.href),
-  );
-  const visibleBottom = filterByRole(bottomNav, userRoleId).filter(
-    (item) => !hiddenHrefs.has(item.href),
-  );
-
   return (
     <nav
       ref={railExpanded ? navRef : undefined}
@@ -1029,17 +932,10 @@ const Navbar = ({
 
       <div className="flex flex-col gap-1 px-3 pt-3 flex-grow overflow-y-auto">
         {visiblePrimary.map((item) => {
-          const isDiagnosis = item.href === "/diagnosis";
           const isIncidents = item.href === "/incidents";
           const isRunbooks = item.href === "/runbooks";
           const isResultsNav = item.href === "/results";
-          const itemSubNavigation = subNavigation[item.href];
-          const hasSubNav =
-            (!isDesktop && isDiagnosis) ||
-            isIncidents ||
-            isRunbooks ||
-            isResultsNav ||
-            (!isDesktop && itemSubNavigation !== undefined);
+          const hasSubNav = isIncidents || isRunbooks || isResultsNav;
           const accordionKey = item.href;
           const isOpen = openAccordions.has(accordionKey);
           const canShowSubNav = hasSubNav && isOpen;
@@ -1078,37 +974,6 @@ const Navbar = ({
                   <PrimaryChevron size={14} className="bs-sidebar-label text-muted-foreground" />
                 )}
               </Link>
-
-              {/* Diagnosis Sub-Navigation */}
-              {canShowSubNav &&
-                isDiagnosis &&
-                (() => {
-                  const currentTab =
-                    new URLSearchParams(location.search).get("tab") ??
-                    "records";
-                  const subItems = [
-                    {
-                      tab: "records",
-                      label: t("dashboard.index.records"),
-                    },
-                    {
-                      tab: "activity",
-                      label: t("dashboard.index.activity"),
-                    },
-                  ];
-                  return (
-                    <SidebarSection>
-                      {subItems.map((sub) => (
-                        <SidebarRow
-                          key={`diagnosis-sub-${sub.tab}`}
-                          to={`/diagnosis?tab=${sub.tab}`}
-                          title={sub.label}
-                          active={currentPath === "/diagnosis" && currentTab === sub.tab}
-                        />
-                      ))}
-                    </SidebarSection>
-                  );
-                })()}
 
               {/* Incidents Sub-Navigation */}
               {canShowSubNav &&
@@ -1152,8 +1017,6 @@ const Navbar = ({
                   );
                 })()}
 
-              {canShowSubNav && itemSubNavigation}
-
             </React.Fragment>
           );
         })}
@@ -1176,94 +1039,6 @@ const Navbar = ({
               <SidebarUsageBar usage={desktopApi?.agentUsage} />
             </div>
           </>
-        )}
-        {!isDesktop && visibleBottom.map((item) => {
-          const isAdminSettingsItem = item.href === "/settings";
-          const isAppSettingsItem = item.href === "/app-settings";
-          const isProfileItem = item.href === "/profile";
-          // App settings lists its sections inside the page, so the sidebar item is a plain link.
-          const isSettingsItem = isAdminSettingsItem || isProfileItem;
-          const isActive = currentPath === item.href;
-          const accordionKey = item.href;
-          const isOpen = openAccordions.has(accordionKey);
-          let settingsSections: readonly SettingsSectionLink[] = [];
-          if (isAdminSettingsItem) {
-            settingsSections = [
-              ...adminSettingsSections,
-              ...adminSettingsExtraSections,
-            ];
-          } else if (isAppSettingsItem) {
-            settingsSections = [
-              ...appSettingsSections,
-              ...appSettingsExtraSections,
-            ];
-          } else if (isProfileItem) {
-            settingsSections = profileSections;
-          }
-          let SettingsChevron: React.ElementType | null = null;
-          if (isSettingsItem) {
-            SettingsChevron = ChevronRight;
-            if (isOpen) {
-              SettingsChevron = ChevronDown;
-            }
-          }
-
-          const bottomTourKey =
-            item.href.replace(/^\//, "").replace(/\//g, "-") || "home";
-
-          return (
-            <React.Fragment key={item.href}>
-              <Link
-                to={item.href}
-                data-tour={`nav-${bottomTourKey}`}
-                onClick={() => {
-                  if (isSettingsItem) {
-                    toggleAccordion(accordionKey);
-                  }
-                }}
-                title={t(item.labelKey)}
-                className={cn("nav-item", isActive && "active")}
-              >
-                <item.icon size={16} />
-                <span className="bs-sidebar-label flex-1">{t(item.labelKey)}</span>
-                {SettingsChevron !== null && (
-                  <SettingsChevron
-                    size={14}
-                    className="bs-sidebar-label text-muted-foreground"
-                  />
-                )}
-              </Link>
-
-              {isSettingsItem && isOpen && (
-                <SidebarSection>
-                  {settingsSections.map(({ labelKey, hash }, index) => (
-                    <SidebarRow
-                      key={hash}
-                      to={`${item.href}#${hash}`}
-                      title={t(labelKey)}
-                      active={
-                        currentPath === item.href &&
-                        (location.hash === `#${hash}` ||
-                          (!location.hash && index === 0))
-                      }
-                    />
-                  ))}
-                </SidebarSection>
-              )}
-            </React.Fragment>
-          );
-        })}
-
-        {!isDesktop && (
-          <button
-            onClick={() => {
-              logout();
-            }}
-            className="nav-item"
-          >
-            <LogOut size={16} />
-            <span>{t("navigation.navbar.logOut")}</span>
-          </button>
         )}
       </div>
 

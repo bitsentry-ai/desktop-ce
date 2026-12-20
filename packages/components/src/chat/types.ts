@@ -58,12 +58,6 @@ export type ToolCallCard = {
   progress?: string;
 }
 
-export interface StreamDeltaRecord {
-  timestamp: string;
-  text: string;
-  kind?: "text" | "command_output";
-}
-
 export interface AgentThreadTokenUsage {
   kind?: "estimate" | "actual";
   observedAt?: string;
@@ -271,11 +265,6 @@ export const ACCESS_LEVEL_DESCRIPTIONS: Record<AccessLevel, string> = {
 export type InteractionMode = z.infer<typeof interactionModeSchema>
 export const DEFAULT_INTERACTION_MODE: InteractionMode = 'default'
 
-export const INTERACTION_MODE_LABELS: Record<InteractionMode, string> = {
-  default: 'common.modeToggle.build',
-  plan: 'common.modeToggle.plan',
-}
-
 // ---------------------------------------------------------------------------
 // Option Descriptors — re-exported from modelCatalog to avoid duplication
 // ---------------------------------------------------------------------------
@@ -286,23 +275,3 @@ export type {
   ComposerBooleanOption as BooleanOptionDescriptor,
   ComposerOptionDescriptor as OptionDescriptor,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
-
-// ---------------------------------------------------------------------------
-// Well-known option IDs
-// ---------------------------------------------------------------------------
-
-/**
- * Standard option IDs used across the codebase. These match the IDs used in
- * model-catalog.json composerOptions and are checked by the toolbar to decide
- * which controls to render.
- */
-export const OPTION_IDS = {
-  /** Reasoning effort level (select: low/medium/high/xhigh/max/ultrathink) */
-  EFFORT: 'effort',
-  /** Context window size (select: 200k/1M) */
-  CONTEXT_WINDOW: 'contextWindow',
-  /** Simple thinking toggle for models without granular effort (boolean) */
-  THINKING: 'thinking',
-  /** Fast mode for models that support it (boolean) */
-  FAST_MODE: 'fastMode',
-} as const

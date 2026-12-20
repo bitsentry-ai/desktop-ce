@@ -16,9 +16,6 @@
   "errors.offlineSync.failedToSync": "数据同步失败",
   "errors.passkey.failedToDelete": "密钥删除失败，请重试。",
   "errors.passkey.failedToLoad": "加载通行密钥失败",
-  "errors.passkeyLogin.operationTimedOut": "操作已超时。请重试。",
-  "errors.passkeyRegister.deviceUnsupportedOptions": "该设备不支持所请求的选项。",
-  "errors.passkeyRegister.operationTimedOut": "操作已超时。请重试。",
   "errors.profile.failedToRegenerate": "重新生成备用码失败",
   "errors.profile.failedToUpdate": "更新个人资料失败",
   "errors.profile.invalidTotpCode": "TOTP 验证码必须恰好为 6 位数字",
@@ -27,6 +24,5 @@
   "errors.totpLogin.invalidTotpCode": "请输入有效的 6 位 TOTP 验证码。",
   "errors.totpSetup.failedToCopyBackupCodes": "备份码复制失败",
   "errors.totpSetup.failedToCopyToClipboard": "复制到剪贴板失败",
-  "errors.userManagement.failedToLoad": "加载用户失败，请稍后重试。",
-  "errors.validation.fillAllFields": "请填写所有字段"
+  "errors.userManagement.failedToLoad": "加载用户失败，请稍后重试。"
 }
