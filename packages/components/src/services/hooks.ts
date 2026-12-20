@@ -3,15 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 import type {
-  ActivityTimelineQuery,
-  AuditLogQuery,
   CreateErrorSourceInput,
   DiagnosisResultsResponse,
   UpdateErrorSourceInput,
   DiagnosisQuery,
   LogLevelThreshold,
   RunbooksServicePort,
-  UsersQuery,
 } from './contracts';
 import { useBitsentryServices } from './context';
 import { CE_QUERY_KEY_PREFIX } from './ceQueryKeyPrefix';
@@ -33,45 +30,15 @@ const queryKeys = {
   diagnosisRoot: [CE_QUERY_KEY_PREFIX, 'diagnosis'] as const,
   diagnosisResults: (params: DiagnosisQuery = {}) =>
     [...queryKeys.diagnosisRoot, 'results', params] as const,
-  analyticsRoot: [CE_QUERY_KEY_PREFIX, 'analytics'] as const,
-  activityTimeline: (params: ActivityTimelineQuery = {}) =>
-    [...queryKeys.analyticsRoot, 'activity-timeline', params] as const,
-  securityDomains: () => [...queryKeys.analyticsRoot, 'security-domains'] as const,
-  threatIntelligence: () =>
-    [...queryKeys.analyticsRoot, 'threat-intelligence'] as const,
-  recentThreats: (hours = 1) =>
-    [...queryKeys.analyticsRoot, 'recent-threats', hours] as const,
-
-  vulnerabilitiesRoot: [CE_QUERY_KEY_PREFIX, 'vulnerabilities'] as const,
-  vulnerabilityTimeline: (id: string) =>
-    [...queryKeys.vulnerabilitiesRoot, 'timeline', id] as const,
 
   settingsRoot: [CE_QUERY_KEY_PREFIX, 'settings'] as const,
   systemSettings: () => [...queryKeys.settingsRoot, 'system'] as const,
-  securitySettings: () => [...queryKeys.settingsRoot, 'security'] as const,
   globalVariablesRoot: [CE_QUERY_KEY_PREFIX, 'global-variables'] as const,
   globalVariables: () => [...queryKeys.globalVariablesRoot, 'list'] as const,
-
-  usersRoot: [CE_QUERY_KEY_PREFIX, 'users'] as const,
-  users: (params: UsersQuery = {}) => [...queryKeys.usersRoot, 'list', params] as const,
-
-  auditLogsRoot: [CE_QUERY_KEY_PREFIX, 'audit-logs'] as const,
-  auditLogs: (params: AuditLogQuery = {}) =>
-    [...queryKeys.auditLogsRoot, 'list', params] as const,
-  auditLogsExport: (params: AuditLogQuery = {}) =>
-    [...queryKeys.auditLogsRoot, 'export', params] as const,
-
-  authRoot: [CE_QUERY_KEY_PREFIX, 'auth'] as const,
-  currentUser: () => [...queryKeys.authRoot, 'current-user'] as const,
-  totpStatus: () => [...queryKeys.authRoot, 'totp-status'] as const,
-  passkeys: () => [...queryKeys.authRoot, 'passkeys'] as const,
 
   pluginsRoot: [CE_QUERY_KEY_PREFIX, 'plugins'] as const,
   pluginsList: () => [...queryKeys.pluginsRoot, 'list'] as const,
   pluginsAvailable: () => [...queryKeys.pluginsRoot, 'available'] as const,
-  pluginDetail: (pluginId: string) => [...queryKeys.pluginsRoot, 'detail', pluginId] as const,
-  pluginStoredAuth: (pluginId: string) =>
-    [...queryKeys.pluginsRoot, 'stored-auth', pluginId] as const,
 
   errorSourcesRoot: [CE_QUERY_KEY_PREFIX, 'error-sources'] as const,
   errorSourcesList: () => [...queryKeys.errorSourcesRoot, 'list'] as const,

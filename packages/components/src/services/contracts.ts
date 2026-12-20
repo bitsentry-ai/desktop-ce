@@ -79,11 +79,6 @@ export interface DiagnosisFilterOptions {
   sort_order: "asc" | "desc";
 }
 
-export interface ActivityTimelineQuery {
-  limit?: number;
-  type?: string;
-}
-
 export interface UsersQuery {
   page?: number;
   limit?: number;
