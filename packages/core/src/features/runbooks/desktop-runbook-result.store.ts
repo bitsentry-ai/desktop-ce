@@ -75,18 +75,37 @@ export interface DesktopRunbookResultDatabase {
   $transaction?<T>(operation: () => Promise<T>): Promise<T>
 }
 
+interface PersistedSnapshotSummary {
+  status: RunbookExecutionSnapshot['status']
+  snapshotVersion: RunbookExecutionSnapshot['snapshotVersion']
+  stepStatuses: string[]
+}
+
+interface PersistedSnapshotWrite {
+  json: string
+  summary: PersistedSnapshotSummary
+}
+
+function summarizeSnapshot(snapshot: RunbookExecutionSnapshot): PersistedSnapshotSummary {
+  return {
+    status: snapshot.status,
+    snapshotVersion: snapshot.snapshotVersion,
+    stepStatuses: snapshot.steps.map((step) => step.status),
+  }
+}
+
 function isStateTransitionSnapshot(
-  current: RunbookExecutionRecord,
+  current: PersistedSnapshotSummary,
   next: RunbookExecutionSnapshot,
 ): boolean {
   if (current.status !== next.status || isTerminalExecutionStatus(next.status)) {
     return true
   }
-  if (current.steps.length !== next.steps.length) {
+  if (current.stepStatuses.length !== next.steps.length) {
     return true
   }
   for (let index = 0; index < next.steps.length; index += 1) {
-    if (current.steps[index]?.status !== next.steps[index]?.status) {
+    if (current.stepStatuses[index] !== next.steps[index]?.status) {
       return true
     }
   }
@@ -211,6 +230,7 @@ type ExecutionControlRow = DesktopRunbookResultRow & {
 
 export class SqliteRunbookResultStore implements RunbookResultPersistence {
   private transactionQueue: Promise<void> = Promise.resolve()
+  private readonly lastWrites = new Map<string, PersistedSnapshotWrite>()
 
   constructor(private readonly db: DesktopRunbookResultDatabase) {}
 
@@ -283,14 +303,14 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     resultId: string,
     snapshot: RunbookExecutionSnapshot,
   ): Promise<void> {
-    await this.persistExecutionSnapshot(resultId, snapshot)
-    await this.assertSessionRowMatchesSnapshot(resultId, snapshot)
+    const json = await this.persistExecutionSnapshot(resultId, snapshot)
+    await this.assertSessionRowMatchesSnapshot(resultId, snapshot, json)
   }
 
   private async persistExecutionSnapshot(
     resultId: string,
     snapshot: RunbookExecutionSnapshot,
-  ): Promise<void> {
+  ): Promise<string> {
     if (isTerminalExecutionStatus(snapshot.status) && snapshot.completedAt === undefined) {
       throw new Error(
         `Runbook execution '${snapshot.executionId}' terminal snapshot is missing completedAt`,
@@ -298,12 +318,14 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     }
 
     const updatedAt = new Date().toISOString()
+    const json = JSON.stringify(snapshot)
+    this.lastWrites.delete(resultId)
     const updateResult = await this.db.investigationSession.updateMany({
       where: snapshotSessionWhere(resultId, snapshot),
       data: {
         status: snapshot.status,
         completedAt: snapshot.completedAt ?? null,
-        executionSnapshotJson: JSON.stringify(snapshot),
+        executionSnapshotJson: json,
         updatedAt,
       },
     })
@@ -312,12 +334,27 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         `Runbook execution '${snapshot.executionId}' snapshot could not update its session row monotonically`,
       )
     }
+    if (!isTerminalExecutionStatus(snapshot.status)) {
+      this.lastWrites.set(resultId, { json, summary: summarizeSnapshot(snapshot) })
+    }
+    return json
+  }
+
+  private async readPersistedSnapshotSummary(resultId: string): Promise<PersistedSnapshotSummary | null> {
+    const row = await this.db.investigationSession.findUnique({ where: { id: resultId } })
+    const lastWrite = this.lastWrites.get(resultId)
+    if (lastWrite !== undefined && isRecord(row) && row.executionSnapshotJson === lastWrite.json) {
+      return lastWrite.summary
+    }
+    const current = parseRowExecutionSnapshot(row)
+    return current === null ? null : summarizeSnapshot(current)
   }
 
   async applyExecutionSnapshotEvent(
     resultId: string,
     input: ApplyExecutionSnapshotEventInput,
   ): Promise<ExecutionSnapshotEventOutcome> {
+    let writtenJson: string | undefined
     const outcome = await this.inTransaction(async () => {
       const existing = await this.db.$queryRaw<{ eventId: string }>`
         SELECT "eventId"
@@ -330,7 +367,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         return 'duplicate'
       }
 
-      const current = await this.getExecutionSnapshotByResultId(resultId)
+      const current = await this.readPersistedSnapshotSummary(resultId)
       if (
         current === null ||
         current.snapshotVersion !== input.expectedSnapshotVersion ||
@@ -340,7 +377,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
       }
 
       const stateTransition = isStateTransitionSnapshot(current, input.snapshot)
-      await this.persistExecutionSnapshot(resultId, input.snapshot)
+      writtenJson = await this.persistExecutionSnapshot(resultId, input.snapshot)
       if (input.heartbeat !== undefined && !isTerminalExecutionStatus(input.snapshot.status)) {
         await this.touchExecutionHeartbeat(
           input.snapshot.executionId,
@@ -383,7 +420,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     if (outcome === 'accepted') {
       // Verification is deliberately post-commit. A diagnostic mismatch must
       // never roll back a valid terminal row and its accepted event journal.
-      await this.assertSessionRowMatchesSnapshot(resultId, input.snapshot)
+      await this.assertSessionRowMatchesSnapshot(resultId, input.snapshot, writtenJson)
     }
 
     return outcome
@@ -659,6 +696,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     session: DbRow,
     completedAt: string,
   ): Promise<void> {
+    this.lastWrites.delete(resultId)
     const startedAt = asString(session.startedAt)
     const startedAtField: OptionalStartedAt = {}
     if (startedAt.length > 0) startedAtField.startedAt = startedAt
@@ -678,6 +716,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     resultId: string,
     snapshot: RunbookExecutionSnapshot,
   ): Promise<void> {
+    this.lastWrites.delete(resultId)
     if (snapshot.completedAt === undefined) {
       throw new Error(
         `Runbook execution '${snapshot.executionId}' terminal snapshot is missing completedAt`,
@@ -706,14 +745,23 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
   private async assertSessionRowMatchesSnapshot(
     resultId: string,
     snapshot: RunbookExecutionSnapshot,
+    writtenJson?: string,
   ): Promise<void> {
     const row = await this.db.investigationSession.findUnique({
       where: { id: resultId },
     })
-    const persistedSnapshot = parseRowExecutionSnapshot(row)
     const rowStatus = asString(row?.status)
     const rowCompletedAt = asIsoTimestamp(row?.completedAt)
     const expectedCompletedAt = asIsoTimestamp(snapshot.completedAt)
+    if (
+      writtenJson !== undefined &&
+      row?.executionSnapshotJson === writtenJson &&
+      rowStatus === snapshot.status &&
+      rowCompletedAt === expectedCompletedAt
+    ) {
+      return
+    }
+    const persistedSnapshot = parseRowExecutionSnapshot(row)
 
     if (
       rowStatus !== snapshot.status ||

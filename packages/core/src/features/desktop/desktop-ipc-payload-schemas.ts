@@ -431,12 +431,6 @@ export function createDesktopIpcPayloadValidator(
     "globals:delete": z.object({
       id: z.string().min(1),
     }),
-    "settings:initializeDefaults": z
-      .object({
-        userId: z.number().int().positive().optional(),
-      })
-      .optional()
-      .default({}),
     "agent:start": z.looseObject({
       prompt: z.string().min(1).max(CHAT_MESSAGE_MAX_LENGTH),
       timeoutMs: z.number().int().positive().max(300000).optional(),

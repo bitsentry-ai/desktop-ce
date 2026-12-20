@@ -13,7 +13,6 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
-  powerMonitor,
   safeStorage,
   session,
   shell,
@@ -299,10 +298,9 @@ const getBrowserWindow = (): BrowserWindow | null =>
   desktopShell.mainWindow as BrowserWindow | null
 const formatStartupError = formatDesktopStartupError
 const writeStartupDiagnosticsArtifact = (
-  desktopServices: DesktopServices,
   localDispatcher: DesktopIpcDispatcher,
 ) =>
-  writeDesktopStartupDiagnosticsArtifact(app, desktopServices, localDispatcher).catch((error: unknown) => {
+  writeDesktopStartupDiagnosticsArtifact(app, localDispatcher).catch((error: unknown) => {
     log.warn(String(error))
   })
 
@@ -416,9 +414,6 @@ const createWindow = async () => {
           await agentUsage?.destroy()
           agentUsage = null
           await stopDesktopErrorSourcesSyncScheduler()
-          if (services !== null) {
-            await services.jobRuntime.stop()
-          }
         } catch (error) {
           log.error('[updater] teardown error (continuing with install):', error)
         }
@@ -455,9 +450,6 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
     runbookExecutionService = null
   },
   stopErrorSourceSync: stopDesktopErrorSourcesSyncScheduler,
-  stopJobRuntime: async () => {
-    await services?.jobRuntime.stop()
-  },
   closeDatabase,
   onShutdownError: (step, error) => {
     log.error("[main] Failed to release resource during shutdown", { step }, error)
@@ -811,9 +803,7 @@ app
       )
 
       ipcMain.handle('bitsentry:database:reset', async () => {
-        await services?.jobRuntime.stop()
         await resetDatabase()
-        services?.jobRuntime.start()
         return { ok: true }
       })
 
@@ -840,23 +830,13 @@ app
       )
       await desktopServices.settingsUseCases.initializeDefaults(1)
       await runBoundedStartupTask('localAiProvider.loadSettings', () => activeLocalAiProvider.loadSettings())
-      await desktopServices.jobRuntime.resumePending()
       await runBoundedStartupTask('localRunbookExecutionHost.start', () => activeLocalRunbookExecutionHost.start())
 
-      desktopServices.jobRuntime.start()
-
-      // Pause/resume job runtime on system suspend/resume
-      powerMonitor.on('suspend', () => {
-        services?.jobRuntime.pause()
-      })
-      powerMonitor.on('resume', () => {
-        services?.jobRuntime.resume()
-      })
 
       log.debug("[main] Registered IPC channels", {
         count: dispatcher.getRegisteredChannels().length,
       })
-      void writeStartupDiagnosticsArtifact(desktopServices, dispatcher)
+      void writeStartupDiagnosticsArtifact(dispatcher)
 
       const ipcReadyMs = Date.now() - startupStartedAt
       await createWindow()

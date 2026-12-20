@@ -40,37 +40,19 @@ export interface UpsertErrorEventInput {
 }
 
 export interface ErrorEventDatabase {
-  errorEvent: Pick<DbClient["errorEvent"], "create" | "findUnique" | "findMany" | "update" | "count">;
+  errorEvent: Pick<DbClient["errorEvent"], "upsert" | "findUnique" | "findMany" | "update" | "count">;
 }
 
 export class SqliteErrorEventsRepositoryAdapter {
   constructor(private readonly db: ErrorEventDatabase) {}
 
   async upsert(input: UpsertErrorEventInput): Promise<ErrorEvent> {
-    const existing = await this.db.errorEvent.findUnique({
-      where: {
-        sourceId: input.sourceId,
-        externalEventId: input.externalEventId,
-      },
-    })
-
     const eventData = this.toEventData(input)
-
-    let row: SqliteRow
-    if (existing !== null) {
-      row = await this.db.errorEvent.update({
-        where: { id: existing.id },
-        data: eventData,
-      })
-    } else {
-      row = await this.db.errorEvent.create({
-        data: {
-          id: randomUUID(),
-          ...eventData,
-        },
-      })
-    }
-
+    const row = await this.db.errorEvent.upsert({
+      where: { sourceId: input.sourceId, externalEventId: input.externalEventId },
+      update: eventData,
+      create: { id: randomUUID(), ...eventData },
+    })
     return this.toDomain(row)
   }
 

@@ -14,7 +14,7 @@ import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime
 
 type BetterSqlite3Constructor = typeof import('better-sqlite3')
 
-const CURRENT_SCHEMA_VERSION = 20
+const CURRENT_SCHEMA_VERSION = 21
 const tempDirectories: string[] = []
 let Database: BetterSqlite3Constructor | undefined
 let nativeModuleWarning: string | undefined
@@ -178,7 +178,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'IntegrationConnection' }])
   })
 
-  it('purges failed authoring shells on startup without removing user tombstones', async () => {
+  it('purges failed authoring shells once on upgrade without removing user tombstones', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
     configureNoopSeeders()
     setRuntimeUserDataPath(directory)
@@ -192,6 +192,8 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
         ('user-tombstone', 'User deleted runbook', '', 1, '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:02.000Z');
       INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "createdAt", "updatedAt") VALUES
         ('failed-authoring-action', 'failed-authoring-shell', 0, 'shell', 'Leftover action', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:01.000Z');
+      DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
+      PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
     `)
     sqlite.close()
 
@@ -205,6 +207,17 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
 
     expect(remainingRunbooks).toEqual([{ id: 'user-tombstone' }])
     expect(remainingActions).toEqual([])
+
+    await getDatabase().$executeRawUnsafe(`
+      INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt", "deletedAt") VALUES
+        ('same-millisecond-delete', 'Deleted by the user', '', 1, '2026-08-02T00:00:00.000Z', '2026-08-02T00:00:01.000Z', '2026-08-02T00:00:01.000Z')
+    `)
+    await closeDatabase()
+    await initializeDatabase()
+
+    expect(await getDatabase().$queryRawUnsafe<{ id: string }>(
+      'SELECT "id" FROM "Runbook" ORDER BY "id" ASC',
+    )).toEqual([{ id: 'same-millisecond-delete' }, { id: 'user-tombstone' }])
   })
 
   it('fails closed and releases the database client when migration initialization fails', async () => {

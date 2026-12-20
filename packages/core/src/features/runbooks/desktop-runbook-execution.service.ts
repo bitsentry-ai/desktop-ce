@@ -3089,7 +3089,7 @@ export class RunbookExecutionService {
     timestamp = new Date().toISOString(),
   ): void {
     session.snapshot.lastActivityAt = timestamp;
-    this.resetIdleWatchdog(session);
+    if (session.idleWatchdog === undefined) this.resetIdleWatchdog(session);
   }
 
   private startExecutionHeartbeat(session: RunbookExecutionSession): void {

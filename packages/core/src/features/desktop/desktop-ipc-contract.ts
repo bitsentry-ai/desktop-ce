@@ -43,7 +43,6 @@ export const DESKTOP_RPC_CHANNELS = [
   'globals:create',
   'globals:update',
   'globals:delete',
-  'settings:initializeDefaults',
   'dialog:showSaveDialog',
   'dialog:showOpenDialog',
   'agent:start',

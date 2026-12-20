@@ -40,37 +40,19 @@ export interface UpsertErrorIssueInput {
 }
 
 export interface ErrorIssueDatabase {
-  errorIssue: Pick<DbClient["errorIssue"], "create" | "findUnique" | "findMany" | "update" | "count">;
+  errorIssue: Pick<DbClient["errorIssue"], "upsert" | "findUnique" | "findMany" | "update" | "count">;
 }
 
 export class SqliteErrorIssuesRepositoryAdapter {
   constructor(private readonly db: ErrorIssueDatabase) {}
 
   async upsert(input: UpsertErrorIssueInput): Promise<ErrorIssue> {
-    const existing = await this.db.errorIssue.findUnique({
-      where: {
-        sourceId: input.sourceId,
-        externalIssueId: input.externalIssueId,
-      },
-    })
-
     const issueData = this.toIssueData(input)
-
-    if (existing !== null) {
-      const row = await this.db.errorIssue.update({
-        where: { id: existing.id },
-        data: issueData,
-      })
-      return this.toDomain(row)
-    }
-
-    const row = await this.db.errorIssue.create({
-      data: {
-        id: randomUUID(),
-        ...issueData,
-      },
+    const row = await this.db.errorIssue.upsert({
+      where: { sourceId: input.sourceId, externalIssueId: input.externalIssueId },
+      update: issueData,
+      create: { id: randomUUID(), ...issueData },
     })
-
     return this.toDomain(row)
   }
 

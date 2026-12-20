@@ -4,18 +4,11 @@ import {
   DesktopSqliteSettingsRepositoryAdapter,
   type DesktopSettingsRepositoryDatabase,
 } from '@bitsentry-ce/core/features/settings'
-import {
-  createDesktopSchedulerJobRuntime,
-  type DesktopJobRuntime,
-  type DesktopJobRuntimeDatabase,
-} from './createDesktopSchedulerJobRuntime.js'
 
-export type DesktopSettingsServiceDatabase =
-  & DesktopJobRuntimeDatabase
-  & DesktopSettingsRepositoryDatabase
+export type DesktopSettingsServiceDatabase = DesktopSettingsRepositoryDatabase
 
 export type DesktopSettingsServices<TExtraServices extends object = Record<never, never>> =
-  DesktopComposedServices<DesktopJobRuntime, TExtraServices>
+  DesktopComposedServices<TExtraServices>
 
 export function composeDesktopSettingsServices(
   db: DesktopSettingsServiceDatabase,
@@ -34,16 +27,10 @@ export function composeDesktopSettingsServices<TExtraServices extends object>(
     extraServices?: TExtraServices
   },
 ) {
+  const settingsRepository = new DesktopSqliteSettingsRepositoryAdapter(db)
   if (options?.extraServices === undefined) {
-    return composeDesktopServices({
-      settingsRepository: new DesktopSqliteSettingsRepositoryAdapter(db),
-      jobRuntime: createDesktopSchedulerJobRuntime(db),
-    })
+    return composeDesktopServices({ settingsRepository })
   }
 
-  return composeDesktopServices({
-    settingsRepository: new DesktopSqliteSettingsRepositoryAdapter(db),
-    jobRuntime: createDesktopSchedulerJobRuntime(db),
-    extraServices: options.extraServices,
-  })
+  return composeDesktopServices({ settingsRepository, extraServices: options.extraServices })
 }

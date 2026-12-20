@@ -2,46 +2,28 @@ import type { SettingsRepositoryPort } from "./application/ports/outbound";
 import { SettingsUseCasesImpl } from "./application/use-cases";
 
 export type DesktopComposedServices<
-  TJobRuntime,
   TExtraServices extends object = Record<never, never>,
 > = {
   settingsUseCases: SettingsUseCasesImpl;
-  jobRuntime: TJobRuntime;
 } & TExtraServices;
 
-export function composeDesktopServices<TJobRuntime>(input: {
+export function composeDesktopServices(input: {
   settingsRepository: SettingsRepositoryPort;
-  jobRuntime: TJobRuntime;
-}): DesktopComposedServices<TJobRuntime>;
+}): DesktopComposedServices;
 
-export function composeDesktopServices<
-  TJobRuntime,
-  TExtraServices extends object,
->(input: {
+export function composeDesktopServices<TExtraServices extends object>(input: {
   settingsRepository: SettingsRepositoryPort;
-  jobRuntime: TJobRuntime;
   extraServices: TExtraServices;
-}): DesktopComposedServices<TJobRuntime, TExtraServices>;
+}): DesktopComposedServices<TExtraServices>;
 
-export function composeDesktopServices<
-  TJobRuntime,
-  TExtraServices extends object,
->(input: {
+export function composeDesktopServices<TExtraServices extends object>(input: {
   settingsRepository: SettingsRepositoryPort;
-  jobRuntime: TJobRuntime;
   extraServices?: TExtraServices;
 }) {
-  const baseServices = {
-    settingsUseCases: new SettingsUseCasesImpl(input.settingsRepository),
-    jobRuntime: input.jobRuntime,
-  };
-
+  const settingsUseCases = new SettingsUseCasesImpl(input.settingsRepository);
   if (input.extraServices === undefined) {
-    return baseServices;
+    return { settingsUseCases };
   }
 
-  return {
-    ...baseServices,
-    ...input.extraServices,
-  };
+  return { settingsUseCases, ...input.extraServices };
 }

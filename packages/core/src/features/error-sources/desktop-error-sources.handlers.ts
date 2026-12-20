@@ -8,7 +8,7 @@ import { getErrorMessage } from "../../shared/errors";
 import { SqliteErrorSourcesRepositoryAdapter, type ErrorSourceDatabase } from "./desktop-sqlite-error-sources.adapter";
 import { SqliteErrorIssuesRepositoryAdapter, type ErrorIssueDatabase } from "./desktop-sqlite-error-issues.adapter";
 import { SqliteErrorEventsRepositoryAdapter, type ErrorEventDatabase } from "./desktop-sqlite-error-events.adapter";
-import { ErrorSourceSyncService, type ErrorSourceSyncDatabase } from "./desktop-error-source-sync.service";
+import { ErrorSourceSyncService } from "./desktop-error-source-sync.service";
 import { SyncSchedulerService } from "./desktop-sync-scheduler.service";
 import type { DesktopOauthManagerService, DesktopOAuthSettingsDatabase } from "./desktop-oauth-manager";
 import type {
@@ -789,7 +789,7 @@ export async function stopDesktopErrorSourcesSyncScheduler(): Promise<void> {
   await scheduler?.stop();
 }
 
-export type DesktopErrorSourcesDatabase = ErrorSourceDatabase & ErrorIssueDatabase & ErrorEventDatabase & ErrorSourceSyncDatabase & DesktopOAuthSettingsDatabase;
+export type DesktopErrorSourcesDatabase = ErrorSourceDatabase & ErrorIssueDatabase & ErrorEventDatabase & DesktopOAuthSettingsDatabase;
 
 export function createDesktopErrorSourcesHandlers(
   db: DesktopErrorSourcesDatabase,
@@ -807,7 +807,6 @@ export function createDesktopErrorSourcesHandlers(
   const credentialsStore = dependencies.credentialsStore;
   const oauthManager = new dependencies.OauthManagerService(db, pluginRuntime);
   const syncService = new ErrorSourceSyncService(
-    db,
     sourcesRepository,
     issuesRepository,
     eventsRepository,

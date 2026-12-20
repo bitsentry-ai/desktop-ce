@@ -278,7 +278,6 @@ function createTestDb() {
       create,
       delete: vi.fn(),
       deleteMany: vi.fn(),
-      groupBy: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
       count: vi.fn(),
@@ -302,16 +301,11 @@ function createTestDb() {
       delete: vi.fn().mockResolvedValue({}),
     },
     errorIssue: {
-      create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
+      upsert: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
     },
     errorEvent: {
-      create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
+      upsert: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
     },
-    telemetryDaily: { upsert: vi.fn() },
-    telemetryEntry: { findUnique: vi.fn(), create: vi.fn() },
-    diagnosisEntry: { upsert: vi.fn() },
-    diagnosisEntrySourceRef: { upsert: vi.fn() },
-    $queryRawUnsafe: vi.fn(),
   };
   return { db, create, update };
 }

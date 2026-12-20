@@ -1,24 +1,14 @@
 import { jsonObjectSchema } from "../../shared/json";
 import type { JsonInputObject, JsonObject } from "../../shared/json";
 import log from "electron-log";
-import type { DbClient } from "../desktop/desktop-database-client";
-import { mapDiagnosisSourceContext, type MapDiagnosisSourceContextInput } from "../diagnosis-workflow";
 import { SqliteErrorEventsRepositoryAdapter } from "./desktop-sqlite-error-events.adapter";
 import { SqliteErrorIssuesRepositoryAdapter } from "./desktop-sqlite-error-issues.adapter";
 import { SqliteErrorSourcesRepositoryAdapter } from "./desktop-sqlite-error-sources.adapter";
 import type {
-  ErrorEvent,
   ErrorIssue,
   ErrorSource,
   LogLevelThreshold,
 } from "./desktop-error-sources.types";
-import {
-  buildCompactExternalSourceEventFallback,
-  buildCompactExternalSourceIssueFallback,
-  buildCompactExternalSourceTelemetryPayload,
-  isCompactExternalSourceTelemetryPayload,
-  summarizeExternalSourcePayload,
-} from "./desktop-external-source-telemetry-storage";
 import { createDesktopNodePluginRuntimeService } from "../plugins/node";
 import type {
   DesktopPluginDataSourceRecord,
@@ -38,48 +28,12 @@ type ExternalPayloadRecord = JsonObject;
 
 const externalPayloadRecordSchema = jsonObjectSchema;
 
-export interface ErrorSourceSyncDatabase {
-  telemetryDaily: Pick<DbClient["telemetryDaily"], "upsert">;
-  telemetryEntry: Pick<DbClient["telemetryEntry"], "create" | "findUnique">;
-  diagnosisEntry: Pick<DbClient["diagnosisEntry"], "upsert">;
-  diagnosisEntrySourceRef: Pick<DbClient["diagnosisEntrySourceRef"], "upsert">;
-  $queryRawUnsafe: DbClient["$queryRawUnsafe"];
-}
-
 type ErrorSourcesRepository = Pick<
   SqliteErrorSourcesRepositoryAdapter,
   "findById" | "findSyncEnabled" | "update" | "updateSyncStatus"
 >;
-type ErrorIssuesRepository = Pick<
-  SqliteErrorIssuesRepositoryAdapter,
-  "findById" | "upsert"
->;
-type ErrorEventsRepository = Pick<
-  SqliteErrorEventsRepositoryAdapter,
-  "findById" | "upsert"
->;
-
-type DiagnosisIssueContext = Pick<
-  ErrorIssue,
-  | "id"
-  | "externalIssueId"
-  | "title"
-  | "projectIdentifier"
-  | "environment"
-  | "level"
->;
-
-type DiagnosisEventContext = Pick<
-  ErrorEvent,
-  | "id"
-  | "externalEventId"
-  | "timestamp"
-  | "message"
-  | "exceptionType"
-  | "exceptionValue"
-  | "environment"
-  | "serverName"
->;
+type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsert">;
+type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsert">;
 
 interface CustomPluginSyncCapabilities {
   issueAction: "listIssues" | "queryIssues";
@@ -97,9 +51,37 @@ interface CustomPluginIssueContext {
 const MAX_GENERIC_PLUGIN_ISSUE_PAGES = 10;
 const MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE = 100;
 const MAX_GENERIC_PLUGIN_EVENT_PAGES_PER_ISSUE = 10;
+const ISSUE_EVENT_SYNC_CONCURRENCY = 6;
 const POSTHOG_SYNC_LOOKBACK_MS = 60 * 60 * 1000;
 const SENTRY_INITIAL_SYNC_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const GENERIC_PLUGIN_INITIAL_SYNC_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  run: (item: T) => Promise<R>,
+  onFirstFailure: () => void,
+): Promise<R[]> {
+  const results: R[] = [];
+  const errors: unknown[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (errors.length === 0 && next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await run(items[index]);
+      } catch (error) {
+        if (errors.push(error) === 1) onFirstFailure();
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, worker),
+  );
+  if (errors.length > 0) throw errors[0];
+  return results;
+}
 
 function readRecord(value: unknown): ExternalPayloadRecord | null {
   const parsed = externalPayloadRecordSchema.safeParse(value);
@@ -140,10 +122,6 @@ function readOptionalString(value: unknown): string | null {
   return null;
 }
 
-function readRequiredString(value: unknown, fallback: string): string {
-  return readOptionalString(value) ?? fallback;
-}
-
 function readRecordString(
   record: ExternalPayloadRecord | null,
   key: string,
@@ -157,16 +135,6 @@ function readRecordString(
 
 function formatElapsedMs(startMs: number): string {
   return String(Date.now() - startMs);
-}
-
-function optionalJson(
-  value: JsonInputObject | null | undefined,
-): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
-  return JSON.stringify(value);
 }
 
 function addIssueTag(output: JsonObject, tag: unknown): void {
@@ -587,15 +555,6 @@ function readPluginEventTimestamp(
   );
 }
 
-function parseLevelToRuleLevel(level: string | null): number {
-  const normalized = (level ?? "").toLowerCase();
-  if (normalized === "fatal") return 10;
-  if (normalized === "error") return 8;
-  if (normalized === "warning") return 6;
-  if (normalized === "info") return 4;
-  return 5;
-}
-
 function severityRank(level: string | null): number {
   const normalized = (level ?? "").trim().toLowerCase();
   if (normalized === "fatal") return 50;
@@ -613,57 +572,8 @@ function shouldIngestByThreshold(
   return severityRank(level) >= severityRank(threshold);
 }
 
-function parseJsonObject(value: unknown): JsonObject | null {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return null;
-  }
-  try {
-    return readRecord(JSON.parse(value));
-  } catch {
-    // no-op
-  }
-  return null;
-}
-
-function toDiagnosisIssueContext(
-  issue: ErrorIssue | ExternalPayloadRecord | null,
-): DiagnosisIssueContext | null {
-  if (issue === null) {
-    return null;
-  }
-
-  return {
-    id: readRequiredString(issue.id, ""),
-    externalIssueId: readRequiredString(issue.externalIssueId, ""),
-    title: readRequiredString(issue.title, "Untitled issue"),
-    projectIdentifier: readOptionalString(issue.projectIdentifier),
-    environment: readOptionalString(issue.environment),
-    level: readRequiredString(issue.level, "error"),
-  };
-}
-
-function toDiagnosisEventContext(
-  event: ErrorEvent | ExternalPayloadRecord | null,
-): DiagnosisEventContext | null {
-  if (event === null) {
-    return null;
-  }
-
-  return {
-    id: readRequiredString(event.id, ""),
-    externalEventId: readRequiredString(event.externalEventId, ""),
-    timestamp: readRequiredString(event.timestamp, new Date().toISOString()),
-    message: readOptionalString(event.message),
-    exceptionType: readOptionalString(event.exceptionType),
-    exceptionValue: readOptionalString(event.exceptionValue),
-    environment: readOptionalString(event.environment),
-    serverName: readOptionalString(event.serverName),
-  };
-}
-
 export class ErrorSourceSyncService {
   constructor(
-    private readonly db: ErrorSourceSyncDatabase,
     private readonly sourcesRepository: ErrorSourcesRepository,
     private readonly issuesRepository: ErrorIssuesRepository,
     private readonly eventsRepository: ErrorEventsRepository,
@@ -753,266 +663,6 @@ export class ErrorSourceSyncService {
         lastSyncError: message,
       });
       throw error;
-    }
-  }
-
-  private async projectEventToDiagnosis(
-    source: ErrorSource,
-    issue: DiagnosisIssueContext,
-    event: DiagnosisEventContext,
-  ): Promise<void> {
-    const eventTimestamp = toIsoOrNow(event.timestamp);
-    const telemetryDate = eventTimestamp.slice(0, 10);
-
-    const daily = await this.db.telemetryDaily.upsert({
-      where: { telemetryDate },
-      create: {
-        telemetryDate,
-        currentState: "pending",
-      },
-      update: {},
-    });
-
-    const existing = await this.db.telemetryEntry.findUnique({
-      where: {
-        telemetryId: Number(daily.id),
-        entryId: event.externalEventId,
-      },
-    });
-
-    if (existing !== null) {
-      await this.ensureDefaultDiagnosisEntry(Number(existing.id), {
-        source,
-        issue,
-        event,
-      });
-      return;
-    }
-
-    const compactPayload = buildCompactExternalSourceTelemetryPayload({
-      sourceType: source.sourceType,
-      sourceId: source.id,
-      issue,
-      event,
-    });
-
-    const sourceType = source.sourceType;
-    let ruleDescription = issue.title;
-    if (ruleDescription.length === 0) {
-      ruleDescription = event.exceptionType ?? `${sourceType} Error`;
-    }
-    const created = await this.db.telemetryEntry.create({
-      data: {
-        telemetryId: Number(daily.id),
-        entryId: event.externalEventId,
-        entryIndex: issue.externalIssueId,
-        entrySource: JSON.stringify(compactPayload),
-        entryTimestamp: eventTimestamp,
-        fullLog: summarizeExternalSourcePayload(compactPayload),
-        decoderName: sourceType,
-        location: `${sourceType}://${source.id}/${issue.externalIssueId}`,
-        agentName: issue.projectIdentifier,
-        agentIp: null,
-        ruleId: null,
-        ruleDescription,
-        ruleLevel: parseLevelToRuleLevel(issue.level),
-        processName: `${sourceType}-sync`,
-        inputType: sourceType,
-        hostname: event.serverName,
-        groups: JSON.stringify([sourceType]),
-        ruleGroups: JSON.stringify([sourceType]),
-        category: "application",
-        state: "pending",
-      },
-    });
-
-    await this.ensureDefaultDiagnosisEntry(Number(created.id), {
-      source,
-      issue,
-      event,
-    });
-  }
-
-  private async ensureDefaultDiagnosisEntry(
-    telemetryEntryId: number,
-    context?: {
-      source: ErrorSource;
-      issue: DiagnosisIssueContext | null;
-      event: DiagnosisEventContext | null;
-    },
-  ): Promise<void> {
-    let sourceCategory = "telemetry";
-    let sourceKind = "telemetry_entry";
-    let logLevel = "infrastructure";
-    let category = "unknown";
-    let sourceMetadata: JsonObject | undefined;
-    let normalizedData: JsonObject | undefined;
-    let sourceRef: MapDiagnosisSourceContextInput["sourceRef"] = {
-      sourceTableName: "TelemetryEntry",
-      sourceFieldName: "id",
-      sourceKeyValue: telemetryEntryId,
-    };
-
-    if (context !== undefined) {
-      sourceCategory = context.source.sourceType;
-      sourceKind = "error_event";
-      logLevel = "application";
-      category = "application";
-      sourceMetadata = {
-        sourceType: context.source.sourceType,
-        sourceId: context.source.id,
-        issueId: context.issue?.id ?? null,
-        issueExternalId: context.issue?.externalIssueId ?? null,
-        eventId: context.event?.id ?? null,
-        eventExternalId:
-          context.event?.externalEventId ?? context.event?.id ?? null,
-      };
-      normalizedData = {
-        provider_native_issue_id: context.issue?.externalIssueId ?? null,
-        provider_native_event_id:
-          context.event?.externalEventId ?? context.event?.id ?? null,
-      };
-      sourceRef = {
-        sourceTableName: "ErrorEvent",
-        sourceFieldName: "externalEventId",
-        sourceKeyValue:
-          context.event?.externalEventId ??
-          context.event?.id ??
-          telemetryEntryId,
-      };
-    }
-
-    const mapped = mapDiagnosisSourceContext({
-      telemetryEntryId,
-      sourceCategory,
-      sourceKind,
-      logLevel,
-      severity: context?.issue?.level ?? null,
-      description:
-        context?.event?.message ??
-        context?.event?.exceptionValue ??
-        context?.issue?.title ??
-        undefined,
-      environment:
-        context?.event?.environment ?? context?.issue?.environment ?? null,
-      providerNativeSeverity: context?.issue?.level ?? null,
-      providerNativeId:
-        context?.event?.externalEventId ??
-        context?.event?.id ??
-        context?.issue?.externalIssueId ??
-        null,
-      sourceMetadata,
-      normalizedData,
-      sourceRef,
-    });
-
-    const createSourceMetadata = optionalJson(mapped.sourceMetadata);
-    const createNormalizedData = optionalJson(mapped.normalizedData);
-    let updateSourceMetadata: string | undefined;
-    if (mapped.sourceMetadata !== undefined) {
-      updateSourceMetadata = JSON.stringify(mapped.sourceMetadata);
-    }
-    const updateNormalizedData = JSON.stringify(mapped.normalizedData);
-
-    const diagnosisRow = await this.db.diagnosisEntry.upsert({
-      where: { telemetryEntryId },
-      create: {
-        telemetryEntryId,
-        currentState: "pending",
-        stateHistory: "[]",
-        stateTexts: "{}",
-        sourceCategory: mapped.sourceCategory,
-        sourceKind: mapped.sourceKind,
-        logLevel: mapped.logLevel,
-        severity: mapped.severity,
-        category,
-        description: mapped.description ?? null,
-        environment: mapped.environment ?? null,
-        sourceMetadata: createSourceMetadata,
-        normalizedData: createNormalizedData,
-      },
-      update: {
-        sourceCategory: mapped.sourceCategory,
-        sourceKind: mapped.sourceKind,
-        logLevel: mapped.logLevel,
-        severity: mapped.severity,
-        category,
-        description: mapped.description ?? undefined,
-        environment: mapped.environment ?? undefined,
-        sourceMetadata: updateSourceMetadata,
-        normalizedData: updateNormalizedData,
-      },
-    });
-
-    await this.db.diagnosisEntrySourceRef.upsert({
-      where: { diagnosisEntryId: Number(diagnosisRow.id) },
-      create: {
-        diagnosisEntryId: Number(diagnosisRow.id),
-        sourceTableName: mapped.sourceRef.sourceTableName,
-        sourceFieldName: mapped.sourceRef.sourceFieldName,
-        sourceKeyValue: mapped.sourceRef.sourceKeyValue,
-      },
-      update: {
-        sourceTableName: mapped.sourceRef.sourceTableName,
-        sourceFieldName: mapped.sourceRef.sourceFieldName,
-        sourceKeyValue: mapped.sourceRef.sourceKeyValue,
-      },
-    });
-  }
-
-  private async backfillMissingDiagnosisEntriesForSource(
-    sourceId: string,
-  ): Promise<void> {
-    const rows = await this.db.$queryRawUnsafe<{
-      id: number;
-      entrySource: string | null;
-    }>(
-      `
-      SELECT te."id" as "id", te."entrySource" as "entrySource"
-      FROM "TelemetryEntry" te
-      LEFT JOIN "DiagnosisEntry" de
-        ON de."telemetryEntryId" = te."id"
-      WHERE de."id" IS NULL
-      `,
-    );
-
-    const source = await this.sourcesRepository.findById(sourceId);
-
-    for (const row of rows) {
-      const payload = parseJsonObject(row.entrySource);
-      if (payload === null) continue;
-      const payloadSourceId = readOptionalString(payload.sourceId);
-      if (payloadSourceId === null || payloadSourceId !== sourceId) continue;
-      if (source === null) {
-        await this.ensureDefaultDiagnosisEntry(row.id);
-        continue;
-      }
-
-      if (isCompactExternalSourceTelemetryPayload(payload)) {
-        let issueLookup = Promise.resolve<ErrorIssue | null>(null);
-        if (payload.issueId !== null) {
-          issueLookup = this.issuesRepository.findById(payload.issueId);
-        }
-        let eventLookup = Promise.resolve<ErrorEvent | null>(null);
-        if (payload.eventId !== null) {
-          eventLookup = this.eventsRepository.findById(payload.eventId);
-        }
-        const [issue, event] = await Promise.all([issueLookup, eventLookup]);
-        await this.ensureDefaultDiagnosisEntry(row.id, {
-          source,
-          issue: toDiagnosisIssueContext(
-            issue ?? buildCompactExternalSourceIssueFallback(payload),
-          ),
-          event: toDiagnosisEventContext(
-            event ?? buildCompactExternalSourceEventFallback(payload),
-          ),
-        });
-        continue;
-      }
-
-      const issue = toDiagnosisIssueContext(readRecord(payload.issue));
-      const event = toDiagnosisEventContext(readRecord(payload.event));
-      await this.ensureDefaultDiagnosisEntry(row.id, { source, issue, event });
     }
   }
 
@@ -1255,16 +905,6 @@ export class ErrorSourceSyncService {
         readOptionalString(args.eventRecord.transactionName),
       additionalMetadata: args.eventRecord,
     });
-    await this.projectEventToDiagnosis(args.source, args.issue, {
-      id: externalEventId,
-      externalEventId,
-      timestamp: eventTimestamp,
-      message,
-      exceptionType,
-      exceptionValue,
-      environment,
-      serverName,
-    });
     return true;
   }
 
@@ -1434,16 +1074,49 @@ export class ErrorSourceSyncService {
       transactionName: readOptionalString(issueRecord.transactionName),
       additionalMetadata: issueRecord,
     });
-    await this.projectEventToDiagnosis(source, issueContext.issue, {
-      id: syntheticEventId,
-      externalEventId: syntheticEventId,
-      timestamp: issueContext.lastSeen,
-      message: syntheticMessage,
-      exceptionType: readOptionalString(issueRecord.type),
-      exceptionValue: readOptionalString(issueRecord.value),
-      environment,
-      serverName,
-    });
+  }
+
+  private async syncCollectedIssueEvents(args: {
+    source: ErrorSource;
+    pluginId: string;
+    auth: JsonInputObject;
+    hasListIssueEvents: boolean;
+    collectedIssues: {
+      issueContext: CustomPluginIssueContext;
+      issueRecord: ExternalPayloadRecord;
+    }[];
+    since: string | undefined;
+    until: string;
+    signal: AbortSignal | undefined;
+  }): Promise<number> {
+    if (!args.hasListIssueEvents) {
+      for (const { issueContext, issueRecord } of args.collectedIssues) {
+        await this.upsertSyntheticCustomPluginEvent(args.source, issueContext, issueRecord);
+      }
+      return args.collectedIssues.length;
+    }
+
+    const siblings = new AbortController();
+    let issueSignal = siblings.signal;
+    if (args.signal !== undefined) issueSignal = AbortSignal.any([args.signal, siblings.signal]);
+    const counts = await mapWithConcurrency(
+      args.collectedIssues,
+      ISSUE_EVENT_SYNC_CONCURRENCY,
+      ({ issueContext }) =>
+        this.syncListedCustomPluginIssueEvents({
+          source: args.source,
+          pluginId: args.pluginId,
+          auth: args.auth,
+          issueContext,
+          since: args.since,
+          until: args.until,
+          signal: issueSignal,
+        }),
+      () => {
+        siblings.abort();
+      },
+    );
+    return counts.reduce((total, count) => total + count, 0);
   }
 
   private async syncCustomPluginSource(
@@ -1474,7 +1147,6 @@ export class ErrorSourceSyncService {
     let pageCount = 0;
     let hasMore = true;
     let syncedIssues = 0;
-    let syncedEvents = 0;
     const collectedIssues: {
       issueContext: CustomPluginIssueContext;
       issueRecord: ExternalPayloadRecord;
@@ -1527,28 +1199,17 @@ export class ErrorSourceSyncService {
       );
     }
 
-    for (const { issueContext, issueRecord } of collectedIssues) {
-      if (capabilities.hasListIssueEvents) {
-        syncedEvents += await this.syncListedCustomPluginIssueEvents({
-          source,
-          pluginId,
-          auth,
-          issueContext,
-          since,
-          until,
-          signal,
-        });
-      } else {
-        await this.upsertSyntheticCustomPluginEvent(
-          source,
-          issueContext,
-          issueRecord,
-        );
-        syncedEvents += 1;
-      }
-    }
+    const syncedEvents = await this.syncCollectedIssueEvents({
+      source,
+      pluginId,
+      auth,
+      hasListIssueEvents: capabilities.hasListIssueEvents,
+      collectedIssues,
+      since,
+      until,
+      signal,
+    });
 
-    await this.backfillMissingDiagnosisEntriesForSource(source.id);
     await this.sourcesRepository.update({
       id: source.id,
       lastSyncAt: syncStartedAt,
