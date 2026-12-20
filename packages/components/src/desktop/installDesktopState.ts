@@ -165,14 +165,25 @@ function saveJson(key: string, value: unknown): void {
   }
 }
 
+function loadJsonWithLegacy<T>(key: string, legacyKey: string, fallback: T): T {
+  const missing = Symbol("missing");
+  const current = loadJson<T | typeof missing>(key, missing);
+  return current === missing ? loadJson(legacyKey, fallback) : current;
+}
+
+function readLocalResults(): unknown[] {
+  return loadJsonWithLegacy(RESULTS_KEY, LEGACY_RESULTS_KEY, []);
+}
+
+function readLocalResultTraces(): Record<string, ResultTraceMemory> {
+  return loadJsonWithLegacy(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY, {});
+}
+
 function readLocalSnapshot(): DesktopProductStateSnapshot {
   return {
     runbooks: loadJson(RUNBOOKS_KEY, []),
-    results: loadJson(RESULTS_KEY, loadJson(LEGACY_RESULTS_KEY, [])),
-    resultTraces: loadJson(
-      RESULT_TRACES_KEY,
-      loadJson(LEGACY_RESULT_TRACES_KEY, {}),
-    ),
+    results: readLocalResults(),
+    resultTraces: readLocalResultTraces(),
   };
 }
 
@@ -472,22 +483,10 @@ function mirrorExecutionEvent(input: {
   incidentThreadId?: string | null;
   execution: ExecutionSnapshotRecord;
 }): void {
-  const snapshot = readLocalSnapshot();
-  const results = normalizeStoredResults(snapshot.results);
-  const traces = normalizeResultTraces(snapshot.resultTraces);
-  const nextResults = upsertExecutionResult(results, input);
-
-  writeLocalSnapshot({
-    ...snapshot,
-    results: nextResults,
-    resultTraces: {
-      ...traces,
-      [input.resultId]: {
-        ...(traces[input.resultId] ?? { execution: null }),
-        execution: input.execution,
-      },
-    },
-  });
+  const results = normalizeStoredResults(readLocalResults());
+  const traces = normalizeResultTraces(readLocalResultTraces());
+  saveJson(RESULTS_KEY, upsertExecutionResult(results, input));
+  saveJson(RESULT_TRACES_KEY, { ...traces, [input.resultId]: { execution: input.execution } });
   publishRunbookResultsUpdated({ source: "execution-mirror" });
 }
 
@@ -538,16 +537,14 @@ export function installDesktopState({
 
   const syncFns = {
     syncRunbooks: async () => {
-      const snapshot = readLocalSnapshot();
       await ipcInvoke("desktopState:syncRunbooks", {
-        runbooks: snapshot.runbooks,
+        runbooks: loadJson(RUNBOOKS_KEY, []),
       });
     },
     syncResults: async () => {
-      const snapshot = readLocalSnapshot();
       await ipcInvoke("desktopState:syncResults", {
-        results: snapshot.results,
-        resultTraces: snapshot.resultTraces,
+        results: readLocalResults(),
+        resultTraces: readLocalResultTraces(),
       });
     },
   };

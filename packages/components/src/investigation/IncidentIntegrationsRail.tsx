@@ -172,6 +172,10 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
 interface PolledRowsSnapshot<T> { rows: T[]; failed: boolean }
 const emptyPolledRows: PolledRowsSnapshot<never> = { rows: [], failed: false };
 
+function isPageHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
 class PolledRowsStore<T> {
   private snapshot: PolledRowsSnapshot<T> = emptyPolledRows;
   private listeners = new Set<() => void>();
@@ -192,18 +196,19 @@ class PolledRowsStore<T> {
 
   listenersEmpty = () => this.listeners.size === 0;
 
-  /** Starts the first fetch and one polling interval when the first listener subscribes. */
+  /** Fetches when the first listener subscribes, then polls only while the page is visible. */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
-      this.timer = setInterval(this.tick, this.intervalMs);
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
+      this.startTimer();
       void this.refresh();
     }
     return () => {
       this.listeners.delete(listener);
       if (this.listeners.size === 0) {
-        clearInterval(this.timer);
-        this.timer = undefined;
+        if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
+        this.stopTimer();
       }
     };
   };
@@ -225,6 +230,26 @@ class PolledRowsStore<T> {
   };
 
   private tick = () => {
+    void this.refresh();
+  };
+
+  private startTimer() {
+    if (this.timer !== undefined || isPageHidden()) return;
+    this.timer = setInterval(this.tick, this.intervalMs);
+  }
+
+  private stopTimer() {
+    clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  private onVisibilityChange = () => {
+    if (isPageHidden()) {
+      this.stopTimer();
+      return;
+    }
+    if (this.timer !== undefined) return;
+    this.startTimer();
     void this.refresh();
   };
 

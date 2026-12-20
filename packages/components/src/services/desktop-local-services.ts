@@ -204,8 +204,15 @@ function ensureConnectionMonitor(ipcInvoke: DesktopIpcInvoke): void {
     dispatchConnectionEvent()
   })
 
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void probeBridgeReachability()
+    })
+  }
+
   void probeBridgeReachability()
   window.setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     void probeBridgeReachability()
   }, 30_000)
 }

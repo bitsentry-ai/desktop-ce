@@ -723,7 +723,6 @@ export function getCodeText(children: ReactNode): string {
 
 export type JsonBlockRenderer = (code: string, rawBlock: ReactNode, label: string) => ReactNode;
 
-
 /** Whether the element is wider inside than it shows, kept current as it or its first child resizes. */
 function useHorizontalOverflow() {
   const [overflows, setOverflows] = useState(false);
@@ -851,8 +850,9 @@ const MARKDOWN_COMPONENTS = {
   },
 } satisfies Components;
 
-// Syntax that reaches across blocks (definitions, footnotes) or can hide a block boundary (raw HTML, display math).
-const CROSS_BLOCK_SYNTAX = /\]:|\[\^|<[A-Za-z!/?]|\$\$/;
+// Syntax that reaches across blocks (definitions, footnotes) or can hide a blank line: display math and the raw HTML
+// blocks that run past one. Other HTML blocks end at a blank line, so placeholders such as <host> keep splitting.
+const CROSS_BLOCK_SYNTAX = /\]:|\[\^|\$\$|^ {0,3}<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/im;
 const FENCE_START = /^( *)(`{3,}|~{3,})/;
 // A whole document puts a newline between top-level blocks; joined streamed blocks match it.
 const BLOCK_SEPARATOR = "\n";

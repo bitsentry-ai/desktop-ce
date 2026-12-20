@@ -254,8 +254,6 @@ function actionIcon(type: RunbookActionType) {
   }
 }
 
-
-
 function isFinishedStatus(status: IncidentArtifactEntry["status"]): boolean {
   return status === "completed" || status === "failed" || status === "cancelled" || status === "claim_expired";
 }
@@ -1505,6 +1503,15 @@ export function useRunbookResults({
     [executionMap, inlineExecutionMap],
   );
 
+  const storedExecutionsById = useMemo(() => {
+    const byId = new Map<string, RunbookExecutionRecord>();
+    for (const trace of Object.values(storedTraces)) {
+      const execution = trace.execution;
+      if (execution !== null && execution !== undefined && !byId.has(execution.executionId)) byId.set(execution.executionId, execution);
+    }
+    return byId;
+  }, [storedTraces]);
+
   const rawArtifacts = useMemo<IncidentArtifactEntry[]>(
     () =>
       references.map((reference) => {
@@ -1525,10 +1532,7 @@ export function useRunbookResults({
         }
         let matchingStoredExecution: RunbookExecutionRecord | null = null;
         if (resolvedExecutionId !== null) {
-          matchingStoredExecution =
-            Object.values(storedTraces).find(
-              (trace) => trace.execution?.executionId === resolvedExecutionId,
-            )?.execution ?? null;
+          matchingStoredExecution = storedExecutionsById.get(resolvedExecutionId) ?? null;
         }
         const fallbackExecution =
           storedExecutionById ??
@@ -1583,7 +1587,7 @@ export function useRunbookResults({
           hasStoredSummary: fallbackResult !== null,
         };
       }),
-    [executionLookup, incidentStoredResults, references, storedTraces, t],
+    [executionLookup, incidentStoredResults, references, storedExecutionsById, storedTraces, t],
   );
 
   const artifacts = useMemo(
