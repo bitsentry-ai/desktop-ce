@@ -45,7 +45,6 @@ function createDb(sessions: Row[]) {
       incidentThread: table(empty),
       runbook: table(empty),
       runbookAction: table(empty),
-      runbookVersion: table(empty),
       investigationSession: table(sessions),
       investigationTraceEntry: table([]),
       investigationToolRun: table([]),

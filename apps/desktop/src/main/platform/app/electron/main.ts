@@ -828,7 +828,6 @@ app
           },
         }),
       )
-      await desktopServices.settingsUseCases.initializeDefaults(1)
       await runBoundedStartupTask('localAiProvider.loadSettings', () => activeLocalAiProvider.loadSettings())
       await runBoundedStartupTask('localRunbookExecutionHost.start', () => activeLocalRunbookExecutionHost.start())
 

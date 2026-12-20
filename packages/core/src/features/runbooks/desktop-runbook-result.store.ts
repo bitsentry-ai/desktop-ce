@@ -81,6 +81,8 @@ interface PersistedSnapshotSummary {
   stepStatuses: string[]
 }
 
+const LAST_WRITE_CACHE_SIZE = 32
+
 interface PersistedSnapshotWrite {
   json: string
   summary: PersistedSnapshotSummary
@@ -311,6 +313,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     resultId: string,
     snapshot: RunbookExecutionSnapshot,
   ): Promise<string> {
+    this.lastWrites.delete(resultId)
     if (isTerminalExecutionStatus(snapshot.status) && snapshot.completedAt === undefined) {
       throw new Error(
         `Runbook execution '${snapshot.executionId}' terminal snapshot is missing completedAt`,
@@ -319,7 +322,6 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
 
     const updatedAt = new Date().toISOString()
     const json = JSON.stringify(snapshot)
-    this.lastWrites.delete(resultId)
     const updateResult = await this.db.investigationSession.updateMany({
       where: snapshotSessionWhere(resultId, snapshot),
       data: {
@@ -335,9 +337,16 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
       )
     }
     if (!isTerminalExecutionStatus(snapshot.status)) {
-      this.lastWrites.set(resultId, { json, summary: summarizeSnapshot(snapshot) })
+      this.rememberWrite(resultId, { json, summary: summarizeSnapshot(snapshot) })
     }
     return json
+  }
+
+  private rememberWrite(resultId: string, write: PersistedSnapshotWrite): void {
+    this.lastWrites.set(resultId, write)
+    if (this.lastWrites.size <= LAST_WRITE_CACHE_SIZE) return
+    const oldest = this.lastWrites.keys().next().value
+    if (oldest !== undefined) this.lastWrites.delete(oldest)
   }
 
   private async readPersistedSnapshotSummary(resultId: string): Promise<PersistedSnapshotSummary | null> {

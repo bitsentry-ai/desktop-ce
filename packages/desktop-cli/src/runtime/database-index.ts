@@ -556,21 +556,6 @@ async function migrateRunbookSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "RunbookAction_runbookId_sortOrder_idx" ON "RunbookAction"("runbookId", "sortOrder")
     `)
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "RunbookVersion" (
-        "id" TEXT NOT NULL PRIMARY KEY,
-        "runbookId" TEXT NOT NULL,
-        "versionNumber" INTEGER NOT NULL,
-        "isLatest" BOOLEAN NOT NULL DEFAULT 1,
-        "actionsJson" TEXT NOT NULL,
-        "createdAt" DATETIME NOT NULL,
-        "updatedAt" DATETIME NOT NULL,
-        CONSTRAINT "RunbookVersion_runbookId_fkey" FOREIGN KEY ("runbookId") REFERENCES "Runbook" ("id") ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "RunbookVersion_runbookId_idx" ON "RunbookVersion"("runbookId", "versionNumber" DESC)
-    `)
 }
 
 async function migrateInvestigationSessionSchema(): Promise<void> {

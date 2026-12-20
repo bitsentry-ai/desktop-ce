@@ -1146,11 +1146,10 @@ export class ErrorSourceSyncService {
     let cursor: string | undefined;
     let pageCount = 0;
     let hasMore = true;
-    let syncedIssues = 0;
-    const collectedIssues: {
-      issueContext: CustomPluginIssueContext;
-      issueRecord: ExternalPayloadRecord;
-    }[] = [];
+    const collectedIssues = new Map<
+      string,
+      { issueContext: CustomPluginIssueContext; issueRecord: ExternalPayloadRecord }
+    >();
 
     while (hasMore && pageCount < MAX_GENERIC_PLUGIN_ISSUE_PAGES) {
       pageCount += 1;
@@ -1177,8 +1176,7 @@ export class ErrorSourceSyncService {
         if (issueContext === null) {
           continue;
         }
-        syncedIssues += 1;
-        collectedIssues.push({ issueContext, issueRecord });
+        collectedIssues.set(issueContext.externalIssueId, { issueContext, issueRecord });
       }
 
       if (
@@ -1204,7 +1202,7 @@ export class ErrorSourceSyncService {
       pluginId,
       auth,
       hasListIssueEvents: capabilities.hasListIssueEvents,
-      collectedIssues,
+      collectedIssues: [...collectedIssues.values()],
       since,
       until,
       signal,
@@ -1219,12 +1217,12 @@ export class ErrorSourceSyncService {
     log.info("[sync] success", {
       id: source.id,
       type: source.sourceType,
-      issues: syncedIssues,
+      issues: collectedIssues.size,
       events: syncedEvents,
     });
     return {
       sourceId: source.id,
-      syncedIssues,
+      syncedIssues: collectedIssues.size,
       syncedEvents,
     };
   }

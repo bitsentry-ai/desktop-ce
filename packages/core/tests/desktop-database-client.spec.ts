@@ -107,6 +107,21 @@ describe("DbClient model delegates", () => {
     expect(await db.globalVariable.count()).toBe(1);
   });
 
+  it("upserts the same key from concurrent callers without a unique conflict", async () => {
+    const results = await Promise.all(
+      ["v1", "v2", "v3"].map((id) =>
+        db.globalVariable.upsert({
+          where: { key: "a" },
+          create: { id, key: "a", value: id, secure: false },
+          update: { value: id },
+        }),
+      ),
+    );
+
+    expect(results.map((row) => row.id)).toEqual(["v1", "v1", "v1"]);
+    expect(await db.globalVariable.findMany()).toEqual([expect.objectContaining({ id: "v1", value: "v3" })]);
+  });
+
   it("returns the deleted row", async () => {
     await db.globalVariable.create({ data: { id: "v1", key: "a", value: "1", secure: true } });
 

@@ -103,24 +103,6 @@ const triggerSyncPayloadSchema = z
   .object({ id: z.string().optional() })
   .optional()
   .default({});
-const errorIssuesListPayloadSchema = z.object({
-  sourceId: z.string().min(1),
-  status: z.string().optional(),
-  level: z.string().optional(),
-  projectIdentifier: z.string().optional(),
-  environment: z.string().optional(),
-  limit: z.coerce.number().optional(),
-  offset: z.coerce.number().optional(),
-});
-const errorEventsListPayloadSchema = z.object({
-  sourceId: z.string().min(1),
-  issueId: z.string().optional(),
-  level: z.string().optional(),
-  search: z.string().optional(),
-  limit: z.coerce.number().optional(),
-  offset: z.coerce.number().optional(),
-});
-
 type DesktopOauthManagerServiceClass = new (
   db: DesktopOAuthSettingsDatabase,
   pluginRuntime?: DesktopPluginRuntimeService,
@@ -953,15 +935,6 @@ export function createDesktopErrorSourcesHandlers(
       };
     },
 
-    "errorSources:getOne": async (rawPayload: unknown) => {
-      const payload = idPayloadSchema.parse(rawPayload);
-      await syncRecovery;
-      const source = await sourcesRepository.findById(payload.id);
-      if (source === null)
-        throw new Error(`Error source ${payload.id} not found`);
-      return toRendererErrorSource(source);
-    },
-
     "errorSources:create": async (rawPayload: unknown) => {
       const payload = readCreateErrorSourcePayload(rawPayload);
       const sourceType = payload.sourceType;
@@ -1389,39 +1362,6 @@ export function createDesktopErrorSourcesHandlers(
       }
       log.info("[error-sources] triggerSync:start all enabled sources");
       return syncService.syncAllEnabled();
-    },
-
-    "errorIssues:list": async (rawPayload: unknown) => {
-      const payload = errorIssuesListPayloadSchema.parse(rawPayload);
-      return issuesRepository.list({
-        sourceId: payload.sourceId,
-        status: payload.status,
-        level: payload.level,
-        projectIdentifier: payload.projectIdentifier,
-        environment: payload.environment,
-        limit: payload.limit,
-        offset: payload.offset,
-      });
-    },
-
-    "errorEvents:list": async (rawPayload: unknown) => {
-      const payload = errorEventsListPayloadSchema.parse(rawPayload);
-      return eventsRepository.list({
-        sourceId: payload.sourceId,
-        issueId: payload.issueId,
-        level: payload.level,
-        search: payload.search,
-        limit: payload.limit,
-        offset: payload.offset,
-      });
-    },
-
-    "errorEvents:getOne": async (rawPayload: unknown) => {
-      const payload = idPayloadSchema.parse(rawPayload);
-      const event = await eventsRepository.findById(payload.id);
-      if (event === null)
-        throw new Error(`Error event ${payload.id} not found`);
-      return event;
     },
   };
 }

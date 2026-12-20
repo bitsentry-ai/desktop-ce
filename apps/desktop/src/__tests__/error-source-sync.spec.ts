@@ -840,6 +840,26 @@ describe("plugin issue event sync fan-out", () => {
     expect(repos.sources.update).toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "success" }));
   });
 
+  it("lists events once for an issue that pagination returns twice", async () => {
+    const source = makeSource();
+    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    const listedIssues: string[] = [];
+    runtime.executeActionMock.mockImplementation((input) => {
+      if (input.actionId !== "list_issues") {
+        listedIssues.push(readIssueId(input));
+        return Promise.resolve(eventsResult(readIssueId(input)));
+      }
+      const result = issuesResult(2);
+      const issues = (result.data as { issues: unknown[] }).issues;
+      return Promise.resolve({ ...result, data: { issues: [...issues, issues[0]], hasMore: false } });
+    });
+    const repos = repositories(source);
+    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+
+    await expect(service.syncSourceById(source.id)).resolves.toMatchObject({ syncedIssues: 2, syncedEvents: 2 });
+    expect(listedIssues.sort()).toEqual(["issue-0", "issue-1"]);
+  });
+
   it("stops starting issues, aborts in-flight siblings and keeps the watermark after one issue fails", async () => {
     const source = makeSource();
     const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);

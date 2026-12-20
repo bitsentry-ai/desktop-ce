@@ -48,7 +48,6 @@ export interface DesktopStateDatabase {
     & DesktopStateFindManyTable
     & DesktopStateUpsertTable
   runbookAction: DesktopStateCollectionTable
-  runbookVersion: DesktopStateDeleteManyTable
   investigationSession:
     & DesktopStateCountTable
     & DesktopStateDeleteManyTable
@@ -1059,7 +1058,6 @@ class DesktopStateStore {
    */
   private async replaceRunbooksForLegacyImport(runbooks: RunbookRecord[]): Promise<void> {
     await this.db.runbookAction.deleteMany({})
-    await this.db.runbookVersion.deleteMany({})
     await this.db.runbook.deleteMany({})
 
     for (const runbook of runbooks) {

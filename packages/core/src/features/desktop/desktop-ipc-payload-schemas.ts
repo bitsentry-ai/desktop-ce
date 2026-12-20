@@ -385,26 +385,6 @@ export function createDesktopIpcPayloadValidator(
       })
       .optional()
       .default({}),
-    "errorIssues:list": z.object({
-      sourceId: z.string().min(1),
-      status: z.string().optional(),
-      level: z.string().optional(),
-      projectIdentifier: z.string().optional(),
-      environment: z.string().optional(),
-      limit: z.number().int().positive().optional(),
-      offset: z.number().int().min(0).optional(),
-    }),
-    "errorEvents:list": z.object({
-      sourceId: z.string().min(1),
-      issueId: z.string().min(1).optional(),
-      level: z.string().optional(),
-      search: z.string().optional(),
-      limit: z.number().int().positive().optional(),
-      offset: z.number().int().min(0).optional(),
-    }),
-    "errorEvents:getOne": z.object({
-      id: z.string().min(1),
-    }),
     "settings:updateGeneral": z.object({
       data: looseObjectSchema,
       userId: z.number().int().positive().optional(),
@@ -611,10 +591,8 @@ export function createDesktopIpcPayloadValidator(
   }
 
   const idOnlyChannels: DesktopRpcChannel[] = [
-    "errorSources:getOne",
     "errorSources:delete",
     "errorSources:testConnection",
-    "errorEvents:getOne",
   ];
 
   for (const channel of idOnlyChannels) {

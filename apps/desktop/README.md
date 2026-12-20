@@ -167,7 +167,7 @@ launcher never deletes a profile.
 - Persistence:
   - `Runbook` stores metadata plus `revisionNumber`
   - `RunbookAction` stores one ordered action row per runbook action
-  - legacy `RunbookVersion.actionsJson` remains only as a migration source
+  - the legacy `RunbookVersion` table is archived and dropped on upgrade
 - Renderer behavior:
   - `/runbooks` reads and writes through dedicated desktop IPC handlers
   - action edits save on committed UI interactions

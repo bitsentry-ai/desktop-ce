@@ -203,16 +203,6 @@ const runbookActionTable = sqliteTable('RunbookAction', {
   updatedAt: text('updatedAt').notNull(),
 })
 
-const runbookVersionTable = sqliteTable('RunbookVersion', {
-  id: text('id').primaryKey(),
-  runbookId: text('runbookId').notNull(),
-  versionNumber: integer('versionNumber').notNull(),
-  isLatest: integer('isLatest', { mode: 'boolean' }).notNull(),
-  actionsJson: text('actionsJson').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
 const investigationSessionTable = sqliteTable('InvestigationSession', {
   id: text('id').primaryKey(),
   runbookId: text('runbookId').notNull(),
@@ -279,7 +269,6 @@ const modelTables = {
   globalVariable: globalVariableTable,
   runbook: runbookTable,
   runbookAction: runbookActionTable,
-  runbookVersion: runbookVersionTable,
   investigationSession: investigationSessionTable,
   investigationTraceEntry: investigationTraceEntryTable,
   investigationToolRun: investigationToolRunTable,
@@ -369,9 +358,9 @@ interface ModelDelegate {
   count(args?: CountArgs): Promise<number>
   create(args: CreateArgs): Promise<DbRow>
   update(args: UpdateArgs): Promise<DbRow>
-  updateMany(args: UpdateManyArgs): Promise<{ count: number }>
+  updateMany(args: UpdateManyArgs): Promise<BatchCount>
   delete(args: DeleteArgs): Promise<DbRow>
-  deleteMany(args?: DeleteManyArgs): Promise<{ count: number }>
+  deleteMany(args?: DeleteManyArgs): Promise<BatchCount>
   upsert(args: UpsertArgs): Promise<DbRow>
 }
 
@@ -514,7 +503,6 @@ const modelColumns: Record<ModelName, Record<string, AnySQLiteColumn>> = {
   globalVariable: getTableColumns(globalVariableTable),
   runbook: getTableColumns(runbookTable),
   runbookAction: getTableColumns(runbookActionTable),
-  runbookVersion: getTableColumns(runbookVersionTable),
   investigationSession: getTableColumns(investigationSessionTable),
   investigationTraceEntry: getTableColumns(investigationTraceEntryTable),
   investigationToolRun: getTableColumns(investigationToolRunTable),
@@ -534,7 +522,6 @@ const dateColumnsByModel: Record<ModelName, Set<string>> = {
   globalVariable: new Set(['createdAt', 'updatedAt']),
   runbook: new Set(['createdAt', 'updatedAt', 'deletedAt']),
   runbookAction: new Set(['createdAt', 'updatedAt']),
-  runbookVersion: new Set(['createdAt', 'updatedAt']),
   investigationSession: new Set(['startedAt', 'completedAt', 'createdAt', 'updatedAt']),
   investigationTraceEntry: new Set(['createdAt', 'updatedAt']),
   investigationToolRun: new Set(['createdAt', 'updatedAt']),
@@ -554,7 +541,6 @@ const booleanColumnsByModel: Record<ModelName, Set<string>> = {
   globalVariable: new Set(['secure']),
   runbook: new Set(),
   runbookAction: new Set(),
-  runbookVersion: new Set(['isLatest']),
   investigationSession: new Set(),
   investigationTraceEntry: new Set(),
   investigationToolRun: new Set(),
@@ -564,11 +550,12 @@ const booleanColumnsByModel: Record<ModelName, Set<string>> = {
 
 const STATEMENT_CACHE_SIZE = 200
 
+type BatchCount = { count: number }
 type CompilableQuery = { toSQL(): { sql: string; params: unknown[] } }
 
-function settle<T>(run: () => Promise<T>): Promise<T> {
+function settle<T>(run: () => T): Promise<T> {
   try {
-    return run()
+    return Promise.resolve(run())
   } catch (error) {
     return Promise.reject(error instanceof Error ? error : new Error(String(error)))
   }
@@ -627,7 +614,6 @@ export class DbClient {
   readonly globalVariable = this.createDelegate('globalVariable')
   readonly runbook = this.createDelegate('runbook')
   readonly runbookAction = this.createDelegate('runbookAction')
-  readonly runbookVersion = this.createDelegate('runbookVersion')
   readonly investigationSession = this.createDelegate('investigationSession')
   readonly investigationTraceEntry = this.createDelegate('investigationTraceEntry')
   readonly investigationToolRun = this.createDelegate('investigationToolRun')
@@ -766,16 +752,16 @@ export class DbClient {
     }
   }
 
-  private findUnique(model: ModelName, args: FindUniqueArgs): Promise<DbRow | null> {
+  private findUnique(model: ModelName, args: FindUniqueArgs): DbRow | null {
     return this.findFirst(model, args)
   }
 
-  private async findFirst(model: ModelName, args: FindManyArgs): Promise<DbRow | null> {
-    const rows = await this.findMany(model, { ...args, take: 1 })
+  private findFirst(model: ModelName, args: FindManyArgs): DbRow | null {
+    const rows = this.findMany(model, { ...args, take: 1 })
     return rows[0] ?? null
   }
 
-  private findMany(model: ModelName, args: FindManyArgs): Promise<DbRow[]> {
+  private findMany(model: ModelName, args: FindManyArgs): DbRow[] {
     const whereExpr = this.buildWhere(model, args.where)
     const orderExpr = this.buildOrder(model, args.orderBy)
 
@@ -787,11 +773,11 @@ export class DbClient {
 
     const rows = this.allRows(model, query)
     const select = args.select
-    if (select === undefined) return Promise.resolve(rows)
-    return Promise.resolve(rows.map((row) => this.applySelect(row, select)))
+    if (select === undefined) return rows
+    return rows.map((row) => this.applySelect(row, select))
   }
 
-  private count(model: ModelName, args: CountArgs): Promise<number> {
+  private count(model: ModelName, args: CountArgs): number {
     const whereExpr = this.buildWhere(model, args.where)
     let query = this.db
       .select({ value: sql<number>`count(*)`.as('value') })
@@ -800,23 +786,23 @@ export class DbClient {
     if (whereExpr !== undefined) query = query.where(whereExpr)
     const { sql: text, params } = query.toSQL()
     const row = this.prepareCached(text).get(...toSqliteParameters(params)) as { value?: number } | undefined
-    return Promise.resolve(row?.value ?? 0)
+    return row?.value ?? 0
   }
 
-  private create(model: ModelName, args: CreateArgs): Promise<DbRow> {
+  private create(model: ModelName, args: CreateArgs): DbRow {
     const prepared = this.applyCreateDefaults(model, this.prepareData(model, args.data))
     const [created] = this.allRows(model, this.db.insert(modelTables[model]).values(prepared).returning())
     if (created === undefined) throw new Error(`${model}.create failed to fetch inserted row`)
-    return Promise.resolve(created)
+    return created
   }
 
-  private async update(model: ModelName, args: UpdateArgs): Promise<DbRow> {
-    const updated = await this.updateReturning(model, args.where, args.data)
+  private update(model: ModelName, args: UpdateArgs): DbRow {
+    const updated = this.updateReturning(model, args.where, args.data)
     if (updated === null) throw new Error(`${model}.update target not found`)
     return updated
   }
 
-  private updateReturning(model: ModelName, where: WhereInput, data: DbRow): Promise<DbRow | null> {
+  private updateReturning(model: ModelName, where: WhereInput, data: DbRow): DbRow | null {
     const whereExpr = this.requireWhere(model, where, 'update')
     const prepared = this.applyUpdateDefaults(model, this.prepareData(model, data))
     if (Object.keys(prepared).length === 0) return this.findFirst(model, { where })
@@ -824,36 +810,36 @@ export class DbClient {
       model,
       this.db.update(modelTables[model]).set(prepared).where(whereExpr).returning(),
     )
-    return Promise.resolve(updated ?? null)
+    return updated ?? null
   }
 
-  private updateMany(model: ModelName, args: UpdateManyArgs): Promise<{ count: number }> {
+  private updateMany(model: ModelName, args: UpdateManyArgs): BatchCount {
     const preparedBase = this.prepareData(model, args.data)
-    if (Object.keys(preparedBase).length === 0) return Promise.resolve({ count: 0 })
+    if (Object.keys(preparedBase).length === 0) return { count: 0 }
     const prepared = this.applyUpdateDefaults(model, preparedBase)
 
     let query = this.db.update(modelTables[model]).set(prepared).$dynamic()
     const whereExpr = this.buildWhere(model, args.where)
     if (whereExpr !== undefined) query = query.where(whereExpr)
-    return Promise.resolve({ count: this.runChanges(query) })
+    return { count: this.runChanges(query) }
   }
 
-  private delete(model: ModelName, args: DeleteArgs): Promise<DbRow> {
+  private delete(model: ModelName, args: DeleteArgs): DbRow {
     const whereExpr = this.requireWhere(model, args.where, 'delete')
     const [deleted] = this.allRows(model, this.db.delete(modelTables[model]).where(whereExpr).returning())
     if (deleted === undefined) throw new Error(`${model}.delete target not found`)
-    return Promise.resolve(deleted)
+    return deleted
   }
 
-  private deleteMany(model: ModelName, args: DeleteManyArgs): Promise<{ count: number }> {
+  private deleteMany(model: ModelName, args: DeleteManyArgs): BatchCount {
     let query = this.db.delete(modelTables[model]).$dynamic()
     const whereExpr = this.buildWhere(model, args.where)
     if (whereExpr !== undefined) query = query.where(whereExpr)
-    return Promise.resolve({ count: this.runChanges(query) })
+    return { count: this.runChanges(query) }
   }
 
-  private async upsert(model: ModelName, args: UpsertArgs): Promise<DbRow> {
-    const updated = await this.updateReturning(model, args.where, args.update)
+  private upsert(model: ModelName, args: UpsertArgs): DbRow {
+    const updated = this.updateReturning(model, args.where, args.update)
     if (updated !== null) return updated
     return this.create(model, { data: args.create })
   }

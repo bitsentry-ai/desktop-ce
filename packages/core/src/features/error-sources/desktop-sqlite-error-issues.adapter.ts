@@ -1,7 +1,7 @@
 import type { JsonObject } from "../../shared/json";
 import { randomUUID } from 'crypto'
-import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
-import type { ErrorIssue, ErrorIssueQuery } from './desktop-error-sources.types'
+import type { DbClient, DbRow } from '../desktop/desktop-database-client'
+import type { ErrorIssue } from './desktop-error-sources.types'
 import {
   nullableJsonRecordSchema,
   parseSqliteJson,
@@ -40,7 +40,7 @@ export interface UpsertErrorIssueInput {
 }
 
 export interface ErrorIssueDatabase {
-  errorIssue: Pick<DbClient["errorIssue"], "upsert" | "findUnique" | "findMany" | "update" | "count">;
+  errorIssue: Pick<DbClient["errorIssue"], "upsert">;
 }
 
 export class SqliteErrorIssuesRepositoryAdapter {
@@ -54,43 +54,6 @@ export class SqliteErrorIssuesRepositoryAdapter {
       create: { id: randomUUID(), ...issueData },
     })
     return this.toDomain(row)
-  }
-
-  async findById(id: string): Promise<ErrorIssue | null> {
-    const row = await this.db.errorIssue.findUnique({ where: { id } })
-    if (row === null) {
-      return null
-    }
-
-    return this.toDomain(row)
-  }
-
-  async list(query: ErrorIssueQuery): Promise<{ data: ErrorIssue[]; total: number }> {
-    const where = {
-      sourceId: query.sourceId,
-    }
-    this.addIssueFilter(where, 'status', query.status)
-    this.addIssueFilter(where, 'level', query.level)
-    this.addIssueFilter(where, 'projectIdentifier', query.projectIdentifier)
-    this.addIssueFilter(where, 'environment', query.environment)
-
-    const take = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 50)))
-    const skip = Math.max(0, Math.trunc(query.offset ?? 0))
-
-    const [rows, total] = await Promise.all([
-      this.db.errorIssue.findMany({
-        where,
-        orderBy: { lastSeen: 'desc' },
-        take,
-        skip,
-      }),
-      this.db.errorIssue.count({ where }),
-    ])
-
-    return {
-      data: rows.map((row) => this.toDomain(row)),
-      total,
-    }
   }
 
   private toDomain(row: SqliteRow): ErrorIssue {
@@ -150,17 +113,5 @@ export class SqliteErrorIssuesRepositoryAdapter {
       platform: sqliteNullableValue(input.platform),
       additionalMetadata: sqliteJsonText(input.additionalMetadata),
     }
-  }
-
-  private addIssueFilter(
-    where: WhereInput,
-    key: 'status' | 'level' | 'projectIdentifier' | 'environment',
-    value: string | undefined,
-  ): void {
-    if (value === undefined || value.length === 0) {
-      return
-    }
-
-    where[key] = value
   }
 }

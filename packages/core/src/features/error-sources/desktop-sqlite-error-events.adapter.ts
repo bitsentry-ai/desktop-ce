@@ -1,7 +1,7 @@
 import type { JsonObject } from "../../shared/json";
 import { randomUUID } from 'crypto'
-import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
-import type { ErrorEvent, ErrorEventQuery } from './desktop-error-sources.types'
+import type { DbClient, DbRow } from '../desktop/desktop-database-client'
+import type { ErrorEvent } from './desktop-error-sources.types'
 import {
   nullableJsonRecordArraySchema,
   nullableJsonRecordSchema,
@@ -40,7 +40,7 @@ export interface UpsertErrorEventInput {
 }
 
 export interface ErrorEventDatabase {
-  errorEvent: Pick<DbClient["errorEvent"], "upsert" | "findUnique" | "findMany" | "update" | "count">;
+  errorEvent: Pick<DbClient["errorEvent"], "upsert">;
 }
 
 export class SqliteErrorEventsRepositoryAdapter {
@@ -54,58 +54,6 @@ export class SqliteErrorEventsRepositoryAdapter {
       create: { id: randomUUID(), ...eventData },
     })
     return this.toDomain(row)
-  }
-
-  async findById(id: string): Promise<ErrorEvent | null> {
-    const row = await this.db.errorEvent.findUnique({ where: { id } })
-    if (row === null) {
-      return null
-    }
-
-    return this.toDomain(row)
-  }
-
-  async list(query: ErrorEventQuery): Promise<{ data: ErrorEvent[]; total: number }> {
-    const take = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 50)))
-    const skip = Math.max(0, Math.trunc(query.offset ?? 0))
-    const where: WhereInput = { sourceId: query.sourceId }
-    if (query.issueId !== undefined && query.issueId.length > 0) {
-      where.issueId = query.issueId
-    }
-    const keyword = this.normalizeSearch(query.search)
-
-    if (keyword.length === 0) {
-      const [rows, total] = await Promise.all([
-        this.db.errorEvent.findMany({
-          where,
-          orderBy: { timestamp: 'desc' },
-          take,
-          skip,
-        }),
-        this.db.errorEvent.count({ where }),
-      ])
-
-      return {
-        data: rows.map((row) => this.toDomain(row)),
-        total,
-      }
-    }
-
-    const rows = await this.db.errorEvent.findMany({
-      where,
-      orderBy: { timestamp: 'desc' },
-      take: 1000,
-      skip: 0,
-    })
-
-    const filtered = rows
-      .map((row) => this.toDomain(row))
-      .filter((row: ErrorEvent) => this.matchesSearchKeyword(row, keyword))
-
-    return {
-      data: filtered.slice(skip, skip + take),
-      total: filtered.length,
-    }
   }
 
   private toDomain(row: SqliteRow): ErrorEvent {
@@ -165,35 +113,5 @@ export class SqliteErrorEventsRepositoryAdapter {
       transactionName: sqliteNullableValue(input.transactionName),
       additionalMetadata: sqliteJsonText(input.additionalMetadata),
     }
-  }
-
-  private matchesSearchKeyword(row: ErrorEvent, keyword: string): boolean {
-    return this.searchHaystack(row).includes(keyword)
-  }
-
-  private searchHaystack(row: ErrorEvent): string {
-    return [
-      row.externalEventId,
-      row.message,
-      row.exceptionType,
-      row.exceptionValue,
-      row.environment,
-      row.release,
-      row.serverName,
-      row.transactionName,
-      row.traceId,
-      row.requestId,
-    ]
-      .map((value) => sqliteNullableValue(value) ?? '')
-      .join(' ')
-      .toLowerCase()
-  }
-
-  private normalizeSearch(search: string | undefined): string {
-    if (search !== undefined) {
-      return search.trim().toLowerCase()
-    }
-
-    return ''
   }
 }
