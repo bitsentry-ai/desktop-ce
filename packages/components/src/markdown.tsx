@@ -242,79 +242,43 @@ function hasTableSeparator(line: string): boolean {
   return false;
 }
 
-function hasPipeOutsideCodeSpan(line: string): boolean {
-  line = readBlockquoteContent(line).text;
+function scanUnescapedPipeIndexes(line: string, stopAtFirst = false): number[] {
+  const indexes: number[] = [];
   const lastDelimiterIndexes = getLastBacktickDelimiterIndexes(line);
   let codeDelimiterLength = 0;
   for (let index = 0; index < line.length; ) {
-    if (
-      codeDelimiterLength === 0 &&
-      line[index] === "\\" &&
-      index + 1 < line.length
-    ) {
+    if (codeDelimiterLength === 0 && line[index] === "\\" && index + 1 < line.length) {
       index += 2;
       continue;
     }
     const delimiter = readBacktickDelimiter(line, index);
     if (delimiter !== undefined) {
-      if (
-        codeDelimiterLength === 0 &&
-        !hasMatchingCodeDelimiter(lastDelimiterIndexes, index, delimiter)
-      ) {
-        index += delimiter.length;
-        continue;
+      if (codeDelimiterLength > 0 || hasMatchingCodeDelimiter(lastDelimiterIndexes, index, delimiter)) {
+        codeDelimiterLength = toggleCodeDelimiter(codeDelimiterLength, delimiter.length);
       }
-      codeDelimiterLength = toggleCodeDelimiter(
-        codeDelimiterLength,
-        delimiter.length,
-      );
       index += delimiter.length;
       continue;
     }
-    if (line[index] === "|" && codeDelimiterLength === 0) return true;
+    if (line[index] === "|" && codeDelimiterLength === 0) {
+      indexes.push(index);
+      if (stopAtFirst) return indexes;
+    }
     index += 1;
   }
-  return false;
+  return indexes;
+}
+
+function hasPipeOutsideCodeSpan(line: string): boolean {
+  return scanUnescapedPipeIndexes(readBlockquoteContent(line).text, true).length > 0;
 }
 
 function splitMarkdownTableCells(line: string): string[] {
+  const pipes = scanUnescapedPipeIndexes(line);
   const cells: string[] = [];
-  const lastDelimiterIndexes = getLastBacktickDelimiterIndexes(line);
   let start = 0;
-  let codeDelimiterLength = 0;
-  for (let index = 0; index < line.length; ) {
-    if (
-      codeDelimiterLength === 0 &&
-      line[index] === "\\" &&
-      index + 1 < line.length
-    ) {
-      index += 2;
-      continue;
-    }
-    const delimiter = readBacktickDelimiter(line, index);
-    if (delimiter !== undefined) {
-      if (
-        codeDelimiterLength === 0 &&
-        !hasMatchingCodeDelimiter(lastDelimiterIndexes, index, delimiter)
-      ) {
-        index += delimiter.length;
-        continue;
-      }
-      codeDelimiterLength = toggleCodeDelimiter(
-        codeDelimiterLength,
-        delimiter.length,
-      );
-      index += delimiter.length;
-      continue;
-    }
-    if (
-      line[index] === "|" &&
-      codeDelimiterLength === 0
-    ) {
-      cells.push(line.slice(start, index));
-      start = index + 1;
-    }
-    index += 1;
+  for (const pipeIndex of pipes) {
+    cells.push(line.slice(start, pipeIndex));
+    start = pipeIndex + 1;
   }
   cells.push(line.slice(start));
   if (cells[0]?.trim() === "") cells.shift();
@@ -496,13 +460,20 @@ function hasMatchingCodeDelimiter(
   return (lastDelimiterIndexes.get(openingDelimiter.length) ?? -1) > openingIndex;
 }
 
+function normalizeLineBreaks(content: string): string {
+  let normalized = content;
+  if (normalized.includes("\r")) normalized = normalized.replace(/\r\n/g, "\n");
+  if (normalized.includes("<")) normalized = normalized.replace(HTML_BREAK_TAG_REGEX, "\n");
+  return normalized;
+}
+
 export function normalizeMarkdownContent(content: string): string {
-  const lines = content
-    .replace(/\r\n/g, "\n")
-    .replace(HTML_BREAK_TAG_REGEX, "\n")
-    .split("\n");
+  const withBreaks = normalizeLineBreaks(content);
+  if (!withBreaks.includes("|")) return withBreaks;
+  const lines = withBreaks.split("\n");
   const protectedLines = getProtectedMarkdownLines(lines);
   const tableInfo = getMarkdownTableLines(lines, protectedLines);
+  if (tableInfo.lines.size === 0) return withBreaks;
   return lines
     .map((line, index) => {
       if (tableInfo.lines.has(index)) {
@@ -666,14 +637,8 @@ function MarkdownCodeBlock({
     void navigator.clipboard.writeText(code).then(confirmCopy).catch(() => {});
   };
 
-  let copyButtonTitle = t("common.markdown.copyCode");
-  let copyButtonLabel = t("common.markdown.copyCode_2");
-  let CopyButtonIcon = CopyIcon;
-  if (copied) {
-    copyButtonTitle = t("common.markdown.copied");
-    copyButtonLabel = t("common.markdown.copied_2");
-    CopyButtonIcon = CheckIcon;
-  }
+  const copyButtonLabel = copied ? t("common.markdown.copied") : t("common.markdown.copyCode");
+  const CopyButtonIcon = copied ? CheckIcon : CopyIcon;
 
   return (
     <div className="chat-markdown-codeblock">
@@ -681,7 +646,7 @@ function MarkdownCodeBlock({
         type="button"
         className="chat-markdown-copy-button"
         onClick={handleCopy}
-        title={copyButtonTitle}
+        title={copyButtonLabel}
         aria-label={copyButtonLabel}
       >
         <CopyButtonIcon className="size-3" />
@@ -905,18 +870,19 @@ function splitMarkdownBlocks(markdown: string): string[] | null {
   return blocks.filter((block) => block.trim() !== "");
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ source }: { source: string }) {
+const MarkdownBlock = memo(function MarkdownBlock({ source, normalize = false }: { source: string; normalize?: boolean }) {
+  const rendered = normalize ? normalizeMarkdownContent(source) : source;
   return (
     <ReactMarkdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={MARKDOWN_REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>
-      {source}
+      {rendered}
     </ReactMarkdown>
   );
 });
 
-function MarkdownContentBlocks({ blocks, normalizedContent }: { blocks: readonly string[] | null; normalizedContent: string }) {
-  if (blocks === null) return <MarkdownBlock source={normalizedContent} />;
+function MarkdownContentBlocks({ blocks, fallbackContent }: { blocks: readonly string[] | null; fallbackContent: string }) {
+  if (blocks === null) return <MarkdownBlock source={normalizeMarkdownContent(fallbackContent)} />;
   return blocks.map((block, index) => (
-    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} /></Fragment>
+    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} normalize /></Fragment>
   ));
 }
 
@@ -936,10 +902,8 @@ export const MarkdownContent = memo(function MarkdownContent({
     collapsedJsonLabel,
     renderJsonBlock,
   };
-  const normalizedContent = normalizeMarkdownContent(
-    paragraphizeSoftBreaks ? paragraphizePlainTextSoftBreaks(content) : content,
-  );
-  const blocks = streaming ? splitMarkdownBlocks(normalizedContent) : null;
+  const prepared = paragraphizeSoftBreaks ? paragraphizePlainTextSoftBreaks(content) : normalizeLineBreaks(content);
+  const blocks = streaming ? splitMarkdownBlocks(prepared) : null;
 
   return (
     <div
@@ -949,7 +913,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <MarkdownRendererContext.Provider value={rendererContext}>
-        <MarkdownContentBlocks blocks={blocks} normalizedContent={normalizedContent} />
+        <MarkdownContentBlocks blocks={blocks} fallbackContent={prepared} />
       </MarkdownRendererContext.Provider>
     </div>
   );

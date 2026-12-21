@@ -20,6 +20,7 @@ function subscribeToClock(intervalMs: number, notify: (now: number) => void): ()
   const current = clock;
   const listener = () => { notify(current.now); };
   current.listeners.add(listener);
+  notify(Date.now());
   return () => {
     current.listeners.delete(listener);
     if (current.listeners.size > 0) return;

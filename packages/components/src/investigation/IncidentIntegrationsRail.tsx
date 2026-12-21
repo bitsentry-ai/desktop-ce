@@ -171,6 +171,7 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
 
 interface PolledRowsSnapshot<T> { rows: T[]; failed: boolean }
 const emptyPolledRows: PolledRowsSnapshot<never> = { rows: [], failed: false };
+const IDLE_BACKOFF_AFTER_UNCHANGED = 4;
 
 function isPageHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -179,9 +180,13 @@ function isPageHidden(): boolean {
 class PolledRowsStore<T> {
   private snapshot: PolledRowsSnapshot<T> = emptyPolledRows;
   private listeners = new Set<() => void>();
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private issued = 0;
   private shown = 0;
+  private hasFirstResponse = false;
+  private unchangedPolls = 0;
+  private windowFocused = true;
+  private lastRefreshAt = 0;
   private readonly port: { list(threadId: string): Promise<T[]> };
   private readonly threadId: string;
   private readonly intervalMs: number;
@@ -196,24 +201,45 @@ class PolledRowsStore<T> {
 
   listenersEmpty = () => this.listeners.size === 0;
 
-  /** Fetches when the first listener subscribes, then polls only while the page is visible. */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
-      this.startTimer();
+      if (typeof window !== "undefined") {
+        window.addEventListener("focus", this.onWindowFocus);
+        window.addEventListener("blur", this.onWindowBlur);
+      }
+      this.scheduleNext();
       void this.refresh();
     }
     return () => {
       this.listeners.delete(listener);
       if (this.listeners.size === 0) {
         if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
+        if (typeof window !== "undefined") {
+          window.removeEventListener("focus", this.onWindowFocus);
+          window.removeEventListener("blur", this.onWindowBlur);
+        }
         this.stopTimer();
       }
     };
   };
 
+  resetBackoff = (refreshIfStale = false): void => {
+    const wasBackedOff = this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED;
+    this.unchangedPolls = 0;
+    if (this.listeners.size === 0 || isPageHidden()) return;
+    if (wasBackedOff) {
+      this.stopTimer();
+      this.scheduleNext();
+      if (refreshIfStale && Date.now() - this.lastRefreshAt >= this.intervalMs) {
+        void this.refresh();
+      }
+    }
+  };
+
   refresh = async (): Promise<void> => {
+    this.lastRefreshAt = Date.now();
     const request = ++this.issued;
     const show = () => {
       if (request <= this.shown) return false;
@@ -223,35 +249,75 @@ class PolledRowsStore<T> {
     try {
       const rows = await this.port.list(this.threadId);
       if (!Array.isArray(rows)) throw new TypeError("The list answer was not a list");
-      if (show()) this.publish({ rows, failed: false });
+      if (show()) this.recordSuccess(rows);
     } catch {
-      if (show()) this.publish({ ...this.snapshot, failed: true });
+      if (show()) {
+        this.unchangedPolls = 0;
+        this.publish({ ...this.snapshot, failed: true });
+      }
     }
   };
 
+  private currentDelayMs(): number {
+    if (this.unchangedPolls < IDLE_BACKOFF_AFTER_UNCHANGED) return this.intervalMs;
+    const focusedCap = this.intervalMs <= 3000 ? 15_000 : 30_000;
+    const cap = this.windowFocused ? focusedCap : focusedCap * 2;
+    const shift = Math.min(4, this.unchangedPolls - IDLE_BACKOFF_AFTER_UNCHANGED + 1);
+    return Math.min(cap, this.intervalMs * (2 ** shift));
+  }
+
   private tick = () => {
+    this.timer = undefined;
+    if (this.listeners.size === 0 || isPageHidden()) return;
+    this.scheduleNext();
     void this.refresh();
   };
 
-  private startTimer() {
+  private scheduleNext() {
     if (this.timer !== undefined || isPageHidden()) return;
-    this.timer = setInterval(this.tick, this.intervalMs);
+    this.timer = setTimeout(this.tick, this.currentDelayMs());
   }
 
   private stopTimer() {
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     this.timer = undefined;
   }
+
+  private onWindowBlur = () => {
+    this.windowFocused = false;
+  };
+
+  private onWindowFocus = () => {
+    this.windowFocused = true;
+    this.resetBackoff(true);
+  };
 
   private onVisibilityChange = () => {
     if (isPageHidden()) {
       this.stopTimer();
       return;
     }
+    this.unchangedPolls = 0;
     if (this.timer !== undefined) return;
-    this.startTimer();
+    this.scheduleNext();
     void this.refresh();
   };
+
+  private recordSuccess(nextRows: T[]) {
+    const rows = replaceEqualDeep(this.snapshot.rows, nextRows);
+    const changed = rows !== this.snapshot.rows || this.snapshot.failed;
+    if (!this.hasFirstResponse) {
+      this.hasFirstResponse = true;
+      this.unchangedPolls = 0;
+    } else if (changed) {
+      this.unchangedPolls = 0;
+    } else {
+      this.unchangedPolls += 1;
+    }
+    if (!changed) return;
+    this.snapshot = { rows, failed: false };
+    this.listeners.forEach((listener) => { listener(); });
+  }
 
   private publish(snapshot: PolledRowsSnapshot<T>) {
     const rows = replaceEqualDeep(this.snapshot.rows, snapshot.rows);
@@ -264,6 +330,12 @@ class PolledRowsStore<T> {
 const sourceRowStores = new Map<string, PolledRowsStore<IntegrationResource>>();
 const actionRowStores = new Map<string, PolledRowsStore<IntegrationOperation>>();
 const deliveryRowStores = new Map<string, PolledRowsStore<IntegrationDelivery>>();
+
+export function notifyIncidentPollingActivity(threadId: string, refreshIfStale = false): void {
+  sourceRowStores.get(threadId)?.resetBackoff(refreshIfStale);
+  actionRowStores.get(threadId)?.resetBackoff(refreshIfStale);
+  deliveryRowStores.get(threadId)?.resetBackoff(refreshIfStale);
+}
 
 function useRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
   const enabled = port !== undefined && threadId.trim().length > 0;

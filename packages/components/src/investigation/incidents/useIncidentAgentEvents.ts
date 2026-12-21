@@ -27,6 +27,7 @@ import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncident
 import { useIncidentListStore } from "./incidentListStore";
 import { installIncidentListReconciliation, loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
+import { notifyIncidentPollingActivity } from "../IncidentIntegrationsRail";
 import type { IncidentThread, SessionMessagesCache } from "./types";
 
 function findIncidentBySession(sessionId: string) {
@@ -254,6 +255,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     if (last !== undefined && (allowEqualSequence ? sequence < last : sequence <= last)) return;
     const next = reconcileMessages(sessionMessages.get(incidentId), snapshot.messages);
     const settled = settlingEvent || snapshot.threadState !== "RUNNING";
+    notifyIncidentPollingActivity(incidentId, settled);
     if (settled) {
       void client.cancelQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }).then(() => client.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId] }));
       void invalidateCustomerReportIntake(client, incidentId);
@@ -312,6 +314,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
       const changed = next.messages[payload.messageIndex];
       const textOnly = base !== undefined && changed !== undefined && publishLiveText(incident.id, base, changed);
       applySessionMessages(incident.id, sid, next, payload.threadState, payload.tokenUsage, false, textOnly);
+      notifyIncidentPollingActivity(incident.id);
       lastAppliedSequence.set(sid, payload.sequence);
       return;
     }

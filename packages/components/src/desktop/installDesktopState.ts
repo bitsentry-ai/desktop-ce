@@ -1,111 +1,28 @@
-import type { JsonInputObject } from '../json.types'
+import type { JsonInputObject, JsonObject } from '../json.types'
 import type { RefObject } from "react";
+import type { RunbookExecutionRecord } from "../services/contracts";
 import { publishRunbookTerminalAnalytics } from "./DesktopBetaFeedbackPrompts";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbook/runbookCatalogUpdates";
-import { publishRunbookResultsUpdated, subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
+import {
+  getRunbookResultHistory,
+  mirrorRunbookExecutionEvent,
+  readStoredRunResultRecords,
+  subscribeToRunbookResultsUpdated,
+  writeStoredRunResultsSnapshot,
+} from "../runbook/executionEvents";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
-const RESULTS_KEY = "bitsentry_results";
-const LEGACY_RESULTS_KEY = "bitsentry_investigations";
-const RESULT_TRACES_KEY = "bitsentry_result_traces";
-const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
 const RUNBOOK_ANALYTICS_KEY = "bitsentry.analytics.runbookExecutionState";
 
-type IpcInvoke = <T = unknown>(
-  channel: string,
-  ...args: unknown[]
-) => Promise<T>;
+type IpcInvoke = <T = unknown>(channel: string, ...args: unknown[]) => Promise<T>;
+type CaptureDesktopAnalyticsEvent = (event: string, properties?: JsonInputObject) => void;
 
-type CaptureDesktopAnalyticsEvent = (
-  event: string,
-  properties?: JsonInputObject,
-) => void;
-
-function scheduleDesktopStateSync(
-  timerRef: RefObject<number | null>,
-  action: () => Promise<void>,
-): void {
-  if (timerRef.current !== null) {
-    window.clearTimeout(timerRef.current);
-  }
-  timerRef.current = window.setTimeout(() => {
-    timerRef.current = null;
-    void action().catch((error: unknown) => {
-      console.error("[desktop-state] sync failed:", error);
-    });
-  }, 150);
-}
-
-type RunbookExecutionActionType =
-  | "shell"
-  | "llm"
-  | "http"
-  | "plugin"
-  | "external_source"
-  | "telemetry_existing_entry"
-  | "data_source_query"
-  | "telemetry_ingest"
-  | "diagnosis";
-
-type RunbookExecutionStatus = "running" | "completed" | "failed" | "cancelled";
-type RunbookExecutionStepStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+type ExecutionSnapshotRecord = RunbookExecutionRecord;
 
 interface DesktopProductStateSnapshot {
   runbooks: unknown[];
   results: unknown[];
-  resultTraces: Record<string, ResultTraceMemory>;
-}
-
-interface ExecutionSnapshotRecord {
-  executionId: string
-  runbookId: string
-  runbookTitle: string
-  status: RunbookExecutionStatus
-  startedAt: string
-  completedAt?: string
-  completionReason?: 'success' | 'step_failed' | 'user_cancelled' | 'idle_timeout' | 'app_shutdown' | 'lease_expired'
-  idleTimeoutMinutes?: number
-  lastActivityAt?: string
-  parameterValues?: Record<string, string>
-  steps: Array<{
-    actionId: string;
-    order: number;
-    type: RunbookExecutionActionType;
-    title: string;
-    status: RunbookExecutionStepStatus;
-    input?: JsonInputObject;
-    startedAt?: string;
-    completedAt?: string;
-    output?: string;
-    error?: string;
-  }>;
-}
-
-interface StoredRunResult {
-  id: string
-  executionId?: string
-  incidentThreadId?: string
-  runbookId: string
-  runbookTitle: string
-  runbookRevisionNumber?: number
-  runbookContextJson?: string
-  status: 'running' | 'completed' | 'failed' | 'cancelled'
-  startedAt: string
-  completedAt?: string
-  completionReason?: 'success' | 'step_failed' | 'user_cancelled' | 'idle_timeout' | 'app_shutdown' | 'lease_expired'
-}
-
-interface ResultTraceMemory {
-  execution: ExecutionSnapshotRecord | null;
-}
-
-interface RunbookExecutionAnalyticsState {
-  runCountsByRunbookId: Record<string, number>;
+  resultTraces: Record<string, { execution: ExecutionSnapshotRecord | null }>;
 }
 
 interface RunbookExecutionEvent {
@@ -115,155 +32,134 @@ interface RunbookExecutionEvent {
   execution: ExecutionSnapshotRecord;
 }
 
-type SubscribeToRunbookExecutionEvents = (
-  callback: (event: RunbookExecutionEvent) => void,
-) => () => void;
-
 type CommandCategory =
-  | "logs"
-  | "process"
-  | "disk"
-  | "network"
-  | "database"
-  | "docker"
-  | "kubernetes"
-  | "systemctl"
-  | "custom";
+  | "logs" | "process" | "disk" | "network"
+  | "database" | "docker" | "kubernetes" | "systemctl" | "custom";
 
-const COMMAND_CATEGORY_PATTERNS: Array<{
-  category: CommandCategory;
-  pattern: RegExp;
-}> = [
-  { category: "logs", pattern: /\b(journalctl|tail|grep|awk|sed|less|cat)\b/ },
-  { category: "process", pattern: /\b(ps|top|htop|pgrep|pidof|kill)\b/ },
-  { category: "disk", pattern: /\b(df|du|lsblk|mount|free)\b/ },
-  {
-    category: "network",
-    pattern: /\b(curl|wget|ping|dig|nslookup|ss|netstat|lsof|traceroute)\b/,
-  },
-  { category: "database", pattern: /\b(psql|mysql|redis-cli|mongo|sqlite3)\b/ },
-  { category: "docker", pattern: /\b(docker|docker-compose|podman)\b/ },
-  { category: "kubernetes", pattern: /\b(kubectl|helm)\b/ },
-  { category: "systemctl", pattern: /\bsystemctl\b/ },
+const COMMAND_CATEGORY_PATTERNS: ReadonlyArray<readonly [CommandCategory, RegExp]> = [
+  ["logs", /\b(journalctl|tail|grep|awk|sed|less|cat)\b/],
+  ["process", /\b(ps|top|htop|pgrep|pidof|kill)\b/],
+  ["disk", /\b(df|du|lsblk|mount|free)\b/],
+  ["network", /\b(curl|wget|ping|dig|nslookup|ss|netstat|lsof|traceroute)\b/],
+  ["database", /\b(psql|mysql|redis-cli|mongo|sqlite3)\b/],
+  ["docker", /\b(docker|docker-compose|podman)\b/],
+  ["kubernetes", /\b(kubectl|helm)\b/],
+  ["systemctl", /\bsystemctl\b/],
 ];
+
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+const TERMINAL_EVENT_BY_STATUS = new Map<string, string>([
+  ["completed", "runbook_run_completed"],
+  ["cancelled", "runbook_run_cancelled"],
+]);
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    if (raw === null || raw.length === 0) return fallback;
-    return JSON.parse(raw) as T;
+    return raw === null || raw.length === 0 ? fallback : (JSON.parse(raw) as T);
   } catch {
     return fallback;
   }
 }
 
-function saveJson(key: string, value: unknown): void {
+function saveJson(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Storage can be unavailable (private mode or full quota); persistence is best effort.
+    return false;
   }
 }
 
-function loadJsonWithLegacy<T>(key: string, legacyKey: string, fallback: T): T {
-  const missing = Symbol("missing");
-  const current = loadJson<T | typeof missing>(key, missing);
-  return current === missing ? loadJson(legacyKey, fallback) : current;
-}
-
-function readLocalResults(): unknown[] {
-  return loadJsonWithLegacy(RESULTS_KEY, LEGACY_RESULTS_KEY, []);
-}
-
-function readLocalResultTraces(): Record<string, ResultTraceMemory> {
-  return loadJsonWithLegacy(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY, {});
+function scheduleDesktopStateSync(timerRef: RefObject<number | null>, action: () => Promise<void>): void {
+  if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  timerRef.current = window.setTimeout(() => {
+    timerRef.current = null;
+    void action().catch((error: unknown) => {
+      console.error("[desktop-state] sync failed:", error);
+    });
+  }, 150);
 }
 
 function readLocalSnapshot(): DesktopProductStateSnapshot {
+  const { traceMap } = getRunbookResultHistory();
   return {
     runbooks: loadJson(RUNBOOKS_KEY, []),
-    results: readLocalResults(),
-    resultTraces: readLocalResultTraces(),
+    results: readStoredRunResultRecords(),
+    resultTraces: traceMap,
   };
 }
 
 function writeLocalSnapshot(snapshot: DesktopProductStateSnapshot): void {
   saveJson(RUNBOOKS_KEY, snapshot.runbooks);
-  saveJson(RESULTS_KEY, snapshot.results);
-  saveJson(RESULT_TRACES_KEY, snapshot.resultTraces);
+  writeStoredRunResultsSnapshot(snapshot.results, snapshot.resultTraces);
 }
 
 function recordRunbookExecutionForAnalytics(runbookId: string) {
-  const state = loadJson<RunbookExecutionAnalyticsState>(RUNBOOK_ANALYTICS_KEY, {
+  const state = loadJson<{ runCountsByRunbookId: Record<string, number> }>(RUNBOOK_ANALYTICS_KEY, {
     runCountsByRunbookId: {},
   });
   const nextCount = (state.runCountsByRunbookId[runbookId] ?? 0) + 1;
   saveJson(RUNBOOK_ANALYTICS_KEY, {
-    runCountsByRunbookId: {
-      ...state.runCountsByRunbookId,
-      [runbookId]: nextCount,
-    },
+    runCountsByRunbookId: { ...state.runCountsByRunbookId, [runbookId]: nextCount },
   });
-  return {
-    runbook_run_count: nextCount,
-    runbook_reused: nextCount > 1,
-  };
+  return { runbook_run_count: nextCount, runbook_reused: nextCount > 1 };
 }
 
 function toDurationMs(startedAt: string, completedAt?: string): number | undefined {
   if (completedAt === undefined || completedAt.length === 0) return undefined;
   const start = new Date(startedAt).getTime();
   const end = new Date(completedAt).getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
-    return undefined;
-  }
-  return end - start;
-}
-
-function countStepsByStatus(
-  execution: ExecutionSnapshotRecord,
-  status: RunbookExecutionStepStatus,
-): number {
-  return execution.steps.filter((step) => step.status === status).length;
-}
-
-function hasStepType(
-  execution: ExecutionSnapshotRecord,
-  type: RunbookExecutionActionType,
-): boolean {
-  return execution.steps.some((step) => step.type === type);
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
 }
 
 function summarizeExecutionForAnalytics(execution: ExecutionSnapshotRecord) {
-  let runtimeParameterCount = 0;
-  if (execution.parameterValues !== undefined) {
-    runtimeParameterCount = Object.keys(execution.parameterValues).length;
+  const stepTypes = new Set(execution.steps.map((step) => step.type));
+  const statusCounts = { completed: 0, failed: 0, cancelled: 0 };
+  for (const step of execution.steps) {
+    if (step.status in statusCounts) statusCounts[step.status as keyof typeof statusCounts] += 1;
   }
-
   return {
     execution_id: execution.executionId,
     runbook_id: execution.runbookId,
     runbook_action_count: execution.steps.length,
-    completed_action_count: countStepsByStatus(execution, "completed"),
-    failed_action_count: countStepsByStatus(execution, "failed"),
-    cancelled_action_count: countStepsByStatus(execution, "cancelled"),
-    has_shell_step: hasStepType(execution, "shell"),
-    has_ai_step: hasStepType(execution, "llm"),
-    has_http_step: hasStepType(execution, "http"),
-    has_plugin_step: hasStepType(execution, "plugin"),
-    has_external_source_step: hasStepType(execution, "external_source"),
-    runtime_parameter_count: runtimeParameterCount,
+    completed_action_count: statusCounts.completed,
+    failed_action_count: statusCounts.failed,
+    cancelled_action_count: statusCounts.cancelled,
+    has_shell_step: stepTypes.has("shell"),
+    has_ai_step: stepTypes.has("llm"),
+    has_http_step: stepTypes.has("http"),
+    has_plugin_step: stepTypes.has("plugin"),
+    has_external_source_step: stepTypes.has("external_source"),
+    runtime_parameter_count: execution.parameterValues === undefined ? 0 : Object.keys(execution.parameterValues).length,
     run_duration_ms: toDurationMs(execution.startedAt, execution.completedAt),
     completion_reason: execution.completionReason,
     status: execution.status,
   };
 }
 
-function summarizeStepForAnalytics(
+function commandCategoryFromStep(step: ExecutionSnapshotRecord["steps"][number]): CommandCategory | "unknown" {
+  let command = "";
+  if (typeof step.input === "object" && step.input !== null && !Array.isArray(step.input)) {
+    const input = step.input as JsonObject;
+    if (typeof input.command === "string") command = input.command.toLowerCase();
+  }
+  if (command.trim().length === 0) return "unknown";
+  return COMMAND_CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(command))?.[0] ?? "custom";
+}
+
+function trackStepAnalytics(
   execution: ExecutionSnapshotRecord,
   step: ExecutionSnapshotRecord["steps"][number],
-) {
-  return {
+  trackedStepStatuses: Set<string>,
+  capture: CaptureDesktopAnalyticsEvent,
+): void {
+  if (step.status !== "completed" && step.status !== "failed") return;
+  const key = `${execution.executionId}:${String(step.order)}:${step.actionId ?? ""}:${step.status}`;
+  if (trackedStepStatuses.has(key)) return;
+  trackedStepStatuses.add(key);
+
+  const stepProperties = {
     execution_id: execution.executionId,
     runbook_id: execution.runbookId,
     runbook_action_type: step.type,
@@ -271,237 +167,43 @@ function summarizeStepForAnalytics(
     step_status: step.status,
     step_duration_ms: toDurationMs(step.startedAt ?? "", step.completedAt),
   };
-}
-
-function stepAnalyticsKey(
-  execution: ExecutionSnapshotRecord,
-  step: ExecutionSnapshotRecord["steps"][number],
-): string {
-  return `${execution.executionId}:${String(step.order)}:${step.actionId}:${step.status}`;
-}
-
-function isTerminalStatus(status: RunbookExecutionStatus): boolean {
-  return status === "completed" || status === "failed" || status === "cancelled";
-}
-
-function dispatchRunbookTerminalAnalytics(summary: JsonInputObject): void {
-  publishRunbookTerminalAnalytics(summary);
-}
-
-function commandCategoryFromStep(
-  step: ExecutionSnapshotRecord["steps"][number],
-):
-  | "logs"
-  | "process"
-  | "disk"
-  | "network"
-  | "database"
-  | "docker"
-  | "kubernetes"
-  | "systemctl"
-  | "custom"
-  | "unknown" {
-  let command = "";
-  if (typeof step.input?.command === "string") {
-    command = step.input.command.toLowerCase();
-  }
-  if (command.trim().length === 0) return "unknown";
-  return commandCategoryFromCommand(command);
-}
-
-function commandCategoryFromCommand(
-  command: string,
-): CommandCategory {
-  for (const { category, pattern } of COMMAND_CATEGORY_PATTERNS) {
-    if (pattern.test(command)) {
-      return category;
-    }
-  }
-
-  return "custom";
-}
-
-function normalizeStoredResults(results: unknown[]): StoredRunResult[] {
-  return results.filter((result): result is StoredRunResult => {
-    if (typeof result !== "object" || result === null || Array.isArray(result)) {
-      return false;
-    }
-    return typeof (result as StoredRunResult).id === "string";
-  });
-}
-
-function normalizeResultTraces(
-  traces: Record<string, { execution?: ExecutionSnapshotRecord | null }>,
-) {
-  const normalized: Record<string, ResultTraceMemory> = {};
-  for (const [key, value] of Object.entries(traces)) {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      continue;
-    }
-    const trace = value as ResultTraceMemory;
-    normalized[key] = {
-      execution: trace.execution ?? null,
-    };
-  }
-
-  return normalized;
-}
-
-function buildExecutionResultRecord(input: {
-  resultId: string;
-  executionId: string;
-  incidentThreadId?: string | null;
-  execution: ExecutionSnapshotRecord;
-  existing?: StoredRunResult;
-}): StoredRunResult {
-  const startedAt = input.existing?.startedAt ?? input.execution.startedAt;
-  const record: StoredRunResult = {
-    id: input.resultId,
-    executionId: input.executionId,
-    runbookId: input.execution.runbookId,
-    runbookTitle: input.execution.runbookTitle,
-    runbookRevisionNumber: input.existing?.runbookRevisionNumber,
-    runbookContextJson: input.existing?.runbookContextJson,
-    status: input.execution.status,
-    startedAt,
-    completedAt: input.execution.completedAt,
-    completionReason: input.execution.completionReason,
-  };
-  if (input.incidentThreadId !== undefined && input.incidentThreadId !== null) {
-    record.incidentThreadId = input.incidentThreadId;
-  }
-
-  return record;
-}
-
-function upsertExecutionResult(
-  results: StoredRunResult[],
-  input: {
-    resultId: string;
-    executionId: string;
-    incidentThreadId?: string | null;
-    execution: ExecutionSnapshotRecord;
-  },
-): StoredRunResult[] {
-  const nextResults = [...results];
-  const existingIndex = nextResults.findIndex((item) => item.id === input.resultId);
-  let existing: StoredRunResult | undefined;
-  if (existingIndex >= 0) {
-    existing = nextResults[existingIndex];
-  }
-  const nextRecord = buildExecutionResultRecord({
-    ...input,
-    existing,
-  });
-
-  if (existing !== undefined) {
-    nextResults[existingIndex] = {
-      ...existing,
-      ...nextRecord,
-    };
-    return nextResults;
-  }
-
-  nextResults.unshift(nextRecord);
-  return nextResults;
-}
-
-function trackStepAnalytics(
-  execution: ExecutionSnapshotRecord,
-  step: ExecutionSnapshotRecord["steps"][number],
-  trackedStepStatuses: Set<string>,
-  captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent,
-): void {
-  if (step.status !== "completed" && step.status !== "failed") {
-    return;
-  }
-
-  const key = stepAnalyticsKey(execution, step);
-  if (trackedStepStatuses.has(key)) {
-    return;
-  }
-  trackedStepStatuses.add(key);
-
-  const stepProperties = summarizeStepForAnalytics(execution, step);
-  captureDesktopAnalyticsEvent("investigation_action_run", stepProperties);
-
+  capture("investigation_action_run", stepProperties);
   if (step.type === "shell") {
-    captureDesktopAnalyticsEvent("command_run", {
+    capture("command_run", {
       ...stepProperties,
       command_category: commandCategoryFromStep(step),
       success: step.status === "completed",
     });
   }
-
   if (step.type === "llm" && step.status === "completed") {
-    captureDesktopAnalyticsEvent("ai_interpretation_generated", {
-      ...stepProperties,
-      success: true,
-    });
+    capture("ai_interpretation_generated", { ...stepProperties, success: true });
   }
 }
 
 function trackTerminalExecutionAnalytics(
   execution: ExecutionSnapshotRecord,
   trackedTerminalExecutions: Set<string>,
-  captureDesktopAnalyticsEvent: CaptureDesktopAnalyticsEvent,
+  capture: CaptureDesktopAnalyticsEvent,
 ): void {
-  if (!isTerminalStatus(execution.status)) {
-    return;
-  }
-
-  if (trackedTerminalExecutions.has(execution.executionId)) {
-    return;
-  }
+  if (!TERMINAL_STATUSES.has(execution.status) || trackedTerminalExecutions.has(execution.executionId)) return;
   trackedTerminalExecutions.add(execution.executionId);
 
   const summary = {
     ...summarizeExecutionForAnalytics(execution),
     ...recordRunbookExecutionForAnalytics(execution.runbookId),
   };
-  dispatchRunbookTerminalAnalytics(summary);
-
-  if (execution.status === "completed") {
-    captureDesktopAnalyticsEvent("runbook_run_completed", summary);
-    if (summary.runbook_reused) {
-      captureDesktopAnalyticsEvent("runbook_rerun", summary);
-    }
-    return;
+  publishRunbookTerminalAnalytics(summary);
+  capture(TERMINAL_EVENT_BY_STATUS.get(execution.status) ?? "runbook_run_failed", summary);
+  if (execution.status === "completed" && summary.runbook_reused) {
+    capture("runbook_rerun", summary);
   }
-
-  if (execution.status === "cancelled") {
-    captureDesktopAnalyticsEvent("runbook_run_cancelled", summary);
-    return;
-  }
-
-  captureDesktopAnalyticsEvent("runbook_run_failed", summary);
-}
-
-function mirrorExecutionEvent(input: {
-  resultId: string;
-  executionId: string;
-  incidentThreadId?: string | null;
-  execution: ExecutionSnapshotRecord;
-}): void {
-  const results = normalizeStoredResults(readLocalResults());
-  const traces = normalizeResultTraces(readLocalResultTraces());
-  saveJson(RESULTS_KEY, upsertExecutionResult(results, input));
-  saveJson(RESULT_TRACES_KEY, { ...traces, [input.resultId]: { execution: input.execution } });
-  publishRunbookResultsUpdated({ source: "execution-mirror" });
 }
 
 export interface DesktopStateOptions {
   ipcInvoke: IpcInvoke;
   captureDesktopAnalyticsEvent?: CaptureDesktopAnalyticsEvent;
-  subscribeToRunbookExecutionEvents: SubscribeToRunbookExecutionEvents;
+  subscribeToRunbookExecutionEvents: (callback: (event: RunbookExecutionEvent) => void) => () => void;
   subscribeToRunbookChangeEvents: (callback: () => void) => () => void;
-}
-
-function clearScheduledTimer(timerRef: RefObject<number | null>): void {
-  const timer = timerRef.current;
-  if (timer !== null) {
-    window.clearTimeout(timer);
-  }
 }
 
 export function installDesktopState({
@@ -519,34 +221,15 @@ export function installDesktopState({
   const trackedExecutionTerminal = new Set<string>();
   const trackedStepStatus = new Set<string>();
 
-  function trackExecutionAnalytics(execution: ExecutionSnapshotRecord) {
-    for (const step of execution.steps) {
-      trackStepAnalytics(
-        execution,
-        step,
-        trackedStepStatus,
-        captureDesktopAnalyticsEvent,
-      );
-    }
-    trackTerminalExecutionAnalytics(
-      execution,
-      trackedExecutionTerminal,
-      captureDesktopAnalyticsEvent,
-    );
-  }
-
-  const syncFns = {
-    syncRunbooks: async () => {
-      await ipcInvoke("desktopState:syncRunbooks", {
-        runbooks: loadJson(RUNBOOKS_KEY, []),
-      });
-    },
-    syncResults: async () => {
-      await ipcInvoke("desktopState:syncResults", {
-        results: readLocalResults(),
-        resultTraces: readLocalResultTraces(),
-      });
-    },
+  const syncRunbooks = async () => {
+    await ipcInvoke("desktopState:syncRunbooks", { runbooks: loadJson(RUNBOOKS_KEY, []) });
+  };
+  const syncResults = async () => {
+    const { traceMap } = getRunbookResultHistory();
+    await ipcInvoke("desktopState:syncResults", {
+      results: readStoredRunResultRecords(),
+      resultTraces: traceMap,
+    });
   };
 
   async function bootstrap() {
@@ -567,32 +250,25 @@ export function installDesktopState({
 
     const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates((update) => {
       if (update.source === "main-refresh") return;
-      scheduleDesktopStateSync(runbookTimerRef, syncFns.syncRunbooks);
+      scheduleDesktopStateSync(runbookTimerRef, syncRunbooks);
     });
     const stopResultsUpdates = subscribeToRunbookResultsUpdated((update) => {
-      if (update.source === "execution-mirror") return;
-      scheduleDesktopStateSync(resultTimerRef, syncFns.syncResults);
+      if (update.source === "execution-mirror" || update.source === "execution") return;
+      scheduleDesktopStateSync(resultTimerRef, syncResults);
     });
-
-    const unsubscribeRunbookExecutions = subscribeToRunbookExecutionEvents(
-      (event) => {
-        const { resultId, executionId, incidentThreadId, execution } = event;
-        trackExecutionAnalytics(execution);
-        mirrorExecutionEvent({
-          resultId,
-          executionId,
-          incidentThreadId,
-          execution,
-        });
-      },
-    );
+    const unsubscribeRunbookExecutions = subscribeToRunbookExecutionEvents((event) => {
+      for (const step of event.execution.steps) {
+        trackStepAnalytics(event.execution, step, trackedStepStatus, captureDesktopAnalyticsEvent);
+      }
+      trackTerminalExecutionAnalytics(event.execution, trackedExecutionTerminal, captureDesktopAnalyticsEvent);
+      mirrorRunbookExecutionEvent(event);
+    });
     const unsubscribeRunbookChanges = subscribeToRunbookChangeEvents(() => {
       const sequence = ++refreshSequence;
       void (async () => {
         try {
           const runbooks = await ipcInvoke<unknown[]>("runbooks:list", {});
           if (!active || sequence !== refreshSequence) return;
-
           saveJson(RUNBOOKS_KEY, runbooks);
           publishRunbookCatalogUpdate({ source: "main-refresh" });
         } catch (error) {
@@ -607,9 +283,8 @@ export function installDesktopState({
       stopResultsUpdates();
       unsubscribeRunbookExecutions();
       unsubscribeRunbookChanges();
-
-      clearScheduledTimer(runbookTimerRef);
-      clearScheduledTimer(resultTimerRef);
+      if (runbookTimerRef.current !== null) window.clearTimeout(runbookTimerRef.current);
+      if (resultTimerRef.current !== null) window.clearTimeout(resultTimerRef.current);
     };
   }
 
