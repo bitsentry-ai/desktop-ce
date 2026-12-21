@@ -7,6 +7,7 @@ import { useState } from "react";
 import {
   ArrowUp,
   FileText,
+  Layers,
   History,
   ShieldAlert,
   SquarePen,
@@ -16,6 +17,7 @@ import Navbar from "../../layout/Navbar";
 import TopBar from "../../layout/TopBar";
 import { MarkdownContent } from "../../markdown";
 import { cn } from "../../lib/utils";
+import { OverlayDrawer } from "../../ui/overlay-drawer";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 // ── Static demo data (inline — no imports from tour-mock-data) ───────────────
@@ -103,11 +105,10 @@ export default function TourIncidentsPreview() {
   );
 
   let artifactsButtonClassName = "hover:bg-muted";
-  let artifactsRailClassName = "translate-x-full";
   if (artifactsOpen) {
     artifactsButtonClassName = "bg-muted text-foreground";
-    artifactsRailClassName = "translate-x-0";
   }
+  const closeArtifacts = () => { setArtifactsOpen(false); };
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -135,8 +136,8 @@ export default function TourIncidentsPreview() {
                 artifactsButtonClassName,
               )}
             >
-              <FileText size={12} />
-              {t("common.tourIncidentsPreview.runbookResults")}
+              <Layers size={12} aria-hidden="true" />
+              {t("incidents.artifactsPanel.title")}
               <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
                 {DEMO_ARTIFACTS.length}
               </span>
@@ -159,12 +160,7 @@ export default function TourIncidentsPreview() {
 
           {/* Content area with optional rail */}
           <div className="relative flex-1 overflow-hidden">
-            <div
-              className={cn(
-                "flex h-full flex-col transition-[margin] duration-300",
-                artifactsOpen && "md:mr-[430px]",
-              )}
-            >
+            <div inert={artifactsOpen} className="flex h-full flex-col">
               {/* Messages */}
               <div className="relative flex-1 overflow-hidden">
                 <div className="absolute inset-0 overflow-y-auto px-6 py-6 space-y-5">
@@ -209,7 +205,7 @@ export default function TourIncidentsPreview() {
                     <div className="flex items-center gap-1">
                       <div
                         data-tour="incidents-model-picker"
-                        className="relative z-30 shrink-0"
+                        className="relative shrink-0"
                       >
                         <button className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent sm:px-3">
                           {t("common.tourIncidentsPreview.groqGptOss120b")}
@@ -243,12 +239,11 @@ export default function TourIncidentsPreview() {
             </div>
 
             {/* Artifacts rail */}
-            <aside
+            <OverlayDrawer
+              open={artifactsOpen}
+              onClose={closeArtifacts}
+              label={t("incidents.artifactsPanel.title")}
               data-tour="incidents-artifacts-rail"
-              className={cn(
-                "absolute inset-y-0 right-0 z-20 flex w-full max-w-[430px] flex-col border-l border-border bg-background/95 shadow-2xl backdrop-blur transition-transform duration-300",
-                artifactsRailClassName,
-              )}
             >
               <div className="flex items-center gap-3 border-b border-border px-4 py-3">
                 <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20">
@@ -256,7 +251,7 @@ export default function TourIncidentsPreview() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold">
-                    {t("common.tourIncidentsPreview.runbookResults_2")}
+                    {t("incidents.artifactsPanel.title")}
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {DEMO_ARTIFACTS.length}{" "}
@@ -264,7 +259,9 @@ export default function TourIncidentsPreview() {
                   </div>
                 </div>
                 <button
-                  onClick={() => { setArtifactsOpen(false); }}
+                  type="button"
+                  onClick={closeArtifacts}
+                  aria-label={t("common.incidentArtifactsRail.closeArtifacts")}
                   className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <X size={14} />
@@ -369,7 +366,7 @@ export default function TourIncidentsPreview() {
                   </div>
                 </div>
               </div>
-            </aside>
+            </OverlayDrawer>
           </div>
         </div>
       </div>

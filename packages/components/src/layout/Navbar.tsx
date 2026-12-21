@@ -52,6 +52,7 @@ import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
 import { useNavbarSubNavigation } from "./useNavbarSubNavigation";
 import { PaletteSearchButton } from "../shortcuts/PaletteSearchButton";
 import { BitSentryLogo } from "./BitSentryLogo";
+import { SidebarUsageBar } from "../usage/SidebarUsageBar";
 import {
   SidebarEmpty,
   SidebarGroupLabel,
@@ -1159,7 +1160,24 @@ const Navbar = ({
       </div>
 
       <div className="border-t border-border px-3 py-2 flex flex-col gap-1">
-        {visibleBottom.map((item) => {
+        {isDesktop && (
+          <>
+            <UpdateIslandButton />
+            <div className="bs-sidebar-footer">
+              <Link
+                to="/app-settings"
+                data-tour="nav-app-settings"
+                aria-label={t("navigation.navbar.settings")}
+                title={t("navigation.navbar.settings")}
+                className={cn("nav-item bs-sidebar-icon-button", currentPath === "/app-settings" && "active")}
+              >
+                <Settings size={16} aria-hidden="true" />
+              </Link>
+              <SidebarUsageBar usage={desktopApi?.agentUsage} />
+            </div>
+          </>
+        )}
+        {!isDesktop && visibleBottom.map((item) => {
           const isAdminSettingsItem = item.href === "/settings";
           const isAppSettingsItem = item.href === "/app-settings";
           const isProfileItem = item.href === "/profile";
@@ -1195,7 +1213,6 @@ const Navbar = ({
 
           return (
             <React.Fragment key={item.href}>
-              {isDesktop && isAppSettingsItem && <UpdateIslandButton />}
               <Link
                 to={item.href}
                 data-tour={`nav-${bottomTourKey}`}

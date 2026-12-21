@@ -14,6 +14,7 @@ import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installNavbar } from "@bitsentry-ce/components/layout/Navbar";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useLiveMessage } from "@bitsentry-ce/components/investigation/incidents/liveMessageStore";
@@ -119,12 +120,15 @@ function StreamedIncident() {
 
 let stopSessions: (() => void) | undefined;
 let stopNavbar: (() => void) | undefined;
+let stopExecutionEvents: (() => void) | undefined;
 
 afterEach(() => {
   cleanup();
   stopSessions?.();
   stopNavbar?.();
+  stopExecutionEvents?.();
   stopSessions = undefined;
+  stopExecutionEvents = undefined;
   commits.clear();
   useIncidentListStore.setState({ incidents: [], loaded: false, loadedFrom: null });
   Reflect.deleteProperty(window, "bitsentry");
@@ -247,6 +251,7 @@ describe("chat render counts", () => {
       </QueryClientProvider>
     );
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
     stopSessions = installIncidentSessions(services.agent, queryClient);
     const first = render(page());
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(1); });

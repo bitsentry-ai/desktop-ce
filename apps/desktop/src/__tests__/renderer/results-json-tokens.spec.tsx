@@ -2,11 +2,10 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { tokenizeJson } from "@bitsentry-ce/components/runbook/jsonTokens";
 import { HighlightedJson } from "@bitsentry-ce/components/runbook/HighlightedJson";
 import { RunOutputBlock } from "@bitsentry-ce/components/runbook/RunOutputBlock";
-import { FinalOutputPreview } from "@bitsentry-ce/components/runbook/FinalOutputPreview";
 import { installI18n, I18nProvider } from "@bitsentry-ce/i18n";
 
 function renderWithLocale(ui: React.ReactElement) {
@@ -125,119 +124,5 @@ describe("RunOutputBlock wrap toggle", () => {
     const classes = document.querySelector("pre")?.className.split(" ") ?? [];
     expect(classes).toContain("whitespace-pre");
     expect(classes).not.toContain("whitespace-pre-wrap");
-  });
-});
-
-describe("FinalOutputPreview", () => {
-  it("shows a short output whole, with no extra action", () => {
-    renderWithLocale(
-      <FinalOutputPreview
-        output={'Fetched 1 finding.\n{"id":"CVE-1"}'}
-        emptyMessage="empty"
-        onViewOutput={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("Fetched 1 finding.")).toBeTruthy();
-    const pre = document.querySelector("pre");
-    expect(pre?.className).toContain("font-mono");
-    expect(pre?.className).not.toContain("line-clamp-4");
-    expect(pre?.textContent).toBe('{\n  "id": "CVE-1"\n}');
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("previews a longer output in eight lines with a View full output button", () => {
-    const onViewOutput = vi.fn();
-    const output = Array.from({ length: 12 }, (_, index) => `line ${String(index)}`).join("\n");
-    renderWithLocale(<FinalOutputPreview output={output} emptyMessage="empty" onViewOutput={onViewOutput} />);
-
-    const pre = document.querySelector("pre");
-    expect(pre?.className).toContain("whitespace-pre-wrap");
-    expect([...(pre?.children ?? [])].map((line) => line.textContent)).toEqual(
-      Array.from({ length: 8 }, (_, index) => `line ${String(index)}`),
-    );
-    expect(pre?.children[1]?.className).not.toContain("truncate");
-    expect(pre?.className).not.toContain("mask-image");
-    fireEvent.click(screen.getByRole("button", { name: "Show 4 more lines" }));
-    expect(pre?.children).toHaveLength(12);
-    expect(screen.getByRole("button", { name: "Show fewer lines" }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.queryByText("Show more")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "View full output" }));
-    expect(onViewOutput).toHaveBeenCalledTimes(1);
-  });
-
-  it("lists a longer JSON object's top-level fields instead of its braces", () => {
-    const value = Object.fromEntries(
-      Array.from({ length: 10 }, (_, index) => [`field${String(index)}`, index === 0 ? "ok" : { nested: index }]),
-    );
-    renderWithLocale(
-      <FinalOutputPreview output={JSON.stringify(value)} emptyMessage="empty" onViewOutput={vi.fn()} />,
-    );
-
-    const keys = [...document.querySelectorAll("dt")].map((node) => node.textContent);
-    expect(keys).toEqual(Array.from({ length: 8 }, (_, index) => `Field${String(index)}`));
-    expect(document.querySelector("dd")?.textContent).toBe("ok");
-    expect(document.querySelectorAll("dd")[1]?.textContent).toBe("1 field");
-    expect(screen.getByText("2 more fields")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "View full output" })).toBeTruthy();
-  });
-
-  it("leads a JSON list result with its outcome and keeps paging fields under Details", () => {
-    const value = {
-      findings: Array.from({ length: 10 }, (_, index) => ({ id: index })),
-      total: 103,
-      offset: 0,
-      hasMore: true,
-      agent: "004",
-      retrievedAt: "2026-10-29T07:39:26.836Z",
-      severity: "Critical",
-      source: "wazuh",
-      page: 1,
-      window: "24h",
-      checkedAt: "2026-11-17",
-    };
-    renderWithLocale(<FinalOutputPreview output={JSON.stringify(value)} emptyMessage="empty" onViewOutput={vi.fn()} />);
-
-    expect(screen.getByText(/10 of 103 findings returned/)).toBeTruthy();
-    const details = document.querySelector("details");
-    expect(details?.open).toBe(false);
-    const detailKeys = [...(details?.querySelectorAll("dt") ?? [])].map((node) => node.textContent);
-    expect(detailKeys).toEqual(["Offset", "Has more", "Page"]);
-    expect(screen.getByText("2026-10-29 07:39 UTC")).toBeTruthy();
-    cleanup();
-
-    // A sentence before the payload already states the outcome, so no second outcome line is added.
-    renderWithLocale(
-      <FinalOutputPreview output={`Fetched 10 of 103 findings.\n${JSON.stringify(value)}`} emptyMessage="empty" onViewOutput={vi.fn()} />,
-    );
-    expect(screen.getByText("Fetched 10 of 103 findings.")).toBeTruthy();
-    expect(screen.queryByText(/findings returned/)).toBeNull();
-    const mainKeys = [...document.querySelectorAll("dl")][0]?.querySelectorAll("dt");
-    expect([...(mainKeys ?? [])].map((node) => node.textContent)).not.toContain("offset");
-  });
-
-  it("keeps aligned terminal labels next to their values in a short output shown whole", () => {
-    const output = Array.from({ length: 4 }, (_, index) => `Pages free:                          ${String(76905 + index)}.`).join("\n");
-    renderWithLocale(<FinalOutputPreview output={output} emptyMessage="empty" onViewOutput={vi.fn()} />);
-    expect(document.querySelector("pre")?.textContent?.split("\n")[0]).toBe("Pages free: 76905.");
-  });
-
-  it("keeps aligned terminal labels next to their values in the preview", () => {
-    const output = Array.from({ length: 14 }, (_, index) => `Pages free:                          ${String(76905 + index)}.`).join("\n");
-    renderWithLocale(<FinalOutputPreview output={output} emptyMessage="empty" onViewOutput={vi.fn()} />);
-    expect(document.querySelector("pre")?.children[0]?.textContent).toBe("Pages free: 76905.");
-  });
-
-  it("treats a few very long lines as a long output", () => {
-    renderWithLocale(
-      <FinalOutputPreview output={"x".repeat(2000)} emptyMessage="empty" onViewOutput={vi.fn()} />,
-    );
-    expect(screen.getByRole("button", { name: "View full output" })).toBeTruthy();
-  });
-
-  it("shows the empty message when there is no output", () => {
-    renderWithLocale(<FinalOutputPreview output="" emptyMessage="Nothing yet" onViewOutput={vi.fn()} />);
-    expect(screen.getByText("Nothing yet")).toBeTruthy();
-    expect(screen.queryByText("View full output")).toBeNull();
   });
 });

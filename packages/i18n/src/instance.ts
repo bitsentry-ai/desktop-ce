@@ -38,6 +38,7 @@ const defaultNamespaceLoaders: Partial<Record<Namespace, NamespaceLoader>> = {
   settings: () => import("./locales/en-US/settings.json"),
   agents: () => import("./locales/en-US/agents.json"),
   errors: () => import("./locales/en-US/errors.json"),
+  usage: () => import("./locales/en-US/usage.json"),
 };
 const defaultNamespaceLoads = new Map<Namespace, Promise<void>>();
 
@@ -58,6 +59,7 @@ const localeNamespaceLoaders = {
     settings: () => import("./locales/en-GB/settings.json"),
     agents: () => import("./locales/en-GB/agents.json"),
     errors: () => import("./locales/en-GB/errors.json"),
+    usage: () => import("./locales/en-GB/usage.json"),
   },
   "en-AU": {
     common: () => import("./locales/en-AU/common.json"),
@@ -69,6 +71,7 @@ const localeNamespaceLoaders = {
     settings: () => import("./locales/en-AU/settings.json"),
     agents: () => import("./locales/en-AU/agents.json"),
     errors: () => import("./locales/en-AU/errors.json"),
+    usage: () => import("./locales/en-AU/usage.json"),
   },
   "fr-FR": {
     common: () => import("./locales/fr-FR/common.json"),
@@ -80,6 +83,7 @@ const localeNamespaceLoaders = {
     settings: () => import("./locales/fr-FR/settings.json"),
     agents: () => import("./locales/fr-FR/agents.json"),
     errors: () => import("./locales/fr-FR/errors.json"),
+    usage: () => import("./locales/fr-FR/usage.json"),
   },
   "zh-CN": {
     common: () => import("./locales/zh-CN/common.json"),
@@ -91,6 +95,7 @@ const localeNamespaceLoaders = {
     settings: () => import("./locales/zh-CN/settings.json"),
     agents: () => import("./locales/zh-CN/agents.json"),
     errors: () => import("./locales/zh-CN/errors.json"),
+    usage: () => import("./locales/zh-CN/usage.json"),
   },
   "id-ID": {
     common: () => import("./locales/id-ID/common.json"),
@@ -102,6 +107,7 @@ const localeNamespaceLoaders = {
     settings: () => import("./locales/id-ID/settings.json"),
     agents: () => import("./locales/id-ID/agents.json"),
     errors: () => import("./locales/id-ID/errors.json"),
+    usage: () => import("./locales/id-ID/usage.json"),
   },
 } satisfies Record<DeferredLocale, Record<Namespace, NamespaceLoader>>;
 

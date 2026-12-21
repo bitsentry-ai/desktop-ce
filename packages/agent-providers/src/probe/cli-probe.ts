@@ -9,6 +9,7 @@ import { terminateProcessTree } from '../process/local-process.js'
 import {
   createClaudeCodeSubscriptionEnv,
   createCodingAgentsProcessEnv,
+  withAgentHomeEnv,
 } from '../process/process-env.js'
 import { sanitizeStderrTail } from '../process/stderr.js'
 import {
@@ -420,7 +421,8 @@ async function getProviderKnownWindowsCandidates(
 }
 
 function createProbeEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const base = createCodingAgentsProcessEnv(env ?? process.env)
+  const source = env ?? process.env
+  const base = withAgentHomeEnv(createCodingAgentsProcessEnv(source), source)
   // Prevent mise shims from downloading runtimes during passive probes (T3 Code snapshotProbe).
   if (base.MISE_OFFLINE === undefined) {
     base.MISE_OFFLINE = '1'
@@ -677,7 +679,7 @@ function notInstalledResult(binaryPath: string): CLIProbeResult {
 }
 
 async function runClaudeAuthStatus(resolvedBinaryPath: string): Promise<CLIProbeResult['auth']> {
-  const env = createClaudeCodeSubscriptionEnv(process.env)
+  const env = withAgentHomeEnv(createClaudeCodeSubscriptionEnv(process.env), process.env)
   // Prefer `claude auth status --json` (T3 Code ClaudeAuth.ts), falling back to plain `auth status`.
   for (const args of [
     ['auth', 'status', '--json'],

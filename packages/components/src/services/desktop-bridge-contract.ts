@@ -3,6 +3,7 @@ import { desktopUpdaterStatusSchema, type DesktopLocalLlmSettings } from "./desk
 import type { AgentThreadSnapshot } from "../chat/types";
 import type { AgentEvent } from "./contracts";
 import { z } from "zod";
+import type { AgentAccountsApi, AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 
 export interface DesktopOAuthCallbackPayload {
   url: string;
@@ -380,6 +381,8 @@ export interface DesktopBitsentryBridge<
       ) => void,
     ) => () => void;
   };
+  agentUsage: AgentUsageApi;
+  agentAccounts: AgentAccountsApi;
   runbooks: {
     execute: (input: {
       runbookId: string;

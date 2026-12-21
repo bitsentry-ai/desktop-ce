@@ -146,6 +146,16 @@
       white-space: nowrap;
     }
 
+    /* Settings and the usage bar share one row; on the rail they stack and the bar keeps only its icon. */
+    .bs-sidebar:not([data-expanded="true"]) .bs-sidebar-footer {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .bs-sidebar:not([data-expanded="true"]) .bs-sidebar-icon-button {
+      width: auto;
+    }
+
     /* The rail hides the section rows, so its icon stays marked as selected. */
     .bs-sidebar:not([data-expanded="true"]) .nav-item.active:has(+ * [aria-current="page"]) {
       background-color: hsl(var(--selection));
@@ -251,6 +261,20 @@
 
   .nav-item:focus-within:has(:focus-visible) {
     box-shadow: 0 0 0 2px hsl(var(--ring));
+  }
+
+  .bs-sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .bs-sidebar-icon-button {
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    justify-content: center;
+    padding: 0;
   }
 
   /* Severity pills — subtle tinted backgrounds with colored text */

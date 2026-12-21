@@ -14,9 +14,10 @@ import {
 import { useSearchParams, useNavigate } from "react-router-dom";
 import type { LegendListRef } from "@legendapp/list/react";
 import { hasWaitingAgentIndicator } from "../../chat/ChatBubble";
-import IncidentArtifactsRail, {
-  countIncidentArtifacts,
-} from "../IncidentArtifactsRail";
+import { countIncidentArtifacts } from "../IncidentArtifactsRail";
+import IncidentArtifactsDrawer from "../IncidentArtifactsDrawer";
+import { useIncidentArtifactsData } from "../IncidentArtifactsPanel";
+import { useArtifactsDrawerState } from "../use-artifacts-drawer-state";
 import {
   ShieldAlert,
   SquarePen,
@@ -24,7 +25,7 @@ import {
   X,
   History,
   Archive,
-  FileText,
+  Layers,
   Upload,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -137,36 +138,6 @@ function newIncidentHeaderClass(activeId: string | null, incidentCount: number):
   return onList && incidentCount > 0 ? NEW_INCIDENT_HEADER_CLASS : NEW_INCIDENT_HEADER_QUIET_CLASS;
 }
 
-function syncAutoOpenedArtifacts(
-  activeId: string | null,
-  artifactCount: number,
-  artifactsOpen: boolean,
-  autoOpenedThreadId: string | null,
-  setArtifactsOpen: (open: boolean) => void,
-  setAutoOpenedThreadId: (id: string | null) => void,
-): void {
-  if (activeId === null) {
-    if (artifactsOpen) {
-      setArtifactsOpen(false);
-    }
-    if (autoOpenedThreadId !== null) {
-      setAutoOpenedThreadId(null);
-    }
-    return;
-  }
-  if (autoOpenedThreadId === activeId) return;
-  if (artifactCount === 0) {
-    if (artifactsOpen) {
-      setArtifactsOpen(false);
-    }
-    return;
-  }
-  setAutoOpenedThreadId(activeId);
-  if (!artifactsOpen) {
-    setArtifactsOpen(true);
-  }
-}
-
 type IncidentLlmSelection = {
   providerKey: ModelCatalogProviderKey;
   model: string;
@@ -212,18 +183,7 @@ export default function IncidentsPage({
   } = useIncidentProviderSelection(activeId);
   const sessionTokenUsage = useIncidentSessionStore((state) => selectIncidentTokenUsage(state.tokenUsage, activeId));
   const applySnapshotToIncident = useIncidentSessionStore((state) => state.applySnapshot);
-  const [artifactsOpen, setArtifactsOpen] = useState(false);
   const integrationPorts = useDesktopIntegrationPorts();
-  const closeRunbookRail = () => { setArtifactsOpen(false); };
-  const integrationsRail = useIntegrationsRailState({
-    incidentId: activeId,
-    runbookRailOpen: artifactsOpen,
-    closeRunbookRail,
-    ...integrationPorts,
-  });
-  const [autoOpenedThreadId, setAutoOpenedThreadId] = useState<string | null>(
-    null,
-  );
 
   // The id of the incident whose reader has scrolled up from the newest message, if any.
   const [scrolledUpIncidentId, setScrolledUpIncidentId] = useState<string | null>(null);
@@ -579,14 +539,23 @@ export default function IncidentsPage({
   const hasWaitingAgentBubble = messages.some(hasWaitingAgentIndicator);
   const visibleIncidents = isHistoryContext ? incidents : incidents.filter((incident) => incident.archived !== true);
 
-  syncAutoOpenedArtifacts(
-    activeId,
-    artifactCount,
-    artifactsOpen,
-    autoOpenedThreadId,
-    setArtifactsOpen,
-    setAutoOpenedThreadId,
-  );
+  const artifactsData = useIncidentArtifactsData({
+    threadId: activeIncident === null ? "" : activeIncident.id,
+    messages,
+    sessionId: activeSessionId,
+  });
+  const artifactsPanel = useArtifactsDrawerState({
+    incidentId: activeId,
+    summary: artifactsData.summary,
+    turnRunning: incidentState === "RUNNING",
+  });
+  const artifactsOpen = artifactsPanel.open;
+  const integrationsRail = useIntegrationsRailState({
+    incidentId: activeId,
+    runbookRailOpen: artifactsOpen,
+    closeRunbookRail: artifactsPanel.close,
+    ...integrationPorts,
+  });
 
   // ── Thread status for UI state machine ────────────────────────────────────────
   const threadStatus: ThreadStatus = useMemo(() => {
@@ -629,9 +598,9 @@ export default function IncidentsPage({
   if (artifactsOpen) {
     artifactsButtonClassName = "bg-muted text-foreground";
   }
-  let artifactsTooltipLabel = t("common.incidents.showRunbookResults");
+  let artifactsTooltipLabel = t("common.incidents.showArtifacts");
   if (artifactsOpen) {
-    artifactsTooltipLabel = t("common.incidents.hideRunbookResults");
+    artifactsTooltipLabel = t("common.incidents.hideArtifacts");
   }
 
   // ── Top-bar action buttons (shared) ──────────────────────────────────────
@@ -645,15 +614,17 @@ export default function IncidentsPage({
         <Tooltip>
           <TooltipTrigger asChild>
             <button
+              type="button"
+              aria-pressed={artifactsOpen}
               data-tour="incidents-artifacts-btn"
-              onClick={() => { setArtifactsOpen((open) => !open); }}
+              onClick={artifactsPanel.toggle}
               className={cn(
                 "flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-[13px] max-sm:h-11 transition-colors",
                 artifactsButtonClassName,
               )}
             >
-              <FileText size={14} />
-              {t("common.incidents.runbookResults")}
+              <Layers size={14} aria-hidden="true" />
+              {t("incidents.artifactsPanel.title")}
               {artifactCount > 0 && (
                 <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs">
                   {artifactCount}
@@ -873,7 +844,8 @@ export default function IncidentsPage({
   return (
     <CitationRevealContext.Provider value={revealCitation}>
     <PageShell>
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="relative flex flex-1 flex-col overflow-hidden">
+      <div inert={artifactsOpen || integrationsRail.open} className="flex min-h-0 flex-1 flex-col">
         {/* Top bar */}
         {/* Below 640px the title takes the first row, up to two lines, and the status and actions move below it. */}
         <div className="bs-page-header flex min-h-[3.25rem] shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-4 py-2 sm:flex-nowrap">
@@ -906,12 +878,7 @@ export default function IncidentsPage({
         </div>
 
         <div className="relative flex-1 overflow-hidden">
-          <div
-            className={cn(
-              "flex h-full flex-col transition-[margin] duration-300",
-              (artifactsOpen || integrationsRail.open) && "md:mr-[430px]",
-            )}
-          >
+          <div data-testid="incident-chat-column" className="flex h-full flex-col">
             {/* Messages container with floating scroll button */}
             <div className="relative flex-1 overflow-hidden">
               <div className="absolute inset-0">
@@ -1031,31 +998,37 @@ export default function IncidentsPage({
             )}
           </div>
 
-          <IncidentArtifactsRail
-            isOpen={artifactsOpen}
-            onClose={() => { setArtifactsOpen(false); }}
-            messages={messages}
-            incidentId={activeId}
-            sessionId={activeSessionId}
-            onRevisionRequested={(text) => { useIncidentDraftStore.getState().setDraft(activeId, text); }}
-          />
-          {activeIncident !== null &&
-            (integrationPorts.resources !== undefined ||
-              integrationPorts.operations !== undefined) && (
-            <IncidentIntegrationsRail
-              key={activeIncident.id}
-              threadId={activeIncident.id}
-              disabled={isArchivedIncident}
-              isOpen={integrationsRail.open}
-              view={integrationsRail.view}
-              onViewChange={integrationsRail.setView}
-              onClose={integrationsRail.close}
-              resources={integrationPorts.resources}
-              operations={integrationPorts.operations}
-              data={integrationsRail.data}
-            />
-          )}
         </div>
+      </div>
+      {activeIncident !== null && (
+        <IncidentArtifactsDrawer
+          key={`artifacts:${activeIncident.id}`}
+          threadId={activeIncident.id}
+          disabled={isArchivedIncident}
+          isOpen={artifactsOpen}
+          filter={artifactsPanel.filter}
+          onFilterChange={artifactsPanel.setFilter}
+          onClose={artifactsPanel.close}
+          data={artifactsData}
+          onRevisionRequested={(text) => { useIncidentDraftStore.getState().setDraft(activeId, text); }}
+        />
+      )}
+      {activeIncident !== null &&
+        (integrationPorts.resources !== undefined ||
+          integrationPorts.operations !== undefined) && (
+        <IncidentIntegrationsRail
+          key={`sources:${activeIncident.id}`}
+          threadId={activeIncident.id}
+          disabled={isArchivedIncident}
+          isOpen={integrationsRail.open}
+          view={integrationsRail.view}
+          onViewChange={integrationsRail.setView}
+          onClose={integrationsRail.close}
+          resources={integrationPorts.resources}
+          operations={integrationPorts.operations}
+          data={integrationsRail.data}
+        />
+      )}
       </div>
     </PageShell>
     </CitationRevealContext.Provider>

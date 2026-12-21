@@ -2,7 +2,7 @@ import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { BookOpen, ShieldAlert } from 'lucide-react'
+import { Gauge, BookOpen, ShieldAlert } from 'lucide-react'
 import { useFormatters, useTranslation } from '@bitsentry-ce/i18n'
 import { useIncidentListStore } from '../investigation/incidents/incidentListStore'
 import { loadDesktopIncidentList } from '../investigation/incidents/incidentListPersistence'
@@ -19,6 +19,7 @@ import {
   defaultNavigationCommands,
   useCommandPalette,
   type CommandPaletteGroup,
+  type ShortcutCommand,
 } from '../shortcuts'
 
 const RECENT_INCIDENT_LIMIT = 20
@@ -62,15 +63,26 @@ function usePaletteRunbooks(open: boolean): RunbookNavItem[] {
 
 const desktopPalette = createCommandPalette()
 
-function desktopCommands(go: (path: string) => void) {
+function desktopCommands(go: (path: string) => void): ShortcutCommand[] {
   const palette = desktopPalette.getSnapshot()
-  return defaultNavigationCommands(go, {
+  const commands = defaultNavigationCommands(go, {
     routes: { settings: '/app-settings' },
     togglePalette: palette.togglePalette,
     showShortcuts: palette.openShortcuts,
     newIncident: () => { void startNewDesktopIncident(go) },
     toggleTheme,
   })
+  const usage: ShortcutCommand = {
+    id: 'navigate.usage',
+    labelKey: 'common.shortcuts.commands.goToUsage',
+    keys: ['g', 'u'],
+    group: 'navigation',
+    icon: Gauge,
+    run: () => go('/usage'),
+  }
+  const firstAction = commands.findIndex((command) => command.group !== 'navigation')
+  if (firstAction === -1) return [...commands, usage]
+  return [...commands.slice(0, firstAction), usage, ...commands.slice(firstAction)]
 }
 
 export function installDesktopShortcuts(go: (path: string) => void) {
