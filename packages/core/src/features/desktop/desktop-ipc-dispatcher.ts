@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "../../shared/json"
+import { isRecord } from "../../shared/values"
 import { ZodError } from "zod";
 import {
   DESKTOP_RPC_CHANNELS,
@@ -173,10 +174,6 @@ function createValidationError(error: ZodError): DesktopIpcDispatchError {
 
 function isDesktopRpcChannel(channel: string): channel is DesktopRpcChannel {
   return (DESKTOP_RPC_CHANNELS as readonly string[]).includes(channel);
-}
-
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null;
 }
 
 function isIpcError(error: unknown): error is DesktopIpcError {

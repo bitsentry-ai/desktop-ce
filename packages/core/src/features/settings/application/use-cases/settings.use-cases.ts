@@ -20,45 +20,21 @@ interface SettingUpdate {
   userId: number;
 }
 
-type GeneralSettingAssigner = (
-  settings: GeneralSettings,
-  value: unknown,
-) => void;
-
-type SecurityPolicyAssigner = (
-  policy: SecurityPolicy,
-  value: unknown,
-) => void;
-
 function normalizeUserId(userId: number | string): number {
-  if (typeof userId === "string") return Number.parseInt(userId, 10);
-  return userId;
+  return typeof userId === "string" ? Number.parseInt(userId, 10) : userId;
 }
 
 function toSettingType(value: unknown): string {
-  if (typeof value === "boolean") {
-    return "boolean";
-  }
-
-  if (typeof value === "number") {
-    return "number";
-  }
-
-  if (Array.isArray(value) || typeof value === "object") {
-    return "json";
-  }
-
+  if (typeof value === "boolean") return "boolean";
+  if (typeof value === "number") return "number";
+  if (Array.isArray(value) || typeof value === "object") return "json";
   return "string";
 }
 
 function normalizeLastUsedExternalSourceId(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
+  if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (trimmed.length === 0) return undefined;
-  return trimmed;
+  return trimmed.length === 0 ? undefined : trimmed;
 }
 
 function settingUpdates(
@@ -69,148 +45,59 @@ function settingUpdates(
   const updates: SettingUpdate[] = [];
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue;
-    updates.push({
-      key: `${prefix}.${key}`,
-      value,
-      type: toSettingType(value),
-      userId,
-    });
+    updates.push({ key: `${prefix}.${key}`, value, type: toSettingType(value), userId });
   }
   return updates;
 }
 
-function assignStringValue(value: unknown, assign: (value: string) => void): void {
-  const normalized = stringValue(value);
-  if (normalized !== undefined) assign(normalized);
-}
+const GENERAL_STRING_KEYS = [
+  "defaultDashboard",
+  "dateFormat",
+  "language",
+  "maintenanceMessage",
+  "organizationName",
+  "timeFormat",
+  "timezone",
+] as const;
 
-function assignNumberValue(value: unknown, assign: (value: number) => void): void {
-  const normalized = numberValue(value);
-  if (normalized !== undefined) assign(normalized);
-}
+const SECURITY_NUMBER_KEYS = [
+  "lockoutDurationMinutes",
+  "maxLoginAttempts",
+  "passwordExpirationDays",
+  "passwordMinLength",
+  "rememberMeExpiryHours",
+  "sessionTimeoutMinutes",
+  "twoFactorGracePeriodDays",
+] as const;
 
-function assignBooleanValue(value: unknown, assign: (value: boolean) => void): void {
-  const normalized = booleanValue(value);
-  if (normalized !== undefined) assign(normalized);
-}
+const SECURITY_BOOLEAN_KEYS = [
+  "ipWhitelistEnabled",
+  "passwordRequireLowercase",
+  "passwordRequireNumbers",
+  "passwordRequireSpecialChars",
+  "passwordRequireUppercase",
+  "twoFactorRequired",
+] as const;
 
-function assignStringArrayValue(
-  value: unknown,
-  assign: (value: string[]) => void,
-): void {
-  const normalized = stringArrayValue(value);
-  if (normalized !== undefined) assign(normalized);
-}
-
-const GENERAL_SETTING_ASSIGNERS = new Map<string, GeneralSettingAssigner>(Object.entries({
-  defaultDashboard: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.defaultDashboard = normalized;
-    }); },
-  dateFormat: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.dateFormat = normalized;
-    }); },
-  language: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.language = normalized;
-    }); },
-  maintenanceMessage: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.maintenanceMessage = normalized;
-    }); },
-  maintenanceMode: (settings, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      settings.maintenanceMode = normalized;
-    }); },
-  organizationName: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.organizationName = normalized;
-    }); },
-  timeFormat: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.timeFormat = normalized;
-    }); },
-  timezone: (settings, value) =>
-    { assignStringValue(value, (normalized) => {
-      settings.timezone = normalized;
-    }); },
-} satisfies Record<string, GeneralSettingAssigner>));
-
-const SECURITY_POLICY_ASSIGNERS = new Map<string, SecurityPolicyAssigner>(Object.entries({
-  ipWhitelist: (policy, value) =>
-    { assignStringArrayValue(value, (normalized) => {
-      policy.ipWhitelist = normalized;
-    }); },
-  ipWhitelistEnabled: (policy, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      policy.ipWhitelistEnabled = normalized;
-    }); },
-  lockoutDurationMinutes: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.lockoutDurationMinutes = normalized;
-    }); },
-  maxLoginAttempts: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.maxLoginAttempts = normalized;
-    }); },
-  passwordExpirationDays: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.passwordExpirationDays = normalized;
-    }); },
-  passwordMinLength: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.passwordMinLength = normalized;
-    }); },
-  passwordRequireLowercase: (policy, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      policy.passwordRequireLowercase = normalized;
-    }); },
-  passwordRequireNumbers: (policy, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      policy.passwordRequireNumbers = normalized;
-    }); },
-  passwordRequireSpecialChars: (policy, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      policy.passwordRequireSpecialChars = normalized;
-    }); },
-  passwordRequireUppercase: (policy, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      policy.passwordRequireUppercase = normalized;
-    }); },
-  rememberMeExpiryHours: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.rememberMeExpiryHours = normalized;
-    }); },
-  sessionTimeoutMinutes: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.sessionTimeoutMinutes = normalized;
-    }); },
-  twoFactorEnabledDate: (policy, value) => {
-    policy.twoFactorEnabledDate = stringValue(value);
-  },
-  twoFactorEnforcementMode: (policy, value) => {
-    if (value === "warn" || value === "block") {
-      policy.twoFactorEnforcementMode = value;
-    }
-  },
-  twoFactorGracePeriodDays: (policy, value) =>
-    { assignNumberValue(value, (normalized) => {
-      policy.twoFactorGracePeriodDays = normalized;
-    }); },
-  twoFactorRequired: (policy, value) =>
-    { assignBooleanValue(value, (normalized) => {
-      policy.twoFactorRequired = normalized;
-    }); },
-} satisfies Record<string, SecurityPolicyAssigner>));
+const GENERAL_STRING_KEY_SET: ReadonlySet<string> = new Set(GENERAL_STRING_KEYS);
+const SECURITY_NUMBER_KEY_SET: ReadonlySet<string> = new Set(SECURITY_NUMBER_KEYS);
+const SECURITY_BOOLEAN_KEY_SET: ReadonlySet<string> = new Set(SECURITY_BOOLEAN_KEYS);
 
 function assignGeneralSetting(
   settings: GeneralSettings,
   key: string,
   value: unknown,
 ): void {
-  const assign = GENERAL_SETTING_ASSIGNERS.get(key);
-  if (assign !== undefined) assign(settings, value);
+  if (key === "maintenanceMode") {
+    const normalized = booleanValue(value);
+    if (normalized !== undefined) settings.maintenanceMode = normalized;
+    return;
+  }
+  if (!GENERAL_STRING_KEY_SET.has(key)) return;
+  const normalized = stringValue(value);
+  if (normalized !== undefined) {
+    settings[key as (typeof GENERAL_STRING_KEYS)[number]] = normalized;
+  }
 }
 
 function assignSecurityPolicySetting(
@@ -218,8 +105,20 @@ function assignSecurityPolicySetting(
   key: string,
   value: unknown,
 ): void {
-  const assign = SECURITY_POLICY_ASSIGNERS.get(key);
-  if (assign !== undefined) assign(policy, value);
+  if (key === "ipWhitelist") {
+    const normalized = stringArrayValue(value);
+    if (normalized !== undefined) policy.ipWhitelist = normalized;
+  } else if (key === "twoFactorEnabledDate") {
+    policy.twoFactorEnabledDate = stringValue(value);
+  } else if (key === "twoFactorEnforcementMode") {
+    if (value === "warn" || value === "block") policy.twoFactorEnforcementMode = value;
+  } else if (SECURITY_NUMBER_KEY_SET.has(key)) {
+    const normalized = numberValue(value);
+    if (normalized !== undefined) policy[key as (typeof SECURITY_NUMBER_KEYS)[number]] = normalized;
+  } else if (SECURITY_BOOLEAN_KEY_SET.has(key)) {
+    const normalized = booleanValue(value);
+    if (normalized !== undefined) policy[key as (typeof SECURITY_BOOLEAN_KEYS)[number]] = normalized;
+  }
 }
 
 export class SettingsUseCasesImpl implements SettingsUseCases {

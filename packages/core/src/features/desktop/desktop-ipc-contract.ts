@@ -84,7 +84,7 @@ export type DesktopRpcChannel = (typeof DESKTOP_RPC_CHANNELS)[number];
 
 export const DESKTOP_RPC_CHANNEL_SET = new Set<string>(DESKTOP_RPC_CHANNELS);
 
-export const DESKTOP_QUERY_CHANNELS = [
+const DESKTOP_QUERY_CHANNELS = [
   'plugins:list',
   'plugins:get',
   'plugins:getStoredAuth',

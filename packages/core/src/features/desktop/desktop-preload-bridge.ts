@@ -79,6 +79,83 @@ type IncidentThreadPatch = { id: string } & Partial<Omit<IncidentThreadMetadata,
   sessionId?: string | null
 }
 
+type LlmProviderMap = Record<
+  string,
+  {
+    hasApiKey: boolean
+    baseUrl: string
+    model: string
+    availableModels: string[]
+    isSelectable: boolean
+    isPrimary: boolean
+  }
+>
+
+type LocalLlmSettings = {
+  claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+  codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
+  opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
+  antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
+}
+
+type LocalLlmProbeResult = {
+  installed: boolean
+  version: string | null
+  auth: { status: 'authenticated' | 'unauthenticated' | 'unknown' }
+  status: 'ready' | 'error' | 'warning'
+  errorKind?: string
+  message?: string
+}
+
+type LocalLlmDoctorResult = {
+  provider: string
+  binaryPath: string
+  probe: unknown
+  resolvedPath?: string
+  stderrTail?: string
+}
+
+type AgentImageAttachment = {
+  id: string
+  type: 'image'
+  name: string
+  mimeType: string
+  sizeBytes: number
+  dataUrl: string
+}
+
+type AgentRunbookContext = {
+  id: string
+  title: string
+  description: string
+  actions: Array<{
+    id: string
+    type: string
+    title: string
+    command?: string
+    prompt?: string
+    url?: string
+    method?: string
+    query?: string
+    body?: string
+  }>
+}
+
+type AgentProposalTarget = {
+  sessionId?: string
+  incidentThreadId?: string
+  proposalId: string
+}
+
+type AnalyticsContext = {
+  installationId: string | null
+  telemetryEnabled: boolean
+  shouldCaptureFirstRun: boolean
+  appVersion: string
+  releaseChannel: string
+  platform: string
+}
+
 export interface DesktopPreloadBridgePort {
   platform: string
   versions: {
@@ -117,122 +194,27 @@ function createSubscription<T>(
 
 function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
   return {
-    getProviders: (): Promise<
-      Record<
-        string,
-        {
-          hasApiKey: boolean
-          baseUrl: string
-          model: string
-          availableModels: string[]
-          isSelectable: boolean
-          isPrimary: boolean
-        }
-      >
-    > => {
-      return bridge.invoke('bitsentry:llm:getProviders') as Promise<
-        Record<
-          string,
-          {
-            hasApiKey: boolean
-            baseUrl: string
-            model: string
-            availableModels: string[]
-            isSelectable: boolean
-            isPrimary: boolean
-          }
-        >
-      >
-    },
-    saveProvider: (
-      providerKey: string,
-      config: JsonObject,
-    ): Promise<{ ok: boolean }> => {
-      return bridge.invoke('bitsentry:llm:saveProvider', providerKey, config) as Promise<{ ok: boolean }>
-    },
-    listModels: (
-      providerKey: string,
-      config: { apiKey?: string; baseUrl?: string },
-    ): Promise<{ providerKey: string; models: string[]; count: number; fetchedAt: string }> => {
-      return bridge.invoke('bitsentry:llm:listModels', providerKey, config) as Promise<{
-        providerKey: string
-        models: string[]
-        count: number
-        fetchedAt: string
-      }>
-    },
+    getProviders: () => bridge.invoke<LlmProviderMap>('bitsentry:llm:getProviders'),
+    saveProvider: (providerKey: string, config: JsonObject) =>
+      bridge.invoke<{ ok: boolean }>('bitsentry:llm:saveProvider', providerKey, config),
+    listModels: (providerKey: string, config: { apiKey?: string; baseUrl?: string }) =>
+      bridge.invoke<{ providerKey: string; models: string[]; count: number; fetchedAt: string }>(
+        'bitsentry:llm:listModels',
+        providerKey,
+        config,
+      ),
     local: {
-      getSettings: (): Promise<{
-        claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-        codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
-        opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-        antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-      }> => {
-        return bridge.invoke('bitsentry:llm:local:getSettings') as Promise<{
-          claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-          codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
-          opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-          antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-        }>
-      },
-      saveSettings: (patch: JsonInputObject): Promise<{
-        claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-        codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
-        opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-        antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-      }> => {
-        return bridge.invoke('bitsentry:llm:local:saveSettings', patch) as Promise<{
-          claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-          codex: { enabled: boolean; binaryPath: string; codexArgs?: string[]; lastProbe?: unknown }
-          opencode: { enabled: boolean; binaryPath: string; opencodeArgs?: string[]; lastProbe?: unknown }
-          antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown }
-        }>
-      },
-      probe: (provider: DesktopLocalProviderKey): Promise<{
-        installed: boolean
-        version: string | null
-        auth: { status: 'authenticated' | 'unauthenticated' | 'unknown' }
-        status: 'ready' | 'error' | 'warning'
-        errorKind?: string
-        message?: string
-      }> => {
-        return bridge.invoke('bitsentry:llm:local:probe', provider) as Promise<{
-          installed: boolean
-          version: string | null
-          auth: { status: 'authenticated' | 'unauthenticated' | 'unknown' }
-          status: 'ready' | 'error' | 'warning'
-          errorKind?: string
-          message?: string
-        }>
-      },
-      detectBinary: (
-        provider: DesktopLocalProviderKey,
-        preferredBinaryPath?: string,
-      ): Promise<string | null> => {
-        return bridge.invoke(
-          'bitsentry:llm:local:detectBinary',
-          provider,
-          preferredBinaryPath,
-        ) as Promise<string | null>
-      },
-      listModels: (provider: DesktopLocalProviderKey): Promise<string[]> => {
-        return bridge.invoke('bitsentry:llm:local:listModels', provider) as Promise<string[]>
-      },
-      doctor: (provider: DesktopLocalProviderKey): Promise<{
-        provider: string
-        binaryPath: string
-        probe: unknown
-        resolvedPath?: string
-        stderrTail?: string
-      }> => {
-        return bridge.invoke('bitsentry:llm:local:doctor', provider) as Promise<{
-          provider: string
-          binaryPath: string
-          probe: unknown
-          resolvedPath?: string
-          stderrTail?: string
-        }>
-      },
+      getSettings: () => bridge.invoke<LocalLlmSettings>('bitsentry:llm:local:getSettings'),
+      saveSettings: (patch: JsonInputObject) =>
+        bridge.invoke<LocalLlmSettings>('bitsentry:llm:local:saveSettings', patch),
+      probe: (provider: DesktopLocalProviderKey) =>
+        bridge.invoke<LocalLlmProbeResult>('bitsentry:llm:local:probe', provider),
+      detectBinary: (provider: DesktopLocalProviderKey, preferredBinaryPath?: string) =>
+        bridge.invoke<string | null>('bitsentry:llm:local:detectBinary', provider, preferredBinaryPath),
+      listModels: (provider: DesktopLocalProviderKey) =>
+        bridge.invoke<string[]>('bitsentry:llm:local:listModels', provider),
+      doctor: (provider: DesktopLocalProviderKey) =>
+        bridge.invoke<LocalLlmDoctorResult>('bitsentry:llm:local:doctor', provider),
     },
   }
 }
@@ -242,15 +224,12 @@ function createManagedLlmBridge(bridge: DesktopPreloadBridgePort) {
     ping: (
       providerKey: string,
       config: { apiKey?: string; baseUrl?: string; model?: string; requestId?: string },
-    ): Promise<{ ok: boolean; message: string; latencyMs: number; responseText: string; requestId: string }> => {
-      return bridge.invoke('bitsentry:llm:ping', providerKey, config) as Promise<{
-        ok: boolean
-        message: string
-        latencyMs: number
-        responseText: string
-        requestId: string
-      }>
-    },
+    ) =>
+      bridge.invoke<{ ok: boolean; message: string; latencyMs: number; responseText: string; requestId: string }>(
+        'bitsentry:llm:ping',
+        providerKey,
+        config,
+      ),
     onPingProgress: (
       callback: (event: {
         requestId: string
@@ -259,150 +238,57 @@ function createManagedLlmBridge(bridge: DesktopPreloadBridgePort) {
         message: string
         at: string
       }) => void,
-    ): (() => void) => {
-      return createSubscription(bridge, 'bitsentry:llm:ping:progress', callback)
-    },
-    clearAllCredentials: (): Promise<{ ok: boolean }> => {
-      return bridge.invoke('bitsentry:llm:clearAllCredentials') as Promise<{ ok: boolean }>
-    },
+    ): (() => void) => createSubscription(bridge, 'bitsentry:llm:ping:progress', callback),
+    clearAllCredentials: () => bridge.invoke<{ ok: boolean }>('bitsentry:llm:clearAllCredentials'),
   }
 }
 
 function createAgentBridge(bridge: DesktopPreloadBridgePort) {
   return {
-    start: async (
-      input: {
-        prompt: string
-        timeoutMs?: number
-        attachments?: Array<{
-          id: string
-          type: 'image'
-          name: string
-          mimeType: string
-          sizeBytes: number
-          dataUrl: string
-        }>
-        llm?: AgentLlmSelection
-        runbookContext?: {
-          id: string
-          title: string
-          description: string
-          actions: Array<{
-            id: string
-            type: string
-            title: string
-            command?: string
-            prompt?: string
-            url?: string
-            method?: string
-            query?: string
-            body?: string
-          }>
-        }
-      },
-    ): Promise<{ sessionId: string }> => {
-      return bridge.invoke('agent:start', input) as Promise<{ sessionId: string }>
-    },
-    send: async (
-      input: {
-        message: string
-        sessionId?: string
-        attachments?: Array<{
-          id: string
-          type: 'image'
-          name: string
-          mimeType: string
-          sizeBytes: number
-          dataUrl: string
-        }>
-        llm?: AgentLlmSelection
-        runbookContext?: {
-          id: string
-          title: string
-          description: string
-          actions: Array<{
-            id: string
-            type: string
-            title: string
-            command?: string
-            prompt?: string
-            url?: string
-            method?: string
-            query?: string
-            body?: string
-          }>
-        }
-      },
-    ): Promise<{ sessionId: string }> => {
-      return bridge.invoke('agent:send', input) as Promise<{ sessionId: string }>
-    },
+    start: async (input: {
+      prompt: string
+      timeoutMs?: number
+      attachments?: AgentImageAttachment[]
+      llm?: AgentLlmSelection
+      runbookContext?: AgentRunbookContext
+    }) => bridge.invoke<{ sessionId: string }>('agent:start', input),
+    send: async (input: {
+      message: string
+      sessionId?: string
+      attachments?: AgentImageAttachment[]
+      llm?: AgentLlmSelection
+      runbookContext?: AgentRunbookContext
+    }) => bridge.invoke<{ sessionId: string }>('agent:send', input),
     cancel: async (sessionId: string): Promise<void> => {
       await bridge.invoke('agent:cancel', { sessionId })
     },
-    restoreQueue: async (incidentThreadId: string): Promise<{ sessionId: string; snapshot: AgentSnapshot } | null> => {
-      return bridge.invoke('agent:restoreQueue', { incidentThreadId }) as Promise<{ sessionId: string; snapshot: AgentSnapshot } | null>
-    },
+    restoreQueue: async (incidentThreadId: string) =>
+      bridge.invoke<{ sessionId: string; snapshot: AgentSnapshot } | null>('agent:restoreQueue', { incidentThreadId }),
     updateQueue: async (
       input: { sessionId: string; action: 'edit' | 'remove' | 'reorder' | 'steer' | 'resume' } & JsonObject,
     ): Promise<void> => {
       await bridge.invoke('agent:updateQueue', input)
     },
-    getStatus: async (sessionId: string): Promise<{
-      sessionId: string
-      state: string
-      startedAt: string
-      currentToolCallId: string | null
-    } | null> => {
-      return bridge.invoke('agent:getStatus', { sessionId }) as Promise<{
+    getStatus: async (sessionId: string) =>
+      bridge.invoke<{
         sessionId: string
         state: string
         startedAt: string
         currentToolCallId: string | null
-      } | null>
-    },
-    getSnapshot: async (sessionId: string): Promise<AgentSnapshot> => {
-      return bridge.invoke('agent:getSnapshot', { sessionId }) as Promise<AgentSnapshot>
-    },
-    listRunbookAuthoringProposals: async (input: {
-      sessionId?: string
-      incidentThreadId?: string
-    }): Promise<JsonObject[]> => {
-      return bridge.invoke('agent:listRunbookAuthoringProposals', input) as Promise<JsonObject[]>
-    },
-    approveRunbookAuthoringProposal: async (input: {
-      sessionId?: string
-      incidentThreadId?: string
-      proposalId: string
-      approvedOperationIds?: string[]
-    }): Promise<JsonObject> => {
-      return bridge.invoke('agent:approveRunbookAuthoringProposal', input) as Promise<JsonObject>
-    },
-    rejectRunbookAuthoringProposal: async (input: {
-      sessionId?: string
-      incidentThreadId?: string
-      proposalId: string
-      reason?: string
-    }): Promise<JsonObject> => {
-      return bridge.invoke('agent:rejectRunbookAuthoringProposal', input) as Promise<JsonObject>
-    },
-    requestRunbookAuthoringRevision: async (input: {
-      sessionId?: string
-      incidentThreadId?: string
-      proposalId: string
-      requestedEdit: string
-    }): Promise<JsonObject> => {
-      return bridge.invoke('agent:requestRunbookAuthoringRevision', input) as Promise<JsonObject>
-    },
-    restoreRunbookAuthoringProposal: async (input: {
-      sessionId?: string
-      incidentThreadId?: string
-      proposalId: string
-    }): Promise<JsonObject> => {
-      return bridge.invoke('agent:restoreRunbookAuthoringProposal', input) as Promise<JsonObject>
-    },
+      } | null>('agent:getStatus', { sessionId }),
+    getSnapshot: async (sessionId: string) =>
+      bridge.invoke<AgentSnapshot>('agent:getSnapshot', { sessionId }),
+    listRunbookAuthoringProposals: async (input: { sessionId?: string; incidentThreadId?: string }) =>
+      bridge.invoke<JsonObject[]>('agent:listRunbookAuthoringProposals', input),
+    approveRunbookAuthoringProposal: async (input: AgentProposalTarget & { approvedOperationIds?: string[] }) =>
+      bridge.invoke<JsonObject>('agent:approveRunbookAuthoringProposal', input),
+    rejectRunbookAuthoringProposal: async (input: AgentProposalTarget & { reason?: string }) =>
+      bridge.invoke<JsonObject>('agent:rejectRunbookAuthoringProposal', input),
+    requestRunbookAuthoringRevision: async (input: AgentProposalTarget & { requestedEdit: string }) =>
+      bridge.invoke<JsonObject>('agent:requestRunbookAuthoringRevision', input),
+    restoreRunbookAuthoringProposal: async (input: AgentProposalTarget) =>
+      bridge.invoke<JsonObject>('agent:restoreRunbookAuthoringProposal', input),
     onEvent: (
-      // Structural events carry the full snapshot; coalesced streaming
-      // updates carry only the changed message (kind: 'message').
       callback: (event:
         | {
             sessionId: string
@@ -411,9 +297,7 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
             snapshot?: JsonObject
           }
         | (JsonObject & { sessionId: string; kind: 'message' })) => void,
-    ): (() => void) => {
-      return createSubscription(bridge, 'bitsentry:agent:event', callback)
-    },
+    ): (() => void) => createSubscription(bridge, 'bitsentry:agent:event', callback),
   }
 }
 
@@ -437,50 +321,20 @@ export function createDesktopBitsentryApi({
     },
     llm,
     sentry: {
-      isEnabled: (): Promise<boolean> => {
-        return bridge.invoke('bitsentry:sentry:isEnabled') as Promise<boolean>
-      },
-      setEnabled: (enabled: boolean): Promise<{ ok: boolean }> => {
-        return bridge.invoke('bitsentry:sentry:setEnabled', enabled) as Promise<{ ok: boolean }>
-      },
-      rendererShouldInit: (): Promise<boolean> => {
-        return bridge.invoke('bitsentry:sentry:rendererShouldInit') as Promise<boolean>
-      },
+      isEnabled: () => bridge.invoke<boolean>('bitsentry:sentry:isEnabled'),
+      setEnabled: (enabled: boolean) => bridge.invoke<{ ok: boolean }>('bitsentry:sentry:setEnabled', enabled),
+      rendererShouldInit: () => bridge.invoke<boolean>('bitsentry:sentry:rendererShouldInit'),
     },
     analytics: {
-      getContext: (): Promise<{
-        installationId: string | null
-        telemetryEnabled: boolean
-        shouldCaptureFirstRun: boolean
-        appVersion: string
-        releaseChannel: string
-        platform: string
-      }> => {
-        return bridge.invoke('bitsentry:analytics:getContext') as Promise<{
-          installationId: string | null
-          telemetryEnabled: boolean
-          shouldCaptureFirstRun: boolean
-          appVersion: string
-          releaseChannel: string
-          platform: string
-        }>
-      },
-      markFirstRunCaptured: (): Promise<{ ok: boolean }> => {
-        return bridge.invoke('bitsentry:analytics:markFirstRunCaptured') as Promise<{ ok: boolean }>
-      },
+      getContext: () => bridge.invoke<AnalyticsContext>('bitsentry:analytics:getContext'),
+      markFirstRunCaptured: () => bridge.invoke<{ ok: boolean }>('bitsentry:analytics:markFirstRunCaptured'),
     },
     telemetry: {
-      getStatus: (): Promise<{ enabled: boolean; canDisable: boolean }> => {
-        return bridge.invoke('bitsentry:telemetry:getStatus') as Promise<{ enabled: boolean; canDisable: boolean }>
-      },
-      setEnabled: (enabled: boolean): Promise<{ ok: boolean }> => {
-        return bridge.invoke('bitsentry:telemetry:setEnabled', enabled) as Promise<{ ok: boolean }>
-      },
+      getStatus: () => bridge.invoke<{ enabled: boolean; canDisable: boolean }>('bitsentry:telemetry:getStatus'),
+      setEnabled: (enabled: boolean) => bridge.invoke<{ ok: boolean }>('bitsentry:telemetry:setEnabled', enabled),
     },
     database: {
-      reset: (): Promise<{ ok: boolean }> => {
-        return bridge.invoke('bitsentry:database:reset') as Promise<{ ok: boolean }>
-      },
+      reset: () => bridge.invoke<{ ok: boolean }>('bitsentry:database:reset'),
     },
     dialog: {
       showSaveDialog: (
@@ -490,9 +344,7 @@ export function createDesktopBitsentryApi({
           filters?: NativeDialogFilter[]
           trustScope?: 'runbooks-export'
         },
-      ): Promise<{ filePath: string | null; canceled: boolean }> => {
-        return bridge.invoke('dialog:showSaveDialog', input ?? {}) as Promise<{ filePath: string | null; canceled: boolean }>
-      },
+      ) => bridge.invoke<{ filePath: string | null; canceled: boolean }>('dialog:showSaveDialog', input ?? {}),
       showOpenDialog: (
         input?: {
           defaultPath?: string
@@ -500,14 +352,11 @@ export function createDesktopBitsentryApi({
           properties?: string[]
           trustScope?: 'runbooks-import'
         },
-      ): Promise<{ filePaths: string[]; canceled: boolean }> => {
-        return bridge.invoke('dialog:showOpenDialog', input ?? {}) as Promise<{ filePaths: string[]; canceled: boolean }>
-      },
+      ) => bridge.invoke<{ filePaths: string[]; canceled: boolean }>('dialog:showOpenDialog', input ?? {}),
     },
     oauth: {
-      onCallback: (callback: (payload: OAuthCallbackPayload) => void): (() => void) => {
-        return createSubscription(bridge, 'bitsentry:oauth:callback', callback)
-      },
+      onCallback: (callback: (payload: OAuthCallbackPayload) => void): (() => void) =>
+        createSubscription(bridge, 'bitsentry:oauth:callback', callback),
     },
     agent: createAgentBridge(bridge),
     ...createAgentUsagePreloadBridge(bridge),
@@ -525,17 +374,9 @@ export function createDesktopBitsentryApi({
           sourceType?: string
           incidentThreadId?: string
         }
-      }): Promise<{ executionId: string; resultId: string }> => {
-        return bridge.invoke('runbooks:execute', input) as Promise<{
-          executionId: string
-          resultId: string
-        }>
-      },
-      getExecution: async (
-        executionId: string,
-      ): Promise<JsonObject | null> => {
-        return bridge.invoke('runbooks:getExecution', { executionId }) as Promise<JsonObject | null>
-      },
+      }) => bridge.invoke<{ executionId: string; resultId: string }>('runbooks:execute', input),
+      getExecution: async (executionId: string) =>
+        bridge.invoke<JsonObject | null>('runbooks:getExecution', { executionId }),
       cancelExecution: async (executionId: string): Promise<void> => {
         await bridge.invoke('runbooks:cancelExecution', { executionId })
       },
@@ -547,43 +388,29 @@ export function createDesktopBitsentryApi({
           execution: JsonObject
           step?: { index: number; record: unknown }
         }) => void,
-      ): (() => void) => {
-        return createSubscription(bridge, 'bitsentry:runbooks:execution', callback)
-      },
-      onChanged: (callback: () => void): (() => void) => {
-        return createSubscription(bridge, 'bitsentry:runbooks:changed', () => callback())
-      },
+      ): (() => void) => createSubscription(bridge, 'bitsentry:runbooks:execution', callback),
+      onChanged: (callback: () => void): (() => void) =>
+        createSubscription(bridge, 'bitsentry:runbooks:changed', () => callback()),
     },
     incidents: {
-      list: async (): Promise<IncidentThreadMetadata[]> => {
-        return bridge.invoke('incidents:list', {}) as Promise<IncidentThreadMetadata[]>
-      },
-      getThreadMessages: async (threadId: string, before?: number): Promise<{ messages: unknown[]; before: number | null }> => {
-        return bridge.invoke('incidents:getThreadMessages', before === undefined ? { threadId } : { threadId, before }) as Promise<{ messages: unknown[]; before: number | null }>
-      },
-      saveThread: async (thread: IncidentThreadPatch): Promise<{ ok: true }> => {
-        return bridge.invoke('incidents:saveThread', { thread }) as Promise<{ ok: true }>
-      },
-      appendThreadMessages: async (threadId: string, messages: unknown[]): Promise<{ ok: true }> => {
-        return bridge.invoke('incidents:appendThreadMessages', { threadId, messages }) as Promise<{ ok: true }>
-      },
+      list: async () => bridge.invoke<IncidentThreadMetadata[]>('incidents:list', {}),
+      getThreadMessages: async (threadId: string, before?: number) =>
+        bridge.invoke<{ messages: unknown[]; before: number | null }>(
+          'incidents:getThreadMessages',
+          before === undefined ? { threadId } : { threadId, before },
+        ),
+      saveThread: async (thread: IncidentThreadPatch) =>
+        bridge.invoke<{ ok: true }>('incidents:saveThread', { thread }),
+      appendThreadMessages: async (threadId: string, messages: unknown[]) =>
+        bridge.invoke<{ ok: true }>('incidents:appendThreadMessages', { threadId, messages }),
     },
     updater: {
-      getState: (): Promise<UpdaterState> => {
-        return bridge.invoke('bitsentry:updater:getState') as Promise<UpdaterState>
-      },
-      check: (): Promise<UpdaterState> => {
-        return bridge.invoke('bitsentry:updater:check') as Promise<UpdaterState>
-      },
-      download: (): Promise<{ accepted: boolean }> => {
-        return bridge.invoke('bitsentry:updater:download') as Promise<{ accepted: boolean }>
-      },
-      install: (): Promise<{ accepted: boolean }> => {
-        return bridge.invoke('bitsentry:updater:install') as Promise<{ accepted: boolean }>
-      },
-      onState: (callback: (state: UpdaterState) => void): (() => void) => {
-        return createSubscription(bridge, 'bitsentry:updater:state', callback)
-      },
+      getState: () => bridge.invoke<UpdaterState>('bitsentry:updater:getState'),
+      check: () => bridge.invoke<UpdaterState>('bitsentry:updater:check'),
+      download: () => bridge.invoke<{ accepted: boolean }>('bitsentry:updater:download'),
+      install: () => bridge.invoke<{ accepted: boolean }>('bitsentry:updater:install'),
+      onState: (callback: (state: UpdaterState) => void): (() => void) =>
+        createSubscription(bridge, 'bitsentry:updater:state', callback),
     },
   }
 }

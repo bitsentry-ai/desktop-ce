@@ -1,9 +1,10 @@
 import type { RunbookExecutionRecord, RunbookExecutionSnapshot } from './runbooks.schemas'
 import { z } from 'zod'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
-import { isRecord } from '../../shared/values'
+import { asString, isRecord } from '../../shared/values'
 import {
   createInterruptedExecutionSnapshot,
+  isTerminalExecutionStatus,
   parseExecutionSnapshot as parseSharedExecutionSnapshot,
 } from './execution'
 
@@ -112,20 +113,6 @@ function isStateTransitionSnapshot(
     }
   }
   return false
-}
-
-function isTerminalExecutionStatus(
-  status: RunbookExecutionRecord['status'],
-): boolean {
-  return status === 'completed' || status === 'failed' || status === 'cancelled'
-}
-
-function asString(value: unknown, fallback = ''): string {
-  if (typeof value === 'string') {
-    return value
-  }
-
-  return fallback
 }
 
 function asIsoTimestamp(value: unknown): string | null {
