@@ -41,6 +41,45 @@ export interface UpsertErrorIssueInput {
 
 export interface ErrorIssueDatabase {
   errorIssue: Pick<DbClient["errorIssue"], "upsert">;
+  $batchSync?: DbClient["$batchSync"];
+  $queryRaw?: DbClient["$queryRaw"];
+}
+
+const UPSERT_ERROR_ISSUE_SQL = `INSERT INTO "ErrorIssue" (
+  "id", "sourceId", "externalIssueId", "externalShortId", "title", "culprit",
+  "type", "metadata", "projectIdentifier", "level", "status", "isUnhandled",
+  "firstSeen", "lastSeen", "eventCount", "userCount", "tags", "environment",
+  "release", "platform", "additionalMetadata", "createdAt", "updatedAt"
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT("sourceId", "externalIssueId") DO UPDATE SET
+  "externalShortId" = excluded."externalShortId",
+  "title" = excluded."title",
+  "culprit" = excluded."culprit",
+  "type" = excluded."type",
+  "metadata" = excluded."metadata",
+  "projectIdentifier" = excluded."projectIdentifier",
+  "level" = excluded."level",
+  "status" = excluded."status",
+  "isUnhandled" = excluded."isUnhandled",
+  "firstSeen" = excluded."firstSeen",
+  "lastSeen" = excluded."lastSeen",
+  "eventCount" = excluded."eventCount",
+  "userCount" = excluded."userCount",
+  "tags" = excluded."tags",
+  "environment" = excluded."environment",
+  "release" = excluded."release",
+  "platform" = excluded."platform",
+  "additionalMetadata" = excluded."additionalMetadata",
+  "updatedAt" = excluded."updatedAt"
+RETURNING "id", "sourceId", "externalIssueId", "externalShortId", "title", "culprit",
+  "type", "metadata", "projectIdentifier", "level", "status", "isUnhandled",
+  "firstSeen", "lastSeen", "eventCount", "userCount", "tags", "environment",
+  "release", "platform", "additionalMetadata", "diagnosisStatus",
+  "diagnosisResult", "createdAt", "updatedAt"`
+
+function toSqliteBooleanParam(value: boolean | null | undefined): number | null {
+  if (value === null || value === undefined) return null
+  return value ? 1 : 0
 }
 
 export class SqliteErrorIssuesRepositoryAdapter {
@@ -54,6 +93,54 @@ export class SqliteErrorIssuesRepositoryAdapter {
       create: { id: randomUUID(), ...issueData },
     })
     return this.toDomain(row)
+  }
+
+  async upsertMany(inputs: readonly UpsertErrorIssueInput[]): Promise<ErrorIssue[]> {
+    if (inputs.length === 0) return []
+    const db = this.db
+    if (db.$batchSync === undefined || db.$queryRaw === undefined) {
+      const results: ErrorIssue[] = []
+      for (const input of inputs) results.push(await this.upsert(input))
+      return results
+    }
+    const queryRaw = db.$queryRaw.bind(db)
+    const now = new Date().toISOString()
+    const rowPromises = await db.$batchSync(() =>
+      inputs.map((input) =>
+        queryRaw<SqliteRow>(
+          UPSERT_ERROR_ISSUE_SQL,
+          randomUUID(),
+          input.sourceId,
+          input.externalIssueId,
+          sqliteNullableValue(input.externalShortId),
+          input.title,
+          sqliteNullableValue(input.culprit),
+          sqliteNullableValue(input.type),
+          sqliteJsonText(input.metadata),
+          sqliteNullableValue(input.projectIdentifier),
+          input.level,
+          input.status,
+          toSqliteBooleanParam(input.isUnhandled),
+          input.firstSeen,
+          input.lastSeen,
+          input.eventCount,
+          sqliteNullableValue(input.userCount),
+          sqliteJsonText(input.tags),
+          sqliteNullableValue(input.environment),
+          sqliteNullableValue(input.release),
+          sqliteNullableValue(input.platform),
+          sqliteJsonText(input.additionalMetadata),
+          now,
+          now,
+        ),
+      ),
+    )
+    const rowLists = await Promise.all(rowPromises)
+    return rowLists.map((rows) => {
+      const row = rows[0]
+      if (row === undefined) throw new Error('errorIssue.upsertMany failed to return row')
+      return this.toDomain(row)
+    })
   }
 
   private toDomain(row: SqliteRow): ErrorIssue {

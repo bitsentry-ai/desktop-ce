@@ -39,7 +39,6 @@
         "babel-plugin-react-compiler",
         "bindings",
         "driver.js",
-        "drizzle-orm",
         "electron-updater",
         "file-uri-to-path",
         "posthog-js"

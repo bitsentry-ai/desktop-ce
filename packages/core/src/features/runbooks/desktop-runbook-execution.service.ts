@@ -10,6 +10,7 @@ import {
   cloneExecutionSnapshot as cloneSharedExecutionSnapshot,
   createExecutionSessionState as createSharedExecutionSessionState,
   createExecutionBoundarySnapshot as createSharedExecutionBoundarySnapshot,
+  type CachedRedactedExecutionStep,
   extractFiniteNumericMetadataValue as extractSharedFiniteNumericMetadataValue,
   findCurrentExecutionStep as findSharedCurrentExecutionStep,
   findNextExecutableStepIndex as findSharedNextExecutableStepIndex,
@@ -250,6 +251,64 @@ type RunbookCancellationReason = Extract<
 type RunbookActionContext = RunbookContextV1["actions"][number];
 type RunbookActionContextPayload = RunbookActionContext["payload"];
 
+function setIfNonEmpty(
+  target: RunbookActionContextPayload,
+  key: "command" | "prompt" | "llmModel" | "url" | "query" | "sourceId" | "pluginId" | "pluginActionId",
+  value: string | undefined,
+): void {
+  if (value !== undefined && value.length > 0) target[key] = value;
+}
+
+const EXECUTION_ACTION_PAYLOAD_BUILDERS: Partial<Record<
+  RunbookActionRecord["type"],
+  (action: RunbookActionRecord) => RunbookActionContextPayload
+>> = {
+  shell: (action) => {
+    const payload: RunbookActionContextPayload = {};
+    setIfNonEmpty(payload, "command", action.command);
+    return payload;
+  },
+  llm: (action) => {
+    const payload: RunbookActionContextPayload = {};
+    setIfNonEmpty(payload, "prompt", action.prompt);
+    if (action.llmProviderKey !== undefined) payload.llmProviderKey = action.llmProviderKey;
+    setIfNonEmpty(payload, "llmModel", action.llmModel);
+    return payload;
+  },
+  http: (action) => {
+    const payload: RunbookActionContextPayload = {};
+    setIfNonEmpty(payload, "url", action.url);
+    if (action.method !== undefined) payload.method = action.method;
+    if (action.headers !== undefined && action.headers.length > 0) payload.headers = action.headers;
+    if (typeof action.body === "string") payload.body = action.body;
+    return payload;
+  },
+  plugin: (action) => {
+    const payload: RunbookActionContextPayload = {};
+    setIfNonEmpty(payload, "pluginId", action.pluginId);
+    setIfNonEmpty(payload, "pluginActionId", action.pluginActionId);
+    if (typeof action.pluginInput === "string") payload.pluginInput = action.pluginInput;
+    if (typeof action.pluginAuth === "string") payload.pluginAuth = action.pluginAuth;
+    return payload;
+  },
+  external_source: (action) => {
+    const payload: RunbookActionContextPayload = {};
+    setIfNonEmpty(payload, "query", action.query);
+    setIfNonEmpty(payload, "sourceId", action.sourceId);
+    return payload;
+  },
+};
+
+function buildExecutionActionContextPayload(
+  action: RunbookActionRecord,
+): RunbookActionContextPayload {
+  const builder = EXECUTION_ACTION_PAYLOAD_BUILDERS[action.type];
+  if (builder !== undefined) return builder(action);
+  const payload: RunbookActionContextPayload = {};
+  if (action.telemetryConfig !== undefined) payload.telemetryConfig = action.telemetryConfig;
+  return payload;
+}
+
 const SELF_HOSTED_PROVIDER_REFUSAL =
   "Self-hosted OpenAI-compatible providers run in the Dashboard. Choose a Desktop provider for this step.";
 
@@ -406,6 +465,7 @@ interface RunbookExecutionSession {
   secureGlobalKeys: Set<string>;
   redactor: SecureRedactor;
   snapshot: RunbookExecutionRecord;
+  redactedStepCache: Map<number, CachedRedactedExecutionStep>;
   abortController: AbortController;
   idleTimeoutMs?: number;
   idleWatchdog?: ReturnType<typeof setTimeout>;
@@ -628,6 +688,7 @@ export class RunbookExecutionService {
       secureGlobalKeys: sharedSessionState.secureGlobalKeys,
       redactor: sharedSessionState.redactor,
       snapshot: sharedSessionState.snapshot,
+      redactedStepCache: new Map(),
       abortController: new AbortController(),
       idleTimeoutMs: sharedSessionState.idleTimeoutMs,
     };
@@ -985,6 +1046,7 @@ export class RunbookExecutionService {
     actionIndex: number,
     result: ExecutedStepResult,
   ): void {
+    session.redactedStepCache.delete(actionIndex);
     markSharedStepCompleted(session.snapshot, actionIndex, {
       completedAt: new Date().toISOString(),
       output: redactSharedExecutionString(session.redactor, result.output),
@@ -1034,6 +1096,7 @@ export class RunbookExecutionService {
         metadata = mergeSharedStepMetadata(session.redactor, metadata, shellMetadata);
       }
     }
+    session.redactedStepCache.delete(actionIndex);
     markSharedStepFailed(session.snapshot, actionIndex, {
       completedAt: new Date().toISOString(),
       error: redactSharedExecutionString(
@@ -1069,6 +1132,7 @@ export class RunbookExecutionService {
       session.resultId,
     );
     if (persisted?.status === "completed") {
+      session.redactedStepCache.clear();
       session.snapshot = cloneSharedExecutionSnapshot(persisted);
       this.stopExecutionHeartbeat(session);
       return;
@@ -1084,6 +1148,7 @@ export class RunbookExecutionService {
       );
     }
 
+    session.redactedStepCache.clear();
     session.snapshot = cloneSharedExecutionSnapshot(persisted);
     markSharedExecutionCompleted(session.snapshot, completedAt);
     await this.emitSnapshot(session, { failOnReject: true });
@@ -1097,6 +1162,7 @@ export class RunbookExecutionService {
       session.resultId,
     );
     if (persisted?.status === "completed") {
+      session.redactedStepCache.clear();
       session.snapshot = cloneSharedExecutionSnapshot(persisted);
       this.stopExecutionHeartbeat(session);
       return;
@@ -1119,6 +1185,7 @@ export class RunbookExecutionService {
     failed.completedAt = completedAt;
     failed.completionReason = "step_failed";
     failed.lastActivityAt = completedAt;
+    session.redactedStepCache.clear();
     session.snapshot = failed;
     this.stopIdleWatchdog(session);
     await this.emitSnapshot(session, { failOnReject: true });
@@ -2556,48 +2623,12 @@ export class RunbookExecutionService {
     providerKey: LocalAiProviderKey,
     result: LocalAiExecutionResult,
   ): JsonObject {
-    const metadata: JsonObject = {
-      ...previousMetadata,
-      providerKey,
-    };
-
-    this.addNonEmptyLocalAiMetadata(metadata, "sessionId", result.sessionId);
-    this.addNonEmptyLocalAiMetadata(metadata, "threadId", result.threadId);
-    this.addDefinedLocalAiMetadata(
-      metadata,
-      "resumeCursor",
-      result.resumeCursor,
-    );
-    this.addDefinedLocalAiMetadata(metadata, "cliExitCode", result.exitCode);
-
+    const metadata: JsonObject = { ...previousMetadata, providerKey };
+    if (result.sessionId !== undefined && result.sessionId.length > 0) metadata.sessionId = result.sessionId;
+    if (result.threadId !== undefined && result.threadId.length > 0) metadata.threadId = result.threadId;
+    if (result.resumeCursor != null) metadata.resumeCursor = jsonValueSchema.parse(result.resumeCursor);
+    if (result.exitCode != null) metadata.cliExitCode = jsonValueSchema.parse(result.exitCode);
     return metadata;
-  }
-
-  private addNonEmptyLocalAiMetadata(
-    metadata: JsonObject,
-    key: "sessionId" | "threadId",
-    value: string | undefined,
-  ): void {
-    if (value === undefined) {
-      return;
-    }
-    if (value.length === 0) {
-      return;
-    }
-
-    metadata[key] = value;
-  }
-
-  private addDefinedLocalAiMetadata(
-    metadata: JsonObject,
-    key: "resumeCursor" | "cliExitCode",
-    value: unknown,
-  ): void {
-    if (value === undefined || value === null) {
-      return;
-    }
-
-    metadata[key] = jsonValueSchema.parse(value);
   }
 
   private buildAiTools(): LlmToolDefinition[] {
@@ -2848,132 +2879,17 @@ export class RunbookExecutionService {
   private toRunbookActionContextPayload(
     action: RunbookActionRecord,
   ): RunbookActionContextPayload {
-    switch (action.type) {
-      case "shell":
-        return this.toShellActionContextPayload(action);
-      case "llm":
-        return this.toLlmActionContextPayload(action);
-      case "http":
-        return this.toHttpActionContextPayload(action);
-      case "plugin":
-        return this.toPluginActionContextPayload(action);
-      case "external_source":
-        return this.toExternalSourceActionContextPayload(action);
-      default:
-        return this.toTelemetryActionContextPayload(action);
-    }
-  }
-
-  private toShellActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload: RunbookActionContextPayload = {};
-    if (action.command !== undefined && action.command.length > 0) {
-      payload.command = action.command;
-    }
-
-    this.addCommonActionContextPayload(payload, action);
-    return payload;
-  }
-
-  private toLlmActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload: RunbookActionContextPayload = {};
-    if (action.prompt !== undefined && action.prompt.length > 0) {
-      payload.prompt = action.prompt;
-    }
-    if (action.llmProviderKey !== undefined) {
-      payload.llmProviderKey = action.llmProviderKey;
-    }
-    if (action.llmModel !== undefined && action.llmModel.length > 0) {
-      payload.llmModel = action.llmModel;
-    }
-
-    this.addCommonActionContextPayload(payload, action);
-    return payload;
-  }
-
-  private toHttpActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload: RunbookActionContextPayload = {};
-    if (action.url !== undefined && action.url.length > 0) {
-      payload.url = action.url;
-    }
-    if (action.method !== undefined) {
-      payload.method = action.method;
-    }
-    if (action.headers !== undefined && action.headers.length > 0) {
-      payload.headers = action.headers;
-    }
-    if (typeof action.body === "string") {
-      payload.body = action.body;
-    }
-
-    this.addCommonActionContextPayload(payload, action);
-    return payload;
-  }
-
-  private toExternalSourceActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload: RunbookActionContextPayload = {};
-    if (action.query !== undefined && action.query.length > 0) {
-      payload.query = action.query;
-    }
-    if (action.sourceId !== undefined && action.sourceId.length > 0) {
-      payload.sourceId = action.sourceId;
-    }
-
-    this.addCommonActionContextPayload(payload, action);
-    return payload;
-  }
-
-  private toPluginActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload: RunbookActionContextPayload = {};
-    if (action.pluginId !== undefined && action.pluginId.length > 0) {
-      payload.pluginId = action.pluginId;
-    }
+    const payload = buildExecutionActionContextPayload(action);
     if (
-      action.pluginActionId !== undefined &&
-      action.pluginActionId.length > 0
+      action.type === "shell" ||
+      action.type === "llm" ||
+      action.type === "http" ||
+      action.type === "plugin" ||
+      action.type === "external_source"
     ) {
-      payload.pluginActionId = action.pluginActionId;
+      if (action.parameters !== undefined && action.parameters.length > 0) payload.parameters = action.parameters;
+      if (action.logFilter !== undefined) payload.logFilter = action.logFilter;
     }
-    if (typeof action.pluginInput === "string") {
-      payload.pluginInput = action.pluginInput;
-    }
-    if (typeof action.pluginAuth === "string") {
-      payload.pluginAuth = action.pluginAuth;
-    }
-
-    this.addCommonActionContextPayload(payload, action);
-    return payload;
-  }
-
-  private addCommonActionContextPayload(
-    payload: RunbookActionContextPayload,
-    action: RunbookActionRecord,
-  ): void {
-    if (action.parameters !== undefined && action.parameters.length > 0) {
-      payload.parameters = action.parameters;
-    }
-    if (action.logFilter !== undefined) {
-      payload.logFilter = action.logFilter;
-    }
-  }
-
-  private toTelemetryActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload: RunbookActionContextPayload = {};
-    if (action.telemetryConfig !== undefined) {
-      payload.telemetryConfig = action.telemetryConfig;
-    }
-
     return payload;
   }
 
@@ -3320,6 +3236,7 @@ export class RunbookExecutionService {
     );
     if (persisted === null || persisted.status !== "running") {
       if (persisted !== null) {
+        session.redactedStepCache.clear();
         session.snapshot = cloneSharedExecutionSnapshot(persisted);
         session.abortController.abort();
         this.stopIdleWatchdog(session);
@@ -3358,23 +3275,30 @@ export class RunbookExecutionService {
     snapshot: RunbookExecutionRecord,
     stepIndex?: number,
   ): void {
-    const payload: RunbookExecutionServiceEvent = {
+    const win = this.windowGetter();
+    if (win !== null && !win.isDestroyed()) {
+      try {
+        const rendererPayload: RunbookExecutionServiceEvent = {
+          resultId: session.resultId,
+          executionId: snapshot.executionId,
+          incidentThreadId: session.incidentThreadId ?? null,
+          execution: snapshot,
+        };
+        win.webContents.send(RUNBOOK_EXECUTION_EVENT_CHANNEL, toRendererEvent(rendererPayload, stepIndex));
+      } catch {
+        // Renderer teardown cannot retroactively fail an already-persisted run.
+      }
+    }
+    if (this.listeners.size === 0) return;
+    const listenerPayload: RunbookExecutionServiceEvent = {
       resultId: session.resultId,
       executionId: snapshot.executionId,
       incidentThreadId: session.incidentThreadId ?? null,
       execution: cloneSharedExecutionSnapshot(snapshot),
     };
-    const win = this.windowGetter();
-    if (win !== null && !win.isDestroyed()) {
-      try {
-        win.webContents.send(RUNBOOK_EXECUTION_EVENT_CHANNEL, toRendererEvent(payload, stepIndex));
-      } catch {
-        // Renderer teardown cannot retroactively fail an already-persisted run.
-      }
-    }
     for (const listener of this.listeners) {
       try {
-        listener(payload);
+        listener(listenerPayload);
       } catch {
         // Subscribers are notification-only and must not alter execution state.
       }
@@ -3546,6 +3470,7 @@ export class RunbookExecutionService {
     actionIndex: number,
     input: JsonInputObject,
   ): void {
+    session.redactedStepCache.delete(actionIndex);
     session.snapshot.steps[actionIndex].input = session.redactor.redact(input);
   }
 
@@ -3556,6 +3481,7 @@ export class RunbookExecutionService {
       session.snapshot,
       session.redactedParameterValues,
       session.redactor,
+      session.redactedStepCache,
     );
   }
 

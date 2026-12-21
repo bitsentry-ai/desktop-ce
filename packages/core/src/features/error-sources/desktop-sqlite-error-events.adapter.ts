@@ -41,7 +41,37 @@ export interface UpsertErrorEventInput {
 
 export interface ErrorEventDatabase {
   errorEvent: Pick<DbClient["errorEvent"], "upsert">;
+  $executeBatch?: DbClient["$executeBatch"];
 }
+
+const UPSERT_ERROR_EVENT_SQL = `INSERT INTO "ErrorEvent" (
+  "id", "sourceId", "issueId", "externalEventId", "timestamp", "message",
+  "exceptionType", "exceptionValue", "exceptionMechanism", "stacktrace",
+  "inAppFrames", "tags", "contexts", "userContext", "requestContext",
+  "environment", "release", "serverName", "traceId", "requestId",
+  "transactionName", "additionalMetadata", "createdAt", "updatedAt"
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT("sourceId", "externalEventId") DO UPDATE SET
+  "issueId" = excluded."issueId",
+  "timestamp" = excluded."timestamp",
+  "message" = excluded."message",
+  "exceptionType" = excluded."exceptionType",
+  "exceptionValue" = excluded."exceptionValue",
+  "exceptionMechanism" = excluded."exceptionMechanism",
+  "stacktrace" = excluded."stacktrace",
+  "inAppFrames" = excluded."inAppFrames",
+  "tags" = excluded."tags",
+  "contexts" = excluded."contexts",
+  "userContext" = excluded."userContext",
+  "requestContext" = excluded."requestContext",
+  "environment" = excluded."environment",
+  "release" = excluded."release",
+  "serverName" = excluded."serverName",
+  "traceId" = excluded."traceId",
+  "requestId" = excluded."requestId",
+  "transactionName" = excluded."transactionName",
+  "additionalMetadata" = excluded."additionalMetadata",
+  "updatedAt" = excluded."updatedAt"`
 
 export class SqliteErrorEventsRepositoryAdapter {
   constructor(private readonly db: ErrorEventDatabase) {}
@@ -54,6 +84,45 @@ export class SqliteErrorEventsRepositoryAdapter {
       create: { id: randomUUID(), ...eventData },
     })
     return this.toDomain(row)
+  }
+
+  async upsertMany(inputs: readonly UpsertErrorEventInput[]): Promise<void> {
+    if (inputs.length === 0) return
+    if (this.db.$executeBatch === undefined) {
+      for (const input of inputs) await this.upsert(input)
+      return
+    }
+    const now = new Date().toISOString()
+    const statements = inputs.map((input) => ({
+      sql: UPSERT_ERROR_EVENT_SQL,
+      parameters: [
+        randomUUID(),
+        input.sourceId,
+        input.issueId,
+        input.externalEventId,
+        input.timestamp,
+        sqliteNullableValue(input.message),
+        sqliteNullableValue(input.exceptionType),
+        sqliteNullableValue(input.exceptionValue),
+        sqliteJsonText(input.exceptionMechanism),
+        sqliteJsonText(input.stacktrace),
+        sqliteJsonArrayText(input.inAppFrames),
+        sqliteJsonText(input.tags),
+        sqliteJsonText(input.contexts),
+        sqliteJsonText(input.userContext),
+        sqliteJsonText(input.requestContext),
+        sqliteNullableValue(input.environment),
+        sqliteNullableValue(input.release),
+        sqliteNullableValue(input.serverName),
+        sqliteNullableValue(input.traceId),
+        sqliteNullableValue(input.requestId),
+        sqliteNullableValue(input.transactionName),
+        sqliteJsonText(input.additionalMetadata),
+        now,
+        now,
+      ],
+    }))
+    await this.db.$executeBatch(statements)
   }
 
   private toDomain(row: SqliteRow): ErrorEvent {

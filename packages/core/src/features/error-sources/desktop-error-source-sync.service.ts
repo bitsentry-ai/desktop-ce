@@ -1,8 +1,13 @@
-import { jsonObjectSchema } from "../../shared/json";
-import type { JsonInputObject, JsonObject } from "../../shared/json";
+import type { JsonInputObject, JsonObject, JsonValue } from "../../shared/json";
 import log from "electron-log";
-import { SqliteErrorEventsRepositoryAdapter } from "./desktop-sqlite-error-events.adapter";
-import { SqliteErrorIssuesRepositoryAdapter } from "./desktop-sqlite-error-issues.adapter";
+import {
+  SqliteErrorEventsRepositoryAdapter,
+  type UpsertErrorEventInput,
+} from "./desktop-sqlite-error-events.adapter";
+import {
+  SqliteErrorIssuesRepositoryAdapter,
+  type UpsertErrorIssueInput,
+} from "./desktop-sqlite-error-issues.adapter";
 import { SqliteErrorSourcesRepositoryAdapter } from "./desktop-sqlite-error-sources.adapter";
 import type {
   ErrorIssue,
@@ -10,10 +15,7 @@ import type {
   LogLevelThreshold,
 } from "./desktop-error-sources.types";
 import { createDesktopNodePluginRuntimeService } from "../plugins/node";
-import type {
-  DesktopPluginDataSourceRecord,
-  DesktopPluginRuntimeService,
-} from "../plugins";
+import type { DesktopPluginRuntimeService } from "../plugins";
 import {
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
@@ -23,17 +25,25 @@ import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
 } from "./resolve-error-source-credentials";
+import {
+  buildGenericPluginQueryInput,
+  buildPluginAuthFromSource,
+  readOptionalString,
+  readPluginEventBatch,
+  readPluginIssueBatch,
+  readSourcePluginId,
+} from "./desktop-error-source-plugin-helpers";
 
 type ExternalPayloadRecord = JsonObject;
-
-const externalPayloadRecordSchema = jsonObjectSchema;
 
 type ErrorSourcesRepository = Pick<
   SqliteErrorSourcesRepositoryAdapter,
   "findById" | "findSyncEnabled" | "update" | "updateSyncStatus"
 >;
-type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsert">;
-type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsert">;
+type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsert"> &
+  Partial<Pick<SqliteErrorIssuesRepositoryAdapter, "upsertMany">>;
+type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsert"> &
+  Partial<Pick<SqliteErrorEventsRepositoryAdapter, "upsertMany">>;
 
 interface CustomPluginSyncCapabilities {
   issueAction: "listIssues" | "queryIssues";
@@ -83,43 +93,21 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-function readRecord(value: unknown): ExternalPayloadRecord | null {
-  const parsed = externalPayloadRecordSchema.safeParse(value);
-  if (parsed.success) {
-    return parsed.data;
+function readRecord(value: JsonValue | undefined): ExternalPayloadRecord | null {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value;
   }
-
   return null;
 }
 
-function readRecordArray(value: unknown): ExternalPayloadRecord[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.flatMap((item) => {
+function readRecordArray(value: JsonValue | undefined): ExternalPayloadRecord[] {
+  if (!Array.isArray(value)) return [];
+  const records: ExternalPayloadRecord[] = [];
+  for (const item of value) {
     const record = readRecord(item);
-    if (record === null) {
-      return [];
-    }
-
-    return [record];
-  });
-}
-
-function readOptionalString(value: unknown): string | null {
-  if (typeof value === "string") {
-    const normalized = value.trim();
-    if (normalized.length > 0) {
-      return normalized;
-    }
+    if (record !== null) records.push(record);
   }
-
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return null;
+  return records;
 }
 
 function readRecordString(
@@ -137,7 +125,7 @@ function formatElapsedMs(startMs: number): string {
   return String(Date.now() - startMs);
 }
 
-function addIssueTag(output: JsonObject, tag: unknown): void {
+function addIssueTag(output: JsonObject, tag: JsonValue | undefined): void {
   if (Array.isArray(tag) && tag.length >= 2) {
     const key = readOptionalString(tag[0]);
     if (key !== null) output[key] = tag[1];
@@ -149,7 +137,7 @@ function addIssueTag(output: JsonObject, tag: unknown): void {
   if (key !== null) output[key] = tagRecord.value;
 }
 
-function addIssueTagRecord(output: JsonObject, tags: unknown): void {
+function addIssueTagRecord(output: JsonObject, tags: JsonValue | undefined): void {
   const tagsRecord = readRecord(tags);
   if (tagsRecord === null) return;
   for (const [key, value] of Object.entries(tagsRecord)) {
@@ -158,7 +146,7 @@ function addIssueTagRecord(output: JsonObject, tags: unknown): void {
   }
 }
 
-function parseIssueTags(tags: unknown) {
+function parseIssueTags(tags: JsonValue | undefined) {
   const output: JsonObject = {};
 
   if (Array.isArray(tags)) {
@@ -183,48 +171,19 @@ function extractTagValue(
 function extractException(event: ExternalPayloadRecord) {
   const entries = readRecordArray(event.entries);
   const exceptionEntry = entries.find((entry) => entry.type === "exception");
-  let exceptionDataInput: unknown;
-  if (exceptionEntry !== undefined) {
-    exceptionDataInput = exceptionEntry.data;
-  }
-  const exceptionData = readRecord(exceptionDataInput);
-
-  let valuesInput: unknown;
-  if (exceptionData !== null) {
-    valuesInput = exceptionData.values;
-  }
-  const values = readRecordArray(valuesInput);
-  const first = values[0];
-
-  let stacktraceInput: unknown;
-  if (first !== undefined) {
-    stacktraceInput = first.stacktrace;
-  }
-  const stacktrace = readRecord(stacktraceInput);
-
-  let framesInput: unknown;
-  if (stacktrace !== null) {
-    framesInput = stacktrace.frames;
-  }
-  const frames = readRecordArray(framesInput);
-
-  let exceptionTypeInput: unknown;
-  let exceptionValueInput: unknown;
-  let mechanismInput: unknown;
-  if (first !== undefined) {
-    exceptionTypeInput = first.type;
-    exceptionValueInput = first.value;
-    mechanismInput = first.mechanism;
-  }
+  const exceptionData = readRecord(exceptionEntry?.data);
+  const first = readRecordArray(exceptionData?.values)[0];
+  const stacktrace = readRecord(first?.stacktrace);
+  const frames = readRecordArray(stacktrace?.frames);
 
   return {
-    exceptionType: readOptionalString(exceptionTypeInput),
-    exceptionValue: readOptionalString(exceptionValueInput),
+    exceptionType: readOptionalString(first?.type),
+    exceptionValue: readOptionalString(first?.value),
     stacktrace,
     inAppFrames: frames.filter(
       (frame) => frame.inApp === true || frame.in_app === true,
     ),
-    mechanism: readRecord(mechanismInput),
+    mechanism: readRecord(first?.mechanism),
   };
 }
 
@@ -267,177 +226,6 @@ function toIsoOrNow(value: unknown): string {
     return parsed.toISOString();
   }
   return new Date().toISOString();
-}
-
-function readStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
-
-function readPluginIndexPattern(source: ErrorSource): string | undefined {
-  const indexPatterns = readStringArray(source.configuration.indexPatterns);
-  if (indexPatterns.length > 0) {
-    return indexPatterns.join(",");
-  }
-
-  return undefined;
-}
-
-function readSourcePluginId(source: ErrorSource): string {
-  const pluginId = source.additionalMetadata?.pluginId;
-  if (typeof pluginId === "string" && pluginId.trim().length > 0) {
-    return pluginId.trim();
-  }
-
-  return source.sourceType;
-}
-
-function pluginSourceRecord(
-  source: ErrorSource,
-): DesktopPluginDataSourceRecord {
-  return {
-    id: source.id,
-    sourceType: source.sourceType,
-    name: source.name,
-    accessTokenRef: source.accessTokenRef,
-    refreshTokenRef: source.refreshTokenRef,
-    expiresAt: source.expiresAt,
-    grantedScopes: source.grantedScopes,
-    configuration: { ...source.configuration },
-  };
-}
-
-function buildPluginAuthFromSource(
-  source: ErrorSource,
-  pluginRuntime: DesktopPluginRuntimeService,
-): Promise<JsonInputObject> {
-  const pluginId = readSourcePluginId(source);
-  return pluginRuntime.buildErrorSourceAuth({
-    pluginId,
-    source: pluginSourceRecord(source),
-  });
-}
-
-function buildGenericPluginSyncInput(args: {
-  source: ErrorSource;
-  query: string;
-  limit: number;
-  cursor?: string;
-  since?: string;
-  until?: string;
-}) {
-  const { source, query, limit, cursor, since, until } = args;
-  const input: JsonObject = {
-    query,
-    limit,
-    sourceId: source.id,
-    sourceName: source.name,
-    sourceType: source.sourceType,
-  };
-
-  const orgSlug = readOptionalString(source.configuration.orgSlug);
-  if (orgSlug !== null) {
-    input.orgSlug = orgSlug;
-  }
-
-  const projectIds = readStringArray(source.configuration.projectIds);
-  if (projectIds.length > 0) {
-    input.projectIds = projectIds;
-  }
-
-  const projectSlugs = readStringArray(source.configuration.projectSlugs);
-  if (projectSlugs.length > 0) {
-    input.projectSlugs = projectSlugs;
-  }
-
-  const indexPattern = readPluginIndexPattern(source);
-  if (indexPattern !== undefined) {
-    input.indexPattern = indexPattern;
-  }
-
-  if (cursor !== undefined && cursor.length > 0) {
-    input.cursor = cursor;
-  }
-  if (since !== undefined) {
-    input.since = since;
-  }
-  if (until !== undefined) {
-    input.until = until;
-  }
-
-  return input;
-}
-
-function readPluginIssueBatch(data: unknown): {
-  issues: ExternalPayloadRecord[];
-  hasMore: boolean;
-  nextCursor?: string;
-} | null {
-  if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    return null;
-  }
-
-  const rawIssues = (data as { issues?: unknown }).issues;
-  if (!Array.isArray(rawIssues)) {
-    return null;
-  }
-
-  const issues = readRecordArray(rawIssues);
-  const nextCursor = readOptionalString(
-    (data as { nextCursor?: unknown }).nextCursor,
-  );
-
-  const page = {
-    issues,
-    hasMore: (data as { hasMore?: unknown }).hasMore === true,
-  };
-  if (nextCursor !== null) {
-    return {
-      ...page,
-      nextCursor,
-    };
-  }
-
-  return page;
-}
-
-function readPluginEventBatch(data: unknown): {
-  events: ExternalPayloadRecord[];
-  hasMore: boolean;
-  nextCursor?: string;
-} | null {
-  if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    return null;
-  }
-
-  const rawEvents = (data as { events?: unknown }).events;
-  if (!Array.isArray(rawEvents)) {
-    return null;
-  }
-
-  const events = readRecordArray(rawEvents);
-  const nextCursor = readOptionalString(
-    (data as { nextCursor?: unknown }).nextCursor,
-  );
-
-  const page = {
-    events,
-    hasMore: (data as { hasMore?: unknown }).hasMore === true,
-  };
-  if (nextCursor !== null) {
-    return {
-      ...page,
-      nextCursor,
-    };
-  }
-
-  return page;
 }
 
 function readPluginExternalId(record: ExternalPayloadRecord): string | null {
@@ -721,7 +509,7 @@ export class ErrorSourceSyncService {
         action: args.issueAction,
       }),
       auth: args.auth,
-      input: buildGenericPluginSyncInput({
+      input: buildGenericPluginQueryInput({
         source: args.source,
         query: "*",
         limit: MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE,
@@ -754,15 +542,20 @@ export class ErrorSourceSyncService {
     return page;
   }
 
-  private async upsertCustomPluginIssue(
+  private prepareCustomPluginIssue(
     source: ErrorSource,
     issueRecord: ExternalPayloadRecord,
     syncStartedAt: string,
-  ): Promise<CustomPluginIssueContext | null> {
+  ): {
+    input: UpsertErrorIssueInput;
+    externalIssueId: string;
+    title: string;
+    tags: JsonObject;
+    lastSeen: string;
+    issueRecord: ExternalPayloadRecord;
+  } | null {
     const externalIssueId = readPluginExternalId(issueRecord);
-    if (externalIssueId === null) {
-      return null;
-    }
+    if (externalIssueId === null) return null;
 
     const title =
       readOptionalString(issueRecord.title) ??
@@ -770,9 +563,7 @@ export class ErrorSourceSyncService {
       readOptionalString(issueRecord.name) ??
       "Untitled issue";
     const level = readOptionalString(issueRecord.level) ?? "error";
-    if (!shouldIngestByThreshold(level, source.logLevelThreshold)) {
-      return null;
-    }
+    if (!shouldIngestByThreshold(level, source.logLevelThreshold)) return null;
 
     const firstSeen = readPluginIssueTimestamp(issueRecord, syncStartedAt);
     const lastSeen = toIsoOrNow(
@@ -783,7 +574,7 @@ export class ErrorSourceSyncService {
         firstSeen,
     );
     const tags = parseIssueTags(issueRecord.tags);
-    const issue = await this.issuesRepository.upsert({
+    const input: UpsertErrorIssueInput = {
       sourceId: source.id,
       externalIssueId,
       externalShortId:
@@ -814,12 +605,41 @@ export class ErrorSourceSyncService {
         readPluginRelease(issueRecord) ?? extractTagValue(tags, "release"),
       platform: readOptionalString(issueRecord.platform) ?? source.sourceType,
       additionalMetadata: issueRecord,
-    });
-
-    return { issue, externalIssueId, title, tags, lastSeen };
+    };
+    return { input, externalIssueId, title, tags, lastSeen, issueRecord };
   }
 
-  private async upsertListedCustomPluginEvent(args: {
+  private async upsertCustomPluginIssuePage(
+    source: ErrorSource,
+    issueRecords: readonly ExternalPayloadRecord[],
+    syncStartedAt: string,
+  ): Promise<Array<{ issueContext: CustomPluginIssueContext; issueRecord: ExternalPayloadRecord }>> {
+    const prepared = issueRecords
+      .map((issueRecord) => this.prepareCustomPluginIssue(source, issueRecord, syncStartedAt))
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    if (prepared.length === 0) return [];
+
+    let issues: ErrorIssue[];
+    if (this.issuesRepository.upsertMany !== undefined) {
+      issues = await this.issuesRepository.upsertMany(prepared.map((item) => item.input));
+    } else {
+      issues = [];
+      for (const item of prepared) issues.push(await this.issuesRepository.upsert(item.input));
+    }
+
+    return prepared.map((item, index) => ({
+      issueContext: {
+        issue: issues[index],
+        externalIssueId: item.externalIssueId,
+        title: item.title,
+        tags: item.tags,
+        lastSeen: item.lastSeen,
+      },
+      issueRecord: item.issueRecord,
+    }));
+  }
+
+  private prepareListedCustomPluginEvent(args: {
     source: ErrorSource;
     issue: ErrorIssue;
     eventRecord: ExternalPayloadRecord;
@@ -827,11 +647,11 @@ export class ErrorSourceSyncService {
     title: string;
     lastSeen: string;
     syncedEvents: number;
-  }): Promise<boolean> {
+  }): UpsertErrorEventInput | null {
     const eventLevel =
       readOptionalString(args.eventRecord.level) ?? args.issue.level;
     if (!shouldIngestByThreshold(eventLevel, args.source.logLevelThreshold)) {
-      return false;
+      return null;
     }
 
     const externalEventId =
@@ -873,7 +693,7 @@ export class ErrorSourceSyncService {
     const exceptionValue =
       exception.exceptionValue ?? readOptionalString(args.eventRecord.value);
 
-    await this.eventsRepository.upsert({
+    return {
       sourceId: args.source.id,
       issueId: args.issue.id,
       externalEventId,
@@ -904,8 +724,7 @@ export class ErrorSourceSyncService {
         readOptionalString(args.eventRecord.transaction) ??
         readOptionalString(args.eventRecord.transactionName),
       additionalMetadata: args.eventRecord,
-    });
-    return true;
+    };
   }
 
   private async syncListedCustomPluginIssueEvents(args: {
@@ -978,7 +797,7 @@ export class ErrorSourceSyncService {
         }),
         auth: args.auth,
         input: {
-          ...buildGenericPluginSyncInput({
+          ...buildGenericPluginQueryInput({
             source: args.source,
             query: "*",
             limit: MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE,
@@ -1009,14 +828,24 @@ export class ErrorSourceSyncService {
     return eventPage;
   }
 
+  private async persistEventsBatch(inputs: readonly UpsertErrorEventInput[]): Promise<void> {
+    if (inputs.length === 0) return;
+    if (this.eventsRepository.upsertMany !== undefined) {
+      await this.eventsRepository.upsertMany(inputs);
+      return;
+    }
+    for (const input of inputs) await this.eventsRepository.upsert(input);
+  }
+
   private async syncCustomPluginEventPage(
     args: { source: ErrorSource; issueContext: CustomPluginIssueContext },
     eventRecords: ExternalPayloadRecord[],
     syncedEvents: number,
   ): Promise<number> {
     let nextSyncedEvents = syncedEvents;
+    const batch: UpsertErrorEventInput[] = [];
     for (const eventRecord of eventRecords) {
-      const didSync = await this.upsertListedCustomPluginEvent({
+      const prepared = this.prepareListedCustomPluginEvent({
         source: args.source,
         issue: args.issueContext.issue,
         eventRecord,
@@ -1025,16 +854,20 @@ export class ErrorSourceSyncService {
         lastSeen: args.issueContext.lastSeen,
         syncedEvents: nextSyncedEvents,
       });
-      if (didSync) nextSyncedEvents += 1;
+      if (prepared !== null) {
+        batch.push(prepared);
+        nextSyncedEvents += 1;
+      }
     }
+    await this.persistEventsBatch(batch);
     return nextSyncedEvents;
   }
 
-  private async upsertSyntheticCustomPluginEvent(
+  private buildSyntheticCustomPluginEvent(
     source: ErrorSource,
     issueContext: CustomPluginIssueContext,
     issueRecord: ExternalPayloadRecord,
-  ): Promise<void> {
+  ): UpsertErrorEventInput {
     const syntheticEventId =
       readOptionalString(issueRecord.latestEventId) ??
       readOptionalString(issueRecord.eventId) ??
@@ -1051,7 +884,7 @@ export class ErrorSourceSyncService {
       readOptionalString(issueRecord.environment) ??
       extractTagValue(issueContext.tags, "environment");
 
-    await this.eventsRepository.upsert({
+    return {
       sourceId: source.id,
       issueId: issueContext.issue.id,
       externalEventId: syntheticEventId,
@@ -1073,7 +906,7 @@ export class ErrorSourceSyncService {
       requestId: readOptionalString(issueRecord.requestId),
       transactionName: readOptionalString(issueRecord.transactionName),
       additionalMetadata: issueRecord,
-    });
+    };
   }
 
   private async syncCollectedIssueEvents(args: {
@@ -1090,10 +923,11 @@ export class ErrorSourceSyncService {
     signal: AbortSignal | undefined;
   }): Promise<number> {
     if (!args.hasListIssueEvents) {
-      for (const { issueContext, issueRecord } of args.collectedIssues) {
-        await this.upsertSyntheticCustomPluginEvent(args.source, issueContext, issueRecord);
-      }
-      return args.collectedIssues.length;
+      const syntheticEvents = args.collectedIssues.map(({ issueContext, issueRecord }) =>
+        this.buildSyntheticCustomPluginEvent(args.source, issueContext, issueRecord),
+      );
+      await this.persistEventsBatch(syntheticEvents);
+      return syntheticEvents.length;
     }
 
     const siblings = new AbortController();
@@ -1167,16 +1001,13 @@ export class ErrorSourceSyncService {
       hasMore = page.hasMore;
       cursor = page.nextCursor;
 
-      for (const issueRecord of page.issues) {
-        const issueContext = await this.upsertCustomPluginIssue(
-          source,
-          issueRecord,
-          syncStartedAt,
-        );
-        if (issueContext === null) {
-          continue;
-        }
-        collectedIssues.set(issueContext.externalIssueId, { issueContext, issueRecord });
+      const syncedPageIssues = await this.upsertCustomPluginIssuePage(
+        source,
+        page.issues,
+        syncStartedAt,
+      );
+      for (const entry of syncedPageIssues) {
+        collectedIssues.set(entry.issueContext.externalIssueId, entry);
       }
 
       if (

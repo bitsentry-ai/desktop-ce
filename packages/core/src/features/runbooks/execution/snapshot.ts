@@ -45,14 +45,60 @@ export function cloneExecutionSnapshot(
   };
 }
 
+export interface CachedRedactedExecutionStep {
+  readonly source: RunbookExecutionSnapshotStep;
+  readonly completedAt?: string;
+  readonly error?: string;
+  readonly redacted: RunbookExecutionSnapshotStep;
+}
+
+function isTerminalStepStatus(status: RunbookExecutionSnapshotStep["status"]): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function redactStepWithCache(
+  step: RunbookExecutionSnapshotStep,
+  index: number,
+  redactor: ExecutionRedactorLike,
+  cache: Map<number, CachedRedactedExecutionStep> | undefined,
+): RunbookExecutionSnapshotStep {
+  if (cache !== undefined && isTerminalStepStatus(step.status)) {
+    const cached = cache.get(index);
+    if (
+      cached !== undefined &&
+      cached.source === step &&
+      cached.completedAt === step.completedAt &&
+      cached.error === step.error
+    ) {
+      return cached.redacted;
+    }
+    const redacted = redactor.redact(step);
+    cache.set(index, {
+      source: step,
+      completedAt: step.completedAt,
+      error: step.error,
+      redacted,
+    });
+    return redacted;
+  }
+  return redactor.redact(step);
+}
+
 export function createExecutionBoundarySnapshot(
   snapshot: RunbookExecutionSnapshot,
   redactedParameterValues: Record<string, string>,
   redactor: ExecutionRedactorLike,
+  redactedStepCache?: Map<number, CachedRedactedExecutionStep>,
 ): RunbookExecutionSnapshot {
-  const next = cloneExecutionSnapshot(snapshot);
-  next.parameterValues = redactedParameterValues;
-  return redactor.redact(next);
+  const envelope = redactor.redact({
+    ...snapshot,
+    parameterValues: redactedParameterValues,
+    steps: [] as RunbookExecutionSnapshotStep[],
+  });
+  envelope.steps = snapshot.steps.map((step, index) =>
+    redactStepWithCache(step, index, redactor, redactedStepCache),
+  );
+  return envelope;
 }
 
 export function createClaimedRunningSnapshot<T extends RunbookExecutionSnapshot>(

@@ -326,6 +326,22 @@ function writeSmokeMarker(marker: string): void {
   }
 }
 
+async function destroyCodingAgents(): Promise<void> {
+  await localAiProvider?.destroy()
+  unregisterCodingAgentsHandlers(ipcMain)
+  localAiProvider = null
+  unregisterAgentUsageHandlers(ipcMain)
+  await agentUsage?.destroy()
+  agentUsage = null
+}
+
+async function destroyRunbookExecution(): Promise<void> {
+  await localRunbookExecutionHost?.close()
+  localRunbookExecutionHost = null
+  await runbookExecutionService?.destroy()
+  runbookExecutionService = null
+}
+
 const createWindow = async () => {
   await createDesktopMainWindow({
     browserWindow: DesktopBrowserWindow,
@@ -403,16 +419,8 @@ const createWindow = async () => {
         log.info('[updater] tearing down runtime before install...')
         try {
           await agentRuntime?.destroy()
-          await localRunbookExecutionHost?.close()
-          localRunbookExecutionHost = null
-          await runbookExecutionService?.destroy()
-          runbookExecutionService = null
-          await localAiProvider?.destroy()
-          unregisterCodingAgentsHandlers(ipcMain)
-          localAiProvider = null
-          unregisterAgentUsageHandlers(ipcMain)
-          await agentUsage?.destroy()
-          agentUsage = null
+          await destroyRunbookExecution()
+          await destroyCodingAgents()
           await stopDesktopErrorSourcesSyncScheduler()
         } catch (error) {
           log.error('[updater] teardown error (continuing with install):', error)
@@ -434,21 +442,9 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
     updaterController = null
   },
   destroyAgentRuntime: () => agentRuntime?.destroy(),
-  destroyCodingAgents: async () => {
-    await localAiProvider?.destroy()
-    unregisterCodingAgentsHandlers(ipcMain)
-    localAiProvider = null
-    unregisterAgentUsageHandlers(ipcMain)
-    await agentUsage?.destroy()
-    agentUsage = null
-  },
+  destroyCodingAgents,
   closeSentry,
-  destroyRunbookExecution: async () => {
-    await localRunbookExecutionHost?.close()
-    localRunbookExecutionHost = null
-    await runbookExecutionService?.destroy()
-    runbookExecutionService = null
-  },
+  destroyRunbookExecution,
   stopErrorSourceSync: stopDesktopErrorSourcesSyncScheduler,
   closeDatabase,
   onShutdownError: (step, error) => {
@@ -742,9 +738,29 @@ app
       }
 
       ipcMain.handle('bitsentry:llm:getProviders', async () => {
-        const primarySetting = await db.setting.findUnique({ where: { key: 'llm.provider' } })
+        const providerKeys: readonly LocalAiProviderKey[] = [
+          'claude_code',
+          'codex',
+          'opencode',
+          'antigravity',
+        ]
+        const settingKeys = [
+          'llm.provider',
+          ...providerKeys.flatMap((providerKey) => [
+            `llm.${providerKey}.model`,
+            `llm.${providerKey}.availableModels`,
+          ]),
+        ]
+        const settingRows = await db.setting.findMany({
+          where: { key: { in: settingKeys } },
+        })
+        const settingsByKey = new Map(
+          settingRows
+            .filter((row): row is typeof row & { key: string } => typeof row.key === 'string')
+            .map((row) => [row.key, row] as const),
+        )
         const primaryKey = getDesktopLocalPrimaryProviderKey(
-          readSettingString(primarySetting),
+          readSettingString(settingsByKey.get('llm.provider')),
         )
 
         const listReadyModels = async (
@@ -761,18 +777,10 @@ app
           primaryProviderKey: primaryKey,
           normalizeModel: (providerKey, rawModel) =>
             getCatalogModel(providerKey, rawModel)?.id ?? rawModel,
-          readModelSetting: async (providerKey) => {
-            const setting = await db.setting.findUnique({
-              where: { key: `llm.${providerKey}.model` },
-            })
-            return readSettingString(setting)
-          },
-          readAvailableModels: async (providerKey) => {
-            const setting = await db.setting.findUnique({
-              where: { key: `llm.${providerKey}.availableModels` },
-            })
-            return readSettingStringArray(setting)
-          },
+          readModelSetting: (providerKey) =>
+            Promise.resolve(readSettingString(settingsByKey.get(`llm.${providerKey}.model`))),
+          readAvailableModels: (providerKey) =>
+            Promise.resolve(readSettingStringArray(settingsByKey.get(`llm.${providerKey}.availableModels`))),
           resolveAvailableModels: (providerKey, isReady, provider) =>
             listReadyModels(
               provider as LocalAiProviderService,

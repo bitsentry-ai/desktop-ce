@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DbClient } from "../src/features/desktop/desktop-database-client";
+import { SqliteErrorEventsRepositoryAdapter } from "../src/features/error-sources/desktop-sqlite-error-events.adapter";
+import { SqliteErrorIssuesRepositoryAdapter } from "../src/features/error-sources/desktop-sqlite-error-issues.adapter";
 
 let directory: string;
 let db: DbClient;
@@ -143,5 +145,135 @@ describe("DbClient model delegates", () => {
       select: { key: true },
     })).toEqual([{ key: "b" }]);
     expect(await db.globalVariable.findFirst({ where: { secure: false } })).toMatchObject({ key: "a", secure: false });
+  });
+
+  it("matches Drizzle filter edge cases: undefined, null, empty filter, in, not, like, paging, unknown keys", async () => {
+    await db.globalVariable.create({ data: { id: "v1", key: "alpha", value: "one", description: null, secure: true } });
+    await db.globalVariable.create({ data: { id: "v2", key: "beta", value: null, description: "second", secure: false } });
+
+    expect(await db.globalVariable.findUnique({ where: { id: undefined } })).toBeNull();
+    expect(await db.globalVariable.findMany({ where: { value: null } })).toHaveLength(1);
+    expect(await db.globalVariable.findMany({ where: { value: { equals: null } } })).toHaveLength(1);
+    expect(await db.globalVariable.findMany({ where: { value: { not: null } } })).toHaveLength(1);
+    expect(await db.globalVariable.findMany({ where: { value: { not: "one" } } })).toEqual([]);
+    expect(await db.globalVariable.findMany({ where: { key: { not: { startsWith: "al" } } } }))
+      .toEqual([expect.objectContaining({ id: "v2" })]);
+    expect(await db.globalVariable.findMany({ where: { key: { contains: "et" } } }))
+      .toEqual([expect.objectContaining({ id: "v2" })]);
+    expect(await db.globalVariable.findMany({ where: { key: { in: [] } } })).toEqual([]);
+    expect(await db.globalVariable.findMany({ where: { key: {} } })).toEqual([]);
+    expect(await db.globalVariable.findMany({ take: 0 })).toEqual([]);
+    expect(await db.globalVariable.findMany({ orderBy: { key: "asc" }, skip: 0 })).toHaveLength(2);
+    expect(await db.globalVariable.findMany({ where: { unknownField: "ignored" } })).toHaveLength(2);
+    expect(await db.globalVariable.findMany({ select: { nonExistent: true } })).toEqual([{}, {}]);
+    await expect(db.globalVariable.findMany({ skip: 1 })).rejects.toThrow();
+  });
+
+  it("binds NULL for absent columns on create and ignores unknown data keys", async () => {
+    await db.$executeRawUnsafe(`
+      CREATE TABLE "Setting" (
+        "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        "key" TEXT NOT NULL,
+        "value" TEXT NOT NULL,
+        "type" TEXT NOT NULL DEFAULT 'from_ddl',
+        "description" TEXT,
+        "userId" INTEGER,
+        "createdAt" DATETIME,
+        "updatedAt" DATETIME,
+        "extraHiddenCol" TEXT DEFAULT 'leaked'
+      );
+    `);
+
+    await expect(db.setting.create({ data: { key: "k1" } })).rejects.toThrow();
+    const row = await db.setting.create({
+      data: { key: "k1", value: "v1", extraHiddenCol: "ignored", bogus: "dropped" },
+    });
+    expect(row).toMatchObject({ key: "k1", value: "v1", type: "string" });
+    expect(Object.hasOwn(row, "extraHiddenCol")).toBe(false);
+
+    const projected = await db.setting.findMany({ where: { key: "k1" }, select: { key: true } });
+    expect(projected).toEqual([{ key: "k1" }]);
+  });
+
+  it("serializes concurrent $transaction calls and commits/rolls back $transactionSync atomically", async () => {
+    await Promise.all([
+      db.$transaction(async () => {
+        await db.globalVariable.create({ data: { id: "t1", key: "tx1", value: "1", secure: false } });
+        await Promise.resolve();
+        await db.globalVariable.update({ where: { id: "t1" }, data: { value: "1b" } });
+      }),
+      db.$transaction(async () => {
+        await db.globalVariable.create({ data: { id: "t2", key: "tx2", value: "2", secure: false } });
+      }),
+    ]);
+
+    expect(await db.globalVariable.count()).toBe(2);
+
+    expect(() =>
+      db.$transactionSync(() => {
+        void db.globalVariable.create({ data: { id: "t3", key: "tx3", value: "3", secure: false } });
+        throw new Error("rollback sync");
+      }),
+    ).toThrow("rollback sync");
+    expect(await db.globalVariable.findUnique({ where: { id: "t3" } })).toBeNull();
+  });
+
+  it("batches issue and event upserts synchronously alongside concurrent transactions", async () => {
+    await db.$executeRawUnsafe(`
+      CREATE TABLE "ErrorIssue" (
+        "id" TEXT NOT NULL PRIMARY KEY, "sourceId" TEXT NOT NULL, "externalIssueId" TEXT NOT NULL,
+        "externalShortId" TEXT, "title" TEXT NOT NULL, "culprit" TEXT, "type" TEXT, "metadata" TEXT,
+        "projectIdentifier" TEXT, "level" TEXT NOT NULL, "status" TEXT NOT NULL, "isUnhandled" INTEGER,
+        "firstSeen" DATETIME NOT NULL, "lastSeen" DATETIME NOT NULL, "eventCount" INTEGER NOT NULL DEFAULT 1,
+        "userCount" INTEGER, "tags" TEXT, "environment" TEXT, "release" TEXT, "platform" TEXT,
+        "additionalMetadata" TEXT, "diagnosisStatus" TEXT, "diagnosisResult" TEXT,
+        "createdAt" DATETIME NOT NULL, "updatedAt" DATETIME NOT NULL
+      );
+      CREATE UNIQUE INDEX "ErrorIssue_sourceId_externalIssueId_key" ON "ErrorIssue"("sourceId", "externalIssueId");
+      CREATE TABLE "ErrorEvent" (
+        "id" TEXT NOT NULL PRIMARY KEY, "sourceId" TEXT NOT NULL, "issueId" TEXT NOT NULL,
+        "externalEventId" TEXT NOT NULL, "timestamp" DATETIME NOT NULL, "message" TEXT,
+        "exceptionType" TEXT, "exceptionValue" TEXT, "exceptionMechanism" TEXT, "stacktrace" TEXT,
+        "inAppFrames" TEXT, "tags" TEXT, "contexts" TEXT, "userContext" TEXT, "requestContext" TEXT,
+        "environment" TEXT, "release" TEXT, "serverName" TEXT, "traceId" TEXT, "requestId" TEXT,
+        "transactionName" TEXT, "additionalMetadata" TEXT, "createdAt" DATETIME NOT NULL, "updatedAt" DATETIME NOT NULL
+      );
+      CREATE UNIQUE INDEX "ErrorEvent_sourceId_externalEventId_key" ON "ErrorEvent"("sourceId", "externalEventId");
+    `);
+
+    const issuesRepo = new SqliteErrorIssuesRepositoryAdapter(db);
+    const eventsRepo = new SqliteErrorEventsRepositoryAdapter(db);
+    const now = "2026-10-01T10:00:00.000Z";
+
+    const firstIssues = await issuesRepo.upsertMany([
+      { sourceId: "s1", externalIssueId: "i1", title: "Issue 1", level: "error", status: "unresolved", firstSeen: now, lastSeen: now, eventCount: 1 },
+      { sourceId: "s1", externalIssueId: "i2", title: "Issue 2", level: "error", status: "unresolved", firstSeen: now, lastSeen: now, eventCount: 2 },
+    ]);
+    expect(firstIssues).toHaveLength(2);
+
+    const updatedIssues = await issuesRepo.upsertMany([
+      { sourceId: "s1", externalIssueId: "i1", title: "Issue 1 updated", level: "error", status: "resolved", firstSeen: now, lastSeen: now, eventCount: 5 },
+    ]);
+    expect(updatedIssues[0].id).toBe(firstIssues[0].id);
+    expect(updatedIssues[0].title).toBe("Issue 1 updated");
+
+    await Promise.all([
+      eventsRepo.upsertMany([
+        { sourceId: "s1", issueId: firstIssues[0].id, externalEventId: "e1", timestamp: now, message: "m1" },
+        { sourceId: "s1", issueId: firstIssues[0].id, externalEventId: "e2", timestamp: now, message: "m2" },
+      ]),
+      eventsRepo.upsertMany([
+        { sourceId: "s1", issueId: firstIssues[1].id, externalEventId: "e3", timestamp: now, message: "m3" },
+        { sourceId: "s1", issueId: firstIssues[0].id, externalEventId: "e1", timestamp: now, message: "m1-updated" },
+      ]),
+      db.$transaction(async () => {
+        await db.globalVariable.create({ data: { id: "concurrent-tx", key: "k", value: "v", secure: false } });
+      }),
+    ]);
+
+    expect(await db.errorEvent.count()).toBe(3);
+    expect(await db.errorEvent.findUnique({ where: { sourceId: "s1", externalEventId: "e1" } }))
+      .toMatchObject({ message: "m1-updated" });
+    expect(await db.globalVariable.count()).toBe(1);
   });
 });

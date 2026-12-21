@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  createExecutionBoundarySnapshot,
+  type CachedRedactedExecutionStep,
+} from "../src/features/runbooks/execution/snapshot";
+import { SecureRedactor } from "../src/features/runbooks/redactor";
 
 import {
   type LocalAiExecutionResult,
@@ -343,4 +348,52 @@ it("does not execute another action after observing another owner's terminal sta
   ).resolves.toMatchObject({ status: "failed" });
   expect(execute).not.toHaveBeenCalled();
   await service.destroy();
+});
+
+it("reuses cached redacted terminal steps and invalidates when step identity or error changes", () => {
+  const redactor = new SecureRedactor([{ namespace: "param", key: "token", value: "s3cr3t" }]);
+  const redactSpy = vi.spyOn(redactor, "redact");
+  const cache = new Map<number, CachedRedactedExecutionStep>();
+  const completedStep = {
+    actionId: "a1",
+    order: 1,
+    type: "shell" as const,
+    title: "Step 1",
+    status: "completed" as const,
+    output: "bearer s3cr3t",
+    completedAt: "2026-08-03T00:00:05.000Z",
+  };
+  const runningStep = {
+    actionId: "a2",
+    order: 2,
+    type: "shell" as const,
+    title: "Step 2",
+    status: "running" as const,
+    output: "chunk s3cr3t",
+  };
+  const snapshot: RunbookExecutionRecord = {
+    executionId: "exec-cache",
+    runbookId: "rb-1",
+    runbookRevisionNumber: 1,
+    runbookTitle: "Cache test",
+    status: "running",
+    startedAt: "2026-08-03T00:00:00.000Z",
+    steps: [completedStep, runningStep],
+  };
+
+  const first = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(first.steps[0].output).toBe("bearer [secure:token]");
+  expect(first.steps[1].output).toBe("chunk [secure:token]");
+  expect(redactSpy).toHaveBeenCalledTimes(3);
+
+  runningStep.output = "chunk 2 s3cr3t";
+  const second = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(second.steps[0]).toBe(first.steps[0]);
+  expect(second.steps[1].output).toBe("chunk 2 [secure:token]");
+  expect(redactSpy).toHaveBeenCalledTimes(5);
+
+  snapshot.steps[0] = { ...completedStep, output: "replaced s3cr3t" };
+  const third = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(third.steps[0]).not.toBe(first.steps[0]);
+  expect(third.steps[0].output).toBe("replaced [secure:token]");
 });

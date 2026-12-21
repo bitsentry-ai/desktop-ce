@@ -125,7 +125,6 @@
     "@bitsentry/plugin-sdk": "workspace:*",
     "@trpc/server": "^11.10.0",
     "better-sqlite3": "^12.11.1",
-    "drizzle-orm": "^0.45.2",
     "effect": "3.22.0",
     "electron-log": "^5.4.3",
     "yaml": "^2.9.0",
