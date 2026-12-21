@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { AgentLimitWindow } from '@bitsentry-ce/core/features/agent-usage'
 import { openCodeDataDirectory, type OpenCodeSqliteQuery } from '../usage/opencode-usage-reader.js'
 import { isMissing, withPrivateSqliteCopy } from '../usage/with-private-sqlite-copy.js'
-import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { clampPercent, parseJsonWithSchema, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/zen/go/v1/usage'
 const OPENCODE_GO_HOST = 'opencode.ai'
@@ -210,15 +210,6 @@ async function askUsage(fetchUsage: LimitsFetch, key: string, signal: AbortSigna
   return { kind: 'failed' }
 }
 
-function parseUsageReply(text: string): UsageReply | undefined {
-  try {
-    const parsed = usageReplySchema.safeParse(JSON.parse(text))
-    return parsed.success ? parsed.data : undefined
-  } catch {
-    return undefined
-  }
-}
-
 function mapUsageReply(reply: UsageReply): ProviderLimitsResult {
   const window = (id: string, kind: AgentLimitWindow['kind'], windowMinutes: number | null, meter: UsageReply['usage']['rolling']): AgentLimitWindow => ({
     id: `opencode:go_${id}`,
@@ -265,7 +256,7 @@ export function createOpenCodeGoLimitsReader(options: OpenCodeGoLimitsReaderOpti
       if (answer.kind !== 'rejected') break
     }
     if (answer.kind === 'ok') {
-      const reply = parseUsageReply(answer.text)
+      const reply = parseJsonWithSchema(answer.text, usageReplySchema)
       return reply === undefined ? unavailableLimits('not_supported') : mapUsageReply(reply)
     }
     if (answer.kind === 'too_large') return unavailableLimits('not_supported')

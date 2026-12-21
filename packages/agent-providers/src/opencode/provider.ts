@@ -43,15 +43,6 @@ interface OpenCodeEnvOverrides {
   [name: string]: string | undefined
 }
 
-interface OpenCodeLocalMcpServer {
-  type: 'local'
-  command: string[]
-}
-
-interface OpenCodeMcpConfig {
-  [serverName: string]: OpenCodeLocalMcpServer
-}
-
 export interface OpenCodeExecutionOptions {
   prompt: string
   binaryPath: string
@@ -375,31 +366,22 @@ function createOpenCodeProcess(
   }) as OpenCodeChildProcess
 }
 
-function createHostMcpConfig(
-  endpoint: ProviderMcpEndpoint,
-  serverName: string,
-): OpenCodeMcpConfig {
-  return {
-    [serverName]: {
-      type: 'local',
-      command: [endpoint.command, ...endpoint.args],
-    },
-  }
-}
-
-function getLoggedHostToolPermissions(
+function buildHostMcpConfigPayload(
   endpoint: ProviderMcpEndpoint,
   accessLevel: AccessLevel,
   serverName: string,
   hostToolNames: readonly string[],
-): Record<string, 'allow'> {
+): string {
   const hostToolPermissions = buildOpenCodeHostToolPermissions(serverName, hostToolNames)
   log.info('[opencode-provider] configured host tool permissions', {
     agentSessionId: endpoint.agentSessionId,
     accessLevel,
     toolNames: [...hostToolNames],
   })
-  return hostToolPermissions
+  return JSON.stringify({
+    mcp: { [serverName]: { type: 'local', command: [endpoint.command, ...endpoint.args] } },
+    permission: { ...OPENCODE_RUNBOOK_ONLY_PERMISSION, ...hostToolPermissions },
+  })
 }
 
 async function createOpenCodeMcpConfig(
@@ -411,17 +393,7 @@ async function createOpenCodeMcpConfig(
   if (endpoint === undefined) return undefined
   const directory = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-opencode-mcp-'))
   const configPath = path.join(directory, 'opencode.json')
-  await writeFile(
-    configPath,
-    JSON.stringify({
-      mcp: createHostMcpConfig(endpoint, serverName),
-      permission: {
-        ...OPENCODE_RUNBOOK_ONLY_PERMISSION,
-        ...getLoggedHostToolPermissions(endpoint, accessLevel, serverName, hostToolNames),
-      },
-    }),
-    'utf8',
-  )
+  await writeFile(configPath, buildHostMcpConfigPayload(endpoint, accessLevel, serverName, hostToolNames), 'utf8')
   return { directory, path: configPath }
 }
 
@@ -437,13 +409,7 @@ function createOpenCode2Env(
   }
   return {
     ...endpoint.env,
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      mcp: createHostMcpConfig(endpoint, serverName),
-      permission: {
-        ...OPENCODE_RUNBOOK_ONLY_PERMISSION,
-        ...getLoggedHostToolPermissions(endpoint, accessLevel, serverName, hostToolNames),
-      },
-    }),
+    OPENCODE_CONFIG_CONTENT: buildHostMcpConfigPayload(endpoint, accessLevel, serverName, hostToolNames),
   }
 }
 
@@ -757,38 +723,24 @@ async function runOpenCode2OverHttp(
   hostToolNames: readonly string[],
 ): Promise<ProviderExecutionResult> {
   const client = new OpenCode2HttpClient({ baseUrl: url, password, directory: cwd })
-  const allowedToolNames = new Set(
-    hostToolNames.map((name) => `${hostMcpServerName}_${name}`),
-  )
-  const promptText = buildEffectivePrompt(options, accessLevel)
-  const variant = getOpenCodeVariant(options.traitValues)
-
-  let result = await client.runTurn({
-    prompt: promptText,
+  const baseTurnOptions = {
+    prompt: buildEffectivePrompt(options, accessLevel),
     model: options.model,
-    variant,
     sessionId: options.resumeSessionId,
     accessLevel,
-    allowedToolNames,
+    allowedToolNames: new Set(hostToolNames.map((name) => `${hostMcpServerName}_${name}`)),
     abortSignal: options.abortController.signal,
     onDelta: options.onDelta,
-  })
+  }
+  const variant = getOpenCodeVariant(options.traitValues)
 
+  let result = await client.runTurn({ ...baseTurnOptions, variant })
   if (result.variantUnavailable === true && variant !== undefined && !options.abortController.signal.aborted) {
     log.warn('[opencode-provider] model has no such variant, retrying with its default', {
       model: options.model ?? null,
       effort: variant,
     })
-    result = await client.runTurn({
-      prompt: promptText,
-      model: options.model,
-      variant: undefined,
-      sessionId: options.resumeSessionId,
-      accessLevel,
-      allowedToolNames,
-      abortSignal: options.abortController.signal,
-      onDelta: options.onDelta,
-    })
+    result = await client.runTurn({ ...baseTurnOptions, variant: undefined })
   }
 
   return {

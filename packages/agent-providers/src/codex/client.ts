@@ -3,14 +3,18 @@ import type { ChildProcessWithoutNullStreams } from 'child_process'
 import { EventEmitter } from 'events'
 import path from 'path'
 import { agentProvidersLogger as defaultLogger, type AgentProvidersLogger } from '../logger.js'
-import { terminateProcessTree } from '../process/local-process.js'
+import {
+  DEFAULT_RPC_MAX_LINE_BYTES,
+  DEFAULT_RPC_REQUEST_TIMEOUT_MS,
+  DEFAULT_RPC_STDERR_BUFFER,
+  NdjsonLineBuffer,
+  terminateRpcChild,
+  writeNdjsonLine,
+} from '../process/ndjson-stdio.js'
 import { createCodingAgentsProcessEnv } from '../process/process-env.js'
 import { sanitizeStderrTail } from '../process/stderr.js'
 import { asRecord, asString, type JsonObject, type JsonValue } from '../types.js'
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 60_000
-const MAX_STDERR_BUFFER = 8_192
-const MAX_LINE_BYTES = 64 * 1024 * 1024 // 64 MiB safety cap against runaway stdout lines.
 const DEFAULT_ORIGINATOR = 'bitsentry_desktop'
 
 const METHOD_TIMEOUT_MS = new Map<string, number>([
@@ -69,10 +73,8 @@ export interface CodexAppServerClientOptions {
 }
 
 function resolveRequestTimeoutMs(value: number | undefined, method?: string): number {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value
-  }
-  return (method === undefined ? undefined : METHOD_TIMEOUT_MS.get(method)) ?? DEFAULT_REQUEST_TIMEOUT_MS
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value
+  return (method === undefined ? undefined : METHOD_TIMEOUT_MS.get(method)) ?? DEFAULT_RPC_REQUEST_TIMEOUT_MS
 }
 
 function readJsonRpcId(value: unknown): JsonRpcId | undefined {
@@ -93,7 +95,7 @@ export class CodexAppServerClient extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null
   private pending = new Map<string, PendingRequest>()
   private nextId = 1
-  private stdoutRemainder = ''
+  private readonly lineBuffer = new NdjsonLineBuffer(DEFAULT_RPC_MAX_LINE_BYTES)
   private stderrBuffer = ''
   private stderrLength = 0
   private closed = false
@@ -156,13 +158,22 @@ export class CodexAppServerClient extends EventEmitter {
 
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
-      this.handleStdoutChunk(chunk)
+      this.lineBuffer.push(chunk, {
+        onLine: (line) => { this.handleOutputLine(line) },
+        onLineTooLong: (line) => {
+          this.emit('parseError', { error: 'Line exceeded 64 MiB limit', raw: line.slice(0, 500) })
+        },
+        onRemainderOverflow: () => {
+          this.log.error('[codex-app-server] Stdout line exceeded 64 MiB safety cap')
+          void this.cleanup('stdout line exceeded 64 MiB limit')
+        },
+      })
     })
 
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (text: string) => {
       this.stderrLength += text.length
-      this.stderrBuffer = (this.stderrBuffer + text).slice(-MAX_STDERR_BUFFER)
+      this.stderrBuffer = (this.stderrBuffer + text).slice(-DEFAULT_RPC_STDERR_BUFFER)
     })
 
     child.once('error', (err) => {
@@ -176,11 +187,7 @@ export class CodexAppServerClient extends EventEmitter {
           `[codex-app-server] Process exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
         )
       }
-      if (this.stdoutRemainder.trim().length > 0) {
-        const trailing = this.stdoutRemainder
-        this.stdoutRemainder = ''
-        this.handleOutputLine(trailing)
-      }
+      this.lineBuffer.flushTrailing((line) => { this.handleOutputLine(line) })
       void this.cleanup('process exited')
     })
 
@@ -197,27 +204,6 @@ export class CodexAppServerClient extends EventEmitter {
     )
 
     this.writeMessage({ method: 'initialized' })
-  }
-
-  private handleStdoutChunk(chunk: string): void {
-    const combined = this.stdoutRemainder + chunk
-    const lines = combined.split(/\r?\n/)
-    this.stdoutRemainder = lines.pop() ?? ''
-
-    if (Buffer.byteLength(this.stdoutRemainder, 'utf8') > MAX_LINE_BYTES) {
-      this.log.error('[codex-app-server] Stdout line exceeded 64 MiB safety cap')
-      this.stdoutRemainder = ''
-      void this.cleanup('stdout line exceeded 64 MiB limit')
-      return
-    }
-
-    for (const line of lines) {
-      if (Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) {
-        this.emit('parseError', { error: 'Line exceeded 64 MiB limit', raw: line.slice(0, 500) })
-        continue
-      }
-      this.handleOutputLine(line)
-    }
   }
 
   private parseOutputLine(line: string): JsonObject | undefined {
@@ -316,14 +302,7 @@ export class CodexAppServerClient extends EventEmitter {
   }
 
   private writeMessage(msg: JsonRpcRequest | JsonRpcNotification | JsonRpcResponse): boolean {
-    if (this.closed || this.child?.stdin.writable !== true) return false
-    try {
-      this.child.stdin.write(`${JSON.stringify(msg)}\n`)
-      return true
-    } catch (error) {
-      this.log.warn('[codex-app-server] Failed to write message to stdin:', error)
-      return false
-    }
+    return writeNdjsonLine(this.child, this.closed, msg, this.log, '[codex-app-server]')
   }
 
   private cleanup(reason: string): Promise<void> {
@@ -338,21 +317,7 @@ export class CodexAppServerClient extends EventEmitter {
 
     const child = this.child
     this.child = null
-
-    if (child !== null) {
-      child.stdout.removeAllListeners()
-      child.stderr.removeAllListeners()
-      this.termination = terminateProcessTree(child).then((result) => {
-        if (result.outcome === 'termination-unconfirmed') {
-          this.log.warn(
-            `[codex-app-server] Unable to confirm process termination (pid=${String(result.pid)})`,
-          )
-        }
-      })
-    } else {
-      this.termination = Promise.resolve()
-    }
-
+    this.termination = terminateRpcChild(child, this.log, '[codex-app-server]')
     this.emit('closed', reason)
     return this.termination
   }

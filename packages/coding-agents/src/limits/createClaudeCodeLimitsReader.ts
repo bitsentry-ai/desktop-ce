@@ -6,7 +6,7 @@ import type { AgentAccountDetails } from '../accounts/agent-account-details.js'
 import { claudeCliEnv } from '../accounts/agent-cli-env.js'
 import { createCommandInvocation } from '@bitsentry-ce/agent-providers/probe'
 import { getAgentProcessRuntime, terminateProcessTree } from '@bitsentry-ce/agent-providers/process'
-import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { clampPercent, parseIsoTimestamp, parseJsonWithSchema, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const FIVE_HOURS_MINUTES = 5 * 60
 const WEEK_MINUTES = 7 * 24 * 60
@@ -58,12 +58,6 @@ const controlResponseSchema = z.object({
   response: z.object({ subtype: z.string(), request_id: z.string(), response: z.unknown().optional() }),
 })
 
-function isoOrNull(value: string | null | undefined): string | null {
-  if (value === null || value === undefined) return null
-  const parsed = Date.parse(value)
-  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString()
-}
-
 function scopeToken(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 }
@@ -92,7 +86,7 @@ function mapClaudeCodeUsage(usage: ClaudeUsage, plan?: string): ProviderLimitsRe
   const windows: AgentLimitWindow[] = []
   const add = (id: string, kind: AgentLimitWindow['kind'], windowMinutes: number | null, utilization: number | null | undefined, resetsAt: string | null | undefined, scope?: string): void => {
     if (typeof utilization !== 'number') return
-    const window: AgentLimitWindow = { id, kind, usedPercent: clampPercent(utilization), resetsAt: isoOrNull(resetsAt), windowMinutes }
+    const window: AgentLimitWindow = { id, kind, usedPercent: clampPercent(utilization), resetsAt: parseIsoTimestamp(resetsAt), windowMinutes }
     windows.push(scope === undefined ? window : { ...window, scope })
   }
   if (limits.five_hour) add('claude_code:five_hour', 'session', FIVE_HOURS_MINUTES, limits.five_hour.utilization, limits.five_hour.resets_at)
@@ -111,15 +105,6 @@ type ClaudeControlRequest = { subtype: 'initialize' } | { subtype: 'get_usage'; 
 
 function controlRequest(requestId: string, request: ClaudeControlRequest): string {
   return `${JSON.stringify({ type: 'control_request', request_id: requestId, request })}\n`
-}
-
-function parseLine(line: string): z.infer<typeof controlResponseSchema> | undefined {
-  try {
-    const parsed = controlResponseSchema.safeParse(JSON.parse(line))
-    return parsed.success ? parsed.data : undefined
-  } catch {
-    return undefined
-  }
 }
 
 async function askClaudeCodeUsage(binaryPath: string, signal: AbortSignal, timeoutMs: number): Promise<UsageReply> {
@@ -144,7 +129,7 @@ async function askClaudeCodeUsage(binaryPath: string, signal: AbortSignal, timeo
       child.stdin.on('error', () => resolve({ kind: 'broken' }))
       child.stderr.resume()
       lines.on('line', (line) => {
-        const message = parseLine(line)
+        const message = parseJsonWithSchema(line, controlResponseSchema)
         if (message === undefined) return
         const { subtype, request_id: requestId, response } = message.response
         if (requestId !== CONTROL_REQUEST_IDS.initialize && requestId !== CONTROL_REQUEST_IDS.usage) return

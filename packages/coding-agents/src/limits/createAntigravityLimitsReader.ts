@@ -4,7 +4,7 @@ import type { AgentLimitWindow } from '@bitsentry-ce/core/features/agent-usage'
 import { compareSemver, createCommandInvocation, parseSemver } from '@bitsentry-ce/agent-providers/probe'
 import { getAgentProcessRuntime, terminateProcessTree } from '@bitsentry-ce/agent-providers/process'
 import { agentCliEnv } from '../accounts/agent-cli-env.js'
-import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { clampPercent, parseIsoTimestamp, parseJsonWithSchema, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const USAGE_COMMAND_MIN_VERSION = '1.5.22'
 const DEFAULT_USAGE_TIMEOUT_MS = 15_000
@@ -52,12 +52,6 @@ interface UsageRun {
   outcome: 'exited' | 'timed_out' | 'too_much_output' | 'broken'
 }
 
-function resetTime(value: string | undefined): string | null {
-  if (value === undefined) return null
-  const parsed = Date.parse(value)
-  return Number.isNaN(parsed) || parsed <= 0 ? null : new Date(parsed).toISOString()
-}
-
 function familyName(groupName: string | undefined, bucketId: string): string {
   const name = groupName?.trim().replace(/^(gemini|claude and gpt)\s+models$/i, '$1')
   if (name !== undefined && name !== '') return name
@@ -79,7 +73,7 @@ function mapUsageReply(reply: UsageReply): ProviderLimitsResult {
         id: `antigravity:${bucket.id}`,
         kind: known?.kind ?? 'other',
         usedPercent: clampPercent((1 - fraction) * 100),
-        resetsAt: resetTime(bucket.reset_time),
+        resetsAt: parseIsoTimestamp(bucket.reset_time, true),
         windowMinutes: known?.minutes ?? null,
       }
       windows.push(family.toLowerCase() === 'gemini' ? window : { ...window, scope: family })
@@ -87,15 +81,6 @@ function mapUsageReply(reply: UsageReply): ProviderLimitsResult {
   }
   if (windows.length === 0) return unavailableLimits('not_supported')
   return { windows }
-}
-
-function parseUsageReply(stdout: string): UsageReply | undefined {
-  try {
-    const parsed = usageReplySchema.safeParse(JSON.parse(stdout.trim()))
-    return parsed.success ? parsed.data : undefined
-  } catch {
-    return undefined
-  }
 }
 
 function isTooOld(version: string | null): boolean {
@@ -169,7 +154,7 @@ export function createAntigravityLimitsReader(options: AntigravityLimitsReaderOp
     const run = await runUsageCommand(binary.resolvedPath, signal, options.timeoutMs ?? DEFAULT_USAGE_TIMEOUT_MS)
     if (run.outcome !== 'exited') return unavailableLimits('failed')
     if (run.exitCode === 0) {
-      const reply = parseUsageReply(run.stdout)
+      const reply = parseJsonWithSchema(run.stdout.trim(), usageReplySchema)
       return reply === undefined ? unavailableLimits('not_supported') : mapUsageReply(reply)
     }
     if (/please sign in|not signed in/i.test(run.stderr)) return unavailableLimits('not_signed_in')

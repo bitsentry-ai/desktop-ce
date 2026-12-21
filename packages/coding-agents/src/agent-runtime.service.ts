@@ -1,17 +1,13 @@
 import type { JsonInputObject, JsonObject, ToolJsonSchema } from './json.types.js'
-import { extractIntegrationResources } from "@bitsentry-ce/core/features/plugins";
+import { extractIntegrationResources } from '@bitsentry-ce/core/features/plugins'
 /**
  * Agent Runtime Service
- *
- * Main-process agentic tool execution loop.
- * Manages sessions, tool execution, and event streaming to renderer.
  *
  * Guardrails:
  * - All tool execution in main process only
  * - No SSH key/passphrase storage
  * - System SSH identity only
  */
-
 import { codingAgentsLogger as log } from './logger.js'
 import { createHash, randomUUID } from 'crypto'
 import { zodToJsonSchema } from '@alcyone-labs/zod-to-json-schema'
@@ -39,7 +35,6 @@ import {
 } from '@bitsentry-ce/core/features/agent-runtime/shared/effect-orchestration'
 import type {
   AgentChatAttachment,
-  AgentErrorCode,
   AgentEventData,
   AgentLlmSelection,
   AgentQueueUpdateInput,
@@ -64,28 +59,34 @@ import {
   type RunbookExecutionStepRecord,
   type RunbookParameterValues,
   type RunbookRecord,
-  type RunbookTriggerContext,
 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
-import type { RunbookGateway } from '@bitsentry-ce/core/features/runbooks'
-import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
+import type { RunbookGateway, RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
-import { CUSTOMER_REPORT_INTAKE_PROMPT, type AgentQueuePersistence, type CustomerReportIntakePort, type StoredAgentQueue } from '@bitsentry-ce/core/features/agent-runtime'
-import { approveRunbookAuthoringProposal, getRunbookAuthoringRevisionHash, rejectRunbookAuthoringProposal, requestRunbookAuthoringRevision, restoreRunbookAuthoringProposal, type RunbookAuthoringProposal } from '@bitsentry-ce/core/features/runbooks/authoring'
 import {
+  CUSTOMER_REPORT_INTAKE_PROMPT,
   createAgentToolResultEnvelope,
   declinesRunbookExecution,
   executeHostTool,
   getHostTools,
   isHostToolName,
+  type AgentQueuePersistence,
   type AgentSessionRef,
+  type CustomerReportIntakePort,
   type ExecuteRunbookHostToolInput,
   type HostToolContext,
   type HostToolEvent,
+  type StoredAgentQueue,
 } from '@bitsentry-ce/core/features/agent-runtime'
+import {
+  approveRunbookAuthoringProposal,
+  getRunbookAuthoringRevisionHash,
+  rejectRunbookAuthoringProposal,
+  requestRunbookAuthoringRevision,
+  restoreRunbookAuthoringProposal,
+  type RunbookAuthoringProposal,
+} from '@bitsentry-ce/core/features/runbooks/authoring'
 
 const CHANNEL_EVENT = 'bitsentry:agent:event'
-// Streaming events reduce into the snapshot immediately but reach the renderer
-// as one changed-message update per window (T3 Code coalesces at 50 ms too).
 const STREAM_FLUSH_INTERVAL_MS = 50
 const COALESCED_EVENT_TYPES = new Set<AgentEventData['type']>([
   'assistant_delta',
@@ -96,10 +97,7 @@ const COALESCED_EVENT_TYPES = new Set<AgentEventData['type']>([
 ])
 const NO_LLM_PROVIDER_CONFIGURED_MESSAGE =
   'No LLM provider configured. Please configure a provider in Settings.'
-
-// A restored session only sees capped tool-output digests, so keep a normal on-call working set live.
 const RETAINED_COMPLETED_SESSIONS = 20
-// Restored agent turns carry a plain-text digest of their tool calls.
 const MAX_RESTORED_TOOL_OUTPUT_CHARS = 2_000
 const MAX_RESTORED_TURN_TOOL_CHARS = 8_000
 
@@ -239,19 +237,11 @@ function hasCompleteAuthoringPersistence(
     )
 }
 
-function getAgentErrorCode(message: string): AgentErrorCode | undefined {
-  if (message === NO_LLM_PROVIDER_CONFIGURED_MESSAGE) {
-    return 'NO_LLM_PROVIDER_CONFIGURED'
-  }
-
-  return undefined
-}
-
 const DEFAULT_AGENT_SESSION_TIMEOUT_MS = 300_000
 const INTEGRATION_READ_TIMEOUT_MS = 30_000
 const AGENT_LOOP_SHUTDOWN_WAIT_MS = 5_000
-const MAX_TOOL_ITERATIONS = 10 // Prevent infinite loops
-const MAX_MESSAGE_HISTORY = 50 // Limit conversation history
+const MAX_TOOL_ITERATIONS = 10
+const MAX_MESSAGE_HISTORY = 50
 // Payload sequences are process-wide and clock-seeded, so a session recreated
 // under the same id (restore, runtime restart) always continues above the old one.
 let lastPayloadSequence = Date.now() * 1000
@@ -265,269 +255,133 @@ const MAX_STRUCTURED_RUNBOOK_ISSUES = 10
 const MAX_DERIVED_JOURNAL_TIME_WINDOW_SPAN_MS = 24 * 60 * 60 * 1000
 const INCIDENT_TIMESTAMP_PATTERN =
   /\b\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z| UTC|[+-]\d\d:?\d\d)?\b/g
+const RUNBOOK_EXECUTION_INTENT_PATTERN = /\b(run|start|execute|trigger|launch)\b/
+const RUNBOOK_RESULT_REQUEST_PATTERN =
+  /\b(what|summarize|summary|result|results|output|said|says|showed|shows|found|finds|reported|reports|returned|returns|figure out|inspect|check)\b/
 
 function readUnknownRecord(value: unknown): JsonObject | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-  return value as JsonObject
-}
-
-function parseKeyValueToolInput(input: string): JsonObject | null {
-  const parsed: JsonObject = {}
-
-  for (const line of input.trim().split('\n')) {
-    const colonIndex = line.indexOf(':')
-    if (colonIndex === -1) {
-      continue
-    }
-
-    const key = line.slice(0, colonIndex).trim()
-    if (key.length === 0) {
-      continue
-    }
-
-    parsed[key] = line.slice(colonIndex + 1).trim()
-  }
-
-  if (Object.keys(parsed).length === 0) {
-    return null
-  }
-
-  return parsed
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null
 }
 
 function parseWrappedToolInput(args: JsonObject): JsonObject | null {
   const inputField = args.input
-  if (typeof inputField !== 'string') {
-    return null
-  }
-
+  if (typeof inputField !== 'string') return null
   try {
     return readUnknownRecord(JSON.parse(inputField) as unknown)
   } catch {
-    return parseKeyValueToolInput(inputField)
+    const parsed: JsonObject = {}
+    for (const line of inputField.trim().split('\n')) {
+      const colonIndex = line.indexOf(':')
+      if (colonIndex === -1) continue
+      const key = line.slice(0, colonIndex).trim()
+      if (key.length > 0) parsed[key] = line.slice(colonIndex + 1).trim()
+    }
+    return Object.keys(parsed).length > 0 ? parsed : null
   }
+}
+
+function unwrapToolInputArgs(args: JsonObject): JsonObject {
+  const wrappedInput = parseWrappedToolInput(args)
+  const merged = wrappedInput === null ? { ...args } : { ...args, ...wrappedInput }
+  delete merged.input
+  return merged
+}
+
+function toStringParamEntries(
+  record: JsonObject,
+  excludeKeys?: ReadonlySet<string>,
+): Array<[string, string]> {
+  const entries: Array<[string, string]> = []
+  for (const [key, rawValue] of Object.entries(record)) {
+    const normalizedKey = excludeKeys === undefined ? key.trim() : key
+    if (normalizedKey.length === 0 || excludeKeys?.has(key) === true || rawValue == null) continue
+    if (typeof rawValue === 'string' || typeof rawValue === 'number' || typeof rawValue === 'boolean') {
+      entries.push([normalizedKey, String(rawValue)])
+    }
+  }
+  return entries
 }
 
 function normalizeRunbookParameterRecord(value: unknown): Record<string, string> | undefined {
   const record = readUnknownRecord(value)
-  if (record === null) {
-    return undefined
-  }
-
-  const entries = Object.entries(record).flatMap(([key, rawValue]) => {
-    const normalizedKey = key.trim()
-    if (normalizedKey.length === 0 || rawValue == null) {
-      return []
-    }
-
-    if (typeof rawValue !== 'string' && typeof rawValue !== 'number' && typeof rawValue !== 'boolean') {
-      return []
-    }
-
-    return [[normalizedKey, String(rawValue)] as const]
-  })
-
-  if (entries.length === 0) {
-    return undefined
-  }
-
-  return Object.fromEntries(entries)
+  if (record === null) return undefined
+  const entries = toStringParamEntries(record)
+  return entries.length === 0 ? undefined : Object.fromEntries(entries)
 }
 
-function normalizeExecuteRunbookArgs(args: JsonObject) {
-  const wrappedInput = parseWrappedToolInput(args)
-  const mergedArgs = { ...args }
-  if (wrappedInput !== null) {
-    Object.assign(mergedArgs, wrappedInput)
-  }
-  delete mergedArgs.input
+const EXECUTE_RUNBOOK_RESERVED_KEYS = new Set(['runbookId', 'runbookTitle', 'parameterValues', 'parameters'])
 
-  const reservedKeys = new Set(['runbookId', 'runbookTitle', 'parameterValues', 'parameters'])
+function normalizeExecuteRunbookArgs(args: JsonObject): JsonObject {
+  const mergedArgs = unwrapToolInputArgs(args)
   const explicitParameterValues =
     normalizeRunbookParameterRecord(mergedArgs.parameterValues) ??
     normalizeRunbookParameterRecord(mergedArgs.parameters)
-  const topLevelParameterValues = Object.fromEntries(
-    Object.entries(mergedArgs).flatMap(([key, rawValue]) => {
-      if (reservedKeys.has(key) || rawValue == null) {
-        return []
-      }
-
-      if (typeof rawValue !== 'string' && typeof rawValue !== 'number' && typeof rawValue !== 'boolean') {
-        return []
-      }
-
-      return [[key, String(rawValue)] as const]
-    }),
-  )
   const parameterValues = {
-    ...topLevelParameterValues,
+    ...Object.fromEntries(toStringParamEntries(mergedArgs, EXECUTE_RUNBOOK_RESERVED_KEYS)),
     ...explicitParameterValues,
   }
   const normalized: JsonObject = {}
-  if (Object.keys(parameterValues).length > 0) {
-    normalized.parameterValues = parameterValues
-  }
-  if ('runbookId' in mergedArgs) {
-    normalized.runbookId = mergedArgs.runbookId
-  }
-  if ('runbookTitle' in mergedArgs) {
-    normalized.runbookTitle = mergedArgs.runbookTitle
-  }
-
+  if (Object.keys(parameterValues).length > 0) normalized.parameterValues = parameterValues
+  if ('runbookId' in mergedArgs) normalized.runbookId = mergedArgs.runbookId
+  if ('runbookTitle' in mergedArgs) normalized.runbookTitle = mergedArgs.runbookTitle
   return normalized
 }
 
-function normalizeGetRunbookExecutionArgs(args: JsonObject) {
-  const wrappedInput = parseWrappedToolInput(args)
-  const mergedArgs = { ...args }
-  if (wrappedInput !== null) {
-    Object.assign(mergedArgs, wrappedInput)
-  }
-  delete mergedArgs.input
-
+function normalizeGetRunbookExecutionArgs(args: JsonObject): JsonObject {
+  const mergedArgs = unwrapToolInputArgs(args)
   const normalized: JsonObject = {}
-  if ('executionId' in mergedArgs) {
-    normalized.executionId = mergedArgs.executionId
-  }
-  if ('waitForCompletion' in mergedArgs) {
-    normalized.waitForCompletion = mergedArgs.waitForCompletion
-  }
+  if ('executionId' in mergedArgs) normalized.executionId = mergedArgs.executionId
+  if ('waitForCompletion' in mergedArgs) normalized.waitForCompletion = mergedArgs.waitForCompletion
   return normalized
 }
 
-const sshJournalStringFields = new Set<string>(['host', 'username', 'since', 'until', 'cursor', 'sourceId'])
-const sshJournalNumberFields = new Set<string>(['port', 'limit'])
-const sshJournalArrayFields = new Set<string>(['units', 'priorities'])
-const sshJournalBooleanFields = new Set<string>(['follow'])
-const sshJournalFields = new Set<string>([
-  ...sshJournalStringFields,
-  ...sshJournalNumberFields,
-  ...sshJournalArrayFields,
-  ...sshJournalBooleanFields,
-])
-
-function normalizeSshJournalNumberValue(rawValue: unknown): number | undefined {
-  let parsed: number
-  if (typeof rawValue === 'number') {
-    parsed = rawValue
-  } else {
-    parsed = Number(String(rawValue))
-  }
-
-  if (Number.isNaN(parsed) || parsed <= 0) {
-    return undefined
-  }
-
-  return parsed
-}
-
-function normalizeSshJournalBooleanValue(rawValue: unknown): boolean | undefined {
-  if (rawValue === true || rawValue === 'true') {
-    return true
-  }
-
-  if (rawValue === false || rawValue === 'false') {
-    return false
-  }
-
-  return undefined
-}
+const sshJournalStringFields = new Set(['host', 'username', 'since', 'until', 'cursor', 'sourceId'])
+const sshJournalNumberFields = new Set(['port', 'limit'])
+const sshJournalArrayFields = new Set(['units', 'priorities'])
+const sshJournalBooleanFields = new Set(['follow'])
 
 function normalizeSshJournalArrayValue(rawValue: unknown): string[] | undefined {
-  if (Array.isArray(rawValue)) {
-    return rawValue.map((value) => String(value))
-  }
-
-  if (typeof rawValue !== 'string') {
-    return undefined
-  }
-
-  const values = rawValue
-    .split(',')
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0)
-
-  if (values.length === 0) {
-    return undefined
-  }
-
-  return values
+  if (Array.isArray(rawValue)) return rawValue.map(String)
+  if (typeof rawValue !== 'string') return undefined
+  const values = rawValue.split(',').map((v) => v.trim()).filter((v) => v.length > 0)
+  return values.length > 0 ? values : undefined
 }
 
-function normalizeSshJournalValue(key: string, rawValue: unknown) {
-  if (sshJournalStringFields.has(key)) {
-    return String(rawValue)
-  }
-
+function normalizeSshJournalValue(key: string, rawValue: unknown): JsonObject[string] | undefined {
+  if (sshJournalStringFields.has(key)) return String(rawValue)
   if (sshJournalNumberFields.has(key)) {
-    return normalizeSshJournalNumberValue(rawValue)
+    const parsed = typeof rawValue === 'number' ? rawValue : Number(String(rawValue))
+    return Number.isNaN(parsed) || parsed <= 0 ? undefined : parsed
   }
-
   if (sshJournalBooleanFields.has(key)) {
-    return normalizeSshJournalBooleanValue(rawValue)
+    if (rawValue === true || rawValue === 'true') return true
+    return rawValue === false || rawValue === 'false' ? false : undefined
   }
-
-  if (sshJournalArrayFields.has(key)) {
-    return normalizeSshJournalArrayValue(rawValue)
-  }
-
+  if (sshJournalArrayFields.has(key)) return normalizeSshJournalArrayValue(rawValue)
   return undefined
 }
 
-/**
- * Normalize tool arguments before validation.
- *
- * Some LLMs (especially via OpenRouter) wrap tool params in an `input` string
- * instead of using top-level fields. This normalizes those cases.
- *
- * Handles two wrapped formats:
- * 1. JSON string: '{"host": "...", "username": "...", ...}'
- * 2. Multiline key:value: 'host: ...\nusername: ...\nsince: ...'
- *
- * Only applies to tools that are known to receive wrapped or loosely-shaped args.
- */
-
-function normalizeToolArgs(toolName: string, rawArgs: unknown) {
+function normalizeToolArgs(toolName: string, rawArgs: unknown): JsonObject {
   const args = readUnknownRecord(rawArgs) ?? {}
-  if (toolName === 'execute_runbook') {
-    return normalizeExecuteRunbookArgs(args)
-  }
-
-  if (toolName === 'get_runbook_execution') {
-    return normalizeGetRunbookExecutionArgs(args)
-  }
-
-  if (toolName !== 'ssh_journal_query') {
-    return args
-  }
+  if (toolName === 'execute_runbook') return normalizeExecuteRunbookArgs(args)
+  if (toolName === 'get_runbook_execution') return normalizeGetRunbookExecutionArgs(args)
+  if (toolName !== 'ssh_journal_query') return args
 
   const parsed = parseWrappedToolInput(args)
-  if (parsed === null) {
-    return args
-  }
+  if (parsed === null) return args
 
   const normalized: JsonObject = { ...args }
-
   for (const [key, rawValue] of Object.entries(parsed)) {
-    if (!sshJournalFields.has(key)) continue
-
     const value = normalizeSshJournalValue(key, rawValue)
-    if (value !== undefined) {
-      normalized[key] = value
-    }
+    if (value !== undefined) normalized[key] = value
   }
-
-  // Remove the problematic 'input' field
   delete normalized.input
 
-  // Validate required fields are present
-  const requiredFields = ['host', 'username', 'since'] as const
-  for (const field of requiredFields) {
+  for (const field of ['host', 'username', 'since'] as const) {
     if (normalized[field] === undefined) {
       throw new Error(`Tool args malformed: missing required field '${field}'`)
     }
   }
-
   return normalized
 }
 
@@ -786,97 +640,25 @@ function mergeTurnTokenUsage(current: TurnTokenUsage | undefined, usage: TurnTok
 }
 
 function getToolEndState(result: ToolResult): 'COMPLETED' | 'FAILED' {
-  if (result.error !== undefined && result.error.length > 0) {
-    return 'FAILED'
-  }
-
-  return 'COMPLETED'
-}
-
-function truncateToolChunk(chunk: string): string {
-  if (chunk.length <= 1000) {
-    return chunk
-  }
-
-  return `${chunk.slice(0, 1000)}...[truncated]`
-}
-
-function isAbortSignalAborted(signal: AbortSignal): boolean {
-  return signal.aborted
-}
-
-function formatRunbookActionParameterPromptLine(parameter: NonNullable<RunbookAction['parameters']>[number]): string {
-  let line = `   Parameter ${parameter.key}: `
-  if (parameter.description !== undefined && parameter.description.length > 0) {
-    line += parameter.description
-  } else {
-    line += 'No description'
-  }
-
-  if (parameter.defaultValue !== undefined && parameter.defaultValue.length > 0) {
-    line += ` (default: ${parameter.defaultValue})`
-  }
-
-  return line
-}
-
-function appendRunbookHttpActionPromptLines(actionDetails: string[], action: RunbookAction): void {
-  if (action.url === undefined || action.url.length === 0) {
-    return
-  }
-
-  let method = 'GET'
-  if (action.method !== undefined) {
-    method = action.method
-  }
-
-  actionDetails.push(`   ${method} ${action.url}`)
-  if (action.body !== undefined && action.body.length > 0) {
-    actionDetails.push(`   Body: ${action.body}`)
-  }
-}
-
-function appendRunbookActionPromptLines(actionDetails: string[], action: RunbookAction): void {
-  if (action.type === 'shell' && action.command !== undefined && action.command.length > 0) {
-    actionDetails.push(`   Command: ${action.command}`)
-    return
-  }
-
-  if (action.type === 'llm' && action.prompt !== undefined && action.prompt.length > 0) {
-    actionDetails.push(`   Prompt: ${action.prompt}`)
-    return
-  }
-
-  if (action.type === 'http') {
-    appendRunbookHttpActionPromptLines(actionDetails, action)
-    return
-  }
-
-  if (action.type === 'external_source' && action.query !== undefined && action.query.length > 0) {
-    actionDetails.push(`   Query: ${action.query}`)
-  }
+  return result.error !== undefined && result.error.length > 0 ? 'FAILED' : 'COMPLETED'
 }
 
 function formatRunbookActionPromptBlock(action: RunbookAction, index: number): string {
-  const actionDetails: string[] = [`${String(index + 1)}. [${action.type}] ${action.title}`]
-  appendRunbookActionPromptLines(actionDetails, action)
-
-  if (action.parameters !== undefined && action.parameters.length > 0) {
-    actionDetails.push(...action.parameters.map(formatRunbookActionParameterPromptLine))
+  const details = [`${String(index + 1)}. [${action.type}] ${action.title}`]
+  if (action.type === 'shell' && action.command) details.push(`   Command: ${action.command}`)
+  else if (action.type === 'llm' && action.prompt) details.push(`   Prompt: ${action.prompt}`)
+  else if (action.type === 'http' && action.url) {
+    details.push(`   ${action.method ?? 'GET'} ${action.url}`)
+    if (action.body) details.push(`   Body: ${action.body}`)
+  } else if (action.type === 'external_source' && action.query) {
+    details.push(`   Query: ${action.query}`)
   }
-
-  return actionDetails.join('\n')
-}
-
-function appendRunbookToolPromptLines(lines: string[], runbookId: string, hasRunbookTools: boolean): void {
-  if (!hasRunbookTools) {
-    return
+  for (const p of action.parameters ?? []) {
+    const desc = p.description || 'No description'
+    const def = p.defaultValue ? ` (default: ${p.defaultValue})` : ''
+    details.push(`   Parameter ${p.key}: ${desc}${def}`)
   }
-
-  lines.push(
-    `To actually run this runbook through the runbook engine, call execute_runbook with runbookId "${runbookId}". Include parameterValues when the user gave values that should override defaults.`,
-    'Do not manually imitate a full runbook execution with direct tools when the user asked to run the runbook.',
-  )
+  return details.join('\n')
 }
 
 function createUserMessageContent(text: string, attachments?: AgentChatAttachment[]): ChatMessage['content'] {
@@ -1068,24 +850,8 @@ function normalizeRunbookMention(value: string): string {
 }
 
 function hasRunbookExecutionBlocker(rawText: string, normalizedText: string): boolean {
-  const lowerText = rawText.toLowerCase()
-  if (/\b(don't|dont|do not|never|not)\b/.test(lowerText)) {
-    return true
-  }
-
-  if (/\b(should|would)\s+(we|i|you)\s+(run|start|execute|trigger|launch)\b/.test(normalizedText)) {
-    return true
-  }
-
-  return false
-}
-
-function hasExplicitRunbookExecutionIntent(rawText: string, normalizedText: string): boolean {
-  if (hasRunbookExecutionBlocker(rawText, normalizedText)) {
-    return false
-  }
-
-  return /\b(run|start|execute|trigger|launch)\b/.test(normalizedText)
+  return /\b(don't|dont|do not|never|not)\b/.test(rawText.toLowerCase()) ||
+    /\b(should|would)\s+(we|i|you)\s+(run|start|execute|trigger|launch)\b/.test(normalizedText)
 }
 
 function asksForNamedRunbookOutput(
@@ -1093,25 +859,14 @@ function asksForNamedRunbookOutput(
   normalizedText: string,
   normalizedRunbookTitle: string,
 ): boolean {
-  if (normalizedRunbookTitle.length === 0 || hasRunbookExecutionBlocker(rawText, normalizedText)) {
-    return false
-  }
-
-  if (!normalizedText.includes(normalizedRunbookTitle)) {
-    return false
-  }
-
-  const resultRequestPattern =
-    /\b(what|summarize|summary|result|results|output|said|says|showed|shows|found|finds|reported|reports|returned|returns|figure out|inspect|check)\b/
-  return resultRequestPattern.test(normalizedText)
+  return normalizedRunbookTitle.length > 0 &&
+    !hasRunbookExecutionBlocker(rawText, normalizedText) &&
+    normalizedText.includes(normalizedRunbookTitle) &&
+    RUNBOOK_RESULT_REQUEST_PATTERN.test(normalizedText)
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function stripDirectParameterQuotes(value: string): string {
-  return value.replace(/^["'`]|["'`]$/g, '').trim()
 }
 
 function readDirectParameterValue(rawText: string, key: string): string | undefined {
@@ -1119,119 +874,62 @@ function readDirectParameterValue(rawText: string, key: string): string | undefi
     `(?:^|[^A-Za-z0-9_-])${escapeRegExp(key)}(?=$|[^A-Za-z0-9_-])\\s*(?:=|:|is\\b|to\\b|as\\b)?\\s*("[^"]+"|'[^']+'|\`[^\`]+\`|[^\\s,;.]+)`,
     'i',
   )
-  const match = rawText.match(pattern)
-  const value = match?.[1]
-  if (value === undefined) {
-    return undefined
-  }
-
-  const normalized = stripDirectParameterQuotes(value)
-  if (normalized.length === 0) {
-    return undefined
-  }
-
-  return normalized
-}
-
-function listRunbookParameterDefinitions(runbook: RunbookRecord): NonNullable<RunbookAction['parameters']> {
-  return runbook.actions.flatMap((action) => action.parameters ?? [])
+  const value = rawText.match(pattern)?.[1]
+  if (value === undefined) return undefined
+  const normalized = value.replace(/^["'`]|["'`]$/g, '').trim()
+  return normalized.length === 0 ? undefined : normalized
 }
 
 function resolveDirectRunbookParameterValues(
   runbook: RunbookRecord,
   rawText: string,
 ): RunbookParameterValues | null | undefined {
-  const parameters = listRunbookParameterDefinitions(runbook)
-  if (parameters.length === 0) {
-    return undefined
-  }
+  const parameters = runbook.actions.flatMap((action) => action.parameters ?? [])
+  if (parameters.length === 0) return undefined
 
   const values: RunbookParameterValues = {}
   const parameterKeys = new Set(parameters.map((parameter) => parameter.key))
   const timeWindow = extractNamedJournalTimeWindow(rawText)
   if (timeWindow !== null) {
-    if (parameterKeys.has('since')) {
-      values.since = timeWindow.since
-    }
-    if (parameterKeys.has('until')) {
-      values.until = timeWindow.until
-    }
+    if (parameterKeys.has('since')) values.since = timeWindow.since
+    if (parameterKeys.has('until')) values.until = timeWindow.until
   }
 
   for (const parameter of parameters) {
-    if (Object.hasOwn(values, parameter.key)) {
-      continue
-    }
-
+    if (Object.hasOwn(values, parameter.key)) continue
     const value = readDirectParameterValue(rawText, parameter.key)
-    if (value !== undefined) {
-      values[parameter.key] = value
-    }
+    if (value !== undefined) values[parameter.key] = value
   }
 
   const { keys: missingKeys } = findMissingRequiredRunbookParameters(runbook, values)
-  if (missingKeys.length > 0 || Object.keys(values).length === 0) {
-    return null
-  }
-
-  return values
+  return missingKeys.length > 0 || Object.keys(values).length === 0 ? null : values
 }
 
-function findLatestUserMessageIndex(messages: ChatMessage[]): number {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    if (messages[index]?.role === 'user') {
-      return index
-    }
+function findLastMessageIndexByRole(messages: ChatMessage[], role: ChatMessage['role']): number {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role === role) return index
   }
-
   return -1
 }
 
 function toSnapshotAttachments(attachments?: AgentChatAttachment[]): ComposerAttachment[] | undefined {
-  if (attachments === undefined || attachments.length === 0) {
-    return undefined
-  }
-
-  return attachments.map((attachment) => ({ ...attachment }))
+  return attachments === undefined || attachments.length === 0 ? undefined : attachments.map((a) => ({ ...a }))
 }
 
-function summarizeRunbookStepTextDetails(
+function summarizeRunbookStepText(
   value: string | undefined,
-  maxLength = 220,
+  maxLength: number,
+  collapseWhitespace: boolean,
 ): { excerpt: string; length: number; truncated: boolean } | undefined {
   if (typeof value !== 'string') return undefined
-  const normalized = value.replace(/\s+/g, ' ').trim()
+  const normalized = (collapseWhitespace ? value.replace(/\s+/g, ' ') : value.replace(/\r\n/g, '\n')).trim()
   if (normalized.length === 0) return undefined
   if (normalized.length <= maxLength) {
-    return {
-      excerpt: normalized,
-      length: normalized.length,
-      truncated: false,
-    }
+    return { excerpt: normalized, length: normalized.length, truncated: false }
   }
+  const head = normalized.slice(0, maxLength - 1)
   return {
-    excerpt: `${normalized.slice(0, maxLength - 1)}…`,
-    length: normalized.length,
-    truncated: true,
-  }
-}
-
-function summarizeRunbookStepMarkdownDetails(
-  value: string | undefined,
-  maxLength = 2500,
-): { excerpt: string; length: number; truncated: boolean } | undefined {
-  if (typeof value !== 'string') return undefined
-  const normalized = value.replace(/\r\n/g, '\n').trim()
-  if (normalized.length === 0) return undefined
-  if (normalized.length <= maxLength) {
-    return {
-      excerpt: normalized,
-      length: normalized.length,
-      truncated: false,
-    }
-  }
-  return {
-    excerpt: `${normalized.slice(0, maxLength - 1).trimEnd()}…`,
+    excerpt: `${collapseWhitespace ? head : head.trimEnd()}…`,
     length: normalized.length,
     truncated: true,
   }
@@ -1353,12 +1051,8 @@ function buildGatewayRunbookRequestKey(
   return `${session.id}:${session.currentTurnId ?? 'unknown-turn'}:${digest}`
 }
 
-function padUtcComponent(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
 function formatJournalUtcTimestamp(value: Date): string {
-  return `${String(value.getUTCFullYear())}-${padUtcComponent(value.getUTCMonth() + 1)}-${padUtcComponent(value.getUTCDate())} ${padUtcComponent(value.getUTCHours())}:${padUtcComponent(value.getUTCMinutes())}:${padUtcComponent(value.getUTCSeconds())} UTC`
+  return `${value.toISOString().slice(0, 19).replace('T', ' ')} UTC`
 }
 
 function parseIncidentTimestamp(value: string): Date | null {
@@ -1373,21 +1067,13 @@ function parseIncidentTimestamp(value: string): Date | null {
         `${datePart}T${timePart}${timezonePart ?? 'Z'}`,
     )
   const parsed = new Date(normalized)
-  if (Number.isNaN(parsed.getTime())) {
-    return null
-  }
-
-  return parsed
+  return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
 function parseIncidentTimestamps(value: string): Date[] {
   return [...value.matchAll(INCIDENT_TIMESTAMP_PATTERN)]
     .map((match) => parseIncidentTimestamp(match[0]))
     .filter((timestamp): timestamp is Date => timestamp != null)
-}
-
-function lastIncidentTimestampInText(value: string): Date | null {
-  return parseIncidentTimestamps(value).at(-1) ?? null
 }
 
 function shouldUseLineForJournalAnchor(value: string): boolean {
@@ -1401,28 +1087,23 @@ function shouldUseLineForJournalAnchor(value: string): boolean {
 }
 
 function readExecutionTextBlocks(execution: RunbookExecutionRecord): string[] {
-  return execution.steps.flatMap((step) => {
-    return [step.output, step.error].filter((value): value is string => typeof value === 'string')
-  })
+  return execution.steps.flatMap((step) =>
+    [step.output, step.error].filter((value): value is string => typeof value === 'string'),
+  )
 }
 
-function buildJournalTimeWindowFromTimestamps(timestamps: Date[]): RunbookParameterValues | undefined {
-  if (timestamps.length === 0) {
-    return undefined
-  }
-
+function buildBoundedJournalTimeWindow(
+  timestamps: Date[],
+  paddingMs: number,
+): RunbookParameterValues | undefined {
+  if (timestamps.length === 0) return undefined
   const millis = timestamps.map((timestamp) => timestamp.getTime())
-  const spanMs = Math.max(...millis) - Math.min(...millis)
-  if (spanMs > MAX_DERIVED_JOURNAL_TIME_WINDOW_SPAN_MS) {
-    return undefined
-  }
-
-  const since = new Date(Math.min(...millis) - JOURNAL_TIME_WINDOW_PADDING_MS)
-  const until = new Date(Math.max(...millis) + JOURNAL_TIME_WINDOW_PADDING_MS)
-
+  const minMs = Math.min(...millis)
+  const maxMs = Math.max(...millis)
+  if (maxMs - minMs > MAX_DERIVED_JOURNAL_TIME_WINDOW_SPAN_MS) return undefined
   return {
-    since: formatJournalUtcTimestamp(since),
-    until: formatJournalUtcTimestamp(until),
+    since: formatJournalUtcTimestamp(new Date(minMs - paddingMs)),
+    until: formatJournalUtcTimestamp(new Date(maxMs + paddingMs)),
   }
 }
 
@@ -1432,16 +1113,11 @@ function extractJournalTimeWindowFromExecution(execution: RunbookExecutionRecord
     text
       .split(/\r?\n/)
       .filter(shouldUseLineForJournalAnchor)
-      .map(lastIncidentTimestampInText)
+      .map((line) => parseIncidentTimestamps(line).at(-1) ?? null)
       .filter((timestamp): timestamp is Date => timestamp != null),
   )
-
-  let timestamps = anchorTimestamps
-  if (timestamps.length === 0) {
-    timestamps = texts.flatMap(parseIncidentTimestamps)
-  }
-
-  return buildJournalTimeWindowFromTimestamps(timestamps)
+  const timestamps = anchorTimestamps.length > 0 ? anchorTimestamps : texts.flatMap(parseIncidentTimestamps)
+  return buildBoundedJournalTimeWindow(timestamps, JOURNAL_TIME_WINDOW_PADDING_MS)
 }
 
 function normalizeRunbookOutputCell(value: string): string {
@@ -1458,56 +1134,24 @@ function readTimeWindowValue(value: string): string | null {
     .replace(/^--?(?:since|until)\s*[:=]?\s*/i, '')
     .replace(/^["']|["']$/g, '')
     .trim()
-
-  if (normalized.length === 0) {
-    return null
-  }
-
-  return firstTimestampInText(normalized) ?? normalized
+  return normalized.length === 0 ? null : firstTimestampInText(normalized) ?? normalized
 }
 
 function splitMarkdownTableRow(line: string): string[] | null {
-  if (!line.includes('|')) {
-    return null
-  }
-
+  if (!line.includes('|')) return null
   const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(normalizeRunbookOutputCell)
-
-  if (cells.length < 2) {
-    return null
-  }
-
-  return cells
+  return cells.length < 2 ? null : cells
 }
 
-function isMarkdownTableSeparator(cells: string[]): boolean {
-  return cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
-}
-
-function findTableColumn(cells: string[], patterns: RegExp[]): number | null {
-  const index = cells.findIndex((cell) => {
-    const normalized = cell.toLowerCase()
-    return patterns.some((pattern) => pattern.test(normalized))
-  })
-
-  if (index < 0) {
-    return null
-  }
-
-  return index
+function findTableColumn(cells: string[], patterns: RegExp[]): number | undefined {
+  const index = cells.findIndex((cell) => patterns.some((pattern) => pattern.test(cell.toLowerCase())))
+  return index < 0 ? undefined : index
 }
 
 function compactRunbookOutputLabel(value: string): string | undefined {
   const normalized = normalizeRunbookOutputCell(value)
-  if (normalized.length === 0) {
-    return undefined
-  }
-
-  if (normalized.length <= 90) {
-    return normalized
-  }
-
-  return `${normalized.slice(0, 89)}…`
+  if (normalized.length === 0) return undefined
+  return normalized.length <= 90 ? normalized : `${normalized.slice(0, 89)}…`
 }
 
 type ActionableJournalTimeWindow = {
@@ -1519,28 +1163,13 @@ type ActionableJournalTimeWindow = {
 
 function readActionableJournalTimeWindow(value: unknown): ActionableJournalTimeWindow | null {
   const record = readUnknownRecord(value)
-  if (record === null) {
-    return null
-  }
-
-  if (typeof record.since !== 'string' || typeof record.until !== 'string') {
-    return null
-  }
-
-  const window: ActionableJournalTimeWindow = {
+  if (record === null || typeof record.since !== 'string' || typeof record.until !== 'string') return null
+  return {
     since: record.since,
     until: record.until,
+    ...(typeof record.issue === 'string' ? { issue: record.issue } : {}),
+    ...(typeof record.timestamp === 'string' ? { timestamp: record.timestamp } : {}),
   }
-
-  if (typeof record.issue === 'string') {
-    window.issue = record.issue
-  }
-
-  if (typeof record.timestamp === 'string') {
-    window.timestamp = record.timestamp
-  }
-
-  return window
 }
 
 type JournalWindowTableHeader = {
@@ -1552,145 +1181,68 @@ type JournalWindowTableHeader = {
 
 function readIssueLabelFromLine(line: string): string | undefined {
   let value = normalizeRunbookOutputCell(line).trimStart()
-  if (value.startsWith("-") || value.startsWith("*")) value = value.slice(1).trimStart()
-  const colon = value.indexOf(":")
+  if (value.startsWith('-') || value.startsWith('*')) value = value.slice(1).trimStart()
+  const colon = value.indexOf(':')
   if (colon < 0) return undefined
-
   const key = value.slice(0, colon).trim().toLowerCase()
-  if (key !== "issue" && key !== "fingerprint") return undefined
-
+  if (key !== 'issue' && key !== 'fingerprint') return undefined
   const label = value.slice(colon + 1).trim()
-  return label === "" ? undefined : compactRunbookOutputLabel(label)
-}
-
-function buildActionableJournalTimeWindowFromTimestamp(
-  timestamp: Date,
-): Pick<ActionableJournalTimeWindow, 'since' | 'until'> {
-  return {
-    since: formatJournalUtcTimestamp(new Date(timestamp.getTime() - JOURNAL_TIME_WINDOW_PADDING_MS)),
-    until: formatJournalUtcTimestamp(new Date(timestamp.getTime() + JOURNAL_TIME_WINDOW_PADDING_MS)),
-  }
+  return label === '' ? undefined : compactRunbookOutputLabel(label)
 }
 
 function readTimestampAfterMarker(line: string, marker: string): string | null {
   const markerIndex = line.toLowerCase().indexOf(marker)
-  if (markerIndex < 0) {
-    return null
-  }
-
-  return firstTimestampInText(line.slice(markerIndex))
+  return markerIndex < 0 ? null : firstTimestampInText(line.slice(markerIndex))
 }
 
 function extractNamedJournalTimeWindow(line: string): Pick<ActionableJournalTimeWindow, 'since' | 'until'> | null {
   const since = readTimestampAfterMarker(line, '--since') ?? readTimestampAfterMarker(line, 'since')
   const until = readTimestampAfterMarker(line, '--until') ?? readTimestampAfterMarker(line, 'until')
-
-  if (since === null || until === null) {
-    return null
-  }
-
-  return { since, until }
+  return since === null || until === null ? null : { since, until }
 }
 
 function buildJournalWindowFromAnchorLine(line: string, currentIssue: string | undefined): ActionableJournalTimeWindow | null {
-  if (!shouldUseLineForJournalAnchor(line)) {
-    return null
-  }
-
-  const timestamp = lastIncidentTimestampInText(line)
-  if (timestamp === null) {
-    return null
-  }
-
-  const window: ActionableJournalTimeWindow = {
-    ...buildActionableJournalTimeWindowFromTimestamp(timestamp),
+  if (!shouldUseLineForJournalAnchor(line)) return null
+  const timestamp = parseIncidentTimestamps(line).at(-1) ?? null
+  if (timestamp === null) return null
+  return {
+    since: formatJournalUtcTimestamp(new Date(timestamp.getTime() - JOURNAL_TIME_WINDOW_PADDING_MS)),
+    until: formatJournalUtcTimestamp(new Date(timestamp.getTime() + JOURNAL_TIME_WINDOW_PADDING_MS)),
     timestamp: formatJournalUtcTimestamp(timestamp),
+    ...(currentIssue === undefined ? {} : { issue: currentIssue }),
   }
-
-  if (currentIssue !== undefined) {
-    window.issue = currentIssue
-  }
-
-  return window
 }
 
 function readJournalWindowTableHeader(cells: string[]): JournalWindowTableHeader | null {
   const sinceIndex = findTableColumn(cells, [/\bsince\b/, /--since/])
   const untilIndex = findTableColumn(cells, [/\buntil\b/, /--until/])
-  if (sinceIndex === null || untilIndex === null) {
-    return null
-  }
-
-  const issueIndex = findTableColumn(cells, [/\bissue\b/, /\bkey\b/, /\bid\b/, /\berror\b/, /\btitle\b/])
-  const timestampIndex = findTableColumn(cells, [/\btimestamp\b/, /\btarget\b/, /\blast seen\b/, /\bevent time\b/])
-  const header: JournalWindowTableHeader = {
+  if (sinceIndex === undefined || untilIndex === undefined) return null
+  return {
     sinceIndex,
     untilIndex,
+    issueIndex: findTableColumn(cells, [/\bissue\b/, /\bkey\b/, /\bid\b/, /\berror\b/, /\btitle\b/]),
+    timestampIndex: findTableColumn(cells, [/\btimestamp\b/, /\btarget\b/, /\blast seen\b/, /\bevent time\b/]),
   }
-
-  if (issueIndex !== null) {
-    header.issueIndex = issueIndex
-  }
-
-  if (timestampIndex !== null) {
-    header.timestampIndex = timestampIndex
-  }
-
-  return header
 }
 
 function readJournalWindowFromTableCells(
   cells: string[],
   tableHeader: JournalWindowTableHeader,
 ): ActionableJournalTimeWindow | null {
-  if (cells.length <= Math.max(tableHeader.sinceIndex, tableHeader.untilIndex)) {
-    return null
-  }
-
+  if (cells.length <= Math.max(tableHeader.sinceIndex, tableHeader.untilIndex)) return null
   const since = readTimeWindowValue(cells[tableHeader.sinceIndex])
   const until = readTimeWindowValue(cells[tableHeader.untilIndex])
-  if (since === null || until === null) {
-    return null
-  }
+  if (since === null || until === null) return null
 
   const window: ActionableJournalTimeWindow = { since, until }
   if (tableHeader.issueIndex !== undefined) {
     window.issue = compactRunbookOutputLabel(cells[tableHeader.issueIndex])
   }
-
   if (tableHeader.timestampIndex !== undefined) {
     const timestampCell = cells[tableHeader.timestampIndex]
     window.timestamp = firstTimestampInText(timestampCell) ?? compactRunbookOutputLabel(timestampCell)
   }
-
   return window
-}
-
-function appendNonTableJournalWindow(
-  windows: ActionableJournalTimeWindow[],
-  line: string,
-  currentIssue: string | undefined,
-): void {
-  const namedWindow = extractNamedJournalTimeWindow(line)
-  if (namedWindow !== null) {
-    windows.push(namedWindow)
-    return
-  }
-  const anchorWindow = buildJournalWindowFromAnchorLine(line, currentIssue)
-  if (anchorWindow !== null) windows.push(anchorWindow)
-}
-
-function readJournalWindowFromTableLine(
-  line: string,
-  cells: string[],
-  tableHeader: JournalWindowTableHeader | null,
-) {
-  const nextTableHeader = readJournalWindowTableHeader(cells)
-  if (nextTableHeader !== null) return { tableHeader: nextTableHeader, window: null }
-  if (tableHeader === null) {
-    return { tableHeader: null, window: extractNamedJournalTimeWindow(line) }
-  }
-  return { tableHeader, window: readJournalWindowFromTableCells(cells, tableHeader) }
 }
 
 function extractJournalTimeWindowsFromText(text: string): ActionableJournalTimeWindow[] {
@@ -1704,17 +1256,21 @@ function extractJournalTimeWindowsFromText(text: string): ActionableJournalTimeW
 
     if (cells === null) {
       tableHeader = null
-      appendNonTableJournalWindow(windows, line, currentIssue)
+      const found = extractNamedJournalTimeWindow(line) ?? buildJournalWindowFromAnchorLine(line, currentIssue)
+      if (found !== null) windows.push(found)
       continue
     }
+    if (cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))) continue
 
-    if (isMarkdownTableSeparator(cells)) {
+    const nextHeader = readJournalWindowTableHeader(cells)
+    if (nextHeader !== null) {
+      tableHeader = nextHeader
       continue
     }
-
-    const result = readJournalWindowFromTableLine(line, cells, tableHeader)
-    tableHeader = result.tableHeader
-    if (result.window !== null) windows.push(result.window)
+    let found: ActionableJournalTimeWindow | null
+    if (tableHeader === null) found = extractNamedJournalTimeWindow(line)
+    else found = readJournalWindowFromTableCells(cells, tableHeader)
+    if (found !== null) windows.push(found)
   }
 
   return windows
@@ -1725,65 +1281,41 @@ function extractActionableJournalTimeWindowsFromExecution(
 ): ActionableJournalTimeWindow[] {
   const seen = new Set<string>()
   const windows: ActionableJournalTimeWindow[] = []
-
   for (const text of readExecutionTextBlocks(execution)) {
     if (text.trim().length === 0) continue
     for (const window of extractJournalTimeWindowsFromText(text)) {
       const dedupeKey = `${window.issue ?? ''}|${window.timestamp ?? ''}|${window.since}|${window.until}`
-      if (seen.has(dedupeKey)) {
-        continue
-      }
+      if (seen.has(dedupeKey)) continue
       seen.add(dedupeKey)
       windows.push(window)
     }
   }
-
   return windows
 }
 
 function buildAggregateActionableJournalTimeWindow(
   windows: ActionableJournalTimeWindow[],
 ): RunbookParameterValues | undefined {
-  const boundaries = windows.flatMap((window) => [parseIncidentTimestamp(window.since), parseIncidentTimestamp(window.until)])
-  const timestamps = boundaries.filter((timestamp): timestamp is Date => timestamp != null)
-  if (timestamps.length !== windows.length * 2) {
-    return undefined
-  }
-
-  const millis = timestamps.map((timestamp) => timestamp.getTime())
-  const spanMs = Math.max(...millis) - Math.min(...millis)
-  if (spanMs > MAX_DERIVED_JOURNAL_TIME_WINDOW_SPAN_MS) {
-    return undefined
-  }
-
-  return {
-    since: formatJournalUtcTimestamp(new Date(Math.min(...millis))),
-    until: formatJournalUtcTimestamp(new Date(Math.max(...millis))),
-  }
+  const timestamps = windows
+    .flatMap((window) => [parseIncidentTimestamp(window.since), parseIncidentTimestamp(window.until)])
+    .filter((timestamp): timestamp is Date => timestamp != null)
+  if (timestamps.length !== windows.length * 2) return undefined
+  return buildBoundedJournalTimeWindow(timestamps, 0)
 }
 
-function summarizeRunbookExecutionStep(step: RunbookExecutionStepRecord) {
-  const output = summarizeRunbookStepTextDetails(step.output)
-  const error = summarizeRunbookStepTextDetails(step.error)
+function summarizeRunbookExecutionStep(step: RunbookExecutionStepRecord): JsonObject {
+  const output = summarizeRunbookStepText(step.output, 220, true)
+  const error = summarizeRunbookStepText(step.error, 220, true)
   const structuredOutput = summarizeRunbookStepStructuredOutput(step)
-  const summary: JsonObject = {
+  return {
     order: step.order,
     title: step.title,
     type: step.type,
     status: step.status,
+    ...(output === undefined ? {} : { outputExcerpt: output.excerpt, outputLength: output.length, outputTruncated: output.truncated }),
+    ...(error === undefined ? {} : { errorExcerpt: error.excerpt, errorLength: error.length, errorTruncated: error.truncated }),
+    ...(structuredOutput === undefined ? {} : { structuredOutput }),
   }
-  if (output !== undefined) {
-    summary.outputExcerpt = output.excerpt
-    summary.outputLength = output.length
-    summary.outputTruncated = output.truncated
-  }
-  if (error !== undefined) {
-    summary.errorExcerpt = error.excerpt
-    summary.errorLength = error.length
-    summary.errorTruncated = error.truncated
-  }
-  if (structuredOutput !== undefined) summary.structuredOutput = structuredOutput
-  return summary
 }
 
 function appendActionableJournalWindowSummary(
@@ -1792,10 +1324,10 @@ function appendActionableJournalWindowSummary(
   actionableJournalTimeWindows: ActionableJournalTimeWindow[],
   aggregateActionableJournalTimeWindow: RunbookParameterValues | undefined,
 ): void {
-  if (derivedJournalTimeWindow !== undefined && actionableJournalTimeWindows.length === 0) {
-    summary.derivedJournalTimeWindow = derivedJournalTimeWindow
+  if (actionableJournalTimeWindows.length === 0) {
+    if (derivedJournalTimeWindow !== undefined) summary.derivedJournalTimeWindow = derivedJournalTimeWindow
+    return
   }
-  if (actionableJournalTimeWindows.length === 0) return
   summary.actionableJournalTimeWindowCount = actionableJournalTimeWindows.length
   if (aggregateActionableJournalTimeWindow !== undefined) {
     summary.aggregateActionableJournalTimeWindow = aggregateActionableJournalTimeWindow
@@ -1820,8 +1352,8 @@ function appendFinalRunbookOutputSummary(
     summary.finalOutputTruncated = true
     return
   }
-  const finalOutput = summarizeRunbookStepTextDetails(latestCompletedOutput.output, 320)
-  const finalOutputMarkdown = summarizeRunbookStepMarkdownDetails(latestCompletedOutput.output)
+  const finalOutput = summarizeRunbookStepText(latestCompletedOutput.output, 320, true)
+  const finalOutputMarkdown = summarizeRunbookStepText(latestCompletedOutput.output, 2500, false)
   if (finalOutput !== undefined) {
     summary.finalOutputExcerpt = finalOutput.excerpt
     summary.finalOutputLength = finalOutput.length
@@ -1834,15 +1366,22 @@ function appendFinalRunbookOutputSummary(
   }
 }
 
+function findLastCompletedOutputStep(steps: readonly RunbookExecutionStepRecord[]): RunbookExecutionStepRecord | undefined {
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index]
+    if (typeof step.output === 'string' && step.output.trim().length > 0) return step
+  }
+  return undefined
+}
+
 export function summarizeRunbookExecutionForToolOutput(execution: RunbookExecutionRecord): JsonObject {
   const completedStepCount = execution.steps.filter((step) => step.status === 'completed').length
   const failedStepCount = execution.steps.filter((step) => step.status === 'failed').length
-  const latestStep = execution.steps.at(-1)
-  const latestCompletedOutput = [...execution.steps]
-    .reverse()
-    .find((step) => typeof step.output === 'string' && step.output.trim().length > 0)
-  const derivedJournalTimeWindow = extractJournalTimeWindowFromExecution(execution)
   const actionableJournalTimeWindows = extractActionableJournalTimeWindowsFromExecution(execution)
+  let derivedJournalTimeWindow: RunbookParameterValues | undefined
+  if (actionableJournalTimeWindows.length === 0) {
+    derivedJournalTimeWindow = extractJournalTimeWindowFromExecution(execution)
+  }
   let aggregateActionableJournalTimeWindow: RunbookParameterValues | undefined
   if (actionableJournalTimeWindows.length > 1) {
     aggregateActionableJournalTimeWindow = buildAggregateActionableJournalTimeWindow(actionableJournalTimeWindows)
@@ -1858,25 +1397,18 @@ export function summarizeRunbookExecutionForToolOutput(execution: RunbookExecuti
     completedStepCount,
     failedStepCount,
     steps: execution.steps.map(summarizeRunbookExecutionStep),
-  }
-
-  if (execution.completedAt !== undefined) {
-    summary.completedAt = execution.completedAt
-  }
-
-  if (execution.completionReason !== undefined) {
-    summary.completionReason = execution.completionReason
-  }
-
-  if (execution.parameterValues !== undefined) {
-    summary.parameterValues = execution.parameterValues
+    ...(execution.completedAt === undefined ? {} : { completedAt: execution.completedAt }),
+    ...(execution.completionReason === undefined ? {} : { completionReason: execution.completionReason }),
+    ...(execution.parameterValues === undefined ? {} : { parameterValues: execution.parameterValues }),
   }
 
   appendActionableJournalWindowSummary(
-    summary, derivedJournalTimeWindow, actionableJournalTimeWindows,
+    summary,
+    derivedJournalTimeWindow,
+    actionableJournalTimeWindows,
     aggregateActionableJournalTimeWindow,
   )
-  appendFinalRunbookOutputSummary(summary, latestStep, latestCompletedOutput)
+  appendFinalRunbookOutputSummary(summary, execution.steps.at(-1), findLastCompletedOutputStep(execution.steps))
 
   return summary
 }
@@ -2415,62 +1947,34 @@ export class AgentRuntimeService {
   }
 
   async approveRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; approvedOperationIds?: string[] }): Promise<RunbookAuthoringProposalDecisionResult> {
-    const { session, proposal, proposalIndex } = await this.resolveRunbookAuthoringProposalWithPersistence(input)
-    await this.assertLatestRunbookAuthoringProposal(input, proposal)
-    if (proposal.kind === 'edit_existing_runbook') {
-      const latest = await this.resolveCurrentRunbookForAuthoringApproval(proposal)
-      if (getRunbookAuthoringRevisionHash(latest) !== proposal.targetRevisionHash) throw new Error('This runbook changed after the authoring proposal was created. Ask the agent to revise the proposal against the latest runbook before approving it.')
+    const resolved = await this.resolveLatestRunbookAuthoringProposal(input)
+    if (resolved.proposal.kind === 'edit_existing_runbook') {
+      await this.resolveCurrentRunbookForAuthoringApproval(resolved.proposal)
     }
-    const approval = approveRunbookAuthoringProposal({ proposal, approvedOperationIds: input.approvedOperationIds })
-    const savedRunbook = await this.persistApprovedRunbookAuthoringProposal(approval.runbook, proposal)
-    if (session !== undefined) session.runbookAuthoringProposals[proposalIndex] = approval.proposal
-    await this.authoringProposalStore?.save(approval.proposal)
-    if (session !== undefined) this.appendRunbookAuthoringDecisionNote(session, {
-      proposal: approval.proposal,
-      decision: 'approved',
-      savedRunbook,
-    })
+    const approval = approveRunbookAuthoringProposal({ proposal: resolved.proposal, approvedOperationIds: input.approvedOperationIds })
+    const savedRunbook = await this.persistApprovedRunbookAuthoringProposal(approval.runbook, resolved.proposal)
+    await this.recordRunbookAuthoringDecision(resolved, { proposal: approval.proposal, decision: 'approved', savedRunbook })
     this.onRunbooksChanged?.()
     return { proposal: this.summarizeRunbookAuthoringProposal(approval.proposal), savedRunbook, approvedOperationIds: approval.approvedOperationIds }
   }
 
   async rejectRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; reason?: string }): Promise<RunbookAuthoringProposalDecisionResult> {
-    const { session, proposal, proposalIndex } = await this.resolveRunbookAuthoringProposalWithPersistence(input)
-    await this.assertLatestRunbookAuthoringProposal(input, proposal)
-    const rejection = rejectRunbookAuthoringProposal({ proposal, reason: input.reason })
-    if (session !== undefined) session.runbookAuthoringProposals[proposalIndex] = rejection.proposal
-    await this.authoringProposalStore?.save(rejection.proposal)
-    if (session !== undefined) this.appendRunbookAuthoringDecisionNote(session, {
-      proposal: rejection.proposal,
-      decision: 'rejected',
-      reason: rejection.reason,
-    })
+    const resolved = await this.resolveLatestRunbookAuthoringProposal(input)
+    const rejection = rejectRunbookAuthoringProposal({ proposal: resolved.proposal, reason: input.reason })
+    await this.recordRunbookAuthoringDecision(resolved, { proposal: rejection.proposal, decision: 'rejected', reason: rejection.reason })
     return { proposal: this.summarizeRunbookAuthoringProposal(rejection.proposal), reason: rejection.reason }
   }
 
   async requestRunbookAuthoringRevision(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }): Promise<RunbookAuthoringProposalDecisionResult> {
-    const { session, proposal, proposalIndex } = await this.resolveRunbookAuthoringProposalWithPersistence(input)
-    await this.assertLatestRunbookAuthoringProposal(input, proposal)
-    const revision = requestRunbookAuthoringRevision({ proposal, requestedEdit: input.requestedEdit })
-    if (session !== undefined) session.runbookAuthoringProposals[proposalIndex] = revision.proposal
-    await this.authoringProposalStore?.save(revision.proposal)
-    if (session !== undefined) this.appendRunbookAuthoringDecisionNote(session, {
-      proposal: revision.proposal,
-      decision: 'revision_requested',
-      requestedEdit: revision.requestedEdit,
-    })
+    const resolved = await this.resolveLatestRunbookAuthoringProposal(input)
+    const revision = requestRunbookAuthoringRevision({ proposal: resolved.proposal, requestedEdit: input.requestedEdit })
+    await this.recordRunbookAuthoringDecision(resolved, { proposal: revision.proposal, decision: 'revision_requested', requestedEdit: revision.requestedEdit })
     return { proposal: this.summarizeRunbookAuthoringProposal(revision.proposal), requestedEdit: revision.requestedEdit }
   }
 
   async restoreRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string }): Promise<RunbookAuthoringProposalDecisionResult> {
     const { session, proposal } = await this.resolveRunbookAuthoringProposalWithPersistence(input)
-    const persisted = await this.listPersistedRunbookAuthoringProposals(input.incidentThreadId)
-    const history = [...persisted, ...this.resolveRunbookAuthoringSessions(input)
-      .flatMap((candidate) => candidate.runbookAuthoringProposals)
-    ].filter((candidate) => (candidate.artifactId ?? candidate.id) === (proposal.artifactId ?? proposal.id))
-    const latestProposal = history.reduce((latest, candidate) =>
-      (candidate.artifactVersion ?? 1) > (latest.artifactVersion ?? 1) ? candidate : latest,
-    )
+    const latestProposal = await this.findLatestArtifactProposal(input, proposal)
     const restored = restoreRunbookAuthoringProposal({ proposal, latestProposal })
     session?.runbookAuthoringProposals.push(restored)
     await this.authoringProposalStore?.save(restored)
@@ -2636,12 +2140,17 @@ export class AgentRuntimeService {
     }
 
     runbookInstructions.push(
-        '',
-        'Runbook Actions:',
-        ...runbookContext.actions.map(formatRunbookActionPromptBlock),
-        '',
+      '',
+      'Runbook Actions:',
+      ...runbookContext.actions.map(formatRunbookActionPromptBlock),
+      '',
     )
-    appendRunbookToolPromptLines(runbookInstructions, runbookContext.id, this.hasRunbookTools())
+    if (this.hasRunbookTools()) {
+      runbookInstructions.push(
+        `To actually run this runbook through the runbook engine, call execute_runbook with runbookId "${runbookContext.id}". Include parameterValues when the user gave values that should override defaults.`,
+        'Do not manually imitate a full runbook execution with direct tools when the user asked to run the runbook.',
+      )
+    }
     runbookInstructions.push(
         '',
         '--- HOW TO HANDLE EACH ACTION TYPE ---',
@@ -2807,7 +2316,7 @@ export class AgentRuntimeService {
     },
   ): Promise<{ entry: CompletedToolResult; runbookStartCompleted: boolean } | null> {
     const { id: sessionId, abortController } = session
-    if (isAbortSignalAborted(abortController.signal)) {
+    if (abortController.signal.aborted) {
       session.state = 'CANCELLED'
       return null
     }
@@ -2842,7 +2351,7 @@ export class AgentRuntimeService {
       output: result.output,
       error: result.error,
     }
-    if (this.isDynamicToolName(toolCall.name)) toolEndEvent.modelContext = modelContext
+    if (isHostToolName(toolCall.name)) toolEndEvent.modelContext = modelContext
     this.sendEvent(sessionId, toolEndEvent)
     let visibleRunbookResult: VisibleRunbookToolResult | null = null
     if (context.isLocalCodingAgentProvider) {
@@ -3015,7 +2524,7 @@ export class AgentRuntimeService {
         state.awaitingRunbookSummary = true
       }
     }
-    if (isAbortSignalAborted(session.abortController.signal)) {
+    if (session.abortController.signal.aborted) {
       session.state = 'CANCELLED'
       return true
     }
@@ -3049,7 +2558,7 @@ export class AgentRuntimeService {
     }
     const fallbackResultsForThisLlmCall = state.postToolFallbackResults
     state.postToolFallbackResults = null
-    if (isAbortSignalAborted(session.abortController.signal)) {
+    if (session.abortController.signal.aborted) {
       session.state = 'CANCELLED'
       return true
     }
@@ -3077,7 +2586,7 @@ export class AgentRuntimeService {
       toolDefinitions,
       observedIteration,
     )
-    if (isAbortSignalAborted(session.abortController.signal)) {
+    if (session.abortController.signal.aborted) {
       session.state = 'CANCELLED'
       return true
     }
@@ -3163,7 +2672,7 @@ export class AgentRuntimeService {
         type: 'error',
         timestamp: new Date().toISOString(),
         message,
-        code: getAgentErrorCode(message),
+        code: message === NO_LLM_PROVIDER_CONFIGURED_MESSAGE ? 'NO_LLM_PROVIDER_CONFIGURED' : undefined,
       })
     } finally {
       this.clearSessionTimeout(session)
@@ -3243,9 +2752,7 @@ export class AgentRuntimeService {
       return
     }
 
-    // The turn ended while the provider accepted the steer, so the steer
-    // belongs before that turn's answer.
-    const lastAssistantIndex = session.messages.map((message) => message.role).lastIndexOf('assistant')
+    const lastAssistantIndex = findLastMessageIndexByRole(session.messages, 'assistant')
     session.messages.splice(lastAssistantIndex === -1 ? session.messages.length : lastAssistantIndex, 0, userMessage)
     session.snapshot = insertUserMessageBeforeLastAgentMessage(session.snapshot, entry.input.message)
   }
@@ -3505,7 +3012,7 @@ export class AgentRuntimeService {
     })
 
     try {
-      if (this.isDynamicToolName(toolName)) {
+      if (isHostToolName(toolName)) {
         emitToolStart()
       }
 
@@ -3546,7 +3053,7 @@ export class AgentRuntimeService {
             type: 'tool_update',
             timestamp: new Date().toISOString(),
             toolCallId,
-            chunk: truncateToolChunk(chunk),
+            chunk: chunk.length <= 1000 ? chunk : `${chunk.slice(0, 1000)}...[truncated]`,
             truncationWarning: chunk.length > 1000,
           })
         },
@@ -3781,46 +3288,30 @@ export class AgentRuntimeService {
   }
 
   private async runExplicitlyMentionedRunbook(session: AgentSession): Promise<DirectRunbookExecutionResult | null> {
-    if (!this.hasRunbookTools()) {
-      return null
-    }
+    if (!this.hasRunbookTools()) return null
 
-    const latestUserMessageIndex = findLatestUserMessageIndex(session.messages)
-    if (latestUserMessageIndex < 0) {
-      return null
-    }
+    const latestUserMessageIndex = findLastMessageIndexByRole(session.messages, 'user')
+    if (latestUserMessageIndex < 0) return null
 
     const latestUserMessage = session.messages[latestUserMessageIndex]
-    if (declinesRunbookExecution(readTypedUserMessageText(latestUserMessage.content))) {
-      return null
-    }
+    if (declinesRunbookExecution(readTypedUserMessageText(latestUserMessage.content))) return null
     const userText = readChatMessageText(latestUserMessage.content)
     const normalizedUserText = normalizeRunbookMention(userText)
-    if (normalizedUserText.length === 0) {
-      return null
-    }
-    const matches = (await this.listExecutableRunbooks()).filter((runbook) => {
-      const normalizedTitle = normalizeRunbookMention(runbook.title)
-      return normalizedTitle.length > 0 && normalizedUserText.includes(normalizedTitle)
-    })
+    if (normalizedUserText.length === 0 || hasRunbookExecutionBlocker(userText, normalizedUserText)) return null
 
-    if (matches.length !== 1) {
-      return null
-    }
+    const hasExecutionIntent = RUNBOOK_EXECUTION_INTENT_PATTERN.test(normalizedUserText)
+    const hasResultRequest = RUNBOOK_RESULT_REQUEST_PATTERN.test(normalizedUserText)
+    if (!hasExecutionIntent && !hasResultRequest) return null
 
-    const [runbook] = matches
+    const matches = (await this.getRunbookGateway().listExecutable())
+      .map((runbook) => ({ runbook, normalizedTitle: normalizeRunbookMention(runbook.title) }))
+      .filter(({ normalizedTitle }) => normalizedTitle.length > 0 && normalizedUserText.includes(normalizedTitle))
+    if (matches.length !== 1) return null
+
+    const { runbook, normalizedTitle } = matches[0]
     const parameterValues = resolveDirectRunbookParameterValues(runbook, userText)
-    if (parameterValues === null) {
-      return null
-    }
-
-    const normalizedRunbookTitle = normalizeRunbookMention(runbook.title)
-    if (
-      !hasExplicitRunbookExecutionIntent(userText, normalizedUserText) &&
-      !asksForNamedRunbookOutput(userText, normalizedUserText, normalizedRunbookTitle)
-    ) {
-      return null
-    }
+    if (parameterValues === null) return null
+    if (!hasExecutionIntent && !asksForNamedRunbookOutput(userText, normalizedUserText, normalizedTitle)) return null
 
     log.info(`[agent-runtime:${session.id}] Running explicitly mentioned runbook through the app runtime: ${runbook.title}`)
 
@@ -3829,17 +3320,13 @@ export class AgentRuntimeService {
       runbookTitle: runbook.title,
       parameterValues,
     })
-    const rawOutput = result.output?.trim() ?? ''
-    const modelContext = this.buildDirectRunbookExecutionConversationContent(runbook.title, rawOutput, result)
+    const modelContext = this.buildDirectRunbookExecutionConversationContent(runbook.title, result.output?.trim() ?? '', result)
 
     return {
       toolCall: {
         id: `direct-execute-runbook-${randomUUID()}`,
         name: 'execute_runbook',
-        args: {
-          runbookId: runbook.id,
-          runbookTitle: runbook.title,
-        },
+        args: { runbookId: runbook.id, runbookTitle: runbook.title },
       },
       result,
       modelContext,
@@ -3847,48 +3334,41 @@ export class AgentRuntimeService {
     }
   }
 
+  private findNewestIncidentSession(incidentThreadId: string, activeOnly: boolean): AgentSession | null {
+    let newest: AgentSession | null = null
+    for (const session of this.sessions.values()) {
+      if (session.incidentThreadId !== incidentThreadId) continue
+      if (activeOnly && session.state !== 'RUNNING') continue
+      if (newest === null || session.startedAt.getTime() > newest.startedAt.getTime()) {
+        newest = session
+      }
+    }
+    return newest
+  }
+
   private findActiveIncidentSession(incidentThreadId: string): AgentSession | null {
-    return (
-      [...this.sessions.values()]
-        .filter(
-          (session) =>
-            session.incidentThreadId === incidentThreadId && session.state === 'RUNNING',
-        )
-        .sort((left, right) => right.startedAt.getTime() - left.startedAt.getTime())[0] ??
-      null
-    )
+    return this.findNewestIncidentSession(incidentThreadId, true)
   }
 
   private findMostRecentIncidentSession(incidentThreadId: string): AgentSession | null {
-    return (
-      [...this.sessions.values()]
-        .filter((session) => session.incidentThreadId === incidentThreadId)
-        .sort((left, right) => right.startedAt.getTime() - left.startedAt.getTime())[0] ??
-      null
-    )
+    return this.findNewestIncidentSession(incidentThreadId, false)
   }
 
   private dedupeToolCalls(session: AgentSession, toolCalls: ToolCall[]): ToolCall[] {
     const seenIds = new Set<string>()
     const deduped: ToolCall[] = []
-
     for (const toolCall of toolCalls) {
       if (toolCall.id.length === 0) {
         deduped.push(toolCall)
         continue
       }
-
       if (seenIds.has(toolCall.id)) {
-        log.warn(
-          `[agent-runtime:${session.id}] Skipping duplicate tool call id in same response: ${toolCall.id}`,
-        )
+        log.warn(`[agent-runtime:${session.id}] Skipping duplicate tool call id in same response: ${toolCall.id}`)
         continue
       }
-
       seenIds.add(toolCall.id)
       deduped.push(toolCall)
     }
-
     return deduped
   }
 
@@ -3907,17 +3387,12 @@ export class AgentRuntimeService {
     return session
   }
 
-  private isDynamicToolName(toolName: string): boolean {
-    return isHostToolName(toolName)
-  }
-
   private getDynamicToolDefinitions(): Array<{
     name: string
     description: string
     inputSchema: ToolJsonSchema
   }> {
     if (!this.hasRunbookTools()) return []
-
     return getHostTools().map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -3966,9 +3441,8 @@ export class AgentRuntimeService {
       gateway: this.getRunbookGateway(),
       session: session as AgentSessionRef,
       getLatestUserPrompt: () => {
-        const latestUserIndex = findLatestUserMessageIndex(session.messages)
-        if (latestUserIndex < 0) return undefined
-        return readTypedUserMessageText(session.messages[latestUserIndex].content)
+        const latestUserIndex = findLastMessageIndexByRole(session.messages, 'user')
+        return latestUserIndex < 0 ? undefined : readTypedUserMessageText(session.messages[latestUserIndex].content)
       },
       buildRequestKey: (sessionRef, runbook, parameterValues) =>
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),
@@ -4149,10 +3623,6 @@ export class AgentRuntimeService {
     return completedCalls
   }
 
-  private async listExecutableRunbooks(): Promise<RunbookRecord[]> {
-    return this.getRunbookGateway().listExecutable()
-  }
-
   private getRunbookStore(): AgentRuntimeRunbookStore {
     if (this.runbookStore === undefined) throw new Error('Runbook authoring is not configured')
     return this.runbookStore
@@ -4166,27 +3636,15 @@ export class AgentRuntimeService {
         throw new Error(`Session not found: ${input.sessionId}`)
       }
     }
-    if (input.incidentThreadId !== undefined && input.incidentThreadId.length > 0) return [...this.sessions.values()].filter((session) => session.incidentThreadId === input.incidentThreadId)
+    if (input.incidentThreadId !== undefined && input.incidentThreadId.length > 0) {
+      return [...this.sessions.values()].filter((session) => session.incidentThreadId === input.incidentThreadId)
+    }
     throw new Error('Runbook authoring proposal lookup requires sessionId or incidentThreadId.')
-  }
-
-  private resolveRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string }): { session: AgentSession; proposal: RunbookAuthoringProposal; proposalIndex: number } {
-    const matches = this.resolveRunbookAuthoringSessions(input).flatMap((session) => {
-      const proposalIndex = session.runbookAuthoringProposals.findIndex((proposal) => proposal.id === input.proposalId)
-      return proposalIndex === -1 ? [] : [{ session, proposal: session.runbookAuthoringProposals[proposalIndex], proposalIndex }]
-    })
-    if (matches.length === 0) throw new Error(`Runbook authoring proposal not found: ${input.proposalId}`)
-    if (matches.length > 1) throw new Error(`Multiple runbook authoring proposals match ${input.proposalId}. Use sessionId.`)
-    return matches[0]
   }
 
   private async resolveRunbookAuthoringProposalWithPersistence(
     input: { sessionId?: string; incidentThreadId?: string; proposalId: string },
-  ): Promise<{
-    session?: AgentSession
-    proposal: RunbookAuthoringProposal
-    proposalIndex: number
-  }> {
+  ): Promise<{ session?: AgentSession; proposal: RunbookAuthoringProposal; proposalIndex: number }> {
     const matches = this.resolveRunbookAuthoringSessions(input).flatMap((session) => {
       const proposalIndex = session.runbookAuthoringProposals.findIndex((proposal) => proposal.id === input.proposalId)
       return proposalIndex === -1 ? [] : [{ session, proposal: session.runbookAuthoringProposals[proposalIndex], proposalIndex }]
@@ -4204,26 +3662,52 @@ export class AgentRuntimeService {
     throw new Error(`Runbook authoring proposal not found: ${input.proposalId}`)
   }
 
-  private async assertLatestRunbookAuthoringProposal(
+  private async findLatestArtifactProposal(
     input: { sessionId?: string; incidentThreadId?: string },
     proposal: RunbookAuthoringProposal,
-  ): Promise<void> {
+  ): Promise<RunbookAuthoringProposal> {
     const persisted = await this.listPersistedRunbookAuthoringProposals(input.incidentThreadId)
     const artifactId = proposal.artifactId ?? proposal.id
     const history = [...persisted, ...this.resolveRunbookAuthoringSessions(input)
       .flatMap((session) => session.runbookAuthoringProposals)
     ].filter((candidate) => (candidate.artifactId ?? candidate.id) === artifactId)
-    const latest = history.reduce((current, candidate) =>
+    return history.reduce((current, candidate) =>
       (candidate.artifactVersion ?? 1) > (current.artifactVersion ?? 1) ? candidate : current,
     proposal)
-    if (latest.id !== proposal.id) {
+  }
+
+  private async resolveLatestRunbookAuthoringProposal(
+    input: { sessionId?: string; incidentThreadId?: string; proposalId: string },
+  ): Promise<{ session?: AgentSession; proposal: RunbookAuthoringProposal; proposalIndex: number }> {
+    const resolved = await this.resolveRunbookAuthoringProposalWithPersistence(input)
+    const latest = await this.findLatestArtifactProposal(input, resolved.proposal)
+    if (latest.id !== resolved.proposal.id) {
       throw new Error('This is an earlier artifact version. Restore it before approving, revising, or rejecting it.')
+    }
+    return resolved
+  }
+
+  private async recordRunbookAuthoringDecision(
+    resolved: { session?: AgentSession; proposalIndex: number },
+    note: Parameters<AgentRuntimeService['appendRunbookAuthoringDecisionNote']>[1],
+  ): Promise<void> {
+    if (resolved.session !== undefined) {
+      resolved.session.runbookAuthoringProposals[resolved.proposalIndex] = note.proposal
+    }
+    await this.authoringProposalStore?.save(note.proposal)
+    if (resolved.session !== undefined) {
+      this.appendRunbookAuthoringDecisionNote(resolved.session, note)
     }
   }
 
-  private async resolveCurrentRunbookForAuthoringApproval(proposal: Extract<RunbookAuthoringProposal, { kind: 'edit_existing_runbook' }>): Promise<RunbookRecord> {
+  private async resolveCurrentRunbookForAuthoringApproval(
+    proposal: Extract<RunbookAuthoringProposal, { kind: 'edit_existing_runbook' }>,
+  ): Promise<RunbookRecord> {
     const runbook = (await this.getRunbookStore().list()).find((item) => item.id === proposal.targetRunbookId)
     if (runbook === undefined) throw new Error(`Runbook not found for authoring approval: ${proposal.targetRunbookId}`)
+    if (getRunbookAuthoringRevisionHash(runbook) !== proposal.targetRevisionHash) {
+      throw new Error('This runbook changed after the authoring proposal was created. Ask the agent to revise the proposal against the latest runbook before approving it.')
+    }
     return runbook
   }
 
@@ -4291,8 +3775,7 @@ export class AgentRuntimeService {
     runbook: RunbookRecord,
     proposal: Extract<RunbookAuthoringProposal, { kind: 'edit_existing_runbook' }>,
   ): Promise<RunbookRecord> {
-    const latest = await this.resolveCurrentRunbookForAuthoringApproval(proposal)
-    if (getRunbookAuthoringRevisionHash(latest) !== proposal.targetRevisionHash) throw new Error('This runbook changed after the authoring proposal was created. Ask the agent to revise the proposal against the latest runbook before approving it.')
+    await this.resolveCurrentRunbookForAuthoringApproval(proposal)
     const metadata = await store.updateMeta({ id: runbook.id, title: runbook.title, description: runbook.description, idleTimeout: runbook.idleTimeout })
     const saved = await store.updateActions({ runbookId: runbook.id, actions: runbook.actions }) ?? metadata
     if (saved === null) throw new Error(`Runbook authoring approval did not save runbook: ${runbook.id}`)
@@ -4347,32 +3830,17 @@ export class AgentRuntimeService {
   }
 
   private shouldDeferRunbookLookupInBatch(
-    session: AgentSession,
+    _session: AgentSession,
     toolCall: ToolCall,
     hasRunbookStartInBatch: boolean,
     runbookStartCompletedInBatch: boolean,
   ): boolean {
-    if (!hasRunbookStartInBatch || toolCall.name !== 'get_runbook_execution') {
+    if (!hasRunbookStartInBatch || toolCall.name !== 'get_runbook_execution' || runbookStartCompletedInBatch) {
       return false
     }
-
     const normalizedArgs = normalizeToolArgs(toolCall.name, toolCall.args)
-    if (normalizedArgs.waitForCompletion === true) {
-      return false
-    }
-    let executionId = ''
-    if (typeof normalizedArgs.executionId === 'string') {
-      executionId = normalizedArgs.executionId.trim()
-    }
-    if (executionId.length > 0) {
-      return false
-    }
-
-    if (!runbookStartCompletedInBatch) {
-      return true
-    }
-
-    return false
+    if (normalizedArgs.waitForCompletion === true) return false
+    return typeof normalizedArgs.executionId !== 'string' || normalizedArgs.executionId.trim().length === 0
   }
 
   private buildDeferredRunbookLookupResult(toolCall: ToolCall): ToolResult {
@@ -4387,62 +3855,26 @@ export class AgentRuntimeService {
     if (typeof normalizedArgs.executionId === 'string' && normalizedArgs.executionId.length > 0) {
       payload.requestedExecutionId = normalizedArgs.executionId
     }
-
-    return {
-      output: JSON.stringify(
-        payload,
-        null,
-        2,
-      ),
-    }
-  }
-
-  private buildRunbookTriggerContext(session: AgentSession): RunbookTriggerContext | undefined {
-    if (session.incidentThreadId === undefined || session.incidentThreadId.length === 0) {
-      return undefined
-    }
-
-    return {
-      entrypoint: 'incident_workspace',
-      incidentThreadId: session.incidentThreadId,
-    }
+    return { output: JSON.stringify(payload, null, 2) }
   }
 
   private buildDeferredRunbookResponse(
     executedToolResults: Array<{ toolCall: ToolCall; result: ToolResult }>,
   ): string | null {
     for (const entry of executedToolResults) {
-      if (
-        entry.result.error !== undefined ||
-        entry.result.output === undefined ||
-        entry.result.output.length === 0
-      ) {
+      if (entry.toolCall.name !== 'get_runbook_execution' || entry.result.error !== undefined || !entry.result.output) {
         continue
       }
-
-      if (entry.toolCall.name === 'get_runbook_execution') {
-        const payload = this.safeParseObject(entry.result.output)
-        const statusValue = readStringProperty(payload, 'status')
-        let status = ''
-        if (statusValue !== null) {
-          status = statusValue.toLowerCase()
-        }
-        if (
-          payload?.repeatBlocked === true &&
-          status !== 'completed' &&
-          status !== 'failed' &&
-          status !== 'cancelled'
-        ) {
-          const runbookTitle = readFirstStringProperty([payload], 'runbookTitle', 'The runbook')
-          return `${runbookTitle} was already checked in this turn and the local executor will not reveal new details until something changes. I’m stopping here to avoid looping. Ask me again later for a fresh status check.`
-        }
-        if (status === 'running' || status === 'pending') {
-          const runbookTitle = readFirstStringProperty([payload], 'runbookTitle', 'The runbook')
-          return `${runbookTitle} is still running after the completion-aware lookup. I’m reporting its latest state without making another lookup in this response.`
-        }
+      const payload = this.safeParseObject(entry.result.output)
+      const status = (readStringProperty(payload, 'status') ?? '').toLowerCase()
+      const runbookTitle = readFirstStringProperty([payload], 'runbookTitle', 'The runbook')
+      if (payload?.repeatBlocked === true && status !== 'completed' && status !== 'failed' && status !== 'cancelled') {
+        return `${runbookTitle} was already checked in this turn and the local executor will not reveal new details until something changes. I’m stopping here to avoid looping. Ask me again later for a fresh status check.`
+      }
+      if (status === 'running' || status === 'pending') {
+        return `${runbookTitle} is still running after the completion-aware lookup. I’m reporting its latest state without making another lookup in this response.`
       }
     }
-
     return null
   }
 
@@ -4507,23 +3939,12 @@ export class AgentRuntimeService {
   }
 
   private buildVisibleRunbookListResult(result: ToolResult): VisibleRunbookToolResult | null {
-    if (result.error !== undefined && result.error.length > 0) {
-      return null
-    }
-
-    if (result.output === undefined || result.output.length === 0) {
-      return null
-    }
-
+    if ((result.error !== undefined && result.error.length > 0) || !result.output) return null
     const payload = this.safeParseObject(result.output)
-    if (payload === null) {
-      return null
-    }
+    if (payload === null) return null
 
     const runbooks = readRecordArrayProperty(payload, 'runbooks')
-    if (runbooks.length === 0) {
-      return { text: 'No runnable runbooks are currently available.' }
-    }
+    if (runbooks.length === 0) return { text: 'No runnable runbooks are currently available.' }
 
     const lines = ['Available runbooks:']
     const dedupeTokens: string[] = []
@@ -4532,7 +3953,6 @@ export class AgentRuntimeService {
       dedupeTokens.push(entry.title)
       lines.push(...entry.lines)
     }
-
     return { text: lines.join('\n'), dedupeTokens }
   }
 
@@ -4548,21 +3968,9 @@ export class AgentRuntimeService {
     result: ToolResult,
     toolName: 'execute_runbook' | 'get_runbook_execution',
   ): VisibleRunbookExecutionData | null {
-    if (result.error !== undefined && result.error.length > 0) {
-      return null
-    }
-
-    if (result.output === undefined || result.output.length === 0) {
-      return null
-    }
-
+    if ((result.error !== undefined && result.error.length > 0) || !result.output) return null
     const payload = this.safeParseObject(result.output)
-    if (payload === null || payload.lookupDeferred === true) {
-      return null
-    }
-    if (payload.repeatBlocked === true) {
-      return null
-    }
+    if (payload === null || payload.lookupDeferred === true || payload.repeatBlocked === true) return null
 
     const executionSummary = readExecutionSummaryRecord(toolName, payload)
     const runbookTitle = readFirstStringProperty([payload, executionSummary], 'runbookTitle', 'Runbook')
@@ -4574,13 +3982,12 @@ export class AgentRuntimeService {
     }
 
     const latestStep = readRecordProperty(executionSummary, 'latestStep')
-    const output = this.readVisibleRunbookExecutionOutput(executionSummary)
     return {
       runbookTitle,
       status,
       executionId,
       latestStep,
-      ...output,
+      ...this.readVisibleRunbookExecutionOutput(executionSummary),
       latestStepError: readNonEmptyTrimmedStringProperty(latestStep, 'errorExcerpt'),
       completedStepCount: readNumberProperty(executionSummary, 'completedStepCount'),
       stepCount: readNumberProperty(executionSummary, 'stepCount'),
@@ -4609,42 +4016,24 @@ export class AgentRuntimeService {
     if (data.completedStepCount !== null && data.stepCount !== null) {
       lines.push(`Steps: ${String(data.completedStepCount)}/${String(data.stepCount)} completed`)
     }
-
     if (data.latestStep !== null) {
-      const latestStepTitle = readFirstStringProperty([data.latestStep], 'title', 'Unknown')
-      const latestStepStatus = readFirstStringProperty([data.latestStep], 'status', 'unknown')
-      lines.push(`Latest step: ${latestStepTitle} (${latestStepStatus})`)
+      const title = readFirstStringProperty([data.latestStep], 'title', 'Unknown')
+      const status = readFirstStringProperty([data.latestStep], 'status', 'unknown')
+      lines.push(`Latest step: ${title} (${status})`)
     }
-
-    if (data.latestStepError !== null) {
-      lines.push(`Error: ${data.latestStepError}`)
-    }
-
-    if (data.finalOutput !== null) {
-      lines.push('', data.finalOutput)
-    }
-
+    if (data.latestStepError !== null) lines.push(`Error: ${data.latestStepError}`)
+    if (data.finalOutput !== null) lines.push('', data.finalOutput)
     if (data.finalOutputTruncated && data.finalOutputLength !== null) {
       lines.push(`\nOutput preview truncated from ${String(data.finalOutputLength)} characters. Open Runbook Results for the full output.`)
     }
-
-    if (data.windowCount > 0) {
-      lines.push('', `Journal windows available: ${String(data.windowCount)}`)
-    }
-
+    if (data.windowCount > 0) lines.push('', `Journal windows available: ${String(data.windowCount)}`)
     lines.push('', '')
 
-    const visibleResult: VisibleRunbookToolResult = {
+    return {
       text: lines.join('\n'),
+      ...(data.finalOutput === null ? {} : { dedupeText: data.finalOutput }),
+      ...(data.executionId.length === 0 ? {} : { executionId: data.executionId }),
     }
-    if (data.finalOutput !== null) {
-      visibleResult.dedupeText = data.finalOutput
-    }
-    if (data.executionId.length > 0) {
-      visibleResult.executionId = data.executionId
-    }
-
-    return visibleResult
   }
 
   private safeParseObject(value: string): JsonObject | null {
@@ -4663,20 +4052,11 @@ export class AgentRuntimeService {
         'Do not assume the tool succeeded. Decide whether to try a different tool or explain the failure.',
       ].join('\n')
     }
-
-    let rawOutput = 'Tool execution completed.'
-    if (result.output !== undefined && result.output.trim().length > 0) {
-      rawOutput = result.output.trim()
-    }
-
-    if (toolCall.name === 'list_runbooks') {
-      return this.buildRunbookListConversationContent(rawOutput)
-    }
-
+    const rawOutput = result.output?.trim() || 'Tool execution completed.'
+    if (toolCall.name === 'list_runbooks') return this.buildRunbookListConversationContent(rawOutput)
     if (toolCall.name === 'execute_runbook' || toolCall.name === 'get_runbook_execution') {
       return this.buildRunbookExecutionConversationContent(toolCall.name, rawOutput)
     }
-
     return [
       `Tool "${toolCall.name}" completed.`,
       rawOutput,
@@ -4685,29 +4065,23 @@ export class AgentRuntimeService {
   }
 
   private buildRunbookListConversationContent(rawOutput: string): string {
-    const payload = this.safeParseObject(rawOutput)
-    const runbooks = readRecordArrayProperty(payload, 'runbooks')
-    if (runbooks.length === 0) {
-      return rawOutput
-    }
+    const runbooks = readRecordArrayProperty(this.safeParseObject(rawOutput), 'runbooks')
+    if (runbooks.length === 0) return rawOutput
 
     const lines = ['Internal runbook list:']
-    for (const runbook of runbooks) {
-      this.appendRunbookListSummary(lines, runbook)
-    }
-    lines.push('Choose only from the exact runbook titles above. Do not invent runbook titles or IDs.', 'Summarize the available runbooks for the user in clean Markdown.')
-
+    for (const runbook of runbooks) this.appendRunbookListSummary(lines, runbook)
+    lines.push(
+      'Choose only from the exact runbook titles above. Do not invent runbook titles or IDs.',
+      'Summarize the available runbooks for the user in clean Markdown.',
+    )
     return lines.join('\n')
   }
 
   private appendRunbookListSummary(lines: string[], runbook: JsonObject): void {
     lines.push(`- ${readFirstStringProperty([runbook], 'title', 'Untitled runbook')}`)
     const description = readNonEmptyTrimmedStringProperty(runbook, 'description')
-    if (description !== null) {
-      lines.push(`  Description: ${description}`)
-    }
+    if (description !== null) lines.push(`  Description: ${description}`)
 
-    const parameters = readRunbookParameterSummaries(runbook)
     const actions = readRecordArrayProperty(runbook, 'actions')
     if (actions.length > 0) {
       lines.push('  Actions:')
@@ -4718,11 +4092,11 @@ export class AgentRuntimeService {
         lines.push(`  - ${id} (${type}: ${title})`)
       }
     }
+    const parameters = readRunbookParameterSummaries(runbook)
     if (parameters.length === 0) {
       lines.push('  Parameters: none.')
       return
     }
-
     lines.push('  Parameters:', ...formatRunbookParameterSummary(parameters).map((parameter) => `  ${parameter}`))
   }
 
@@ -4739,12 +4113,10 @@ export class AgentRuntimeService {
         'Explain the failure to the user. Do not claim the model called execute_runbook.',
       ].join('\n')
     }
-
-    const executionContext = this.buildRunbookExecutionConversationContent('execute_runbook', rawOutput)
     return [
       `BitSentry directly ran the "${runbookTitle}" runbook because the user's message clearly named that exact runbook.`,
       'This was app-owned runbook runtime behavior, not an AI-requested tool call.',
-      executionContext,
+      this.buildRunbookExecutionConversationContent('execute_runbook', rawOutput),
       'Summarize the runbook result for the user in clean Markdown.',
     ].join('\n')
   }
@@ -4757,9 +4129,7 @@ export class AgentRuntimeService {
     const lookupDeferred = readBooleanProperty(payload, 'lookupDeferred')
     const repeatBlocked = readBooleanProperty(payload, 'repeatBlocked') || readBooleanProperty(executionSummary, 'repeatBlocked')
     const derivedJournalTimeWindow = readRunbookTimeWindow(executionSummary?.derivedJournalTimeWindow) ?? undefined
-    const aggregateActionableJournalTimeWindow = readRunbookTimeWindow(
-      executionSummary?.aggregateActionableJournalTimeWindow,
-    ) ?? undefined
+    const aggregateActionableJournalTimeWindow = readRunbookTimeWindow(executionSummary?.aggregateActionableJournalTimeWindow) ?? undefined
     const actionableJournalTimeWindows = readRecordArrayProperty(executionSummary, 'actionableJournalTimeWindows')
       .map(readActionableJournalTimeWindow)
       .filter((window): window is ActionableJournalTimeWindow => window !== null)
@@ -4774,7 +4144,6 @@ export class AgentRuntimeService {
       `- Runbook: ${runbookTitle}`,
       `- Status: ${status}`,
     ]
-
     this.appendRunbookExecutionStepLines(lines, executionSummary)
     this.appendRunbookExecutionOutputLines(lines, executionSummary)
     this.appendRunbookExecutionWindowLines(lines, {
@@ -4791,7 +4160,6 @@ export class AgentRuntimeService {
       shouldInspectStartedRunbook,
     })
     lines.push('Summarize the meaningful status for the user. Do not paste internal status blocks or raw JSON.')
-
     return lines.join('\n')
   }
 
@@ -4804,20 +4172,13 @@ export class AgentRuntimeService {
     }
 
     const steps = readRecordArrayProperty(executionSummary, 'steps')
-    if (steps.length === 0) {
-      return
-    }
+    if (steps.length === 0) return
 
     lines.push('- Steps:')
     for (const step of steps) {
-      let title = readStringProperty(step, 'title')
-      if (title === null) {
-        const order = readNumberProperty(step, 'order')
-        title = 'Step ?'
-        if (order !== null) {
-          title = `Step ${String(order)}`
-        }
-      }
+      const order = readNumberProperty(step, 'order')
+      const fallbackTitle = order === null ? 'Step ?' : `Step ${String(order)}`
+      const title = readStringProperty(step, 'title') ?? fallbackTitle
       const status = readFirstStringProperty([step], 'status', 'unknown')
       lines.push(`  - ${title}: ${status}`)
     }
@@ -4833,12 +4194,10 @@ export class AgentRuntimeService {
         lines.push(`- ${String(issueCount - structuredIssues.length)} more issues remain in Runbook Results.`)
       }
     }
-
     const finalOutputExcerpt = readStringProperty(executionSummary, 'finalOutputExcerpt')
     if (finalOutputExcerpt !== null && structuredIssues.length === 0) {
       lines.push(`- Final output excerpt: ${finalOutputExcerpt}`)
     }
-
     const finalOutputLength = readNumberProperty(executionSummary, 'finalOutputLength')
     if (executionSummary?.finalOutputTruncated === true && finalOutputLength !== null) {
       lines.push(`- The model-visible final output excerpt was truncated from ${String(finalOutputLength)} characters.`)
@@ -4854,15 +4213,13 @@ export class AgentRuntimeService {
       actionableJournalTimeWindows: ActionableJournalTimeWindow[]
     },
   ): void {
-    if (input.derivedJournalTimeWindow !== undefined && input.actionableJournalTimeWindows.length === 0) {
-      lines.push(
-        `- Derived journalctl time window: since="${input.derivedJournalTimeWindow.since}", until="${input.derivedJournalTimeWindow.until}".`,
-        '- For backend log cross-validation, pass this window as execute_runbook.parameterValues to the backend log runbook instead of asking the user for timestamps.',
-      )
-      return
-    }
-
     if (input.actionableJournalTimeWindows.length === 0) {
+      if (input.derivedJournalTimeWindow !== undefined) {
+        lines.push(
+          `- Derived journalctl time window: since="${input.derivedJournalTimeWindow.since}", until="${input.derivedJournalTimeWindow.until}".`,
+          '- For backend log cross-validation, pass this window as execute_runbook.parameterValues to the backend log runbook instead of asking the user for timestamps.',
+        )
+      }
       return
     }
 
@@ -4876,24 +4233,15 @@ export class AgentRuntimeService {
 
     input.actionableJournalTimeWindows.forEach((window, index) => {
       const labelParts: string[] = []
-      if (window.issue !== undefined) {
-        labelParts.push(window.issue)
-      }
-      if (window.timestamp !== undefined) {
-        labelParts.push(`timestamp=${window.timestamp}`)
-      }
-
-      let label = `window ${String(index + 1)}: `
-      if (labelParts.length > 0) {
-        label = `${labelParts.join(', ')}: `
-      }
+      if (window.issue !== undefined) labelParts.push(window.issue)
+      if (window.timestamp !== undefined) labelParts.push(`timestamp=${window.timestamp}`)
+      const label = labelParts.length > 0 ? `${labelParts.join(', ')}: ` : `window ${String(index + 1)}: `
       lines.push(`  - ${label}since="${window.since}", until="${window.until}"`)
     })
 
     const windowCount = readNumberProperty(input.executionSummary, 'actionableJournalTimeWindowCount')
     if (input.executionSummary?.actionableJournalTimeWindowsTruncated === true && windowCount !== null) {
-      const omittedCount = windowCount - input.actionableJournalTimeWindows.length
-      lines.push(`  - ${String(omittedCount)} more windows were omitted from model context.`)
+      lines.push(`  - ${String(windowCount - input.actionableJournalTimeWindows.length)} more windows were omitted from model context.`)
     }
 
     if (input.aggregateActionableJournalTimeWindow !== undefined) {
@@ -4902,7 +4250,6 @@ export class AgentRuntimeService {
       )
       return
     }
-
     lines.push(
       '- For backend log cross-validation, execute the backend log runbook with these exact parameterValues instead of asking the user to paste the table.',
     )
@@ -4924,51 +4271,34 @@ export class AgentRuntimeService {
         '- Call get_runbook_execution once with waitForCompletion: true after the execute_runbook result is available.',
       )
     }
-
     if (input.repeatBlocked) {
       lines.push('- This execution was already checked earlier in the same turn.')
       const reason = readStringProperty(input.payload, 'reason')
-      if (reason !== null) {
-        lines.push(`- Reason: ${reason}`)
-      }
+      if (reason !== null) lines.push(`- Reason: ${reason}`)
       if (input.status === 'completed') {
         lines.push('- Use the completed output already in context to continue the investigation instead of polling it again.')
       } else {
         lines.push('Do not make another non-wait lookup in this response. Use get_runbook_execution with waitForCompletion: true when a completion-aware result is needed.')
       }
     }
-
     if (input.shouldInspectStartedRunbook) {
-      lines.push(
-        '- Call get_runbook_execution once with waitForCompletion: true instead of finalizing from this start acknowledgement alone.',
-      )
+      lines.push('- Call get_runbook_execution once with waitForCompletion: true instead of finalizing from this start acknowledgement alone.')
     }
   }
 
   private rememberJournalTimeWindowParameters(session: AgentSession, execution: RunbookExecutionRecord): void {
-    const timeWindow = extractJournalTimeWindowFromExecution(execution)
-    if (timeWindow === undefined) {
-      session.latestJournalTimeWindowParameters = undefined
-      return
-    }
-
-    session.latestJournalTimeWindowParameters = timeWindow
+    session.latestJournalTimeWindowParameters = extractJournalTimeWindowFromExecution(execution)
   }
 
   private runbookUsesJournalTimeWindow(runbook: RunbookRecord): boolean {
-    return runbook.actions.some((action) => {
-      const command = action.command?.toLowerCase() ?? ''
-      if (action.type !== 'shell' || !command.includes('journalctl')) {
-        return false
-      }
-
-      return (
-        action.parameters?.some((parameter) => {
-          const key = parameter.key.trim().toLowerCase()
-          return key === 'since' || key === 'until'
-        }) ?? false
-      )
-    })
+    return runbook.actions.some((action) =>
+      action.type === 'shell' &&
+      (action.command?.toLowerCase().includes('journalctl') ?? false) &&
+      (action.parameters?.some((p) => {
+        const key = p.key.trim().toLowerCase()
+        return key === 'since' || key === 'until'
+      }) ?? false),
+    )
   }
 
   private resolveRunbookParameterValues(
@@ -4977,51 +4307,25 @@ export class AgentRuntimeService {
     input: ExecuteRunbookHostToolInput,
   ): Record<string, string> | undefined {
     const explicitValues = this.normalizeRunbookParameterValues(input)
-    if (
-      !this.runbookUsesJournalTimeWindow(runbook) ||
-      session.latestJournalTimeWindowParameters === undefined
-    ) {
+    if (!this.runbookUsesJournalTimeWindow(runbook) || session.latestJournalTimeWindowParameters === undefined) {
       return explicitValues
     }
-
-    const mergedValues = {
-      ...session.latestJournalTimeWindowParameters,
-      ...explicitValues,
-    }
-
+    const mergedValues = { ...session.latestJournalTimeWindowParameters, ...explicitValues }
     for (const key of ['since', 'until']) {
       if (typeof mergedValues[key] === 'string' && mergedValues[key].trim().length === 0) {
         mergedValues[key] = session.latestJournalTimeWindowParameters[key] ?? mergedValues[key]
       }
     }
-
-    if (Object.keys(mergedValues).length === 0) {
-      return undefined
-    }
-
-    return mergedValues
+    return Object.keys(mergedValues).length === 0 ? undefined : mergedValues
   }
 
-  private normalizeRunbookParameterValues(
-    input: ExecuteRunbookHostToolInput,
-  ): Record<string, string> | undefined {
+  private normalizeRunbookParameterValues(input: ExecuteRunbookHostToolInput): Record<string, string> | undefined {
     const source = input.parameterValues ?? input.parameters
-    if (source === undefined) {
-      return undefined
-    }
-
+    if (source === undefined) return undefined
     const entries = Object.entries(source).flatMap(([key, value]) => {
       const normalizedKey = key.trim()
-      if (normalizedKey.length === 0 || typeof value !== 'string') {
-        return []
-      }
-      return [[normalizedKey, value] as const]
+      return normalizedKey.length === 0 || typeof value !== 'string' ? [] : [[normalizedKey, value] as const]
     })
-
-    if (entries.length === 0) {
-      return undefined
-    }
-
-    return Object.fromEntries(entries)
+    return entries.length === 0 ? undefined : Object.fromEntries(entries)
   }
 }

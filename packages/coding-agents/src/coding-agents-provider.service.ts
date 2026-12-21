@@ -1,4 +1,5 @@
 import type { JsonObject } from "./json.types.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime } from "@bitsentry-ce/agent-providers/process";
 import { BinaryProbeCache, createCommandInvocation, resolveOpenCodeWindowsBinary } from "@bitsentry-ce/agent-providers/probe";
 import { asRecord } from "@bitsentry-ce/agent-providers";
@@ -191,23 +192,10 @@ function getProviderArgs(
   settings: LocalAiSettings,
   provider: LocalAiProviderKey,
 ): string[] | undefined {
-  if (provider === "codex") return argsArrayOrUndefined(settings.codex.codexArgs);
-  if (provider === "opencode") {
-    return argsArrayOrUndefined(settings.opencode.opencodeArgs);
-  }
-  return undefined;
-}
-
-function argsArrayOrUndefined(args: unknown): string[] | undefined {
-  if (!Array.isArray(args)) return undefined;
-  return args as string[];
-}
-
-function openCodeModelsArgs(args: string[], openCodeMajorVersion: number | undefined): string[] {
-  if (openCodeMajorVersion !== undefined && openCodeMajorVersion >= 2) {
-    return [...args, "models", "--standalone"];
-  }
-  return [...args, "models"];
+  let raw: unknown
+  if (provider === "codex") raw = settings.codex.codexArgs
+  else if (provider === "opencode") raw = settings.opencode.opencodeArgs
+  return Array.isArray(raw) ? (raw as string[]) : undefined
 }
 
 function runOpenCodeModelsCommand(
@@ -215,23 +203,22 @@ function runOpenCodeModelsCommand(
   args: string[],
   openCodeMajorVersion: number | undefined,
 ): Promise<{ stdout: string; stderr: string }> {
+  const commandArgs = [...args, "models"];
+  if (openCodeMajorVersion !== undefined && openCodeMajorVersion >= 2) {
+    commandArgs.push("--standalone");
+  }
   return new Promise((resolve, reject) => {
-    const invocation = createCommandInvocation(
-      resolveOpenCodeWindowsBinary(binaryPath),
-      openCodeModelsArgs(args, openCodeMajorVersion),
-    );
+    const invocation = createCommandInvocation(resolveOpenCodeWindowsBinary(binaryPath), commandArgs);
     getAgentProcessRuntime().execFile(
       invocation.command,
       invocation.args,
-      {
-        timeout: 10_000,
-        env: createCodingAgentsProcessEnv(process.env),
-      },
+      { timeout: 10_000, env: createCodingAgentsProcessEnv(process.env) },
       (error, stdout, stderr) => {
         if (error !== null) {
           let message = error instanceof Error ? error.message : "OpenCode models command failed";
-          if (stderr.trim().length > 0 && !message.includes(stderr.trim())) {
-            message = `${message}\n${stderr.trim()}`;
+          const trimmedStderr = stderr.trim();
+          if (trimmedStderr.length > 0 && !message.includes(trimmedStderr)) {
+            message = `${message}\n${trimmedStderr}`;
           }
           reject(new Error(message));
           return;
@@ -239,16 +226,6 @@ function runOpenCodeModelsCommand(
         resolve({ stdout, stderr });
       },
     );
-  });
-}
-
-function isOpenCodeDatabaseLockedError(error: unknown): boolean {
-  return error instanceof Error && /\bdatabase is locked\b/i.test(error.message);
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
   });
 }
 
@@ -403,6 +380,19 @@ export class CodingAgentsProviderService {
     }
 
     return entry.probe;
+  }
+
+  async getCachedResolvedBinary(provider: LocalAiProviderKey): Promise<string | null> {
+    const settings = getProviderSettings(this.settings, provider);
+    const entry = this.binaryProbeCache.getCached(
+      provider,
+      settings.binaryPath,
+      getProviderArgs(this.settings, provider),
+    );
+    if (entry === undefined || !entry.probe.installed || entry.probe.status === "error" || entry.resolvedBinaryPath === null) {
+      return null;
+    }
+    return (await this.binaryProbeCache.isFresh(entry)) ? entry.resolvedBinaryPath : null;
   }
 
   async detect(
@@ -741,9 +731,27 @@ export class CodingAgentsProviderService {
     );
   }
 
+  private resolveBinaryForModelList(provider: "opencode" | "codex", configuredPath: string): Promise<string | null> {
+    if (this.dependencies.detectBinary === undefined) {
+      const settings = getProviderSettings(this.settings, provider);
+      const entry = this.binaryProbeCache.getCached(
+        provider,
+        settings.binaryPath,
+        getProviderArgs(this.settings, provider),
+      );
+      if (entry !== undefined && entry.probe.installed && entry.probe.status !== "error" && entry.resolvedBinaryPath !== null) {
+        const resolved = entry.resolvedBinaryPath;
+        return this.binaryProbeCache.isFresh(entry).then((fresh) =>
+          fresh ? resolved : detectBinary(provider, configuredPath),
+        );
+      }
+    }
+    return (this.dependencies.detectBinary ?? detectBinary)(provider, configuredPath);
+  }
+
   private async loadOpenCodeModels(): Promise<string[]> {
     try {
-      const detected = await (this.dependencies.detectBinary ?? detectBinary)(
+      const detected = await this.resolveBinaryForModelList(
         "opencode",
         this.settings.opencode.binaryPath,
       );
@@ -777,13 +785,13 @@ export class CodingAgentsProviderService {
   ): Promise<{ stdout: string; stderr: string }> {
     let lastError: unknown;
     for (const delayMs of [0, ...OPEN_CODE_MODELS_LOCK_RETRY_DELAYS_MS]) {
-      if (delayMs > 0) await wait(delayMs);
+      if (delayMs > 0) await delay(delayMs);
 
       try {
         return await runOpenCodeModelsCommand(binaryPath, args, this.probedOpenCodeMajorVersion());
       } catch (err) {
         lastError = err;
-        if (!isOpenCodeDatabaseLockedError(err)) throw err;
+        if (!(err instanceof Error && /\bdatabase is locked\b/i.test(err.message))) throw err;
       }
     }
 
@@ -807,7 +815,7 @@ export class CodingAgentsProviderService {
     let client: CodexAppServerClient | undefined;
     try {
       const os = await import("os");
-      const detected = await (this.dependencies.detectBinary ?? detectBinary)(
+      const detected = await this.resolveBinaryForModelList(
         "codex",
         this.settings.codex.binaryPath,
       );

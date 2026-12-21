@@ -25,6 +25,7 @@ export interface DesktopAgentUsageDependencies {
   localAiProvider: {
     getSettings(): LocalAiSettings
     probe(provider: AgentProviderKey): Promise<CLIProbeResult>
+    getCachedResolvedBinary?(provider: AgentProviderKey): Promise<string | null>
   }
   userDataPath: string
   openExternal(url: string): Promise<void>
@@ -48,7 +49,8 @@ const SETTINGS_KEYS = {
 export function createDesktopAgentUsage(dependencies: DesktopAgentUsageDependencies): DesktopAgentUsage {
   const { localAiProvider } = dependencies
   const configuredBinary = (provider: AgentProviderKey): string => localAiProvider.getSettings()[SETTINGS_KEYS[provider]].binaryPath
-  const resolveBinary = (provider: AgentProviderKey): Promise<string | null> => detectBinary(provider, configuredBinary(provider))
+  const resolveBinary = async (provider: AgentProviderKey): Promise<string | null> =>
+    (await localAiProvider.getCachedResolvedBinary?.(provider)) ?? detectBinary(provider, configuredBinary(provider))
 
   const access = new UsageAccessStore(dependencies.db)
   const limits = new AgentLimitsService({
