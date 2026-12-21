@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { DbClient } from "../src/features/desktop/desktop-database-client";
+import { DbClient, type DbRow } from "../src/features/desktop/desktop-database-client";
 import { SqliteErrorEventsRepositoryAdapter } from "../src/features/error-sources/desktop-sqlite-error-events.adapter";
 import { SqliteErrorIssuesRepositoryAdapter } from "../src/features/error-sources/desktop-sqlite-error-issues.adapter";
 
@@ -195,7 +195,7 @@ describe("DbClient model delegates", () => {
     expect(projected).toEqual([{ key: "k1" }]);
   });
 
-  it("serializes concurrent $transaction calls and commits/rolls back $transactionSync atomically", async () => {
+  it("serializes concurrent $transaction calls, rejects re-entry, and coordinates $batchSync/$executeBatch", async () => {
     await Promise.all([
       db.$transaction(async () => {
         await db.globalVariable.create({ data: { id: "t1", key: "tx1", value: "1", secure: false } });
@@ -209,13 +209,66 @@ describe("DbClient model delegates", () => {
 
     expect(await db.globalVariable.count()).toBe(2);
 
-    expect(() =>
-      db.$transactionSync(() => {
+    await expect(
+      db.$transaction(async () => {
+        await db.$transaction(async () => undefined);
+      }),
+    ).rejects.toThrow("Cannot start a nested DbClient.$transaction");
+
+    await expect(
+      db.$transaction(async () => {
+        await db.$executeBatch([
+          {
+            sql: `INSERT INTO "GlobalVariable" ("id", "key", "value", "secure", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)`,
+            parameters: ["nested-batch", "nested-key", "v", 0, "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"],
+          },
+        ]);
+        throw new Error("rollback outer");
+      }),
+    ).rejects.toThrow("rollback outer");
+    expect(await db.globalVariable.findUnique({ where: { id: "nested-batch" } })).toBeNull();
+
+    await expect(
+      db.$batchSync(() => {
         void db.globalVariable.create({ data: { id: "t3", key: "tx3", value: "3", secure: false } });
         throw new Error("rollback sync");
       }),
-    ).toThrow("rollback sync");
+    ).rejects.toThrow("rollback sync");
     expect(await db.globalVariable.findUnique({ where: { id: "t3" } })).toBeNull();
+
+    let releaseOuter!: () => void;
+    const outerGate = new Promise<void>((resolve) => {
+      releaseOuter = resolve;
+    });
+    let batchFinishedBeforeOuter = false;
+    const outerTx = db.$transaction(async () => {
+      await db.globalVariable.create({ data: { id: "outer-tx", key: "outer-k", value: "v", secure: false } });
+      await outerGate;
+      throw new Error("outer failed");
+    });
+    await Promise.resolve();
+    const concurrentBatch = db.$executeBatch([
+      {
+        sql: `INSERT INTO "GlobalVariable" ("id", "key", "value", "secure", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)`,
+        parameters: ["surviving-batch", "survive-k", "ok", 0, "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"],
+      },
+    ]).then(() => {
+      batchFinishedBeforeOuter = true;
+    });
+    await Promise.resolve();
+    expect(batchFinishedBeforeOuter).toBe(false);
+    releaseOuter();
+    await expect(outerTx).rejects.toThrow("outer failed");
+    await concurrentBatch;
+    expect(await db.globalVariable.findUnique({ where: { id: "outer-tx" } })).toBeNull();
+    expect(await db.globalVariable.findUnique({ where: { id: "surviving-batch" } }))
+      .toMatchObject({ id: "surviving-batch", value: "ok" });
+  });
+
+  it("rejects non-SQLite object or array values on write instead of coercing to NULL", async () => {
+    const invalidRow: DbRow = { id: "bad", key: "bad", secure: false };
+    Reflect.set(invalidRow, "value", { nested: true });
+    await expect(db.globalVariable.create({ data: invalidRow })).rejects.toThrow(TypeError);
   });
 
   it("batches issue and event upserts synchronously alongside concurrent transactions", async () => {

@@ -350,8 +350,8 @@ it("does not execute another action after observing another owner's terminal sta
   await service.destroy();
 });
 
-it("reuses cached redacted terminal steps and invalidates when step identity or error changes", () => {
-  const redactor = new SecureRedactor([{ namespace: "param", key: "token", value: "s3cr3t" }]);
+it("reuses cached redacted terminal steps and invalidates on in-place or identity mutations", () => {
+  const redactor = new SecureRedactor([{ namespace: "params", key: "token", value: "s3cr3t" }]);
   const redactSpy = vi.spyOn(redactor, "redact");
   const cache = new Map<number, CachedRedactedExecutionStep>();
   const completedStep = {
@@ -376,6 +376,7 @@ it("reuses cached redacted terminal steps and invalidates when step identity or 
     runbookId: "rb-1",
     runbookRevisionNumber: 1,
     runbookTitle: "Cache test",
+    source: "manual",
     status: "running",
     startedAt: "2026-08-03T00:00:00.000Z",
     steps: [completedStep, runningStep],
@@ -392,8 +393,23 @@ it("reuses cached redacted terminal steps and invalidates when step identity or 
   expect(second.steps[1].output).toBe("chunk 2 [secure:token]");
   expect(redactSpy).toHaveBeenCalledTimes(5);
 
-  snapshot.steps[0] = { ...completedStep, output: "replaced s3cr3t" };
-  const third = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
-  expect(third.steps[0]).not.toBe(first.steps[0]);
-  expect(third.steps[0].output).toBe("replaced [secure:token]");
+  const cancelledStep: RunbookExecutionRecord["steps"][number] = {
+    actionId: "a3",
+    order: 3,
+    type: "shell",
+    title: "Step 3",
+    status: "cancelled",
+    output: "partial s3cr3t",
+    completedAt: "2026-08-03T00:00:06.000Z",
+  };
+  snapshot.steps = [cancelledStep];
+  const beforeTail = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(beforeTail.steps[0].output).toBe("partial [secure:token]");
+
+  cancelledStep.output = "partial s3cr3t + tail s3cr3t";
+  cancelledStep.metadata = { outputTruncated: true };
+  const afterTail = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(afterTail.steps[0]).not.toBe(beforeTail.steps[0]);
+  expect(afterTail.steps[0].output).toBe("partial [secure:token] + tail [secure:token]");
+  expect(afterTail.steps[0].metadata).toEqual({ outputTruncated: true });
 });

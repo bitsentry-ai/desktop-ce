@@ -47,13 +47,36 @@ export function cloneExecutionSnapshot(
 
 export interface CachedRedactedExecutionStep {
   readonly source: RunbookExecutionSnapshotStep;
+  readonly status: RunbookExecutionSnapshotStep["status"];
   readonly completedAt?: string;
   readonly error?: string;
+  readonly output?: string;
+  readonly metadata?: RunbookExecutionSnapshotStep["metadata"];
+  readonly structuredOutput?: RunbookExecutionSnapshotStep["structuredOutput"];
+  readonly input?: RunbookExecutionSnapshotStep["input"];
+  readonly streamDeltas?: RunbookExecutionSnapshotStep["streamDeltas"];
   readonly redacted: RunbookExecutionSnapshotStep;
 }
 
 function isTerminalStepStatus(status: RunbookExecutionSnapshotStep["status"]): boolean {
   return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function isCacheEntryFresh(
+  cached: CachedRedactedExecutionStep,
+  step: RunbookExecutionSnapshotStep,
+): boolean {
+  return (
+    cached.source === step &&
+    cached.status === step.status &&
+    cached.completedAt === step.completedAt &&
+    cached.error === step.error &&
+    cached.output === step.output &&
+    cached.metadata === step.metadata &&
+    cached.structuredOutput === step.structuredOutput &&
+    cached.input === step.input &&
+    cached.streamDeltas === step.streamDeltas
+  );
 }
 
 function redactStepWithCache(
@@ -64,19 +87,20 @@ function redactStepWithCache(
 ): RunbookExecutionSnapshotStep {
   if (cache !== undefined && isTerminalStepStatus(step.status)) {
     const cached = cache.get(index);
-    if (
-      cached !== undefined &&
-      cached.source === step &&
-      cached.completedAt === step.completedAt &&
-      cached.error === step.error
-    ) {
+    if (cached !== undefined && isCacheEntryFresh(cached, step)) {
       return cached.redacted;
     }
     const redacted = redactor.redact(step);
     cache.set(index, {
       source: step,
+      status: step.status,
       completedAt: step.completedAt,
       error: step.error,
+      output: step.output,
+      metadata: step.metadata,
+      structuredOutput: step.structuredOutput,
+      input: step.input,
+      streamDeltas: step.streamDeltas,
       redacted,
     });
     return redacted;

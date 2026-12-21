@@ -1,6 +1,7 @@
 import { retireDesktopTables } from './desktop-retirement'
 import { SqliteWorker } from './desktop-database-worker'
 import BetterSqlite3 from 'better-sqlite3'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'crypto'
 
 type SqliteParameter = string | number | bigint | Buffer | null
@@ -344,6 +345,16 @@ function toSqliteParam(value: unknown): SqliteParameter {
   return null
 }
 
+function toWriteParam(value: unknown): SqliteParameter {
+  if (value === null || value === undefined) return null
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'boolean') return value ? 1 : 0
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || Buffer.isBuffer(value)) {
+    return value
+  }
+  throw new TypeError(`Unsupported SQLite write parameter type: ${typeof value}`)
+}
+
 function isPlainObject(value: WhereInput[string] | ColumnFilter | WhereInput): value is DbRow {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
 }
@@ -551,6 +562,7 @@ export class DbClient {
   private readonly statements = new Map<string, BetterSqlite3.Statement>()
   private transactionQueue: Promise<void> = Promise.resolve()
   private asyncTransactionDepth = 0
+  private readonly inAsyncTransaction = new AsyncLocalStorage<boolean>()
 
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')
@@ -645,11 +657,10 @@ export class DbClient {
     })
   }
 
-  $transactionSync<T>(operation: () => T): T {
-    return this.sqlite.transaction(operation).immediate()
-  }
-
   async $batchSync<T>(operation: () => T): Promise<T> {
+    if (this.inAsyncTransaction.getStore() === true) {
+      return this.sqlite.transaction(operation)()
+    }
     if (this.asyncTransactionDepth === 0 && !this.sqlite.inTransaction) {
       return this.sqlite.transaction(operation).immediate()
     }
@@ -667,6 +678,9 @@ export class DbClient {
   }
 
   async $transaction<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.inAsyncTransaction.getStore() === true) {
+      throw new Error('Cannot start a nested DbClient.$transaction')
+    }
     const previous = this.transactionQueue
     let release!: () => void
     this.transactionQueue = new Promise<void>((resolve) => {
@@ -677,7 +691,7 @@ export class DbClient {
     try {
       this.sqlite.exec('BEGIN IMMEDIATE')
       try {
-        const result = await operation()
+        const result = await this.inAsyncTransaction.run(true, operation)
         this.sqlite.exec('COMMIT')
         return result
       } catch (error) {
@@ -761,7 +775,7 @@ export class DbClient {
     const spec = modelTables[model]
     const prepared = prepareFields(spec, args.data)
     applyCreateDefaults(model, spec, prepared)
-    const params = spec.columns.map((column) => toSqliteParam(prepared[column]))
+    const params = spec.columns.map((column) => toWriteParam(prepared[column]))
     const rows = this.prepareCached(spec.insertSql).all(...params) as DbRow[]
     const created = rows[0]
     if (created === undefined) throw new Error(`${model}.create failed to fetch inserted row`)
@@ -784,7 +798,7 @@ export class DbClient {
     const entries = Object.entries(prepared)
     if (entries.length === 0) return this.findFirst(model, { where })
     const setClause = entries.map(([col]) => `${quoteId(col)} = ?`).join(', ')
-    const params = [...entries.map(([, val]) => toSqliteParam(val)), ...whereClause.params]
+    const params = [...entries.map(([, val]) => toWriteParam(val)), ...whereClause.params]
     const sqlText = `UPDATE ${spec.quotedName} SET ${setClause} WHERE ${whereClause.sql} RETURNING ${spec.selectAllSql}`
     const rows = this.prepare(sqlText, whereClause.cacheable).all(...params) as DbRow[]
     return rows[0] === undefined ? null : hydrateRow(spec, rows[0])
@@ -800,7 +814,7 @@ export class DbClient {
     const entries = Object.entries(prepared)
     const whereClause = buildWhereClause(spec, args.where)
     const setClause = entries.map(([col]) => `${quoteId(col)} = ?`).join(', ')
-    const params = [...entries.map(([, val]) => toSqliteParam(val)), ...(whereClause?.params ?? [])]
+    const params = [...entries.map(([, val]) => toWriteParam(val)), ...(whereClause?.params ?? [])]
     const sqlText = appendWhere(`UPDATE ${spec.quotedName} SET ${setClause}`, whereClause)
     return { count: this.prepare(sqlText, whereClause?.cacheable ?? true).run(...params).changes }
   }

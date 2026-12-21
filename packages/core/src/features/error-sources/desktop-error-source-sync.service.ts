@@ -30,7 +30,7 @@ import {
   buildPluginAuthFromSource,
   readOptionalString,
   readPluginEventBatch,
-  readPluginIssueBatch,
+  readValidatedPluginIssueBatch as readPluginIssueBatch,
   readSourcePluginId,
 } from "./desktop-error-source-plugin-helpers";
 

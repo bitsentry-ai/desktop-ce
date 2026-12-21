@@ -1181,38 +1181,38 @@ export class DesktopRunbookStore {
     payload: JsonInputObject | DesktopRunbookActionsUpdate,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
-    const current = await this.getRunbookOrThrow(runbookId);
     let actionInputs: JsonInputObject[] = [];
     if (Array.isArray(payload.actions)) {
       actionInputs = payload.actions.map((action) => asObject(action));
     }
-    const now = new Date().toISOString();
 
-    const nextActions = actionInputs.map((action, index) =>
-      parseIncomingRunbookAction(action, {
-        id: asString(action.id, current.actions[index]?.id ?? randomUUID()),
-        type: current.actions[index]?.type,
-      }),
-    );
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const now = new Date().toISOString();
+      const nextActions = actionInputs.map((action, index) =>
+        parseIncomingRunbookAction(action, {
+          id: asString(action.id, current.actions[index]?.id ?? randomUUID()),
+          type: current.actions[index]?.type,
+        }),
+      );
 
-    const updated = await this.withTransaction(async () => {
       await this.db.runbookAction.deleteMany({ where: { runbookId } });
+      const storedActions: DesktopRunbookActionRecord[] = [];
       for (let index = 0; index < nextActions.length; index += 1) {
         const action = nextActions[index];
-        await this.db.runbookAction.create({
-          data: {
-            id: action.id,
-            runbookId,
-            sortOrder: index,
-            ...toStoredRunbookActionData(action, now),
-            createdAt: now,
-          },
-        });
+        const rowData = {
+          id: action.id,
+          runbookId,
+          sortOrder: index,
+          ...toStoredRunbookActionData(action, now),
+          createdAt: now,
+        };
+        await this.db.runbookAction.create({ data: rowData });
+        storedActions.push(toRunbookAction(rowData));
       }
-      return this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      return toRunbookRecord(updated, storedActions);
     });
-
-    return toRunbookRecord(updated, nextActions);
   }
 
   async saveAction(
@@ -1221,57 +1221,55 @@ export class DesktopRunbookStore {
     const runbookId = asString(payload.runbookId);
     const action = asObject(payload.action);
     const actionId = asString(action.id);
-    const current = await this.getRunbookOrThrow(runbookId);
-    const existingIndex = current.actions.findIndex((item) => item.id === actionId);
-    const now = new Date().toISOString();
 
-    if (existingIndex !== -1) {
-      const existing = current.actions[existingIndex];
-      const nextAction = parseIncomingRunbookAction(action, {
-        id: actionId,
-        type: existing.type,
-      });
-      const updated = await this.withTransaction(async () => {
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const existingIndex = current.actions.findIndex((item) => item.id === actionId);
+      const now = new Date().toISOString();
+
+      if (existingIndex !== -1) {
+        const existing = current.actions[existingIndex];
+        const nextAction = parseIncomingRunbookAction(action, {
+          id: actionId,
+          type: existing.type,
+        });
+        const storedData = toStoredRunbookActionData(nextAction, now);
         await this.db.runbookAction.update({
           where: { id: actionId, runbookId },
-          data: toStoredRunbookActionData(nextAction, now),
+          data: storedData,
         });
-        return this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
-      });
-      const nextActions = [...current.actions];
-      nextActions[existingIndex] = nextAction;
-      return toRunbookRecord(updated, nextActions);
-    }
+        const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+        const nextActions = [...current.actions];
+        nextActions[existingIndex] = toRunbookAction({ ...storedData, id: actionId });
+        return toRunbookRecord(updated, nextActions);
+      }
 
-    const requestedSortOrder = Number(action.sortOrder);
-    const nextAction = parseIncomingRunbookAction(action, { id: actionId });
-    let insertAt = current.actions.length;
-    if (Number.isFinite(requestedSortOrder)) {
-      insertAt = Math.max(0, Math.min(current.actions.length, requestedSortOrder));
-    }
+      const requestedSortOrder = Number(action.sortOrder);
+      const nextAction = parseIncomingRunbookAction(action, { id: actionId });
+      let insertAt = current.actions.length;
+      if (Number.isFinite(requestedSortOrder)) {
+        insertAt = Math.max(0, Math.min(current.actions.length, requestedSortOrder));
+      }
 
-    const updated = await this.withTransaction(async () => {
       for (let index = current.actions.length - 1; index >= insertAt; index -= 1) {
         await this.db.runbookAction.update({
           where: { id: current.actions[index].id, runbookId },
           data: { sortOrder: index + 1, updatedAt: now },
         });
       }
-      await this.db.runbookAction.create({
-        data: {
-          id: actionId,
-          runbookId,
-          sortOrder: insertAt,
-          ...toStoredRunbookActionData(nextAction, now),
-          createdAt: now,
-        },
-      });
-      return this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const rowData = {
+        id: actionId,
+        runbookId,
+        sortOrder: insertAt,
+        ...toStoredRunbookActionData(nextAction, now),
+        createdAt: now,
+      };
+      await this.db.runbookAction.create({ data: rowData });
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const nextActions = [...current.actions];
+      nextActions.splice(insertAt, 0, toRunbookAction(rowData));
+      return toRunbookRecord(updated, nextActions);
     });
-
-    const nextActions = [...current.actions];
-    nextActions.splice(insertAt, 0, nextAction);
-    return toRunbookRecord(updated, nextActions);
   }
 
   async deleteAction(
@@ -1279,12 +1277,13 @@ export class DesktopRunbookStore {
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const actionId = asString(payload.actionId);
-    const current = await this.getRunbookOrThrow(runbookId);
-    const targetIndex = current.actions.findIndex((action) => action.id === actionId);
-    if (targetIndex === -1) return current;
 
-    const now = new Date().toISOString();
-    const updated = await this.withTransaction(async () => {
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const targetIndex = current.actions.findIndex((action) => action.id === actionId);
+      if (targetIndex === -1) return current;
+
+      const now = new Date().toISOString();
       await this.db.runbookAction.delete({ where: { id: actionId, runbookId } });
       for (let index = targetIndex + 1; index < current.actions.length; index += 1) {
         await this.db.runbookAction.update({
@@ -1292,11 +1291,10 @@ export class DesktopRunbookStore {
           data: { sortOrder: index - 1, updatedAt: now },
         });
       }
-      return this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const nextActions = current.actions.filter((_, index) => index !== targetIndex);
+      return toRunbookRecord(updated, nextActions);
     });
-
-    const nextActions = current.actions.filter((_, index) => index !== targetIndex);
-    return toRunbookRecord(updated, nextActions);
   }
 
   async reorderActions(
@@ -1307,38 +1305,38 @@ export class DesktopRunbookStore {
     if (Array.isArray(payload.actionIdsInOrder)) {
       actionIdsInOrder = payload.actionIdsInOrder.map((item) => String(item));
     }
-    const current = await this.getRunbookOrThrow(runbookId);
-    const currentIds = current.actions.map((action) => action.id);
 
-    if (
-      actionIdsInOrder.length !== currentIds.length ||
-      currentIds.some((id) => !actionIdsInOrder.includes(id))
-    ) {
-      throw new Error(
-        "Runbook action reorder payload does not match current runbook actions",
-      );
-    }
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const currentIds = current.actions.map((action) => action.id);
 
-    if (currentIds.every((id, index) => actionIdsInOrder[index] === id)) {
-      return current;
-    }
+      if (
+        actionIdsInOrder.length !== currentIds.length ||
+        currentIds.some((id) => !actionIdsInOrder.includes(id))
+      ) {
+        throw new Error(
+          "Runbook action reorder payload does not match current runbook actions",
+        );
+      }
 
-    const now = new Date().toISOString();
-    const updated = await this.withTransaction(async () => {
+      if (currentIds.every((id, index) => actionIdsInOrder[index] === id)) {
+        return current;
+      }
+
+      const now = new Date().toISOString();
       for (let index = 0; index < actionIdsInOrder.length; index += 1) {
         await this.db.runbookAction.update({
           where: { id: actionIdsInOrder[index], runbookId },
           data: { sortOrder: index, updatedAt: now },
         });
       }
-      return this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const byId = new Map(current.actions.map((action) => [action.id, action]));
+      const reordered = actionIdsInOrder
+        .map((id) => byId.get(id))
+        .filter((action): action is DesktopRunbookActionRecord => action !== undefined);
+      return toRunbookRecord(updated, reordered);
     });
-
-    const byId = new Map(current.actions.map((action) => [action.id, action]));
-    const reordered = actionIdsInOrder
-      .map((id) => byId.get(id))
-      .filter((action): action is DesktopRunbookActionRecord => action !== undefined);
-    return toRunbookRecord(updated, reordered);
   }
 
   async remove(payload: JsonInputObject): Promise<{ ok: true }> {

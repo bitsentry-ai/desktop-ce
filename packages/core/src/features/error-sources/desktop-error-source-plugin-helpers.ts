@@ -107,17 +107,28 @@ export function buildGenericPluginQueryInput(args: {
 }
 
 export function readPluginIssueBatch(data: unknown): {
-  issues: JsonObject[];
+  issues: unknown[];
   hasMore: boolean;
   nextCursor?: string;
 } | null {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return null;
   const record = data as { issues?: unknown; hasMore?: unknown; nextCursor?: unknown };
   if (!Array.isArray(record.issues)) return null;
-  const issues = record.issues.filter((item): item is JsonObject => isJsonObject(item));
   const nextCursor = readOptionalString(record.nextCursor);
-  const page = { issues, hasMore: record.hasMore === true };
+  const page = { issues: record.issues, hasMore: record.hasMore === true };
   return nextCursor !== null ? { ...page, nextCursor } : page;
+}
+
+export function readValidatedPluginIssueBatch(data: unknown): {
+  issues: JsonObject[];
+  hasMore: boolean;
+  nextCursor?: string;
+} | null {
+  const page = readPluginIssueBatch(data);
+  if (page === null) return null;
+  const issues = page.issues.filter((item): item is JsonObject => isJsonObject(item));
+  const validated = { issues, hasMore: page.hasMore };
+  return page.nextCursor !== undefined ? { ...validated, nextCursor: page.nextCursor } : validated;
 }
 
 export function readPluginEventBatch(data: unknown): {
