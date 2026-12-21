@@ -7,7 +7,7 @@ const COPY_ATTEMPTS = 3
 
 type CopySqliteFile = (source: string, target: string) => Promise<void>
 
-function isMissing(error: unknown): boolean {
+export function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 

@@ -1,4 +1,4 @@
-import { asFiniteNumber, asRecord, asString, type JsonObject, type ProviderStreamDelta } from '../types.js'
+import { asArray, asFiniteNumber, asRecord, asString, type JsonObject, type ProviderStreamDelta } from '../types.js'
 import type {
   AcpNormalizedToolStatus,
   AcpSessionEvent,
@@ -9,14 +9,6 @@ import type {
 const MAX_TOOL_CALL_IDENTITIES = 256
 const MAX_CONTENT_TEXT_CHARS = 65_536
 const TEXTY_TOOL_CONTENT_TYPES = new Set(['content', 'text', 'markdown', 'stdout', 'stderr'])
-
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
-}
-
-function hasOwn(record: JsonObject, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(record, key)
-}
 
 function capString(value: string): string {
   return value.length > MAX_CONTENT_TEXT_CHARS ? value.slice(0, MAX_CONTENT_TEXT_CHARS) : value
@@ -153,7 +145,7 @@ export class AcpToolCallRegistry {
       title: asString(update.title) ?? previous?.title,
       kind: asString(update.kind) ?? previous?.kind,
       status: asString(update.status) ?? previous?.status,
-      hasRawInput: previous?.hasRawInput === true || hasOwn(update, 'rawInput'),
+      hasRawInput: previous?.hasRawInput === true || Object.hasOwn(update, 'rawInput'),
       ...(mergedLocations === undefined ? {} : { locations: mergedLocations }),
     }
     identities.delete(toolCallId)

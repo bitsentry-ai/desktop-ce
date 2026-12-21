@@ -3,8 +3,8 @@ import path from 'node:path'
 import { z } from 'zod'
 import type { AgentLimitWindow } from '@bitsentry-ce/core/features/agent-usage'
 import { openCodeDataDirectory, type OpenCodeSqliteQuery } from '../usage/opencode-usage-reader.js'
-import { withPrivateSqliteCopy } from '../usage/with-private-sqlite-copy.js'
-import { unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { isMissing, withPrivateSqliteCopy } from '../usage/with-private-sqlite-copy.js'
+import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/zen/go/v1/usage'
 const OPENCODE_GO_HOST = 'opencode.ai'
@@ -43,10 +43,6 @@ export interface OpenCodeGoLimitsReaderOptions {
   fetch?: LimitsFetch
   /** Reads a text file, or resolves undefined when it does not exist. */
   readTextFile?: (filePath: string) => Promise<string | undefined>
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 async function readTextFileIfPresent(filePath: string): Promise<string | undefined> {
@@ -221,10 +217,6 @@ function parseUsageReply(text: string): UsageReply | undefined {
   } catch {
     return undefined
   }
-}
-
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value))
 }
 
 function mapUsageReply(reply: UsageReply): ProviderLimitsResult {

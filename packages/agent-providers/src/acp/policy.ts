@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
-import { asRecord, asString, type AccessLevel, type JsonObject } from '../types.js'
+import { asArray, asRecord, asString, type AccessLevel, type JsonObject } from '../types.js'
 import type { AcpToolCallRegistry } from './normalizer.js'
 import type {
   AcpPermissionOption,
@@ -58,14 +58,6 @@ export interface AcpPermissionPolicyOptions {
   customDecider?: (
     request: AcpPermissionRequestInfo,
   ) => Promise<AcpPermissionResponse | undefined> | AcpPermissionResponse | undefined
-}
-
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
-}
-
-function hasOwn(record: JsonObject, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(record, key)
 }
 
 function normalizeKnownKind(value: unknown): AcpToolKind | undefined {
@@ -164,7 +156,7 @@ export function parseAcpPermissionRequest(
   // Security: v2 `subject.type === 'command'` must ALWAYS be classified as `execute`
   // regardless of any self-declared `kind` in the untrusted agent payload.
   const kind = isV2Command ? 'execute' : explicitKind
-  const hasRawInput = (active !== undefined && hasOwn(active, 'rawInput')) || remembered?.hasRawInput === true
+  const hasRawInput = (active !== undefined && Object.hasOwn(active, 'rawInput')) || remembered?.hasRawInput === true
   const rawInput = asRecord(active?.rawInput)
   const locations = extractRequestLocations(active)
   const mergedLocations = locations.length > 0 ? locations : (remembered?.locations ?? [])

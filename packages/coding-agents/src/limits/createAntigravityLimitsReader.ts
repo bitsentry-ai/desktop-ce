@@ -4,7 +4,7 @@ import type { AgentLimitWindow } from '@bitsentry-ce/core/features/agent-usage'
 import { compareSemver, createCommandInvocation, parseSemver } from '@bitsentry-ce/agent-providers/probe'
 import { getAgentProcessRuntime, terminateProcessTree } from '@bitsentry-ce/agent-providers/process'
 import { agentCliEnv } from '../accounts/agent-cli-env.js'
-import { unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const USAGE_COMMAND_MIN_VERSION = '1.5.22'
 const DEFAULT_USAGE_TIMEOUT_MS = 15_000
@@ -50,10 +50,6 @@ interface UsageRun {
   stdout: string
   stderr: string
   outcome: 'exited' | 'timed_out' | 'too_much_output' | 'broken'
-}
-
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value))
 }
 
 function resetTime(value: string | undefined): string | null {

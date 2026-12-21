@@ -161,6 +161,10 @@ export function asRecord(value: unknown): JsonObject | undefined {
   return value as JsonObject
 }
 
+export function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
 export function asNonEmptyString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()

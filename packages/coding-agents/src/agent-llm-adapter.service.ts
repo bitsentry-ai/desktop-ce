@@ -28,6 +28,7 @@ import {
   type AgentToolResultEnvelope,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
+import { asRecord } from '@bitsentry-ce/agent-providers'
 import { codingAgentsLogger as log } from './logger.js'
 import {
   getCatalogModel,
@@ -156,13 +157,6 @@ export interface LocalAiProviderPort {
 
 type LocalAiAccessLevel = Parameters<LocalAiProviderPort['execute']>[6]
 
-function resolveAgentLocalAiAccessLevel(
-  _providerKey: LocalAiProviderKey,
-  accessLevel: LocalAiAccessLevel,
-): LocalAiAccessLevel {
-  return accessLevel ?? 'auto-accept-edits'
-}
-
 export interface ChatImageAttachment {
   type: 'image'
   name: string
@@ -202,6 +196,11 @@ export type ToolCall = AgentToolCall
 export interface LlmToolDefinition {
   name: string
   description: string
+  /**
+   * Shared and cached across turns: the agent runtime compiles each tool schema once, and the Gemini
+   * adapter caches its sanitized copy by this object's identity. Treat it as read-only; copy it before
+   * changing it.
+   */
   inputSchema: ToolJsonSchema
 }
 
@@ -271,15 +270,7 @@ function isLlmProviderKey(value: string): value is LlmProviderKey {
 }
 
 function isLocalAiProviderKey(providerKey: LlmProviderKey): providerKey is LocalAiProviderKey {
-  switch (providerKey) {
-    case 'claude_code':
-    case 'codex':
-    case 'opencode':
-    case 'antigravity':
-      return true
-    default:
-      return false
-  }
+  return CLI_PROVIDER_RESOLUTION_ORDER.includes(providerKey)
 }
 
 function isUsableOpenCodeFreeModel(model: string): boolean {
@@ -582,18 +573,6 @@ function toGeminiParts(content: string | ChatContentPart[]): Array<JsonObject> {
   })
 }
 
-function flattenMessageText(m: ChatMessage): string {
-  if (typeof m.content === 'string') return `[${m.role}]: ${m.content}`
-  if (Array.isArray(m.content)) {
-    const text = m.content
-      .filter((part): part is Extract<ChatContentPart, { type: 'text' }> => part.type === 'text')
-      .map((part) => part.text)
-      .join('\n')
-    return `[${m.role}]: ${text}`
-  }
-  return `[${m.role}]: `
-}
-
 function createNativeToolCall(value: unknown, providerLabel: string): ToolCall | null {
   const parsed = agentToolCallSchema.safeParse(value)
   if (parsed.success) return parsed.data
@@ -845,15 +824,8 @@ function logEffortEvidence(
   provider: string,
   model: string,
   endpoint: string,
-  serializedRequestBody: string,
+  requestBody: unknown,
 ): void {
-  let requestBody: unknown
-  try {
-    requestBody = JSON.parse(serializedRequestBody) as unknown
-  } catch {
-    requestBody = undefined
-  }
-
   const effortParameters: Array<{ name: string; path: readonly string[] }> = [
     { name: 'reasoning_effort', path: ['reasoning_effort'] },
     { name: 'reasoning.effort', path: ['reasoning', 'effort'] },
@@ -872,6 +844,30 @@ function logEffortEvidence(
     effort,
     parameter: matchedParameter?.name ?? null,
   })
+}
+
+async function postProviderJson(request: {
+  url: string
+  headers: HeadersInit
+  requestBody: unknown
+  signal: AbortSignal
+  providerLabel: string
+  provider: string
+  model: string
+  endpoint: string
+}): Promise<Response> {
+  logEffortEvidence(request.provider, request.model, request.endpoint, request.requestBody)
+  const response = await fetch(request.url, {
+    method: 'POST',
+    headers: request.headers,
+    body: JSON.stringify(request.requestBody),
+    signal: request.signal,
+  })
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw new Error(formatProviderHttpError(request.providerLabel, response, body))
+  }
+  return response
 }
 
 function logCliEffortEvidence(
@@ -978,10 +974,6 @@ const GEMINI_SCHEMA_ALLOWED_KEYS = new Set([
   'pattern',
 ])
 
-function isRecord(value: unknown): value is JsonObject {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 function decodeJsonPointerPart(part: string): string {
   return part.replaceAll('~1', '/').replaceAll('~0', '~')
 }
@@ -998,13 +990,7 @@ function resolveGeminiSchemaReference(
     .slice(2)
     .split('/')
     .map(decodeJsonPointerPart)
-    .reduce<JsonValue | undefined>((value, part) => {
-      if (!isRecord(value)) {
-        return undefined
-      }
-
-      return value[part]
-    }, root)
+    .reduce<JsonValue | undefined>((value, part) => asRecord(value)?.[part], root)
 }
 
 function sanitizeGeminiSchema(
@@ -1059,6 +1045,16 @@ function sanitizeGeminiSchema(
   }
 
   return visit(root, new Set()) as JsonObject
+}
+
+const geminiSchemaCache = new WeakMap<ToolJsonSchema, JsonObject>()
+
+function toCachedGeminiSchema(schema: ToolJsonSchema): JsonObject {
+  const cached = geminiSchemaCache.get(schema)
+  if (cached !== undefined) return cached
+  const sanitized = sanitizeGeminiSchema(schema)
+  geminiSchemaCache.set(schema, sanitized)
+  return sanitized
 }
 
 function getGeminiTools(
@@ -1328,7 +1324,7 @@ export class AgentLlmAdapterService {
       input.signal.addEventListener('abort', onAbort, { once: true })
     }
 
-    const accessLevel = resolveAgentLocalAiAccessLevel(providerKey, input.accessLevel)
+    const accessLevel: LocalAiAccessLevel = input.accessLevel ?? 'auto-accept-edits'
 
     const toolProtocol = input.hostToolContext === undefined ? 'none' : 'mcp'
     logCliEffortEvidence(providerKey, model, input.traitValues)
@@ -1363,8 +1359,7 @@ export class AgentLlmAdapterService {
     // transcripts are deliberately excluded from this text-only replay.
     return input.messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
-      .map((message) => ({ ...message, toolCalls: undefined }))
-      .map(flattenMessageText)
+      .map((message) => `[${message.role}]: ${normalizeTextContent(message.content)}`)
       .join('\n')
   }
 
@@ -1472,20 +1467,16 @@ export class AgentLlmAdapterService {
       ...getOpenAiCompletionLimitParams(input.providerKey, 4096),
       ...reasoningParams,
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence(input.providerKey, model, endpoint, serializedRequestBody)
-
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
+    const response = await postProviderJson({
+      url: `${baseUrl}/chat/completions`,
       headers,
-      body: serializedRequestBody,
+      requestBody,
       signal,
+      providerLabel: 'LLM',
+      provider: input.providerKey,
+      model,
+      endpoint,
     })
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('LLM', response, body))
-    }
 
     if (response.body !== null && hasEventStreamContentType(response)) {
       return this.readOpenAiStreamingResponse(response.body, onDelta, input.providerKey, model)
@@ -1519,22 +1510,19 @@ export class AgentLlmAdapterService {
       reasoning: { effort: reasoningEffort },
       max_output_tokens: 4096,
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence(input.providerKey, model, endpoint, serializedRequestBody)
-    const response = await fetch(`${baseUrl}/responses`, {
-      method: 'POST',
+    const response = await postProviderJson({
+      url: `${baseUrl}/responses`,
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: serializedRequestBody,
+      requestBody,
       signal,
+      providerLabel: 'LLM',
+      provider: input.providerKey,
+      model,
+      endpoint,
     })
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('LLM', response, body))
-    }
 
     return this.readOpenAiResponsesResponse(response, input.providerKey, model)
   }
@@ -1757,24 +1745,20 @@ export class AgentLlmAdapterService {
         getEffortTrait(input.traitValues),
       ),
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence('anthropic', model, endpoint, serializedRequestBody)
-
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: 'POST',
+    const response = await postProviderJson({
+      url: `${baseUrl}/v1/messages`,
       headers: {
         'x-api-key': apiKey,
         'Content-Type': 'application/json',
         'anthropic-version': '2023-06-01',
       },
-      body: serializedRequestBody,
+      requestBody,
       signal,
+      providerLabel: 'Anthropic',
+      provider: 'anthropic',
+      model,
+      endpoint,
     })
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('Anthropic', response, body))
-    }
 
     const data = await response.json() as {
       content?: Array<{
@@ -1875,7 +1859,7 @@ export class AgentLlmAdapterService {
     const functionDeclarations = tools?.map(tool => ({
       name: tool.name,
       description: tool.description,
-      parameters: sanitizeGeminiSchema(tool.inputSchema),
+      parameters: toCachedGeminiSchema(tool.inputSchema),
     }))
 
     const endpoint = `/v1beta/models/${model}:generateContent`
@@ -1889,23 +1873,16 @@ export class AgentLlmAdapterService {
         input.traitValues,
       ),
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence('gemini', model, endpoint, serializedRequestBody)
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: serializedRequestBody,
-        signal,
-      },
-    )
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('Gemini', response, body))
-    }
+    const response = await postProviderJson({
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      headers: { 'Content-Type': 'application/json' },
+      requestBody,
+      signal,
+      providerLabel: 'Gemini',
+      provider: 'gemini',
+      model,
+      endpoint,
+    })
 
     const data = await response.json() as {
       candidates?: Array<{

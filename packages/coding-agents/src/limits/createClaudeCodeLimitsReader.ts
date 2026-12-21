@@ -6,7 +6,7 @@ import type { AgentAccountDetails } from '../accounts/agent-account-details.js'
 import { claudeCliEnv } from '../accounts/agent-cli-env.js'
 import { createCommandInvocation } from '@bitsentry-ce/agent-providers/probe'
 import { getAgentProcessRuntime, terminateProcessTree } from '@bitsentry-ce/agent-providers/process'
-import { unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const FIVE_HOURS_MINUTES = 5 * 60
 const WEEK_MINUTES = 7 * 24 * 60
@@ -57,10 +57,6 @@ const controlResponseSchema = z.object({
   type: z.literal('control_response'),
   response: z.object({ subtype: z.string(), request_id: z.string(), response: z.unknown().optional() }),
 })
-
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value))
-}
 
 function isoOrNull(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null

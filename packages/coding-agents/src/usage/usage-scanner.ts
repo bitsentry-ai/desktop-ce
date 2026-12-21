@@ -17,7 +17,7 @@ import {
   type OpenCodeSqliteQuery,
 } from './opencode-usage-reader.js'
 import type { UsageFileScan, UsageScanCache } from './usage-scan-cache.js'
-import { withPrivateSqliteCopy } from './with-private-sqlite-copy.js'
+import { isMissing, withPrivateSqliteCopy } from './with-private-sqlite-copy.js'
 
 const FILE_SCAN_CONCURRENCY = 4
 const DAY_MS = 86_400_000
@@ -42,10 +42,6 @@ export interface UsageScanContext {
 
 function historyCutoffMs(context: UsageScanContext): number {
   return context.nowMs - LONGEST_RANGE_DAYS_PLUS_TIME_ZONE_DAY * DAY_MS
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 async function isDirectory(directory: string): Promise<boolean> {

@@ -6,7 +6,7 @@ import {
   type CodexAccountSession,
   type OpenCodexAccountSession,
 } from '../accounts/codex-account-session.js'
-import { unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
+import { clampPercent, unavailableLimits, type ProviderLimitsReader, type ProviderLimitsResult } from './agent-limits.service.js'
 
 const DAY_MINUTES = 24 * 60
 const WEEK_MINUTES = 7 * DAY_MINUTES
@@ -51,10 +51,6 @@ function windowKind(minutes: number | null, fallback: AgentLimitWindowKind): Age
 function isoFromSeconds(seconds: number | null | undefined): string | null {
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null
   return new Date(seconds * 1000).toISOString()
-}
-
-function clampPercent(value: number): number {
-  return Math.min(100, Math.max(0, value))
 }
 
 function mapWindow(id: string, window: z.infer<typeof codexLimitWindowSchema>, fallback: AgentLimitWindowKind): AgentLimitWindow {

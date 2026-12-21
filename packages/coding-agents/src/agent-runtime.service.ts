@@ -15,6 +15,7 @@ import { extractIntegrationResources } from "@bitsentry-ce/core/features/plugins
 import { codingAgentsLogger as log } from './logger.js'
 import { createHash, randomUUID } from 'crypto'
 import { zodToJsonSchema } from '@alcyone-labs/zod-to-json-schema'
+import type { z } from 'zod'
 import { getErrorMessage } from '@bitsentry-ce/core'
 import type { AgentEventPayload, AgentIteration, AgentQueuedMessage, AgentSnapshotReply, AgentThreadSnapshot, ChatMessage as ThreadChatMessage, ComposerAttachment, ToolCallCard } from '@bitsentry-ce/components/chat/types'
 import {
@@ -123,8 +124,24 @@ export interface AgentRuntimeWindow {
   }
 }
 
+/**
+ * The model adapter the runtime calls each loop iteration. The tool `inputSchema` objects it receives are
+ * compiled once and shared across turns, so an adapter must not change them in place.
+ */
 export type AgentRuntimeLlmAdapter = Pick<AgentLlmAdapterService, 'chatWithTools'>
 export type AgentRuntimeRunbookGateway = RunbookGateway
+type ToolSchemaSource = ReturnType<typeof getAllToolDefinitions>[number]['inputSchema'] | z.ZodType
+
+const toolJsonSchemaCache = new WeakMap<ToolSchemaSource, ToolJsonSchema>()
+
+function toCachedToolJsonSchema(schema: ToolSchemaSource): ToolJsonSchema {
+  const cached = toolJsonSchemaCache.get(schema)
+  if (cached !== undefined) return cached
+  const compiled = zodToJsonSchema(schema as never)
+  toolJsonSchemaCache.set(schema, compiled)
+  return compiled
+}
+
 export interface AgentRuntimeRunbookStore {
   list(): Promise<RunbookRecord[]>
   create(payload: {
@@ -250,10 +267,7 @@ const INCIDENT_TIMESTAMP_PATTERN =
   /\b\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z| UTC|[+-]\d\d:?\d\d)?\b/g
 
 function readUnknownRecord(value: unknown): JsonObject | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return null
-  }
-
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   return value as JsonObject
 }
 
@@ -1889,20 +1903,12 @@ function formatRunbookParameterSummary(
 
 function readStringProperty(record: JsonObject | null, key: string): string | null {
   const value = record?.[key]
-  if (typeof value !== 'string') {
-    return null
-  }
-
-  return value
+  return typeof value === 'string' ? value : null
 }
 
 function readNumberProperty(record: JsonObject | null, key: string): number | null {
   const value = record?.[key]
-  if (typeof value !== 'number') {
-    return null
-  }
-
-  return value
+  return typeof value === 'number' ? value : null
 }
 
 function readBooleanProperty(record: JsonObject | null, key: string): boolean {
@@ -1910,17 +1916,8 @@ function readBooleanProperty(record: JsonObject | null, key: string): boolean {
 }
 
 function readNonEmptyTrimmedStringProperty(record: JsonObject | null, key: string): string | null {
-  const value = readStringProperty(record, key)
-  if (value === null) {
-    return null
-  }
-
-  const trimmed = value.trim()
-  if (trimmed.length === 0) {
-    return null
-  }
-
-  return trimmed
+  const trimmed = readStringProperty(record, key)?.trim()
+  return trimmed === undefined || trimmed.length === 0 ? null : trimmed
 }
 
 function readRecordProperty(record: JsonObject | null, key: string): JsonObject | null {
@@ -1929,18 +1926,8 @@ function readRecordProperty(record: JsonObject | null, key: string): JsonObject 
 
 function readRecordArrayProperty(record: JsonObject | null, key: string): Array<JsonObject> {
   const value = record?.[key]
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  return value.flatMap((item) => {
-    const parsed = readUnknownRecord(item)
-    if (parsed === null) {
-      return []
-    }
-
-    return [parsed]
-  })
+  if (!Array.isArray(value)) return []
+  return value.map((item) => readUnknownRecord(item)).filter((item): item is JsonObject => item !== null)
 }
 
 type RunbookParameterSummary = {
@@ -2005,11 +1992,8 @@ function readFirstStringProperty(
 ): string {
   for (const record of records) {
     const value = readStringProperty(record, key)
-    if (value !== null) {
-      return value
-    }
+    if (value !== null) return value
   }
-
   return fallback
 }
 
@@ -2726,7 +2710,7 @@ export class AgentRuntimeService {
       .map((tool) => ({
         name: tool.name,
         description: tool.description,
-        inputSchema: zodToJsonSchema(tool.inputSchema as never),
+        inputSchema: toCachedToolJsonSchema(tool.inputSchema),
       }))
       .concat(this.getDynamicToolDefinitions())
   }
@@ -3937,7 +3921,7 @@ export class AgentRuntimeService {
     return getHostTools().map((tool) => ({
       name: tool.name,
       description: tool.description,
-      inputSchema: zodToJsonSchema(tool.argsSchema as never),
+      inputSchema: toCachedToolJsonSchema(tool.argsSchema),
     }))
   }
 

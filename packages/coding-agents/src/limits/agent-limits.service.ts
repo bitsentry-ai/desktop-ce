@@ -38,6 +38,10 @@ const DEFAULT_TIMEOUT_MS = 20_000
 const DEFAULT_MAX_AGE_MS = 5 * 60_000
 const DEFAULT_MIN_INTERVAL_MS = 60_000
 
+export function clampPercent(value: number): number {
+  return Math.min(100, Math.max(0, value))
+}
+
 /** The provider's limits as unavailable, with the reason the user sees, or a notice more specific than the reason's. */
 export function unavailableLimits(reason: AgentLimitsUnavailableReason, notice?: AgentNoticeCode): ProviderLimitsResult {
   const code = {
