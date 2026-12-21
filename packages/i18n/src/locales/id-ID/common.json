@@ -524,6 +524,8 @@
   "common.incidents.reviseExistingRunbookProposal": "Revisi proposal runbook jenis edit {{proposalId}}: {{requestedEdit}}. Kirim propose_runbook_edit yang direvisi untuk runbook target yang sama {{targetRunbookId}}.",
   "common.incidents.runbookEditProposal": "Proposal edit runbook",
   "common.incidents.savedAs": "Disimpan sebagai {{title}}",
+  "common.incidents.savedAsDraftNeedsReview": "Disimpan sebagai draf. Langkah ini baru bisa dijalankan setelah dikirim untuk ditinjau di halaman Runbook dan disetujui oleh approver yang tidak menulisnya.",
+  "common.incidents.savedReadyToRun": "Siap dijalankan. Setiap langkah hanya membaca, jadi tidak perlu ditinjau.",
   "common.incidents.scrollToBottom": "Gulir ke bawah",
   "common.incidents.selectModel": "Pilih model",
   "common.incidents.sendMessage": "Kirim pesan",
