@@ -1,9 +1,1 @@
-{
-  "agents.activity.configurationCheck": "配置检查",
-  "agents.activity.detectedUnusualPortScanning": "检测到来自 IP 203.0.113.42 的异常端口扫描活动",
-  "agents.activity.failedToCompleteDeepScan": "未能完成数据库服务器深度扫描——发生超时",
-  "agents.activity.verifiedFirewallRules": "已验证网络边界设备上的防火墙规则",
-  "agents.agents.failedToDeleteAgent": "删除智能体失败：{{errorMessage}}",
-  "agents.agents.failedToLoadAgents": "智能体加载失败：",
-  "agents.agents.failedToUpdateAgent": "更新智能体失败：{{errorMessage}}"
-}
+{}

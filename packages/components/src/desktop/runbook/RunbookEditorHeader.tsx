@@ -1,48 +1,20 @@
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
-import {
-  useCallback,
-  useRef,
-  useState,
-  type ComponentProps,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  History,
-  Hourglass,
-  MoreHorizontal,
-  Play,
-  SquarePen,
-  Trash2,
-  Upload,
-} from "../../icons";
+import { useCallback, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+import { AlertTriangle, Check, ChevronDown, History, Hourglass, MoreHorizontal, Play, SquarePen, Trash2, Upload } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../../ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
 import type { RunbookRecord } from "../../services";
 import { RUNBOOK_ICON_BUTTON_CLASS } from "./runbookButtonStyles";
-import type {
-  IdleTimeoutPreset,
-  RunbookMetadataIssues,
-  TranslationFn,
-} from "./types";
+import type { IdleTimeoutPreset, RunbookMetadataIssues, TranslationFn } from "./types";
 
-/** "Show more" sits on its own line under the clamped description, so no sentence fades out under it; "Show less" follows the full text. */
 const DESCRIPTION_TOGGLE_CLASS =
   "rounded-sm text-xs font-medium leading-[18px] text-foreground/80 underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const MENU_ITEM_CLASS = "gap-2 max-sm:min-h-11";
+const LINE_BREAKS = /[\r\n]+/g;
+const NO_MENU_ACTIONS: readonly RunbookHeaderMenuAction[] = [];
 
-/** An infrequent runbook action shown among the header's secondary actions. */
 export type RunbookHeaderMenuAction = {
   id: string;
   label: string;
@@ -66,62 +38,60 @@ type RunbookEditorHeaderProps = {
   onRun: () => void;
   onDelete: () => void;
   onCreateRunbook: () => void;
-  /** Compact execution controls grouped with the timeout picker. */
   extraActions?: ReactNode;
-  /** Extra infrequent actions listed after Export in the ⋯ menu. */
   overflowActions?: readonly RunbookHeaderMenuAction[];
   t: TranslationFn;
 };
-
-const LINE_BREAKS = /[\r\n]+/g;
 
 function singleLine(value: string): string {
   return value.replace(LINE_BREAKS, " ");
 }
 
 function preventLineBreak(event: KeyboardEvent<HTMLTextAreaElement>) {
-  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-    event.preventDefault();
-  }
+  if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
 }
 
 function AutoGrowTextarea({ className, mirrorClassName, value, ...props }: ComponentProps<"textarea"> & { mirrorClassName?: string }) {
-  const mirrorValue = String(value ?? "") + "\n";
-  return <span className="grid min-w-0">
-    <textarea {...props} value={value} className={cn("col-start-1 row-start-1 min-w-0 resize-none", className)} />
-    <span aria-hidden className={cn("pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words", mirrorClassName ?? className)}>{mirrorValue}</span>
-  </span>;
+  return (
+    <span className="grid min-w-0">
+      <textarea {...props} value={value} className={cn("col-start-1 row-start-1 min-w-0 resize-none", className)} />
+      <span aria-hidden className={cn("pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words", mirrorClassName ?? className)}>
+        {`${String(value ?? "")}\n`}
+      </span>
+    </span>
+  );
 }
 
-function MetadataWarning({
-  metaIssues,
-  t,
+function HeaderIconButton({
+  label,
+  tooltip,
+  onClick,
+  icon,
+  dataTour,
+  disabled = false,
 }: {
-  metaIssues: RunbookMetadataIssues;
-  t: TranslationFn;
+  label: string;
+  tooltip?: string;
+  onClick: () => void;
+  icon: ReactNode;
+  dataTour?: string;
+  disabled?: boolean;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span
-          role="img"
-          aria-label={t("runbooks.runbook.runbookMetadataWarning")}
-          className="mt-0.5 flex size-5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
+        <button
+          type="button"
+          data-tour={dataTour}
+          onClick={onClick}
+          aria-label={label}
+          disabled={disabled}
+          className={cn(RUNBOOK_ICON_BUTTON_CLASS, disabled && "disabled:cursor-not-allowed disabled:opacity-50")}
         >
-          <AlertTriangle size={16} aria-hidden="true" />
-        </span>
+          {icon}
+        </button>
       </TooltipTrigger>
-      <TooltipContent side="bottom" align="start" className="max-w-xs">
-        <p className="font-medium">
-          {t("runbooks.runbook.botMayNotDetectThis")}
-        </p>
-        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
-          {metaIssues.titleIssue !== null && <li>{metaIssues.titleIssue}</li>}
-          {metaIssues.descriptionIssue !== null && (
-            <li>{metaIssues.descriptionIssue}</li>
-          )}
-        </ul>
-      </TooltipContent>
+      <TooltipContent side="bottom">{tooltip !== undefined && tooltip !== "" ? tooltip : label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -133,15 +103,7 @@ function IdleTimeoutPicker({
   onIdleTimeoutChange,
   t,
   disabledTitle,
-}: Pick<
-  RunbookEditorHeaderProps,
-  | "currentTimeoutMinutes"
-  | "currentTimeoutLabel"
-  | "idleTimeoutPresets"
-  | "onIdleTimeoutChange"
-  | "t"
-> & {
-  /** Set when the member may not change the runbook; disables the picker and explains why. */
+}: Pick<RunbookEditorHeaderProps, "currentTimeoutMinutes" | "currentTimeoutLabel" | "idleTimeoutPresets" | "onIdleTimeoutChange" | "t"> & {
   disabledTitle?: string;
 }) {
   return (
@@ -158,113 +120,30 @@ function IdleTimeoutPicker({
             >
               <Hourglass size={12} aria-hidden="true" />
               <span>
-                {/* The tightest header keeps only the value; the button's
-                    aria-label still names the setting. */}
-                <span className="[@container(max-width:27.99rem)]:sr-only">
-                  {t("runbooks.runbook.timeout")}{" "}
-                </span>
+                <span className="[@container(max-width:27.99rem)]:sr-only">{t("runbooks.runbook.timeout")} </span>
                 {currentTimeoutLabel}
               </span>
               <ChevronDown size={12} aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {t("runbooks.runbook.executionIdleTimeout_2")}
-        </TooltipContent>
+        <TooltipContent side="bottom">{t("runbooks.runbook.executionIdleTimeout")}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-40">
         <div className="px-2 pb-1.5 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
           {t("runbooks.runbook.idleTimeout")}
         </div>
-        {idleTimeoutPresets.map((preset) => {
-          const selected = currentTimeoutMinutes === preset.value;
-          return (
-            <DropdownMenuItem
-              key={preset.value}
-              onSelect={() => {
-                onIdleTimeoutChange(preset.value);
-              }}
-              className="flex items-center justify-between"
-            >
-              <span>{preset.label}</span>
-              {selected && <Check size={12} />}
-            </DropdownMenuItem>
-          );
-        })}
+        {idleTimeoutPresets.map((preset) => (
+          <DropdownMenuItem key={preset.value} onSelect={() => { onIdleTimeoutChange(preset.value); }} className="flex items-center justify-between">
+            <span>{preset.label}</span>
+            {currentTimeoutMinutes === preset.value && <Check size={12} />}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-type HeaderIconButtonProps = {
-  label: string;
-  onClick: () => void;
-  icon: ReactNode;
-  dataTour?: string;
-};
-
-function HeaderIconButton({
-  label,
-  onClick,
-  icon,
-  dataTour,
-}: HeaderIconButtonProps) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          data-tour={dataTour}
-          onClick={onClick}
-          aria-label={label}
-          className={RUNBOOK_ICON_BUTTON_CLASS}
-        >
-          {icon}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * "New runbook" as a compact icon button beside History: on a runbook's own page it is a secondary action, so it
- * gives its width to the title and execution controls. The tooltip and accessible name spell it out.
- */
-function NewRunbookButton({
-  onCreateRunbook,
-  t,
-  disabledTitle,
-}: Pick<RunbookEditorHeaderProps, "onCreateRunbook" | "t"> & { disabledTitle?: string }) {
-  const label = t("runbooks.runbook.newRunbook");
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          data-tour="runbooks-new-btn"
-          onClick={onCreateRunbook}
-          aria-label={label}
-          disabled={disabledTitle !== undefined}
-          className={cn(RUNBOOK_ICON_BUTTON_CLASS, "disabled:cursor-not-allowed disabled:opacity-50")}
-        >
-          <SquarePen size={14} aria-hidden="true" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">
-        {disabledTitle !== undefined && disabledTitle !== "" ? disabledTitle : label}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-const MENU_ITEM_CLASS = "gap-2 max-sm:min-h-11";
-
-/**
- * The ⋯ menu, at every header width: export actions first, then Delete on its
- * own after a separator so the destructive action never sits beside Run.
- */
 function RunbookOverflowMenu({
   onExport,
   onDelete,
@@ -275,22 +154,15 @@ function RunbookOverflowMenu({
   writeDisabledTitle,
 }: Pick<RunbookEditorHeaderProps, "onExport" | "onDelete" | "onOpenResults" | "onCreateRunbook" | "t"> & {
   overflowActions: readonly RunbookHeaderMenuAction[];
-  /** Set when the member may not change runbooks: New runbook and Delete are disabled with this reason. */
   writeDisabledTitle?: string;
 }) {
   const label = t("runbooks.runbook.moreRunbookActions");
-  // Non-modal so the delete confirmation dialog can take focus right after
-  // the menu closes without fighting the menu's pointer lock.
   return (
     <DropdownMenu modal={false}>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={label}
-              className={RUNBOOK_ICON_BUTTON_CLASS}
-            >
+            <button type="button" aria-label={label} className={RUNBOOK_ICON_BUTTON_CLASS}>
               <MoreHorizontal size={15} aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
@@ -298,17 +170,11 @@ function RunbookOverflowMenu({
         <TooltipContent side="bottom">{label}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="min-w-52">
-        {/* Below 640px History and New runbook live here instead of in the toolbar. */}
         <DropdownMenuItem onSelect={onOpenResults} className={cn(MENU_ITEM_CLASS, "sm:hidden")}>
           <History size={14} aria-hidden="true" />
           {t("runbooks.runbook.viewRunbookResultHistory")}
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={onCreateRunbook}
-          disabled={writeDisabledTitle !== undefined}
-          title={writeDisabledTitle}
-          className={cn(MENU_ITEM_CLASS, "sm:hidden")}
-        >
+        <DropdownMenuItem onSelect={onCreateRunbook} disabled={writeDisabledTitle !== undefined} title={writeDisabledTitle} className={cn(MENU_ITEM_CLASS, "sm:hidden")}>
           <SquarePen size={14} aria-hidden="true" />
           {t("runbooks.runbook.newRunbook")}
         </DropdownMenuItem>
@@ -317,11 +183,7 @@ function RunbookOverflowMenu({
           {t("runbooks.runbook.exportRunbook")}
         </DropdownMenuItem>
         {overflowActions.map((action) => (
-          <DropdownMenuItem
-            key={action.id}
-            onSelect={action.onSelect}
-            className={MENU_ITEM_CLASS}
-          >
+          <DropdownMenuItem key={action.id} onSelect={action.onSelect} className={MENU_ITEM_CLASS}>
             {action.icon}
             {action.label}
           </DropdownMenuItem>
@@ -331,10 +193,7 @@ function RunbookOverflowMenu({
           onSelect={onDelete}
           disabled={writeDisabledTitle !== undefined}
           title={writeDisabledTitle}
-          className={cn(
-            MENU_ITEM_CLASS,
-            "text-destructive focus:bg-destructive/10 focus:text-destructive",
-          )}
+          className={cn(MENU_ITEM_CLASS, "text-destructive focus:bg-destructive/10 focus:text-destructive")}
         >
           <Trash2 size={14} aria-hidden="true" />
           {t("runbooks.runbook.deleteRunbook")}
@@ -344,11 +203,6 @@ function RunbookOverflowMenu({
   );
 }
 
-/**
- * The description reads as up to two clamped lines; focusing it (click or
- * Tab) swaps in the textarea so the full text can be edited. When the clamp
- * hides text, a "Show more" button under it expands the description in place.
- */
 function DescriptionField({
   value,
   onChange,
@@ -391,40 +245,21 @@ function DescriptionField({
           <p
             aria-hidden="true"
             title={expanded ? undefined : value}
-            onClick={() => {
-              ref.current?.focus();
-            }}
-            className={cn(
-              "max-w-[48rem] cursor-text break-words text-sm leading-5 text-muted-foreground",
-              !expanded && "line-clamp-2 max-sm:line-clamp-1",
-            )}
+            onClick={() => { ref.current?.focus(); }}
+            className={cn("max-w-[48rem] cursor-text break-words text-sm leading-5 text-muted-foreground", !expanded && "line-clamp-2 max-sm:line-clamp-1")}
           >
             {value}
           </p>
           <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{value}</span>
           {!expanded && clamped && (
-            <button
-              type="button"
-              aria-expanded={false}
-              onClick={() => {
-                setExpanded(true);
-              }}
-              className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}
-            >
+            <button type="button" aria-expanded={false} onClick={() => { setExpanded(true); }} className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}>
               {t("runbooks.runbook.showFullDescription")}
             </button>
           )}
         </div>
       )}
       {showPreview && expanded && (
-        <button
-          type="button"
-          aria-expanded
-          onClick={() => {
-            setExpanded(false);
-          }}
-          className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}
-        >
+        <button type="button" aria-expanded onClick={() => { setExpanded(false); }} className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}>
           {t("runbooks.runbook.showShortDescription")}
         </button>
       )}
@@ -432,31 +267,19 @@ function DescriptionField({
         ref={ref}
         rows={1}
         value={value}
-        onChange={(event) => {
-          onChange(singleLine(event.target.value));
-        }}
+        onChange={(event) => { onChange(singleLine(event.target.value)); }}
         onKeyDown={preventLineBreak}
         readOnly={readOnly}
-        onFocus={() => {
-          setEditing(true);
-        }}
-        onBlur={() => {
-          setEditing(false);
-          onBlur();
-        }}
+        onFocus={() => { setEditing(true); }}
+        onBlur={() => { setEditing(false); onBlur(); }}
         aria-label={t("runbooks.runbook.addADescription")}
-        className={cn(
-          "block max-h-10 w-full max-w-[48rem] overflow-hidden bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto",
-          showPreview && "sr-only",
-        )}
+        className={cn("block max-h-10 w-full max-w-[48rem] overflow-hidden bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto", showPreview && "sr-only")}
         mirrorClassName={cn("max-h-10 max-w-[48rem] text-sm leading-5", showPreview && "hidden")}
         placeholder={t("runbooks.runbook.addADescription")}
       />
     </div>
   );
 }
-
-const NO_MENU_ACTIONS: readonly RunbookHeaderMenuAction[] = [];
 
 export function RunbookEditorHeader({
   runbook,
@@ -480,31 +303,19 @@ export function RunbookEditorHeader({
 }: RunbookEditorHeaderProps) {
   const { canOperate, operatorTitle } = useActionPermissions();
   const runbookPermissions = useRunbookPermissions();
-  // Without write permission the runbook reads as is: nothing here can change it.
   const writeDisabledTitle = runbookPermissions.canWrite ? undefined : (runbookPermissions.writeTitle ?? "");
   const readOnly = !runbookPermissions.canWrite;
-  const hasMetaIssue =
-    metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
+  const hasMetaIssue = metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
 
   return (
-    <div
-      data-tour="runbooks-editor-header"
-      className="bs-page-header shrink-0 border-b border-border px-4 py-3 [container-type:inline-size]"
-    >
-      {/* Title and description with Run at their right; the toolbar, with its
-          labelled controls and ⋯, on its own row below at every width, so the
-          runbook's name never shares a line with its settings.
-          The toolbar keeps the execution settings and History visible; the
-          export actions and Delete live in the ⋯ menu at every width. */}
+    <div data-tour="runbooks-editor-header" className="bs-page-header shrink-0 border-b border-border px-4 py-3 [container-type:inline-size]">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5">
         <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <AutoGrowTextarea
               rows={1}
               value={runbook.title}
-              onChange={(event) => {
-                onTitleChange(singleLine(event.target.value));
-              }}
+              onChange={(event) => { onTitleChange(singleLine(event.target.value)); }}
               onKeyDown={preventLineBreak}
               onBlur={onTitleBlur}
               readOnly={readOnly}
@@ -514,15 +325,24 @@ export function RunbookEditorHeader({
               mirrorClassName="max-h-[48px] text-lg font-semibold leading-6 tracking-[-0.015em]"
               placeholder={t("runbooks.runbook.runbookTitle")}
             />
-            <DescriptionField
-              value={runbook.description}
-              onChange={onDescriptionChange}
-              onBlur={onDescriptionBlur}
-              readOnly={readOnly}
-              t={t}
-            />
+            <DescriptionField value={runbook.description} onChange={onDescriptionChange} onBlur={onDescriptionBlur} readOnly={readOnly} t={t} />
           </div>
-          {hasMetaIssue && <MetadataWarning metaIssues={metaIssues} t={t} />}
+          {hasMetaIssue && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span role="img" aria-label={t("runbooks.runbook.runbookMetadataWarning")} className="mt-0.5 flex size-5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="max-w-xs">
+                <p className="font-medium">{t("runbooks.runbook.botMayNotDetectThis")}</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+                  {metaIssues.titleIssue !== null && <li>{metaIssues.titleIssue}</li>}
+                  {metaIssues.descriptionIssue !== null && <li>{metaIssues.descriptionIssue}</li>}
+                </ul>
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
 
         <div className="col-start-2 row-start-1 flex items-center justify-end">
@@ -542,26 +362,16 @@ export function RunbookEditorHeader({
                 {t("runbooks.runbook.run")}
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {t("runbooks.runbook.runRunbook")}
-            </TooltipContent>
+            <TooltipContent side="bottom">{t("runbooks.runbook.runRunbook")}</TooltipContent>
           </Tooltip>
         </div>
 
         <div className="col-span-2 col-start-1 row-start-2 flex min-w-0 items-start gap-2">
-          {/* Settings wrap among themselves; the icon buttons hold the top-right corner of the row. */}
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground [@container(max-width:27.99rem)]:hidden">
-              {t("runbooks.runbooks.actionCount", {
-                count: runbook.actions.length,
-              })}
+              {t("runbooks.runbooks.actionCount", { count: runbook.actions.length })}
             </span>
-            {/* Execution settings are one group for assistive tech but wrap in the same row as the step count. */}
-            <div
-              role="group"
-              aria-label={t("runbooks.runbook.executionSettings")}
-              className="contents"
-            >
+            <div role="group" aria-label={t("runbooks.runbook.executionSettings")} className="contents">
               <IdleTimeoutPicker
                 currentTimeoutMinutes={currentTimeoutMinutes}
                 currentTimeoutLabel={currentTimeoutLabel}
@@ -574,18 +384,15 @@ export function RunbookEditorHeader({
             </div>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            {/* History and New runbook move into ⋯ below 640px, leaving the title, settings and Run. */}
             <span className="contents max-sm:hidden">
+              <HeaderIconButton label={t("runbooks.runbook.viewRunbookResultHistory")} onClick={onOpenResults} icon={<History size={14} aria-hidden="true" />} dataTour="runbooks-history-btn" />
               <HeaderIconButton
-                label={t("runbooks.runbook.viewRunbookResultHistory")}
-                onClick={onOpenResults}
-                icon={<History size={14} aria-hidden="true" />}
-                dataTour="runbooks-history-btn"
-              />
-              <NewRunbookButton
-                onCreateRunbook={onCreateRunbook}
-                disabledTitle={writeDisabledTitle}
-                t={t}
+                label={t("runbooks.runbook.newRunbook")}
+                tooltip={writeDisabledTitle}
+                onClick={onCreateRunbook}
+                icon={<SquarePen size={14} aria-hidden="true" />}
+                dataTour="runbooks-new-btn"
+                disabled={writeDisabledTitle !== undefined}
               />
             </span>
             <RunbookOverflowMenu

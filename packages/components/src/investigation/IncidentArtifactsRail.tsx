@@ -1,6 +1,6 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { getRunbookResultHistory, useRunbookResultHistory } from "../runbook/executionEvents";
+import { getRunbookResultHistory, useRunbookResultHistory, type StoredRunResult } from "../runbook/executionEvents";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { useMemo, useState, type ReactNode } from "react";
@@ -17,8 +17,8 @@ import {
   Puzzle,
   ScanSearch,
   Terminal,
+  type LucideIcon,
 } from "lucide-react";
-
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
 import { formatJsonBlockForDisplay } from "../lib/jsonDisplay";
@@ -28,19 +28,17 @@ import { StructuredValue } from "../runbook/StructuredValue";
 import { detectRunOutputFormat, parseJsonContainer, type JsonContainer } from "../runbook/runOutputFormat";
 import { readableKey } from "../runbook/recordTable";
 import type {
-  RunbookParameterValues,
   RunbookActionType,
   RunbookAuthoringProposalKind,
+  RunbookAuthoringProposalReview,
   RunbookExecutionRecord,
   RunbookExecutionStatus,
   RunbookExecutionStepRecord,
-  RunbookAuthoringProposalReview,
+  RunbookParameterValues,
 } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import RunbookProposalArtifact, {
-  RunbookProposalListItem,
-} from "./RunbookProposalArtifact";
+import RunbookProposalArtifact, { RunbookProposalListItem } from "./RunbookProposalArtifact";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { actionTypeLabel, stepStatusLabel } from "../runbook/stepLabels";
 
@@ -58,53 +56,7 @@ interface IncidentArtifactsToolCall {
 export interface IncidentArtifactsMessage {
   kind: "user" | "agent";
   toolCalls?: IncidentArtifactsToolCall[];
-  /** An agent message's progress: "thinking" and "streaming" mean it is still being produced. */
   status?: string;
-}
-
-function collectRunbookProposalArtifacts(
-  messages: IncidentArtifactsMessage[],
-): RunbookAuthoringProposalReview[] {
-  const proposals = messages.flatMap((message) =>
-    (message.toolCalls ?? []).flatMap((toolCall) => {
-      if (
-        toolCall.state !== "done" ||
-        (toolCall.toolName !== "propose_runbook_create" &&
-          toolCall.toolName !== "propose_runbook_edit") ||
-        typeof toolCall.output !== "string"
-      ) return [];
-      const parsed = safeParseJson(toolCall.output) as Partial<RunbookAuthoringProposalReview> | null;
-      if (
-        parsed === null ||
-        typeof parsed.proposalId !== "string" ||
-        parsed.proposedRunbook === undefined ||
-        !Array.isArray(parsed.operationDiffs)
-      ) return [];
-      return [{
-        ...parsed,
-        artifactId: parsed.artifactId ?? parsed.proposalId,
-        artifactVersion: parsed.artifactVersion ?? 1,
-        isLatest: parsed.isLatest ?? true,
-      } as RunbookAuthoringProposalReview];
-    }),
-  );
-  return [...new Map(proposals.map((proposal) => [proposal.proposalId, proposal])).values()];
-}
-
-function markLatestRunbookProposalArtifacts(
-  proposals: RunbookAuthoringProposalReview[],
-): RunbookAuthoringProposalReview[] {
-  const latestByArtifact = new Map<string, number>();
-  proposals.forEach((proposal) => {
-    latestByArtifact.set(
-      proposal.artifactId,
-      Math.max(latestByArtifact.get(proposal.artifactId) ?? 0, proposal.artifactVersion),
-    );
-  });
-  return proposals.map((proposal) => ({
-    ...proposal,
-    isLatest: proposal.artifactVersion === latestByArtifact.get(proposal.artifactId),
-  }));
 }
 
 interface IncidentArtifactReference {
@@ -114,7 +66,7 @@ interface IncidentArtifactReference {
   toolCallId: string;
   runbookId?: string;
   runbookTitle?: string;
-  toolState: "running" | "done" | "failed";
+  toolState: IncidentArtifactsToolCallState;
   snapshot?: RunbookExecutionRecord | null;
   order: number;
 }
@@ -127,7 +79,7 @@ export interface IncidentArtifactEntry {
   runbookId?: string;
   runbookTitle: string;
   status: RunbookExecutionStatus | "starting";
-  toolState: "running" | "done" | "failed";
+  toolState: IncidentArtifactsToolCallState;
   startedAt?: string;
   completedAt?: string;
   execution: RunbookExecutionRecord | null;
@@ -144,34 +96,51 @@ interface LastKnownArtifactContext {
   runbookTitle?: string;
 }
 
-interface StoredRunResult {
-  id: string;
-  executionId?: string;
-  incidentThreadId?: string;
-  runbookId: string;
-  runbookTitle: string;
-  status: RunbookExecutionStatus;
-  startedAt: string;
-  completedAt?: string;
-}
-
 type TranslationFn = ReturnType<typeof useTranslation>["t"];
+type ArtifactStatus = IncidentArtifactEntry["status"];
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EXECUTION_STATUSES = new Set<string>(["queued", "pending", "running", "claim_expired", "completed", "failed", "cancelled"]);
+const RUNBOOK_TOOL_NAMES = new Set(["execute_runbook", "continue_diagnosis_runbook", "get_runbook_execution"]);
 
-function isUuid(value: string | null | undefined): value is string {
-  return typeof value === "string" && UUID_PATTERN.test(value);
-}
+const ACTION_ICONS: Partial<Record<RunbookActionType, LucideIcon>> = {
+  shell: Terminal,
+  llm: Bot,
+  http: Globe,
+  plugin: Puzzle,
+  external_source: AlertCircle,
+  telemetry_existing_entry: BookOpen,
+  data_source_query: Database,
+  telemetry_ingest: Loader2,
+  diagnosis: ScanSearch,
+};
 
-function getUuid(
-  record: JsonObject | null,
-  key: string,
-): string | undefined {
-  const value = getString(record, key);
-  if (isUuid(value)) return value;
-  return undefined;
-}
+const STATUS_META: Record<ArtifactStatus, { cls: string; labelKey: string; priority: number; summaryKey?: string; emptyKey?: string }> = {
+  awaiting_approval: { cls: "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]", labelKey: "common.results.statusAwaitingApproval", priority: 6 },
+  awaiting_review: { cls: "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]", labelKey: "common.results.statusAwaitingReview", priority: 6 },
+  running: { cls: "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]", labelKey: "common.incidentArtifactsRail.status.running", priority: 5, summaryKey: "common.incidentArtifactsRail.summary.running", emptyKey: "common.incidentArtifactsRail.emptyState.running" },
+  queued: { cls: "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]", labelKey: "common.incidentArtifactsRail.status.queued", priority: 4, summaryKey: "common.incidentArtifactsRail.summary.queued", emptyKey: "common.incidentArtifactsRail.emptyState.queued" },
+  pending: { cls: "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]", labelKey: "common.incidentArtifactsRail.status.pending", priority: 4, summaryKey: "common.incidentArtifactsRail.summary.queued", emptyKey: "common.incidentArtifactsRail.emptyState.queued" },
+  starting: { cls: "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]", labelKey: "common.incidentArtifactsRail.status.starting", priority: 3, summaryKey: "common.incidentArtifactsRail.summary.queued", emptyKey: "common.incidentArtifactsRail.emptyState.queued" },
+  failed: { cls: "bg-destructive/15 text-destructive", labelKey: "common.incidentArtifactsRail.status.failed", priority: 2, summaryKey: "common.incidentArtifactsRail.summary.failed", emptyKey: "common.incidentArtifactsRail.emptyState.failed" },
+  claim_expired: { cls: "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive-text))]", labelKey: "common.incidentArtifactsRail.status.claimExpired", priority: 2, summaryKey: "common.incidentArtifactsRail.summary.claimExpired", emptyKey: "common.incidentArtifactsRail.emptyState.claimExpired" },
+  cancelled: { cls: "bg-muted text-muted-foreground", labelKey: "common.incidentArtifactsRail.status.cancelled", priority: 1, summaryKey: "common.incidentArtifactsRail.summary.cancelled", emptyKey: "common.incidentArtifactsRail.emptyState.cancelled" },
+  completed: { cls: "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success-text))]", labelKey: "common.incidentArtifactsRail.status.completed", priority: 0, summaryKey: "common.incidentArtifactsRail.summary.completed", emptyKey: "common.incidentArtifactsRail.emptyState.completed" },
+};
+
+const PROVIDER_NAMES = new Map<string, string>([
+  ["claude_code", "Claude Code"],
+  ["codex", "Codex"],
+  ["anthropic", "Anthropic"],
+  ["openai", "OpenAI"],
+  ["openrouter", "OpenRouter"],
+  ["gemini", "Gemini"],
+  ["groq", "Groq"],
+  ["kilocode", "KiloCode"],
+]);
+
+const isUuid = (value: string | null | undefined): value is string => typeof value === "string" && UUID_PATTERN.test(value);
+const isFinishedStatus = (status: ArtifactStatus): boolean => status === "completed" || status === "failed" || status === "cancelled" || status === "claim_expired";
 
 function safeParseJson(input?: string): JsonValue | null {
   if (input === undefined || input.length === 0) return null;
@@ -183,156 +152,73 @@ function safeParseJson(input?: string): JsonValue | null {
 }
 
 function asRecord(value: unknown): JsonObject | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value as JsonObject;
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : null;
 }
 
-function getString(
-  record: JsonObject | null,
-  key: string,
-): string | undefined {
+function getString(record: JsonObject | null, key: string): string | undefined {
   const value = record?.[key];
-  if (typeof value !== "string") return undefined;
-  if (value.trim().length === 0) return undefined;
-  return value;
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
-function isExecutionStatus(value: unknown): value is RunbookExecutionStatus {
-  return (
-    value === "queued" ||
-    value === "pending" ||
-    value === "running" ||
-    value === "claim_expired" ||
-    value === "completed" ||
-    value === "failed" ||
-    value === "cancelled"
-  );
+function getUuid(record: JsonObject | null, key: string): string | undefined {
+  const value = getString(record, key);
+  return isUuid(value) ? value : undefined;
 }
 
-function isRunbookExecutionRecord(
-  value: JsonValue | RunbookExecutionRecord | undefined,
-): value is RunbookExecutionRecord {
+function isRunbookExecutionRecord(value: JsonValue | RunbookExecutionRecord | undefined): value is RunbookExecutionRecord {
   const record = asRecord(value);
   return (
     record !== null &&
     typeof record.executionId === "string" &&
     typeof record.runbookId === "string" &&
     typeof record.runbookTitle === "string" &&
-    isExecutionStatus(record.status) &&
+    typeof record.status === "string" &&
+    EXECUTION_STATUSES.has(record.status) &&
     typeof record.startedAt === "string" &&
     Array.isArray(record.steps) &&
-    record.steps.every(
-      (step) => typeof asRecord(step)?.actionId === "string",
-    )
+    record.steps.every((step) => typeof asRecord(step)?.actionId === "string")
   );
 }
 
-function actionIcon(type: RunbookActionType) {
-  switch (type) {
-    case "shell":
-      return Terminal;
-    case "llm":
-      return Bot;
-    case "http":
-      return Globe;
-    case "plugin":
-      return Puzzle;
-    case "external_source":
-      return AlertCircle;
-    case "telemetry_existing_entry":
-      return BookOpen;
-    case "data_source_query":
-      return Database;
-    case "telemetry_ingest":
-      return Loader2;
-    case "diagnosis":
-      return ScanSearch;
-    default:
-      return AlertCircle;
-  }
+function collectRunbookProposalArtifacts(messages: IncidentArtifactsMessage[]): RunbookAuthoringProposalReview[] {
+  const proposals = messages.flatMap((message) =>
+    (message.toolCalls ?? []).flatMap((toolCall) => {
+      if (
+        toolCall.state !== "done" ||
+        (toolCall.toolName !== "propose_runbook_create" && toolCall.toolName !== "propose_runbook_edit") ||
+        typeof toolCall.output !== "string"
+      ) return [];
+      const parsed = safeParseJson(toolCall.output) as Partial<RunbookAuthoringProposalReview> | null;
+      if (parsed === null || typeof parsed.proposalId !== "string" || parsed.proposedRunbook === undefined || !Array.isArray(parsed.operationDiffs)) return [];
+      return [{
+        ...parsed,
+        artifactId: parsed.artifactId ?? parsed.proposalId,
+        artifactVersion: parsed.artifactVersion ?? 1,
+        isLatest: parsed.isLatest ?? true,
+      } as RunbookAuthoringProposalReview];
+    }),
+  );
+  return [...new Map(proposals.map((proposal) => [proposal.proposalId, proposal])).values()];
 }
 
-function isFinishedStatus(status: IncidentArtifactEntry["status"]): boolean {
-  return status === "completed" || status === "failed" || status === "cancelled" || status === "claim_expired";
-}
-
-function statusClasses(status: IncidentArtifactEntry["status"]): string {
-  switch (status) {
-    case "starting":
-      return "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]";
-    case "queued":
-      return "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]";
-    case "pending":
-      return "bg-[hsl(var(--info)/0.1)] text-[hsl(var(--info-text))]";
-    case "awaiting_approval":
-    case "awaiting_review":
-    case "running":
-      return "bg-[hsl(var(--warning)/0.12)] text-[hsl(var(--warning-text))]";
-    case "claim_expired":
-      return "bg-[hsl(var(--destructive)/0.1)] text-[hsl(var(--destructive-text))]";
-    case "completed":
-      return "bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success-text))]";
-    case "failed":
-      return "bg-destructive/15 text-destructive";
-    case "cancelled":
-      return "bg-muted text-muted-foreground";
+function markLatestRunbookProposalArtifacts(proposals: RunbookAuthoringProposalReview[]): RunbookAuthoringProposalReview[] {
+  const latestByArtifact = new Map<string, number>();
+  for (const proposal of proposals) {
+    latestByArtifact.set(proposal.artifactId, Math.max(latestByArtifact.get(proposal.artifactId) ?? 0, proposal.artifactVersion));
   }
-}
-
-function statusLabel(
-  t: TranslationFn,
-  status: IncidentArtifactEntry["status"],
-): string {
-  switch (status) {
-    case "awaiting_approval":
-      return t("common.results.statusAwaitingApproval");
-    case "awaiting_review":
-      return t("common.results.statusAwaitingReview");
-    case "starting":
-      return t("common.incidentArtifactsRail.status.starting");
-    case "queued":
-      return t("common.incidentArtifactsRail.status.queued");
-    case "pending":
-      return t("common.incidentArtifactsRail.status.pending");
-    case "running":
-      return t("common.incidentArtifactsRail.status.running");
-    case "claim_expired":
-      return t("common.incidentArtifactsRail.status.claimExpired");
-    case "completed":
-      return t("common.incidentArtifactsRail.status.completed");
-    case "failed":
-      return t("common.incidentArtifactsRail.status.failed");
-    case "cancelled":
-      return t("common.incidentArtifactsRail.status.cancelled");
-  }
+  return proposals.map((proposal) => ({ ...proposal, isLatest: proposal.artifactVersion === latestByArtifact.get(proposal.artifactId) }));
 }
 
 function finalOutput(execution: RunbookExecutionRecord | null): string {
   if (execution === null) return "";
-  const completed = [...execution.steps]
-    .reverse()
-    .find(
-      (step) => step.status === "completed" && step.output !== undefined,
-    );
-  return completed?.output ?? "";
+  return [...execution.steps].reverse().find((step) => step.status === "completed" && step.output !== undefined)?.output ?? "";
 }
 
 function hasMarkdownStructureLine(text: string): boolean {
   return text.split("\n").some((line) => {
     const value = line.trimStart();
-    const firstCharacter = value[0] ?? "";
-    if (firstCharacter === "#") {
-      const headingLength = value.indexOf(" ");
-      return headingLength > 0 && headingLength <= 6;
-    }
-    if (["-", "*", "+", ">"].includes(firstCharacter) && value[1] === " ") return true;
-    if (value.startsWith("|") && value.lastIndexOf("|") > 0) return true;
-
-    let digitCount = 0;
-    while (value[digitCount] >= "0" && value[digitCount] <= "9") digitCount += 1;
-    return digitCount > 0 && value[digitCount] === "." && value[digitCount + 1] === " ";
+    if (/^#{1,6} /.test(value) || /^[-*+>] /.test(value) || /^\d+\. /.test(value)) return true;
+    return value.startsWith("|") && value.lastIndexOf("|") > 0;
   });
 }
 
@@ -341,48 +227,25 @@ function hasDelimitedText(value: string, delimiter: string): boolean {
   return first >= 0 && value.indexOf(delimiter, first + delimiter.length) > first + delimiter.length;
 }
 
-function hasMarkdownLink(value: string): boolean {
-  const labelStart = value.indexOf("[");
-  const labelEnd = value.indexOf("](", labelStart + 1);
-  const urlEnd = value.indexOf(")", labelEnd + 2);
-  return labelStart >= 0 && labelEnd > labelStart + 1 && urlEnd > labelEnd + 2;
-}
-
 function looksLikeMarkdown(value: string): boolean {
   const text = value.trim();
   if (text.length === 0 || text.startsWith("{") || text.startsWith("[")) return false;
-
-  return hasMarkdownStructureLine(text)
-    || hasDelimitedText(text, "**")
-    || hasDelimitedText(text, "`")
-    || hasMarkdownLink(text)
-    || text.includes("```");
+  const labelStart = text.indexOf("[");
+  const labelEnd = labelStart >= 0 ? text.indexOf("](", labelStart + 1) : -1;
+  const hasLink = labelEnd > labelStart + 1 && text.indexOf(")", labelEnd + 2) > labelEnd + 2;
+  return hasMarkdownStructureLine(text) || hasDelimitedText(text, "**") || hasDelimitedText(text, "`") || hasLink || text.includes("```");
 }
 
-function OutputContent({
-  value,
-  emptyMessage,
-}: {
-  value: string;
-  emptyMessage: string;
-}) {
-  const text = value;
-
-  if (!text) {
-    return (
-      <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>
-    );
-  }
-
-  if (looksLikeMarkdown(text)) {
+function OutputContent({ value, emptyMessage }: { value: string; emptyMessage: string }) {
+  if (!value) return <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>;
+  if (looksLikeMarkdown(value)) {
     return (
       <div className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-        <MarkdownContent content={text} />
+        <MarkdownContent content={value} />
       </div>
     );
   }
-
-  const parsed = detectRunOutputFormat(text);
+  const parsed = detectRunOutputFormat(value);
   if (parsed.kind === "json") {
     const lead = parsed.lead.trim();
     return (
@@ -392,50 +255,35 @@ function OutputContent({
       </div>
     );
   }
-
   return (
     <pre className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3 text-xs whitespace-pre-wrap break-all text-foreground">
-      {text}
+      {value}
     </pre>
   );
 }
 
-function formatJsonBlock(value: unknown): string {
-  return formatJsonBlockForDisplay(value);
-}
-
 function sameParameterValues(left: unknown, right: RunbookParameterValues | undefined): boolean {
-  if (right === undefined || typeof left !== "object" || left === null || Array.isArray(left)) return false;
-  const leftEntries = Object.entries(left as JsonObject);
-  const rightEntries = Object.entries(right);
-  return leftEntries.length === rightEntries.length && leftEntries.every(([key, value]) => right[key] === value);
+  const leftRecord = asRecord(left);
+  if (right === undefined || leftRecord === null) return false;
+  const leftEntries = Object.entries(leftRecord);
+  return leftEntries.length === Object.keys(right).length && leftEntries.every(([key, value]) => right[key] === value);
 }
 
-/**
- * A step's input without the run's parameter values when it only repeats them: they already show under Execution
- * parameters, and a large one (such as findings) would otherwise fill the panel twice.
- */
 function stepInputForDisplay(input: JsonValue | undefined, runParameters: RunbookParameterValues | undefined): JsonValue | undefined {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
-  if (!("parameterValues" in input) || !sameParameterValues(input.parameterValues, runParameters)) return input;
-  return Object.fromEntries(Object.entries(input).filter(([key]) => key !== "parameterValues"));
+  const record = asRecord(input);
+  if (record === null || !("parameterValues" in record) || !sameParameterValues(record.parameterValues, runParameters)) return input;
+  return Object.fromEntries(Object.entries(record).filter(([key]) => key !== "parameterValues"));
 }
 
-/** A step's output as a short preview: the prose summary, without the JSON payload that follows it. */
 function stepOutputPreview(text: string): string {
   const format = detectRunOutputFormat(text);
   return format.kind === "json" ? format.lead.trim() : text;
 }
 
-function dataCountLabel(value: JsonContainer, t: ReturnType<typeof useTranslation>["t"]): string {
-  if (Array.isArray(value)) return t("common.structured.items", { count: value.length });
-  return t("common.structured.fields", { count: Object.keys(value).length });
-}
-
-/** A parameter that holds JSON, such as the findings a runbook was given, collapsed to its name and size. */
 function ParameterData({ name, value }: { name: string; value: JsonContainer }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const countLabel = Array.isArray(value) ? t("common.structured.items", { count: value.length }) : t("common.structured.fields", { count: Object.keys(value).length });
   return (
     <div className="min-w-0">
       <button
@@ -444,13 +292,9 @@ function ParameterData({ name, value }: { name: string; value: JsonContainer }) 
         onClick={() => { setOpen((current) => !current); }}
         className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left text-[13px] leading-5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <ChevronRight
-          size={14}
-          aria-hidden="true"
-          className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
-        />
+        <ChevronRight size={14} aria-hidden="true" className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
         <span className="truncate font-medium text-foreground" title={name}>{readableKey(name)}</span>
-        <span className="shrink-0 text-muted-foreground">{`· ${dataCountLabel(value, t)}`}</span>
+        <span className="shrink-0 text-muted-foreground">{`· ${countLabel}`}</span>
       </button>
       {open && (
         <div className="mt-1.5 max-h-80 overflow-y-auto overscroll-contain border-l border-border pl-3 [scrollbar-width:thin]">
@@ -461,10 +305,6 @@ function ParameterData({ name, value }: { name: string; value: JsonContainer }) 
   );
 }
 
-/**
- * The values a run was started with: plain values as labelled rows, JSON values (lists of findings, records) folded to
- * their name and size so a large payload never stretches the panel.
- */
 function ExecutionParameters({ values }: { values: RunbookParameterValues | undefined }) {
   const { t } = useTranslation();
   const entries = Object.entries(values ?? {});
@@ -489,421 +329,155 @@ function ExecutionParameters({ values }: { values: RunbookParameterValues | unde
   );
 }
 
-function filterStoredResultsForIncident(
-  storedResults: StoredRunResult[],
-  incidentId?: string | null,
-): StoredRunResult[] {
-  if (incidentId === undefined || incidentId === null || incidentId.length === 0) {
-    return storedResults;
-  }
-
-  return storedResults.filter(
-    (result) => result.incidentThreadId === incidentId,
-  );
+function filterStoredResultsForIncident(storedResults: StoredRunResult[], incidentId?: string | null): StoredRunResult[] {
+  if (incidentId === undefined || incidentId === null || incidentId.length === 0) return storedResults;
+  return storedResults.filter((result) => result.incidentThreadId === incidentId);
 }
 
 function normalizedRunbookTitle(title?: string | null): string | null {
   if (typeof title !== "string") return null;
   const trimmed = title.trim().toLowerCase();
-  if (trimmed.length === 0) return null;
-  return trimmed;
+  return trimmed.length > 0 ? trimmed : null;
 }
 
-function runbookIdentityKey(input: {
-  runbookId?: string | null;
-  runbookTitle?: string | null;
-  executionId?: string | null;
-  resultId?: string | null;
-  key?: string;
-}): string {
-  if (input.executionId !== undefined && input.executionId !== null) {
-    return `execution:${input.executionId}`;
-  }
-
-  if (input.key !== undefined && input.key.startsWith("tool:")) {
-    return input.key;
-  }
-
-  if (input.runbookId !== undefined && input.runbookId !== null) {
-    return `runbook:${input.runbookId}`;
-  }
-
+function runbookIdentityKey(input: { runbookId?: string | null; runbookTitle?: string | null; executionId?: string | null; resultId?: string | null; key?: string }): string {
+  if (input.executionId !== undefined && input.executionId !== null) return `execution:${input.executionId}`;
+  if (input.key?.startsWith("tool:")) return input.key;
+  if (input.runbookId !== undefined && input.runbookId !== null) return `runbook:${input.runbookId}`;
   const normalizedTitle = normalizedRunbookTitle(input.runbookTitle);
-  if (normalizedTitle !== null) {
-    return `runbook-title:${normalizedTitle}`;
-  }
-
-  if (input.resultId !== undefined && input.resultId !== null) {
-    return `result:${input.resultId}`;
-  }
-
+  if (normalizedTitle !== null) return `runbook-title:${normalizedTitle}`;
+  if (input.resultId !== undefined && input.resultId !== null) return `result:${input.resultId}`;
   return input.key ?? "artifact:unknown";
 }
 
 function timestampScore(value?: string): number {
-  if (value === undefined || value.length === 0) {
-    return Number.NEGATIVE_INFINITY;
-  }
+  if (value === undefined || value.length === 0) return Number.NEGATIVE_INFINITY;
   const parsed = Date.parse(value);
-  if (Number.isFinite(parsed)) return parsed;
-  return Number.NEGATIVE_INFINITY;
-}
-
-function artifactStatusPriority(
-  status: IncidentArtifactEntry["status"],
-): number {
-  switch (status) {
-    case "awaiting_approval":
-    case "awaiting_review":
-      return 6;
-    case "running":
-      return 5;
-    case "queued":
-      return 4;
-    case "pending":
-      return 4;
-    case "starting":
-      return 3;
-    case "failed":
-      return 2;
-    case "claim_expired":
-      return 2;
-    case "cancelled":
-      return 1;
-    case "completed":
-      return 0;
-  }
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
 function runbookIdentityMatches(
   reference: Pick<IncidentArtifactReference, "runbookId" | "runbookTitle">,
   result: Pick<StoredRunResult, "runbookId" | "runbookTitle">,
 ): boolean {
-  if (reference.runbookId !== undefined && result.runbookId.length > 0) {
-    return reference.runbookId === result.runbookId;
-  }
-
+  if (reference.runbookId !== undefined && result.runbookId.length > 0) return reference.runbookId === result.runbookId;
   const referenceTitle = normalizedRunbookTitle(reference.runbookTitle);
-  if (referenceTitle === null) return false;
-  return referenceTitle === normalizedRunbookTitle(result.runbookTitle);
+  return referenceTitle !== null && referenceTitle === normalizedRunbookTitle(result.runbookTitle);
 }
 
-function preferArtifact(
-  current: IncidentArtifactEntry,
-  candidate: IncidentArtifactEntry,
-): IncidentArtifactEntry {
-  const currentRanks = [
-    timestampScore(current.startedAt), artifactStatusPriority(current.status),
-    timestampScore(current.completedAt), current.order,
-  ];
-  const candidateRanks = [
-    timestampScore(candidate.startedAt), artifactStatusPriority(candidate.status),
-    timestampScore(candidate.completedAt), candidate.order,
-  ];
+function preferArtifact(current: IncidentArtifactEntry, candidate: IncidentArtifactEntry): IncidentArtifactEntry {
+  const currentRanks = [timestampScore(current.startedAt), STATUS_META[current.status].priority, timestampScore(current.completedAt), current.order];
+  const candidateRanks = [timestampScore(candidate.startedAt), STATUS_META[candidate.status].priority, timestampScore(candidate.completedAt), candidate.order];
   for (const [index, candidateRank] of candidateRanks.entries()) {
     const currentRank = currentRanks[index] ?? 0;
     if (candidateRank !== currentRank) return candidateRank > currentRank ? candidate : current;
   }
-
-  if (candidate.execution !== null && current.execution === null) {
-    return candidate;
-  }
-
-  if (candidate.execution === null && current.execution !== null) {
-    return current;
-  }
-
+  if (candidate.execution !== null && current.execution === null) return candidate;
+  if (candidate.execution === null && current.execution !== null) return current;
   return candidate;
 }
 
-function collapseArtifactsByRunbook(
-  artifacts: IncidentArtifactEntry[],
-): IncidentArtifactEntry[] {
+function collapseArtifactsByRunbook(artifacts: IncidentArtifactEntry[]): IncidentArtifactEntry[] {
   const collapsed = new Map<string, IncidentArtifactEntry>();
-
   for (const artifact of artifacts) {
     const identityKey = runbookIdentityKey(artifact);
     const previous = collapsed.get(identityKey);
-    if (previous === undefined) {
-      collapsed.set(identityKey, artifact);
-    } else {
-      collapsed.set(identityKey, preferArtifact(previous, artifact));
-    }
+    collapsed.set(identityKey, previous === undefined ? artifact : preferArtifact(previous, artifact));
   }
-
-  return [...collapsed.values()].sort((left, right) => {
-    const startedDifference =
-      timestampScore(right.startedAt) - timestampScore(left.startedAt);
-    if (startedDifference !== 0) {
-      return startedDifference;
-    }
-
-    return right.order - left.order;
-  });
+  return [...collapsed.values()].sort((left, right) => timestampScore(right.startedAt) - timestampScore(left.startedAt) || right.order - left.order);
 }
 
-function getLatestStep(
-  execution: RunbookExecutionRecord | null,
-): RunbookExecutionStepRecord | null {
+function getLatestStep(execution: RunbookExecutionRecord | null): RunbookExecutionStepRecord | null {
   if (execution === null || execution.steps.length === 0) return null;
   return (
     execution.steps.find((step) => step.status === "running") ??
-    [...execution.steps]
-      .reverse()
-      .find(
-        (step) =>
-          step.status === "failed" ||
-          step.status === "cancelled" ||
-          step.status === "completed",
-      ) ??
+    [...execution.steps].reverse().find((step) => step.status === "failed" || step.status === "cancelled" || step.status === "completed") ??
     execution.steps[0]
   );
 }
 
 function stepSelectionKey(step: RunbookExecutionStepRecord): string {
-  const actionId = step.actionId ?? step.type;
-  return `${String(step.order)}:${actionId}:${step.title}`;
-}
-
-function getProviderDisplayName(providerKey: unknown): string | null {
-  switch (providerKey) {
-    case "claude_code":
-      return "Claude Code";
-    case "codex":
-      return "Codex";
-    case "anthropic":
-      return "Anthropic";
-    case "openai":
-      return "OpenAI";
-    case "openrouter":
-      return "OpenRouter";
-    case "gemini":
-      return "Gemini";
-    case "groq":
-      return "Groq";
-    case "kilocode":
-      return "KiloCode";
-    default:
-      return null;
-  }
+  return `${String(step.order)}:${step.actionId ?? step.type}:${step.title}`;
 }
 
 function getStepProviderSummary(step: RunbookExecutionStepRecord): string | null {
-  const providerKey =
-    getString(asRecord(step.metadata), "providerKey") ??
-    getString(asRecord(step.input), "llmProviderKey");
-  const providerName = getProviderDisplayName(providerKey);
-  const model =
-    getString(asRecord(step.input), "llmModel") ??
-    getString(asRecord(step.input), "llmModelTemplate");
-
-  if (providerName !== null && model !== undefined) {
-    return `${providerName} • ${model}`;
-  }
-
+  const providerKey = getString(asRecord(step.metadata), "providerKey") ?? getString(asRecord(step.input), "llmProviderKey");
+  const providerName = providerKey === undefined ? null : (PROVIDER_NAMES.get(providerKey) ?? null);
+  const model = getString(asRecord(step.input), "llmModel") ?? getString(asRecord(step.input), "llmModelTemplate");
+  if (providerName !== null && model !== undefined) return `${providerName} • ${model}`;
   return providerName ?? model ?? null;
 }
 
-function getStepVisibleOutput(step: RunbookExecutionStepRecord | null): string {
-  return step?.output ?? step?.error ?? "";
-}
-
 function findStoredResult(
-  reference: Pick<
-    IncidentArtifactReference,
-    "key" | "resultId" | "executionId" | "runbookId" | "runbookTitle"
-  >,
+  reference: Pick<IncidentArtifactReference, "key" | "resultId" | "executionId" | "runbookId" | "runbookTitle">,
   storedResults: StoredRunResult[],
 ): StoredRunResult | null {
-  if (reference.resultId) {
-    return storedResults.find((result) => result.id === reference.resultId) ?? null;
-  }
-
-  if (reference.executionId) {
-    return (
-      storedResults.find((result) => result.executionId === reference.executionId) ??
-      null
-    );
-  }
-
-  if (reference.key?.startsWith("tool:")) {
-    return null;
-  }
-
-  const matches = storedResults.filter((result) =>
-    runbookIdentityMatches(reference, result),
-  );
-  if (matches.length !== 1) return null;
-  return matches[0];
+  if (reference.resultId) return storedResults.find((result) => result.id === reference.resultId) ?? null;
+  if (reference.executionId) return storedResults.find((result) => result.executionId === reference.executionId) ?? null;
+  if (reference.key?.startsWith("tool:")) return null;
+  const matches = storedResults.filter((result) => runbookIdentityMatches(reference, result));
+  return matches.length === 1 ? matches[0] : null;
 }
 
-function artifactSummaryText(
-  t: TranslationFn,
-  artifact: IncidentArtifactEntry,
-): string {
+function artifactSummaryText(t: TranslationFn, artifact: IncidentArtifactEntry): string {
   if (artifact.stepCount > 0) {
-    return t("common.incidentArtifactsRail.stepsComplete", {
-      completed: artifact.completedStepCount,
-      total: artifact.stepCount,
-    });
+    return t("common.incidentArtifactsRail.stepsComplete", { completed: artifact.completedStepCount, total: artifact.stepCount });
   }
-
-  if (artifact.hasStoredSummary) {
-    switch (artifact.status) {
-      case "completed":
-        return t("common.incidentArtifactsRail.summary.completed");
-      case "failed":
-        return t("common.incidentArtifactsRail.summary.failed");
-      case "claim_expired":
-        return t("common.incidentArtifactsRail.summary.claimExpired");
-      case "cancelled":
-        return t("common.incidentArtifactsRail.summary.cancelled");
-      case "running":
-        return t("common.incidentArtifactsRail.summary.running");
-      case "queued":
-      case "pending":
-      case "starting":
-        return t("common.incidentArtifactsRail.summary.queued");
-    }
-  }
-
-  if (artifact.executionId) {
-    return t("common.incidentArtifactsRail.waitingForSteps");
-  }
-
-  return t("common.incidentArtifactsRail.waitingToStart");
+  const summaryKey = STATUS_META[artifact.status].summaryKey;
+  if (artifact.hasStoredSummary && summaryKey !== undefined) return t(summaryKey);
+  return t(artifact.executionId ? "common.incidentArtifactsRail.waitingForSteps" : "common.incidentArtifactsRail.waitingToStart");
 }
 
-function artifactEmptyStateCopy(
-  t: TranslationFn,
-  artifact: IncidentArtifactEntry,
-): string {
-  if (artifact.execution) {
-    return "";
-  }
-
-  if (artifact.hasStoredSummary) {
-    switch (artifact.status) {
-      case "completed":
-        return t("common.incidentArtifactsRail.emptyState.completed");
-      case "failed":
-        return t("common.incidentArtifactsRail.emptyState.failed");
-      case "claim_expired":
-        return t("common.incidentArtifactsRail.emptyState.claimExpired");
-      case "cancelled":
-        return t("common.incidentArtifactsRail.emptyState.cancelled");
-      case "running":
-        return t("common.incidentArtifactsRail.emptyState.running");
-      case "queued":
-      case "pending":
-      case "starting":
-        return t("common.incidentArtifactsRail.emptyState.queued");
-    }
-  }
-
+function artifactEmptyStateCopy(t: TranslationFn, artifact: IncidentArtifactEntry): string {
+  if (artifact.execution) return "";
+  const emptyKey = STATUS_META[artifact.status].emptyKey;
+  if (artifact.hasStoredSummary && emptyKey !== undefined) return t(emptyKey);
   return t("common.incidentArtifactsRail.noSnapshotYet");
 }
 
-type ArtifactToolCallIdentity = {
-  snapshot: RunbookExecutionRecord | null;
-  resultId: string | null;
-  identityExecutionId: string | null;
-  runbookId: string | undefined;
-  runbookTitle: string | undefined;
-};
-
-function readArtifactToolCallIdentity(
-  toolCall: IncidentArtifactsToolCall,
-  previousContext: LastKnownArtifactContext,
-): ArtifactToolCallIdentity {
+function readArtifactToolCallIdentity(toolCall: IncidentArtifactsToolCall, previousContext: LastKnownArtifactContext) {
   const inputRecord = asRecord(toolCall.input);
   const outputRecord = asRecord(safeParseJson(toolCall.output));
-  let snapshot: RunbookExecutionRecord | null = null;
-  if (isRunbookExecutionRecord(outputRecord)) snapshot = outputRecord;
-  const derivedResultId =
-    getUuid(outputRecord, "resultId") ?? getUuid(inputRecord, "resultId");
-  const derivedExecutionId =
-    getUuid(outputRecord, "executionId") ??
-    getUuid(inputRecord, "executionId") ??
-    snapshot?.executionId;
-  const derivedRunbookId =
-    getString(outputRecord, "runbookId") ??
-    getString(inputRecord, "runbookId") ??
-    snapshot?.runbookId;
-  const derivedRunbookTitle =
-    getString(outputRecord, "runbookTitle") ??
-    getString(inputRecord, "runbookTitle") ??
-    snapshot?.runbookTitle;
-  let resultId: string | null = derivedResultId ?? null;
-  let executionId: string | null = derivedExecutionId ?? null;
-  let runbookId: string | undefined = derivedRunbookId;
-  let runbookTitle: string | undefined = derivedRunbookTitle;
-  if (toolCall.toolName === "get_runbook_execution") {
-    resultId = derivedResultId ?? previousContext.resultId ?? null;
-    executionId = derivedExecutionId ?? previousContext.executionId ?? null;
-    runbookId = derivedRunbookId ?? previousContext.runbookId;
-    runbookTitle = derivedRunbookTitle ?? previousContext.runbookTitle;
-  }
+  const snapshot = isRunbookExecutionRecord(outputRecord) ? outputRecord : null;
+  const derivedResultId = getUuid(outputRecord, "resultId") ?? getUuid(inputRecord, "resultId");
+  const derivedExecutionId = getUuid(outputRecord, "executionId") ?? getUuid(inputRecord, "executionId") ?? snapshot?.executionId;
+  const derivedRunbookId = getString(outputRecord, "runbookId") ?? getString(inputRecord, "runbookId") ?? snapshot?.runbookId;
+  const derivedRunbookTitle = getString(outputRecord, "runbookTitle") ?? getString(inputRecord, "runbookTitle") ?? snapshot?.runbookTitle;
+  const usePrevious = toolCall.toolName === "get_runbook_execution";
+  const resultId = derivedResultId ?? (usePrevious ? previousContext.resultId : null) ?? null;
+  const executionId = derivedExecutionId ?? (usePrevious ? previousContext.executionId : null) ?? null;
   return {
     snapshot,
     resultId,
     identityExecutionId: executionId ?? snapshot?.executionId ?? null,
-    runbookId,
-    runbookTitle,
+    runbookId: derivedRunbookId ?? (usePrevious ? previousContext.runbookId : undefined),
+    runbookTitle: derivedRunbookTitle ?? (usePrevious ? previousContext.runbookTitle : undefined),
   };
 }
 
-function artifactReferenceKey(
-  toolCall: IncidentArtifactsToolCall,
-  identity: ArtifactToolCallIdentity,
-): string | null {
-  if (
-    toolCall.toolName === "get_runbook_execution" &&
-    identity.resultId === null &&
-    identity.identityExecutionId === null &&
-    identity.snapshot === null
-  ) {
-    return null;
-  }
-  if (
-    toolCall.state === "failed" &&
-    identity.resultId === null &&
-    identity.identityExecutionId === null &&
-    identity.snapshot === null
-  ) {
-    return null;
-  }
+function artifactReferenceKey(toolCall: IncidentArtifactsToolCall, identity: ReturnType<typeof readArtifactToolCallIdentity>): string | null {
+  const hasIdentity = identity.resultId !== null || identity.identityExecutionId !== null || identity.snapshot !== null;
+  if (!hasIdentity && (toolCall.toolName === "get_runbook_execution" || toolCall.state === "failed")) return null;
   if (identity.resultId !== null) return `result:${identity.resultId}`;
   if (identity.identityExecutionId !== null) return `execution:${identity.identityExecutionId}`;
   return `tool:${toolCall.toolCallId}`;
 }
 
-function collectArtifactReferences(
-  messages: IncidentArtifactsMessage[],
-): IncidentArtifactReference[] {
+function collectArtifactReferences(messages: IncidentArtifactsMessage[]): IncidentArtifactReference[] {
   const refs = new Map<string, IncidentArtifactReference>();
   let order = 0;
-  let lastKnownContext: LastKnownArtifactContext | null = null;
+  let lastKnownContext: LastKnownArtifactContext = {};
 
   for (const message of messages) {
     if (message.kind !== "agent") continue;
-
     for (const toolCall of message.toolCalls ?? []) {
-      if (
-        toolCall.toolName !== "execute_runbook" &&
-        toolCall.toolName !== "continue_diagnosis_runbook" &&
-        toolCall.toolName !== "get_runbook_execution"
-      ) {
-        continue;
-      }
-
-      const identity = readArtifactToolCallIdentity(toolCall, lastKnownContext ?? {});
+      if (!RUNBOOK_TOOL_NAMES.has(toolCall.toolName)) continue;
+      const identity = readArtifactToolCallIdentity(toolCall, lastKnownContext);
       const key = artifactReferenceKey(toolCall, identity);
       if (key === null) continue;
       const previous = refs.get(key);
       const runbookId = identity.runbookId ?? previous?.runbookId;
       const runbookTitle = identity.runbookTitle ?? previous?.runbookTitle;
-
       refs.set(key, {
         key,
         resultId: identity.resultId,
@@ -915,69 +489,31 @@ function collectArtifactReferences(
         snapshot: identity.snapshot ?? previous?.snapshot ?? null,
         order: previous?.order ?? order,
       });
-
-      lastKnownContext = {
-        resultId: identity.resultId,
-        executionId: identity.identityExecutionId,
-        runbookId,
-        runbookTitle,
-      };
-
+      lastKnownContext = { resultId: identity.resultId, executionId: identity.identityExecutionId, runbookId, runbookTitle };
       order += 1;
     }
   }
-
   return [...refs.values()].sort((left, right) => right.order - left.order);
 }
 
-function mergeStoredResultsIntoReferences(
-  references: IncidentArtifactReference[],
-  storedResults: StoredRunResult[],
-): IncidentArtifactReference[] {
+function mergeStoredResultsIntoReferences(references: IncidentArtifactReference[], storedResults: StoredRunResult[]): IncidentArtifactReference[] {
   const merged = new Map(references.map((reference) => [reference.key, reference]));
-  const resultsByRecency = [...storedResults].sort(
-    (left, right) =>
-      timestampScore(right.startedAt) - timestampScore(left.startedAt),
-  );
+  const resultsByRecency = [...storedResults].sort((left, right) => timestampScore(right.startedAt) - timestampScore(left.startedAt));
 
   for (const result of resultsByRecency) {
-    const existingReference = [...merged.values()].find((reference) => {
-      if (reference.resultId !== null) {
-        return reference.resultId === result.id;
-      }
-
-      if (reference.executionId !== null) {
-        return result.executionId === reference.executionId;
-      }
-
-      return false;
-    });
-
-    let unresolvedRunbookCandidates: IncidentArtifactReference[] = [];
-    if (existingReference === undefined) {
-      unresolvedRunbookCandidates = [...merged.values()]
-        .filter(
-          (reference) =>
-            reference.resultId === null &&
-            reference.executionId === null &&
-            runbookIdentityMatches(reference, result),
-        )
-        .sort((left, right) => right.order - left.order);
-    }
-
-    const adoptedReference =
-      existingReference ?? unresolvedRunbookCandidates[0] ?? null;
-    const key = adoptedReference?.key ?? `result:${result.id}`;
-    const previous = adoptedReference ?? merged.get(key);
-    let executionId: string | null = previous?.executionId ?? null;
-    if (isUuid(result.executionId)) {
-      executionId = result.executionId;
-    }
-
+    const existingValues = [...merged.values()];
+    const existingReference = existingValues.find((reference) =>
+      reference.resultId !== null ? reference.resultId === result.id : reference.executionId !== null && result.executionId === reference.executionId,
+    );
+    const adopted = existingReference ?? existingValues
+      .filter((reference) => reference.resultId === null && reference.executionId === null && runbookIdentityMatches(reference, result))
+      .sort((left, right) => right.order - left.order)[0];
+    const key = adopted?.key ?? `result:${result.id}`;
+    const previous = adopted ?? merged.get(key);
     merged.set(key, {
       key,
       resultId: result.id,
-      executionId,
+      executionId: isUuid(result.executionId) ? result.executionId : (previous?.executionId ?? null),
       toolCallId: previous?.toolCallId ?? key,
       runbookId: result.runbookId,
       runbookTitle: result.runbookTitle,
@@ -986,102 +522,49 @@ function mergeStoredResultsIntoReferences(
       order: previous?.order ?? Number.MAX_SAFE_INTEGER,
     });
   }
-
   return [...merged.values()].sort((left, right) => right.order - left.order);
 }
 
-export function countIncidentArtifacts(
-  messages: IncidentArtifactsMessage[],
-  incidentId?: string | null,
-): number {
+export function countIncidentArtifacts(messages: IncidentArtifactsMessage[], incidentId?: string | null): number {
   const keys = new Set<string>();
   const references = collectArtifactReferences(messages);
-  let mergedReferences = references;
-  if (incidentId !== undefined && incidentId !== null && incidentId.length > 0) {
-    mergedReferences = mergeStoredResultsIntoReferences(
-      references,
-      filterStoredResultsForIncident(getRunbookResultHistory().results, incidentId),
-    );
-  }
-
-  for (const reference of mergedReferences) {
-    keys.add(runbookIdentityKey(reference));
-  }
-  for (const proposal of collectRunbookProposalArtifacts(messages)) {
-    keys.add(`proposal:${proposal.artifactId}`);
-  }
-
+  const hasIncidentId = incidentId !== undefined && incidentId !== null && incidentId.length > 0;
+  const merged = hasIncidentId ? mergeStoredResultsIntoReferences(references, filterStoredResultsForIncident(getRunbookResultHistory().results, incidentId)) : references;
+  for (const reference of merged) keys.add(runbookIdentityKey(reference));
+  for (const proposal of collectRunbookProposalArtifacts(messages)) keys.add(`proposal:${proposal.artifactId}`);
   return keys.size;
 }
 
-function ArtifactListItem({
-  artifact,
-  isSelected,
-  onSelect,
-}: {
-  artifact: IncidentArtifactEntry;
-  isSelected: boolean;
-  onSelect: () => void;
-}) {
+function ArtifactListItem({ artifact, isSelected, onSelect }: { artifact: IncidentArtifactEntry; isSelected: boolean; onSelect: () => void }) {
   const { t } = useTranslation();
-  const isPendingExecution =
-    artifact.status === "running" || artifact.status === "starting";
-  let StatusIcon = FileText;
-  if (isPendingExecution) {
-    StatusIcon = Loader2;
-  }
-  let itemClassName = "border-border bg-muted/10 hover:bg-muted/20";
-  if (isSelected) {
-    itemClassName = SELECTED_ARTIFACT_CARD_CLASS;
-  }
-  let iconClassName = "text-muted-foreground";
-  if (isPendingExecution) {
-    iconClassName = "text-primary";
-  }
+  const isPendingExecution = artifact.status === "running" || artifact.status === "starting";
+  const StatusIcon = isPendingExecution ? Loader2 : FileText;
+  const meta = STATUS_META[artifact.status];
 
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-current={isSelected ? "true" : undefined}
-      className={cn(
-        "w-full rounded-2xl border p-3 text-left transition-colors",
-        itemClassName,
-      )}
+      className={cn("w-full rounded-2xl border p-3 text-left transition-colors", isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "border-border bg-muted/10 hover:bg-muted/20")}
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background">
-          <StatusIcon size={15} className={iconClassName} />
+          <StatusIcon size={15} className={isPendingExecution ? "text-primary" : "text-muted-foreground"} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="truncate text-sm font-medium">
-              {artifact.runbookTitle}
-            </div>
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-xs font-medium",
-                statusClasses(artifact.status),
-              )}
-            >
-              {statusLabel(t, artifact.status)}
-            </span>
+            <div className="truncate text-sm font-medium">{artifact.runbookTitle}</div>
+            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", meta.cls)}>{t(meta.labelKey)}</span>
           </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            {artifactSummaryText(t, artifact)}
-          </div>
+          <div className="mt-1 text-xs text-muted-foreground">{artifactSummaryText(t, artifact)}</div>
           {artifact.latestStep !== null && (
             <div className="mt-2 flex items-center gap-2 text-xs text-foreground">
               <ArrowRight size={12} className="text-muted-foreground" />
               <span className="truncate">
-                {artifact.latestStep.title ||
-                  t("common.incidentArtifactsRail.stepNumber", {
-                    order: artifact.latestStep.order,
-                  })}
+                {artifact.latestStep.title || t("common.incidentArtifactsRail.stepNumber", { order: artifact.latestStep.order })}
               </span>
-              <span className="text-muted-foreground">
-                {stepStatusLabel(t, artifact.latestStep.status)}
-              </span>
+              <span className="text-muted-foreground">{stepStatusLabel(t, artifact.latestStep.status)}</span>
             </div>
           )}
         </div>
@@ -1090,241 +573,118 @@ function ArtifactListItem({
   );
 }
 
-const EMPTY_ARTIFACT_CLASS = cn(
-  "rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6",
-  "text-center text-sm text-muted-foreground",
-);
-const ARTIFACT_DETAILS_CLASS = cn(
-  "rounded-2xl border border-border bg-card",
-);
-const ARTIFACT_DETAILS_FLOW_CLASS = "flex min-w-0 flex-col overflow-hidden";
-const ARTIFACT_OUTPUT_FLOW_CLASS = "min-w-0 overflow-x-hidden border-t border-border px-4 py-4";
-
-function reconcileSelectedStepKey(
-  artifact: IncidentArtifactEntry | null,
-  selectedStepKey: string | null,
-): string | null {
+function reconcileSelectedStepKey(artifact: IncidentArtifactEntry | null, selectedStepKey: string | null): string | null {
   const execution = artifact?.execution ?? null;
   if (execution === null) return null;
-  const selectedStillExists = execution.steps.some(
-    (step) => stepSelectionKey(step) === selectedStepKey,
-  );
-  if (selectedStillExists) return selectedStepKey;
-  const preferred =
-    execution.steps.find((step) => step.status === "running") ??
-    artifact?.latestStep ??
-    execution.steps[0] ??
-    null;
+  if (execution.steps.some((step) => stepSelectionKey(step) === selectedStepKey)) return selectedStepKey;
+  const preferred = execution.steps.find((step) => step.status === "running") ?? artifact?.latestStep ?? execution.steps[0] ?? null;
   return preferred === null ? null : stepSelectionKey(preferred);
 }
 
-function ArtifactDetails({
-  artifact,
-}: {
-  artifact: IncidentArtifactEntry | null;
-}) {
+function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null }) {
   const { t } = useTranslation();
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
-  const [previousArtifact, setPreviousArtifact] = useState<
-    IncidentArtifactEntry | null | undefined
-  >(undefined);
+  const [previousArtifact, setPreviousArtifact] = useState<IncidentArtifactEntry | null | undefined>(undefined);
   if (previousArtifact !== artifact) {
     setPreviousArtifact(artifact);
     setSelectedStepKey(reconcileSelectedStepKey(artifact, selectedStepKey));
   }
 
   const selectedStep =
-    artifact?.execution?.steps.find(
-      (step) => stepSelectionKey(step) === selectedStepKey,
-    ) ??
+    artifact?.execution?.steps.find((step) => stepSelectionKey(step) === selectedStepKey) ??
     artifact?.execution?.steps.find((step) => step.status === "running") ??
     artifact?.latestStep ??
     artifact?.execution?.steps[0] ??
     null;
-  const selectedInput = formatJsonBlock(
-    stepInputForDisplay(selectedStep?.input, artifact?.execution?.parameterValues),
-  );
-  let selectedOutput = finalOutput(artifact?.execution ?? null);
-  if (selectedStep !== null) {
-    selectedOutput = getStepVisibleOutput(selectedStep);
-  }
+  const selectedInput = formatJsonBlockForDisplay(stepInputForDisplay(selectedStep?.input, artifact?.execution?.parameterValues));
+  const selectedOutput = selectedStep === null ? finalOutput(artifact?.execution ?? null) : (selectedStep.output ?? selectedStep.error ?? "");
 
   if (artifact === null) {
     return (
-      <div
-        className={cn(
-          EMPTY_ARTIFACT_CLASS,
-          "py-6",
-        )}
-      >
+      <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 py-6 text-center text-sm text-muted-foreground">
         {t("common.incidentArtifactsRail.selectARunbookExecutionTo")}
       </div>
     );
   }
 
-  let stepsLabel = t("common.incidentArtifactsRail.liveSteps");
-  if (isFinishedStatus(artifact.status)) {
-    stepsLabel = t("common.incidentArtifactsRail.steps");
-  }
+  const executionLabel = artifact.executionId === null ? t("common.incidentArtifactsRail.pendingExecution") : t("common.incidentArtifactsRail.executionShortId", { shortId: artifact.executionId.slice(0, 8) });
 
   return (
-    <div
-      className={cn(
-        ARTIFACT_DETAILS_CLASS,
-        ARTIFACT_DETAILS_FLOW_CLASS,
-      )}
-    >
-      <div className="border-b border-border px-4 py-2">
-        <div className="text-xs text-muted-foreground">
-          {artifact.executionId !== null &&
-            t("common.incidentArtifactsRail.executionShortId", {
-              shortId: artifact.executionId.slice(0, 8),
-            })}
-          {artifact.executionId === null &&
-            t("common.incidentArtifactsRail.pendingExecution")}
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+        {executionLabel}
+      </div>
+
+      <div className="px-4 py-4">
+        <div className="mb-3 flex items-center justify-between text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
+          <span>{t(isFinishedStatus(artifact.status) ? "common.incidentArtifactsRail.steps" : "common.incidentArtifactsRail.liveSteps")}</span>
+          <span>{artifact.completedStepCount}/{artifact.stepCount || 0}</span>
+        </div>
+
+        <div className="space-y-2">
+          {artifact.execution?.steps.map((step, stepIndex) => {
+            const Icon = ACTION_ICONS[step.type] ?? AlertCircle;
+            const position = stepIndex + 1;
+            const stepKey = stepSelectionKey(step);
+            const isActive = selectedStep !== null && stepSelectionKey(selectedStep) === stepKey;
+            const providerSummary = getStepProviderSummary(step);
+            const outputPreview = stepOutputPreview(step.output ?? step.error ?? "");
+
+            return (
+              <button
+                key={stepKey}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => { setSelectedStepKey(stepKey); }}
+                className={cn("w-full rounded-xl border px-3 py-2 text-left transition-colors", isActive ? "border-primary bg-primary/5" : "border-border bg-muted/10 hover:bg-muted/20")}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono tabular-nums text-muted-foreground">{position}</span>
+                  <Icon size={13} className="text-muted-foreground" />
+                  <span className="truncate text-sm font-medium">{step.title || t("common.incidentArtifactsRail.stepNumber", { order: position })}</span>
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">{actionTypeLabel(t, step.type)} • {stepStatusLabel(t, step.status)}</div>
+                {providerSummary !== null && <div className="mt-1 text-xs text-muted-foreground">{providerSummary}</div>}
+                {step.error !== undefined && step.error.length > 0 && <div className="mt-2 text-xs text-destructive">{step.error}</div>}
+                {isActive && (step.error === undefined || step.error.length === 0) && outputPreview.length > 0 && (
+                  <div className="mt-2 line-clamp-4 text-xs text-muted-foreground">{outputPreview}</div>
+                )}
+              </button>
+            );
+          })}
+
+          {artifact.execution === null && (
+            <div className="rounded-xl border border-dashed border-border/70 bg-muted/10 px-3 py-4 text-sm text-muted-foreground">
+              {artifactEmptyStateCopy(t, artifact)}
+            </div>
+          )}
         </div>
       </div>
 
-      <div>
-        <div className="px-4 py-4">
-          <div className="mb-3 flex items-center justify-between text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-            <span>
-              {stepsLabel}
-            </span>
-            <span>
-              {artifact.completedStepCount}/{artifact.stepCount || 0}
-            </span>
-          </div>
-
-          <div className="space-y-2">
-            {artifact.execution?.steps.map((step, stepIndex) => {
-              const Icon = actionIcon(step.type);
-              // Positions count from one; stored step orders start at zero on the Dashboard and at one on Desktop.
-              const position = stepIndex + 1;
-              const stepKey = stepSelectionKey(step);
-              let isActive = false;
-              if (selectedStep !== null) {
-                isActive = stepSelectionKey(selectedStep) === stepKey;
-              }
-              let stepButtonClassName =
-                "border-border bg-muted/10 hover:bg-muted/20";
-              if (isActive) {
-                stepButtonClassName = "border-primary bg-primary/5";
-              }
-              const providerSummary = getStepProviderSummary(step);
-              const outputPreview = stepOutputPreview(getStepVisibleOutput(step));
-
-              return (
-                <button
-                  key={stepKey}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => { setSelectedStepKey(stepKey); }}
-                  className={cn(
-                    "w-full rounded-xl border px-3 py-2 text-left transition-colors",
-                    stepButtonClassName,
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono tabular-nums text-muted-foreground">
-                      {position}
-                    </span>
-                    <Icon size={13} className="text-muted-foreground" />
-                    <span className="truncate text-sm font-medium">
-                      {step.title ||
-                        t("common.incidentArtifactsRail.stepNumber", {
-                          order: position,
-                        })}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {actionTypeLabel(t, step.type)} •{" "}
-                    {stepStatusLabel(t, step.status)}
-                  </div>
-                  {providerSummary !== null && (
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      {providerSummary}
-                    </div>
-                  )}
-                  {step.error !== undefined && step.error.length > 0 && (
-                    <div className="mt-2 text-xs text-destructive">
-                      {step.error}
-                    </div>
-                  )}
-                  {isActive &&
-                    (step.error === undefined || step.error.length === 0) &&
-                    outputPreview.length > 0 && (
-                    <div className="mt-2 line-clamp-4 text-xs text-muted-foreground">
-                      {outputPreview}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-
-            {artifact.execution === null && (
-              <div className="rounded-xl border border-dashed border-border/70 bg-muted/10 px-3 py-4 text-sm text-muted-foreground">
-                {artifactEmptyStateCopy(t, artifact)}
-              </div>
-            )}
-          </div>
+      <div className="min-w-0 overflow-x-hidden border-t border-border px-4 py-4 space-y-3">
+        <div>
+          <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">{t("common.incidentArtifactsRail.executionParameters")}</div>
+          <ExecutionParameters values={artifact.execution?.parameterValues} />
         </div>
-
-        <div
-          className={ARTIFACT_OUTPUT_FLOW_CLASS}
-        >
-          <div className="space-y-3">
-            <div>
-              <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-                {t("common.incidentArtifactsRail.executionParameters")}
-              </div>
-              <ExecutionParameters values={artifact.execution?.parameterValues} />
-            </div>
-            <div>
-              <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-                {t("common.incidentArtifactsRail.input")}
-              </div>
-              <OutputContent
-                value={selectedInput}
-                emptyMessage={t("common.incidentArtifactsRail.empty.input")}
-              />
-            </div>
-            <div className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-              {t("common.incidentArtifactsRail.output")}
-            </div>
-            <OutputContent
-              value={selectedOutput}
-              emptyMessage={t("common.incidentArtifactsRail.empty.output")}
-            />
-            <StepOutputTruncationNotice
-              step={selectedStep}
-              executionStatus={artifact.execution?.status}
-            />
-            <StructuredOutputDisplay
-              metadata={selectedStep?.metadata}
-              structuredOutput={selectedStep?.structuredOutput}
-            />
-          </div>
+        <div>
+          <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">{t("common.incidentArtifactsRail.input")}</div>
+          <OutputContent value={selectedInput} emptyMessage={t("common.incidentArtifactsRail.empty.input")} />
         </div>
+        <div className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">{t("common.incidentArtifactsRail.output")}</div>
+        <OutputContent value={selectedOutput} emptyMessage={t("common.incidentArtifactsRail.empty.output")} />
+        <StepOutputTruncationNotice step={selectedStep} executionStatus={artifact.execution?.status} />
+        <StructuredOutputDisplay metadata={selectedStep?.metadata} structuredOutput={selectedStep?.structuredOutput} />
       </div>
     </div>
   );
 }
 
-/** What a host needs from Runbook results without owning their data: the list size and what waits for a person. */
 interface RunbookResultsSummary {
-  /** Runs and latest drafts in the list. */
   count: number;
-  /** Runs that ended in failure. */
   failedRuns: Array<{ key: string; title: string; completedSteps: number; totalSteps: number }>;
-  /** Latest drafts that wait for an approve, revise or reject decision. */
   pendingDrafts: Array<{ proposalId: string; title: string; version: number; kind: RunbookAuthoringProposalKind }>;
 }
 
-/**
- * Which run or draft a person has open, with the drafts last loaded. It lives in the host, so a rail that unmounts
- * its results while closed reopens on the same choice. It resets when the incident changes.
- */
 export function useRunbookResultsSelection(incidentId?: string | null) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
@@ -1343,12 +703,9 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
   }
 
   return {
-    selectedKey,
-    setSelectedKey,
-    selectedProposalId,
-    setSelectedProposalId,
-    showProposalDetails,
-    setShowProposalDetails,
+    selectedKey, setSelectedKey,
+    selectedProposalId, setSelectedProposalId,
+    showProposalDetails, setShowProposalDetails,
     artifactKeys, setArtifactKeys, proposalCount, setProposalCount, viewingHistory, setViewingHistory,
   };
 }
@@ -1386,10 +743,6 @@ function reconcileProposalSelection(proposals: RunbookAuthoringProposalReview[],
   if (viewingHistory) setViewingHistory(false);
 }
 
-/**
- * The data and the selection of Runbook results: the runs and drafts of one incident, which one is open, and the
- * automatic choices (a run in progress, a new draft). A host reads the summary and renders `RunbookResultsView`.
- */
 export function useRunbookResults({
   messages,
   incidentId,
@@ -1404,25 +757,14 @@ export function useRunbookResults({
   const { t } = useTranslation();
   const { runbooks, agent } = useBitsentryServices();
   const { results: storedResults, traceMap: storedTraces } = useRunbookResultHistory();
-  const {
-    selectedKey,
-    setSelectedKey,
-    selectedProposalId,
-    setSelectedProposalId,
-    showProposalDetails,
-    setShowProposalDetails,
-    setViewingHistory,
-  } = selection;
+  const { selectedKey, setSelectedKey, selectedProposalId, setSelectedProposalId, showProposalDetails, setShowProposalDetails, setViewingHistory } = selection;
 
-  const collectedProposals = useMemo(
-    () => collectRunbookProposalArtifacts(messages),
-    [messages],
-  );
-  // Same ids and versions are the same proposals, so a streamed update keeps the list (and the open draft) as it was.
+  const collectedProposals = useMemo(() => collectRunbookProposalArtifacts(messages), [messages]);
   const proposalKey = collectedProposals.map((proposal) => `${proposal.proposalId}@${String(proposal.artifactVersion)}`).join("|");
   const [keyedProposals, setKeyedProposals] = useState({ key: proposalKey, proposals: collectedProposals });
   if (keyedProposals.key !== proposalKey) setKeyedProposals({ key: proposalKey, proposals: collectedProposals });
   const messageProposals = keyedProposals.key === proposalKey ? keyedProposals.proposals : collectedProposals;
+
   const proposalsQuery = useQuery({
     queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId, sessionId, proposalKey],
     staleTime: 0,
@@ -1435,9 +777,7 @@ export function useRunbookResults({
   const fetchedProposals = useMemo(() => proposalsQuery.data ?? [], [proposalsQuery.data]);
   const proposals = useMemo(
     () => markLatestRunbookProposalArtifacts([
-      ...new Map(
-        [...messageProposals, ...fetchedProposals].map((proposal) => [proposal.proposalId, proposal]),
-      ).values(),
+      ...new Map([...messageProposals, ...fetchedProposals].map((proposal) => [proposal.proposalId, proposal])).values(),
     ]).sort((left, right) => right.artifactVersion - left.artifactVersion),
     [fetchedProposals, messageProposals],
   );
@@ -1445,49 +785,25 @@ export function useRunbookResults({
 
   reconcileProposalSelection(proposals, selection);
 
-  const incidentStoredResults = useMemo(
-    () => filterStoredResultsForIncident(storedResults, incidentId),
-    [incidentId, storedResults],
-  );
-
-  const references = useMemo(() => {
-    return mergeStoredResultsIntoReferences(
-      collectArtifactReferences(messages),
-      incidentStoredResults,
-    );
-  }, [incidentStoredResults, messages]);
+  const incidentStoredResults = useMemo(() => filterStoredResultsForIncident(storedResults, incidentId), [incidentId, storedResults]);
+  const references = useMemo(() => mergeStoredResultsIntoReferences(collectArtifactReferences(messages), incidentStoredResults), [incidentStoredResults, messages]);
 
   const trackedExecutionIds = useMemo(() => {
     const ids = new Set<string>();
-
     for (const reference of references) {
-      if (isUuid(reference.executionId)) {
-        ids.add(reference.executionId);
-      }
-
+      if (isUuid(reference.executionId)) ids.add(reference.executionId);
       const storedResult = findStoredResult(reference, incidentStoredResults);
-      if (isUuid(storedResult?.executionId)) {
-        ids.add(storedResult.executionId);
-      }
+      if (isUuid(storedResult?.executionId)) ids.add(storedResult.executionId);
     }
-
     return [...ids];
   }, [incidentStoredResults, references]);
 
-  const inlineExecutionMap = useMemo<Record<string, RunbookExecutionRecord>>(
-    () =>
-      Object.fromEntries(
-        references
-          .filter(
-            (
-              reference,
-            ): reference is IncidentArtifactReference & {
-              executionId: string;
-              snapshot: RunbookExecutionRecord;
-            } => Boolean(reference.executionId && reference.snapshot),
-          )
-          .map((reference) => [reference.executionId, reference.snapshot]),
-      ),
+  const inlineExecutionMap = useMemo(
+    () => new Map<string, RunbookExecutionRecord>(
+      references
+        .filter((reference): reference is IncidentArtifactReference & { executionId: string; snapshot: RunbookExecutionRecord } => Boolean(reference.executionId && reference.snapshot))
+        .map((reference) => [reference.executionId, reference.snapshot]),
+    ),
     [references],
   );
   const executionMap = useQueries({
@@ -1495,13 +811,19 @@ export function useRunbookResults({
       queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", id],
       queryFn: () => runbooks.getExecution(id),
       enabled: Boolean(runbooks),
+      staleTime: (query: { state: { data?: RunbookExecutionRecord | null } }) => {
+        const record = query.state.data;
+        if (record !== undefined && record !== null && isFinishedStatus(record.status)) return Number.POSITIVE_INFINITY;
+        return 0;
+      },
     })),
-    combine: (results) => Object.fromEntries(results.flatMap(({ data }) => data ? [[data.executionId, data]] : [])),
+    combine: (results) => results.flatMap(({ data }) => (data ? [[data.executionId, data] as const] : [])),
   });
-  const executionLookup = useMemo<Record<string, RunbookExecutionRecord>>(
-    () => ({ ...executionMap, ...inlineExecutionMap }),
-    [executionMap, inlineExecutionMap],
-  );
+  const executionLookup = useMemo(() => {
+    const byId = new Map<string, RunbookExecutionRecord>(inlineExecutionMap);
+    for (const [id, execution] of executionMap) byId.set(id, execution);
+    return byId;
+  }, [executionMap, inlineExecutionMap]);
 
   const storedExecutionsById = useMemo(() => {
     const byId = new Map<string, RunbookExecutionRecord>();
@@ -1515,55 +837,16 @@ export function useRunbookResults({
   const rawArtifacts = useMemo<IncidentArtifactEntry[]>(
     () =>
       references.map((reference) => {
-        const fallbackResult = findStoredResult(
-          reference,
-          incidentStoredResults,
-        );
-        const resolvedExecutionId =
-          reference.executionId ?? fallbackResult?.executionId ?? null;
-        let storedExecutionForResult: RunbookExecutionRecord | null = null;
-        if (reference.resultId !== null) {
-          storedExecutionForResult =
-            storedTraces[reference.resultId]?.execution ?? null;
-        }
-        let storedExecutionById: RunbookExecutionRecord | null = null;
-        if (resolvedExecutionId !== null) {
-          storedExecutionById = executionLookup[resolvedExecutionId] ?? null;
-        }
-        let matchingStoredExecution: RunbookExecutionRecord | null = null;
-        if (resolvedExecutionId !== null) {
-          matchingStoredExecution = storedExecutionsById.get(resolvedExecutionId) ?? null;
-        }
-        const fallbackExecution =
-          storedExecutionById ??
-          reference.snapshot ??
-          storedExecutionForResult ??
-          matchingStoredExecution ??
-          null;
-        const execution = fallbackExecution ?? null;
-        const latestStep = getLatestStep(execution);
-        let completedStepCount = 0;
-        let stepCount = 0;
-        if (execution !== null) {
-          completedStepCount = execution.steps.filter(
-            (step) => step.status === "completed",
-          ).length;
-          stepCount = execution.steps.length;
-        }
-
-        let status: IncidentArtifactEntry["status"] = "starting";
-        if (resolvedExecutionId !== null) {
-          status = "pending";
-        }
-        if (reference.toolState === "failed") {
-          status = "failed";
-        }
-        if (fallbackResult !== null) {
-          status = fallbackResult.status;
-        }
-        if (execution !== null) {
-          status = execution.status;
-        }
+        const fallbackResult = findStoredResult(reference, incidentStoredResults);
+        const resolvedExecutionId = reference.executionId ?? fallbackResult?.executionId ?? null;
+        const storedForResult = reference.resultId === null ? null : (storedTraces[reference.resultId]?.execution ?? null);
+        const lookedUpExecution = resolvedExecutionId === null ? null : (executionLookup.get(resolvedExecutionId) ?? null);
+        const storedByIdExecution = resolvedExecutionId === null ? null : (storedExecutionsById.get(resolvedExecutionId) ?? null);
+        const execution = lookedUpExecution ?? reference.snapshot ?? storedForResult ?? storedByIdExecution ?? null;
+        let status: ArtifactStatus = resolvedExecutionId === null ? "starting" : "pending";
+        if (reference.toolState === "failed") status = "failed";
+        if (fallbackResult !== null) status = fallbackResult.status;
+        if (execution !== null) status = execution.status;
 
         return {
           key: reference.key,
@@ -1571,37 +854,27 @@ export function useRunbookResults({
           resultId: reference.resultId ?? fallbackResult?.id ?? null,
           executionId: execution?.executionId ?? resolvedExecutionId,
           runbookId: execution?.runbookId ?? reference.runbookId,
-          runbookTitle:
-            execution?.runbookTitle ??
-            fallbackResult?.runbookTitle ??
-            reference.runbookTitle ??
-            t("common.incidentArtifactsRail.fallbackRunbookExecution"),
+          runbookTitle: execution?.runbookTitle ?? fallbackResult?.runbookTitle ?? reference.runbookTitle ?? t("common.incidentArtifactsRail.fallbackRunbookExecution"),
           status,
           toolState: reference.toolState,
           startedAt: execution?.startedAt ?? fallbackResult?.startedAt,
           completedAt: execution?.completedAt ?? fallbackResult?.completedAt,
           execution,
-          latestStep,
-          completedStepCount,
-          stepCount,
+          latestStep: getLatestStep(execution),
+          completedStepCount: execution === null ? 0 : execution.steps.filter((step) => step.status === "completed").length,
+          stepCount: execution?.steps.length ?? 0,
           hasStoredSummary: fallbackResult !== null,
         };
       }),
     [executionLookup, incidentStoredResults, references, storedExecutionsById, storedTraces, t],
   );
 
-  const artifacts = useMemo(
-    () => collapseArtifactsByRunbook(rawArtifacts),
-    [rawArtifacts],
-  );
-
+  const artifacts = useMemo(() => collapseArtifactsByRunbook(rawArtifacts), [rawArtifacts]);
   reconcileRunSelection(artifacts, selection);
 
-  const selectedArtifact =
-    artifacts.find((artifact) => artifact.key === selectedKey) ?? null;
+  const selectedArtifact = artifacts.find((artifact) => artifact.key === selectedKey) ?? null;
   const latestProposals = proposals.filter((proposal) => proposal.isLatest);
-  const selectedProposal =
-    proposals.find((proposal) => proposal.proposalId === selectedProposalId) ?? null;
+  const selectedProposal = proposals.find((proposal) => proposal.proposalId === selectedProposalId) ?? null;
 
   const selectRun = (key: string) => {
     setSelectedKey(key);
@@ -1609,13 +882,11 @@ export function useRunbookResults({
     setViewingHistory(false);
     setShowProposalDetails(false);
   };
-  /** Opens the newest version of a draft, the way picking it in the list does. */
   const selectDraft = (proposalId: string) => {
     setSelectedProposalId(proposalId);
     setViewingHistory(false);
     setShowProposalDetails(true);
   };
-  /** Opens one version from the version picker; an older version is kept while the list refreshes. */
   const selectDraftVersion = (proposalId: string) => {
     const proposal = proposals.find((candidate) => candidate.proposalId === proposalId);
     setSelectedProposalId(proposalId);
@@ -1627,46 +898,20 @@ export function useRunbookResults({
     count: artifacts.length + latestProposals.length,
     failedRuns: artifacts
       .filter((artifact) => artifact.status === "failed")
-      .map((artifact) => ({
-        key: artifact.key,
-        title: artifact.runbookTitle,
-        completedSteps: artifact.completedStepCount,
-        totalSteps: artifact.stepCount,
-      })),
+      .map((artifact) => ({ key: artifact.key, title: artifact.runbookTitle, completedSteps: artifact.completedStepCount, totalSteps: artifact.stepCount })),
     pendingDrafts: latestProposals
       .filter((proposal) => proposal.status === "pending_approval")
-      .map((proposal) => ({
-        proposalId: proposal.proposalId,
-        title: proposal.proposedRunbook.title,
-        version: proposal.artifactVersion,
-        kind: proposal.kind,
-      })),
+      .map((proposal) => ({ proposalId: proposal.proposalId, title: proposal.proposedRunbook.title, version: proposal.artifactVersion, kind: proposal.kind })),
   } satisfies RunbookResultsSummary;
 
   return {
-    agent,
-    incidentId,
-    sessionId,
-    artifacts,
-    proposals,
-    latestProposals,
-    selectedKey,
-    selectedArtifact,
-    selectedProposal,
-    showProposalDetails,
-    summary,
-    selectRun,
-    selectDraft,
-    selectDraftVersion,
-    refreshProposals,
+    agent, incidentId, sessionId, artifacts, proposals, latestProposals,
+    selectedKey, selectedArtifact, selectedProposal, showProposalDetails, summary,
+    selectRun, selectDraft, selectDraftVersion, refreshProposals,
   };
 }
 export type RunbookResults = ReturnType<typeof useRunbookResults>;
 
-/**
- * The run list, then the details of the selected run or the review of the selected draft, at their natural height for
- * a host that scrolls the whole panel. It has no frame of its own.
- */
 export function RunbookResultsView({
   results,
   onRevisionRequested,
@@ -1676,20 +921,9 @@ export function RunbookResultsView({
 }) {
   const { t } = useTranslation();
   const {
-    agent,
-    incidentId,
-    sessionId,
-    artifacts,
-    proposals,
-    latestProposals,
-    selectedKey,
-    selectedArtifact,
-    selectedProposal,
-    showProposalDetails,
-    selectRun,
-    selectDraft,
-    selectDraftVersion,
-    refreshProposals,
+    agent, incidentId, sessionId, artifacts, proposals, latestProposals,
+    selectedKey, selectedArtifact, selectedProposal, showProposalDetails,
+    selectRun, selectDraft, selectDraftVersion, refreshProposals,
   } = results;
 
   const list = (
@@ -1710,7 +944,6 @@ export function RunbookResultsView({
           onSelect={() => { selectRun(artifact.key); }}
         />
       ))}
-
       {artifacts.length === 0 && latestProposals.length === 0 && (
         <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 px-4 py-5 text-sm text-muted-foreground">
           {t("common.incidentArtifactsRail.whenTheIncidentAgentExecutes")}
@@ -1719,17 +952,13 @@ export function RunbookResultsView({
     </div>
   );
 
-  // Separate branches, not one ternary: the React Compiler memoizes each on its own inputs, so the open draft keeps
-  // its element while a streamed update changes the selected run.
   let details: ReactNode;
   if (!showProposalDetails || selectedProposal === null) {
     details = <ArtifactDetails artifact={selectedArtifact} />;
   } else if (agent === undefined) {
     details = (
       <div className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">
-        {t(
-          "common.incidentArtifactsRail.proposal.actionsUnavailableInClient",
-        )}
+        {t("common.incidentArtifactsRail.proposal.actionsUnavailableInClient")}
       </div>
     );
   } else {

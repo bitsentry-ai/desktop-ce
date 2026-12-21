@@ -1,5 +1,4 @@
 {
-  "dashboard.index.activity": "Activité",
   "dashboard.index.backToDiagnosis": "Retour au diagnostic",
   "dashboard.index.diagnosisNotFound": "Diagnostic introuvable",
   "dashboard.index.failedToContinueThisDiagnosis": "Impossible de poursuivre ce diagnostic.",

@@ -1,335 +1,137 @@
 import type { JsonObject, JsonValue } from '../../json.types'
 import type { ReactNode } from "react";
-
 import { cn } from "../../lib/utils";
-import type {
-  PluginActionDefinition,
-  PluginFieldDefinition,
-} from "../../services";
+import type { PluginActionDefinition, PluginFieldDefinition } from "../../services";
 import type { RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
 
 type RunbookPluginActionFieldsProps = Pick<
   RunbookActionTypeFieldsProps,
-  | "action"
-  | "pluginDescriptors"
-  | "pluginOptions"
-  | "pluginsLoading"
-  | "onActionChange"
-  | "t"
+  "action" | "pluginDescriptors" | "pluginOptions" | "pluginsLoading" | "onActionChange" | "t"
 >;
 
-function describePluginFields(
-  fields: PluginFieldDefinition[],
-  t: RunbookPluginActionFieldsProps["t"],
-): string {
-  if (fields.length === 0) {
-    return t("runbooks.runbook.noPluginFieldsDeclared");
-  }
+const FIELD_INPUT_CLASS = "w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50";
+const LABEL_CLASS = "block text-xs font-medium uppercase tracking-wide text-muted-foreground/60";
+const DEFAULT_REQUIRED_VALUE = new Map<string, JsonValue>([
+  ["number", 0],
+  ["boolean", false],
+  ["json", {}],
+  ["string_array", []],
+]);
 
-  return fields
-    .map((field) => {
-      let label = field.key;
-      if (field.required) {
-        label = `${label} ${t("runbooks.runbook.required").toLowerCase()}`;
-      }
-      return label;
-    })
-    .join(", ");
+interface ParsedJsonObject {
+  value: JsonObject | null;
+  error: boolean;
 }
 
-function buildFieldTemplateValue(field: PluginFieldDefinition): JsonValue | undefined {
-  if (field.defaultValue !== undefined) {
-    return field.defaultValue as JsonValue;
-  }
-
-  if (!field.required) {
-    return undefined;
-  }
-
-  switch (field.type) {
-    case "number":
-      return 0;
-    case "boolean":
-      return false;
-    case "json":
-      return {};
-    case "string_array":
-      return [];
-    default:
-      return "";
-  }
+function describePluginFields(fields: PluginFieldDefinition[], t: RunbookPluginActionFieldsProps["t"]): string {
+  if (fields.length === 0) return t("runbooks.runbook.noPluginFieldsDeclared");
+  const reqSuffix = t("runbooks.runbook.required").toLowerCase();
+  return fields.map((field) => (field.required ? `${field.key} ${reqSuffix}` : field.key)).join(", ");
 }
 
-function buildFieldTemplateJson(
-  fields: PluginFieldDefinition[],
-): string | undefined {
+function buildFieldTemplateJson(fields: PluginFieldDefinition[]): string | undefined {
   const template: JsonObject = {};
-
   for (const field of fields) {
-    const value = buildFieldTemplateValue(field);
-    if (value !== undefined) {
-      template[field.key] = value;
-    }
+    let value: JsonValue | undefined;
+    if (field.defaultValue !== undefined) value = field.defaultValue as JsonValue;
+    else if (field.required) value = DEFAULT_REQUIRED_VALUE.get(field.type) ?? "";
+    if (value !== undefined) template[field.key] = value;
   }
-
-  if (Object.keys(template).length === 0) {
-    return undefined;
-  }
-
-  return JSON.stringify(template, null, 2);
+  return Object.keys(template).length === 0 ? undefined : JSON.stringify(template, null, 2);
 }
 
-function parseJsonObject(raw: string | undefined){
-  if (raw === undefined || raw.trim().length === 0) {
-    return { value: {}, error: false };
-  }
-
+function parseJsonObject(raw: string | undefined): ParsedJsonObject {
+  if (raw === undefined || raw.trim().length === 0) return { value: {}, error: false };
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (
-      parsed === null ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed)
-    ) {
-      return { value: null, error: true };
-    }
-
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { value: null, error: true };
     return { value: parsed as JsonObject, error: false };
   } catch {
     return { value: null, error: true };
   }
 }
 
-function serializeJsonObject(
-  value: JsonObject,
-): string | undefined {
-  if (Object.keys(value).length === 0) {
-    return undefined;
-  }
-
-  return JSON.stringify(value, null, 2);
+function serializeJsonObject(value: JsonObject): string | undefined {
+  return Object.keys(value).length === 0 ? undefined : JSON.stringify(value, null, 2);
 }
 
-function normalizeJsonForFields(
-  fields: PluginFieldDefinition[],
-  rawJson: string | undefined,
-): string | undefined {
+function normalizeJsonForFields(fields: PluginFieldDefinition[], rawJson: string | undefined): string | undefined {
   const parsed = parseJsonObject(rawJson);
   const nextValue: JsonObject = {};
-
   for (const field of fields) {
     if (parsed.value !== null && field.key in parsed.value) {
       nextValue[field.key] = parsed.value[field.key];
-      continue;
-    }
-
-    if (field.defaultValue !== undefined) {
+    } else if (field.defaultValue !== undefined) {
       nextValue[field.key] = field.defaultValue as JsonValue;
     }
   }
-
   return serializeJsonObject(nextValue);
 }
 
-function readStringArrayInput(value: string): string[] {
-  return value
-    .split(/\r?\n|,/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+function readStructuredFieldStringValue(record: JsonObject, field: PluginFieldDefinition): string {
+  const raw = record[field.key];
+  if (field.type === "number") return typeof raw === "number" && Number.isFinite(raw) ? String(raw) : "";
+  if (field.type === "boolean") return raw === true ? "true" : "false";
+  if (field.type === "string_array") return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string").join("\n") : "";
+  if (field.type === "json") return raw === undefined ? "" : JSON.stringify(raw, null, 2);
+  return typeof raw === "string" ? raw : "";
 }
 
-function readStructuredFieldStringValue(
-  record: JsonObject,
+function omitRecordField(record: JsonObject, keyToRemove: string): JsonObject {
+  return Object.fromEntries(Object.entries(record).filter(([key]) => key !== keyToRemove));
+}
+
+type StructuredFieldUpdate = { kind: "set"; value: JsonValue } | { kind: "omit" } | { kind: "keep" };
+
+function parseStructuredFieldUpdate(
   field: PluginFieldDefinition,
-): string {
-  const rawValue = record[field.key];
-
-  switch (field.type) {
-    case "number":
-      if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
-        return String(rawValue);
-      }
-      return "";
-    case "boolean":
-      if (rawValue === true) {
-        return "true";
-      }
-      return "false";
-    case "string_array":
-      if (!Array.isArray(rawValue)) {
-        return "";
-      }
-
-      return rawValue
-        .filter((item): item is string => typeof item === "string")
-        .join("\n");
-    case "json":
-      if (rawValue === undefined) {
-        return "";
-      }
-
-      return JSON.stringify(rawValue, null, 2);
-    default:
-      if (typeof rawValue === "string") {
-        return rawValue;
-      }
-      return "";
+  nextValue: string,
+): StructuredFieldUpdate {
+  if (field.type === "number") {
+    if (nextValue.trim().length === 0) return { kind: "omit" };
+    const numeric = Number(nextValue);
+    return Number.isFinite(numeric) ? { kind: "set", value: numeric } : { kind: "keep" };
   }
-}
-
-function omitRecordField(
-  record: JsonObject,
-  keyToRemove: string,
-) {
-  const nextRecord: JsonObject = {};
-
-  for (const [key, value] of Object.entries(record)) {
-    if (key !== keyToRemove) {
-      nextRecord[key] = value;
+  if (field.type === "string_array") {
+    const items = nextValue.split(/\r?\n|,/).map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+    return items.length === 0 ? { kind: "omit" } : { kind: "set", value: items };
+  }
+  if (field.type === "json") {
+    if (nextValue.trim().length === 0) return { kind: "omit" };
+    try {
+      return { kind: "set", value: JSON.parse(nextValue) as JsonValue };
+    } catch {
+      return { kind: "keep" };
     }
   }
-
-  return nextRecord;
+  return nextValue.length === 0 && !field.required ? { kind: "omit" } : { kind: "set", value: nextValue };
 }
 
-function updateNumberField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean) {
-  if (typeof value !== "string" || value.trim().length === 0) return omitRecordField(record, field.key);
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return record;
-  return { ...record, [field.key]: numeric };
+function updateStructuredFieldRecord(record: JsonObject, field: PluginFieldDefinition, nextValue: string | boolean): JsonObject {
+  if (field.type === "boolean") return { ...record, [field.key]: nextValue };
+  if (typeof nextValue !== "string") return omitRecordField(record, field.key);
+  const update = parseStructuredFieldUpdate(field, nextValue);
+  if (update.kind === "keep") return record;
+  if (update.kind === "omit") return omitRecordField(record, field.key);
+  return { ...record, [field.key]: update.value };
 }
 
-function updateStringArrayField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean): JsonObject {
-  if (typeof value !== "string") return omitRecordField(record, field.key);
-  const items = readStringArrayInput(value);
-  return items.length === 0 ? omitRecordField(record, field.key) : { ...record, [field.key]: items };
-}
-
-function updateJsonField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean): JsonObject {
-  if (typeof value !== "string" || value.trim().length === 0) return omitRecordField(record, field.key);
-  try {
-    return { ...record, [field.key]: JSON.parse(value) as JsonValue };
-  } catch {
-    return record;
-  }
-}
-
-function updateStringField(record: JsonObject, field: PluginFieldDefinition, value: string | boolean) {
-  if (typeof value !== "string" || (value.length === 0 && !field.required)) return omitRecordField(record, field.key);
-  return { ...record, [field.key]: value };
-}
-
-function updateStructuredFieldRecord(input: {
-  record: JsonObject;
-  field: PluginFieldDefinition;
-  nextValue: string | boolean;
-}): JsonObject {
-  const { field, nextValue } = input;
-
-  switch (field.type) {
-    case "boolean": return { ...input.record, [field.key]: nextValue };
-    case "number": return updateNumberField(input.record, field, nextValue);
-    case "string_array": return updateStringArrayField(input.record, field, nextValue);
-    case "json": return updateJsonField(input.record, field, nextValue);
-    default: return updateStringField(input.record, field, nextValue);
-  }
-}
-
-function localizeStructuredFieldLabel(
-  pluginId: string,
+function readStructuredFieldDescription(
   field: PluginFieldDefinition,
+  pluginId: string,
+  rawJsonOnlyText: string,
   t: RunbookPluginActionFieldsProps["t"],
 ): string {
-  if (pluginId.length === 0) {
-    return field.label;
-  }
-
-  return t(`common.dataSourceFields.${pluginId}.${field.key}.label`, {
-    defaultValue: field.label,
-  });
-}
-
-function readStructuredFieldDescription({
-  field,
-  pluginId,
-  rawJsonOnlyText,
-  t,
-}: {
-  field: PluginFieldDefinition;
-  pluginId: string;
-  rawJsonOnlyText: string;
-  t: RunbookPluginActionFieldsProps["t"];
-}): string {
   if (field.description !== undefined) {
-    if (pluginId.length === 0) {
-      return field.description;
-    }
-
-    return t(`common.dataSourceFields.${pluginId}.${field.key}.description`, {
-      defaultValue: field.description,
-    });
+    if (pluginId.length === 0) return field.description;
+    return t(`common.dataSourceFields.${pluginId}.${field.key}.description`, { defaultValue: field.description });
   }
-
-  if (field.type === "json") {
-    return rawJsonOnlyText;
-  }
-
-  if (field.type === "string_array") {
-    return t("common.dataSourcesManager.separateMultipleValues");
-  }
-
+  if (field.type === "json") return rawJsonOnlyText;
+  if (field.type === "string_array") return t("common.dataSourcesManager.separateMultipleValues");
   return "";
 }
 
-function readStructuredTextareaRows(field: PluginFieldDefinition): number {
-  if (field.type === "json") {
-    return 5;
-  }
-
-  return 3;
-}
-
-function readStructuredTextareaPlaceholder(
-  field: PluginFieldDefinition,
-): string {
-  if (field.placeholder !== undefined) {
-    return field.placeholder;
-  }
-
-  if (field.type === "string_array") {
-    return "value-a\nvalue-b";
-  }
-
-  return "{}";
-}
-
-function readStructuredInputType(field: PluginFieldDefinition): string {
-  if (field.secret === true) {
-    return "password";
-  }
-
-  if (field.type === "number") {
-    return "number";
-  }
-
-  return "text";
-}
-
-function readStructuredInputPlaceholder(
-  field: PluginFieldDefinition,
-): string | undefined {
-  if (field.placeholder !== undefined) {
-    return field.placeholder;
-  }
-
-  if (field.type === "number") {
-    return "0";
-  }
-
-  return undefined;
-}
-
-function renderStructuredFieldInput({
+function StructuredFieldInput({
   field,
   fieldValue,
   inputId,
@@ -343,244 +145,155 @@ function renderStructuredFieldInput({
   parsedValue: JsonObject | null;
   t: RunbookPluginActionFieldsProps["t"];
   onJsonChange: (nextValue: string | undefined) => void;
-}): ReactNode {
-  const updateField = (nextValue: string | boolean): void => {
-    if (parsedValue === null) {
-      return;
-    }
-
-    const nextRecord = updateStructuredFieldRecord({
-      record: parsedValue,
-      field,
-      nextValue,
-    });
-    onJsonChange(serializeJsonObject(nextRecord));
-  };
-
+}) {
   const disabled = parsedValue === null;
+  const updateField = (nextValue: string | boolean) => {
+    if (parsedValue === null) return;
+    onJsonChange(serializeJsonObject(updateStructuredFieldRecord(parsedValue, field, nextValue)));
+  };
 
   if (field.type === "boolean") {
     return (
-      <select
-        id={inputId}
-        value={fieldValue}
-        disabled={disabled}
-        onChange={(event) => {
-          updateField(event.target.value === "true");
-        }}
-        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
-      >
+      <select id={inputId} value={fieldValue} disabled={disabled} onChange={(event) => { updateField(event.target.value === "true"); }} className={FIELD_INPUT_CLASS}>
         <option value="false">false</option>
         <option value="true">true</option>
       </select>
     );
   }
-
   if (field.type === "string" && field.enumValues !== undefined) {
     return (
-      <select
-        id={inputId}
-        value={fieldValue}
-        disabled={disabled}
-        onChange={(event) => {
-          updateField(event.target.value);
-        }}
-        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
-      >
-        {!field.required && (
-          <option value="">{t("runbooks.runbook.usePluginDefault")}</option>
-        )}
-        {field.enumValues.map((value) => (
-          <option key={value} value={value}>
-            {value}
-          </option>
-        ))}
+      <select id={inputId} value={fieldValue} disabled={disabled} onChange={(event) => { updateField(event.target.value); }} className={FIELD_INPUT_CLASS}>
+        {!field.required && <option value="">{t("runbooks.runbook.usePluginDefault")}</option>}
+        {field.enumValues.map((value) => <option key={value} value={value}>{value}</option>)}
       </select>
     );
   }
-
   if (field.type === "string_array" || field.type === "json") {
+    const placeholder = field.placeholder ?? (field.type === "string_array" ? "value-a\nvalue-b" : "{}");
     return (
       <textarea
         id={inputId}
         value={fieldValue}
         disabled={disabled}
-        rows={readStructuredTextareaRows(field)}
-        onChange={(event) => {
-          updateField(event.target.value);
-        }}
-        placeholder={readStructuredTextareaPlaceholder(field)}
-        className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50"
+        rows={field.type === "json" ? 5 : 3}
+        onChange={(event) => { updateField(event.target.value); }}
+        placeholder={placeholder}
+        className={`${FIELD_INPUT_CLASS} resize-none font-mono`}
       />
     );
   }
-
+  let inputType = "text";
+  if (field.secret === true) inputType = "password";
+  else if (field.type === "number") inputType = "number";
   return (
     <input
       id={inputId}
-      type={readStructuredInputType(field)}
+      type={inputType}
       value={fieldValue}
       disabled={disabled}
-      onChange={(event) => {
-        updateField(event.target.value);
-      }}
-      placeholder={readStructuredInputPlaceholder(field)}
-      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
+      onChange={(event) => { updateField(event.target.value); }}
+      placeholder={field.placeholder ?? (field.type === "number" ? "0" : undefined)}
+      className={FIELD_INPUT_CLASS}
     />
   );
 }
 
-type PluginStructuredFieldsEditorProps = {
-  fields: PluginFieldDefinition[];
-  jsonValue: string | undefined;
-  label: string;
-  pluginId: string;
-  helpText: string;
-  invalidJsonText: string;
-  rawJsonOnlyText: string;
-  t: RunbookPluginActionFieldsProps["t"];
-  onJsonChange: (nextValue: string | undefined) => void;
-};
-
-function PluginStructuredFieldsEditor({
+function PluginJsonSection({
   fields,
   jsonValue,
-  label,
+  fieldsLabel,
+  jsonLabel,
+  jsonPlaceholder,
+  rows,
   pluginId,
-  helpText,
-  invalidJsonText,
-  rawJsonOnlyText,
+  template,
+  footer,
   t,
   onJsonChange,
-}: PluginStructuredFieldsEditorProps) {
-  if (fields.length === 0) {
-    return null;
-  }
-
-  const parsed = parseJsonObject(jsonValue);
+}: {
+  fields: PluginFieldDefinition[];
+  jsonValue: string | undefined;
+  fieldsLabel: string;
+  jsonLabel: string;
+  jsonPlaceholder: string;
+  rows: number;
+  pluginId: string;
+  template: string | undefined;
+  footer: ReactNode;
+  t: RunbookPluginActionFieldsProps["t"];
+  onJsonChange: (nextValue: string | undefined) => void;
+}) {
+  const parsed = fields.length > 0 ? parseJsonObject(jsonValue) : null;
+  const rawJsonOnlyText = t("runbooks.runbook.pluginStructuredFieldsRawJsonOnly");
 
   return (
-    <div className="space-y-3 rounded-lg border border-border bg-muted/20 px-3 py-3">
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-          {label}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground/70">{helpText}</p>
-      </div>
-
-      {parsed.error && (
-        <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-          {invalidJsonText}
+    <div>
+      {parsed !== null && (
+        <div className="space-y-3 rounded-lg border border-border bg-muted/20 px-3 py-3">
+          <div>
+            <p className={LABEL_CLASS}>{fieldsLabel}</p>
+            <p className="mt-1 text-xs text-muted-foreground/70">{t("runbooks.runbook.pluginStructuredFieldsHelp")}</p>
+          </div>
+          {parsed.error && (
+            <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
+              {t("runbooks.runbook.pluginStructuredFieldsInvalidJson")}
+            </div>
+          )}
+          {fields.map((field) => {
+            const inputId = `plugin-structured-${fieldsLabel}-${field.key}`;
+            const labelText = pluginId.length === 0 ? field.label : t(`common.dataSourceFields.${pluginId}.${field.key}.label`, { defaultValue: field.label });
+            return (
+              <div key={field.key} className="space-y-1.5">
+                <label htmlFor={inputId} className={LABEL_CLASS}>
+                  {labelText}
+                  {field.required && " *"}
+                </label>
+                <StructuredFieldInput
+                  field={field}
+                  fieldValue={parsed.value === null ? "" : readStructuredFieldStringValue(parsed.value, field)}
+                  inputId={inputId}
+                  parsedValue={parsed.value}
+                  t={t}
+                  onJsonChange={onJsonChange}
+                />
+                <p className="text-xs text-muted-foreground/60">
+                  {readStructuredFieldDescription(field, pluginId, rawJsonOnlyText, t)}
+                </p>
+              </div>
+            );
+          })}
         </div>
       )}
-
-      {fields.map((field) => {
-        let fieldValue = "";
-        if (parsed.value !== null) {
-          fieldValue = readStructuredFieldStringValue(parsed.value, field);
-        }
-        const inputId = `plugin-structured-${label}-${field.key}`;
-        const fieldDescription = readStructuredFieldDescription({
-          field,
-          pluginId,
-          rawJsonOnlyText,
-          t,
-        });
-
-        return (
-          <div key={field.key} className="space-y-1.5">
-            <label
-              htmlFor={inputId}
-              className="block text-xs font-medium uppercase tracking-wide text-muted-foreground/60"
-            >
-              {localizeStructuredFieldLabel(pluginId, field, t)}
-              {field.required && " *"}
-            </label>
-
-            {renderStructuredFieldInput({
-              field,
-              fieldValue,
-              inputId,
-              parsedValue: parsed.value,
-              t,
-              onJsonChange,
-            })}
-
-            <p className="text-xs text-muted-foreground/60">
-              {fieldDescription}
-            </p>
-          </div>
-        );
-      })}
+      <div className="mb-1.5 flex items-center justify-between gap-3">
+        <label className={LABEL_CLASS}>{jsonLabel}</label>
+        {fields.length > 0 && (
+          <button
+            type="button"
+            onClick={() => { onJsonChange(template); }}
+            className="rounded-md border border-border px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40"
+          >
+            {t("runbooks.runbook.fillTemplate")}
+          </button>
+        )}
+      </div>
+      <textarea
+        value={jsonValue ?? ""}
+        onChange={(event) => { onJsonChange(event.target.value); }}
+        rows={rows}
+        placeholder={jsonPlaceholder}
+        className="w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50"
+      />
+      {footer}
     </div>
   );
 }
 
-function readPluginPlaceholderText({
-  pluginsLoading,
-  pluginOptionsLength,
-  t,
-}: {
-  pluginsLoading: boolean;
-  pluginOptionsLength: number;
-  t: RunbookPluginActionFieldsProps["t"];
-}): string {
-  if (pluginsLoading) {
-    return t("runbooks.runbook.loadingPlugins");
-  }
-
-  if (pluginOptionsLength === 0) {
-    return t("runbooks.runbook.noPluginsAvailable");
-  }
-
-  return t("runbooks.runbook.selectAPlugin");
-}
-
-function readPluginActionPlaceholderText({
-  selectedPlugin,
-  pluginActionsLength,
-  t,
-}: {
-  selectedPlugin: unknown;
-  pluginActionsLength: number;
-  t: RunbookPluginActionFieldsProps["t"];
-}): string {
-  if (selectedPlugin === undefined) {
-    return t("runbooks.runbook.selectAPlugin");
-  }
-
-  if (pluginActionsLength === 0) {
-    return t("runbooks.runbook.noPluginActionsAvailable");
-  }
-
-  return t("runbooks.runbook.selectAPluginAction");
-}
-
-function resolvePluginActionSelection({
-  actions,
-  currentActionId,
-}: {
-  actions: PluginActionDefinition[];
-  currentActionId: string | undefined;
-}): PluginActionDefinition | null {
+function resolvePluginActionSelection(actions: PluginActionDefinition[], currentActionId: string | undefined): PluginActionDefinition | null {
   if (currentActionId !== undefined && currentActionId.length > 0) {
-    const preservedAction = actions.find(
-      (pluginAction) => pluginAction.id === currentActionId,
-    );
-    if (preservedAction !== undefined) {
-      return preservedAction;
-    }
+    const preserved = actions.find((pluginAction) => pluginAction.id === currentActionId);
+    if (preserved !== undefined) return preserved;
   }
-
   return actions[0] ?? null;
-}
-
-function readActionSelectClassName(selectedPlugin: unknown): string {
-  if (selectedPlugin === undefined) {
-    return "border-border/60 text-muted-foreground/60";
-  }
-
-  return "border-border focus:border-primary/50";
 }
 
 export function RunbookPluginActionFields({
@@ -591,281 +304,119 @@ export function RunbookPluginActionFields({
   onActionChange,
   t,
 }: RunbookPluginActionFieldsProps) {
-  const selectedPlugin = pluginDescriptors.find(
-    (plugin) => plugin.id === action.pluginId,
-  );
+  const selectedPlugin = pluginDescriptors.find((plugin) => plugin.id === action.pluginId);
   const pluginActions = selectedPlugin?.actions ?? [];
-  const selectedAction = pluginActions.find(
-    (pluginAction) => pluginAction.id === action.pluginActionId,
-  );
-  const pluginAuthTemplate = buildFieldTemplateJson(
-    selectedPlugin?.auth.fields ?? [],
-  );
-  const pluginInputTemplate = buildFieldTemplateJson(
-    selectedAction?.fields ?? [],
-  );
+  const selectedAction = pluginActions.find((pluginAction) => pluginAction.id === action.pluginActionId);
+  const authFields = selectedPlugin?.auth.fields ?? [];
+  const inputFields = selectedAction?.fields ?? [];
 
-  const pluginPlaceholderText = readPluginPlaceholderText({
-    pluginsLoading,
-    pluginOptionsLength: pluginOptions.length,
-    t,
-  });
-  const pluginActionPlaceholderText = readPluginActionPlaceholderText({
-    selectedPlugin,
-    pluginActionsLength: pluginActions.length,
-    t,
-  });
+  let pluginPlaceholder = t("runbooks.runbook.selectAPlugin");
+  if (pluginsLoading) pluginPlaceholder = t("runbooks.runbook.loadingPlugins");
+  else if (pluginOptions.length === 0) pluginPlaceholder = t("runbooks.runbook.noPluginsAvailable");
+
+  let actionPlaceholder = t("runbooks.runbook.selectAPluginAction");
+  if (selectedPlugin === undefined) actionPlaceholder = t("runbooks.runbook.selectAPlugin");
+  else if (pluginActions.length === 0) actionPlaceholder = t("runbooks.runbook.noPluginActionsAvailable");
 
   return (
     <div className="space-y-3">
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-          {t("runbooks.runbook.plugin")}
-        </label>
+        <label className={`mb-1.5 ${LABEL_CLASS}`}>{t("runbooks.runbook.plugin")}</label>
         <select
           value={action.pluginId ?? ""}
           disabled={pluginsLoading || pluginOptions.length === 0}
           onChange={(event) => {
             const pluginId = event.target.value.trim();
-            const nextPlugin = pluginDescriptors.find(
-              (plugin) => plugin.id === pluginId,
-            );
-            const nextPluginAuthValue = normalizeJsonForFields(
-              nextPlugin?.auth.fields ?? [],
-              action.pluginAuth,
-            );
-            const currentActionId = action.pluginActionId?.trim();
-            const nextPluginAction = resolvePluginActionSelection({
-              actions: nextPlugin?.actions ?? [],
-              currentActionId,
-            });
-            const nextPluginInputValue = normalizeJsonForFields(
-              nextPluginAction?.fields ?? [],
-              action.pluginInput,
-            );
-            let nextPluginId: string | undefined;
-            let nextPluginActionId: string | undefined;
-            let nextPluginInput: string | undefined;
-            let nextPluginAuth: string | undefined;
-
-            if (pluginId.length > 0) {
-              nextPluginId = pluginId;
-              nextPluginActionId = nextPluginAction?.id;
-              nextPluginInput = nextPluginInputValue;
-              nextPluginAuth = nextPluginAuthValue;
+            if (pluginId.length === 0) {
+              onActionChange({ ...action, pluginId: undefined, pluginActionId: undefined, pluginInput: undefined, pluginAuth: undefined });
+              return;
             }
-
+            const nextPlugin = pluginDescriptors.find((plugin) => plugin.id === pluginId);
+            const nextAction = resolvePluginActionSelection(nextPlugin?.actions ?? [], action.pluginActionId?.trim());
             onActionChange({
               ...action,
-              pluginId: nextPluginId,
-              pluginActionId: nextPluginActionId,
-              pluginInput: nextPluginInput,
-              pluginAuth: nextPluginAuth,
+              pluginId,
+              pluginActionId: nextAction?.id,
+              pluginInput: normalizeJsonForFields(nextAction?.fields ?? [], action.pluginInput),
+              pluginAuth: normalizeJsonForFields(nextPlugin?.auth.fields ?? [], action.pluginAuth),
             });
           }}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
+          className={FIELD_INPUT_CLASS}
         >
-          <option value="" disabled>
-            {pluginPlaceholderText}
-          </option>
-          {pluginOptions.map((plugin) => (
-            <option key={plugin.id} value={plugin.id}>
-              {plugin.label}
-            </option>
-          ))}
+          <option value="" disabled>{pluginPlaceholder}</option>
+          {pluginOptions.map((plugin) => <option key={plugin.id} value={plugin.id}>{plugin.label}</option>)}
         </select>
-        {selectedPlugin !== undefined && (
-          <p className="mt-1.5 text-xs text-muted-foreground/60">
-            {selectedPlugin.description}
-          </p>
-        )}
+        {selectedPlugin !== undefined && <p className="mt-1.5 text-xs text-muted-foreground/60">{selectedPlugin.description}</p>}
       </div>
 
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-          {t("runbooks.runbook.pluginAction")}
-        </label>
+        <label className={`mb-1.5 ${LABEL_CLASS}`}>{t("runbooks.runbook.pluginAction")}</label>
         <select
           value={action.pluginActionId ?? ""}
           disabled={selectedPlugin === undefined || pluginActions.length === 0}
           onChange={(event) => {
             const pluginActionId = event.target.value.trim();
-            const nextActionValue = normalizeJsonForFields(
-              pluginActions.find(
-                (pluginAction) => pluginAction.id === pluginActionId,
-              )?.fields ?? [],
-              action.pluginInput,
-            );
-            let nextPluginActionId: string | undefined;
-            let nextPluginInput: string | undefined;
-            if (pluginActionId.length > 0) {
-              nextPluginActionId = pluginActionId;
-              nextPluginInput = nextActionValue;
+            if (pluginActionId.length === 0) {
+              onActionChange({ ...action, pluginActionId: undefined, pluginInput: undefined });
+              return;
             }
-
-            onActionChange({
-              ...action,
-              pluginActionId: nextPluginActionId,
-              pluginInput: nextPluginInput,
-            });
+            const nextFields = pluginActions.find((item) => item.id === pluginActionId)?.fields ?? [];
+            onActionChange({ ...action, pluginActionId, pluginInput: normalizeJsonForFields(nextFields, action.pluginInput) });
           }}
           className={cn(
             "w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none transition-colors",
-            readActionSelectClassName(selectedPlugin),
+            selectedPlugin === undefined ? "border-border/60 text-muted-foreground/60" : "border-border focus:border-primary/50",
           )}
         >
-          <option value="" disabled>
-            {pluginActionPlaceholderText}
-          </option>
-          {pluginActions.map((pluginAction) => (
-            <option key={pluginAction.id} value={pluginAction.id}>
-              {pluginAction.title}
-            </option>
-          ))}
+          <option value="" disabled>{actionPlaceholder}</option>
+          {pluginActions.map((pluginAction) => <option key={pluginAction.id} value={pluginAction.id}>{pluginAction.title}</option>)}
         </select>
         {selectedAction !== undefined && (
           <div className="mt-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground/80">
             <p>{selectedAction.description}</p>
-            <p className="mt-1">
-              {t("runbooks.runbook.pluginRiskLevel")}:{" "}
-              <span className="font-medium uppercase">
-                {selectedAction.riskLevel}
-              </span>
-            </p>
-            <p className="mt-1">
-              {t("runbooks.runbook.pluginInputFields")}:{" "}
-              {describePluginFields(selectedAction.fields, t)}
-            </p>
+            <p className="mt-1">{t("runbooks.runbook.pluginRiskLevel")}: <span className="font-medium uppercase">{selectedAction.riskLevel}</span></p>
+            <p className="mt-1">{t("runbooks.runbook.pluginInputFields")}: {describePluginFields(selectedAction.fields, t)}</p>
           </div>
         )}
       </div>
 
-      <div>
-        <PluginStructuredFieldsEditor
-          fields={selectedPlugin?.auth.fields ?? []}
-          jsonValue={action.pluginAuth}
-          label={t("runbooks.runbook.pluginAuthFields")}
-          pluginId={selectedPlugin?.id ?? ""}
-          helpText={t("runbooks.runbook.pluginStructuredFieldsHelp")}
-          invalidJsonText={t(
-            "runbooks.runbook.pluginStructuredFieldsInvalidJson",
-          )}
-          rawJsonOnlyText={t(
-            "runbooks.runbook.pluginStructuredFieldsRawJsonOnly",
-          )}
-          t={t}
-          onJsonChange={(nextValue) => {
-            onActionChange({
-              ...action,
-              pluginAuth: nextValue,
-            });
-          }}
-        />
-        <div className="mb-1.5 flex items-center justify-between gap-3">
-          <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-            {t("runbooks.runbook.pluginAuthJson")}
-          </label>
-          {selectedPlugin !== undefined &&
-            selectedPlugin.auth.fields.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  onActionChange({
-                    ...action,
-                    pluginAuth: pluginAuthTemplate,
-                  });
-                }}
-                className="rounded-md border border-border px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40"
-              >
-                {t("runbooks.runbook.fillTemplate")}
-              </button>
-            )}
-        </div>
-        <textarea
-          value={action.pluginAuth ?? ""}
-          onChange={(event) => {
-            onActionChange({
-              ...action,
-              pluginAuth: event.target.value,
-            });
-          }}
-          rows={4}
-          placeholder={t("runbooks.runbook.pluginAuthJsonPlaceholder")}
-          className="w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50"
-        />
-        <p className="mt-1.5 text-xs text-muted-foreground/60">
-          {t("runbooks.runbook.pluginAuthJsonHelp")}{" "}
-          {selectedPlugin !== undefined && (
-            <>
-              {t("runbooks.runbook.pluginAuthFields")}:{" "}
-              {describePluginFields(selectedPlugin.auth.fields, t)}
-            </>
-          )}
-        </p>
-        {selectedPlugin !== undefined &&
-          selectedPlugin.auth.fields.length > 0 && (
-            <p className="mt-1 text-xs text-muted-foreground/60">
-              {t("runbooks.runbook.savedPluginAuthMergedAtExecution")}
+      <PluginJsonSection
+        fields={authFields}
+        jsonValue={action.pluginAuth}
+        fieldsLabel={t("runbooks.runbook.pluginAuthFields")}
+        jsonLabel={t("runbooks.runbook.pluginAuthJson")}
+        jsonPlaceholder={t("runbooks.runbook.pluginAuthJsonPlaceholder")}
+        rows={4}
+        pluginId={selectedPlugin?.id ?? ""}
+        template={buildFieldTemplateJson(authFields)}
+        t={t}
+        onJsonChange={(nextValue) => { onActionChange({ ...action, pluginAuth: nextValue }); }}
+        footer={
+          <>
+            <p className="mt-1.5 text-xs text-muted-foreground/60">
+              {t("runbooks.runbook.pluginAuthJsonHelp")}{" "}
+              {selectedPlugin !== undefined && <>{t("runbooks.runbook.pluginAuthFields")}: {describePluginFields(authFields, t)}</>}
             </p>
-          )}
-      </div>
+            {authFields.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground/60">{t("runbooks.runbook.savedPluginAuthMergedAtExecution")}</p>
+            )}
+          </>
+        }
+      />
 
-      <div>
-        <PluginStructuredFieldsEditor
-          fields={selectedAction?.fields ?? []}
-          jsonValue={action.pluginInput}
-          label={t("runbooks.runbook.pluginInputFields")}
-          pluginId={selectedPlugin?.id ?? ""}
-          helpText={t("runbooks.runbook.pluginStructuredFieldsHelp")}
-          invalidJsonText={t(
-            "runbooks.runbook.pluginStructuredFieldsInvalidJson",
-          )}
-          rawJsonOnlyText={t(
-            "runbooks.runbook.pluginStructuredFieldsRawJsonOnly",
-          )}
-          t={t}
-          onJsonChange={(nextValue) => {
-            onActionChange({
-              ...action,
-              pluginInput: nextValue,
-            });
-          }}
-        />
-        <div className="mb-1.5 flex items-center justify-between gap-3">
-          <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-            {t("runbooks.runbook.pluginInputJson")}
-          </label>
-          {selectedAction !== undefined && selectedAction.fields.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                onActionChange({
-                  ...action,
-                  pluginInput: pluginInputTemplate,
-                });
-              }}
-              className="rounded-md border border-border px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40"
-            >
-              {t("runbooks.runbook.fillTemplate")}
-            </button>
-          )}
-        </div>
-        <textarea
-          value={action.pluginInput ?? ""}
-          onChange={(event) => {
-            onActionChange({
-              ...action,
-              pluginInput: event.target.value,
-            });
-          }}
-          rows={6}
-          placeholder={t("runbooks.runbook.pluginInputJsonPlaceholder")}
-          className="w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50"
-        />
-        <p className="mt-1.5 text-xs text-muted-foreground/60">
-          {t("runbooks.runbook.pluginInputJsonHelp")}
-        </p>
-      </div>
+      <PluginJsonSection
+        fields={inputFields}
+        jsonValue={action.pluginInput}
+        fieldsLabel={t("runbooks.runbook.pluginInputFields")}
+        jsonLabel={t("runbooks.runbook.pluginInputJson")}
+        jsonPlaceholder={t("runbooks.runbook.pluginInputJsonPlaceholder")}
+        rows={6}
+        pluginId={selectedPlugin?.id ?? ""}
+        template={buildFieldTemplateJson(inputFields)}
+        t={t}
+        onJsonChange={(nextValue) => { onActionChange({ ...action, pluginInput: nextValue }); }}
+        footer={<p className="mt-1.5 text-xs text-muted-foreground/60">{t("runbooks.runbook.pluginInputJsonHelp")}</p>}
+      />
     </div>
   );
 }

@@ -1,9 +1,1 @@
-{
-  "agents.activity.configurationCheck": "Pemeriksaan konfigurasi",
-  "agents.activity.detectedUnusualPortScanning": "Mendeteksi aktivitas pemindaian port tidak biasa dari IP 203.0.113.42",
-  "agents.activity.failedToCompleteDeepScan": "Gagal menyelesaikan pemindaian mendalam pada server database — waktu habis",
-  "agents.activity.verifiedFirewallRules": "Memverifikasi aturan firewall pada perangkat perimeter jaringan",
-  "agents.agents.failedToDeleteAgent": "Gagal menghapus agen: {{errorMessage}}",
-  "agents.agents.failedToLoadAgents": "Gagal memuat agen:",
-  "agents.agents.failedToUpdateAgent": "Gagal memperbarui agen: {{errorMessage}}"
-}
+{}

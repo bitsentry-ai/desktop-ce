@@ -1,7 +1,6 @@
 import type { RunbookLogFilterPreviewResult } from "@bitsentry-ce/core/features/runbooks";
 import type { ReactNode, Ref } from "react";
 import { useCallback, useRef } from "react";
-
 import { Check, GripVertical, Loader2, Trash2 } from "../../icons";
 import { cn } from "../../lib/utils";
 import type {
@@ -23,6 +22,7 @@ import { claimEscape, isUnhandledEscape, saveBlockedReasonKey } from "./actionDr
 import type { TranslationFn } from "./types";
 
 type ActionTypeMeta = Pick<ActionMeta, "icon" | "labelKey">;
+const ADVANCED_ACTION_TYPES = new Set<RunbookActionType>(["shell", "llm", "http", "plugin", "external_source"]);
 
 function recordExternalTitleRef(ref: Ref<HTMLInputElement> | undefined, node: HTMLInputElement | null): void {
   if (typeof ref === "function") ref(node);
@@ -42,46 +42,31 @@ function useTitleInputRef(externalRef: Ref<HTMLInputElement> | undefined) {
   return { ref, focus };
 }
 
-type RunbookActionTypeSelectorProps<T extends RunbookActionType> = {
-  action: RunbookActionRecord;
-  actionTypes: readonly T[];
-  actionMeta: Record<T, ActionTypeMeta>;
-  onActionChange: (action: RunbookActionRecord) => void;
-  t: TranslationFn;
-};
-
 export function RunbookActionTypeSelector<T extends RunbookActionType>({
   action,
   actionTypes,
   actionMeta,
   onActionChange,
   t,
-}: RunbookActionTypeSelectorProps<T>) {
+}: {
+  action: RunbookActionRecord;
+  actionTypes: readonly T[];
+  actionMeta: Record<T, ActionTypeMeta>;
+  onActionChange: (action: RunbookActionRecord) => void;
+  t: TranslationFn;
+}) {
   return (
-    <div
-      data-tour="runbooks-action-types"
-      className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-5"
-    >
+    <div data-tour="runbooks-action-types" className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-5">
       {actionTypes.map((type) => {
         const { labelKey, icon: Icon } = actionMeta[type];
-        let actionTypeButtonClass = "border-border text-muted-foreground hover:bg-muted/50";
-        if (action.type === type) {
-          actionTypeButtonClass = "border-primary bg-primary/5 text-foreground";
-        }
-
         return (
           <button
             key={type}
-            onClick={() => {
-              onActionChange({
-                ...action,
-                type,
-              });
-            }}
-            className={[
+            onClick={() => { onActionChange({ ...action, type }); }}
+            className={cn(
               "flex flex-col items-center gap-1.5 rounded-lg border px-2 py-2 text-xs transition-colors",
-              actionTypeButtonClass,
-            ].join(" ")}
+              action.type === type ? "border-primary bg-primary/5 text-foreground" : "border-border text-muted-foreground hover:bg-muted/50",
+            )}
           >
             <Icon size={13} />
             {t(labelKey)}
@@ -98,7 +83,6 @@ type RunbookExpandedActionCardProps = {
   actionTypes: readonly SupportedActionType[];
   actionMeta: Record<SupportedActionType, ActionMeta>;
   titlePlaceholder: string;
-  /** The step title input for hosts that focus it. */
   titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   headers: RunbookHttpHeader[];
@@ -132,13 +116,9 @@ type RunbookExpandedActionCardProps = {
   logFilterSample: string;
   logFilterToggleText: string;
   onCollapse: () => void;
-  /** Whether the step has edits that are not saved yet; clicking away or Escape then keeps it open. */
   draftDirty?: boolean;
-  /** Bumped each time a click away or Escape was refused, so the unsaved line draws the eye again. */
   unsavedNudge?: number;
-  /** True while Done is saving; the fields lock so nothing typed meanwhile is lost. */
   saving?: boolean;
-  /** Throws the unsaved edits away (a new step disappears). */
   onDiscardDraft?: () => void;
   onActionChange: (action: RunbookActionRecord) => void;
   onLogFilterSampleChange: (value: string) => void;
@@ -151,7 +131,6 @@ export type RunbookExpandedActionCardShellProps = {
   action: RunbookActionRecord;
   index: number;
   expandedCardRef: Ref<HTMLDivElement>;
-  /** The step title input for hosts that focus it. */
   titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   typeBadge: ReactNode;
@@ -160,19 +139,14 @@ export type RunbookExpandedActionCardShellProps = {
   onActionChange: (action: RunbookActionRecord) => void;
   onDeleteAction: (actionId: string) => void;
   onSaveAction: (actionId: string) => void;
-  /** Whether the step has edits that are not saved yet; the footer then offers Discard instead of "Escape to close". */
   draftDirty?: boolean;
-  /** Bumped each time a click away or Escape was refused, so the unsaved line draws the eye again. */
   unsavedNudge?: number;
-  /** True while Done is saving; the fields lock so nothing typed meanwhile is lost. */
   saving?: boolean;
-  /** Throws the unsaved edits away (a new step disappears). */
   onDiscardDraft?: () => void;
   t: (key: string) => string;
 };
 
-/** The footer's left-of-Done notice: unsaved changes with Discard, or the Escape hint. */
-function DraftFooterNotice({
+function DraftStatus({
   draftDirty,
   unsavedNudge,
   onDiscardDraft,
@@ -184,98 +158,103 @@ function DraftFooterNotice({
   t: (key: string) => string;
 }) {
   if (!draftDirty || onDiscardDraft === undefined) {
-    return (
-      <span className="text-xs text-muted-foreground/60 max-sm:hidden">
-        {t("runbooks.runbook.escapeToClose")}
-      </span>
-    );
+    return <span className="text-xs text-muted-foreground/60 max-sm:hidden">{t("runbooks.runbook.escapeToClose")}</span>;
   }
   return (
     <span
       key={unsavedNudge}
       role="status"
       data-testid="runbook-unsaved-draft"
-      className={cn(
-        "flex items-center gap-2 text-xs",
-        unsavedNudge > 0 ? "animate-in fade-in-0 font-medium text-foreground duration-300" : "text-muted-foreground",
-      )}
+      className={cn("flex items-center gap-2 text-xs", unsavedNudge > 0 ? "animate-in fade-in-0 font-medium text-foreground duration-300" : "text-muted-foreground")}
     >
-      {unsavedNudge > 0 ? t("runbooks.runbook.unsavedChangesNudge") : t("runbooks.runbook.unsavedChanges")}
+      {t(unsavedNudge > 0 ? "runbooks.runbook.unsavedChangesNudge" : "runbooks.runbook.unsavedChanges")}
       <span aria-hidden="true">·</span>
-      <button
-        type="button"
-        onClick={onDiscardDraft}
-        className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2"
-      >
+      <button type="button" onClick={onDiscardDraft} className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2">
         {t("runbooks.runbook.discardChanges")}
       </button>
     </span>
   );
 }
 
-/** Says why Done is unavailable ("Add a title to save"), right beside it; a missing title is one click from its field. */
-function SaveBlockedReason({
-  action,
-  canSaveAction,
-  t,
+function SaveBlockedHint({
+  reason,
   onFocusTitle,
+  t,
 }: {
-  action: Pick<RunbookActionRecord, "title">;
-  canSaveAction: boolean;
-  t: (key: string) => string;
+  reason: string | null;
   onFocusTitle: () => void;
+  t: (key: string) => string;
 }) {
-  const reason = saveBlockedReasonKey(action, canSaveAction);
   if (reason === null) return null;
   if (reason === "runbooks.runbook.saveNeedsTitle") {
     return (
-      <button
-        type="button"
-        data-testid="runbook-save-blocked"
-        onClick={onFocusTitle}
-        className="rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2"
-      >
+      <button type="button" data-testid="runbook-save-blocked" onClick={onFocusTitle} className="rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2">
         {t(reason)}
       </button>
     );
   }
-  return (
-    <span data-testid="runbook-save-blocked" className="text-xs text-muted-foreground">
-      {t(reason)}
-    </span>
-  );
+  return <span data-testid="runbook-save-blocked" className="text-xs text-muted-foreground">{t(reason)}</span>;
 }
 
-/** Done, or "Saving..." while the step is being written. */
-function DoneButton({
+function CardFooter({
+  action,
+  canWrite,
+  writeTitle,
+  canSaveAction,
+  draftDirty,
+  unsavedNudge,
   saving,
-  disabled,
-  onClick,
+  deleteLabel,
+  className,
+  onFocusTitle,
+  onDiscardDraft,
+  onDelete,
+  onDone,
   t,
 }: {
+  action: Pick<RunbookActionRecord, "title">;
+  canWrite: boolean;
+  writeTitle?: string;
+  canSaveAction: boolean;
+  draftDirty: boolean;
+  unsavedNudge: number;
   saving: boolean;
-  disabled: boolean;
-  onClick: () => void;
+  deleteLabel: string;
+  className?: string;
+  onFocusTitle: () => void;
+  onDiscardDraft?: () => void;
+  onDelete: () => void;
+  onDone: () => void;
   t: (key: string) => string;
 }) {
+  const reason = saveBlockedReasonKey(action, canSaveAction);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled || saving}
-      aria-busy={saving}
-      className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--primary-hover))] disabled:opacity-40 aria-busy:opacity-70"
-    >
-      {saving ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Check size={11} aria-hidden="true" />}
-      {saving ? t("common.actions.saving") : t("common.actions.done")}
-    </button>
+    <div className={cn("sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3", className)}>
+      {canWrite && (
+        <button onClick={onDelete} className="flex items-center gap-1.5 rounded-lg border border-destructive/20 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10">
+          <Trash2 size={11} />
+          {deleteLabel}
+        </button>
+      )}
+      {!canWrite && <span className="text-xs text-muted-foreground">{writeTitle}</span>}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+        {canWrite && <DraftStatus draftDirty={draftDirty} unsavedNudge={unsavedNudge} onDiscardDraft={onDiscardDraft} t={t} />}
+        {canWrite && <SaveBlockedHint reason={reason} onFocusTitle={onFocusTitle} t={t} />}
+        <button
+          type="button"
+          onClick={onDone}
+          disabled={(canWrite && !canSaveAction) || saving}
+          aria-busy={saving}
+          className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--primary-hover))] disabled:opacity-40 aria-busy:opacity-70"
+        >
+          {saving ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Check size={11} aria-hidden="true" />}
+          {t(saving ? "common.actions.saving" : "common.actions.done")}
+        </button>
+      </div>
+    </div>
   );
 }
 
-/**
- * Shared expanded-card frame for runbook consumers outside the CE editor.
- * The CE editor below remains the canonical full action renderer.
- */
 export function RunbookExpandedActionCardShell({
   action,
   index,
@@ -294,40 +273,24 @@ export function RunbookExpandedActionCardShell({
   onDiscardDraft,
   t,
 }: RunbookExpandedActionCardShellProps) {
-  // Without write permission the step reads as is: fields are disabled and Done only closes it.
   const { canWrite, writeTitle } = useRunbookPermissions();
   const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef(externalTitleInputRef);
   return (
     <div
       ref={expandedCardRef}
       data-tour="runbooks-action-card"
-      onKeyDown={(event) => {
-        if (isUnhandledEscape(event)) {
-          claimEscape(event);
-          collapse();
-        }
-      }}
+      onKeyDown={(event) => { if (isUnhandledEscape(event)) { claimEscape(event); collapse(); } }}
       className="mb-0 rounded-xl border border-primary/40 bg-card shadow-lg"
     >
       <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-        <GripVertical
-          size={14}
-          className="shrink-0 cursor-grab text-muted-foreground/40 active:cursor-grabbing"
-        />
-        <span className="w-4 shrink-0 text-center text-xs font-mono text-muted-foreground/40 tabular-nums">
-          {index + 1}
-        </span>
+        <GripVertical size={14} className="shrink-0 cursor-grab text-muted-foreground/40 active:cursor-grabbing" />
+        <span className="w-4 shrink-0 text-center text-xs font-mono text-muted-foreground/40 tabular-nums">{index + 1}</span>
         <div className="flex-1">
           <input
             ref={titleInputRef}
             type="text"
             value={action.title}
-            onChange={(event) => {
-              onActionChange({
-                ...action,
-                title: event.target.value,
-              });
-            }}
+            onChange={(event) => { onActionChange({ ...action, title: event.target.value }); }}
             readOnly={!canWrite || saving}
             data-step-title=""
             title={canWrite ? undefined : writeTitle}
@@ -337,51 +300,24 @@ export function RunbookExpandedActionCardShell({
         </div>
         {typeBadge}
       </div>
-
-      <fieldset
-        disabled={!canWrite || saving}
-        title={canWrite ? undefined : writeTitle}
-        className="m-0 min-w-0 space-y-4 border-0 p-4"
-      >
+      <fieldset disabled={!canWrite || saving} title={canWrite ? undefined : writeTitle} className="m-0 min-w-0 space-y-4 border-0 p-4">
         {children}
       </fieldset>
-
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3">
-        {canWrite && (
-          <button
-            onClick={() => {
-              onDeleteAction(action.id);
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-destructive/20 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
-          >
-            <Trash2 size={11} />
-            {t("runbooks.runbooks.deleteAction")}
-          </button>
-        )}
-        {!canWrite && <span className="text-xs text-muted-foreground">{writeTitle}</span>}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-          {canWrite && (
-            <DraftFooterNotice
-              draftDirty={draftDirty}
-              unsavedNudge={unsavedNudge}
-              onDiscardDraft={onDiscardDraft}
-              t={t}
-            />
-          )}
-          {canWrite && (
-            <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} onFocusTitle={focusTitle} />
-          )}
-          <DoneButton
-            saving={saving}
-            disabled={canWrite && !canSaveAction}
-            onClick={() => {
-              if (canWrite) onSaveAction(action.id);
-              else collapse();
-            }}
-            t={t}
-          />
-        </div>
-      </div>
+      <CardFooter
+        action={action}
+        canWrite={canWrite}
+        writeTitle={writeTitle}
+        canSaveAction={canSaveAction}
+        draftDirty={draftDirty}
+        unsavedNudge={unsavedNudge}
+        saving={saving}
+        deleteLabel={t("runbooks.runbooks.deleteAction")}
+        onFocusTitle={focusTitle}
+        onDiscardDraft={onDiscardDraft}
+        onDelete={() => { onDeleteAction(action.id); }}
+        onDone={() => { if (canWrite) onSaveAction(action.id); else collapse(); }}
+        t={t}
+      />
     </div>
   );
 }
@@ -440,37 +376,19 @@ export function RunbookExpandedActionCard({
     <div
       data-tour="runbooks-action-card"
       ref={expandedCardRef}
-      onKeyDown={(event) => {
-        if (isUnhandledEscape(event)) {
-          claimEscape(event);
-          onCollapse();
-        }
-      }}
+      onKeyDown={(event) => { if (isUnhandledEscape(event)) { claimEscape(event); onCollapse(); } }}
       className="rounded-xl border border-primary/40 bg-card px-4 py-4 space-y-3 shadow-sm"
     >
       <fieldset disabled={saving} className="m-0 min-w-0 space-y-3 border-0 p-0">
-        <RunbookActionTypeSelector
-          action={action}
-          actionTypes={actionTypes}
-          actionMeta={actionMeta}
-          onActionChange={onActionChange}
-          t={t}
-        />
+        <RunbookActionTypeSelector action={action} actionTypes={actionTypes} actionMeta={actionMeta} onActionChange={onActionChange} t={t} />
         <div>
-          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-            {t("runbooks.runbook.title")}
-          </label>
+          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">{t("runbooks.runbook.title")}</label>
           <input
             ref={titleInputRef}
             autoFocus
             data-step-title=""
             value={action.title}
-            onChange={(event) => {
-              onActionChange({
-                ...action,
-                title: event.target.value,
-              });
-            }}
+            onChange={(event) => { onActionChange({ ...action, title: event.target.value }); }}
             placeholder={t(titlePlaceholder)}
             className="w-full rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm outline-none transition-colors focus:border-primary/50"
           />
@@ -505,12 +423,7 @@ export function RunbookExpandedActionCard({
             onActionChange={onActionChange}
             t={t}
           />
-
-          {(action.type === "shell" ||
-            action.type === "llm" ||
-            action.type === "http" ||
-            action.type === "plugin" ||
-            action.type === "external_source") && (
+          {ADVANCED_ACTION_TYPES.has(action.type) && (
             <RunbookActionAdvancedSections
               action={action}
               parameters={parameters}
@@ -527,34 +440,21 @@ export function RunbookExpandedActionCard({
           )}
         </div>
       </fieldset>
-      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3">
-        <button
-          onClick={() => {
-            onDeleteAction(action.id);
-          }}
-          className="flex items-center gap-1.5 rounded-lg border border-destructive/20 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
-        >
-          <Trash2 size={11} />
-          {t("runbooks.runbook.deleteAction")}
-        </button>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-          <DraftFooterNotice
-            draftDirty={draftDirty}
-            unsavedNudge={unsavedNudge}
-            onDiscardDraft={onDiscardDraft}
-            t={t}
-          />
-          <SaveBlockedReason action={action} canSaveAction={canSaveAction} t={t} onFocusTitle={focusTitle} />
-          <DoneButton
-            saving={saving}
-            disabled={!canSaveAction}
-            onClick={() => {
-              onSaveAction(action.id);
-            }}
-            t={t}
-          />
-        </div>
-      </div>
+      <CardFooter
+        action={action}
+        canWrite
+        canSaveAction={canSaveAction}
+        draftDirty={draftDirty}
+        unsavedNudge={unsavedNudge}
+        saving={saving}
+        deleteLabel={t("runbooks.runbook.deleteAction")}
+        className="-mx-4 -mb-4"
+        onFocusTitle={focusTitle}
+        onDiscardDraft={onDiscardDraft}
+        onDelete={() => { onDeleteAction(action.id); }}
+        onDone={() => { onSaveAction(action.id); }}
+        t={t}
+      />
     </div>
   );
 }

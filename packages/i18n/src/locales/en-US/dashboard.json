@@ -1,5 +1,4 @@
 {
-  "dashboard.index.activity": "Activity",
   "dashboard.index.backToDiagnosis": "Back to diagnosis",
   "dashboard.index.diagnosisNotFound": "Diagnosis not found",
   "dashboard.index.failedToContinueThisDiagnosis": "Failed to continue this diagnosis.",
