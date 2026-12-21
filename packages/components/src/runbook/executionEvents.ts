@@ -1,10 +1,13 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import type { JsonObject } from "../json.types";
+import type { JsonObject, JsonValue } from "../json.types";
 import type { RunbookExecutionRecord, RunbooksServicePort } from "../services/contracts";
 
 type RunResultStatus = RunbookExecutionRecord["status"] | "awaiting_approval";
+
+type StoredResultTraceEntry = JsonValue | { execution: RunbookExecutionRecord | null };
+export type StoredResultTraces = Record<string, StoredResultTraceEntry>;
 
 export interface StoredRunResult {
   id: string;
@@ -49,6 +52,9 @@ let installed = false;
 let resultsRaw: string | null | undefined;
 let tracesRaw: string | null | undefined;
 let rawStoredResults: StoredRunResult[] | null = null;
+let rawStoredResultsRaw: string | null | undefined;
+let rawStoredTraces: StoredResultTraces | null = null;
+let rawStoredTracesRaw: string | null | undefined;
 let traceFragments = new Map<string, string>();
 let traceFragmentsRaw: string | null | undefined;
 
@@ -149,24 +155,25 @@ function loadRawResultRecords(raw: string | null): StoredRunResult[] {
   });
 }
 
-function loadResultTraces(raw: string | null): Record<string, ResultTraceMemory> {
+function parseRawTracesObject(raw: string | null): StoredResultTraces {
   if (raw === null || raw.length === 0) return {};
   try {
-    const parsed: unknown = JSON.parse(raw);
-    const record = asObjectRecord(parsed);
-    if (record === null) return {};
-    return Object.fromEntries(Object.entries(record).map(([key, value]) => {
-      const entry = asObjectRecord(value);
-      return [key, { execution: entry !== null && isExecutionRecord(entry.execution) ? entry.execution : null }];
-    }));
+    return asObjectRecord(JSON.parse(raw)) ?? {};
   } catch {
     return {};
   }
 }
 
-function rebuildTraceFragments(traceMap: Record<string, ResultTraceMemory>): Map<string, string> {
+function normalizeResultTraces(rawTraces: StoredResultTraces): Record<string, ResultTraceMemory> {
+  return Object.fromEntries(Object.entries(rawTraces).map(([key, value]) => {
+    const entry = asObjectRecord(value);
+    return [key, { execution: entry !== null && isExecutionRecord(entry.execution) ? entry.execution : null }];
+  }));
+}
+
+function rebuildTraceFragments(rawTraces: StoredResultTraces): Map<string, string> {
   const next = new Map<string, string>();
-  for (const [key, value] of Object.entries(traceMap)) {
+  for (const [key, value] of Object.entries(rawTraces)) {
     next.set(key, `${JSON.stringify(key)}:${JSON.stringify(value)}`);
   }
   return next;
@@ -179,8 +186,19 @@ function syncCacheFromStorage(): ResultHistorySnapshot {
     return snapshot;
   }
   const results = resultsRaw === nextResultsRaw && snapshot !== null ? snapshot.results : loadResults(nextResultsRaw);
-  const traceMap = tracesRaw === nextTracesRaw && snapshot !== null ? snapshot.traceMap : loadResultTraces(nextTracesRaw);
-  if (resultsRaw !== nextResultsRaw) rawStoredResults = null;
+  let traceMap: Record<string, ResultTraceMemory>;
+  if (tracesRaw === nextTracesRaw && snapshot !== null) {
+    traceMap = snapshot.traceMap;
+  } else {
+    const parsedRawTraces = parseRawTracesObject(nextTracesRaw);
+    rawStoredTraces = parsedRawTraces;
+    rawStoredTracesRaw = nextTracesRaw;
+    traceMap = normalizeResultTraces(parsedRawTraces);
+  }
+  if (resultsRaw !== nextResultsRaw) {
+    rawStoredResults = null;
+    rawStoredResultsRaw = undefined;
+  }
   resultsRaw = nextResultsRaw;
   tracesRaw = nextTracesRaw;
   snapshot = { results, traceMap };
@@ -193,12 +211,21 @@ export function getRunbookResultHistory(): ResultHistorySnapshot {
 
 export function readStoredRunResultRecords(): StoredRunResult[] {
   const nextResultsRaw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
-  if (rawStoredResults !== null && resultsRaw === nextResultsRaw) return rawStoredResults;
+  if (rawStoredResults !== null && rawStoredResultsRaw === nextResultsRaw) return rawStoredResults;
   rawStoredResults = loadRawResultRecords(nextResultsRaw);
+  rawStoredResultsRaw = nextResultsRaw;
   return rawStoredResults;
 }
 
-export function writeStoredRunResultsSnapshot(results: unknown[], traces: Record<string, ResultTraceMemory>): void {
+export function readStoredResultTracesRaw(): StoredResultTraces {
+  const nextTracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
+  if (rawStoredTraces !== null && rawStoredTracesRaw === nextTracesRaw) return rawStoredTraces;
+  rawStoredTraces = parseRawTracesObject(nextTracesRaw);
+  rawStoredTracesRaw = nextTracesRaw;
+  return rawStoredTraces;
+}
+
+export function writeStoredRunResultsSnapshot(results: unknown[], traces: StoredResultTraces): void {
   const nextResultsRaw = JSON.stringify(results);
   const nextTracesRaw = JSON.stringify(traces);
   writeStorageRaw(RESULTS_KEY, nextResultsRaw);
@@ -206,10 +233,12 @@ export function writeStoredRunResultsSnapshot(results: unknown[], traces: Record
   resultsRaw = nextResultsRaw;
   tracesRaw = nextTracesRaw;
   rawStoredResults = loadRawResultRecords(nextResultsRaw);
-  const normalizedTraces = loadResultTraces(nextTracesRaw);
-  traceFragments = rebuildTraceFragments(normalizedTraces);
+  rawStoredResultsRaw = nextResultsRaw;
+  rawStoredTraces = traces;
+  rawStoredTracesRaw = nextTracesRaw;
+  traceFragments = rebuildTraceFragments(traces);
   traceFragmentsRaw = nextTracesRaw;
-  snapshot = { results: loadResults(nextResultsRaw), traceMap: normalizedTraces };
+  snapshot = { results: loadResults(nextResultsRaw), traceMap: normalizeResultTraces(traces) };
 }
 
 function sameStoredSummary(existing: StoredRunResult | undefined, next: StoredRunResult): boolean {
@@ -272,22 +301,27 @@ export function mirrorRunbookExecutionEvent(input: {
     writeStorageRaw(RESULTS_KEY, serializedResults);
     resultsRaw = serializedResults;
     rawStoredResults = nextRawResults;
+    rawStoredResultsRaw = serializedResults;
     nextResults = loadResults(serializedResults);
   }
 
+  const baseRawTraces = readStoredResultTracesRaw();
   if (traceFragmentsRaw !== tracesRaw) {
-    traceFragments = rebuildTraceFragments(current.traceMap);
+    traceFragments = rebuildTraceFragments(baseRawTraces);
   }
-  const traceEntry: ResultTraceMemory = { execution: input.execution };
-  traceFragments.set(input.resultId, `${JSON.stringify(input.resultId)}:${JSON.stringify(traceEntry)}`);
+  const existingRawEntry = asObjectRecord(baseRawTraces[input.resultId]);
+  const nextRawEntry: StoredResultTraceEntry = existingRawEntry === null ? { execution: input.execution } : { ...existingRawEntry, execution: input.execution };
+  traceFragments.set(input.resultId, `${JSON.stringify(input.resultId)}:${JSON.stringify(nextRawEntry)}`);
   const serializedTraces = `{${Array.from(traceFragments.values()).join(",")}}`;
   writeStorageRaw(RESULT_TRACES_KEY, serializedTraces);
   tracesRaw = serializedTraces;
   traceFragmentsRaw = serializedTraces;
+  rawStoredTraces = { ...baseRawTraces, [input.resultId]: nextRawEntry };
+  rawStoredTracesRaw = serializedTraces;
 
   snapshot = {
     results: nextResults,
-    traceMap: { ...current.traceMap, [input.resultId]: traceEntry },
+    traceMap: { ...current.traceMap, [input.resultId]: { execution: input.execution } },
   };
   listeners.forEach((notify) => { notify({ source: "execution-mirror", summaryChanged }); });
 }
@@ -295,6 +329,9 @@ export function mirrorRunbookExecutionEvent(input: {
 export function publishRunbookResultsUpdated(update: RunbookResultsUpdate = {}): void {
   snapshot = null;
   rawStoredResults = null;
+  rawStoredResultsRaw = undefined;
+  rawStoredTraces = null;
+  rawStoredTracesRaw = undefined;
   listeners.forEach((notify) => { notify(update); });
 }
 

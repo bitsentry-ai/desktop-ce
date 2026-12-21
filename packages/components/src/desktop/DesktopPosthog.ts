@@ -150,15 +150,20 @@ function readAppOpenReturnProperties() {
       const diffMs = now.getTime() - new Date(previous).getTime()
       if (Number.isFinite(diffMs)) daysSinceLastOpen = diffMs >= 0 ? Math.floor(diffMs / 86_400_000) : 0
     }
-    window.localStorage.setItem(LAST_APP_OPENED_AT_KEY, now.toISOString())
   } catch {
-    return {}
+    daysSinceLastOpen = undefined
   }
-  return {
+  const result = {
     days_since_last_open: daysSinceLastOpen,
     returned_after_1_day: typeof daysSinceLastOpen === 'number' && daysSinceLastOpen >= 1,
     returned_after_7_days: typeof daysSinceLastOpen === 'number' && daysSinceLastOpen >= 7,
   }
+  try {
+    window.localStorage.setItem(LAST_APP_OPENED_AT_KEY, now.toISOString())
+  } catch {
+    return result
+  }
+  return result
 }
 
 function deriveBetaAnalyticsEvents(event: string, properties?: JsonInputObject): AnalyticsEventEnvelope[] {

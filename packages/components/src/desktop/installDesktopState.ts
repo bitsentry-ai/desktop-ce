@@ -4,11 +4,12 @@ import type { RunbookExecutionRecord } from "../services/contracts";
 import { publishRunbookTerminalAnalytics } from "./DesktopBetaFeedbackPrompts";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbook/runbookCatalogUpdates";
 import {
-  getRunbookResultHistory,
   mirrorRunbookExecutionEvent,
+  readStoredResultTracesRaw,
   readStoredRunResultRecords,
   subscribeToRunbookResultsUpdated,
   writeStoredRunResultsSnapshot,
+  type StoredResultTraces,
 } from "../runbook/executionEvents";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
@@ -22,7 +23,7 @@ type ExecutionSnapshotRecord = RunbookExecutionRecord;
 interface DesktopProductStateSnapshot {
   runbooks: unknown[];
   results: unknown[];
-  resultTraces: Record<string, { execution: ExecutionSnapshotRecord | null }>;
+  resultTraces: StoredResultTraces;
 }
 
 interface RunbookExecutionEvent {
@@ -82,11 +83,10 @@ function scheduleDesktopStateSync(timerRef: RefObject<number | null>, action: ()
 }
 
 function readLocalSnapshot(): DesktopProductStateSnapshot {
-  const { traceMap } = getRunbookResultHistory();
   return {
     runbooks: loadJson(RUNBOOKS_KEY, []),
     results: readStoredRunResultRecords(),
-    resultTraces: traceMap,
+    resultTraces: readStoredResultTracesRaw(),
   };
 }
 
@@ -225,10 +225,9 @@ export function installDesktopState({
     await ipcInvoke("desktopState:syncRunbooks", { runbooks: loadJson(RUNBOOKS_KEY, []) });
   };
   const syncResults = async () => {
-    const { traceMap } = getRunbookResultHistory();
     await ipcInvoke("desktopState:syncResults", {
       results: readStoredRunResultRecords(),
-      resultTraces: traceMap,
+      resultTraces: readStoredResultTracesRaw(),
     });
   };
 

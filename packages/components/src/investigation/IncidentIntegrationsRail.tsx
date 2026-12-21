@@ -177,15 +177,20 @@ function isPageHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 
+function isWindowFocused(): boolean {
+  return typeof document === "undefined" || typeof document.hasFocus !== "function" ? true : document.hasFocus();
+}
+
 class PolledRowsStore<T> {
   private snapshot: PolledRowsSnapshot<T> = emptyPolledRows;
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private armedDelayMs: number | undefined;
   private issued = 0;
   private shown = 0;
   private hasFirstResponse = false;
   private unchangedPolls = 0;
-  private windowFocused = true;
+  private windowFocused = isWindowFocused();
   private lastRefreshAt = 0;
   private readonly port: { list(threadId: string): Promise<T[]> };
   private readonly threadId: string;
@@ -204,6 +209,7 @@ class PolledRowsStore<T> {
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
+      this.windowFocused = isWindowFocused();
       if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
       if (typeof window !== "undefined") {
         window.addEventListener("focus", this.onWindowFocus);
@@ -226,15 +232,12 @@ class PolledRowsStore<T> {
   };
 
   resetBackoff = (refreshIfStale = false): void => {
-    const wasBackedOff = this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED;
+    const wasBackedOff = this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED || (this.armedDelayMs !== undefined && this.armedDelayMs > this.intervalMs);
     this.unchangedPolls = 0;
     if (this.listeners.size === 0 || isPageHidden()) return;
-    if (wasBackedOff) {
-      this.stopTimer();
-      this.scheduleNext();
-      if (refreshIfStale && Date.now() - this.lastRefreshAt >= this.intervalMs) {
-        void this.refresh();
-      }
+    this.rearmIfSlowerThanBase();
+    if (wasBackedOff && refreshIfStale && Date.now() - this.lastRefreshAt >= this.intervalMs) {
+      void this.refresh();
     }
   };
 
@@ -253,6 +256,7 @@ class PolledRowsStore<T> {
     } catch {
       if (show()) {
         this.unchangedPolls = 0;
+        this.rearmIfSlowerThanBase();
         this.publish({ ...this.snapshot, failed: true });
       }
     }
@@ -268,6 +272,7 @@ class PolledRowsStore<T> {
 
   private tick = () => {
     this.timer = undefined;
+    this.armedDelayMs = undefined;
     if (this.listeners.size === 0 || isPageHidden()) return;
     this.scheduleNext();
     void this.refresh();
@@ -275,12 +280,21 @@ class PolledRowsStore<T> {
 
   private scheduleNext() {
     if (this.timer !== undefined || isPageHidden()) return;
-    this.timer = setTimeout(this.tick, this.currentDelayMs());
+    const delay = this.currentDelayMs();
+    this.armedDelayMs = delay;
+    this.timer = setTimeout(this.tick, delay);
+  }
+
+  private rearmIfSlowerThanBase() {
+    if (this.timer === undefined || this.armedDelayMs === undefined || this.armedDelayMs <= this.intervalMs) return;
+    this.stopTimer();
+    this.scheduleNext();
   }
 
   private stopTimer() {
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.armedDelayMs = undefined;
   }
 
   private onWindowBlur = () => {
@@ -298,7 +312,10 @@ class PolledRowsStore<T> {
       return;
     }
     this.unchangedPolls = 0;
-    if (this.timer !== undefined) return;
+    if (this.timer !== undefined) {
+      this.rearmIfSlowerThanBase();
+      return;
+    }
     this.scheduleNext();
     void this.refresh();
   };
@@ -309,8 +326,10 @@ class PolledRowsStore<T> {
     if (!this.hasFirstResponse) {
       this.hasFirstResponse = true;
       this.unchangedPolls = 0;
+      this.rearmIfSlowerThanBase();
     } else if (changed) {
       this.unchangedPolls = 0;
+      this.rearmIfSlowerThanBase();
     } else {
       this.unchangedPolls += 1;
     }
@@ -357,7 +376,10 @@ function useRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string, p
 }
 
 function refreshRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string): Promise<void> {
-  return stores.get(threadId)?.refresh() ?? Promise.resolve();
+  const store = stores.get(threadId);
+  if (store === undefined) return Promise.resolve();
+  store.resetBackoff(false);
+  return store.refresh();
 }
 
 export function usePolledResourceRows(threadId: string, port: IntegrationResourcesPort | undefined, intervalMs: number) {

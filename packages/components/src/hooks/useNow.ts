@@ -6,7 +6,7 @@ interface LocalClock { now: number }
 const clocks = new Map<number, SharedClock>();
 
 /** One interval per period, however many components read it. */
-function subscribeToClock(intervalMs: number, notify: (now: number) => void): () => void {
+function subscribeToClock(intervalMs: number, lastSeenNow: number, notify: (now: number) => void): () => void {
   let clock = clocks.get(intervalMs);
   if (clock === undefined) {
     const created: SharedClock = { now: Date.now(), listeners: new Set() };
@@ -20,7 +20,8 @@ function subscribeToClock(intervalMs: number, notify: (now: number) => void): ()
   const current = clock;
   const listener = () => { notify(current.now); };
   current.listeners.add(listener);
-  notify(Date.now());
+  const now = Date.now();
+  if (now - lastSeenNow >= intervalMs) notify(now);
   return () => {
     current.listeners.delete(listener);
     if (current.listeners.size > 0) return;
@@ -39,7 +40,7 @@ export function useNow(intervalMs: number | null = 60_000, refreshAt?: number | 
       local.now = now;
       notify();
     };
-    const unsubscribe = subscribeToClock(intervalMs, advance);
+    const unsubscribe = subscribeToClock(intervalMs, local.now, advance);
     let deadline: ReturnType<typeof setTimeout> | undefined;
     if (refreshAt !== undefined && refreshAt !== null) {
       deadline = setTimeout(() => {
