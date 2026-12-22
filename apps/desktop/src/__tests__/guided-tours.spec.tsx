@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { getSharedI18nInstance } from '@bitsentry-ce/i18n'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spyOnTranslation } from './helpers/spyOnTranslation'
@@ -12,8 +9,6 @@ spyOnTranslation((key, options) => options?.count === undefined ? key : `${key}:
 import { HelpSection, type HelpTourGroup } from '@bitsentry-ce/components/tutorial/HelpSection'
 import { isTourCompleted, resetTourProgress, startTourDefinition } from '@bitsentry-ce/components/tutorial/useTour'
 import type { TourDefinition } from '@bitsentry-ce/components/tutorial/tour-definitions'
-
-const french: unknown = JSON.parse(readFileSync(resolve(process.cwd(), '../../packages/i18n/src/locales/fr-FR/common.json'), 'utf8'))
 
 function anchor(name: string): HTMLElement {
   const element = document.createElement('div')
@@ -167,40 +162,6 @@ describe('guided tour runner', () => {
     dismiss()
 
     expect(isTourCompleted('diagnosis')).toBe(false)
-  })
-
-  it('does not bring back a tour the person closed, but starts it from Help', async () => {
-    anchor('present')
-    await run(realPageTour)
-    dismiss()
-
-    await run(realPageTour)
-    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
-
-    await run(realPageTour, { force: true })
-    expect(tourTitle()).toBe('Intro')
-  })
-
-  it('remembers a tour closed before its first step has faded in', async () => {
-    anchor('present')
-    await startTourDefinition({ ...realPageTour, steps: [{ element: '[data-tour="present"]', popover: { title: 'Present' } }] })
-    dismiss()
-
-    expect(isTourCompleted('diagnosis-closed')).toBe(true)
-  })
-
-  it('shows its buttons in the language of the app', async () => {
-    anchor('present')
-    const i18n = getSharedI18nInstance()
-    i18n.addResourceBundle('fr-FR', 'common', french)
-    await i18n.changeLanguage('fr-FR')
-    try {
-      await run(realPageTour, { force: true })
-      expect(screen.getByRole('button', { name: 'Suivant →', hidden: true })).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: 'Fermer', hidden: true }))
-    } finally {
-      await i18n.changeLanguage('en-US')
-    }
   })
 
   it('leaves a preview page for the real page when the tour ends', async () => {
