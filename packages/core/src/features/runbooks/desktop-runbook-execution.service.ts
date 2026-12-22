@@ -593,7 +593,7 @@ export class RunbookExecutionService {
     const resultId = randomUUID();
     const opened = await openLogins(this.globalVariablesService.secretVault, runbook);
     const resolvedGlobals = await this.globalVariablesService.loadResolvedGlobals(opened.runbook);
-    const context = buildRunbookContext(runbook, resolvedGlobals.definitions, runbook.description || runbook.title);
+    const context = buildRunbookContext(opened.runbook, resolvedGlobals.definitions, runbook.description || runbook.title);
     const idleTimeoutMinutes = this.resolveIdleTimeoutMinutes(runbook);
     const startedAt = new Date().toISOString();
     const sharedSessionState = createSharedExecutionSessionState({

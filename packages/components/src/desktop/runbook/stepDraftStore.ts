@@ -52,8 +52,8 @@ export function writeStoredStepDraft(
   draft: StoredStepDraft,
 ): boolean {
   try {
-    typedDrafts.set(runbookId, draft);
     sessionStorage.setItem(storageKey(runbookId), withoutLogins(JSON.stringify(draft)));
+    typedDrafts.set(runbookId, draft);
     return true;
   } catch {
     return false;
@@ -65,8 +65,8 @@ export function readStoredStepDraft(runbookId: string): StoredStepDraft | null {
   try {
     const raw = sessionStorage.getItem(storageKey(runbookId));
     if (raw === null) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return typedDrafts.get(runbookId) ?? (isStoredStepDraft(parsed) ? parsed : null);
+    const draft: unknown = typedDrafts.get(runbookId) ?? JSON.parse(raw);
+    return isStoredStepDraft(draft) ? draft : null;
   } catch {
     return null;
   }

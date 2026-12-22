@@ -759,7 +759,7 @@ async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): 
         await sealStoredRunbookSecrets(backup, vault)
         await eraseFreePages(backup)
       } catch (error) {
-        if (!['SQLITE_CORRUPT', 'SQLITE_NOTADB'].includes((error as { code?: string }).code ?? '')) throw error
+        if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
         damaged = true
       } finally {
         await backup.$disconnect()

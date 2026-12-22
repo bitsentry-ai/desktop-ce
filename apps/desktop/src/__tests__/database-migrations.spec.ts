@@ -310,7 +310,8 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await mkdir(path.join(directory, 'db-backups'))
     sqlite.exec(`VACUUM INTO '${path.join(directory, 'db-backups', 'bitsentry-2026.sqlite')}'`)
     sqlite.close()
-    await writeFile(path.join(directory, 'db-backups', 'bitsentry-2027.sqlite'), 'damaged copy with fake-login-1')
+    const copy = await readFile(path.join(directory, 'db-backups', 'bitsentry-2026.sqlite'))
+    await writeFile(path.join(directory, 'db-backups', 'bitsentry-2027.sqlite'), copy.subarray(0, copy.length - 5000))
     const filesWith = async (text: string) => {
       const files = (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
       const contents = await Promise.all(files.map((file) => readFile(path.join(file.parentPath, file.name), 'latin1')))

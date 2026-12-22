@@ -6,44 +6,31 @@ import type {
   RunbookRecord,
 } from "./desktop-runbook.types";
 
-type ActionPayload<T> = RunbookContextV1<T>["actions"][number]["payload"];
+const filled = (value: string | undefined) => value === "" ? undefined : value;
 
 /** What a run's history, an export and the AI see of a step. A step login never goes in here. */
-function actionPayload<T>(action: RunbookActionRecord<T>): ActionPayload<T> {
-  const payload: ActionPayload<T> = {};
-  const copyFilled = (...keys: Array<"command" | "prompt" | "llmModel" | "url" | "query" | "sourceId" | "pluginId" | "pluginActionId">) => {
-    for (const key of keys) {
-      const value = action[key];
-      if (value !== undefined && value.length > 0) payload[key] = value;
-    }
-  };
-  if (action.parameters !== undefined && action.parameters.length > 0) payload.parameters = action.parameters;
-  payload.logFilter = action.logFilter;
+function actionPayload<T>(action: RunbookActionRecord<T>): RunbookContextV1<T>["actions"][number]["payload"] {
+  const shared = { parameters: action.parameters?.length === 0 ? undefined : action.parameters, logFilter: action.logFilter };
   switch (action.type) {
     case "shell":
-      copyFilled("command");
-      break;
+      return { ...shared, command: filled(action.command) };
     case "llm":
-      copyFilled("prompt", "llmModel");
-      payload.llmProviderKey = action.llmProviderKey;
-      break;
+      return { ...shared, prompt: filled(action.prompt), llmModel: filled(action.llmModel), llmProviderKey: action.llmProviderKey };
     case "http":
-      copyFilled("url");
-      payload.method = action.method;
-      if (action.headers !== undefined && action.headers.length > 0) payload.headers = action.headers;
-      payload.body = action.body;
-      break;
+      return {
+        ...shared,
+        url: filled(action.url),
+        method: action.method,
+        headers: action.headers?.length === 0 ? undefined : action.headers,
+        body: action.body,
+      };
     case "plugin":
-      copyFilled("pluginId", "pluginActionId");
-      payload.pluginInput = action.pluginInput;
-      break;
+      return { ...shared, pluginId: filled(action.pluginId), pluginActionId: filled(action.pluginActionId), pluginInput: action.pluginInput };
     case "external_source":
-      copyFilled("query", "sourceId");
-      break;
+      return { ...shared, query: filled(action.query), sourceId: filled(action.sourceId) };
     default:
-      payload.telemetryConfig = action.telemetryConfig;
+      return { ...shared, telemetryConfig: action.telemetryConfig };
   }
-  return payload;
 }
 
 export function buildRunbookContext<T>(
@@ -91,12 +78,7 @@ export function buildRunbookContext<T>(
 
   const globalReferences = collectRunbookGlobalReferences(runbook).map((key) => {
     const definition = globals.find((candidate) => candidate.key === key);
-    const reference: NonNullable<RunbookContextV1["globalReferences"]>[number] = { key };
-    if (definition?.secure === true) reference.secure = true;
-    if (definition?.description !== undefined && definition.description.length > 0) {
-      reference.description = definition.description;
-    }
-    return reference;
+    return { key, secure: definition?.secure === true ? true : undefined, description: filled(definition?.description) };
   });
   if (globalReferences.length > 0) context.globalReferences = globalReferences;
   return context;

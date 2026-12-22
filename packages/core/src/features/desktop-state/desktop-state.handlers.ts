@@ -1094,7 +1094,7 @@ class DesktopStateStore {
         runbookVersionId: null,
         runbookTitle: result.runbookTitle,
         runbookRevisionNumber: result.runbookRevisionNumber ?? null,
-        runbookContextJson: withoutLogins(result.runbookContextJson) ?? null,
+        runbookContextJson: result.runbookContextJson === undefined ? null : withoutLogins(result.runbookContextJson),
         executionId: result.executionId ?? null,
         incidentThreadId: result.incidentThreadId ?? null,
         executionSnapshotJson: trace.execution === null ? null : JSON.stringify(trace.execution),

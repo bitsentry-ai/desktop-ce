@@ -59,7 +59,7 @@ async function changeField(key: string, value: JsonValue, change: ChangeSecret):
   if (typeof value !== "string" || secretParts(value).length === 0) return value;
   const field = key.toLowerCase().replaceAll("_", "");
   const readable = USER_FIELDS.has(field) || (ADDRESS_FIELDS.has(field) && !SECRET_IN_ADDRESS.test(value));
-  return readable && !SEALED.test(value) ? value : change(value);
+  return readable && !value.startsWith("keyring:v1:") ? value : change(value);
 }
 
 /** Changes each secret in a step login where it stands, so the rest stays readable. A login that is not JSON is one secret. */
@@ -94,21 +94,22 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
 }
 
 /** Replaces every step login in a text, also in JSON that stands as text inside other JSON. An AI can write one as an object. */
-function replaceLogins(text: string, replace: (login: JsonValue) => JsonValue | undefined): string {
+function replaceLogins(text: string, replace: (login: string) => string | undefined): string {
   if (!text.includes("pluginAuth")) return text;
   const parsed = safeJsonParse<JsonValue>(text, null);
   if (parsed === null) return text;
   return JSON.stringify(parsed, (key, value: JsonValue) => {
-    if (key === "pluginAuth") return replace(value);
+    if (key === "pluginAuth" && value !== null) return replace(typeof value === "string" ? value : JSON.stringify(value));
     return typeof value === "string" ? replaceLogins(value, replace) : value;
   });
 }
 
-/** Stored JSON, such as the history of a run or a chat message, without the step logins in it. */
-export function withoutLogins(json: string): string;
-export function withoutLogins(json: string | undefined): string | undefined;
-export function withoutLogins(json: string | undefined): string | undefined {
-  return json === undefined ? undefined : replaceLogins(json, () => undefined);
+/** Stored JSON, such as the history of a run or a chat message, without the step logins in it. `removed` gets each of them. */
+export function withoutLogins(json: string, removed?: Set<string>): string {
+  return replaceLogins(json, (login) => {
+    removed?.add(login);
+    return undefined;
+  });
 }
 
 /** Seals the step logins anywhere in stored JSON. `sealed` remembers them, because a history repeats the same few. */
@@ -118,12 +119,9 @@ export async function sealLoginsIn(
   sealed = new Map<string, string | undefined>(),
 ): Promise<string> {
   const logins = new Set<string>();
-  replaceLogins(json, (login) => {
-    if (typeof login === "string") logins.add(login);
-    return login;
-  });
+  withoutLogins(json, logins);
   for (const login of logins) {
     if (!sealed.has(login)) sealed.set(login, await sealLogin(vault, login));
   }
-  return replaceLogins(json, (login) => typeof login === "string" ? sealed.get(login) : login);
+  return logins.size === 0 ? json : replaceLogins(json, (login) => sealed.get(login));
 }

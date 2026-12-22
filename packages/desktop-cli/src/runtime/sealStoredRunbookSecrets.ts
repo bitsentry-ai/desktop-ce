@@ -20,8 +20,6 @@ const HISTORY_TABLES = [
 const NEWER_VERSION =
   'This BitSentry profile was updated by a newer version. Nothing was changed. Install the latest BitSentry to open it.'
 
-type StoredText = { id: number | string; text: string }
-
 async function textColumns(client: DbClient, table: string): Promise<string[]> {
   const columns = await client.$queryRaw<{ name: string }>(`SELECT "name" FROM pragma_table_info(?) WHERE "type" = 'TEXT' AND "name" NOT LIKE '%id'`, table)
   return columns.map(({ name }) => name)
@@ -34,7 +32,7 @@ async function rewriteText(
   rewrite: (text: string) => Promise<string | undefined> | string | undefined,
 ): Promise<void> {
   if (!(await textColumns(client, table)).includes(column)) return
-  const rows = await client.$queryRaw<StoredText>(`SELECT rowid AS "id", "${column}" AS "text" FROM "${table}" WHERE ${where}`, ...needles)
+  const rows = await client.$queryRaw<{ id: number; text: string }>(`SELECT rowid AS "id", "${column}" AS "text" FROM "${table}" WHERE ${where}`, ...needles)
   for (const row of rows) {
     const text = await rewrite(row.text)
     if (text !== row.text) await client.$executeRaw(`UPDATE "${table}" SET "${column}" = ? WHERE rowid = ?`, text ?? null, row.id)
@@ -63,14 +61,13 @@ async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise
   const seal = (json: string) => sealLoginsIn(loginVault, json, sealed)
   await rewriteText(client, withLogin('RunbookVersion', 'actionsJson'), seal)
   await rewriteText(client, withLogin('RunbookAuthoringProposal', 'proposalJson'), seal)
+  const removed = new Set<string>()
   for (const table of HISTORY_TABLES) {
     for (const column of await textColumns(client, table)) {
-      await rewriteText(client, withLogin(table, column), async (json) => {
-        await sealLoginsIn({ sealPayload: collect }, json, sealed)
-        return withoutLogins(json)
-      })
+      await rewriteText(client, withLogin(table, column), (json) => withoutLogins(json, removed))
     }
   }
+  for (const login of removed) await sealLogin({ sealPayload: collect }, login)
   return secrets
 }
 
@@ -80,7 +77,7 @@ async function redactHistory(client: DbClient, secrets: Set<string>): Promise<vo
   // A message can hold a tool result that holds a runbook that holds a login, and each of them is JSON text in the next.
   const forms = [...secrets].map((value) => {
     const written = [value, ...buildDerivedSecureValues(value)]
-    return { key: 'login', value, derivedValues: [...new Set([...written, ...written.map(inJson)])] }
+    return { key: 'login', derivedValues: [...new Set([...written, ...written.map(inJson)])] }
   })
   const redactor = createSecureRedactor(forms)
   const needles = [JSON.stringify([...new Set(forms.flatMap((form) => [...form.derivedValues, ...form.derivedValues.map(inJson)]))])]
