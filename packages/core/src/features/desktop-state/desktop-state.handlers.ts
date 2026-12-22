@@ -822,12 +822,12 @@ class DesktopStateStore {
       if (waiting !== null) await this.db.$executeRawUnsafe(`DELETE FROM "LegacyImportLedger" WHERE "key" = '${WINDOW_STORAGE_KEY}'`)
       return undefined
     }
-    // After a crash the window starts with its defaults, so the settings that wait here win. Old chats can hold a login.
-    const payloadJson = withoutLogins(JSON.stringify({ ...settings, ...safeJsonParse<JsonObject>(waiting?.payloadJson, {}) }))
-    const row = { ...where, importedAt: new Date().toISOString(), payloadJson }
+    // After a crash the window starts with its defaults, so the settings that wait here win.
+    const kept = { ...settings, ...safeJsonParse<JsonObject>(waiting?.payloadJson, {}) }
+    const row = { ...where, importedAt: new Date().toISOString(), payloadJson: JSON.stringify(kept) }
     await this.db.legacyImportLedger.upsert({ where, update: row, create: row })
     await this.db.clearWindowStorage()
-    return { ...safeJsonParse<JsonObject>(payloadJson, {}), [WINDOW_STORAGE_EMPTIED]: '1' }
+    return { ...kept, [WINDOW_STORAGE_EMPTIED]: '1' }
   }
 
   private async bootstrapFirstImport(

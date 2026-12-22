@@ -100,8 +100,8 @@ function toResolvedGlobalDefinition(
 
 const EMPTY_SECRET = "A secret variable needs a value. Type the secret, then save again."
 
-function isBlank(value: string | undefined): boolean {
-  return value === undefined || value.trim().length === 0
+function hasText(value: string | undefined): value is string {
+  return value !== undefined && value.trim().length > 0
 }
 
 function generateUuid(): string {
@@ -157,8 +157,8 @@ export class DesktopGlobalVariablesService {
     const now = new Date().toISOString()
     let { value } = parsed
     if (secure) {
-      if (isBlank(value) && !imported) throw new Error(EMPTY_SECRET)
-      value = value === undefined || isBlank(value) ? undefined : await sealSecret(this.db.secretVault, value)
+      if (!hasText(value) && !imported) throw new Error(EMPTY_SECRET)
+      value = hasText(value) ? await sealSecret(this.db.secretVault, value) : undefined
     }
     const created = await this.db.globalVariable.create({
       data: {
@@ -194,8 +194,8 @@ export class DesktopGlobalVariablesService {
     let value = parsed.value ?? rowString(existing.value)
     if (secure) {
       // A blank field keeps the saved secret.
-      if (isBlank(value)) value = rowString(existing.value)
-      if (value === undefined || isBlank(value)) throw new Error(EMPTY_SECRET)
+      if (!hasText(value) && current.secure === true) value = rowString(existing.value)
+      if (!hasText(value)) throw new Error(EMPTY_SECRET)
       value = await sealSecret(this.db.secretVault, value)
     } else if (current.secure === true && parsed.value === undefined) {
       throw new Error('Type a new value before you make a secret variable visible.')
@@ -237,7 +237,6 @@ export class DesktopGlobalVariablesService {
     const rows = await this.db.globalVariable.findMany({
       orderBy: { key: 'asc' },
     })
-    const usedIn = JSON.stringify(runbook ?? '')
     const values: Record<string, string> = {}
     const definitions: ResolvedGlobalDefinition[] = []
     const secureKeys = new Set<string>()
@@ -248,18 +247,14 @@ export class DesktopGlobalVariablesService {
       definitions.push(toResolvedGlobalDefinition(key, row, secure))
       if (secure) secureKeys.add(key)
       try {
-        const opened = secure ? await this.openSaved(value) : value
-        if (opened !== undefined) values[key] = opened
+        if (secure && !hasText(value)) throw new Error(EMPTY_SECRET)
+        if (value !== undefined) values[key] = secure ? await openSecret(this.db.secretVault, value) : value
       } catch (cause) {
-        if (new RegExp(`globals\\.${key}(?![\\w.-])`).test(usedIn)) throw new Error(`Global variable "${key}": ${(cause as Error).message}`, { cause })
+        const reference = new RegExp(`globals\\.${key.replaceAll('.', '\\.')}(?![\\w.-])`)
+        if (reference.test(JSON.stringify(runbook ?? ''))) throw new Error(`Global variable "${key}": ${(cause as Error).message}`, { cause })
       }
     }
     return { values, definitions, secureKeys }
-  }
-
-  private async openSaved(value: string | undefined): Promise<string> {
-    if (value === undefined || isBlank(value)) throw new Error(EMPTY_SECRET)
-    return openSecret(this.db.secretVault, value)
   }
 
   protected async assertUniqueKey(

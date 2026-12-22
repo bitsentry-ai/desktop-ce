@@ -104,10 +104,6 @@ export interface DesktopRunbookStoreGlobalVariablesService {
   create(input: GlobalVariableInput, imported?: boolean): Promise<GlobalVariable>;
 }
 
-function serializeOptionalJson(value: unknown): string | null {
-  return value === undefined ? null : JSON.stringify(value);
-}
-
 function warningsForResult(warnings: Set<string>): string[] | undefined {
   return warnings.size === 0 ? undefined : [...warnings];
 }
@@ -702,7 +698,7 @@ export function toStoredRunbookActionData(
     query: isPlugin ? (action.pluginActionId ?? null) : (action.query ?? null),
     sourceId: isPlugin ? (action.pluginId ?? null) : (action.sourceId ?? null),
     parametersJson: action.parameters !== undefined && action.parameters.length > 0 ? JSON.stringify(action.parameters) : null,
-    logFilterJson: serializeOptionalJson(action.logFilter),
+    logFilterJson: action.logFilter === undefined ? null : JSON.stringify(action.logFilter),
     updatedAt: now,
   };
 }

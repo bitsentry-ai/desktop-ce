@@ -85,13 +85,16 @@ function scheduleDesktopStateSync(timerRef: RefObject<number | null>, action: ()
   }, 150);
 }
 
+/** The database has all of these. Desktop never reads the chats here, and old ones can hold a login. */
+const NOT_SETTINGS = new Set([RUNBOOKS_KEY, ...RESULT_STORAGE_KEYS, "bitsentry_incidents", "bitsentry_incident_messages"]);
+
 function readLocalSnapshot(): DesktopProductStateSnapshot {
   return {
     runbooks: loadJson(RUNBOOKS_KEY, []),
     results: readStoredRunResultRecords(),
     resultTraces: readStoredResultTracesRaw(),
     windowStorage: Object.fromEntries(
-      Object.entries(localStorage as Record<string, string>).filter(([key]) => key !== RUNBOOKS_KEY && !RESULT_STORAGE_KEYS.has(key)),
+      Object.entries(localStorage as Record<string, string>).filter(([key]) => !NOT_SETTINGS.has(key)),
     ),
   };
 }

@@ -80,7 +80,7 @@ async function redactHistory(client: DbClient, secrets: Set<string>): Promise<vo
   // A message can hold a tool result that holds a runbook that holds a login, and each of them is JSON text in the next.
   const forms = [...secrets].map((value) => {
     const written = [value, ...buildDerivedSecureValues(value)]
-    return { key: 'login', value, derivedValues: [...new Set([...written, ...written.map(inJson), ...written.map(inJson).map(inJson)])] }
+    return { key: 'login', value, derivedValues: [...new Set([...written, ...written.map(inJson)])] }
   })
   const redactor = createSecureRedactor(forms)
   const needles = [JSON.stringify([...new Set(forms.flatMap((form) => [...form.derivedValues, ...form.derivedValues.map(inJson)]))])]

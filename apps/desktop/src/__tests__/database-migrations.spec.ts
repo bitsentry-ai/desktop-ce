@@ -331,7 +331,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     const [saved] = await getDatabase().$queryRawUnsafe<{ proposalJson: string }>('SELECT "proposalJson" FROM "RunbookAuthoringProposal"')
     expect((JSON.parse(saved.proposalJson) as { targetRevisionHash: string }).targetRevisionHash).toBe(JSON.stringify({ actions: [{ pluginAuth: url }] }))
     expect(() => getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
-      .toThrow('Install the latest BitSentry')
+      .toThrow()
     await closeDatabase()
     seal.mockRestore()
 

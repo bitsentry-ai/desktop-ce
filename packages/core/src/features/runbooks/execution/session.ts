@@ -85,6 +85,7 @@ export function buildDerivedSecureValues(value: string): string[] {
     derived.add(value.replace(/'/g, "'\"'\"'"));
   }
 
+  derived.delete(value);
   return [...derived];
 }
 

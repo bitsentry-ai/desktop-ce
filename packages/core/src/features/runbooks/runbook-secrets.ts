@@ -65,8 +65,7 @@ async function changeField(key: string, value: JsonValue, change: ChangeSecret):
 /** Changes each secret in a step login where it stands, so the rest stays readable. A login that is not JSON is one secret. */
 async function changeSecrets(login: string, change: ChangeSecret): Promise<string> {
   // A template without quotes, as in `"port": ${params.port}`, is only JSON after the run fills it in.
-  const quoted = login.replace(BARE_TEMPLATE, '$1"<bare>$2"');
-  const parsed = safeJsonParse<JsonValue>(login, null) ?? safeJsonParse<JsonValue>(quoted, null);
+  const parsed = safeJsonParse<JsonValue>(login, null) ?? safeJsonParse<JsonValue>(login.replace(BARE_TEMPLATE, '$1"<bare>$2"'), null);
   if (!isRecord(parsed)) return await changeField("", login, change) as string;
   const changed = await changeField("", parsed, change);
   if (JSON.stringify(changed) === JSON.stringify(parsed)) return login;
@@ -83,25 +82,25 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
   vault: RunbookSecretVault | undefined,
   runbook: T,
 ): Promise<{ runbook: T; secrets: string[] }> {
-  const secrets: string[] = [];
+  const secrets = new Set<string>();
   const open = async (saved: string) => {
     const secret = await openSecret(vault, saved);
-    secrets.push(...secretParts(secret).filter((part) => part.length >= MIN_REDACTED_LENGTH));
+    for (const part of secretParts(secret)) if (part.length >= MIN_REDACTED_LENGTH) secrets.add(part);
     return secret;
   };
   const actions = await Promise.all(runbook.actions.map(async (action) =>
     action.pluginAuth === undefined ? action : { ...action, pluginAuth: await changeSecrets(action.pluginAuth, open) }));
-  return { runbook: { ...runbook, actions }, secrets };
+  return { runbook: { ...runbook, actions }, secrets: [...secrets] };
 }
 
-/** Replaces every step login in a text, also in JSON that stands as text inside other JSON. */
-function replaceLogins(text: string, replace: (login: string) => string | undefined): string {
+/** Replaces every step login in a text, also in JSON that stands as text inside other JSON. An AI can write one as an object. */
+function replaceLogins(text: string, replace: (login: unknown) => unknown): string {
   if (!text.includes("pluginAuth")) return text;
   const parsed = safeJsonParse<unknown>(text, null);
   if (parsed === null) return text;
   return JSON.stringify(parsed, (key, value: unknown) => {
-    if (typeof value !== "string") return value;
-    return key === "pluginAuth" ? replace(value) : replaceLogins(value, replace);
+    if (key === "pluginAuth") return replace(value);
+    return typeof value === "string" ? replaceLogins(value, replace) : value;
   });
 }
 
@@ -119,9 +118,9 @@ export async function sealLoginsIn(
   sealed = new Map<string, string | undefined>(),
 ): Promise<string> {
   const logins = new Set<string>();
-  replaceLogins(json, (login) => { logins.add(login); return login; });
+  replaceLogins(json, (login) => { if (typeof login === "string") logins.add(login); return login; });
   for (const login of logins) {
     if (!sealed.has(login)) sealed.set(login, await sealLogin(vault, login));
   }
-  return replaceLogins(json, (login) => sealed.get(login));
+  return replaceLogins(json, (login) => typeof login === "string" ? sealed.get(login) : login);
 }
