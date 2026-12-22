@@ -163,8 +163,10 @@ describe("desktop state handlers", () => {
     const start = async (windowStorage: Record<string, string>) =>
       (await bootstrap({ runbooks: [], results: [], windowStorage }) as { windowStorage?: Record<string, string> }).windowStorage;
 
-    await start({ theme: "dark" });
-    expect(await start({})).toMatchObject({ theme: "dark" });
+    await start({ theme: "dark", chats: JSON.stringify([{ pluginAuth: "fake-secret-1" }]) });
+    const restored = await start({ theme: "light" });
+    expect(restored).toMatchObject({ theme: "dark" });
+    expect(JSON.stringify([waiting, restored])).not.toContain("fake-secret-1");
   });
 
   it.each(["running", "completed"] as const)(

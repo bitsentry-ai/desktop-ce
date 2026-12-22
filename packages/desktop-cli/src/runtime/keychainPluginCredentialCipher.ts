@@ -73,7 +73,11 @@ export function keychainPluginCredentialCipher(
       const decoder = createDecipheriv('aes-256-gcm', key(false), data.subarray(0, 12))
       decoder.setAAD(Buffer.from(JSON.stringify({ account, recordId })))
       decoder.setAuthTag(data.subarray(12, 28))
-      return Buffer.concat([decoder.update(data.subarray(28)), decoder.final()]).toString('utf8')
+      try {
+        return Buffer.concat([decoder.update(data.subarray(28)), decoder.final()]).toString('utf8')
+      } catch {
+        throw new Error('It was saved with a key that this keychain no longer has.')
+      }
     },
   }
 }

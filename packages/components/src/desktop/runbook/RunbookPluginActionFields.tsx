@@ -214,6 +214,7 @@ function StructuredFieldInput({
       value={savedSecret ? "" : fieldValue}
       disabled={disabled}
       onChange={(event) => { updateField(event.target.value); }}
+      onKeyDown={(event) => { if (savedSecret && (event.key === "Backspace" || event.key === "Delete")) updateField(""); }}
       placeholder={savedSecret ? "••••••••" : example}
       className={FIELD_INPUT_CLASS}
     />

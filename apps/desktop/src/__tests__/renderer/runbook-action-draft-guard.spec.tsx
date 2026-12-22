@@ -94,7 +94,7 @@ afterEach(() => {
 describe("open runbook step drafts on desktop", () => {
   it("keeps a typed login out of the browser storage", () => {
     const action = { ...saved.actions[0], pluginAuth: '{"token":"fake-secret-1"}' };
-    writeStoredStepDraft(saved.id, { action, baseline: "", isNew: false, index: 0 });
+    writeStoredStepDraft(saved.id, { action, baseline: JSON.stringify(action), isNew: false, index: 0 });
 
     expect(JSON.stringify(Object.values(sessionStorage))).not.toContain("fake-secret-1");
     expect(readStoredStepDraft(saved.id)?.action).toEqual(action);

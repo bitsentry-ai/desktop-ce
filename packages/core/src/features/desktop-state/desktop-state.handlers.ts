@@ -329,16 +329,9 @@ function normalizeRunbookParameters(
 }
 
 function normalizeRunbookLogFilter(value: unknown): RunbookActionRecord['logFilter'] | undefined {
-  let parsedValue = value
-  if (typeof value === 'string') {
-    parsedValue = safeJsonParse<unknown>(value, undefined)
-  }
-  const parsed = logFilterConfigSchema.safeParse(parsedValue)
-  if (parsed.success) {
-    return parsed.data
-  }
-
-  return undefined
+  // Most steps have none, and a failed parse is slow.
+  if (value === undefined || value === null) return undefined
+  return logFilterConfigSchema.safeParse(typeof value === 'string' ? safeJsonParse<unknown>(value, undefined) : value).data
 }
 
 /** The thread columns a saveThread patch sets, keyed by column name. */
@@ -505,7 +498,7 @@ function normalizeResult(raw: unknown): StoredRunResult | null {
     runbookId: asString(value.runbookId),
     runbookTitle: asString(value.runbookTitle, 'Runbook'),
     runbookRevisionNumber,
-    runbookContextJson: withoutLogins(asOptionalString(value.runbookContextJson)),
+    runbookContextJson: asOptionalString(value.runbookContextJson),
     status: asString(value.status, 'failed') as StoredRunResult['status'],
     startedAt: asIsoString(value.startedAt),
     completedAt: asNullableIsoString(value.completedAt),
@@ -638,14 +631,6 @@ function hasResultPayload(
   resultTraces: Record<string, ResultTraceMemory>,
 ): boolean {
   return results.length > 0 || Object.keys(resultTraces).length > 0
-}
-
-function serializeNullableJson(value: unknown): string | null {
-  if (value === undefined || value === null) {
-    return null
-  }
-
-  return JSON.stringify(value)
 }
 
 // Messages keep the id they were created with; older rows fall back to the row
@@ -831,17 +816,18 @@ class DesktopStateStore {
    */
   private async emptyWindowStorage(settings: JsonObject): Promise<JsonObject | undefined> {
     if (this.db.clearWindowStorage === undefined) return undefined
-    if (settings[WINDOW_STORAGE_EMPTIED] !== undefined) {
-      await this.db.$executeRawUnsafe(`DELETE FROM "LegacyImportLedger" WHERE "key" = '${WINDOW_STORAGE_KEY}'`)
-      return undefined
-    }
     const where = { key: WINDOW_STORAGE_KEY }
     const waiting = await this.db.legacyImportLedger.findUnique({ where })
-    const kept = { ...safeJsonParse<JsonObject>(waiting?.payloadJson, {}), ...settings }
-    const row = { ...where, importedAt: new Date().toISOString(), payloadJson: JSON.stringify(kept) }
+    if (settings[WINDOW_STORAGE_EMPTIED] !== undefined) {
+      if (waiting !== null) await this.db.$executeRawUnsafe(`DELETE FROM "LegacyImportLedger" WHERE "key" = '${WINDOW_STORAGE_KEY}'`)
+      return undefined
+    }
+    // After a crash the window starts with its defaults, so the settings that wait here win. Old chats can hold a login.
+    const payloadJson = withoutLogins(JSON.stringify({ ...settings, ...safeJsonParse<JsonObject>(waiting?.payloadJson, {}) }))
+    const row = { ...where, importedAt: new Date().toISOString(), payloadJson }
     await this.db.legacyImportLedger.upsert({ where, update: row, create: row })
     await this.db.clearWindowStorage()
-    return { ...kept, [WINDOW_STORAGE_EMPTIED]: '1' }
+    return { ...safeJsonParse<JsonObject>(payloadJson, {}), [WINDOW_STORAGE_EMPTIED]: '1' }
   }
 
   private async bootstrapFirstImport(
@@ -1108,10 +1094,10 @@ class DesktopStateStore {
         runbookVersionId: null,
         runbookTitle: result.runbookTitle,
         runbookRevisionNumber: result.runbookRevisionNumber ?? null,
-        runbookContextJson: result.runbookContextJson ?? null,
+        runbookContextJson: withoutLogins(result.runbookContextJson) ?? null,
         executionId: result.executionId ?? null,
         incidentThreadId: result.incidentThreadId ?? null,
-        executionSnapshotJson: serializeNullableJson(trace.execution),
+        executionSnapshotJson: trace.execution === null ? null : JSON.stringify(trace.execution),
         status: result.status,
         startedAt: result.startedAt,
         completedAt: result.completedAt ?? null,

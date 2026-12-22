@@ -22,7 +22,7 @@ const ADDRESS_FIELDS = new Set([
 ]);
 const SECRET_IN_ADDRESS = /[@?#]|PRIVATE KEY/;
 
-/** Shorter parts are only hidden where they stand as a login: replacing them everywhere would damage ordinary text. */
+/** Shorter secrets are only hidden where they stand as a login: replacing "a" or "admin" everywhere would break the run. */
 export const MIN_REDACTED_LENGTH = 6;
 
 type ChangeSecret = (secret: string) => Promise<string>;
@@ -45,7 +45,7 @@ export async function openSecret(vault: RunbookSecretVault | undefined, value: s
   try {
     return await vault.openPayload(RECORD_ID, await sealSecret(vault, value));
   } catch (cause) {
-    throw new Error(`A saved secret could not be opened. ${(cause as Error).message} If that does not help, type the secret again and save it.`, { cause });
+    throw new Error(`A saved secret could not be opened. ${(cause as Error).message} If it stays like this, type the secret again and save it.`, { cause });
   }
 }
 
@@ -86,7 +86,7 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
   const secrets: string[] = [];
   const open = async (saved: string) => {
     const secret = await openSecret(vault, saved);
-    secrets.push(...secretParts(secret).filter((part) => part === secret || part.length >= MIN_REDACTED_LENGTH));
+    secrets.push(...secretParts(secret).filter((part) => part.length >= MIN_REDACTED_LENGTH));
     return secret;
   };
   const actions = await Promise.all(runbook.actions.map(async (action) =>

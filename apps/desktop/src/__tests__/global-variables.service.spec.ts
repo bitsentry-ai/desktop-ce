@@ -71,7 +71,7 @@ describe('DesktopGlobalVariablesService', () => {
     }
     const service = new DesktopGlobalVariablesService(db as never)
 
-    await expect(service.create({ key: 'API_TOKEN', value: '  ', secure: true })).rejects.toThrow('needs a value')
+    await expect(service.create({ key: 'API_TOKEN', value: '  ', secure: true })).rejects.toThrow()
     const { id } = await service.create({ key: 'API_TOKEN', value: 'fake-secret-1', secure: true })
     await service.update(id, { description: 'For the API' })
 

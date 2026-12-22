@@ -22,10 +22,6 @@ const NEWER_VERSION =
 
 type StoredText = { id: number | string; text: string }
 
-async function hasColumn(client: DbClient, table: string, column: string): Promise<boolean> {
-  return (await client.$queryRaw(`SELECT 1 FROM pragma_table_info(?) WHERE "name" = ?`, table, column)).length > 0
-}
-
 async function textColumns(client: DbClient, table: string): Promise<string[]> {
   const columns = await client.$queryRaw<{ name: string }>(`SELECT "name" FROM pragma_table_info(?) WHERE "type" = 'TEXT' AND "name" NOT LIKE '%id'`, table)
   return columns.map(({ name }) => name)
@@ -37,7 +33,7 @@ async function rewriteText(
   { table, column, where, needles = [] }: { table: string; column: string; where: string; needles?: string[] },
   rewrite: (text: string) => Promise<string | undefined> | string | undefined,
 ): Promise<void> {
-  if (!(await hasColumn(client, table, column))) return
+  if (!(await textColumns(client, table)).includes(column)) return
   const rows = await client.$queryRaw<StoredText>(`SELECT rowid AS "id", "${column}" AS "text" FROM "${table}" WHERE ${where}`, ...needles)
   for (const row of rows) {
     const text = await rewrite(row.text)
@@ -48,12 +44,11 @@ async function rewriteText(
 /** Seals every secret where it is used, and returns the logins that the history can have a copy of. */
 async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise<Set<string>> {
   const secrets = new Set<string>()
-  const loginVault = {
-    sealPayload: (id: string, value: string) => {
-      for (const part of secretParts(value)) if (part.length >= MIN_REDACTED_LENGTH) secrets.add(part)
-      return vault.sealPayload(id, value)
-    },
+  const collect = async (_id: string, value: string) => {
+    for (const part of secretParts(value)) if (part.length >= MIN_REDACTED_LENGTH) secrets.add(part)
+    return value
   }
+  const loginVault = { sealPayload: async (id: string, value: string) => vault.sealPayload(id, await collect(id, value)) }
   // A proposal is compared with its runbook, so the same login must get the same sealed text in both.
   const sealed = new Map<string, string | undefined>()
   await rewriteText(client, { table: 'RunbookAction', column: 'url', where: `"type" = 'plugin' AND "url" IS NOT NULL` }, async (login) => {
@@ -70,7 +65,10 @@ async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise
   await rewriteText(client, withLogin('RunbookAuthoringProposal', 'proposalJson'), seal)
   for (const table of HISTORY_TABLES) {
     for (const column of await textColumns(client, table)) {
-      await rewriteText(client, withLogin(table, column), async (json) => withoutLogins(await seal(json)))
+      await rewriteText(client, withLogin(table, column), async (json) => {
+        await sealLoginsIn({ sealPayload: collect }, json, sealed)
+        return withoutLogins(json)
+      })
     }
   }
   return secrets
@@ -85,7 +83,7 @@ async function redactHistory(client: DbClient, secrets: Set<string>): Promise<vo
     return { key: 'login', value, derivedValues: [...new Set([...written, ...written.map(inJson), ...written.map(inJson).map(inJson)])] }
   })
   const redactor = createSecureRedactor(forms)
-  const needles = [JSON.stringify(forms.flatMap((form) => [...form.derivedValues, ...form.derivedValues.map(inJson)]))]
+  const needles = [JSON.stringify([...new Set(forms.flatMap((form) => [...form.derivedValues, ...form.derivedValues.map(inJson)]))])]
   for (const table of HISTORY_TABLES) {
     for (const column of await textColumns(client, table)) {
       const where = `EXISTS (SELECT 1 FROM json_each(?) WHERE instr("${table}"."${column}", "value") > 0)`
@@ -117,7 +115,7 @@ async function refuseOlderVersions(client: DbClient): Promise<void> {
 export async function sealStoredRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await client.$transaction(async () => {
     await redactHistory(client, await sealSecrets(client, vault))
-    if (await hasColumn(client, '_MigrationLedger', 'version')) await refuseOlderVersions(client)
+    if ((await textColumns(client, '_MigrationLedger')).length > 0) await refuseOlderVersions(client)
   })
 }
 

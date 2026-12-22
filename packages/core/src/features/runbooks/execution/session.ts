@@ -66,7 +66,9 @@ function collectSecureValueKeysFromDefinitions(
 
 /** The other forms in which a secret can stand in output: in a URL, a shell command or JSON. */
 export function buildDerivedSecureValues(value: string): string[] {
-  const derived = new Set([JSON.stringify(value).slice(1, -1)]);
+  const inJson = JSON.stringify(value).slice(1, -1);
+  // A result can hold JSON as text inside other JSON.
+  const derived = new Set([inJson, JSON.stringify(inJson).slice(1, -1)]);
 
   for (const encode of [encodeURIComponent, encodeURI]) {
     try {

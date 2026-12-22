@@ -1,3 +1,4 @@
+import { withoutLogins } from "@bitsentry-ce/core";
 import type { JsonObject } from '../../json.types'
 import type { RunbookActionRecord } from "../../services";
 
@@ -15,8 +16,8 @@ export type StoredStepDraft = {
 
 const KEY_PREFIX = "bitsentry:runbook-step-draft:";
 
-/** Logins typed in an open step. They stay in memory, because the browser writes its storage to disk as plain text. */
-const typedLogins = new Map<string, string | undefined>();
+/** The drafts with their typed logins stay in memory, because the browser writes its storage to disk as plain text. */
+const typedDrafts = new Map<string, StoredStepDraft>();
 
 function storageKey(runbookId: string): string {
   return `${KEY_PREFIX}${runbookId}`;
@@ -51,8 +52,8 @@ export function writeStoredStepDraft(
   draft: StoredStepDraft,
 ): boolean {
   try {
-    typedLogins.set(runbookId, draft.action.pluginAuth);
-    sessionStorage.setItem(storageKey(runbookId), JSON.stringify({ ...draft, action: { ...draft.action, pluginAuth: undefined } }));
+    typedDrafts.set(runbookId, draft);
+    sessionStorage.setItem(storageKey(runbookId), withoutLogins(JSON.stringify(draft)));
     return true;
   } catch {
     return false;
@@ -65,9 +66,7 @@ export function readStoredStepDraft(runbookId: string): StoredStepDraft | null {
     const raw = sessionStorage.getItem(storageKey(runbookId));
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!isStoredStepDraft(parsed)) return null;
-    if (typedLogins.has(runbookId)) parsed.action.pluginAuth = typedLogins.get(runbookId);
-    return parsed;
+    return typedDrafts.get(runbookId) ?? (isStoredStepDraft(parsed) ? parsed : null);
   } catch {
     return null;
   }
@@ -75,7 +74,7 @@ export function readStoredStepDraft(runbookId: string): StoredStepDraft | null {
 
 /** Forgets the unsaved step for this runbook (saved, discarded or undone); false when storage is unavailable. */
 export function clearStoredStepDraft(runbookId: string): boolean {
-  typedLogins.delete(runbookId);
+  typedDrafts.delete(runbookId);
   try {
     sessionStorage.removeItem(storageKey(runbookId));
     return true;

@@ -1,5 +1,6 @@
 import type { AgentSendInput } from './types'
 import type { CreateArgs, DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
+import { withoutLogins } from '../runbooks/runbook-secrets'
 
 /** A follow-up kept across app restarts, like T3 Code's queued runs. */
 interface StoredQueuedMessage {
@@ -69,7 +70,7 @@ export class SqliteAgentQueueStore implements AgentQueuePersistence {
             id: message.id,
             incidentThreadId,
             position,
-            inputJson: JSON.stringify(input),
+            inputJson: withoutLogins(JSON.stringify(input)),
             queuedAt: message.queuedAt,
             held: queue.held,
           },
