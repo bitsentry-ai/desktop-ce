@@ -268,6 +268,21 @@ describe('@bitsentry-ce/agent-providers ACP layer', () => {
     expect(v2Command.decision).toBe('reject')
     expect(v2Command.response).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } })
 
+    const outsideRootEdit = await decideAcpPermission(
+      {
+        sessionId: 's1',
+        toolCall: {
+          toolCallId: 'edit-outside',
+          kind: 'edit',
+          title: 'Edit /etc/hosts',
+          locations: [{ path: '/etc/hosts' }],
+        },
+        options,
+      },
+      { accessLevel: 'auto-accept-edits' },
+    )
+    expect(outsideRootEdit.decision).toBe('reject')
+
     const decisionFor = async (kind: string) => (await decideAcpPermission(
       { sessionId: 's1', toolCall: { toolCallId: kind, kind, title: kind, locations: [{ path: '/workspace/project/a.ts' }] }, options },
       { accessLevel: 'auto-accept-edits' },

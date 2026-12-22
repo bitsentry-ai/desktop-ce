@@ -48,21 +48,20 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
     },
   });
   const sameRevision = saved.data?.revisionNumber === request.revisionNumber;
-  const answered = decision.isPending || decision.isSuccess;
   return (
-    <section aria-label={t("incidents.runApproval.title", { title })} className="mx-auto w-full max-w-[800px] space-y-3 rounded-lg border border-border bg-card p-3">
+    <section aria-label={t("incidents.runApproval.title", { title })} className="mx-auto mb-2 w-full max-w-[800px] space-y-3 rounded-lg border border-border bg-card p-3">
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">{t("incidents.runApproval.title", { title })}</h3>
         <p className="text-sm text-muted-foreground">{t("incidents.runApproval.reason")}</p>
       </div>
       <div className="max-h-[30vh] space-y-3 overflow-y-auto">
-        {sameRevision && <StepList actions={saved.data?.actions.map(withFullDetail) ?? []} revision={request.revisionNumber} />}
         {Object.entries(request.parameterValues).map(([key, value]) => <p key={key} className="break-all font-mono text-xs">{key} = {value}</p>)}
+        {sameRevision && <StepList actions={saved.data?.actions.map(withFullDetail) ?? []} revision={request.revisionNumber} />}
       </div>
       {(decision.isError || (!saved.isPending && !sameRevision)) && <p role="alert" className="text-sm text-destructive">{t("incidents.runApproval.failed")}</p>}
       <div className="flex gap-2">
-        <Button disabled={answered || !sameRevision} onClick={() => { decision.mutate(true); }}>{t("incidents.runApproval.approve")}</Button>
-        <Button variant="outline" disabled={answered} onClick={() => { decision.mutate(false); }}>{t("common.incidents.deny")}</Button>
+        <Button disabled={decision.isPending || !sameRevision} onClick={() => { decision.mutate(true); }}>{t("incidents.runApproval.approve")}</Button>
+        <Button variant="outline" disabled={decision.isPending} onClick={() => { decision.mutate(false); }}>{t("common.incidents.deny")}</Button>
       </div>
     </section>
   );
@@ -72,15 +71,19 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
 export function RunbookRunApproval({ message, onDecided }: { message: ChatMessage | undefined; onDecided: (text: string) => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const requests = readRunRequests(message);
-  return requests.map((request) => (
-    <RunRequestCard
-      key={request.approvalId}
-      request={request}
-      onDecided={(text) => {
-        const given = { ...answers, [request.approvalId]: text };
-        setAnswers(given);
-        if (Object.keys(given).length === requests.length) onDecided(Object.values(given).join("\n"));
-      }}
-    />
-  ));
+  return (
+    <div className="max-h-[55vh] overflow-y-auto">
+      {requests.filter((request) => !(request.approvalId in answers)).map((request) => (
+        <RunRequestCard
+          key={request.approvalId}
+          request={request}
+          onDecided={(text) => {
+            const given = { ...answers, [request.approvalId]: text };
+            setAnswers(given);
+            if (Object.keys(given).length === requests.length) onDecided(Object.values(given).join("\n"));
+          }}
+        />
+      ))}
+    </div>
+  );
 }

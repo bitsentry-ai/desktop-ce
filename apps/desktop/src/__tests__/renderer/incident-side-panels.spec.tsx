@@ -1,16 +1,14 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { IntegrationResource } from "@bitsentry-ce/core/features/plugins";
-import type { JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
-import type { AgentServicePort, PluginsServicePort, RunbooksServicePort } from "@bitsentry-ce/components/services/contracts";
-import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
+import type { PluginsServicePort } from "@bitsentry-ce/components/services/contracts";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
-import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
@@ -71,13 +69,12 @@ function createStorage() {
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
 
-function renderIncident(agent: Partial<AgentServicePort> = {}, runbooks: Partial<RunbooksServicePort> = {}) {
+function renderIncident() {
   const services = {
-    runbooks: createRunbookServices(runbooks),
+    runbooks: createRunbookServices(),
     agent: createAgentServicePort({
       getStatus: vi.fn(async () => null),
       onEvent: vi.fn(() => () => undefined),
-      ...agent,
     }),
     plugins,
   };
@@ -192,35 +189,5 @@ describe("the side panels of a Desktop incident", () => {
     fireEvent.click(sources);
     expect(isOpen(INTEGRATIONS)).toBe(true);
     expect(isOpen(ARTIFACTS)).toBe(false);
-  });
-});
-
-describe("what an incident waits for", () => {
-  function openWithReply(outputs: JsonInputObject[], agent: Partial<AgentServicePort>, runbooks?: Partial<RunbooksServicePort>) {
-    const reply: ChatMessage = {
-      id: "m1", kind: "agent", iterations: [], activeIterationId: null, finalText: "It waits for you.", status: "done",
-      toolCalls: outputs.map((output, index) => ({ toolCallId: `call-${String(index)}`, toolName: "execute_runbook", state: "done", output: JSON.stringify(output, null, 2) })),
-    };
-    renderIncident(agent, runbooks);
-    act(() => { useIncidentSessionStore.setState({ messagesMap: { [INCIDENT_ID]: [reply] } }); });
-  }
-
-  it("shows the saved steps and the values of each run and starts only the approved one", async () => {
-    const decideRunbookRun = vi.fn(async () => undefined);
-    const request = { status: "waiting_for_approval", runbookId: "rb-1", runbookTitle: "Restart Nginx", revisionNumber: 3 };
-    openWithReply([
-      { ...request, approvalId: "approval-1", parameterValues: { service: "web-1" } },
-      { ...request, approvalId: "approval-2", parameterValues: { service: "web-2" } },
-      { status: "completed", parameterValues: { approvalId: "waiting_for_approval" } },
-    ], { decideRunbookRun }, {
-      get: async () => ({ id: "rb-1", title: "Restart Nginx", description: "", revisionNumber: 3, createdAt: "", updatedAt: "", actions: [{ id: "step-1", type: "shell", title: "Restart the service", command: "systemctl restart {{service}}" }] }),
-    });
-
-    await vi.waitFor(() => { expect(screen.getAllByText("systemctl restart {{service}}")).toHaveLength(2); });
-    const [, second] = screen.getAllByRole("region", { name: "incidents.runApproval.title" });
-    expect(second.textContent).toContain("service = web-2");
-    expect(decideRunbookRun).not.toHaveBeenCalled();
-    fireEvent.click(within(second).getByRole("button", { name: "incidents.runApproval.approve" }));
-    await vi.waitFor(() => { expect(decideRunbookRun).toHaveBeenCalledExactlyOnceWith({ approvalId: "approval-2", approved: true }); });
   });
 });

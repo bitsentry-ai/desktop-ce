@@ -804,10 +804,11 @@ function onlyReads(context: HostToolContext, runbook: Pick<RunbookRecord, 'actio
  * hidden. The chat shows the steps from the saved runbook, so no command goes to the model.
  */
 function describeRunForApproval(approvalId: string, runbook: RunbookRecord, values: RunbookParameterValues = {}): JsonObject {
-  const declared = new Map(runbook.actions.flatMap((action) => action.parameters ?? []).map((row) => [row.key, row]))
+  const declared = runbook.actions.flatMap((action) => action.parameters ?? [])
   const shown = [...collectKnownRunbookParameterKeys(runbook)].map((key) => {
-    const row = declared.get(key)
-    return [key, row?.secure === true ? '••••••' : values[key] ?? row?.defaultValue ?? '']
+    const rows = declared.filter((row) => row.key === key)
+    if (rows.some((row) => row.secure === true)) return [key, '••••••']
+    return [key, values[key] ?? [...new Set(rows.map((row) => row.defaultValue ?? ''))].join(', ')]
   })
   return {
     status: 'waiting_for_approval',
