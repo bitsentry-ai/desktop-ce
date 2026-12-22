@@ -288,6 +288,14 @@ Global flags:
   --plugin-dir <path>      Add a BitSentry code-plugin install/discovery directory.
   --index-url <url>        Override the first-party plugin index URL.
   --json                   Print machine-readable JSON output.
+
+Exit codes:
+  0  The command worked. With "runbooks execute --wait": the run completed.
+  1  The command did not work, or the run was refused and did not start.
+  2  The run failed, or it was interrupted.
+  3  The run was cancelled.
+  4  The run timed out: --timeout-ms passed and it still runs, or its idle timeout stopped it.
+Codes 2, 3 and 4 come only from "runbooks execute --wait". Without --wait, 0 means that the run started.
 `)
 }
 
@@ -305,17 +313,17 @@ function printOutput(value: unknown, asJson: boolean): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
 }
 
-function getExecutionStatus(value: unknown): string | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined
-  }
+/** `runbooks execute --wait` ends with these codes. printHelp and the README explain them. */
+const EXECUTION_EXIT_CODES = new Map<string | undefined, number>([
+  ['completed', 0],
+  ['failed', 2],
+  ['cancelled', 3],
+  ['running', 4],
+])
 
-  const { status } = value as { status?: unknown }
-  if (typeof status !== 'string') {
-    return undefined
-  }
-
-  return status
+function getExecutionExitCode(execution: RunbookExecutionSnapshot | null): number {
+  if (execution?.completionReason === 'idle_timeout') return 4
+  return EXECUTION_EXIT_CODES.get(execution?.status) ?? 1
 }
 
 function buildForwardedArgs(args: ParsedArgs): string[] {
@@ -487,12 +495,6 @@ async function runExecuteWorkerCommand(
         }),
         'utf-8',
       )
-    } else if (typeof process.send === 'function') {
-      process.send({
-        type: 'execution_started',
-        executionId: execution.executionId,
-        resultId: execution.resultId,
-      })
     }
 
     await runtime.waitForExecution(execution.executionId)
@@ -522,9 +524,10 @@ async function runExecuteCommand(
     printOutput({
       executionId: execution.executionId,
       resultId: execution.resultId,
-      timedOut: getExecutionStatus(finalExecution) === 'running',
+      timedOut: finalExecution?.status === 'running',
       execution: finalExecution,
     }, asJson)
+    process.exitCode = getExecutionExitCode(finalExecution)
   } finally {
     await runtime.destroy()
   }
@@ -556,7 +559,7 @@ async function handleCancelCommand({
   const execution = await runtime.getExecution(executionId)
   printOutput({
     executionId,
-    status: getExecutionStatus(execution) ?? 'unknown',
+    status: execution?.status ?? 'unknown',
     execution,
   }, asJson)
 }

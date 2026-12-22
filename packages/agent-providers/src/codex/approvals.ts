@@ -19,7 +19,7 @@ export interface CodexApprovalDecision {
 /** The approval and sandbox policies sent on `turn/start` for an access level. */
 export interface CodexPolicies {
   approvalPolicy: 'untrusted' | 'never'
-  sandboxPolicy: { type: 'workspaceWrite' } | { type: 'readOnly' } | { type: 'dangerFullAccess' }
+  sandboxPolicy: { type: 'readOnly' } | { type: 'dangerFullAccess' }
 }
 
 /** A log-safe outline of an MCP elicitation request: its keys and kinds, never its values. */
@@ -45,13 +45,7 @@ export function getCodexPolicies(accessLevel: AccessLevel): CodexPolicies {
       sandboxPolicy: { type: 'dangerFullAccess' },
     }
   }
-  if (accessLevel === 'runbook-only') {
-    return { approvalPolicy: 'untrusted', sandboxPolicy: { type: 'readOnly' } }
-  }
-  return {
-    approvalPolicy: 'untrusted',
-    sandboxPolicy: { type: 'workspaceWrite' },
-  }
+  return { approvalPolicy: 'untrusted', sandboxPolicy: { type: 'readOnly' } }
 }
 
 export function isHostMcpToolApprovalElicitation(
@@ -134,24 +128,13 @@ function chooseUserInputResponse(
   }
 }
 
-function choosePatchApproval(
+function chooseFullAccessApproval(
   accessLevel: AccessLevel,
-  decisions: { session: string; once: string; deny: string },
-): CodexApprovalDecision {
-  if (accessLevel === 'full-access') return { choice: 'allow-file-change', result: { decision: decisions.session } }
-  if (accessLevel === 'auto-accept-edits') return { choice: 'allow-file-change', result: { decision: decisions.once } }
-  return { choice: 'deny', result: { decision: decisions.deny } }
-}
-
-function chooseCommandApproval(
-  accessLevel: AccessLevel,
+  choice: 'allow-file-change' | 'allow-full-access',
   decisions: { allow: string; deny: string },
 ): CodexApprovalDecision {
-  const fullAccess = accessLevel === 'full-access'
-  return {
-    choice: fullAccess ? 'allow-full-access' : 'deny',
-    result: { decision: fullAccess ? decisions.allow : decisions.deny },
-  }
+  if (accessLevel === 'full-access') return { choice, result: { decision: decisions.allow } }
+  return { choice: 'deny', result: { decision: decisions.deny } }
 }
 
 function choosePermissionsApproval(
@@ -186,15 +169,15 @@ export function chooseCodexApprovalResponse(
     case 'item/tool/requestUserInput':
       return chooseUserInputResponse(params, isAllowedHostToolCall)
     case 'item/fileChange/requestApproval':
-      return choosePatchApproval(accessLevel, { session: 'acceptForSession', once: 'accept', deny: 'decline' })
+      return chooseFullAccessApproval(accessLevel, 'allow-file-change', { allow: 'acceptForSession', deny: 'decline' })
     case 'item/commandExecution/requestApproval':
-      return chooseCommandApproval(accessLevel, { allow: 'acceptForSession', deny: 'decline' })
+      return chooseFullAccessApproval(accessLevel, 'allow-full-access', { allow: 'acceptForSession', deny: 'decline' })
     case 'item/permissions/requestApproval':
       return choosePermissionsApproval(params, accessLevel)
     case 'execCommandApproval':
-      return chooseCommandApproval(accessLevel, { allow: 'approved_for_session', deny: 'denied' })
+      return chooseFullAccessApproval(accessLevel, 'allow-full-access', { allow: 'approved_for_session', deny: 'denied' })
     case 'applyPatchApproval':
-      return choosePatchApproval(accessLevel, { session: 'approved_for_session', once: 'approved', deny: 'denied' })
+      return chooseFullAccessApproval(accessLevel, 'allow-file-change', { allow: 'approved_for_session', deny: 'denied' })
     default:
       return undefined
   }

@@ -196,5 +196,11 @@
   "incidents.integrationRecovery.refusedBeforeWrite": "iTop refused this request before writing anything. Check the connection and its permissions, then propose the change again.",
   "incidents.integrationWrites.restricted": "Restricted action: requires a listed approver and a change or ticket reference",
   "incidents.integrationWrites.approvalReference": "Change or ticket reference (3–200 characters)",
-  "incidents.integrationWrites.policyDenied": "Denied by policy"
+  "incidents.integrationWrites.policyDenied": "Denied by policy",
+  "incidents.runApproval.title": "Run “{{title}}”?",
+  "incidents.runApproval.reason": "Nothing has run yet. Safe tools asks first because this runbook can change something. Check the steps and values.",
+  "incidents.runApproval.approve": "Approve and run",
+  "incidents.runApproval.failed": "The run did not start. The runbook changed or this request is too old. Ask the agent to run it again.",
+  "incidents.runApproval.approvedMessage": "I approved the run of “{{title}}”. It has started. Tell me the result.",
+  "incidents.runApproval.deniedMessage": "I did not approve “{{title}}”. Do not run it."
 }

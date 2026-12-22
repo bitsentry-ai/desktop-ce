@@ -1,5 +1,3 @@
-import { realpathSync } from 'node:fs'
-import path from 'node:path'
 import { asArray, asRecord, asString, type AccessLevel, type JsonObject } from '../types.js'
 import type { AcpToolCallRegistry } from './normalizer.js'
 import type {
@@ -11,14 +9,7 @@ import type {
   AcpToolKind,
 } from './types.js'
 
-const AUTO_ACCEPT_ALLOWED_KINDS = new Set<AcpToolKind>([
-  'read',
-  'search',
-  'think',
-  'edit',
-  'delete',
-  'move',
-])
+const READ_ONLY_KINDS = new Set<AcpToolKind>(['read', 'search', 'think'])
 
 const KNOWN_TOOL_KINDS = new Set<AcpToolKind>([
   'read',
@@ -52,8 +43,6 @@ export interface AcpPermissionPolicyOptions {
   accessLevel: AccessLevel
   /** Optional custom predicate for explicitly allowed tool calls (e.g. host MCP tools). */
   isAllowedToolCall?: (request: AcpPermissionRequestInfo) => boolean
-  /** Optional workspace roots; when set, `edit`/`delete`/`move` outside roots is rejected in `auto-accept-edits`. */
-  workspaceRoots?: readonly string[]
   /** Optional interactive/custom resolver; returning undefined falls back to the automatic policy. */
   customDecider?: (
     request: AcpPermissionRequestInfo,
@@ -63,38 +52,6 @@ export interface AcpPermissionPolicyOptions {
 function normalizeKnownKind(value: unknown): AcpToolKind | undefined {
   if (typeof value !== 'string') return undefined
   return KNOWN_TOOL_KINDS.has(value as AcpToolKind) ? (value as AcpToolKind) : undefined
-}
-
-function resolvePathFollowingSymlinks(targetPath: string): string {
-  const resolved = path.resolve(targetPath)
-  try {
-    return realpathSync(resolved)
-  } catch {
-    // Target may not exist yet (e.g. creating a new file); resolve its nearest existing ancestor.
-    const trailingSegments: string[] = []
-    let current = resolved
-    for (;;) {
-      const parent = path.dirname(current)
-      if (parent === current) return resolved
-      trailingSegments.unshift(path.basename(current))
-      current = parent
-      try {
-        return path.join(realpathSync(current), ...trailingSegments)
-      } catch {
-        // Keep walking up.
-      }
-    }
-  }
-}
-
-export function isPathWithinRoots(targetPath: string, roots: readonly string[]): boolean {
-  if (roots.length === 0) return true
-  const resolvedTarget = resolvePathFollowingSymlinks(targetPath)
-  return roots.some((root) => {
-    const resolvedRoot = resolvePathFollowingSymlinks(root)
-    const relative = path.relative(resolvedRoot, resolvedTarget)
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
-  })
 }
 
 function parsePermissionOptions(rawOptions: unknown): AcpPermissionOption[] {
@@ -189,16 +146,6 @@ export function selectPermissionOption(
   return { outcome: { outcome: 'cancelled' } }
 }
 
-function areMutationLocationsWithinRoots(
-  request: AcpPermissionRequestInfo,
-  roots: readonly string[] | undefined,
-): boolean {
-  if (roots === undefined || roots.length === 0 || request.locations.length === 0) return true
-  const kind = request.kind
-  if (kind !== 'edit' && kind !== 'delete' && kind !== 'move') return true
-  return request.locations.every((loc) => isPathWithinRoots(loc.path, roots))
-}
-
 export function canAllowAcpTool(
   request: AcpPermissionRequestInfo,
   policy: AcpPermissionPolicyOptions,
@@ -206,9 +153,7 @@ export function canAllowAcpTool(
   if (policy.accessLevel === 'full-access') return true
   if (policy.isAllowedToolCall?.(request) === true) return true
   if (policy.accessLevel === 'runbook-only') return false
-  if (request.kind === undefined) return false
-  if (!AUTO_ACCEPT_ALLOWED_KINDS.has(request.kind)) return false
-  return areMutationLocationsWithinRoots(request, policy.workspaceRoots)
+  return request.kind !== undefined && READ_ONLY_KINDS.has(request.kind)
 }
 
 const ALLOW_PREFERENCE: readonly AcpPermissionOptionKind[] = ['allow_once', 'allow_always']

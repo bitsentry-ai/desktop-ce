@@ -17,6 +17,7 @@ interface LoggedAntigravityMessage {
   method?: string
   params?: unknown
   argv?: string[]
+  settings?: unknown
 }
 
 const DEFAULT_ANTIGRAVITY_CONFIG_OPTIONS = [
@@ -112,6 +113,8 @@ if (argv[0] !== 'acp') {
 const geminiDirIndex = argv.indexOf('--gemini-dir')
 if (geminiDirIndex >= 0) {
   fs.mkdirSync(argv[geminiDirIndex + 1], { recursive: true })
+  const settingsPath = argv[geminiDirIndex + 1] + '/antigravity-cli/settings.json'
+  if (fs.existsSync(settingsPath)) logMessage({ settings: JSON.parse(fs.readFileSync(settingsPath, 'utf8')) })
 }
 
 let pendingPromptId
@@ -250,7 +253,7 @@ describe('Antigravity permission policy', async () => {
     expect(await antigravityPermission(
       { toolCall: { toolCallId: 'edit-1', kind: 'edit', title: 'Edit file' }, options: permissionOptions },
       'auto-accept-edits',
-    )).toEqual({ outcome: { outcome: 'selected', optionId: 'allow-once' } })
+    )).toEqual({ outcome: { outcome: 'selected', optionId: 'reject-once' } })
     expect(await antigravityPermission(
       { toolCall: { toolCallId: 'bash-1', kind: 'execute', title: 'Run shell command' }, options: permissionOptions },
       'auto-accept-edits',
@@ -333,6 +336,15 @@ describe('Antigravity permission policy', async () => {
 })
 
 describe('Antigravity execution', () => {
+  it.each([
+    ['auto-accept-edits', [{ permissions: { deny: ['write_file(*)', 'command(*)', 'unsandboxed(*)'] } }]],
+    ['full-access', []],
+  ] satisfies [AccessLevel, unknown[]][])('denies writes in the settings of the CLI itself at %s', async (accessLevel, settings) => {
+    const mock = await createMockAntigravity()
+    await executeAntigravity({ prompt: 'Summarize', binaryPath: mock.binaryPath, abortController: new AbortController(), cwd: mock.cwd, accessLevel })
+    expect((await readLoggedMessages(mock.logPath)).flatMap((message) => message.settings ?? [])).toEqual(settings)
+  })
+
   it('runs in a config folder of its own and removes it after the turn', async () => {
     const mock = await createMockAntigravity()
 

@@ -175,6 +175,7 @@ export function createCliTestContext(desktopDir: string) {
     async runCliJson(
       userDataDir: string,
       args: string[],
+      expectedCode = 0,
     ): Promise<CliValue> {
       const child = spawn(cliInvocation.binary, [
         ...cliInvocation.prefixArgs,
@@ -198,7 +199,7 @@ export function createCliTestContext(desktopDir: string) {
       const stdout = Buffer.concat(stdoutChunks).toString('utf-8').trim()
       const stderr = Buffer.concat(stderrChunks).toString('utf-8').trim()
 
-      if (code !== 0) {
+      if (code !== expectedCode) {
         let failureDetail = stderr
         if (failureDetail === '') {
           failureDetail = stdout
@@ -207,7 +208,7 @@ export function createCliTestContext(desktopDir: string) {
           failureDetail = `exit ${String(code)}`
         }
 
-        throw new Error(`CLI command failed (${args.join(' ')}): ${failureDetail}`)
+        throw new Error(`CLI command ended with ${String(code)}, not ${String(expectedCode)} (${args.join(' ')}): ${failureDetail}`)
       }
 
       if (stdout === '') {
