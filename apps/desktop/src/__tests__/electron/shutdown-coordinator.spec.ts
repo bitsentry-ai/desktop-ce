@@ -16,8 +16,9 @@ function openAppResources() {
     'database',
   ])
   const release = (resource: string) => async () => {
-    await Promise.resolve()
-    open.delete(resource)
+    await new Promise(setImmediate)
+    const canStillSave = open.has('database')
+    if (canStillSave) open.delete(resource)
   }
   const actions: DesktopShutdownActions = {
     stopUpdater: release('updater'),
@@ -26,7 +27,7 @@ function openAppResources() {
     closeSentry: release('sentry'),
     destroyRunbookExecution: release('runbook execution'),
     stopErrorSourceSync: release('error source sync'),
-    closeDatabase: release('database'),
+    closeDatabase: () => { open.delete('database') },
   }
   return { open, actions }
 }
@@ -45,7 +46,7 @@ function resourcesOpenAtExit(open: Set<string>, actions: DesktopShutdownActions)
 }
 
 describe('DesktopShutdownCoordinator', () => {
-  it('lets the app exit only after every resource is released, also when the user quits twice', async () => {
+  it('releases every resource while the database is still open and then exits, also when the user quits twice', async () => {
     const { open, actions } = openAppResources()
 
     await expect(resourcesOpenAtExit(open, actions)).resolves.toEqual([])
