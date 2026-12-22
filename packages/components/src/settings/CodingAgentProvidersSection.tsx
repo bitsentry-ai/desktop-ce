@@ -1,5 +1,5 @@
 import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JsonInputObject } from '../json.types'
 import { useState, useCallback, useMemo, type ReactNode } from 'react'
 import { Button } from '@bitsentry-ce/components/ui/button'
@@ -204,6 +204,11 @@ function applyAgentLoadedSettings(
   return state
 }
 
+/** The chat offers an agent in these states only. */
+function isReady(probe: CodingAgentProviderState['probe']): boolean {
+  return probe?.status === 'ready' || probe?.status === 'warning'
+}
+
 function applyLoadedSettings(
   states: ProviderStates,
   settingsResult: PromiseSettledResult<DesktopLocalLlmSettings>,
@@ -223,7 +228,8 @@ function applyLoadedSettings(
 
 function getProbeStatusText(
   t: TranslationFunction,
-  probe: DesktopCliProbeResult | undefined,
+  agent: CodingAgentDefinition,
+  { probe, binaryPath }: CodingAgentProviderState,
   accountRowShown: boolean,
 ): string | null {
   if (probe === undefined) return null
@@ -235,11 +241,26 @@ function getProbeStatusText(
     return null
   }
   if (probe.status === 'ready') {
+    if (probe.replacementPath !== undefined) return null
     const hasVersion = probe.version !== null && probe.version.length > 0
     return hasVersion ? t('settings.localCliProviders.readyWithVersion', { version: probe.version }) : t('settings.localCliProviders.ready')
   }
-  if (probe.status === 'warning') return probe.message ?? t('settings.localCliProviders.warning')
-  return probe.message ?? t('settings.localCliProviders.error')
+  if (!probe.installed) return t('settings.localCliProviders.programNotFound', { path: binaryPath || agent.binaryName, binary: agent.binaryName })
+  return probe.message ?? t(`settings.localCliProviders.${probe.status}`)
+}
+
+function getModelSyncErrorText(
+  t: TranslationFunction,
+  agent: CodingAgentDefinition,
+  state: CodingAgentProviderState,
+  error: unknown,
+): string {
+  const { probe } = state
+  if (probe?.installed === false) return t('settings.localCliProviders.programNotFound', { path: state.binaryPath || agent.binaryName, binary: agent.binaryName })
+  const signedOut =
+    probe?.auth.status === 'unauthenticated' ||
+    /\b401\b|unauthorized|not (?:logged|signed) in/i.test(getErrorMessage(error, ''))
+  return t(signedOut ? 'settings.localCliProviders.modelsNeedSignIn' : 'settings.localCliProviders.modelsNotLoaded', { provider: agent.displayName })
 }
 
 export interface CodingAgentListStatus {
@@ -260,9 +281,9 @@ export function getCodingAgentListMeta(
   if (status.installed === false) return t('settings.codingAgents.notInstalled')
   if (status.signingIn) return t('settings.codingAgents.signingIn')
   if (!status.enabled) return t('settings.codingAgents.off')
-  const providerCount = connectedProviderCount(status.account)
-  if (agent.id === 'opencode' && providerCount !== null) {
-    return t('settings.codingAgents.notice.providersConnected', { count: providerCount })
+  if (agent.id === 'opencode' && status.account !== undefined) {
+    const count = connectedProviderCount(status.account)
+    return count === null ? t('settings.codingAgents.couldNotCheck') : t('settings.codingAgents.notice.providersConnected', { count })
   }
   let signedIn: boolean | null = null
   if (status.account !== undefined) signedIn = status.account.signedIn
@@ -286,16 +307,19 @@ function CheckedLabel({ checkedAt }: { checkedAt: number }) {
 }
 
 function ProviderBinaryRow({
-  agent, state, accountRowShown, setState, onDetectAndProbe,
+  agent, state, detecting, accountRowShown, setState, onLeavePath, onDetectAndProbe,
 }: {
   agent: CodingAgentDefinition
   state: CodingAgentProviderState
+  detecting: boolean
   accountRowShown: boolean
   setState: ProviderStateSetter
+  onLeavePath: () => void
   onDetectAndProbe: () => Promise<void>
 }) {
   const { t } = useTranslation()
-  const probeStatusText = getProbeStatusText(t, state.probe, accountRowShown)
+  const probeStatusText = getProbeStatusText(t, agent, state, accountRowShown)
+  const replacementPath = state.probe?.replacementPath
   const inputId = `coding-agent-${agent.id}-binary`
   return (
     <SettingsDetailRow
@@ -303,6 +327,11 @@ function ProviderBinaryRow({
       htmlFor={inputId}
       description={
         <>
+          {replacementPath !== undefined && (
+            <p className={getProbeStatusClass('error')}>
+              {t('settings.localCliProviders.wrongPathUsing', { path: state.binaryPath, used: replacementPath })}
+            </p>
+          )}
           {probeStatusText !== null && (
             <p
               className={getProbeStatusClass(state.probe?.status)}
@@ -329,6 +358,8 @@ function ProviderBinaryRow({
         onChange={(event) => {
           setState((prev) => ({ ...prev, binaryPath: event.target.value }))
         }}
+        onBlur={onLeavePath}
+        disabled={detecting}
         placeholder={agent.binaryName}
         className={`${inputClass} font-mono`}
       />
@@ -336,12 +367,12 @@ function ProviderBinaryRow({
         type="button"
         variant="outline"
         size="sm"
-        disabled={state.probing}
+        disabled={detecting}
         onClick={() => {
           void onDetectAndProbe()
         }}
       >
-        {t(state.probing ? 'settings.localCliProviders.testing' : 'settings.localCliProviders.detectAndTest')}
+        {t(detecting ? 'settings.localCliProviders.testing' : 'settings.localCliProviders.detectAndTest')}
       </Button>
     </SettingsDetailRow>
   )
@@ -447,11 +478,18 @@ function ProviderDetail({
   const { binaryPath, enabled, extraArgs } = state
 
   const persistable = useMemo(() => ({ enabled, binaryPath, extraArgs }), [binaryPath, enabled, extraArgs])
-  const { schedule } = useDebouncedAutoSave({ value: persistable, onSave: (next) => onSave({ ...state, ...next }) })
+  const { schedule, status, cancel } = useDebouncedAutoSave({ value: persistable, onSave: (next) => onSave({ ...state, ...next }) })
+  // A click on a check button often comes right after typing, and it must check what is typed.
+  const saveNow = () => {
+    if (status !== 'pending') return
+    cancel()
+    void onSave(state)
+  }
   const editProvider: ProviderStateSetter = (action) => {
     const next = typeof action === 'function' ? action(state) : action
-    setState(action)
-    if (next.binaryPath !== binaryPath || next.enabled !== enabled || next.extraArgs !== extraArgs) {
+    const programChanged = next.binaryPath !== binaryPath || next.extraArgs !== extraArgs
+    setState(programChanged ? { ...next, probe: undefined } : action)
+    if (programChanged || next.enabled !== enabled) {
       schedule({ enabled: next.enabled, binaryPath: next.binaryPath, extraArgs: next.extraArgs })
     }
   }
@@ -466,6 +504,7 @@ function ProviderDetail({
       await onProbe(next)
     },
   })
+  const detecting = detection.isPending || state.probing
 
   async function handleSyncClick(): Promise<void> {
     setSyncState('syncing')
@@ -476,12 +515,13 @@ function ProviderDetail({
       setSyncMessage(t('settings.localCliProviders.loadedModels', { count }))
     } catch (error) {
       setSyncState('error')
-      setSyncMessage(getErrorMessage(error, t('settings.localCliProviders.syncFailed')))
+      setSyncMessage(getModelSyncErrorText(t, agent, state, error))
     }
   }
 
   const version = state.probe?.version
-  const subtitle = version !== undefined && version !== null && version.length > 0 ? `v${version} · ${state.binaryPath}` : state.binaryPath
+  const usedPath = state.probe?.replacementPath ?? state.binaryPath
+  const subtitle = version !== undefined && version !== null && version.length > 0 ? `v${version} · ${usedPath}` : usedPath
   const extraArgsId = `coding-agent-${agent.id}-extra-args`
 
   return (
@@ -549,8 +589,10 @@ function ProviderDetail({
         <ProviderBinaryRow
           agent={agent}
           state={state}
+          detecting={detecting}
           accountRowShown={accountSlot.available}
           setState={editProvider}
+          onLeavePath={saveNow}
           onDetectAndProbe={async () => {
             await detection.mutateAsync()
           }}
@@ -571,6 +613,7 @@ function ProviderDetail({
                   areStringArraysEqual(prev.extraArgs, parsedArgs) ? prev : { ...prev, extraArgs: parsedArgs },
                 )
               }}
+              onBlur={saveNow}
               placeholder={agent.extraArgsPlaceholder}
               rows={2}
               className={`${inputClass} resize-none font-mono`}
@@ -589,22 +632,6 @@ function ProviderDetail({
       </SettingsDetailGroup>
     </div>
   )
-}
-
-interface AccountEntry { account?: AgentAccount; error?: string }
-type AccountEntries = Partial<Record<ProviderId, AccountEntry>>
-
-async function loadAccounts(fallbackError: string): Promise<AccountEntries> {
-  const api = getAgentAccountsApi()
-  if (api === null) return {}
-  const results = await Promise.allSettled(CODING_AGENTS.map((agent) => api.get(agent.id)))
-  const entries: AccountEntries = {}
-  CODING_AGENTS.forEach((agent, index) => {
-    const result = results[index]
-    if (result === undefined) return
-    entries[agent.id] = result.status === 'fulfilled' ? { account: result.value } : { error: getErrorMessage(result.reason, fallbackError) }
-  })
-  return entries
 }
 
 export interface CodingAgentProvidersSectionProps {
@@ -655,13 +682,6 @@ export function CodingAgentProvidersSection({
   }
   const loaded = settingsResult !== undefined && settingsResult === appliedSettings
 
-  const accountsQuery = useQuery({
-    queryKey: accountsQueryKey,
-    queryFn: () => loadAccounts(t('settings.codingAgents.couldNotCheck')),
-    enabled: accountsApiAvailable,
-    networkMode: 'always',
-    retry: false,
-  })
   const accessQuery = useQuery({
     queryKey: AGENT_USAGE_ACCESS_QUERY_KEY,
     queryFn: async (): Promise<Partial<AgentUsageAccess>> => getAgentUsageApi()?.getAccess() ?? {},
@@ -672,13 +692,35 @@ export function CodingAgentProvidersSection({
 
   const refreshProbe = useCallback(async (provider: ProviderId) => {
     const setter = getProviderSetter(provider)
+    const { binaryPath, probe } = states[provider]
     try {
       const result = await getDesktopLlmApi().local.probe(provider)
-      setter((prev) => ({ ...prev, probe: result }))
+      // The answer says nothing about a path that was typed while the agent was being checked.
+      setter((prev) => (prev.binaryPath === binaryPath ? { ...prev, probe: result } : prev))
+      if (isReady(result) !== isReady(probe)) void refreshDesktopProviderConfigs(queryClient)
     } catch (error) {
       captureRendererException(error, { provider, operation: 'probe' })
     }
-  }, [captureRendererException, getProviderSetter])
+  }, [captureRendererException, getProviderSetter, queryClient, states])
+
+  const accountQueries = useQueries({
+    queries: CODING_AGENTS.map((agent) => ({
+      queryKey: [...accountsQueryKey, agent.id],
+      // Reading the account probes the agent, and a probe that is asked for at the same time shares that run.
+      queryFn: async () => {
+        void refreshProbe(agent.id)
+        return (await getAgentAccountsApi()?.get(agent.id)) ?? null
+      },
+      enabled: accountsApiAvailable && loaded,
+      networkMode: 'always' as const,
+      retry: false,
+    })),
+  })
+  const accounts = Object.fromEntries(CODING_AGENTS.map((agent, index) => {
+    const { data, error } = accountQueries[index]
+    if (error === null) return [agent.id, { account: data ?? undefined, error }]
+    return [agent.id, { account: undefined, error: getErrorMessage(error, t('settings.codingAgents.couldNotCheck')) }]
+  }))
 
   const handleSignInState = useCallback((state: AgentSignInState) => {
     if (state.phase === 'cancelled') { clearAgentSignInState(state.provider); return }
@@ -686,9 +728,8 @@ export function CodingAgentProvidersSection({
     clearAgentSignInState(state.provider)
     toast({ title: t('settings.codingAgents.signedInTo', { provider: getCodingAgent(state.provider).displayName }) })
     captureDesktopAnalyticsEvent('desktop_coding_agent_signed_in', { provider: state.provider })
-    void queryClient.invalidateQueries({ queryKey: accountsQueryKey })
-    void refreshProbe(state.provider)
-  }, [captureDesktopAnalyticsEvent, queryClient, refreshProbe, t, toast])
+    void queryClient.invalidateQueries({ queryKey: [...accountsQueryKey, state.provider] })
+  }, [captureDesktopAnalyticsEvent, queryClient, t, toast])
 
   const subscribeToSignIn = useMemo(() => createAgentSignInSubscription(handleSignInState), [handleSignInState])
   const signInStates = useAgentSignInStates(subscribeToSignIn)
@@ -725,7 +766,7 @@ export function CodingAgentProvidersSection({
     },
     networkMode: 'always',
     onSuccess: (account) => {
-      queryClient.setQueryData<AccountEntries>(accountsQueryKey, (prev) => ({ ...prev, [account.provider]: { account } }))
+      queryClient.setQueryData<AgentAccount>([...accountsQueryKey, account.provider], account)
       void refreshProbe(account.provider)
       if (account.notice?.code === 'sign_out_failed') {
         toast({
@@ -773,10 +814,21 @@ export function CodingAgentProvidersSection({
     void refreshDesktopProviderConfigs(queryClient)
   }, [queryClient])
 
-  const handleDetect = useCallback(async (provider: ProviderId, preferredBinaryPath?: string) => {
-    const result = await getDesktopLlmApi().local.detectBinary(provider, preferredBinaryPath)
-    if (result !== null && result.length > 0) {
+  const handleDetect = useCallback(async (provider: ProviderId, preferredBinaryPath: string) => {
+    const llmApi = getDesktopLlmApi()
+    const { binaryName } = getCodingAgent(provider)
+    const configured = await llmApi.local.detectBinary(provider, preferredBinaryPath)
+    const result = configured === null && preferredBinaryPath !== binaryName ? await llmApi.local.detectBinary(provider) : configured
+    if (result !== null) {
       captureDesktopAnalyticsEvent('desktop_coding_agent_detected', { provider, binary_path_present: true })
+      if (configured === null) {
+        toast({
+          title: t('settings.localCliProviders.wrongPath'),
+          description: t('settings.localCliProviders.wrongPathReplaced', { path: preferredBinaryPath, used: result }),
+          variant: 'destructive',
+        })
+        return result
+      }
       toast({
         title: t('settings.localCliProviders.detected'),
         description: t('settings.localCliProviders.binaryPathDetected'),
@@ -784,32 +836,22 @@ export function CodingAgentProvidersSection({
       return result
     }
     captureDesktopAnalyticsEvent('desktop_coding_agent_detection_failed', { provider })
-    captureRendererException(new Error(`Failed to detect ${provider} binary`), {
-      provider,
-      operation: 'detect',
-      preferredBinaryPath: preferredBinaryPath ?? null,
-    })
-    toast({
-      title: t('settings.localCliProviders.notFound'),
-      description: t('settings.localCliProviders.binaryNotFoundOnPath', {
-        binary: getCodingAgent(provider).binaryName,
-      }),
-      variant: 'destructive',
-    })
     return null
-  }, [captureDesktopAnalyticsEvent, captureRendererException, t, toast])
+  }, [captureDesktopAnalyticsEvent, t, toast])
 
   const handleProbe = useCallback(async (provider: ProviderId, state: CodingAgentProviderState) => {
     const setter = getProviderSetter(provider)
     setter((prev) => ({ ...prev, probing: true }))
     try {
-      await handleSave(provider, state)
+      await getDesktopLlmApi().local.saveSettings(getCodingAgent(provider).toSettingsPatch(state))
+      void queryClient.invalidateQueries({ queryKey: [...accountsQueryKey, provider] })
       const result = await getDesktopLlmApi().local.probe(provider)
       setter((prev) => ({ ...prev, probe: result, probing: false }))
+      void refreshDesktopProviderConfigs(queryClient)
       captureDesktopAnalyticsEvent('desktop_coding_agent_probed', { provider, status: result.status, auth_status: result.auth.status, installed: result.installed })
       if (result.status === 'error') {
         captureRendererException(new Error(result.message ?? `Probe failed for ${provider}`), { provider, operation: 'probe', binaryPath: state.binaryPath, errorKind: result.errorKind, authStatus: result.auth.status })
-        toast({ title: t('settings.localCliProviders.testFailed'), description: result.message ?? t('settings.localCliProviders.probeFailed'), variant: 'destructive' })
+        toast({ title: t('settings.localCliProviders.testFailed'), description: getProbeStatusText(t, getCodingAgent(provider), { ...state, probe: result }, false) ?? t('settings.localCliProviders.probeFailed'), variant: 'destructive' })
       }
     } catch (error) {
       setter((prev) => ({ ...prev, probing: false }))
@@ -817,7 +859,7 @@ export function CodingAgentProvidersSection({
       captureRendererException(error, { provider, operation: 'probe', binaryPath: state.binaryPath })
       toast({ title: t('settings.localCliProviders.error'), description: getErrorMessage(error, t('settings.localCliProviders.probeFailed')), variant: 'destructive' })
     }
-  }, [captureDesktopAnalyticsEvent, captureRendererException, getProviderSetter, handleSave, t, toast])
+  }, [captureDesktopAnalyticsEvent, captureRendererException, getProviderSetter, queryClient, t, toast])
 
   const handleSaveModel = useCallback(async (provider: ProviderId, model: string) => {
     await getDesktopLlmApi().saveProvider(provider, { model })
@@ -829,12 +871,10 @@ export function CodingAgentProvidersSection({
     const setter = getProviderSetter(provider)
     const llmApi = getDesktopLlmApi()
     let detectedModels: string[] = []
-    let modelSyncFailed = false
     let modelSyncError: unknown
     try {
       detectedModels = await llmApi.local.listModels(provider)
     } catch (error) {
-      modelSyncFailed = true
       modelSyncError = error
       captureRendererException(error, { provider, operation: 'listModels' })
     }
@@ -851,28 +891,25 @@ export function CodingAgentProvidersSection({
     })
     void refreshDesktopProviderConfigs(queryClient)
     captureDesktopAnalyticsEvent('desktop_coding_agent_models_synced', { provider, model_count: models.length })
-    if (modelSyncFailed) throw modelSyncError
+    if (detectedModels.length === 0) throw modelSyncError ?? new Error(`${provider} listed no models`)
     return models.length
   }, [captureDesktopAnalyticsEvent, captureRendererException, getProviderSetter, queryClient, states])
 
   async function handleCheckAll(): Promise<void> {
     setCheckingAll(true)
     try {
-      await Promise.all([
-        ...CODING_AGENTS.map((agent) => refreshProbe(agent.id)),
-        accountsApiAvailable ? queryClient.invalidateQueries({ queryKey: accountsQueryKey }) : Promise.resolve(),
-      ])
+      if (accountsApiAvailable) await queryClient.invalidateQueries({ queryKey: accountsQueryKey })
+      else await Promise.all(CODING_AGENTS.map((agent) => refreshProbe(agent.id)))
     } finally {
       setCheckingAll(false)
       setCheckedAt(Date.now())
     }
   }
 
-  const accounts: AccountEntries = accountsQuery.data ?? {}
   const access: Partial<AgentUsageAccess> = accessQuery.data ?? {}
   const items: SettingsMasterDetailItem[] = CODING_AGENTS.map((agent) => {
     const state = states[agent.id]
-    const account = accounts[agent.id]?.account
+    const { account } = accounts[agent.id]
     const installed = account === undefined ? (state.probe?.installed ?? null) : account.installed
     return {
       id: agent.id,
@@ -899,7 +936,6 @@ export function CodingAgentProvidersSection({
     const id = parsedSelection.data
     const agent = getCodingAgent(id)
     const state = states[id]
-    const accountEntry = accounts[id]
     detail = (
       <ProviderDetail
         key={id}
@@ -910,14 +946,14 @@ export function CodingAgentProvidersSection({
         isPrimarySelectionPending={isPrimarySelectionPending}
         accountSlot={{
           available: accountsApiAvailable,
-          account: accountEntry?.account,
-          accountError: accountEntry?.error ?? null,
+          account: accounts[id].account,
+          accountError: accounts[id].error,
           signInState: signInStates[id],
           signOutPending: signOut.isPending,
           onSignIn: () => { void startSignIn(id) },
           onCancelSignIn: (flowId) => { void cancelSignIn(id, flowId) },
           onSignOut: () => { signOut.mutate(id) },
-          onCheckAgain: () => { void queryClient.invalidateQueries({ queryKey: accountsQueryKey }) },
+          onCheckAgain: () => { void queryClient.invalidateQueries({ queryKey: [...accountsQueryKey, id] }) },
         }}
         usageAccessSlot={{
           available: usageApiAvailable && accessQuery.data !== undefined,
@@ -927,7 +963,7 @@ export function CodingAgentProvidersSection({
         }}
         onSetPrimary={() => { onSetPrimaryAgent(id) }}
         onSave={(next) => handleSave(id, next)}
-        onDetect={() => handleDetect(id, state.binaryPath)}
+        onDetect={() => handleDetect(id, state.binaryPath.trim() || agent.binaryName)}
         onProbe={(next) => handleProbe(id, next)}
         onSyncModels={() => handleSyncModels(id)}
         onModelChange={(model) => handleSaveModel(id, model)}
@@ -944,7 +980,7 @@ export function CodingAgentProvidersSection({
             {t('settings.localCliProviders.connectLocalCodingAgents')}
           </p>
         </div>
-        <CheckedLabel checkedAt={Math.max(checkedAt ?? 0, accountsQuery.dataUpdatedAt)} />
+        <CheckedLabel checkedAt={Math.max(checkedAt ?? 0, Math.min(...accountQueries.map((query) => Math.max(query.dataUpdatedAt, query.errorUpdatedAt))))} />
         <Button
           type="button"
           variant="outline"

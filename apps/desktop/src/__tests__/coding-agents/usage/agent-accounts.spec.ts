@@ -106,13 +106,13 @@ describe('AgentAccountsService.get', () => {
 
   it('counts connected OpenCode providers and offers no sign in', async () => {
     const run = commandRunner({
-      'auth list --format json': JSON.stringify([
+      'auth list --format json --standalone': JSON.stringify([
         { id: 'openai', name: 'OpenAI', connections: [{ type: 'oauth', id: 'c1', label: 'x', method: 'oauth' }] },
         { id: 'anthropic', name: 'Anthropic', connections: [] },
       ]),
     })
 
-    await expect(accounts({ run }).get('opencode')).resolves.toMatchObject({
+    await expect(accounts({ run, probe: { ...authenticated, version: '2.6.7' } }).get('opencode')).resolves.toMatchObject({
       signedIn: true,
       canSignIn: false,
       canSignOut: false,
@@ -228,11 +228,11 @@ describe('AgentAccountsService sign in and out', () => {
 
   it('says OpenCode and Antigravity sign out in a terminal, without running a logout', async () => {
     const calls: string[][] = []
-    const run = commandRunner({ 'auth list --format json': '[]' }, calls)
+    const run = commandRunner({ 'auth list': '└  0 credentials' }, calls)
 
     await expect(accounts({ run }).signOut('opencode')).resolves.toMatchObject({ notice: { code: 'sign_out_failed' } })
     await expect(accounts({ run }).signOut('antigravity')).resolves.toMatchObject({ notice: { code: 'sign_out_failed' } })
-    expect(calls.map((call) => call.slice(1).join(' '))).toEqual(['auth list --format json'])
+    expect(calls.map((call) => call.slice(1).join(' '))).toEqual(['auth list'])
   })
 
   it('refuses a sign in for OpenCode, Antigravity and a CLI that is not installed', async () => {

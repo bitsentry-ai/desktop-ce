@@ -57,6 +57,8 @@ export interface CLIProbeResult {
   status: 'ready' | 'error' | 'warning'
   errorKind?: CLIProbeErrorKind
   message?: string
+  /** The program that runs instead, when the configured path does not work. */
+  replacementPath?: string
   compatibility?: CliCompatibilityStatus
 }
 
