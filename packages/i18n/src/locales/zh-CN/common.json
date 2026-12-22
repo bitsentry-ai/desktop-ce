@@ -881,6 +881,13 @@
   "common.dataSourcesManager.installFromFileHelp": "选择在本机构建的 .plugin.js 文件。",
   "common.dataSourcesManager.installChooseFile": "选择文件",
   "common.dataSourcesManager.installFromFileButton": "安装所选文件",
+  "common.dataSourcesManager.damagedBadge": "已损坏",
+  "common.dataSourcesManager.damagedReason": "无法加载此插件。请重新安装或移除，它的设置和登录信息会保留。原因：{{reason}}",
+  "common.dataSourcesManager.installAgain": "重新安装",
+  "common.dataSourcesManager.installFailed": "插件安装失败。原因：{{reason}}",
+  "common.dataSourcesManager.installFileFailed": "此文件安装失败。请选择为 BitSentry 制作的 .plugin.js 文件。原因：{{reason}}",
+  "common.dataSourcesManager.removeDamagedConfirm": "这会删除此插件的文件夹，它的设置和登录信息会保留。",
+  "common.dataSourcesManager.removeDamagedFailed": "插件移除失败。原因：{{reason}}",
   "common.dataSourcesManager.installSuccess": "插件已安装。",
   "common.dataSourcesManager.installLoading": "正在加载",
   "common.dataSourcesManager.installNoFileChosen": "未选择文件",
@@ -989,6 +996,5 @@
   "common.dataSourcesManager.selectPluginFirst": "请先选择一个已安装的代码插件。",
   "common.dataSourcesManager.linkSourceFailed": "无法添加插件：{{error}}",
   "common.dataSourcesManager.removeSourceFailed": "无法移除插件：{{error}}",
-  "common.dataSourcesManager.updateSourceFailed": "无法更新插件：{{error}}",
-  "common.dataSourcesManager.installFailed": "无法安装插件。请重试。"
+  "common.dataSourcesManager.updateSourceFailed": "无法更新插件：{{error}}"
 }

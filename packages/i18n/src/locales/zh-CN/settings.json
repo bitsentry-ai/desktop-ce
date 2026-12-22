@@ -252,6 +252,8 @@
   "settings.integrationConnections.active": "已启用",
   "settings.integrationConnections.inactive": "已停用",
   "settings.integrationConnections.activeHint": "停用的连接仍会保存，但不会提供给聊天。",
+  "settings.integrationConnections.saveFailedReason": "连接未保存。原因：{{reason}}",
+  "settings.integrationConnections.invalidUrl": "{{field}} 必须是以 https:// 开头的完整地址，且不含用户名、密码、? 或 #。",
   "settings.integrationConnections.invalidJson": "{{field}} 必须是有效的 JSON。",
   "settings.integrationConnections.emptyTitle": "添加您的第一个集成",
   "settings.integrationConnections.emptyDescription": "安装 iTop 或 Outline 等插件，即可将其连接到聊天。",

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import {
@@ -33,18 +34,6 @@ async function readFileAsBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-function toMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-
-  if (typeof error === "string" && error.trim().length > 0) {
-    return error;
-  }
-
-  return fallback;
-}
-
 export default function InstallPluginDialog({
   open,
   onOpenChange,
@@ -68,7 +57,7 @@ export default function InstallPluginDialog({
           toast.success(t("common.dataSourcesManager.installSuccess"));
         },
         onError: (error: unknown) => {
-          toast.error(toMessage(error, t("common.dataSourcesManager.installFailed")));
+          toast.error(t("common.dataSourcesManager.installFailed", { reason: getErrorMessage(error) }));
         },
         onSettled: () => {
           setPendingName(null);
@@ -83,18 +72,11 @@ export default function InstallPluginDialog({
     }
 
     try {
-      const artifactBase64 = await readFileAsBase64(selectedFile);
-      installFromArtifact.mutate(artifactBase64, {
-        onSuccess: () => {
-          toast.success(t("common.dataSourcesManager.installSuccess"));
-          setSelectedFile(null);
-        },
-        onError: (error: unknown) => {
-          toast.error(toMessage(error, t("common.dataSourcesManager.installFailed")));
-        },
-      });
+      await installFromArtifact.mutateAsync(await readFileAsBase64(selectedFile));
+      toast.success(t("common.dataSourcesManager.installSuccess"));
+      setSelectedFile(null);
     } catch (error) {
-      toast.error(toMessage(error, t("common.dataSourcesManager.installFailed")));
+      toast.error(t("common.dataSourcesManager.installFileFailed", { reason: getErrorMessage(error) }));
     }
   }
 

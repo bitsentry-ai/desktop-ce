@@ -252,6 +252,8 @@
   "settings.integrationConnections.active": "Aktif",
   "settings.integrationConnections.inactive": "Nonaktif",
   "settings.integrationConnections.activeHint": "Koneksi nonaktif tetap tersimpan tetapi tidak ditawarkan ke chat.",
+  "settings.integrationConnections.saveFailedReason": "Koneksi tidak disimpan. Alasan: {{reason}}",
+  "settings.integrationConnections.invalidUrl": "{{field}} harus berupa alamat lengkap yang diawali https://, tanpa nama pengguna, kata sandi, ? atau #.",
   "settings.integrationConnections.invalidJson": "{{field}} harus berupa JSON yang valid.",
   "settings.integrationConnections.emptyTitle": "Tambahkan integrasi pertama Anda",
   "settings.integrationConnections.emptyDescription": "Pasang plugin seperti iTop atau Outline untuk menghubungkannya ke chat.",

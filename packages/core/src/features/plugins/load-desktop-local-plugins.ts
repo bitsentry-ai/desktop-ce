@@ -16,7 +16,8 @@ export type LoadedDesktopCodePlugin = {
 };
 
 type LoadDesktopLocalPluginsOptions = {
-  onError?: (error: DesktopPluginLoadError) => void;
+  /** The cause is for the runtime, which words it. This file must load in plain Node, so it cannot import that helper. */
+  onError?: (error: DesktopPluginLoadError & { cause: unknown }) => void;
 };
 
 function resolveWorkspaceRoot(): string {
@@ -38,6 +39,19 @@ function resolveWorkspaceRoot(): string {
   }
 
   return workspaceRoot;
+}
+
+/** Runs a plugin file and checks what it exports. The installer uses it too, so what installs also loads. */
+export function readPluginFile(entryPath: string): pluginSdk.DesktopCodePlugin {
+  Reflect.deleteProperty(localRequire.cache, localRequire.resolve(entryPath));
+  const plugin = readPluginExport(localRequire(entryPath));
+  try {
+    pluginSdk.assertPluginPersistenceContract(plugin);
+  } catch (error) {
+    // The SDK gives only a bare code here.
+    throw new Error("metadata.persistence: The connection settings of this plugin are not complete", { cause: error });
+  }
+  return plugin;
 }
 
 function readPluginExport(moduleExports: unknown): pluginSdk.DesktopCodePlugin {
@@ -66,15 +80,28 @@ function readPluginExport(moduleExports: unknown): pluginSdk.DesktopCodePlugin {
   return pluginSdk.desktopCodePluginSchema.parse(moduleExports);
 }
 
-function findPluginEntryPath(directory: string, entryName: string): string | undefined {
+function isEmptyFolder(directory: string): boolean {
+  try {
+    return fs.readdirSync(directory).length === 0;
+  } catch {
+    return false;
+  }
+}
+
+function findPluginEntryPath(directory: string, entryName: string, pluginDirectories: string[]): string | undefined {
   const candidateEntryPaths = [
     path.join(directory, entryName, "plugin.js"),
     path.join(directory, entryName, "dist", "plugin.js"),
   ];
-  return candidateEntryPaths.find((entryPath) => fs.existsSync(entryPath));
+  const existing = candidateEntryPaths.find((entryPath) => fs.existsSync(entryPath));
+  if (existing !== undefined) return existing;
+  // An install that stopped halfway leaves an empty folder. Any other folder without a plugin file is not ours.
+  const folder = path.resolve(directory, entryName);
+  const isPluginDirectory = pluginDirectories.some((other) => path.resolve(other) === folder);
+  return !isPluginDirectory && isEmptyFolder(folder) ? candidateEntryPaths[0] : undefined;
 }
 
-function collectPluginEntryPaths(directory: string): string[] {
+function collectPluginEntryPaths(directory: string, pluginDirectories: string[]): string[] {
   if (!fs.existsSync(directory)) {
     return [];
   }
@@ -88,7 +115,7 @@ function collectPluginEntryPaths(directory: string): string[] {
     }
 
     if (entry.isDirectory()) {
-      const pluginEntryPath = findPluginEntryPath(directory, entry.name);
+      const pluginEntryPath = findPluginEntryPath(directory, entry.name, pluginDirectories);
       if (pluginEntryPath !== undefined) {
         pluginEntries.push(pluginEntryPath);
       }
@@ -108,10 +135,8 @@ function loadPluginEntry(entryPath: string, workspaceRoot: string): LoadedDeskto
   const pluginRoot = path.dirname(entryPath);
   const relativePluginRoot = path.relative(workspaceRoot, pluginRoot);
 
-  Reflect.deleteProperty(localRequire.cache, localRequire.resolve(entryPath));
-  const moduleExports = localRequire(entryPath) as unknown;
-  const plugin = readPluginExport(moduleExports);
-  pluginSdk.assertPluginPersistenceContract(plugin);
+  if (!fs.existsSync(entryPath)) throw new Error("The file plugin.js is missing.");
+  const plugin = readPluginFile(entryPath);
   let referenceRepositoryPath = relativePluginRoot;
   if (plugin.referenceRepositoryPath !== undefined) {
     referenceRepositoryPath = plugin.referenceRepositoryPath;
@@ -135,12 +160,12 @@ export function loadDesktopLocalPlugins(
   const workspaceRoot = resolveWorkspaceRoot();
 
   for (const directory of directories) {
-    for (const entryPath of collectPluginEntryPaths(directory)) {
+    for (const entryPath of collectPluginEntryPaths(directory, directories)) {
       try {
         plugins.push(loadPluginEntry(entryPath, workspaceRoot));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        options?.onError?.({ entryPath, message });
+        options?.onError?.({ entryPath, message, cause: error });
         console.error(
           `[desktop-plugin-loader] Failed to load code plugin at ${entryPath}: ${message}`,
         );

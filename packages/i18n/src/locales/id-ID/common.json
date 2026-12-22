@@ -881,6 +881,13 @@
   "common.dataSourcesManager.installFromFileHelp": "Pilih file .plugin.js yang dibuat di komputer ini.",
   "common.dataSourcesManager.installChooseFile": "Pilih file",
   "common.dataSourcesManager.installFromFileButton": "Instal file terpilih",
+  "common.dataSourcesManager.damagedBadge": "Rusak",
+  "common.dataSourcesManager.damagedReason": "Plugin ini tidak dapat dimuat. Pasang lagi atau hapus: pengaturan dan data login tetap disimpan. Alasan: {{reason}}",
+  "common.dataSourcesManager.installAgain": "Pasang lagi",
+  "common.dataSourcesManager.installFailed": "Plugin gagal dipasang. Alasan: {{reason}}",
+  "common.dataSourcesManager.installFileFailed": "File ini gagal dipasang. Pilih file .plugin.js yang dibuat untuk BitSentry. Alasan: {{reason}}",
+  "common.dataSourcesManager.removeDamagedConfirm": "Folder plugin ini akan dihapus. Pengaturan dan data login tetap disimpan.",
+  "common.dataSourcesManager.removeDamagedFailed": "Plugin gagal dihapus. Alasan: {{reason}}",
   "common.dataSourcesManager.installSuccess": "Plugin terinstal.",
   "common.dataSourcesManager.installLoading": "Memuat",
   "common.dataSourcesManager.installNoFileChosen": "Belum ada file yang dipilih",
@@ -989,6 +996,5 @@
   "common.dataSourcesManager.selectPluginFirst": "Pilih dulu plugin kode yang terinstal.",
   "common.dataSourcesManager.linkSourceFailed": "Plugin tidak dapat ditambahkan: {{error}}",
   "common.dataSourcesManager.removeSourceFailed": "Plugin tidak dapat dihapus: {{error}}",
-  "common.dataSourcesManager.updateSourceFailed": "Plugin tidak dapat diperbarui: {{error}}",
-  "common.dataSourcesManager.installFailed": "Plugin tidak dapat diinstal. Coba lagi."
+  "common.dataSourcesManager.updateSourceFailed": "Plugin tidak dapat diperbarui: {{error}}"
 }

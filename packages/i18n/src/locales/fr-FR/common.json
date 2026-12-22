@@ -881,6 +881,13 @@
   "common.dataSourcesManager.installFromFileHelp": "Choisissez un fichier .plugin.js créé sur cet ordinateur.",
   "common.dataSourcesManager.installChooseFile": "Choisir un fichier",
   "common.dataSourcesManager.installFromFileButton": "Installer le fichier choisi",
+  "common.dataSourcesManager.damagedBadge": "Endommagé",
+  "common.dataSourcesManager.damagedReason": "Impossible de charger ce plugin. Réinstallez-le ou supprimez-le : ses paramètres et ses identifiants sont conservés. Raison : {{reason}}",
+  "common.dataSourcesManager.installAgain": "Réinstaller",
+  "common.dataSourcesManager.installFailed": "Le plugin n'a pas été installé. Raison : {{reason}}",
+  "common.dataSourcesManager.installFileFailed": "Ce fichier n'a pas été installé. Choisissez un fichier .plugin.js conçu pour BitSentry. Raison : {{reason}}",
+  "common.dataSourcesManager.removeDamagedConfirm": "Le dossier du plugin sera supprimé. Ses paramètres et ses identifiants sont conservés.",
+  "common.dataSourcesManager.removeDamagedFailed": "Le plugin n'a pas été supprimé. Raison : {{reason}}",
   "common.dataSourcesManager.installSuccess": "Plugin installé.",
   "common.dataSourcesManager.installLoading": "Chargement",
   "common.dataSourcesManager.installNoFileChosen": "Aucun fichier choisi",
@@ -989,6 +996,5 @@
   "common.dataSourcesManager.selectPluginFirst": "Sélectionnez d'abord un plugin de code installé.",
   "common.dataSourcesManager.linkSourceFailed": "Impossible d'ajouter le plugin : {{error}}",
   "common.dataSourcesManager.removeSourceFailed": "Impossible de supprimer le plugin : {{error}}",
-  "common.dataSourcesManager.updateSourceFailed": "Impossible de mettre à jour le plugin : {{error}}",
-  "common.dataSourcesManager.installFailed": "Le plugin n'a pas pu être installé. Réessayez."
+  "common.dataSourcesManager.updateSourceFailed": "Impossible de mettre à jour le plugin : {{error}}"
 }
