@@ -751,7 +751,7 @@ describe('DesktopPluginRuntimeService', () => {
 
   it('reports invalid local plugins and unsupported contract versions while loading valid siblings', async () => {
     const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-load-errors-'))
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     try {
       const pluginRoot = path.join(tempRoot, 'plugins')
@@ -797,7 +797,6 @@ describe('DesktopPluginRuntimeService', () => {
       expect(errors).toHaveLength(2)
       expect(errors.some((entry) => entry.entryPath.includes('broken-syntax'))).toBe(true)
       expect(errors.some((entry) => entry.entryPath.includes('future-contract') && entry.message.includes('contract version 999'))).toBe(true)
-      expect(errorSpy).toHaveBeenCalledTimes(2)
     } finally {
       await rm(tempRoot, { recursive: true, force: true })
     }

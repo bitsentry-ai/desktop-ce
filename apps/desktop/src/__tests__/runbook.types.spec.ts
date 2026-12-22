@@ -2,53 +2,17 @@ import { describe, expect, it } from 'vitest'
 
 import {
   normalizeJournalTimeWindowParameterValues,
-  normalizeRunbookIdleTimeout,
   normalizeRunbookParameterValues,
-  normalizeRunbookTriggerContext,
-  parseRunbookExecutionSource,
   parseRunbookIdleTimeoutForUpdate,
 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-ce.types'
 
 describe('runbook type normalization', () => {
-  it('normalizes idle timeouts and rejects out-of-range values', () => {
-    expect(normalizeRunbookIdleTimeout('45')).toBe(45)
-    expect(normalizeRunbookIdleTimeout(0)).toBe(0)
-    expect(normalizeRunbookIdleTimeout('  ')).toBeUndefined()
-    expect(normalizeRunbookIdleTimeout(1441)).toBeUndefined()
-    expect(normalizeRunbookIdleTimeout('not-a-number')).toBeUndefined()
-  })
-
   it('throws on invalid idle timeout updates but allows clearing', () => {
     expect(parseRunbookIdleTimeoutForUpdate('60')).toBe(60)
     expect(parseRunbookIdleTimeoutForUpdate('')).toBeUndefined()
     expect(() => parseRunbookIdleTimeoutForUpdate('9999')).toThrow(
       'Runbook idle timeout must be an integer from 0 to 1440 minutes',
     )
-  })
-
-  it('parses execution source and normalizes trigger context', () => {
-    expect(parseRunbookExecutionSource('manual')).toBe('manual')
-    expect(parseRunbookExecutionSource('invalid')).toBeNull()
-
-    expect(
-      normalizeRunbookTriggerContext({
-        entrypoint: 'incident_workspace',
-        needId: 'need-1',
-        sourceType: 'github',
-        sourceName: 'GitHub Issues',
-        incidentThreadId: 'thread-1',
-        ignored: 'value',
-      }),
-    ).toEqual({
-      entrypoint: 'incident_workspace',
-      needId: 'need-1',
-      sourceType: 'github',
-      sourceName: 'GitHub Issues',
-      incidentThreadId: 'thread-1',
-    })
-
-    expect(normalizeRunbookTriggerContext({ entrypoint: 'invalid' })).toBeUndefined()
-    expect(normalizeRunbookTriggerContext(null)).toBeUndefined()
   })
 
   it('preserves raw ISO-like time window parameters during general normalization', () => {

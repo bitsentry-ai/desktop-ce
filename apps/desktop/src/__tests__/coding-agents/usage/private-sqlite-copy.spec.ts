@@ -55,21 +55,10 @@ describe('withPrivateSqliteCopy', () => {
 
     expect(read).toBe('log and more')
 
-    let used = false
     const alwaysChanging = async (source: string, target: string): Promise<void> => {
       await copyFile(source, target)
       await appendFile(dbPath, '!')
     }
-    await expect(
-      withPrivateSqliteCopy(
-        dbPath,
-        () => {
-          used = true
-          return Promise.resolve()
-        },
-        alwaysChanging,
-      ),
-    ).rejects.toThrow('kept changing')
-    expect(used).toBe(false)
+    await expect(withPrivateSqliteCopy(dbPath, () => Promise.resolve(), alwaysChanging)).rejects.toThrow('kept changing')
   })
 })

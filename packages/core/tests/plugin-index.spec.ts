@@ -9,6 +9,7 @@ import {
   assertFirstPartyRemoteUrl,
   installPluginFromIndex,
 } from '../src/features/plugins/desktop-plugin-index'
+import { createDesktopNodePluginRuntimeService } from '../src/features/plugins/node'
 
 describe('first-party plugin URL policy', () => {
   afterEach(() => {
@@ -43,85 +44,39 @@ describe('first-party plugin URL policy', () => {
     ).toThrow('Remote plugin indexes')
   })
 
-  it('verifies artifact SHA-256 and refuses tampered artifacts before install', async () => {
+  it('installs an artifact only when its SHA-256 matches the index', async () => {
     const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-plugin-index-'))
     try {
-      const artifactBytes = Buffer.from('exports.plugin = { id: "demo" };\n', 'utf8')
-      const validSha256 = createHash('sha256').update(artifactBytes).digest('hex')
-      const wrongSha256 = '0'.repeat(64)
+      const artifactBytes = Buffer.from(
+        'exports.plugin = { id: "demo", name: "Demo", version: "1.0.0", description: "Demo plugin.", auth: { fields: [] }, actions: [] };\n',
+        'utf8',
+      )
       await writeFile(path.join(tempRoot, 'demo.plugin.js'), artifactBytes)
+      const runtime = createDesktopNodePluginRuntimeService([path.join(tempRoot, 'plugins')])
+      const installWithChecksum = async (sha256: string) => {
+        const indexUrl = path.join(tempRoot, 'index.yaml')
+        await writeFile(
+          indexUrl,
+          [
+            'plugins:',
+            '  demo:',
+            '    description: Demo plugin.',
+            '    artifactUrl: ./demo.plugin.js',
+            `    sha256: ${JSON.stringify(sha256)}`,
+            '',
+          ].join('\n'),
+        )
+        return installPluginFromIndex({ runtime, name: 'demo', indexUrl })
+      }
 
-      const validIndexPath = path.join(tempRoot, 'valid-index.yaml')
-      await writeFile(
-        validIndexPath,
-        [
-          'plugins:',
-          '  demo:',
-          '    description: Demo plugin.',
-          '    artifactUrl: ./demo.plugin.js',
-          `    sha256: ${JSON.stringify(validSha256)}`,
-          '',
-        ].join('\n'),
-      )
-
-      const installFromArtifact = vi.fn(async () => ({
-        pluginId: 'demo',
-        installedPath: path.join(tempRoot, 'installed', 'demo'),
-        extractedEntryPath: 'plugin.js',
-      }))
+      await expect(installWithChecksum('0'.repeat(64))).rejects.toThrow('SHA-256 mismatch')
+      await expect(installWithChecksum('not-a-valid-sha256')).rejects.toThrow('Invalid sha256 checksum')
+      expect(runtime.listPlugins()).toEqual([])
 
       await expect(
-        installPluginFromIndex({
-          runtime: { installFromArtifact },
-          name: 'demo',
-          indexUrl: validIndexPath,
-        }),
+        installWithChecksum(createHash('sha256').update(artifactBytes).digest('hex')),
       ).resolves.toMatchObject({ pluginId: 'demo', name: 'demo' })
-      expect(installFromArtifact).toHaveBeenCalledTimes(1)
-
-      const tamperedIndexPath = path.join(tempRoot, 'tampered-index.yaml')
-      await writeFile(
-        tamperedIndexPath,
-        [
-          'plugins:',
-          '  demo:',
-          '    description: Demo plugin.',
-          '    artifactUrl: ./demo.plugin.js',
-          `    sha256: ${JSON.stringify(wrongSha256)}`,
-          '',
-        ].join('\n'),
-      )
-
-      await expect(
-        installPluginFromIndex({
-          runtime: { installFromArtifact },
-          name: 'demo',
-          indexUrl: tamperedIndexPath,
-        }),
-      ).rejects.toThrow('SHA-256 mismatch')
-      expect(installFromArtifact).toHaveBeenCalledTimes(1)
-
-      const malformedIndexPath = path.join(tempRoot, 'malformed-index.yaml')
-      await writeFile(
-        malformedIndexPath,
-        [
-          'plugins:',
-          '  demo:',
-          '    description: Demo plugin.',
-          '    artifactUrl: ./demo.plugin.js',
-          '    sha256: "not-a-valid-sha256"',
-          '',
-        ].join('\n'),
-      )
-
-      await expect(
-        installPluginFromIndex({
-          runtime: { installFromArtifact },
-          name: 'demo',
-          indexUrl: malformedIndexPath,
-        }),
-      ).rejects.toThrow('Invalid sha256 checksum')
-      expect(installFromArtifact).toHaveBeenCalledTimes(1)
+      expect(runtime.listPlugins()).toEqual([expect.objectContaining({ id: 'demo' })])
     } finally {
       await rm(tempRoot, { recursive: true, force: true })
     }
@@ -129,36 +84,28 @@ describe('first-party plugin URL policy', () => {
 
   it('refuses remote index entries without a sha256 checksum before download', async () => {
     const indexUrl = 'https://plugins.bitsentry.ai/index.yaml'
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(
-          [
-            'plugins:',
-            '  demo:',
-            '    description: Unchecked remote plugin.',
-            '    artifactUrl: https://github.com/bitsentry-ai/desktop-ce/releases/download/plugin-catalog/demo.plugin.js',
-            '',
-          ].join('\n'),
-          { status: 200 },
-        ),
-      ),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-
-    const installFromArtifact = vi.fn(async () => ({
-      pluginId: 'demo',
-      installedPath: path.join(tmpdir(), 'demo'),
-      extractedEntryPath: 'plugin.js',
-    }))
+    const requestedUrls: string[] = []
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      requestedUrls.push(String(url))
+      return new Response(
+        [
+          'plugins:',
+          '  demo:',
+          '    description: Unchecked remote plugin.',
+          '    artifactUrl: https://github.com/bitsentry-ai/desktop-ce/releases/download/plugin-catalog/demo.plugin.js',
+          '',
+        ].join('\n'),
+        { status: 200 },
+      )
+    })
 
     await expect(
       installPluginFromIndex({
-        runtime: { installFromArtifact },
+        runtime: createDesktopNodePluginRuntimeService([]),
         name: 'demo',
         indexUrl,
       }),
     ).rejects.toThrow('missing a sha256 checksum')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(installFromArtifact).not.toHaveBeenCalled()
+    expect(requestedUrls).toEqual([indexUrl])
   })
 })

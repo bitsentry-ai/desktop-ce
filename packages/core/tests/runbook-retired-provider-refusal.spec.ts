@@ -11,14 +11,7 @@ import type {
 const REFUSAL =
   "This runbook step uses Cursor, which BitSentry no longer supports. Choose another coding agent for the step and run it again.";
 
-type Calls = {
-  resultSessions: number;
-  sourceQueries: number;
-  local: string[];
-  remote: number;
-};
-
-// An External Source step stands in for any earlier host action: its executor records whether it ran.
+// An External Source step stands in for any earlier host action: `received` lists what the source and the LLM providers were sent.
 function makeRunbook(providerKey: RunbookActionRecord["llmProviderKey"]): RunbookRecord {
   return {
     id: "retired-provider",
@@ -46,11 +39,10 @@ function makeRunbook(providerKey: RunbookActionRecord["llmProviderKey"]): Runboo
   };
 }
 
-function createResultStore(calls: Calls): RunbookResultPersistence {
+function createResultStore(): RunbookResultPersistence {
   let snapshot: RunbookExecutionRecord | null = null;
   return {
     createRunbookResultSession: async (input) => {
-      calls.resultSessions += 1;
       snapshot = structuredClone(input.snapshot);
     },
     saveExecutionSnapshot: async (_resultId, nextSnapshot) => {
@@ -76,68 +68,69 @@ function createResultStore(calls: Calls): RunbookResultPersistence {
 }
 
 function createService(runbook: RunbookRecord, defaultProviderKey: string | null) {
-  const calls: Calls = { resultSessions: 0, sourceQueries: 0, local: [], remote: 0 };
+  const received: string[] = [];
+  const store = createResultStore();
   const service = new RunbookExecutionService(
     { getRunbookOrThrow: async () => runbook } as never,
     { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
     {
       chatWithTools: async () => {
-        calls.remote += 1;
+        received.push("remote LLM");
         return { content: "Remote result" };
       },
       getDefaultProviderKey: async () => defaultProviderKey,
     },
     {
-      execute: async () => {
-        calls.sourceQueries += 1;
+      execute: async ({ sourceId, query }) => {
+        received.push(`${sourceId}: ${query}`);
         return "3 errors";
       },
     },
-    createResultStore(calls),
+    store,
     () => null,
     { edition: "ce" },
     {
       execute: async (provider) => {
-        calls.local.push(provider);
+        received.push(provider);
         return { output: "Local result", exitCode: 0 };
       },
     },
     {} as never,
   );
-  return { service, calls };
+  return { service, store, received };
 }
 
 describe("runbook step pinned to the retired Cursor agent", () => {
   it("refuses before the execution is recorded or any earlier step runs", async () => {
-    const { service, calls } = createService(makeRunbook("cursor"), "codex");
+    const { service, store, received } = createService(makeRunbook("cursor"), "codex");
 
     await expect(service.start("retired-provider")).rejects.toThrow(REFUSAL);
 
-    expect(calls).toEqual({ resultSessions: 0, sourceQueries: 0, local: [], remote: 0 });
+    expect(received).toEqual([]);
+    await expect(store.getExecutionSnapshotByResultId("any")).resolves.toBeNull();
     await service.destroy();
   });
 
   it("fails the step without running anything when the inherited default is Cursor", async () => {
-    const { service, calls } = createService(makeRunbook(undefined), "cursor");
+    const { service, received } = createService(makeRunbook(undefined), "cursor");
     const started = await service.start("retired-provider");
 
     const finished = await service.waitForCompletion(started.executionId);
 
     expect(finished?.status).toBe("failed");
     expect(finished?.steps[1]?.error).toBe(REFUSAL);
-    expect(calls.local).toEqual([]);
-    expect(calls.remote).toBe(0);
+    expect(received).toEqual(["source-1: errors last hour"]);
     await service.destroy();
   });
 
   it("runs the same step on Antigravity", async () => {
-    const { service, calls } = createService(makeRunbook("antigravity"), null);
+    const { service, received } = createService(makeRunbook("antigravity"), null);
     const started = await service.start("retired-provider");
 
     await expect(service.waitForCompletion(started.executionId)).resolves.toMatchObject({
       status: "completed",
     });
-    expect(calls.local).toEqual(["antigravity"]);
+    expect(received).toEqual(["source-1: errors last hour", "antigravity"]);
     await service.destroy();
   });
 });

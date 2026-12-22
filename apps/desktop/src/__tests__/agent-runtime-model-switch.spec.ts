@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
   AgentRuntimeService,
@@ -35,17 +35,24 @@ function createRuntime(
   )
 }
 
-function getLlmRequest(adapter: AgentRuntimeLlmAdapter, callIndex: number): LlmChatRequest {
-  const request = vi.mocked(adapter.chatWithTools).mock.calls[callIndex]?.[0]
-  if (request === undefined) throw new Error(`Missing LLM request ${String(callIndex + 1)}`)
-  return request
+type RecordingLlm = { adapter: AgentRuntimeLlmAdapter; received: LlmChatRequest[] }
+
+function createLlm(): RecordingLlm {
+  const received: LlmChatRequest[] = []
+  return {
+    received,
+    adapter: {
+      chatWithTools: async (request) => {
+        received.push(request)
+        return { content: 'done', toolCalls: [], toolProtocol: 'native_function_calling' }
+      },
+    },
+  }
 }
 
 describe('AgentRuntimeService model switching', () => {
   it('marks CSV attachment content as untrusted before sending it to the model', async () => {
-    const adapter: AgentRuntimeLlmAdapter = {
-      chatWithTools: vi.fn().mockResolvedValue({ content: 'done', toolCalls: [] }),
-    }
+    const { adapter, received } = createLlm()
     const service = createRuntime(adapter)
 
     const sessionId = await service.start({
@@ -64,7 +71,7 @@ describe('AgentRuntimeService model switching', () => {
     })
     await waitForCondition(() => service.getStatus(sessionId).state === 'COMPLETED')
 
-    const userMessage = getLlmRequest(adapter, 0).messages.find(({ role }) => role === 'user')
+    const userMessage = received[0].messages.find(({ role }) => role === 'user')
     expect(userMessage?.content).toEqual(expect.arrayContaining([
       expect.objectContaining({
         type: 'text',
@@ -74,9 +81,7 @@ describe('AgentRuntimeService model switching', () => {
   })
 
   it('uses the new same-provider model on the second turn', async () => {
-    const adapter: AgentRuntimeLlmAdapter = {
-      chatWithTools: vi.fn().mockResolvedValue({ content: 'done', toolCalls: [] }),
-    }
+    const { adapter, received } = createLlm()
     const service = createRuntime(adapter)
 
     const sessionId = await service.start({
@@ -92,14 +97,14 @@ describe('AgentRuntimeService model switching', () => {
     })
     await waitForCondition(() => service.getStatus(sessionId).state === 'COMPLETED')
 
-    expect(getLlmRequest(adapter, 0).llm).toEqual({ providerKey: 'anthropic', model: 'model-a' })
-    expect(getLlmRequest(adapter, 1).llm).toEqual({ providerKey: 'anthropic', model: 'model-b' })
+    expect(received.map(({ llm }) => llm)).toEqual([
+      { providerKey: 'anthropic', model: 'model-a' },
+      { providerKey: 'anthropic', model: 'model-b' },
+    ])
   })
 
   it('reports the model that served the second turn in final metadata', async () => {
-    const adapter: AgentRuntimeLlmAdapter = {
-      chatWithTools: vi.fn().mockResolvedValue({ content: 'done', toolCalls: [] }),
-    }
+    const { adapter } = createLlm()
     const events: AgentRuntimeEventPayload[] = []
     const service = createRuntime(adapter, events)
 

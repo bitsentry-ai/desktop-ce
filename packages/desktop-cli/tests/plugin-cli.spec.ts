@@ -417,7 +417,6 @@ exports.plugin = {
       pluginId: 'github-release-plugin-test',
       artifactUrl,
     })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('installs one plugin from an HTTPS first-party index without bundling implementations', async () => {
@@ -480,7 +479,6 @@ exports.plugin = {
       descriptor: { id: string }
     }
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(installResult).toMatchObject({
       pluginId: 'remote-index-plugin-test',
       artifactUrl,

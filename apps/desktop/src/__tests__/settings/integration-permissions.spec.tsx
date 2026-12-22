@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IntegrationActionPoliciesPort, IntegrationActionPolicy } from '@bitsentry-ce/components/services/contracts'
@@ -15,9 +15,6 @@ const key = (suffix: string) => `settings.integrationPermissions.${suffix}`
 const policy = (riskLevel: 'read' | 'write', overrides: Partial<IntegrationActionPolicy> = {}): IntegrationActionPolicy => ({
   actionId: 'action', riskLevel, mode: riskLevel === 'read' ? 'allow' : 'approve', approverUserIds: [], hardDenied: false, ...overrides,
 })
-function port(row: IntegrationActionPolicy, canEdit = true): IntegrationActionPoliciesPort {
-  return { canEdit, list: vi.fn(async () => [row]), save: vi.fn(async () => ({ ok: true as const })), listUsers: vi.fn(async () => [{ id: 7, name: 'Pat', email: 'pat@example.com' }]) }
-}
 async function open(service: IntegrationActionPoliciesPort) {
   const view = render(<QueryClientProvider client={new QueryClient()}><IntegrationPermissions connectionId="connection" service={service} /></QueryClientProvider>)
   const details = view.container.querySelector('details')!
@@ -32,16 +29,23 @@ async function choices() {
 
 describe('connection action permissions', () => {
   it('saves selected approvers and displays the server error on that row', async () => {
-    const service = port(policy('write'))
-    vi.mocked(service.save).mockRejectedValue(new Error('Approvers must be active users in this organization'))
-    await open(service)
+    const received: unknown[] = []
+    await open({
+      canEdit: true,
+      list: async () => [policy('write')],
+      save: async (input) => {
+        received.push(input)
+        throw new Error('Approvers must be active users in this organization')
+      },
+      listUsers: async () => [{ id: 7, name: 'Pat', email: 'pat@example.com' }],
+    })
     await choices()
     fireEvent.click(screen.getByRole('option', { name: key('restricted') }))
     expect((screen.getByRole('button', { name: key('save') }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: /Pat/ }))
     fireEvent.click(screen.getByRole('button', { name: key('save') }))
-    await waitFor(() => { expect(service.save).toHaveBeenCalledWith({ connectionId: 'connection', actionId: 'action', mode: 'restricted', approverUserIds: [7] }) })
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Approvers must be active users in this organization')
+    expect(received).toEqual([{ connectionId: 'connection', actionId: 'action', mode: 'restricted', approverUserIds: [7] }])
   })
 
   it('does not show the previous connection policies while the new connection loads', async () => {
@@ -50,12 +54,12 @@ describe('connection action permissions', () => {
     let resolveTwo!: (rows: IntegrationActionPolicy[]) => void
     const service: IntegrationActionPoliciesPort = {
       canEdit: true,
-      list: vi.fn(async (connectionId: string) => {
+      list: async (connectionId: string) => {
         if (connectionId === 'one') return [policyOne]
         return new Promise<IntegrationActionPolicy[]>((resolve) => { resolveTwo = resolve })
-      }),
-      save: vi.fn(async () => ({ ok: true as const })),
-      listUsers: vi.fn(async () => []),
+      },
+      save: async () => ({ ok: true as const }),
+      listUsers: async () => [],
     }
     const queryClient = new QueryClient()
     const view = render(<QueryClientProvider client={queryClient}><IntegrationPermissions connectionId="one" service={service} /></QueryClientProvider>)

@@ -196,21 +196,21 @@ describe('reading generic resources through the plugin declared action', () => {
 
 describe('plugin execution', () => {
   it('validates configuration before plugin execution and validates generic resource state before returning it', async () => {
-    let calls = 0
+    const receivedConfigs: Array<JsonObject | undefined> = []
     let state: JsonObject = { seconds: 15 }
     const code = desktopCodePluginSchema.parse({ ...plugin,
       persistence: { validateConfig: (value: JsonObject) => value, validateResourceState: ({ state: value }: { state: unknown }) => value },
       actions: [{ ...plugin.actions[0], execute: ({ config }: { config?: JsonObject }) => {
-        calls += 1
-        expect(config).toEqual(input.config)
+        receivedConfigs.push(config)
         return { ok: true, status: 200, summary: 'Entry', data: { resources: [{ resourceType: 'time_entry', stateVersion: 1, externalId: '42', title: 'Investigation', url: 'https://timer.example.test/42', state }] } }
       } }],
     })
     const runtime = new DesktopPluginRuntimeService(new DesktopPluginRegistry([{ plugin: code, entryPath: '/example/plugin.js', pluginRoot: '/example', referenceRepositoryPath: '/example' }]))
     const request = { pluginId: plugin.id, actionId: 'read_entry', input: { id: 42 }, auth: input.auth, connectionConfig: { version: 2, value: input.config as JsonObject } }
     await expect(runtime.executeAction({ ...request, connectionConfig: { ...request.connectionConfig, version: 1 } })).rejects.toThrow('upgrade_required')
-    expect(calls).toBe(0)
+    expect(receivedConfigs).toEqual([])
     await expect(runtime.executeAction(request)).resolves.toMatchObject({ ok: true })
+    expect(receivedConfigs).toEqual([input.config])
     state = { apiKey: 'private-value' }
     await expect(runtime.executeAction(request)).rejects.toThrow('invalid_configuration')
   })

@@ -87,10 +87,9 @@ describe('createAntigravityLimitsReader', () => {
         { id: 'antigravity:other-daily', kind: 'other', scope: 'Antigravity', usedPercent: 100, resetsAt: null, windowMinutes: null },
       ],
     })
-    expect(fake.calls).toHaveLength(1)
-    expect(fake.calls[0].args).toEqual(['usage', '--json'])
-    expect(fake.calls[0].cwd).toBe(os.tmpdir())
-    expect(fake.calls[0].env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true')
+    expect(fake.calls).toMatchObject([
+      { args: ['usage', '--json'], cwd: os.tmpdir(), env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } },
+    ])
     await settle(100)
     expect(isAlive(fake.pids[0])).toBe(false)
   })

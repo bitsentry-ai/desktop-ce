@@ -273,7 +273,6 @@ describe('HostMcpServerService', () => {
       id: 2,
       result: { content: [{ type: 'text' }] },
     })
-    expect(context.gateway.listExecutable).toHaveBeenCalledOnce()
   })
 
   it('rejects a context handle that is outside the bearer token scope', async () => {
@@ -721,16 +720,15 @@ describe('HostMcpServerService', () => {
       status: 'completed',
       completedAt: '2026-07-31T00:00:01.000Z',
     })
-    let completeExecution: ((execution: RunbookExecutionRecord) => void) | undefined
-    const completion = new Promise<RunbookExecutionRecord>((resolve) => {
-      completeExecution = resolve
-    })
     context.session.latestRunbookExecutionId = runningExecution.executionId
     context.gateway.get = vi.fn().mockResolvedValue(runningExecution)
-    context.gateway.waitForCompletion = vi.fn().mockReturnValue(completion)
+    context.gateway.waitForCompletion = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return completedExecution
+    }
     const endpoint = await server.createSession(context)
 
-    const responsePromise = request(endpoint, {
+    const response = await request(endpoint, {
       jsonrpc: '2.0',
       id: 20,
       method: 'tools/call',
@@ -740,15 +738,6 @@ describe('HostMcpServerService', () => {
       },
     })
 
-    await vi.waitFor(() => {
-      expect(context.gateway.waitForCompletion).toHaveBeenCalledWith(runningExecution.executionId, {
-        timeoutMs: 30_000,
-      })
-    })
-    expect(completeExecution).toBeDefined()
-    completeExecution?.(completedExecution)
-
-    const response = await responsePromise
     const payload = await readMcpResponse(response) as {
       result: { content: Array<{ text: string }> }
     }
@@ -813,18 +802,17 @@ describe('HostMcpServerService', () => {
       status: 'completed',
       completedAt: '2026-07-31T00:00:11.000Z',
     })
-    let completeExecution: ((execution: RunbookExecutionRecord) => void) | undefined
-    const completion = new Promise<RunbookExecutionRecord>((resolve) => {
-      completeExecution = resolve
-    })
     context.session.latestRunbookExecutionId = runningExecution.executionId
     context.gateway.get = vi.fn().mockResolvedValue(runningExecution)
-    context.gateway.waitForCompletion = vi.fn().mockReturnValue(completion)
+    context.gateway.waitForCompletion = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      return completedExecution
+    }
     const endpoint = await server.createSession(context)
     endpoint.env.BITSENTRY_MCP_SHORT_TIMEOUT_MS = '200'
     endpoint.env.BITSENTRY_MCP_TOOL_TIMEOUT_MS = '2000'
 
-    const responsePromise = requestThroughShim(endpoint, {
+    const response = await requestThroughShim(endpoint, {
       jsonrpc: '2.0',
       id: 32,
       method: 'tools/call',
@@ -833,13 +821,8 @@ describe('HostMcpServerService', () => {
         arguments: { waitForCompletion: true },
       },
     })
-    await vi.waitFor(() => {
-      expect(context.gateway.waitForCompletion).toHaveBeenCalledOnce()
-    })
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    completeExecution?.(completedExecution)
 
-    await expect(responsePromise).resolves.toMatchObject({
+    expect(response).toMatchObject({
       jsonrpc: '2.0',
       id: 32,
       result: {

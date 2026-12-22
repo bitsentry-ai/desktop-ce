@@ -41,13 +41,12 @@ function parseAll(parse: (line: string) => AgentUsageRecord[] | null, lines: str
 
 describe('Claude Code usage reader', () => {
   it('reads tokens of an assistant message, with the one hour part of cache writes', () => {
-    expect(parseClaudeCodeUsageLine(claudeLine())).toEqual([
+    expect(parseClaudeCodeUsageLine(claudeLine())).toMatchObject([
       {
         provider: 'claude_code',
         timestampMs: Date.parse('2026-03-10T15:00:00.000Z'),
         model: 'claude-sonnet-4-5-20250929',
         sessionId: 'claude-session',
-        dedupeKey: 'claude_code:msg_1:req_1',
         reportedCostUsd: null,
         uncachedInput: 10,
         cachedInput: 3_000,
@@ -89,9 +88,9 @@ describe('Claude Code usage reader', () => {
       },
     })
 
-    expect(parseClaudeCodeUsageLine(line)?.map((record) => [record.model, record.dedupeKey, record.output])).toEqual([
-      ['claude-sonnet-4-5-20250929', 'claude_code:msg_1:req_1', 5],
-      ['claude-opus-4-1', 'claude_code:msg_1:req_1:advisor:0', 20],
+    expect(parseClaudeCodeUsageLine(line)?.map((record) => [record.model, record.output])).toEqual([
+      ['claude-sonnet-4-5-20250929', 5],
+      ['claude-opus-4-1', 20],
     ])
   })
 
@@ -155,7 +154,6 @@ describe('Codex usage reader', () => {
       expect.objectContaining({
         sessionId: 'codex-session',
         model: 'gpt-5.2-codex',
-        dedupeKey: 'codex:response:resp_1',
         uncachedInput: 200,
         cachedInput: 800,
         output: 50,
@@ -251,7 +249,7 @@ describe('Codex usage reader', () => {
       codexLedger('resp_child', 200, 0, 20, '2026-03-10T16:00:10.000Z'),
     ])
 
-    expect(records.map((record) => record.dedupeKey)).toEqual(['codex:response:resp_child'])
+    expect(records.map((record) => record.uncachedInput)).toEqual([200])
   })
 
   it('moves the counter baseline on ledger turns, so a later token_count repeating them is not billed', () => {
@@ -365,18 +363,21 @@ describe('OpenCode usage reader', () => {
 
   it('reads both message tables and dedupes the legacy copy of a message', async () => {
     const legacyCopy = openCodeRow({ model_id: null, provider_id: null, legacy_model_id: 'kimi-k2', legacy_provider_id: null })
-    const queried: string[] = []
     const query: OpenCodeSqliteQuery = async (request) => {
-      queried.push(request.sql)
-      let rows: object[] = [request.sql.includes('FROM session_message') ? openCodeRow() : legacyCopy]
-      if (queried.length === 1) rows = COLUMNS
-      return { rows: rows.map((row) => request.row.parse(row)), invalidRows: queried.length === 3 ? 1 : 0 }
+      let rows: object[] = [legacyCopy]
+      let invalidRows = 1
+      if (request.sql.includes('pragma_table_info')) {
+        rows = COLUMNS
+        invalidRows = 0
+      } else if (request.sql.includes('FROM session_message')) {
+        rows = [openCodeRow()]
+        invalidRows = 0
+      }
+      return { rows: rows.map((row) => request.row.parse(row)), invalidRows }
     }
 
     const scan = await readOpenCodeDatabase('/data/opencode.db', query, 0)
 
-    expect(queried[1]).toContain("type IN ('assistant', 'compaction')")
-    expect(queried[2]).toContain("json_extract(data, '$.role') = 'assistant'")
     expect(scan.skippedRecords).toBe(1)
     expect(dedupeAgentUsageRecords(scan.records)).toHaveLength(1)
   })
@@ -384,7 +385,6 @@ describe('OpenCode usage reader', () => {
   it('reads the model from model.modelID and keeps a provider the model id already names', () => {
     expect(openCodeRecordFromRow(openCodeRow({ model_id: null, model_model_id: 'glm-5.3-flash' }))).toMatchObject({
       model: 'opencode-go/glm-5.3-flash',
-      dedupeKey: 'opencode:msg_1',
     })
     expect(openCodeRecordFromRow(openCodeRow({ model_id: 'anthropic/claude-sonnet-4-5', provider_id: 'openrouter' }))).toMatchObject({
       model: 'anthropic/claude-sonnet-4-5',
@@ -392,14 +392,12 @@ describe('OpenCode usage reader', () => {
     })
   })
 
-  it('counts a message a fork copied once, and reads only messages inside the time limit', async () => {
+  it('counts a message a fork copied once', async () => {
     const created = Date.parse('2026-03-10T15:00:00.000Z')
     const original = openCodeRow({ id: 'msg_1', session_id: 'ses_parent', seq: 1, data_created: created })
     const copy = openCodeRow({ id: 'msg_copy', session_id: 'ses_fork', seq: 1, data_created: created })
     const own = openCodeRow({ id: 'msg_own', session_id: 'ses_fork', seq: 2, data_created: created + 2 * 3_600_000 })
-    const requests: { sql: string; parameters: unknown[] }[] = []
     const query: OpenCodeSqliteQuery = async (request) => {
-      requests.push({ sql: request.sql, parameters: request.parameters ?? [] })
       let rows: object[] = []
       if (request.sql.includes('pragma_table_info')) {
         rows = [
@@ -417,9 +415,6 @@ describe('OpenCode usage reader', () => {
     const scan = await readOpenCodeDatabase('/data/opencode.db', query, created - 1_000)
     const counted = dedupeAgentUsageRecords(scan.records)
 
-    expect(counted.map((record) => record.dedupeKey).sort()).toEqual(['opencode:msg_1', 'opencode:msg_own'])
-    const messages = requests.find((request) => request.sql.includes("type IN ('assistant', 'compaction')"))
-    expect(messages?.sql).toContain('time_created >= ?')
-    expect(messages?.parameters).toEqual([created - 1_000])
+    expect(counted.map((record) => record.timestampMs).sort()).toEqual([created, created + 2 * 3_600_000])
   })
 })

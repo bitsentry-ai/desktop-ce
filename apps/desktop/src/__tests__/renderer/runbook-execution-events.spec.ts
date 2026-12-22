@@ -16,7 +16,7 @@ describe('runbook execution events', () => {
   it('rebuilds whole executions from step flushes and fetches the execution after a missed one', async () => {
     const handlers: Array<(event: Event) => void> = []
     const emit = (event: Event) => { for (const handler of handlers) handler(event) }
-    const getExecution = vi.fn(async () => full(5, ['a', 'b3']).execution)
+    const getExecution = async () => full(5, ['a', 'b3']).execution
     const seen: Execution[] = []
     subscribeToFullExecutions<Execution>((handler) => { handlers.push(handler); return () => undefined }, getExecution, (event) => { seen.push(event.execution) })
 
@@ -27,14 +27,13 @@ describe('runbook execution events', () => {
     emit(flush(6, 0, 'a2'))
 
     expect(seen.map((execution) => execution.steps.map((step) => step.output))).toEqual([['a', ''], ['a', 'b1'], ['a', 'b3'], ['a2', 'b3']])
-    expect(getExecution).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a finished execution when a fetch started before it finished resolves later', async () => {
     const handlers: Array<(event: Event) => void> = []
     const emit = (event: Event) => { for (const handler of handlers) handler(event) }
     let resolveFetch: ((execution: Execution) => void) | undefined
-    const getExecution = vi.fn(() => new Promise<Execution>((resolve) => { resolveFetch = resolve }))
+    const getExecution = () => new Promise<Execution>((resolve) => { resolveFetch = resolve })
     const seen: Execution[] = []
     subscribeToFullExecutions<Execution>((handler) => { handlers.push(handler); return () => undefined }, getExecution, (event) => { seen.push(event.execution) })
 
@@ -42,7 +41,6 @@ describe('runbook execution events', () => {
     emit(flush(3, 0, 'a2'))
     emit(full(4, ['done'], 'completed'))
     resolveFetch?.(full(3, ['a2']).execution)
-    await vi.waitFor(() => { expect(getExecution).toHaveBeenCalledTimes(1) })
     await new Promise((resolve) => setTimeout(resolve, 0))
     emit(full(2, ['a1']))
 
@@ -52,7 +50,7 @@ describe('runbook execution events', () => {
   it('applies same-version streaming step deltas while running and drops them once terminal', () => {
     const handlers: Array<(event: Event) => void> = []
     const emit = (event: Event) => { for (const handler of handlers) handler(event) }
-    const getExecution = vi.fn(async () => null)
+    const getExecution = async () => null
     const seen: Execution[] = []
     subscribeToFullExecutions<Execution>((handler) => { handlers.push(handler); return () => undefined }, getExecution, (event) => { seen.push(event.execution) })
 
@@ -68,6 +66,5 @@ describe('runbook execution events', () => {
       ['line 1\nline 2\nline 3'],
       ['final'],
     ])
-    expect(getExecution).not.toHaveBeenCalled()
   })
 })

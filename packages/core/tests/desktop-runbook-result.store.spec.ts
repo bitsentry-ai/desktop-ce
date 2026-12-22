@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -156,128 +157,57 @@ describe('SqliteRunbookResultStore', () => {
     expect(row.completedAt).toEqual(expect.any(String))
   })
 
-  it('uses parameterized queries and prunes non-terminal event journal rows on completion', async () => {
-    const executionId = "exec'; DROP TABLE \"RunbookExecutionControl\"; --"
-    const resultId = 'result-param'
-    let persisted = snapshot(executionId, 1)
-    const journalRows: Array<{ executionId: string; eventId: string }> = []
-    const auditRows: DbRow[] = []
+  it('keeps the event journal of other runs when a run with a hostile id completes', async () => {
+    const sqlite = new Database(':memory:')
+    sqlite.exec(`
+      CREATE TABLE "RunbookExecutionEventJournal" (
+        "executionId" TEXT, "eventId" TEXT, "resultId" TEXT, "expectedSnapshotVersion" INTEGER,
+        "acceptedSnapshotVersion" INTEGER, "acceptedAt" TEXT
+      );
+      INSERT INTO "RunbookExecutionEventJournal" ("executionId", "eventId") VALUES ('other-run', 'other-event');
+    `)
+    const executionId = "x' OR 1=1; DROP TABLE \"RunbookExecutionEventJournal\"; --"
     const row: DbRow = {
-      id: resultId,
+      id: 'result-1',
       executionId,
       status: 'running',
-      startedAt: persisted.startedAt,
-      completedAt: null,
-      updatedAt: persisted.startedAt,
-      executionSnapshotJson: JSON.stringify(persisted),
+      startedAt: '2026-07-30T00:00:00.000Z',
+      executionSnapshotJson: JSON.stringify(snapshot(executionId, 0)),
     }
-
-    const database: DesktopRunbookResultDatabase = {
+    const text = (query: TemplateStringsArray | string) =>
+      typeof query === 'string' ? query : query.join('?')
+    const store = new SqliteRunbookResultStore({
       investigationSession: {
         create: async () => ({}),
-        update: async ({ data }) => { Object.assign(row, data); return row },
-        updateMany: async ({ data }) => {
-          Object.assign(row, data)
-          persisted = JSON.parse(String(row.executionSnapshotJson)) as RunbookExecutionRecord
-          return { count: 1 }
-        },
+        update: async ({ data }) => Object.assign(row, data),
+        updateMany: async ({ data }) => { Object.assign(row, data); return { count: 1 } },
         findUnique: async () => row,
         findFirst: async () => null,
         findMany: async () => [],
       },
-      auditLog: {
-        create: async ({ data }) => {
-          auditRows.push(data)
-          return {}
-        },
-      },
-      $executeRaw: async (query, ...params) => {
-        const sql = typeof query === 'string' ? query : query.join('?')
-        expect(sql).not.toContain(executionId)
-        if (sql.includes('INSERT INTO "RunbookExecutionEventJournal"')) {
-          journalRows.push({
-            executionId: String(params[0]),
-            eventId: String(params[1]),
-          })
-          return 1
-        }
-        if (sql.includes('DELETE FROM "RunbookExecutionEventJournal"')) {
-          const keepEventId = String(params[1])
-          for (let i = journalRows.length - 1; i >= 0; i -= 1) {
-            if (journalRows[i]?.executionId === String(params[0]) && journalRows[i]?.eventId !== keepEventId) {
-              journalRows.splice(i, 1)
-            }
-          }
-          return 1
-        }
-        if (sql.includes('UPDATE "RunbookExecutionControl"')) {
-          return 1
-        }
-        return 0
-      },
-      $queryRaw: async <T>(query: TemplateStringsArray | string, ...params: unknown[]): Promise<T[]> => {
-        const sql = typeof query === 'string' ? query : query.join('?')
-        expect(sql).not.toContain(executionId)
-        if (sql.includes('FROM "RunbookExecutionEventJournal"')) {
-          const match = journalRows.find(
-            (entry) => entry.executionId === String(params[0]) && entry.eventId === String(params[1]),
-          )
-          return match === undefined ? [] : ([{ eventId: match.eventId }] as T[])
-        }
-        return []
-      },
+      $executeRaw: async (query, ...params) => sqlite.prepare(text(query)).run(...params).changes,
+      $queryRaw: async <T>(query: TemplateStringsArray | string, ...params: unknown[]) =>
+        sqlite.prepare<unknown[], T>(text(query)).all(...params),
       $transaction: async <T>(operation: () => Promise<T>): Promise<T> => await operation(),
-    }
+    })
 
-    const store = new SqliteRunbookResultStore(database)
-    const stepRunning: RunbookExecutionRecord = {
-      ...persisted,
-      snapshotVersion: 2,
-      steps: [{
-        actionId: 's1',
-        order: 0,
-        type: 'shell',
-        title: 'Run',
-        status: 'running',
-      }],
-    }
-    await expect(store.applyExecutionSnapshotEvent(resultId, {
-      eventId: 'ev-step-running',
+    await store.applyExecutionSnapshotEvent('result-1', {
+      eventId: 'started',
+      expectedSnapshotVersion: 0,
+      snapshot: { ...snapshot(executionId, 1), steps: [{ actionId: 's1', order: 0, type: 'shell', title: 'Run', status: 'running' }] },
+    })
+    await store.applyExecutionSnapshotEvent('result-1', {
+      eventId: 'completed',
       expectedSnapshotVersion: 1,
-      snapshot: stepRunning,
-    })).resolves.toBe('accepted')
-    expect(journalRows).toHaveLength(1)
-    expect(auditRows).toHaveLength(1)
+      snapshot: { ...snapshot(executionId, 2), status: 'completed', completedAt: '2026-07-30T00:01:00.000Z' },
+    })
 
-    const streamingDelta: RunbookExecutionRecord = {
-      ...stepRunning,
-      snapshotVersion: 3,
-      steps: [{ ...stepRunning.steps[0]!, output: 'chunk 1' }],
-    }
-    await expect(store.applyExecutionSnapshotEvent(resultId, {
-      eventId: 'ev-stream-delta',
-      expectedSnapshotVersion: 2,
-      snapshot: streamingDelta,
-    })).resolves.toBe('accepted')
-    expect(journalRows).toHaveLength(1)
-    expect(auditRows).toHaveLength(1)
-
-    const completed: RunbookExecutionRecord = {
-      ...streamingDelta,
-      status: 'completed',
-      completedAt: '2026-07-30T00:01:00.000Z',
-      completionReason: 'success',
-      snapshotVersion: 4,
-      steps: [{ ...streamingDelta.steps[0]!, status: 'completed', completedAt: '2026-07-30T00:01:00.000Z' }],
-    }
-    await expect(store.applyExecutionSnapshotEvent(resultId, {
-      eventId: 'ev-completed',
-      expectedSnapshotVersion: 3,
-      snapshot: completed,
-    })).resolves.toBe('accepted')
-    expect(journalRows).toEqual([{ executionId, eventId: 'ev-completed' }])
-    expect(auditRows).toHaveLength(2)
-
-    await expect(store.requestExecutionCancellation(executionId)).resolves.toBe(true)
+    expect(
+      sqlite.prepare('SELECT "executionId", "eventId" FROM "RunbookExecutionEventJournal"').all(),
+    ).toEqual([
+      { executionId: 'other-run', eventId: 'other-event' },
+      { executionId, eventId: 'completed' },
+    ])
+    sqlite.close()
   })
 })

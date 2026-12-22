@@ -19,10 +19,10 @@ afterEach(() => {
 describe("telemetry settings", () => {
   it("updates the switch after the setting changes", async () => {
     let status: DesktopTelemetryStatus = { enabled: false, canDisable: true };
-    const setEnabled = vi.fn(async (enabled: boolean) => {
+    const setEnabled = async (enabled: boolean) => {
       status = { ...status, enabled };
       return { ok: true };
-    });
+    };
     vi.spyOn(desktopApiModule, "getDesktopApi").mockReturnValue({
       telemetry: { getStatus: async () => status, setEnabled },
     });
@@ -32,6 +32,6 @@ describe("telemetry settings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "settings.telemetrySection.enable" }));
 
     expect(await screen.findByRole("button", { name: "settings.telemetrySection.disable" })).toBeTruthy();
-    expect(setEnabled).toHaveBeenCalledWith(true);
+    expect(status.enabled).toBe(true);
   });
 });

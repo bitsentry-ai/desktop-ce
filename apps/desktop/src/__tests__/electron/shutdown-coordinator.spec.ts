@@ -1,106 +1,65 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { DesktopShutdownCoordinator } from '../../main/platform/app/electron/shutdown-coordinator'
+import {
+  DesktopShutdownCoordinator,
+  type DesktopShutdownActions,
+} from '../../main/platform/app/electron/shutdown-coordinator'
+
+function openAppResources() {
+  const open = new Set([
+    'updater',
+    'agent runtime',
+    'coding agents',
+    'sentry',
+    'runbook execution',
+    'error source sync',
+    'database',
+  ])
+  let databaseUsable = true
+  const release = (resource: string) => async () => {
+    await new Promise(setImmediate)
+    if (databaseUsable) open.delete(resource)
+  }
+  const actions: DesktopShutdownActions = {
+    stopUpdater: release('updater'),
+    destroyAgentRuntime: release('agent runtime'),
+    destroyCodingAgents: release('coding agents'),
+    closeSentry: release('sentry'),
+    destroyRunbookExecution: release('runbook execution'),
+    stopErrorSourceSync: release('error source sync'),
+    closeDatabase: async () => {
+      databaseUsable = false
+      await new Promise(setImmediate)
+      open.delete('database')
+    },
+  }
+  return { open, actions }
+}
+
+function resourcesOpenAtExit(open: Set<string>, actions: DesktopShutdownActions): Promise<string[]> {
+  const coordinator = new DesktopShutdownCoordinator(actions)
+  return new Promise((exit) => {
+    const quit = () => {
+      let prevented = false
+      coordinator.handleBeforeQuit({ preventDefault: () => { prevented = true } }, quit)
+      if (!prevented) exit([...open])
+    }
+    quit()
+    quit()
+  })
+}
 
 describe('DesktopShutdownCoordinator', () => {
-  it('blocks final quit until every resource is released, in dependency order', async () => {
-    const calls: string[] = []
-    let releaseDatabase: (() => void) | undefined
-    const databaseClosed = new Promise<void>((resolve) => {
-      releaseDatabase = resolve
-    })
-    const actions = {
-      stopUpdater: vi.fn(() => { calls.push('updater') }),
-      destroyAgentRuntime: vi.fn(() => { calls.push('agent-runtime') }),
-      destroyCodingAgents: vi.fn(() => { calls.push('coding-agents') }),
-      closeSentry: vi.fn(() => { calls.push('sentry') }),
-      destroyRunbookExecution: vi.fn(() => { calls.push('runbook-execution') }),
-      stopErrorSourceSync: vi.fn(() => { calls.push('error-source-sync') }),
-      closeDatabase: vi.fn(async () => {
-        calls.push('database')
-        await databaseClosed
-      }),
-    }
-    const coordinator = new DesktopShutdownCoordinator(actions)
-    const event = { preventDefault: vi.fn() }
-    const quit = vi.fn()
+  it('releases every resource while the database is still open and then exits, also when the user quits twice', async () => {
+    const { open, actions } = openAppResources()
 
-    coordinator.handleBeforeQuit(event, quit)
-    await vi.waitFor(() => {
-      expect(actions.closeDatabase).toHaveBeenCalledOnce()
-    })
-
-    expect(event.preventDefault).toHaveBeenCalledOnce()
-    expect(quit).not.toHaveBeenCalled()
-    expect(calls).toEqual([
-      'updater',
-      'agent-runtime',
-      'coding-agents',
-      'sentry',
-      'runbook-execution',
-      'error-source-sync',
-      'database',
-    ])
-
-    releaseDatabase?.()
-    await vi.waitFor(() => {
-      expect(quit).toHaveBeenCalledOnce()
-    })
+    await expect(resourcesOpenAtExit(open, actions)).resolves.toEqual([])
   })
 
-  it('shares one shutdown operation across duplicate before-quit events and quits once', async () => {
-    const actions = {
-      stopUpdater: vi.fn(),
-      destroyAgentRuntime: vi.fn(),
-      destroyCodingAgents: vi.fn(),
-      closeSentry: vi.fn(),
-      destroyRunbookExecution: vi.fn(),
-      stopErrorSourceSync: vi.fn(),
-      closeDatabase: vi.fn(),
-    }
-    const coordinator = new DesktopShutdownCoordinator(actions)
-    const firstEvent = { preventDefault: vi.fn() }
-    const secondEvent = { preventDefault: vi.fn() }
-    const quit = vi.fn()
+  it('still releases the other resources and exits when one cleanup fails', async () => {
+    const { open, actions } = openAppResources()
+    actions.destroyCodingAgents = () => { throw new Error('CLI cleanup failed') }
 
-    coordinator.handleBeforeQuit(firstEvent, quit)
-    coordinator.handleBeforeQuit(secondEvent, quit)
-    await vi.waitFor(() => {
-      expect(quit).toHaveBeenCalledOnce()
-    })
-
-    expect(firstEvent.preventDefault).toHaveBeenCalledOnce()
-    expect(secondEvent.preventDefault).toHaveBeenCalledOnce()
-    expect(actions.closeDatabase).toHaveBeenCalledOnce()
-  })
-
-  it('releases later resources and quits when an earlier cleanup action fails', async () => {
-    const onShutdownError = vi.fn()
-    const actions = {
-      stopUpdater: vi.fn(),
-      destroyAgentRuntime: vi.fn(),
-      destroyCodingAgents: vi.fn(() => {
-        throw new Error('CLI subprocess cleanup failed')
-      }),
-      closeSentry: vi.fn(),
-      destroyRunbookExecution: vi.fn(),
-      stopErrorSourceSync: vi.fn(),
-      closeDatabase: vi.fn(),
-      onShutdownError,
-    }
-    const coordinator = new DesktopShutdownCoordinator(actions)
-    const event = { preventDefault: vi.fn() }
-    const quit = vi.fn()
-
-    coordinator.handleBeforeQuit(event, quit)
-    await vi.waitFor(() => {
-      expect(quit).toHaveBeenCalledOnce()
-    })
-
-    expect(actions.closeDatabase).toHaveBeenCalledOnce()
-    expect(onShutdownError).toHaveBeenCalledWith(
-      'coding-agents',
-      expect.objectContaining({ message: 'CLI subprocess cleanup failed' }),
-    )
+    await expect(resourcesOpenAtExit(open, actions)).resolves.toEqual(['coding agents'])
   })
 })

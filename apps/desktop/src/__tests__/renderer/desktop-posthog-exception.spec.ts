@@ -23,8 +23,8 @@ function setAnalyticsBridge(telemetryEnabled: boolean): void {
     window: {
       bitsentry: {
         analytics: {
-          getContext: vi.fn().mockResolvedValue(context),
-          markFirstRunCaptured: vi.fn().mockResolvedValue({ ok: true }),
+          getContext: async () => context,
+          markFirstRunCaptured: async () => ({ ok: true }),
         },
       },
     },
@@ -39,14 +39,14 @@ describe('desktop PostHog exception capture', () => {
 
   it('queues and captures a renderer exception after consented initialization', async () => {
     setAnalyticsBridge(true)
-    const captureException = vi.fn()
+    const received: unknown[] = []
     const posthog = await import('@bitsentry-ce/components/desktop/DesktopPosthog')
     const api = posthog.configureDesktopPosthogRuntime({
       loadPosthogClient: async () => ({
-        init: vi.fn(),
-        identify: vi.fn(),
-        capture: vi.fn(),
-        captureException,
+        init: () => undefined,
+        identify: () => undefined,
+        capture: () => undefined,
+        captureException: (error: unknown) => { received.push(error) },
       }),
       posthogKey: 'phc-test-key',
       posthogHost: 'https://eu.i.posthog.com',
@@ -56,19 +56,19 @@ describe('desktop PostHog exception capture', () => {
     api.captureDesktopAnalyticsException(error)
     await api.initDesktopAnalytics()
 
-    expect(captureException).toHaveBeenCalledWith(error)
+    expect(received).toEqual([error])
   })
 
   it('does not capture exceptions without telemetry consent', async () => {
     setAnalyticsBridge(false)
-    const captureException = vi.fn()
+    const received: unknown[] = []
     const posthog = await import('@bitsentry-ce/components/desktop/DesktopPosthog')
     const api = posthog.configureDesktopPosthogRuntime({
       loadPosthogClient: async () => ({
-        init: vi.fn(),
-        identify: vi.fn(),
-        capture: vi.fn(),
-        captureException,
+        init: () => undefined,
+        identify: () => undefined,
+        capture: () => undefined,
+        captureException: (error: unknown) => { received.push(error) },
       }),
       posthogKey: 'phc-test-key',
     })
@@ -76,6 +76,6 @@ describe('desktop PostHog exception capture', () => {
     api.captureDesktopAnalyticsException(new Error('consent-gated exception'))
     await api.initDesktopAnalytics()
 
-    expect(captureException).not.toHaveBeenCalled()
+    expect(received).toEqual([])
   })
 })

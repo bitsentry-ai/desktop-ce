@@ -2,20 +2,25 @@ import { describe, expect, it, vi } from "vitest";
 import { DiagnoseEntryUseCaseImpl } from "../src/features/diagnosis-workflow/application/use-cases/DiagnoseEntryUseCaseImpl";
 import type {
   DiagnosisRepository,
+  LLMAnalysisRequest,
   LLMService,
   TelemetryEntryData,
   TelemetryQueryService,
 } from "../src/features/diagnosis-workflow/application/ports/outbound";
 import { DiagnosisRecord } from "../src/features/diagnosis-workflow/domain/entities/DiagnosisRecord";
 
-function createUseCase(llmService: LLMService, save = vi.fn()) {
+function createUseCase(llmService: LLMService) {
+  const saved: DiagnosisRecord[] = [];
   const diagnosisRecord = DiagnosisRecord.create(11);
   const repository: DiagnosisRepository = {
-    findByEntryId: vi.fn().mockResolvedValue(diagnosisRecord),
-    ensureForEntry: vi.fn().mockResolvedValue(diagnosisRecord),
-    save: save.mockResolvedValue(diagnosisRecord),
-    list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
-    getDebugInfo: vi.fn().mockResolvedValue(null),
+    findByEntryId: async () => diagnosisRecord,
+    ensureForEntry: async () => diagnosisRecord,
+    save: async (record) => {
+      saved.push(record);
+      return record;
+    },
+    list: async () => ({ items: saved, total: saved.length }),
+    getDebugInfo: async () => null,
   };
   const entry: TelemetryEntryData = {
     id: 11,
@@ -29,12 +34,12 @@ function createUseCase(llmService: LLMService, save = vi.fn()) {
     category: "security",
   };
   const telemetry: TelemetryQueryService = {
-    getEntryById: vi.fn().mockResolvedValue(entry),
-    getEntriesByIds: vi.fn().mockResolvedValue(new Map()),
+    getEntryById: async () => entry,
+    getEntriesByIds: async () => new Map(),
   };
 
   return {
-    save,
+    saved,
     useCase: new DiagnoseEntryUseCaseImpl(repository, telemetry, llmService),
   };
 }
@@ -42,34 +47,42 @@ function createUseCase(llmService: LLMService, save = vi.fn()) {
 function createLlmService(analyze: LLMService["analyze"]): LLMService {
   return {
     analyze,
-    recommend: vi.fn(),
+    recommend: async () => {
+      throw new Error("Unexpected recommendation request");
+    },
   };
 }
 
 describe("DiagnoseEntryUseCaseImpl operation deadline", () => {
-  it("does not invoke the LLM when the operation deadline has already elapsed", async () => {
-    const analyze = vi.fn();
-    const { useCase, save } = createUseCase(createLlmService(analyze));
+  it("sends nothing to the LLM and stores nothing when the operation deadline has already elapsed", async () => {
+    const llmRequests: LLMAnalysisRequest[] = [];
+    const { useCase, saved } = createUseCase(
+      createLlmService(async (request) => {
+        llmRequests.push(request);
+        return { diagnosisText: "Potential malware incident" };
+      }),
+    );
 
     await expect(
       useCase.execute({ entryId: 11, deadlineAt: Date.now() - 1 }),
     ).rejects.toThrow("Diagnosis operation deadline exceeded");
 
-    expect(analyze).not.toHaveBeenCalled();
-    expect(save).not.toHaveBeenCalled();
+    expect(llmRequests).toEqual([]);
+    expect(saved).toEqual([]);
   });
 
   it("does not persist a result that arrives after the parent deadline", async () => {
-    const now = vi
-      .spyOn(Date, "now")
-      .mockReturnValueOnce(100)
-      .mockReturnValueOnce(100)
-      .mockReturnValueOnce(2_000);
-    const analyze = vi.fn().mockResolvedValue({
-      diagnosisText: "Potential malware incident",
-      refinedCategory: "security",
-    });
-    const { useCase, save } = createUseCase(createLlmService(analyze));
+    let currentTime = 100;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => currentTime);
+    const { useCase, saved } = createUseCase(
+      createLlmService(async () => {
+        currentTime = 2_000;
+        return {
+          diagnosisText: "Potential malware incident",
+          refinedCategory: "security",
+        };
+      }),
+    );
 
     await expect(
       useCase.execute({
@@ -79,14 +92,7 @@ describe("DiagnoseEntryUseCaseImpl operation deadline", () => {
       }),
     ).rejects.toThrow("Diagnosis operation deadline exceeded");
 
-    expect(analyze).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.objectContaining({
-        executionId: "diagnosis-operation-11",
-        signal: expect.any(AbortSignal),
-      }),
-    );
-    expect(save).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
     now.mockRestore();
   });
 });

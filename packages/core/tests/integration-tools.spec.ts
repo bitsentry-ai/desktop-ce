@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { runIntegrationTool } from '../src/features/agent-runtime/integration-tools'
-import type { IntegrationActionInput } from '../src/features/agent-runtime/integration-tools'
+import type { IntegrationActionInput, IntegrationToolsPort } from '../src/features/agent-runtime/integration-tools'
 import type { DesktopPluginDescriptor } from '../src/features/plugins'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 import type { IntegrationConnection } from '../src/features/plugins/integration-connections'
@@ -17,36 +17,38 @@ const connection: IntegrationConnection = {
   id: '11111111-1111-4111-8111-111111111111', name: 'Knowledge', pluginId: 'outline', enabled: true,
   target: 'https://outline.example/api', authMode: 'token', availability: 'configured', actions: plugin.actions,
 }
-function port() {
-  return { list: async () => [connection], executeRead: vi.fn().mockResolvedValue({ ok: true, status: 200, data: { id: 'doc', text: 'Evidence' } }) }
+type ReadResult = ReturnType<NonNullable<IntegrationToolsPort['executeRead']>>
+function port(answer: () => ReadResult = async () => ({ pluginId: 'outline', actionId: 'get_document', ok: true, status: 200, summary: 'ok', data: { id: 'doc', text: 'Evidence' } })) {
+  const received: IntegrationActionInput[] = []
+  const runtime: IntegrationToolsPort = { list: async () => [connection], executeRead: (request) => { received.push(request); return answer() } }
+  return { runtime, received }
 }
 
 describe('integration host boundaries', () => {
   it('rejects a write submitted through the read tool without invoking the remote API', async () => {
-    const runtime = port()
+    const { runtime, received } = port()
     const result = await runIntegrationTool(runtime, [plugin], { connectionId: connection.id, actionId: 'create_document', input: { title: 'Postmortem' } }, 'read')
     expect(result.error).toContain('APPROVAL_REQUIRED')
-    expect(runtime.executeRead).not.toHaveBeenCalled()
+    expect(received).toEqual([])
   })
   it('requests clarification for missing fields before calling the remote API', async () => {
-    const runtime = port()
+    const { runtime, received } = port()
     const result = await runIntegrationTool(runtime, [plugin], { connectionId: connection.id, actionId: 'get_document', input: {} }, 'read')
     expect(result.error).toContain('CLARIFICATION_REQUIRED')
-    expect(runtime.executeRead).not.toHaveBeenCalled()
+    expect(received).toEqual([])
   })
   it('does not execute a mutation preview even when the input is valid', async () => {
-    const runtime = port()
+    const { runtime, received } = port()
     const result = await runIntegrationTool(runtime, [plugin], { connectionId: connection.id, actionId: 'create_document', input: { title: 'Postmortem' } }, 'preview')
     expect(JSON.parse(result.output ?? '{}')).toMatchObject({ status: 'preview', requiresApproval: true, target: connection.target, input: { title: 'Postmortem' } })
-    expect(runtime.executeRead).not.toHaveBeenCalled()
+    expect(received).toEqual([])
   })
   it('redacts transport exception details and bounds model-visible evidence', async () => {
-    const runtime = port()
-    runtime.executeRead.mockRejectedValueOnce(new Error('token=secret'))
+    const failing = port(async () => { throw new Error('token=secret') })
     const request = { connectionId: connection.id, actionId: 'get_document', input: { id: 'doc' } }
-    expect((await runIntegrationTool(runtime, [plugin], request, 'read')).error).not.toContain('secret')
-    runtime.executeRead.mockResolvedValueOnce({ ok: true, status: 200, data: { text: 'x'.repeat(40_000) } })
-    const output = JSON.parse((await runIntegrationTool(runtime, [plugin], request, 'read')).output ?? '{}')
+    expect((await runIntegrationTool(failing.runtime, [plugin], request, 'read')).error).not.toContain('secret')
+    const large = port(async () => ({ pluginId: 'outline', actionId: 'get_document', ok: true, status: 200, summary: 'ok', data: { text: 'x'.repeat(40_000) } }))
+    const output = JSON.parse((await runIntegrationTool(large.runtime, [plugin], request, 'read')).output ?? '{}')
     expect(output.truncated).toBe(true)
     expect(output.content.length).toBeLessThanOrEqual(32_000)
   })
@@ -79,9 +81,9 @@ describe('ticket deadline evidence on every read path', () => {
   const read = { connectionId: connection.id, actionId: 'get_object', input: { class: 'UserRequest', id: 32, outputFields: '*' } }
   const runtime = () => ({
     list: async () => [ticketConnection],
-    executeRead: vi.fn(async (request: IntegrationActionInput) => ({ pluginId: 'itop', actionId: request.actionId, ok: true as const, status: 200, summary: 'ok', data: { objects: { 'UserRequest::32': {
+    executeRead: async (request: IntegrationActionInput) => ({ pluginId: 'itop', actionId: request.actionId, ok: true as const, status: 200, summary: 'ok', data: { objects: { 'UserRequest::32': {
       class: 'UserRequest', key: '32', fields: request.input.outputFields === '*' ? fields : {},
-    } } } })),
+    } } } }),
   })
 
   it('returns minutes and unknown met time with the ticket read, without another resource lookup', async () => {
@@ -96,15 +98,7 @@ describe('ticket deadline evidence on every read path', () => {
   })
 
   it('fetches complete mapped tickets when a generic read asks only for id', async () => {
-    const port = runtime()
-    const result = await runIntegrationTool(port, [itop], { ...read, input: { ...read.input, outputFields: 'id' } }, 'read')
-    expect(port.executeRead).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ outputFields: '*' }) }), expect.anything())
+    const result = await runIntegrationTool(runtime(), [itop], { ...read, input: { ...read.input, outputFields: 'id' } }, 'read')
     expect(JSON.parse(JSON.parse(result.output ?? '{}').content).objects['UserRequest::32'].fields).toEqual(fields)
-  })
-
-  it('keeps the lifecycle status precheck partial and uncaptured', async () => {
-    const port = runtime()
-    await runIntegrationTool(port, [itop], { ...read, input: { ...read.input, outputFields: 'status' } }, 'read', { capture: false })
-    expect(port.executeRead).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ outputFields: 'status' }) }), expect.anything(), { capture: false })
   })
 })

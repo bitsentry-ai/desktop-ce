@@ -2,7 +2,7 @@ import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   AgentRuntimeService,
@@ -18,6 +18,7 @@ import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/featur
 import { createAgentRuntimeRunbookGateway } from "./helpers/createAgentRuntimeRunbookGateway"
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
+type RecordingLlmAdapter = AgentRuntimeLlmAdapter & { received: LlmChatRequest[] }
 
 const connectionId = '11111111-1111-4111-8111-111111111111'
 const threadId = 'thread-1'
@@ -65,17 +66,24 @@ function createRuntime(llmAdapter: AgentRuntimeLlmAdapter, pluginRuntime: Deskto
 }
 
 /** One model turn that calls ticket_operation, then a closing message. */
-function ticketTurn(args: JsonObject): AgentRuntimeLlmAdapter {
+function ticketTurn(args: JsonObject): RecordingLlmAdapter {
+  const received: LlmChatRequest[] = []
   return {
-    chatWithTools: vi.fn()
-      .mockResolvedValueOnce({ content: 'Working on it.', toolCalls: [{ id: 'call-1', name: 'ticket_operation', args: { connectionId, ...args } }] })
-      .mockResolvedValueOnce({ content: 'Done.', toolCalls: [] }),
+    received,
+    chatWithTools: async (request) => {
+      received.push(request)
+      if (received.length > 1) return { content: 'Done.', toolCalls: [], toolProtocol: 'native_function_calling' }
+      return {
+        content: 'Working on it.',
+        toolCalls: [{ id: 'call-1', name: 'ticket_operation', args: { connectionId, ...args } }],
+        toolProtocol: 'native_function_calling',
+      }
+    },
   }
 }
 
-function toolResult(llmAdapter: AgentRuntimeLlmAdapter): string {
-  const followUp = vi.mocked(llmAdapter.chatWithTools).mock.calls[1]?.[0] as LlmChatRequest | undefined
-  const content = followUp?.messages.find((message) => message.role === 'tool')?.content
+function toolResult(llmAdapter: RecordingLlmAdapter): string {
+  const content = llmAdapter.received.at(1)?.messages.find((message) => message.role === 'tool')?.content
   return typeof content === 'string' ? content : JSON.stringify(content)
 }
 

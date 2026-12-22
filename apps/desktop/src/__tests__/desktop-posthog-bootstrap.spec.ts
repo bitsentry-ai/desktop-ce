@@ -137,15 +137,7 @@ describe('desktop PostHog bootstrap', () => {
 
     await analytics.markDesktopFirstRunCaptured(db)
 
-    expect(db.setting.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { key: 'analytics.desktopFirstRunCapturedAt' },
-      }),
-    )
-    expect(db.setting.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { key: 'analytics.desktopFirstLaunchedAt' },
-      }),
-    )
+    expect(db.getSetting('analytics.desktopFirstRunCapturedAt')).toBeDefined()
+    expect(db.getSetting('analytics.desktopFirstLaunchedAt')).toBeDefined()
   })
 })

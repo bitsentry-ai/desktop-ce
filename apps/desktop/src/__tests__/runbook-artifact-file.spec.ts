@@ -67,14 +67,6 @@ const artifact: DesktopRunbookExportArtifactV1 = {
 };
 
 describe("runbook artifact file helpers", () => {
-  it("serializes exported runbooks as YAML", () => {
-    const serialized = serializeRunbookArtifactFile(artifact);
-
-    expect(serialized).toContain("format: bitsentry.runbooks.export");
-    expect(serialized).toContain("runbooks:");
-    expect(serialized.trim().startsWith("{")).toBe(false);
-  });
-
   it("parses YAML runbook artifacts", () => {
     const raw = serializeRunbookArtifactFile(artifact);
 

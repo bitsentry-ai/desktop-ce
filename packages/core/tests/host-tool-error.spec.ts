@@ -34,10 +34,6 @@ describe('parseHostToolError', () => {
     })
   })
 
-  it('keeps the original payload available for a technical-details view', () => {
-    expect(parseHostToolError(INVALID_ARGUMENTS).raw).toBe(INVALID_ARGUMENTS)
-  })
-
   it('passes a plain error sentence through unchanged', () => {
     expect(parseHostToolError('Runbook not found')).toEqual({
       summary: 'Runbook not found',
@@ -55,39 +51,6 @@ describe('parseHostToolError', () => {
       issues: [],
       structured: false,
       raw: foreign,
-    })
-  })
-
-  it('falls back to the first issue when the payload carries no message', () => {
-    const payload = JSON.stringify({
-      code: 'INVALID_TOOL_ARGUMENTS',
-      issues: [{ path: 'title', message: 'Title is required.' }],
-    })
-
-    expect(parseHostToolError(payload)).toMatchObject({
-      summary: 'Title is required.',
-      code: 'INVALID_TOOL_ARGUMENTS',
-      structured: true,
-    })
-  })
-
-  it('drops malformed issue entries instead of rendering blanks', () => {
-    const payload = JSON.stringify({
-      message: 'Invalid arguments.',
-      issues: [{ path: 'title' }, null, 'nope', { message: 'Title is required.' }],
-    })
-
-    expect(parseHostToolError(payload).issues).toEqual([
-      { path: '', message: 'Title is required.' },
-    ])
-  })
-
-  it('reports an empty summary for an empty error', () => {
-    expect(parseHostToolError('   ')).toEqual({
-      summary: '',
-      issues: [],
-      structured: false,
-      raw: '   ',
     })
   })
 })

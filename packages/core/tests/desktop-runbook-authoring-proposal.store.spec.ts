@@ -1,6 +1,6 @@
-import type { JsonObject } from "../src/shared/json";
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createRunbookCreationProposal } from '../src/features/runbooks/authoring'
+import type { DbRow, FindManyArgs, UpsertArgs } from '../src/features/desktop/desktop-database-client'
 import { SqliteRunbookAuthoringProposalStore } from '../src/features/runbooks/desktop-runbook-authoring-proposal.store'
 
 describe('SqliteRunbookAuthoringProposalStore', () => {
@@ -24,13 +24,13 @@ describe('SqliteRunbookAuthoringProposalStore', () => {
         }],
       },
     })
-    const rows: Array<JsonObject> = []
+    const rows: DbRow[] = []
     const delegate = {
-      findMany: vi.fn().mockImplementation(() => Promise.resolve(rows)),
-      upsert: vi.fn().mockImplementation(({ create }: { create: JsonObject }) => {
-        rows.splice(0, rows.length, create)
-        return Promise.resolve(create)
-      }),
+      findMany: async ({ where }: FindManyArgs) => rows.filter((row) => row.incidentThreadId === where?.incidentThreadId),
+      upsert: async ({ create }: UpsertArgs) => {
+        rows.push(create)
+        return create
+      },
     }
     const store = new SqliteRunbookAuthoringProposalStore({
       runbookAuthoringProposal: delegate,
@@ -39,15 +39,12 @@ describe('SqliteRunbookAuthoringProposalStore', () => {
     await store.save(proposal)
     const restored = await store.list('incident-1')
 
-    expect(delegate.findMany).toHaveBeenCalledWith({
-      where: { incidentThreadId: 'incident-1' },
-      orderBy: { artifactVersion: 'asc' },
-    })
     expect(restored).toMatchObject([{
       id: 'proposal-v2',
       artifactId: 'artifact-1',
       artifactVersion: 2,
       parentProposalId: 'proposal-v1',
     }])
+    await expect(store.list('incident-2')).resolves.toEqual([])
   })
 })
