@@ -163,7 +163,7 @@
   "settings.telemetrySection.analyticsAmpDiagnostics": "Analytique et diagnostics",
   "settings.telemetrySection.anonymousUsageAndCrashReports": "Utilisation anonyme et rapports de plantage. Les mots de passe, les jetons et les adresses IP sont caviardés.",
   "settings.telemetrySection.changesTakeEffectAfterRestarting": "Les modifications prennent effet après le redémarrage de l'application.",
-  "settings.telemetrySection.couldNotLoadTelemetryStatus": "Impossible de charger l'etat de la telemetrie. Redemarrez l'application pour modifier ce parametre.",
+  "settings.telemetrySection.couldNotLoadTelemetryStatus": "Impossible de charger l'état de la télémétrie. Redémarrez l'application pour modifier ce paramètre.",
   "settings.telemetrySection.disable": "Désactiver",
   "settings.telemetrySection.enable": "Activer",
   "settings.telemetrySection.error": "Erreur",

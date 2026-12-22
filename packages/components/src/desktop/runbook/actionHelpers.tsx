@@ -1,7 +1,7 @@
 import type { JsonObject } from '../../json.types'
 import type { ReactNode } from "react";
 import { AlertCircle, Bot, Globe, Puzzle, Terminal, type LucideIcon } from "../../icons";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getSharedI18nInstance, useTranslation } from "@bitsentry-ce/i18n";
 import { previewRunbookLogFilter, resolveCatalogModel, resolveCatalogModelForProvider, validateRunbookLogFilterConfig } from "@bitsentry-ce/core";
 import { cn } from "../../lib/utils";
 import type {
@@ -75,7 +75,7 @@ export const ACTION_META: Record<SupportedActionType, ActionMeta> = {
     badgeCls: MUTED_BADGE_CLASS,
     placeholderKey: "runbooks.runbook.exampleSearchRecentErrors",
     fieldLabelKey: "runbooks.runbook.query",
-    fieldPlaceholderKey: "runbooks.runbook.isUnresolvedLevelError",
+    fieldPlaceholderKey: "runbooks.runbooks.isUnresolvedLevelError",
   },
 };
 
@@ -118,23 +118,26 @@ export function getActionMeta(type: RunbookActionType): ActionMeta {
   return ACTION_TYPE_SET.has(type as SupportedActionType) ? ACTION_META[type as SupportedActionType] : UNSUPPORTED_ACTION_META;
 }
 
-export function validateActionParameters(parameters: RunbookActionParameter[] | undefined): string[] {
+export function validateActionParameters(
+  parameters: RunbookActionParameter[] | undefined,
+  t: TranslationFn = getSharedI18nInstance().t,
+): string[] {
   if (parameters === undefined || parameters.length === 0) return [];
   const seenKeys = new Set<string>();
   const errors: string[] = [];
   parameters.forEach((parameter, index) => {
     const key = parameter.key.trim();
     if (key.length === 0) {
-      errors.push(`Parameter ${String(index + 1)} is missing a key.`);
+      errors.push(t("runbooks.runbook.parameterMissingKey", { number: index + 1 }));
       return;
     }
     if (!/^[a-zA-Z0-9_.-]+$/.test(key)) {
-      errors.push(`Parameter "${key}" can only use letters, numbers, dots, dashes, and underscores.`);
+      errors.push(t("runbooks.runbook.parameterKeyFormat", { key }));
     }
-    if (seenKeys.has(key)) errors.push(`Parameter key "${key}" is duplicated.`);
+    if (seenKeys.has(key)) errors.push(t("runbooks.runbook.parameterKeyDuplicated", { key }));
     else seenKeys.add(key);
     if (parameter.secure === true && parameter.defaultValue !== undefined && parameter.defaultValue.trim().length > 0) {
-      errors.push(`Secure parameter "${key}" cannot store a default value.`);
+      errors.push(t("runbooks.runbook.secureParameterNoDefault", { key }));
     }
   });
   return errors;
@@ -176,7 +179,7 @@ function summarizeExternalSourceAction(
 ): string {
   let sourceLabel = t("runbooks.runbook.noSourceSelected");
   if (action.sourceId !== undefined && action.sourceId.length > 0) {
-    sourceLabel = errorSourceLabelsById[action.sourceId] ?? `Missing source (${action.sourceId.slice(0, 8)})`;
+    sourceLabel = errorSourceLabelsById[action.sourceId] ?? t("runbooks.runbook.missingSource", { id: action.sourceId.slice(0, 8) });
   }
   const hasQuery = action.query !== undefined && action.query.length > 0;
   return hasQuery ? `${sourceLabel} - ${action.query}${suffix}` : `${sourceLabel}${suffix}`;
@@ -198,7 +201,7 @@ export function actionSummary(
 
   if (action.type === "shell") return `${action.command || t("runbooks.runbook.noCommandSet")}${suffix}`;
   if (action.type === "llm") return summarizeLlmAction(action, providerLabelsByKey, suffix, t);
-  if (action.type === "http") return `${action.method ?? "GET"} ${action.url || "(no URL)"}${suffix}`;
+  if (action.type === "http") return `${action.method ?? "GET"} ${action.url || t("runbooks.runbook.noUrlSet")}${suffix}`;
   if (action.type === "plugin") return summarizePluginAction(action, pluginDescriptors, suffix, t);
   if (action.type === "external_source") return summarizeExternalSourceAction(action, errorSourceLabelsById, suffix, t);
   return action.title || t("runbooks.runbook.unsupportedAction");
@@ -366,7 +369,7 @@ export function getRunbookActionRenderState(input: {
   return {
     modelBorderClass: input.modelDropdownOpen ? "border-primary/50" : "border-border",
     isMissingErrorSource,
-    parameterErrors: validateActionParameters(action.parameters),
+    parameterErrors: validateActionParameters(action.parameters, t),
     logFilterErrors: validateRunbookLogFilterConfig(action.logFilter),
     logFilterPreview: previewRunbookLogFilter(logFilterSample, action.logFilter),
     logFilterSample,

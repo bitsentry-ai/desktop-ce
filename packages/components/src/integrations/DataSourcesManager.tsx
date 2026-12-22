@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { Download, Pencil, Puzzle, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -72,33 +73,10 @@ const SYNC_STATUS_KEYS = new Map<string, string>([
   ["failed", "common.dataSourcesManager.lastSyncFailed"],
 ]);
 
-function normalizeSyncErrorMessage(message: string): string {
-  const normalized = message.trim();
-  if (normalized.length === 0) return "Unknown error";
-  if (/worker api error:\s*not found/i.test(normalized)) return "Worker service endpoint is unavailable.";
-  return normalized;
-}
-
-function toMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) return normalizeSyncErrorMessage(error.message);
-  if (typeof error === "object" && error !== null) {
-    if ("message" in error && typeof error.message === "string" && error.message.trim().length > 0) {
-      return normalizeSyncErrorMessage(error.message);
-    }
-    try {
-      return JSON.stringify(error);
-    } catch {
-      return "Unknown error";
-    }
-  }
-  if (typeof error === "string" && error.trim().length > 0) return normalizeSyncErrorMessage(error);
-  return "Unknown error";
-}
-
 function formatStoredSyncErrorMessage(error: unknown, t: Translate): string {
-  const message = toMessage(error);
-  if (message.trim().length === 0) return t("common.dataSourcesManager.unknownSyncError");
-  if (message === "Worker service endpoint is unavailable.") {
+  const message = getErrorMessage(error, "");
+  if (message.length === 0) return t("common.dataSourcesManager.unknownSyncError");
+  if (/worker api error:\s*not found/i.test(message)) {
     return t("common.dataSourcesManager.workerEndpointUnavailable");
   }
 
@@ -199,16 +177,22 @@ function readPluginSetupFieldDisplayValue(source: ErrorSourceRow, field: PluginD
   return field.control === "select" ? setupFieldDefaultValue(field) : "";
 }
 
+function setupFieldLabel(sourceType: string, field: PluginDataSourceSetupField, t: Translate): string {
+  return t(`common.dataSourceFields.${sourceType}.${field.key}.label`, { defaultValue: field.label });
+}
+
 function validateSetupFields(
   fields: PluginDataSourceSetupField[],
   values: Record<string, string>,
   skipPassword: boolean,
+  sourceType: string,
+  t: Translate,
 ): string | null {
   for (const field of fields) {
     if (!field.required || (skipPassword && field.control === "password")) continue;
     const raw = values[field.key] ?? setupFieldDefaultValue(field);
     const missing = field.control === "multiline_list" ? toProjectSlugs(raw).length === 0 : raw.trim().length === 0;
-    if (missing) return `${field.label} is required.`;
+    if (missing) return t("common.dataSourcesManager.fieldRequired", { field: setupFieldLabel(sourceType, field, t) });
   }
   return null;
 }
@@ -317,7 +301,7 @@ function PluginSetupFields({
         } else if (field.control === "multiline_list") {
           description = t("common.dataSourcesManager.separateMultipleValues");
         }
-        const label = t(`common.dataSourceFields.${sourceType}.${field.key}.label`, { defaultValue: field.label });
+        const label = setupFieldLabel(sourceType, field, t);
         const isSelect = field.control === "select" && field.options !== undefined;
         return (
           <div key={field.key} className="space-y-1">
@@ -519,8 +503,8 @@ export default function DataSourcesManager({
 
   function readCreateValidationError(trimmedName: string): string | null {
     if (trimmedName.length === 0) return t("common.dataSourcesManager.sourceNameRequired");
-    if (selectedProviderCard === null || selectedPlugin === null) return "Select an installed code plugin first.";
-    return validateSetupFields(selectedSetupFields, customSetupFieldValues, false);
+    if (selectedProviderCard === null || selectedPlugin === null) return t("common.dataSourcesManager.selectPluginFirst");
+    return validateSetupFields(selectedSetupFields, customSetupFieldValues, false, sourceType, t);
   }
 
   const createSource = async () => {
@@ -548,7 +532,7 @@ export default function DataSourcesManager({
       setAddDialogOpen(false);
       toast.success(t("common.dataSourcesManager.linkedSource", { name: trimmedName }));
     } catch (err) {
-      setDialogError(`Failed to link source: ${toMessage(err)}`);
+      setDialogError(t("common.dataSourcesManager.linkSourceFailed", { error: formatStoredSyncErrorMessage(err, t) }));
     }
   };
 
@@ -559,7 +543,7 @@ export default function DataSourcesManager({
       if (wasLastUsed) await updateSystemSettingsMutation.mutateAsync({ data: { lastUsedExternalSourceId: null } });
       toast.success(t("common.dataSourcesManager.removedSource", { name: source.name }));
     } catch (err) {
-      setStatus({ kind: "error", message: `Failed to remove source: ${toMessage(err)}` });
+      setStatus({ kind: "error", message: t("common.dataSourcesManager.removeSourceFailed", { error: formatStoredSyncErrorMessage(err, t) }) });
     }
   };
 
@@ -585,7 +569,7 @@ export default function DataSourcesManager({
     const plugin = findPluginDescriptorForSource(plugins, source);
     const setupFields = plugin?.metadata?.dataSource?.setupFields ?? [];
     const trimmedName = editName.trim();
-    const validationError = trimmedName.length === 0 ? t("common.dataSourcesManager.sourceNameRequired") : validateSetupFields(setupFields, editSetupFieldValues, true);
+    const validationError = trimmedName.length === 0 ? t("common.dataSourcesManager.sourceNameRequired") : validateSetupFields(setupFields, editSetupFieldValues, true, source.sourceType, t);
     if (validationError !== null) {
       setEditDialogError(validationError);
       return;
@@ -603,7 +587,7 @@ export default function DataSourcesManager({
       setEditDialogSource(null);
       toast.success(t("common.dataSourcesManager.updatedSource", { name: trimmedName }));
     } catch (err) {
-      setEditDialogError(`Failed to update source: ${toMessage(err)}`);
+      setEditDialogError(t("common.dataSourcesManager.updateSourceFailed", { error: formatStoredSyncErrorMessage(err, t) }));
     }
   };
 

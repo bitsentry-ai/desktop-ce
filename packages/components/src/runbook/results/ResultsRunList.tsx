@@ -24,7 +24,7 @@ function ResultRowDetail({ result }: { result: ResultsRunSummary }) {
       <span className="font-mono text-xs max-sm:hidden">
         {result.executionId.slice(0, 8)}
       </span>
-      <span className="sm:hidden">{shortRelativeTime(result.startedAt)}</span>
+      <span className="sm:hidden">{shortRelativeTime(result.startedAt, t)}</span>
       {duration !== null && ` · ${formatRunDuration(duration, t)}`}
     </div>
   );
@@ -37,13 +37,14 @@ function ResultStartedAt({
   formatDateTime: (iso: string) => string;
   result: ResultsRunSummary;
 }) {
+  const { t } = useTranslation();
   return (
     <time
       dateTime={result.startedAt}
       title={formatDateTime(result.startedAt)}
       className="hidden min-w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
-      {shortRelativeTime(result.startedAt)}
+      {shortRelativeTime(result.startedAt, t)}
     </time>
   );
 }

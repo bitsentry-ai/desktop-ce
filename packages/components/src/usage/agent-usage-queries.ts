@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { loadNamespaces, useTranslation } from "@bitsentry-ce/i18n";
 import { AGENT_PROVIDER_KEYS, type AgentUsageAccess, type AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 import { AGENT_USAGE_QUERY_KEY } from "../settings/codingAgentAccounts";
 
@@ -45,6 +45,8 @@ export function useAgentLimitsQuery(usage: AgentUsageApi | undefined, enabled: b
     retry: false,
     staleTime: LIMITS_STALE_MS,
     refetchOnWindowFocus: true,
-    queryFn: () => requireUsage(usage, unavailable).getLimits({ refresh: false }),
+    // The sidebar names the limit in words that otherwise load with the Usage page.
+    queryFn: () =>
+      Promise.all([requireUsage(usage, unavailable).getLimits({ refresh: false }), loadNamespaces(["usage"])]).then(([report]) => report),
   });
 }

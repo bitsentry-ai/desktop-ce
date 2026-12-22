@@ -10,5 +10,5 @@ const AppSettings = lazy(() =>
 );
 
 export default function App() {
-  return <DesktopRendererApp AppSettingsPage={AppSettings} />;
+  return <DesktopRendererApp AppSettingsPage={AppSettings} includeExtendedTourRoutes />;
 }

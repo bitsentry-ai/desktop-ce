@@ -80,13 +80,6 @@ function requireDesktopApi(): ReturnType<typeof getDesktopApi> & {
   };
 }
 
-const IDLE_TIMEOUT_PRESETS = [
-  { label: "15m", value: 15 },
-  { label: "30m", value: 30 },
-  { label: "60m", value: 60 },
-  { label: "None", value: 0 },
-] as const;
-
 export default function DesktopRunbookPage({
   ipcInvoke,
   captureDesktopAnalyticsEvent,
@@ -336,7 +329,10 @@ export default function DesktopRunbookPage({
         unresolvedGlobalKeys,
         resourcesFailed,
         onRetryResources: retryResources,
-        idleTimeoutPresets: IDLE_TIMEOUT_PRESETS,
+        idleTimeoutPresets: [15, 30, 60, 0].map((value) => ({
+          value,
+          label: value === 0 ? t("runbooks.runbook.noTimeout") : t("runbooks.runbooks.idleTimeoutMinutesShort", { count: value }),
+        })),
         onTitleChange: handleTitleChange,
         onTitleBlur: handleTitleBlur,
         onDescriptionChange: handleDescriptionChange,
