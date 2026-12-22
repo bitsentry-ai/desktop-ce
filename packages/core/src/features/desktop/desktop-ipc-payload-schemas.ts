@@ -309,6 +309,7 @@ export function createDesktopIpcPayloadValidator(
       auth: jsonInputObjectSchema,
     }),
     "plugins:clearStoredAuth": pluginIdSchema,
+    "plugins:removeDamaged": pluginIdSchema,
     "plugins:installFromArtifact": z.object({
       artifactBase64: z.string().min(1),
       installRoot: z.string().min(1).optional(),

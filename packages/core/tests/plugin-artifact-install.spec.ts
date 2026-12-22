@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
 
-import { createDesktopNodePluginRuntimeService } from '../src/features/plugins/node'
+import { createDesktopNodePluginRuntimeService, createDesktopPluginHandlers } from '../src/features/plugins/node'
+import { getErrorMessage } from '../src/shared/errors'
 import { afterEach, describe, expect, it } from 'vitest'
 
 describe('code plugin artifact installation', () => {
@@ -249,6 +250,44 @@ ${patch}
       })).rejects.toThrow('Unknown plugin')
     },
   )
+
+  it('lists damaged plugins with the reason, and removes only their own files', async () => {
+    const pluginsRoot = path.join(await createTempRoot(), 'plugins')
+    const files = {
+      'cut-off': 'exports.plugin = {',
+      'no-name': 'exports.plugin = { id: "no-name" }',
+      healthy: pluginArtifactSource({ pluginId: 'healthy', summary: 'pong' }),
+    }
+    for (const [id, source] of Object.entries(files)) {
+      await mkdir(path.join(pluginsRoot, id), { recursive: true })
+      await writeFile(path.join(pluginsRoot, id, 'plugin.js'), source)
+    }
+    await mkdir(path.join(pluginsRoot, 'empty'))
+    await mkdir(path.join(pluginsRoot, 'my-notes', 'drafts'), { recursive: true })
+    const handlers = createDesktopPluginHandlers(createDesktopNodePluginRuntimeService([path.dirname(pluginsRoot), pluginsRoot]))
+
+    expect((await handlers['plugins:list']()).damaged).toEqual([
+      { id: 'cut-off', reason: expect.stringContaining('Unexpected') },
+      { id: 'empty', reason: 'The file plugin.js is missing.' },
+      { id: 'no-name', reason: expect.stringMatching(/^name: /) },
+    ])
+
+    await writeFile(path.join(pluginsRoot, 'no-name', 'plugin.js'), pluginArtifactSource({ pluginId: 'no-name', summary: 'repaired' }))
+    for (const id of ['healthy', 'no-name', 'my-notes', '..', '.']) {
+      await expect(handlers['plugins:removeDamaged']({ pluginId: id })).rejects.toThrow('is not damaged')
+    }
+    for (const id of ['cut-off', 'empty']) await handlers['plugins:removeDamaged']({ pluginId: id })
+    expect((await handlers['plugins:list']()).damaged).toEqual([])
+    await expect(readdir(pluginsRoot)).resolves.toEqual(['healthy', 'my-notes', 'no-name'])
+  })
+
+  it('names the wrong field when a file is not a complete plugin', async () => {
+    const service = createDesktopNodePluginRuntimeService([path.join(await createTempRoot(), 'plugins')])
+    const refusal = await service.installFromArtifact({ artifactBase64: artifactBase64('exports.plugin = { id: "half" }') })
+      .catch((error: unknown) => error)
+
+    expect(getErrorMessage(refusal)).toMatch(/^name: /)
+  })
 
   it('rejects artifacts declaring an unsupported contract version during installation', async () => {
     const tempRoot = await createTempRoot()

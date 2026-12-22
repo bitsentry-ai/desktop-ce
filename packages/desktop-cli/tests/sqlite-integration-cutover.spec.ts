@@ -152,6 +152,17 @@ describe('SQLite integration runtime cutover', () => {
       expect(after.revision).not.toBe(before.revision)
     } finally { await f.close() }
   })
+
+  it('says so when another connection already has the name, and stores nothing', async () => {
+    const f = await fixture()
+    try {
+      const { connections } = createDesktopIntegrationStorage(f.db, f.secrets)
+      await connections.save(connection)
+      const copy = { ...connection, id: '80000000-0000-4000-8000-000000000009', name: 'KNOWLEDGE', auth: { ...connection.auth, accessToken: 'second-token' } }
+      await expect(connections.save(copy)).rejects.toThrow('A connection with that name already exists.')
+      expect(await connections.list()).toHaveLength(1)
+    } finally { await f.close() }
+  })
 })
 
 describe('SQLite customer reports', () => {

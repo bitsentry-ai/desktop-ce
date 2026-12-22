@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../shared/json";
+import { asRecord } from "../../shared/values";
 import { userInfo } from "node:os";
 import { linkedResourceInputSchema } from "./integration-resources";
 import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema } from "./customer-report-intake";
@@ -8,28 +8,18 @@ import { isInternalStoredAuthKey } from "./integration-store-keys";
 import type {
   DesktopPluginDescriptor,
   DesktopPluginExecutionRequest,
-  DesktopPluginFieldType,
   DesktopPluginInstallFromArtifactRequest,
 } from "./plugins.types";
 import {
   NOOP_DESKTOP_PLUGIN_STORED_AUTH_STORE,
   type DesktopPluginStoredAuthRecord,
-  type DesktopPluginStoredAuthValue,
   type DesktopPluginStoredAuthStore,
 } from "./desktop-plugin-auth-store";
-import { createDesktopNodePluginRuntimeService } from "./desktop-plugin-runtime.node";
+import { createDesktopNodePluginRuntimeService, parseStoredFieldValue } from "./desktop-plugin-runtime.node";
 import {
   fetchPluginIndex,
   installPluginFromIndex,
 } from "./desktop-plugin-index";
-
-function asPayloadRecord(payload: unknown): JsonObject {
-  if (payload !== null && typeof payload === "object" && !Array.isArray(payload)) {
-    return payload as JsonObject;
-  }
-
-  return {};
-}
 
 /** Stored-auth handlers take a caller-chosen id; internal BitSentry records are off limits. */
 function readStoredAuthPluginId(payload: unknown): string {
@@ -39,7 +29,7 @@ function readStoredAuthPluginId(payload: unknown): string {
 }
 
 function readRequiredPluginId(payload: unknown): string {
-  const pluginId = asPayloadRecord(payload).pluginId;
+  const pluginId = asRecord(payload).pluginId;
   if (typeof pluginId !== "string") {
     throw new Error("pluginId is required");
   }
@@ -52,33 +42,6 @@ function readRequiredPluginId(payload: unknown): string {
   return normalized;
 }
 
-function readRequiredName(payload: unknown): string {
-  const name = asPayloadRecord(payload).name;
-  if (typeof name !== "string" || name.trim().length === 0) {
-    throw new Error("name is required");
-  }
-
-  return name.trim();
-}
-
-function readOptionalIndexUrl(payload: unknown): string | undefined {
-  const indexUrl = asPayloadRecord(payload).indexUrl;
-  if (typeof indexUrl !== "string" || indexUrl.trim().length === 0) {
-    return undefined;
-  }
-
-  return indexUrl.trim();
-}
-
-function readAuthRecord(payload: unknown): JsonObject {
-  const auth = asPayloadRecord(payload).auth;
-  if (auth !== null && typeof auth === "object" && !Array.isArray(auth)) {
-    return auth as JsonObject;
-  }
-
-  return {};
-}
-
 function publicStoredAuth(
   plugin: DesktopPluginDescriptor,
   values: DesktopPluginStoredAuthRecord,
@@ -89,111 +52,6 @@ function publicStoredAuth(
     result[field.key] = values[field.key];
   }
   return result;
-}
-
-function normalizeStringAuthValue(
-  value: unknown,
-): DesktopPluginStoredAuthValue | undefined {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return undefined;
-  }
-
-  return value;
-}
-
-function normalizeNumberAuthValue(
-  value: unknown,
-): DesktopPluginStoredAuthValue | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return undefined;
-  }
-
-  const numeric = Number(value);
-  if (Number.isFinite(numeric)) {
-    return numeric;
-  }
-
-  return undefined;
-}
-
-function normalizeBooleanAuthValue(
-  value: unknown,
-): DesktopPluginStoredAuthValue | undefined {
-  if (typeof value === "boolean") {
-    return value;
-  }
-
-  if (value === "true") {
-    return true;
-  }
-
-  if (value === "false") {
-    return false;
-  }
-
-  return undefined;
-}
-
-function normalizeStringArrayItems(items: string[]): string[] | undefined {
-  if (items.length === 0) {
-    return undefined;
-  }
-
-  return items;
-}
-
-function normalizeStringArrayAuthValue(value: unknown): string[] | undefined {
-  if (Array.isArray(value)) {
-    return normalizeStringArrayItems(
-      value
-        .filter((item): item is string => typeof item === "string")
-        .map((item) => item.trim())
-        .filter((item) => item.length > 0),
-    );
-  }
-
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return undefined;
-  }
-
-  return normalizeStringArrayItems(
-    value
-      .split(/\r?\n|,/)
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0),
-  );
-}
-
-function normalizeJsonAuthValue(
-  value: unknown,
-): DesktopPluginStoredAuthValue | undefined {
-  try {
-    return JSON.parse(JSON.stringify(value)) as DesktopPluginStoredAuthValue;
-  } catch {
-    return undefined;
-  }
-}
-
-function normalizeStoredAuthValue(
-  fieldType: DesktopPluginFieldType,
-  value: unknown,
-): DesktopPluginStoredAuthValue | undefined {
-  switch (fieldType) {
-    case "string":
-      return normalizeStringAuthValue(value);
-    case "number":
-      return normalizeNumberAuthValue(value);
-    case "boolean":
-      return normalizeBooleanAuthValue(value);
-    case "string_array":
-      return normalizeStringArrayAuthValue(value);
-    case "json":
-      return normalizeJsonAuthValue(value);
-  }
 }
 
 function localSubmitter(): string {
@@ -250,7 +108,12 @@ export function createDesktopPluginHandlers(
     },
     "plugins:list": () => Promise.resolve({
       data: service.listPlugins(),
+      damaged: service.getDamagedPlugins().map(({ id, reason }) => ({ id, reason })),
     }),
+    "plugins:removeDamaged": async (payload: unknown) => {
+      await service.removeDamagedPlugin(readRequiredPluginId(payload));
+      return { ok: true };
+    },
     "plugins:get": (payload: unknown) => {
       const pluginId = readRequiredPluginId(payload);
 
@@ -274,34 +137,22 @@ export function createDesktopPluginHandlers(
         throw new Error(`Unknown plugin: ${pluginId}`);
       }
 
-      const auth = readAuthRecord(payload);
-      const allowedKeys = new Set(plugin.auth.fields.map((field) => field.key));
-      const normalized: DesktopPluginStoredAuthRecord = {};
+      const auth = asRecord(asRecord(payload).auth);
       const existing = await storedAuthStore.get(pluginId);
+      const next: DesktopPluginStoredAuthRecord = {};
       for (const field of plugin.auth.fields) {
-        if (field.secret === true && existing[field.key] !== undefined) {
-          normalized[field.key] = existing[field.key];
-        }
-      }
-      for (const [key, value] of Object.entries(auth)) {
-        if (!allowedKeys.has(key)) {
-          continue;
-        }
-
-        const field = plugin.auth.fields.find((entry) => entry.key === key);
-        if (field === undefined) {
-          continue;
-        }
-
-        const normalizedValue = normalizeStoredAuthValue(field.type, value);
-        if (normalizedValue !== undefined) {
-          normalized[key] = normalizedValue;
+        const value = auth[field.key] ?? "";
+        if (typeof value !== "string" || value.trim() !== "") {
+          parseStoredFieldValue(field, value);
+          next[field.key] = value;
+        } else if (field.secret === true && existing[field.key] !== undefined) {
+          next[field.key] = existing[field.key];
         }
       }
 
       return publicStoredAuth(
         plugin,
-        await storedAuthStore.set(pluginId, normalized),
+        await storedAuthStore.set(pluginId, next),
       );
     },
     "plugins:clearStoredAuth": async (payload: unknown) => {
@@ -315,9 +166,7 @@ export function createDesktopPluginHandlers(
         payload as DesktopPluginInstallFromArtifactRequest,
       ),
     "plugins:listAvailable": async (payload: unknown) => {
-      const { entries, indexUrl } = await fetchPluginIndex(
-        readOptionalIndexUrl(payload),
-      );
+      const { entries, indexUrl } = await fetchPluginIndex((payload as { indexUrl?: string }).indexUrl);
 
       return {
         indexUrl,
@@ -327,12 +176,10 @@ export function createDesktopPluginHandlers(
         })),
       };
     },
-    "plugins:installFromIndex": (payload: unknown) =>
-      installPluginFromIndex({
-        runtime: service,
-        name: readRequiredName(payload),
-        indexUrl: readOptionalIndexUrl(payload),
-      }),
+    "plugins:installFromIndex": (payload: unknown) => {
+      const { name, indexUrl } = payload as { name: string; indexUrl?: string };
+      return installPluginFromIndex({ runtime: service, name, indexUrl });
+    },
     "plugins:execute": (payload: unknown) =>
       service.executeAction(payload as DesktopPluginExecutionRequest),
   };

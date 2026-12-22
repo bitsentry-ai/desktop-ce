@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import {
@@ -33,18 +34,6 @@ async function readFileAsBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-function toMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-
-  if (typeof error === "string" && error.trim().length > 0) {
-    return error;
-  }
-
-  return "Install failed.";
-}
-
 export default function InstallPluginDialog({
   open,
   onOpenChange,
@@ -68,7 +57,7 @@ export default function InstallPluginDialog({
           toast.success(t("common.dataSourcesManager.installSuccess"));
         },
         onError: (error: unknown) => {
-          toast.error(toMessage(error));
+          toast.error(t("common.dataSourcesManager.installFailed", { reason: getErrorMessage(error) }));
         },
         onSettled: () => {
           setPendingName(null);
@@ -90,11 +79,11 @@ export default function InstallPluginDialog({
           setSelectedFile(null);
         },
         onError: (error: unknown) => {
-          toast.error(toMessage(error));
+          toast.error(t("common.dataSourcesManager.installFileFailed", { reason: getErrorMessage(error) }));
         },
       });
     } catch (error) {
-      toast.error(toMessage(error));
+      toast.error(t("common.dataSourcesManager.installFileFailed", { reason: getErrorMessage(error) }));
     }
   }
 

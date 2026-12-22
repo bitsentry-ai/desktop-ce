@@ -19,6 +19,7 @@ export const DESKTOP_RPC_CHANNELS = [
   'plugins:updateStoredAuth',
   'plugins:clearStoredAuth',
   'plugins:installFromArtifact',
+  'plugins:removeDamaged',
   'plugins:listAvailable',
   'plugins:installFromIndex',
   'plugins:execute',

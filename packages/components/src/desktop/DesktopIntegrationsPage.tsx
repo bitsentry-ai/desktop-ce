@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
 import { Plug } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import DashboardLayout from "../layout/DashboardLayout";
-import { IntegrationConnectionsPanel, type IntegrationConnectionsPort } from "../integrations/IntegrationConnectionsPanel";
+import { IntegrationConnectionInputError, IntegrationConnectionsPanel, type IntegrationConnectionsPort } from "../integrations/IntegrationConnectionsPanel";
 import { useBitsentryServices } from "../services/context";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/empty-state";
@@ -17,8 +18,14 @@ export default function DesktopIntegrationsPage() {
   const { plugins } = useBitsentryServices();
   let service: IntegrationConnectionsPort | null = null;
   if (plugins?.listConnections && plugins.saveConnection && plugins.removeConnection) {
+    const saveConnection = plugins.saveConnection.bind(plugins);
     service = {
-      list: plugins.listConnections.bind(plugins), listPlugins: plugins.list.bind(plugins), save: plugins.saveConnection.bind(plugins), remove: plugins.removeConnection.bind(plugins),
+      list: plugins.listConnections.bind(plugins), listPlugins: plugins.list.bind(plugins), remove: plugins.removeConnection.bind(plugins),
+      save: (input) => saveConnection(input).catch((error: unknown) => {
+        const reason = getErrorMessage(error);
+        // The plugin SDK refuses with a bare code such as invalid_configuration; the panel's own text says more.
+        throw /^[a-z_]+$/.test(reason) ? error : new IntegrationConnectionInputError(reason);
+      }),
     };
   }
   return (

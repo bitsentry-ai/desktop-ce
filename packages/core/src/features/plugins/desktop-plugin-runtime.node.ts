@@ -1,4 +1,5 @@
 import { jsonInputObjectSchema, jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue } from "../../shared/json";
+import { getErrorMessage } from "../../shared/errors";
 import { refreshLinkedIntegrationResource, type LinkedResourceInput, StoredIntegrationResources, extractIntegrationResources } from "./integration-resources";
 import { IntegrationOperationService } from "./integration-operations";
 import { CustomerReportIntakeService } from "./customer-report-intake-service";
@@ -6,7 +7,6 @@ import { StoredIntegrationOperations } from "./integration-operation-store";
 import { type IntegrationConnectionStorage, IntegrationConnectionStore } from "./integration-connection-store";
 import { applyIntegrationDestinationPolicy, describeIntegrationConnection, type DesktopIntegrationConnectionInput, type IntegrationConnection, type IntegrationConnectionInput } from "./integration-connections";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -20,9 +20,7 @@ import type {
   DesktopPluginInstallResult,
 } from "./plugins.types";
 import {
-  assertPluginPersistenceContract,
   assertSupportedPluginContractVersion,
-  desktopCodePluginSchema,
   desktopPluginInstallFromArtifactRequestSchema,
   desktopPluginInstallFromArtifactResultSchema,
   toPluginDescriptor,
@@ -32,29 +30,14 @@ import {
   type DesktopPluginStoredAuthRecord,
   type DesktopPluginStoredAuthStore,
 } from "./desktop-plugin-auth-store";
-import { loadDesktopLocalPlugins } from "./load-desktop-local-plugins";
+import { loadDesktopLocalPlugins, readPluginFile } from "./load-desktop-local-plugins";
 import {
   DesktopPluginRegistry,
   DesktopPluginRuntimeService,
+  type DamagedDesktopPlugin,
   type DesktopPluginExecutionPolicy,
   type DesktopPluginLoadError,
 } from "./desktop-plugin-registry";
-
-const localRequirePath = typeof __filename === "string" ? __filename : path.join(process.cwd(), "package.json");
-const localRequire = createRequire(localRequirePath);
-
-function readTrimmedString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const normalized = value.trim();
-  if (normalized.length > 0) {
-    return normalized;
-  }
-
-  return undefined;
-}
 
 function resolvePluginInstallPath(
   installRoot: string,
@@ -84,39 +67,16 @@ async function installPluginFromArtifact(input: {
     const entryPath = path.join(tempRoot, "plugin.js");
     await writeFile(entryPath, input.artifact);
 
-    const modulePath = localRequire.resolve(entryPath);
-    Reflect.deleteProperty(localRequire.cache, modulePath);
-    const moduleExports = localRequire(modulePath) as unknown;
-    let rawPlugin = moduleExports;
-    if (
-      moduleExports !== null &&
-      typeof moduleExports === "object" &&
-      "plugin" in moduleExports
-    ) {
-      rawPlugin = (moduleExports as { plugin?: unknown }).plugin;
-    } else if (
-      moduleExports !== null &&
-      typeof moduleExports === "object" &&
-      "default" in moduleExports
-    ) {
-      rawPlugin = (moduleExports as { default?: unknown }).default;
-    }
+    const plugin = readPluginFile(entryPath);
+    assertSupportedPluginContractVersion(toPluginDescriptor(plugin));
 
-    const parsedPlugin = desktopCodePluginSchema.parse(rawPlugin);
-    assertPluginPersistenceContract(parsedPlugin);
-    assertSupportedPluginContractVersion(toPluginDescriptor(parsedPlugin));
-    const pluginId = readTrimmedString(parsedPlugin.id);
-    if (pluginId === undefined) {
-      throw new Error("Downloaded code plugin is missing a valid id.");
-    }
-
-    const installedPath = resolvePluginInstallPath(input.installRoot, pluginId);
+    const installedPath = resolvePluginInstallPath(input.installRoot, plugin.id);
     await rm(installedPath, { recursive: true, force: true });
     await mkdir(installedPath, { recursive: true });
     await writeFile(path.join(installedPath, "plugin.js"), input.artifact);
 
     return {
-      pluginId,
+      pluginId: plugin.id,
       installedPath,
       extractedEntryPath: "plugin.js",
     };
@@ -196,7 +156,8 @@ function parseStoredStringField(field: DesktopPluginFieldDefinition, rawValue: u
   return rawValue;
 }
 
-function parseStoredFieldValue(
+/** Converts a stored value to its field's type. Throws an error that names the field when it does not fit. */
+export function parseStoredFieldValue(
   field: DesktopPluginFieldDefinition,
   rawValue: unknown,
 ): JsonValue {
@@ -329,8 +290,8 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
   private reloadRegistry(): void {
     const loadErrors: DesktopPluginLoadError[] = [];
     const loadedPlugins = loadDesktopLocalPlugins(this.localPluginDirectories, {
-      onError: (error) => {
-        loadErrors.push(error);
+      onError: ({ entryPath, cause }) => {
+        loadErrors.push({ entryPath, message: getErrorMessage(cause) });
       },
     });
     this.registry = new DesktopPluginRegistry(
@@ -354,6 +315,26 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
 
   override getPluginLoadErrors(): DesktopPluginLoadError[] {
     return [...this.loadErrors];
+  }
+
+  override getDamagedPlugins(): DamagedDesktopPlugin[] {
+    const roots = new Set(this.localPluginDirectories.map((directory) => path.resolve(directory)));
+    return this.loadErrors.map(({ entryPath, message }) => {
+      // The plugin's own folder or file is the one directly inside the nearest plugin directory.
+      let installedPath = path.resolve(entryPath);
+      while (!roots.has(path.dirname(installedPath))) installedPath = path.dirname(installedPath);
+      return { id: path.basename(installedPath), reason: message, installedPath };
+    });
+  }
+
+  /** Deletes only the plugin's own files. Its settings, connections and logins are kept for the next install. */
+  override async removeDamagedPlugin(id: string): Promise<void> {
+    // The CLI writes to the same folder, so the plugin may have been repaired since the last load.
+    this.reloadRegistry();
+    const damaged = this.getDamagedPlugins().find((plugin) => plugin.id === id);
+    if (damaged === undefined) throw new Error(`Plugin "${id}" is not damaged.`);
+    await rm(damaged.installedPath, { recursive: true, force: true });
+    this.reloadRegistry();
   }
 
   override async installFromArtifact(

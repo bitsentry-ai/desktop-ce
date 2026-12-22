@@ -16,7 +16,8 @@ export type LoadedDesktopCodePlugin = {
 };
 
 type LoadDesktopLocalPluginsOptions = {
-  onError?: (error: DesktopPluginLoadError) => void;
+  /** The cause is for the runtime, which words it. This file must load in plain Node, so it cannot import that helper. */
+  onError?: (error: DesktopPluginLoadError & { cause: unknown }) => void;
 };
 
 function resolveWorkspaceRoot(): string {
@@ -38,6 +39,19 @@ function resolveWorkspaceRoot(): string {
   }
 
   return workspaceRoot;
+}
+
+/** Runs a plugin file and checks what it exports. The installer uses it too, so what installs also loads. */
+export function readPluginFile(entryPath: string): pluginSdk.DesktopCodePlugin {
+  Reflect.deleteProperty(localRequire.cache, localRequire.resolve(entryPath));
+  const plugin = readPluginExport(localRequire(entryPath));
+  try {
+    pluginSdk.assertPluginPersistenceContract(plugin);
+  } catch (error) {
+    // The SDK gives only a bare code here.
+    throw new Error("metadata.persistence: The connection settings of this plugin are not complete", { cause: error });
+  }
+  return plugin;
 }
 
 function readPluginExport(moduleExports: unknown): pluginSdk.DesktopCodePlugin {
@@ -71,7 +85,10 @@ function findPluginEntryPath(directory: string, entryName: string): string | und
     path.join(directory, entryName, "plugin.js"),
     path.join(directory, entryName, "dist", "plugin.js"),
   ];
-  return candidateEntryPaths.find((entryPath) => fs.existsSync(entryPath));
+  const existing = candidateEntryPaths.find((entryPath) => fs.existsSync(entryPath));
+  // An install that stopped halfway leaves an empty folder. Any other folder without a plugin file is not ours.
+  if (existing === undefined && fs.readdirSync(path.join(directory, entryName)).length === 0) return candidateEntryPaths[0];
+  return existing;
 }
 
 function collectPluginEntryPaths(directory: string): string[] {
@@ -108,10 +125,8 @@ function loadPluginEntry(entryPath: string, workspaceRoot: string): LoadedDeskto
   const pluginRoot = path.dirname(entryPath);
   const relativePluginRoot = path.relative(workspaceRoot, pluginRoot);
 
-  Reflect.deleteProperty(localRequire.cache, localRequire.resolve(entryPath));
-  const moduleExports = localRequire(entryPath) as unknown;
-  const plugin = readPluginExport(moduleExports);
-  pluginSdk.assertPluginPersistenceContract(plugin);
+  if (!fs.existsSync(entryPath)) throw new Error("The file plugin.js is missing.");
+  const plugin = readPluginFile(entryPath);
   let referenceRepositoryPath = relativePluginRoot;
   if (plugin.referenceRepositoryPath !== undefined) {
     referenceRepositoryPath = plugin.referenceRepositoryPath;
@@ -140,7 +155,7 @@ export function loadDesktopLocalPlugins(
         plugins.push(loadPluginEntry(entryPath, workspaceRoot));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        options?.onError?.({ entryPath, message });
+        options?.onError?.({ entryPath, message, cause: error });
         console.error(
           `[desktop-plugin-loader] Failed to load code plugin at ${entryPath}: ${message}`,
         );
