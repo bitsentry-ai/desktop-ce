@@ -85,7 +85,7 @@ export class AgentAccountsService {
     if (binaryPath === null) return base
     let access: ProviderAccess
     try {
-      access = await this.readAccess(provider, binaryPath, base.signedIn)
+      access = await this.readAccess(provider, binaryPath, probe)
     } catch (error) {
       log.warn('[agent-accounts] Could not read account status', { provider, error: error instanceof Error ? error.name : 'unknown' })
       return { ...base, notice: { code: 'account_status_unknown' } }
@@ -133,7 +133,7 @@ export class AgentAccountsService {
   private async readAccess(
     provider: AgentProviderKey,
     binaryPath: string,
-    probeSignedIn: boolean | null,
+    probe: CLIProbeResult,
   ): Promise<ProviderAccess> {
     const run = this.options.runCommand
     if (provider === 'claude_code') {
@@ -146,9 +146,9 @@ export class AgentAccountsService {
       return { details, canSignIn: true, canSignOut: true }
     }
     if (provider === 'opencode') {
-      return { details: await readOpenCodeAccount(run, binaryPath), canSignIn: false, canSignOut: false }
+      return { details: await readOpenCodeAccount(run, binaryPath, probe.version), canSignIn: false, canSignOut: false }
     }
-    return { details: antigravityDetails(probeSignedIn), canSignIn: false, canSignOut: false }
+    return { details: antigravityDetails(signedInFromProbe(probe)), canSignIn: false, canSignOut: false }
   }
 
   private signInDriver(provider: AgentProviderKey, binaryPath: string): SignInFlowDriver | null {

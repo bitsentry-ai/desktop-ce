@@ -1,16 +1,17 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { SecureRedactor } from "@bitsentry-ce/core/features/runbooks/shared";
+import { resolveProviderBaseUrl } from '@bitsentry-ce/coding-agents/agent-llm-adapter.service'
 
-/** `keyOwner` names the provider in the error for a missing key. Providers without it list their models without a key. */
-const PROVIDERS = {
-  groq: { root: 'https://api.groq.com/openai/v1', keyOwner: 'Groq' },
-  kilocode: { root: 'https://api.kilo.ai/api/gateway', keyOwner: null },
-  openai: { root: 'https://api.openai.com/v1', keyOwner: 'OpenAI' },
-  anthropic: { root: 'https://api.anthropic.com', keyOwner: 'Anthropic' },
-  gemini: { root: 'https://generativelanguage.googleapis.com', keyOwner: 'Gemini' },
-  openrouter: { root: 'https://openrouter.ai/api/v1', keyOwner: null },
+const PROVIDER_NAMES = {
+  groq: 'Groq',
+  kilocode: 'Kilo Code',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  gemini: 'Gemini',
+  openrouter: 'OpenRouter',
 }
-type DesktopManagedLlmProviderKey = keyof typeof PROVIDERS
+
+type DesktopManagedLlmProviderKey = keyof typeof PROVIDER_NAMES
 
 interface DesktopManagedLlmListModelsResult {
   providerKey: DesktopManagedLlmProviderKey
@@ -34,12 +35,6 @@ function readArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-function trimTrailingSlash(value: string): string {
-  let end = value.length
-  while (end > 0 && value[end - 1] === '/') end -= 1
-  return value.slice(0, end)
-}
-
 function dedupeModels(models: string[]): string[] {
   return Array.from(new Set(models.map((model) => model.trim()).filter(Boolean)))
     .sort((left, right) => left.localeCompare(right))
@@ -48,7 +43,7 @@ function dedupeModels(models: string[]): string[] {
 function normalizeProviderKey(value: string): DesktopManagedLlmProviderKey | null {
   const normalized = value.trim().toLowerCase()
   if (normalized === 'grok') return 'groq'
-  return Object.hasOwn(PROVIDERS, normalized) ? normalized as DesktopManagedLlmProviderKey : null
+  return Object.hasOwn(PROVIDER_NAMES, normalized) ? normalized as DesktopManagedLlmProviderKey : null
 }
 
 function readErrorMessage(rawBody: string, fallback: string): string {
@@ -64,15 +59,15 @@ function readErrorMessage(rawBody: string, fallback: string): string {
 
 async function fetchJson(
   url: string,
-  init: RequestInit,
-  fallbackError: string,
+  headers: Record<string, string>,
+  providerName: string,
 ): Promise<JsonObject> {
   const response = await fetch(url, {
-    ...init,
+    headers,
     signal: AbortSignal.timeout(20_000),
   })
   const rawBody = await response.text().catch(() => '')
-  if (!response.ok) throw new Error(readErrorMessage(rawBody, fallbackError))
+  if (!response.ok) throw new Error(readErrorMessage(rawBody, `Failed to load ${providerName} models`))
   if (rawBody.length === 0) return {}
   try {
     return readRecord(JSON.parse(rawBody)) ?? {}
@@ -81,17 +76,20 @@ async function fetchJson(
   }
 }
 
-async function listGeminiModels(rootUrl: string, apiKey: string): Promise<string[]> {
-  const root = rootUrl.replace(/\/v1beta$/i, '')
+async function listGeminiModels(baseUrl: string, apiKey: string): Promise<string[]> {
   const models: string[] = []
   let nextPageToken = ''
   let attempts = 0
 
   while (attempts < 20) {
     attempts += 1
-    let url = `${root}/v1beta/models?pageSize=1000&key=${encodeURIComponent(apiKey)}`
-    if (nextPageToken.length > 0) url += `&pageToken=${encodeURIComponent(nextPageToken)}`
-    const payload = await fetchJson(url, { method: 'GET' }, 'Failed to load Gemini models')
+    const query = new URLSearchParams({ pageSize: '1000' })
+    if (nextPageToken.length > 0) query.set('pageToken', nextPageToken)
+    const payload = await fetchJson(
+      `${baseUrl}/v1beta/models?${query.toString()}`,
+      { 'x-goog-api-key': apiKey },
+      PROVIDER_NAMES.gemini,
+    )
     for (const entry of readArray(payload.models)) {
       const model = readRecord(entry)
       const methods = readArray(model?.supportedGenerationMethods).map(readString)
@@ -106,8 +104,7 @@ async function listGeminiModels(rootUrl: string, apiKey: string): Promise<string
   return models
 }
 
-async function listAnthropicModels(rootUrl: string, apiKey: string): Promise<string[]> {
-  const root = rootUrl.replace(/\/v1$/i, '')
+async function listAnthropicModels(baseUrl: string, apiKey: string): Promise<string[]> {
   const models: string[] = []
   let afterId = ''
   let attempts = 0
@@ -117,15 +114,9 @@ async function listAnthropicModels(rootUrl: string, apiKey: string): Promise<str
     const query = new URLSearchParams({ limit: '1000' })
     if (afterId.length > 0) query.set('after_id', afterId)
     const payload = await fetchJson(
-      `${root}/v1/models?${query.toString()}`,
-      {
-        method: 'GET',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-      },
-      'Failed to load Anthropic models',
+      `${baseUrl}/v1/models?${query.toString()}`,
+      { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      PROVIDER_NAMES.anthropic,
     )
     for (const entry of readArray(payload.data)) {
       const modelId = readString(readRecord(entry)?.id)
@@ -141,11 +132,11 @@ async function listAnthropicModels(rootUrl: string, apiKey: string): Promise<str
 
 async function loadProviderModels(
   providerKey: DesktopManagedLlmProviderKey,
-  root: string,
+  baseUrl: string,
   apiKey: string,
 ): Promise<string[]> {
-  if (providerKey === 'gemini') return listGeminiModels(root, apiKey)
-  if (providerKey === 'anthropic') return listAnthropicModels(root, apiKey)
+  if (providerKey === 'gemini') return listGeminiModels(baseUrl, apiKey)
+  if (providerKey === 'anthropic') return listAnthropicModels(baseUrl, apiKey)
 
   const headers: Record<string, string> = {}
   if (apiKey.length > 0) {
@@ -155,7 +146,7 @@ async function loadProviderModels(
       headers['X-Title'] = 'BitSentry Desktop'
     }
   }
-  const payload = await fetchJson(`${root}/models`, { method: 'GET', headers }, 'Failed to load model list')
+  const payload = await fetchJson(`${baseUrl}/models`, headers, PROVIDER_NAMES[providerKey])
   return readArray(payload.data).map((entry) => readString(readRecord(entry)?.id))
 }
 
@@ -167,11 +158,11 @@ async function listDesktopManagedModels(
   const providerKey = normalizeProviderKey(rawProviderKey)
   if (providerKey === null) throw new Error(`Unknown provider: ${rawProviderKey}`)
 
-  const { root, keyOwner } = PROVIDERS[providerKey]
-  if (keyOwner !== null && apiKey.length === 0) throw new Error(`${keyOwner} API key is required`)
-
+  if (apiKey.length === 0 && providerKey !== 'kilocode' && providerKey !== 'openrouter') {
+    throw new Error(`${PROVIDER_NAMES[providerKey]} API key is required`)
+  }
   const models = dedupeModels(
-    await loadProviderModels(providerKey, trimTrailingSlash(baseUrl.length > 0 ? baseUrl : root), apiKey)
+    await loadProviderModels(providerKey, resolveProviderBaseUrl(providerKey, baseUrl), apiKey)
       .catch((error: unknown) => {
         // A provider can repeat the key that it refused.
         const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])

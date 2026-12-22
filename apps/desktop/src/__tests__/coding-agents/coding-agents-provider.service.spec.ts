@@ -362,9 +362,7 @@ describe("CodingAgentsProviderService", () => {
 
     const first = service.listModels('opencode')
     const second = service.listModels('opencode')
-    await Promise.resolve()
-
-    expect(execFileMock).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => { expect(execFileMock).toHaveBeenCalledTimes(1) })
     completeModelsCommand?.('opencode/big-pickle\n')
     await expect(Promise.all([first, second])).resolves.toEqual([
       ['opencode/big-pickle'],

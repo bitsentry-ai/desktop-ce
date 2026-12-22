@@ -1,3 +1,4 @@
+import { agentProviderKeySchema } from '@bitsentry-ce/agent-providers'
 import type { CLIProbeResult, LocalAiProviderKey, LocalAiSettings } from './types.js'
 import type { DoctorResult } from './cli-probe.service.js'
 
@@ -23,16 +24,10 @@ export type CodingAgentsIpcMain = {
   removeHandler(channel: string): void
 }
 
-function isLocalAiProvider(value: unknown): value is LocalAiProviderKey {
-  switch (value) {
-    case 'claude_code':
-    case 'codex':
-    case 'opencode':
-    case 'antigravity':
-      return true
-    default:
-      return false
-  }
+function readProvider(value: unknown): LocalAiProviderKey {
+  const provider = agentProviderKeySchema.safeParse(value)
+  if (!provider.success) throw new Error(`Invalid provider: ${String(value)}`)
+  return provider.data
 }
 
 export function registerCodingAgentsHandlers(
@@ -51,34 +46,22 @@ export function registerCodingAgentsHandlers(
   })
 
   ipcMain.handle('bitsentry:llm:local:probe', async (_event, provider: unknown) => {
-    if (!isLocalAiProvider(provider)) {
-      throw new Error(`Invalid provider: ${String(provider)}`)
-    }
-    return localAiProvider.probe(provider)
+    return localAiProvider.probe(readProvider(provider))
   })
 
   ipcMain.handle('bitsentry:llm:local:detectBinary', async (_event, provider: unknown, preferredBinaryPath?: unknown) => {
-    if (!isLocalAiProvider(provider)) {
-      throw new Error(`Invalid provider: ${String(provider)}`)
-    }
     return localAiProvider.detect(
-      provider,
-      resolvePreferredBinaryPath(preferredBinaryPath),
+      readProvider(provider),
+      typeof preferredBinaryPath === 'string' ? preferredBinaryPath : undefined,
     )
   })
 
   ipcMain.handle('bitsentry:llm:local:listModels', async (_event, provider: unknown) => {
-    if (!isLocalAiProvider(provider)) {
-      throw new Error(`Invalid provider: ${String(provider)}`)
-    }
-    return localAiProvider.listModels(provider)
+    return localAiProvider.listModels(readProvider(provider))
   })
 
   ipcMain.handle('bitsentry:llm:local:doctor', async (_event, provider: unknown) => {
-    if (!isLocalAiProvider(provider)) {
-      throw new Error(`Invalid provider: ${String(provider)}`)
-    }
-    return localAiProvider.runDoctor(provider)
+    return localAiProvider.runDoctor(readProvider(provider))
   })
 }
 
@@ -89,12 +72,4 @@ export function unregisterCodingAgentsHandlers(ipcMain: CodingAgentsIpcMain): vo
   ipcMain.removeHandler('bitsentry:llm:local:detectBinary')
   ipcMain.removeHandler('bitsentry:llm:local:listModels')
   ipcMain.removeHandler('bitsentry:llm:local:doctor')
-}
-
-function resolvePreferredBinaryPath(value: unknown): string | undefined {
-  if (typeof value === 'string') {
-    return value
-  }
-
-  return undefined
 }

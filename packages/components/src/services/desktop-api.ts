@@ -39,6 +39,7 @@ export type DesktopCliProbeResult = {
   status: "ready" | "error" | "warning";
   errorKind?: string;
   message?: string;
+  replacementPath?: string;
 };
 
 export type DesktopNativeDialogFilter = {
