@@ -31,6 +31,7 @@ import {
   type TemplateResolutionResult,
   type TemplateSecureValueMode,
 } from "./resolver";
+import { currentProcessOwner } from "../../shared/process-owner";
 import { executeShellCommandTool, shellTimeoutNote } from "../agent-runtime/capabilities/execute-shell-command.capability";
 import {
   OrchestrationError,
@@ -601,7 +602,7 @@ export class RunbookExecutionService {
     (payload: RunbookExecutionServiceEvent) => void
   >();
   private readonly httpTimeoutMs: number;
-  private readonly runtimeOwnerId = `${String(process.pid)}:${randomUUID()}`;
+  private readonly runtimeOwnerId = `${currentProcessOwner()}:${randomUUID()}`;
   private readonly edition: RunbookExecutionEdition;
 
   constructor(
