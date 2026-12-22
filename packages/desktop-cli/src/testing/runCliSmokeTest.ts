@@ -363,7 +363,7 @@ async function assertTimedOutExecution(
       '--wait',
       '--timeout-ms',
       '250',
-    ])
+    ], 4)
   } finally {
     await writeFile(path.join(tempRoot, 'timeout-release'), '')
   }
@@ -540,6 +540,65 @@ async function assertDetachedExecutionFlow(
   }
 }
 
+/** Kills the process that runs a runbook. Its command must stop, and the run must not stay "running". */
+async function assertForceKilledExecution(
+  context: CliTestContext,
+  tempRoot: string,
+): Promise<void> {
+  // Its own profile, or a worker of an earlier run that still lives can be the one that runs this command.
+  const userDataDir = path.join(tempRoot, 'force-kill-user-data')
+  const ticksPath = path.join(tempRoot, 'force-kill-ticks')
+  const runbookId = await context.importSingleRunbook(userDataDir, tempRoot, 'force-kill', {
+    title: 'force-kill',
+    actions: [{
+      type: 'shell',
+      title: 'force-kill',
+      command: await context.createNodeCommand(
+        tempRoot,
+        'force-kill',
+        [
+          "const { appendFileSync } = require('node:fs')",
+          "const { spawn } = require('node:child_process')",
+          "if (process.argv[3] === undefined) spawn(process.execPath, [__filename, process.argv[2], 'child'], { stdio: 'inherit' })",
+          "setInterval(() => appendFileSync(process.argv[2], process.argv[3] ?? 'p'), 50)",
+          'setTimeout(() => process.exit(), 60000)',
+        ].join('\n'),
+        [ticksPath],
+      ),
+    }],
+  })
+  const started = asCliJson(
+    await context.runCliJson(userDataDir, ['runbooks', 'execute', '--runbook-id', runbookId]),
+    'Force-kill execution response',
+  )
+  const readTicks = async (): Promise<string> => await readFile(ticksPath, 'utf-8').catch(() => '')
+  const deadline = Date.now() + 20_000
+  while (!(await readTicks()).includes('child')) {
+    if (Date.now() > deadline) throw new Error('The command of the force-kill runbook did not start')
+    await context.sleep(100)
+  }
+
+  process.kill(Number(started.workerPid), 'SIGKILL')
+  const execution = asCliJson(
+    await context.runCliJson(userDataDir, [
+      'runbooks',
+      'get-execution',
+      '--execution-id',
+      getRequiredStringField(started, 'executionId', 'Force-kill execution response'),
+    ]),
+    'Force-killed execution',
+  )
+  if (execution.status !== 'failed' || execution.completionReason !== 'app_shutdown') {
+    throw new Error(`Expected an interrupted execution after the kill, received ${String(execution.status)}`)
+  }
+  await context.sleep(5_000)
+  const ticks = await readTicks()
+  await context.sleep(1_000)
+  if ((await readTicks()) !== ticks) {
+    throw new Error('The command went on after the process that ran it was killed')
+  }
+}
+
 async function deleteImportedRunbooks(
   context: CliTestContext,
   userDataDir: string,
@@ -587,6 +646,7 @@ export async function runCliSmokeTest(desktopDir: string): Promise<void> {
     await assertTimedOutExecution(context, userDataDir, runbookIds.timeoutRunbookId, tempRoot)
     await assertEnvironmentSanitizedExecution(context, userDataDir, runbookIds.envSanitizedRunbookId)
     await assertDetachedExecutionFlow(context, userDataDir, runbookIds)
+    await assertForceKilledExecution(context, tempRoot)
     await deleteImportedRunbooks(context, userDataDir, runbookIds)
 
     process.stdout.write('Desktop CLI smoke test passed.\n')

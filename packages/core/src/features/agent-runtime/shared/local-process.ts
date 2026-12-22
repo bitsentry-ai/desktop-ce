@@ -1,5 +1,7 @@
 import { spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
+import { Writable } from 'stream'
+import type { Readable } from 'stream'
 import { Effect } from 'effect'
 import type { Scope } from 'effect'
 
@@ -208,4 +210,76 @@ export function acquireChildProcess<C extends ChildProcess>(
     }),
     (child) => Effect.promise(() => terminateProcessTree(child, options)),
   )
+}
+
+/** Carries the command text. As an argument, `pgrep -f` in a command would find our own processes by it. */
+const OWNED_COMMAND_ENV = 'BITSENTRY_OWNED_COMMAND'
+
+/**
+ * Runs the command and keeps a watcher in the command's own process group. The watcher reads
+ * descriptor 3, which only this process holds open: a line means that the command is done, and end
+ * of file means that this process died, however it died. It then ends its own group (`kill 0`), so it
+ * needs no PID and can never reach a process that is not ours. It is started twice removed, so the
+ * command does not see it as a child.
+ */
+const POSIX_OWNED_SHELL =
+  '( { read -r line && exit; trap "" TERM; kill -TERM 0; sleep 2; kill -KILL 0; } <&3 3<&- >/dev/null 2>&1 & ); ' +
+  `exec 3<&-; set -- "$${OWNED_COMMAND_ENV}"; unset ${OWNED_COMMAND_ENV}; exec /bin/sh -c "$1"`
+
+/**
+ * Windows has no process groups, and a dead parent takes only its direct child along. This small
+ * parent outlives the app, holds the command's process handle (so its PID cannot be reused) and ends
+ * the tree when its input closes.
+ */
+const WINDOWS_OWNED_SHELL = `
+const command = process.env.${OWNED_COMMAND_ENV};
+delete process.env.${OWNED_COMMAND_ENV};
+delete process.env.ELECTRON_RUN_AS_NODE;
+const { spawn } = require('child_process');
+const child = spawn(command, { shell: true, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
+child.on('exit', (code) => process.exit(code === null ? 1 : code));
+process.stdin.on('close', () => {
+  // Detached, because this process can end before taskkill reached the whole tree.
+  const options = { detached: true, stdio: 'ignore', windowsHide: true };
+  spawn('C:\\\\Windows\\\\System32\\\\taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], options)
+    .on('error', () => child.kill());
+}).on('error', () => {}).resume();
+`
+
+export type OwnedShellProcess = ChildProcess & { stdout: Readable; stderr: Readable }
+
+/**
+ * Starts a shell command that ends, with its child processes, when this process dies, also when it
+ * is killed. Call `releaseOwnedShell` once the command is done.
+ */
+export function spawnOwnedShell(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  spawnProcess: typeof spawn = spawn,
+): OwnedShellProcess {
+  const ownedEnv = { ...env, [OWNED_COMMAND_ENV]: command }
+  // Detached on Windows: the small parent is not ended together with the app.
+  if (process.platform === 'win32') {
+    return spawnProcess(process.execPath, ['-e', WINDOWS_OWNED_SHELL], {
+      env: { ...ownedEnv, ELECTRON_RUN_AS_NODE: '1' },
+      detached: true,
+      windowsHide: true,
+      stdio: 'pipe',
+    })
+  }
+  // Detached on POSIX: a new session keeps /dev/tty prompts from attaching to the desktop process terminal.
+  return spawnProcess('/bin/sh', ['-c', POSIX_OWNED_SHELL], {
+    env: ownedEnv,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+  }) as OwnedShellProcess
+}
+
+/** Tells the POSIX watcher that the command is done, so that what it left running on purpose stays. */
+export function releaseOwnedShell(child: OwnedShellProcess): void {
+  const lifeline = child.stdio.at(3)
+  if (!(lifeline instanceof Writable)) return
+  // The watcher is gone already when the whole group was ended.
+  lifeline.on('error', () => undefined)
+  lifeline.end('\n', () => { lifeline.destroy() })
 }
