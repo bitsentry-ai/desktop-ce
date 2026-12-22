@@ -1171,7 +1171,7 @@ describe('incident chat runbook journeys', () => {
       ['Should we run Kanye Rest?', 'You may want to run Kanye Rest if you need the latest result.'],
       ['Run Check Backend Logs.', 'I will run Check Backend Logs with the supplied window.'],
       ['Run Check Backend Logs since 2026-05-28 09:15 UTC until 2026-05-28 09:25 UTC.', 'Backend logs were checked for the requested window.'],
-      ['Hey, can you please figure out what Kanye Rest said?', 'I will show the Kanye Rest runbook results: service healthy.'],
+      ['Run Kanye Rest and tell me what it says.', 'I will show the Kanye Rest runbook results: service healthy.'],
     ]
     const llmAdapter = {
       chatWithTools: vi.fn().mockImplementation(({ messages }: LlmChatRequest) => Promise.resolve({
@@ -1204,7 +1204,7 @@ describe('incident chat runbook journeys', () => {
     expect(getLlmCallMessages(llmAdapter, 0).some((message) => message.role === 'tool')).toBe(false)
 
     // Parameters in the prompt are passed to the runbook the operator named.
-    await runToEnd(service, { prompt: replies[2]![0], incidentThreadId: 'incident-logs', llm: CODEX })
+    await runToEnd(service, { prompt: replies[2]![0], incidentThreadId: 'incident-logs', llm: CODEX, accessLevel: 'full-access' })
     expect(runbooks.start).toHaveBeenLastCalledWith('rb-backend-logs', expect.objectContaining({
       parameterValues: { since: '2026-05-28 09:15 UTC', until: '2026-05-28 09:25 UTC' },
     }))
@@ -1382,7 +1382,7 @@ describe('incident chat runbook journeys', () => {
         runbookStore: listing(logsRunbook()),
         runbookExecutionService: executionService({ start: startsAs(completed), waitForCompletion: vi.fn().mockResolvedValue(completed), get: vi.fn().mockResolvedValue(completed) }),
       })
-      const sessionId = await runToEnd(service, { prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-local-dedupe', llm: CLAUDE_SONNET_4_6 })
+      const sessionId = await runToEnd(service, { prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-local-dedupe', llm: CLAUDE_SONNET_4_6, accessLevel: 'full-access' })
 
       const agentMessage = lastAgent(service, sessionId)
       expect(agentMessage).toMatchObject({ kind: 'agent', status: 'done' })
@@ -1426,7 +1426,7 @@ describe('incident chat runbook journeys', () => {
             .mockResolvedValue(postHogExecution),
         }),
       })
-      await runToEnd(service, { prompt: 'Find the recent exception issues.', incidentThreadId: 'incident-posthog' })
+      await runToEnd(service, { prompt: 'Find the recent exception issues.', incidentThreadId: 'incident-posthog', accessLevel: 'full-access' })
 
       const toolContext = getLastToolContent(getLlmCallMessages(llmAdapter, 2))
       expect(toolContext).toContain('PostHog issue 1')
@@ -1517,7 +1517,7 @@ describe('incident chat runbook journeys', () => {
         runbookStore: listing(sentryRunbook(), logsRunbook()),
         runbookExecutionService: executionService({ start: startsAs(sentry, logs), waitForCompletion: findsById(sentry, logs) }),
       })
-      const sessionId = await runToEnd(service, { prompt: 'Run the Jagad Sentry and backend log runbooks.', incidentThreadId: 'incident-1' })
+      const sessionId = await runToEnd(service, { prompt: 'Run the Jagad Sentry and backend log runbooks.', incidentThreadId: 'incident-1', accessLevel: 'full-access' })
 
       expect(lastAgent(service, sessionId).finalText).toBe('Both synthetic runbook ids resolved to real runbooks.')
       const cards = cardsNamed(service, sessionId, 'execute_runbook')
@@ -1545,7 +1545,7 @@ describe('incident chat runbook journeys', () => {
         runbookStore: listing(logsRunbook()),
         runbookExecutionService: executionService({ start: startsAs(logs), waitForCompletion: vi.fn().mockResolvedValue(logs) }),
       })
-      const sessionId = await runToEnd(service, { prompt: 'Cross-validate Jagad Sentry errors with backend logs.', incidentThreadId: 'incident-1' })
+      const sessionId = await runToEnd(service, { prompt: 'Cross-validate Jagad Sentry errors with backend logs.', incidentThreadId: 'incident-1', accessLevel: 'full-access' })
 
       expect(lastAgent(service, sessionId).finalText).toBe('I used the first log execution and did not restart it.')
       const cards = cardsNamed(service, sessionId, 'execute_runbook')
@@ -1575,7 +1575,7 @@ describe('incident chat runbook journeys', () => {
           waitForCompletion: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second),
         }),
       })
-      const sessionId = await runToEnd(service, { prompt: 'Compare two explicit backend log windows.', incidentThreadId: 'incident-1' })
+      const sessionId = await runToEnd(service, { prompt: 'Compare two explicit backend log windows.', incidentThreadId: 'incident-1', accessLevel: 'full-access' })
 
       expect(lastAgent(service, sessionId).finalText).toBe('I compared both requested windows.')
       const outputs = cardsNamed(service, sessionId, 'execute_runbook').map((card) => card.output ?? '')
@@ -1604,7 +1604,7 @@ describe('incident chat runbook journeys', () => {
         }])),
         runbookExecutionService: runbooks,
       })
-      const sessionId = await runToEnd(service, { prompt: 'Pull Jagad errors and cross-validate them with backend logs.', incidentThreadId: 'incident-1' })
+      const sessionId = await runToEnd(service, { prompt: 'Pull Jagad errors and cross-validate them with backend logs.', incidentThreadId: 'incident-1', accessLevel: 'full-access' })
 
       expect(lastAgent(service, sessionId).finalText).toBe('Matrix: backend logs were checked against the Sentry window.')
       const backendRun = getRunbookStartCalls(runbooks.start).find(([runbookId]) => runbookId === 'rb-logs')
@@ -1734,7 +1734,7 @@ describe('incident chat runbook journeys', () => {
         runbookExecutionService: executionService({ start: startsAs(completed), get: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(completed) }),
         sentEvents,
       })
-      const sessionId = await runToEnd(service, { prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-timeout', timeoutMs: 100 })
+      const sessionId = await runToEnd(service, { prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-timeout', timeoutMs: 100, accessLevel: 'full-access' })
 
       expect(lastAgent(service, sessionId).finalText).toBe('The runbook completed after the timeout boundary.')
       const [card] = cardsNamed(service, sessionId, 'execute_runbook')
@@ -1778,7 +1778,7 @@ describe('incident chat runbook journeys', () => {
         runbookStore: listing(makeRunbook('rb-durable', 'Durable runbook', [{ id: 'step-1', type: 'shell', title: 'Check durable state' }])),
         runbookExecutionService: runbooks,
       })
-      const sessionId = await service.start({ prompt: 'Run Durable runbook.', incidentThreadId: 'incident-durable' })
+      const sessionId = await service.start({ prompt: 'Run Durable runbook.', incidentThreadId: 'incident-durable', accessLevel: 'full-access' })
       await waitForCondition(() => service.getStatus(sessionId).state === 'FAILED')
 
       expect(getAllAgentToolCalls(service, sessionId)).toEqual([
@@ -1854,7 +1854,7 @@ describe('incident chat runbook journeys', () => {
           runbookExecutionService: executionService({ start: startsAs(logs), waitForCompletion: vi.fn().mockResolvedValue(logs) }),
           sentEvents,
         })
-        const sessionId = await service.start({ prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-local-timeout', llm: CLAUDE_SONNET_4_6 })
+        const sessionId = await service.start({ prompt: 'Check Jagad backend logs.', incidentThreadId: 'incident-local-timeout', llm: CLAUDE_SONNET_4_6, accessLevel: 'full-access' })
         for (let attempt = 0; attempt < 20; attempt += 1) await flushPromises(1)
         expect(stalledFinalizationStarted).toBe(true)
 
@@ -2007,8 +2007,8 @@ describe('incident chat runbook journeys', () => {
         ),
         runbookExecutionService: runbooks,
       })
-      const slowSessionId = await runToEnd(service, { prompt: 'Start the slow incident.', incidentThreadId: 'incident-slow' })
-      const fastSessionId = await runToEnd(service, { prompt: 'Start the fast incident.', incidentThreadId: 'incident-fast' })
+      const slowSessionId = await runToEnd(service, { prompt: 'Start the slow incident.', incidentThreadId: 'incident-slow', accessLevel: 'full-access' })
+      const fastSessionId = await runToEnd(service, { prompt: 'Start the fast incident.', incidentThreadId: 'incident-fast', accessLevel: 'full-access' })
 
       expect(lastAgent(service, fastSessionId).finalText).toBe('The fast incident request remains isolated from the slow incident request.')
       expect(lastAgent(service, slowSessionId).finalText).toBe('The slow incident request remains isolated from the fast incident request.')

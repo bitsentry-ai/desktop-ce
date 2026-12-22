@@ -6,7 +6,8 @@ import { userEvent } from "vitest/browser";
 import type { LegendListRef } from "@legendapp/list/react";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
-import { IncidentMessageList } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
+import { IncidentMessageList, RunbookDraftsContext } from "@bitsentry-ce/components/investigation/incidents/IncidentMessageList";
+import type { RunbookAuthoringProposalReview } from "@bitsentry-ce/components/services/contracts";
 import { joinCitations } from "@bitsentry-ce/core/features/chat/citations";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { TestKeyI18nProvider } from "../helpers/TestKeyI18nProvider";
@@ -299,6 +300,24 @@ describe("incident message list", () => {
     await act(nextFrame);
 
     expect(Math.abs(offset() - before)).toBeLessThanOrEqual(2);
+  });
+
+  it("shows a draft as approved under the reply that asked for it", async () => {
+    const draft: RunbookAuthoringProposalReview = {
+      proposalId: "draft-1", artifactId: "artifact-1", artifactVersion: 1, isLatest: true, kind: "create_new_runbook", status: "approved", approvalRequired: false, saved: true,
+      supportsOperationApproval: false, validation: { valid: true, errors: [], warnings: [] }, operationDiffs: [], nextStep: "",
+      proposedRunbook: { id: "rb-1", title: "Disk check", description: "", revisionNumber: 1, actionCount: 0, actions: [] },
+    };
+    const output = JSON.stringify({ ...draft, status: "pending_approval" }, null, 2);
+    const reply: ChatMessage = { id: "m1", kind: "agent", iterations: [], activeIterationId: null, toolCalls: [{ toolCallId: "tc1", toolName: "propose_runbook_create", state: "done", output }], finalText: "The draft is pending.", status: "done" };
+    const { findByText } = render(
+      <TestKeyI18nProvider><TooltipProvider><RunbookDraftsContext value={[draft]}>
+        <div style={{ position: "relative", height: 600, width: 800 }}>
+          <IncidentMessageList threadId="incident-1" messages={[reply]} providerKey={null} listRef={createRef<LegendListRef>()} headerClassName="h-6" onAtEndChange={vi.fn()} />
+        </div>
+      </RunbookDraftsContext></TooltipProvider></TestKeyI18nProvider>,
+    );
+    expect((await findByText(/^Disk check: /)).textContent).toBe("Disk check: common.incidents.statusApproved");
   });
 
   it("keeps a failed tool call's details open when its row scrolls out and back", async () => {

@@ -1,10 +1,11 @@
-import { memo, useCallback, useContext, useRef, useState, type RefObject } from "react";
+import { createContext, memo, use, useCallback, useContext, useRef, useState, type RefObject } from "react";
 import { LegendList, type LegendListRef, type MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChatBubble } from "../../chat/ChatBubble";
 import { CitationRevealContext, type CitationReveal } from "../../chat/CitationControls";
 import { revealCitationInList } from "../../chat/citationDom";
 import type { ChatMessage } from "../../chat/types";
+import type { RunbookAuthoringProposalReview } from "../../services/contracts";
 import { useLiveMessage } from "./liveMessageStore";
 import { useIncidentSessionStore } from "./useIncidentAgentEvents";
 
@@ -52,9 +53,29 @@ function getItemType(msg: ChatMessage) {
   return msg.kind;
 }
 
+/** The incident's runbook drafts as they are now. */
+export const RunbookDraftsContext = createContext<RunbookAuthoringProposalReview[]>([]);
+
+const DRAFT_STATUS_KEYS = {
+  pending_approval: "common.incidents.statusPendingApproval",
+  approved: "common.incidents.statusApproved",
+  rejected: "common.incidents.statusRejected",
+  revision_requested: "common.incidents.statusRevisionRequested",
+};
+
+/** A reply about a draft was written before the engineer decided on it, so the draft's current status follows it. */
+function DraftStatuses({ msg }: { msg: ChatMessage }) {
+  const { t } = useTranslation();
+  const drafts = use(RunbookDraftsContext).filter((draft) =>
+    msg.kind === "agent" && msg.toolCalls.some((call) => call.output?.includes(`"proposalId": "${draft.proposalId}"`)));
+  return drafts.map((draft) => (
+    <p key={draft.proposalId} className="text-xs text-muted-foreground">{draft.proposedRunbook.title}: {t(DRAFT_STATUS_KEYS[draft.status])}</p>
+  ));
+}
+
 /** Subscribes to the message's streamed text, so a text-only update renders this row and not the list. */
 function LiveChatBubble({ msg, providerKey }: { msg: ChatMessage; providerKey: string | null }) {
-  return <ChatBubble msg={useLiveMessage(msg)} providerKey={providerKey} />;
+  return <ChatBubble msg={useLiveMessage(msg)} providerKey={providerKey}><DraftStatuses msg={msg} /></ChatBubble>;
 }
 
 /**

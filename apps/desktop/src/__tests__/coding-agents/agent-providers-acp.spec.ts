@@ -9,7 +9,6 @@ import {
   acpDeltasFromSessionUpdate,
   acpSessionEventToStreamDeltas,
   decideAcpPermission,
-  isPathWithinRoots,
   normalizeAcpSessionUpdate,
   type AcpSessionEvent,
 } from '@bitsentry-ce/agent-providers/acp'
@@ -242,7 +241,7 @@ describe('@bitsentry-ce/agent-providers ACP layer', () => {
     ])
   })
 
-  it('handles both ACP v2 subject commands and workspace-root bounds in permission policy', async () => {
+  it('handles both ACP v2 subject commands and refuses every change in the read-only permission policy', async () => {
     const options = [
       { optionId: 'allow', kind: 'allow_once' },
       { optionId: 'reject', kind: 'reject_once' },
@@ -269,22 +268,12 @@ describe('@bitsentry-ce/agent-providers ACP layer', () => {
     expect(v2Command.decision).toBe('reject')
     expect(v2Command.response).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } })
 
-    const outsideRootEdit = await decideAcpPermission(
-      {
-        sessionId: 's1',
-        toolCall: {
-          toolCallId: 'edit-outside',
-          kind: 'edit',
-          title: 'Edit /etc/hosts',
-          locations: [{ path: '/etc/hosts' }],
-        },
-        options,
-      },
-      { accessLevel: 'auto-accept-edits', workspaceRoots: ['/workspace/project'] },
-    )
-    expect(outsideRootEdit.decision).toBe('reject')
-    expect(isPathWithinRoots('/workspace/project/src/index.ts', ['/workspace/project'])).toBe(true)
-    expect(isPathWithinRoots('/etc/hosts', ['/workspace/project'])).toBe(false)
+    const decisionFor = async (kind: string) => (await decideAcpPermission(
+      { sessionId: 's1', toolCall: { toolCallId: kind, kind, title: kind, locations: [{ path: '/workspace/project/a.ts' }] }, options },
+      { accessLevel: 'auto-accept-edits' },
+    )).decision
+    expect(await Promise.all(['read', 'search', 'edit', 'delete', 'move', 'execute'].map(decisionFor)))
+      .toEqual(['allow', 'allow', 'reject', 'reject', 'reject', 'reject'])
   })
 
   it('runs session/prompt without inheriting short default RPC timeouts and captures live usage + on-demand auth', async () => {

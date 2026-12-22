@@ -677,6 +677,7 @@ app
         'agent:rejectRunbookAuthoringProposal',
         'agent:requestRunbookAuthoringRevision',
         'agent:restoreRunbookAuthoringProposal',
+        'agent:decideRunbookRun',
         'runbooks:execute',
         'runbooks:getExecution',
         'runbooks:cancelExecution',
