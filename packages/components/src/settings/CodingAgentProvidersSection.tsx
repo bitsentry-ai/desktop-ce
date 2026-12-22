@@ -75,7 +75,7 @@ const PROBE_STATUS_CLASSES: Record<DesktopCliProbeResult['status'], string> = {
   error: 'text-[hsl(var(--destructive-text))]',
 }
 
-const fieldControlClass = 'w-full flex-nowrap sm:w-[46%]'
+const fieldControlClass = 'w-full flex-nowrap sm:w-auto sm:min-w-[18rem] sm:flex-1'
 const inputClass = 'w-full min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors'
 const accountsQueryKey = [CE_QUERY_KEY_PREFIX, 'coding-agent-accounts'] as const
 

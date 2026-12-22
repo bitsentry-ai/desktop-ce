@@ -88,7 +88,7 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
         step(
           t,
           tourEl("incidents-artifacts-btn"),
-          "common.tours.incidents.title.runbookResults",
+          "incidents.artifactsPanel.title",
           "common.tours.incidents.description.whenTheAITriggersRunbooksDuringAnInvestigationThei",
           "bottom",
           "end",

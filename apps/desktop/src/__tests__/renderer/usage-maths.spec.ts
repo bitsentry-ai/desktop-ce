@@ -10,6 +10,7 @@ import { formatDuration, formatShare, formatTokenCount, formatUsd } from '@bitse
 import {
   isLimitNearCap,
   limitWindowElapsedPercent,
+  limitWindowLeftPercent,
   limitWindowRemainingMs,
 } from '@bitsentry-ce/components/usage/agent-limit-window'
 import { readUsageUrlState, writeUsageUrlState } from '@bitsentry-ce/components/usage/usage-url-state'
@@ -198,6 +199,13 @@ describe('limit windows', () => {
     expect(isLimitNearCap({ ...window, usedPercent: 90 })).toBe(true)
     expect(isLimitNearCap({ ...window, usedPercent: 89.6 })).toBe(true)
     expect(isLimitNearCap({ ...window, usedPercent: 89.4 })).toBe(false)
+  })
+
+  it('shows what is left so that it and the rounded use always add up to 100', () => {
+    expect(limitWindowLeftPercent({ ...window, usedPercent: 89.6 })).toBe(10)
+    expect(limitWindowLeftPercent({ ...window, usedPercent: 89.5 })).toBe(10)
+    expect(limitWindowLeftPercent({ ...window, usedPercent: 120 })).toBe(0)
+    expect(limitWindowLeftPercent({ ...window, usedPercent: -5 })).toBe(100)
   })
 })
 

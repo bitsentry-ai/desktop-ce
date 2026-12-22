@@ -82,6 +82,13 @@ function SavedRunbookFooter({ threadId, disabled, active }: { threadId: string; 
   );
 }
 
+/**
+ * Every artifact of one incident in a drawer that slides over the chat from the right, so the conversation keeps its
+ * width. What waits for the engineer is on top, and the filters narrow the rest to one kind. It closes with its close
+ * button, Escape, or a click on the dimmed chat behind it. Its data, polling and approvals are the ones the CE
+ * artifacts panel uses; sections stay mounted while closed or filtered out, so a half-filled review survives. A host
+ * with no integrations, like Desktop, holds only runbook results and drafts: the drawer then shows no filters.
+ */
 export default function IncidentArtifactsDrawer({
   isOpen,
   filter,
@@ -127,15 +134,36 @@ export default function IncidentArtifactsDrawer({
   };
 
   const everything = filter === "all";
-  const sectionOperations = operationRows.filter((row) => !everything || row.status !== "proposed");
-  const sectionDeliveries = deliveryList.filter((row) => !everything || !needsReview(row));
-  const showSources = filter === "sources" || (everything && (sources.rows.length > 0 || sources.failed));
-  const showRunbooks = filter === "runbooks" || (everything && runbookSummary.count > 0);
-  const showActions = filter === "actions" || (everything && (sectionOperations.length > 0 || actions.failed || decisions.failed));
-  const showDeliveries = deliveries !== undefined && (filter === "deliveries" || (everything && (sectionDeliveries.length > 0 || deliveryRows.failed)));
-  const runbooksOnly = resources === undefined && operations === undefined && deliveries === undefined;
-  const title = t(runbooksOnly ? "common.incidents.runbookResults" : "incidents.artifactsPanel.title");
-  const nothingToShow = everything && total === 0 && !sources.failed && !actions.failed && !deliveryRows.failed;
+  const sectionOperations = operationRows.filter(
+    (row) => !everything || row.status !== "proposed",
+  );
+  const sectionDeliveries = deliveryList.filter(
+    (row) => !everything || !needsReview(row),
+  );
+  const showSources =
+    filter === "sources" ||
+    (everything && (sources.rows.length > 0 || sources.failed));
+  const showRunbooks =
+    filter === "runbooks" || (everything && runbookSummary.count > 0);
+  const showActions =
+    filter === "actions" ||
+    (everything &&
+      (sectionOperations.length > 0 || actions.failed || decisions.failed));
+  const showDeliveries =
+    deliveries !== undefined &&
+    (filter === "deliveries" ||
+      (everything && (sectionDeliveries.length > 0 || deliveryRows.failed)));
+  const runbooksOnly =
+    resources === undefined &&
+    operations === undefined &&
+    deliveries === undefined;
+  const title = t("incidents.artifactsPanel.title");
+  const nothingToShow =
+    everything &&
+    total === 0 &&
+    !sources.failed &&
+    !actions.failed &&
+    !deliveryRows.failed;
 
   const categories: { key: ArtifactsFilter; label: string; count: number }[] = [
     { key: "sources", label: t("incidents.integrationRail.sources"), count: sources.rows.length },

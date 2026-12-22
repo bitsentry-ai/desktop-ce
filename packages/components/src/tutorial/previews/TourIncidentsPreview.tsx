@@ -1,6 +1,14 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
 import { useState } from "react";
-import { ArrowUp, FileText, History, ShieldAlert, SquarePen, X } from "lucide-react";
+import {
+  ArrowUp,
+  FileText,
+  History,
+  Layers,
+  ShieldAlert,
+  SquarePen,
+  X,
+} from "lucide-react";
 import { MarkdownContent } from "../../markdown";
 import { cn } from "../../lib/utils";
 import { OverlayDrawer } from "../../ui/overlay-drawer";
@@ -53,8 +61,8 @@ export default function TourIncidentsPreview() {
             onClick={() => { setArtifactsOpen((open) => !open); }}
             className={cn("flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs transition-colors", artifactsOpen ? "bg-muted text-foreground" : "hover:bg-muted")}
           >
-            <FileText size={12} />
-            {t("common.tourIncidentsPreview.runbookResults")}
+            <Layers size={12} aria-hidden="true" />
+            {t("incidents.artifactsPanel.title")}
             <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{DEMO_ARTIFACTS.length}</span>
           </button>
           <button data-tour="incidents-history-btn" className="flex size-7 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors">
@@ -105,13 +113,18 @@ export default function TourIncidentsPreview() {
             </div>
           </div>
 
-          <OverlayDrawer open={artifactsOpen} onClose={closeArtifacts} label={t("common.tourIncidentsPreview.runbookResults")} data-tour="incidents-artifacts-rail">
+          <OverlayDrawer
+            open={artifactsOpen}
+            onClose={closeArtifacts}
+            label={t("incidents.artifactsPanel.title")}
+            data-tour="incidents-artifacts-rail"
+          >
             <div className="flex items-center gap-3 border-b border-border px-4 py-3">
               <div className="flex size-9 items-center justify-center rounded-2xl border border-border bg-muted/20">
                 <FileText size={16} className="text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold">{t("common.tourIncidentsPreview.runbookResults")}</div>
+                <div className="text-sm font-semibold">{t("incidents.artifactsPanel.title")}</div>
                 <div className="text-xs text-muted-foreground">{DEMO_ARTIFACTS.length} {t("common.tourIncidentsPreview.runbookExecutions")}</div>
               </div>
               <button type="button" onClick={closeArtifacts} aria-label={t("common.incidentArtifactsRail.closeArtifacts")} className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
