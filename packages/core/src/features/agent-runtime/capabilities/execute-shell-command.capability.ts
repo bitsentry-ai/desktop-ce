@@ -1,6 +1,4 @@
 import { spawn } from 'child_process'
-import type { ChildProcessByStdio } from 'child_process'
-import type { Readable } from 'stream'
 import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
 import type { ToolContext, ToolDefinition, ToolResult } from '../types'
@@ -8,7 +6,12 @@ import {
   OrchestrationError,
   runOrchestratedOperation,
 } from '../shared/effect-orchestration'
-import { terminateProcessTree } from '../shared/local-process'
+import {
+  releaseOwnedShell,
+  spawnOwnedShell,
+  terminateProcessTree,
+  type OwnedShellProcess,
+} from '../shared/local-process'
 
 const CLI_WRAPPER_NODE_PATH_ENV = 'BITSENTRY_CLI_WRAPPER_NODE_PATH'
 const STRIPPED_SECRET_ENV_KEYS = new Set([
@@ -35,7 +38,6 @@ const STRIPPED_SECRET_ENV_PATTERNS = [
   /^BITSENTRY_.*(?:TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL|DSN)$/i,
 ]
 const log = console
-type ShellChildProcess = ChildProcessByStdio<null, Readable, Readable>
 
 const executeShellCommandSchema = z.object({
   command: z.string().min(1),
@@ -109,7 +111,7 @@ function trimToLimit(value: string, maxOutputBytes: number): string {
 }
 
 function terminateChildProcess(
-  child: ShellChildProcess,
+  child: OwnedShellProcess,
   state: ShellExecutionState,
 ): void {
   // The shell may have exited while a backgrounded descendant (`sleep 600 &`)
@@ -161,7 +163,7 @@ function wasReturnedOutputTruncated(
 }
 
 function createOutputListener(input: {
-  child: ShellChildProcess
+  child: OwnedShellProcess
   stream: 'stdout' | 'stderr'
   state: ShellExecutionState
   maxOutputBytes: number
@@ -226,7 +228,7 @@ function optionalOutput(value: string): string | undefined {
 }
 
 function waitForShellChildExit(
-  child: ChildProcessByStdio<null, Readable, Readable>,
+  child: OwnedShellProcess,
   state: ShellExecutionState,
   maxOutputBytes: number,
   terminateOnMaxOutput: boolean,
@@ -299,15 +301,7 @@ async function executeShellCommand(
   const includeOutputLimitNote = input.includeOutputLimitNote ?? true
   const childEnv = createChildEnv()
 
-  const child = spawnProcess(input.command, {
-    shell: true,
-    env: childEnv,
-    // A new POSIX session keeps /dev/tty prompts from attaching to the
-    // desktop process terminal. Windows retains direct-child semantics.
-    detached: process.platform !== 'win32',
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+  const child = spawnOwnedShell(input.command, childEnv, spawnProcess)
 
   const state: ShellExecutionState = {
     outputBuffer: '',
@@ -444,6 +438,7 @@ async function executeShellCommand(
       terminateChild()
     }
     await state.termination
+    releaseOwnedShell(child)
   }
 }
 

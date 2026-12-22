@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
@@ -19,6 +19,11 @@ import { runDesktopRunbooksEntry } from '../src/cli/runDesktopRunbooksEntry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const entryRun = vi.fn()
+
+/** No system gives out a PID this high. */
+async function leaveLockOfDeadHost(userDataPath: string): Promise<void> {
+  await mkdir(path.join(userDataPath, 'runbook-execution-host.owner', '999999999.dead-host'), { recursive: true })
+}
 
 type TestExecution = RunbookExecutionRecord & { resultId: string }
 
@@ -556,16 +561,9 @@ describe('local runbook execution host', () => {
     }
   })
 
-  it('reclaims an expired live startup lock with no host metadata', async () => {
+  it('reclaims the lock of a dead host with no host metadata', async () => {
     const userDataPath = await createUserDataDirectory()
-    await writeFile(
-      path.join(userDataPath, 'runbook-execution-host.lock'),
-      JSON.stringify({
-        pid: process.pid,
-        token: 'expired-owner',
-        startedAt: Date.now() - 60_000,
-      }),
-    )
+    await leaveLockOfDeadHost(userDataPath)
     const headlessRuntime = createRuntime('reclaimed-owner')
 
     const cliRuntime = await createLocalRunbookExecutionClient({
@@ -584,10 +582,11 @@ describe('local runbook execution host', () => {
     expect(headlessRuntime.destroyed).toBe(true)
   })
 
-  it('reclaims a malformed legacy ownership lock immediately', async () => {
+  it('reclaims an ownership lock that a killed host left half made', async () => {
     const userDataPath = await createUserDataDirectory()
-    const lockPath = path.join(userDataPath, 'runbook-execution-host.lock')
-    await writeFile(lockPath, '{', 'utf-8')
+    const lockPath = path.join(userDataPath, 'runbook-execution-host.owner')
+    await mkdir(lockPath)
+    await utimes(lockPath, 0, 0)
     const host = new LocalRunbookExecutionHost({
       userDataPath,
       runtime: createRuntime('competing-owner'),
@@ -595,7 +594,8 @@ describe('local runbook execution host', () => {
 
     try {
       await host.start()
-      await expect(readFile(lockPath, 'utf-8')).resolves.toContain(`"pid":${process.pid}`)
+      await expect(new LocalRunbookExecutionHost({ userDataPath, runtime: createRuntime('late') }).start())
+        .rejects.toThrow('already starting or listening')
     } finally {
       await host.close()
     }
@@ -603,12 +603,7 @@ describe('local runbook execution host', () => {
 
   it('allows one concurrent owner to reclaim a stale lock without deleting its replacement', async () => {
     const userDataPath = await createUserDataDirectory()
-    const lockPath = path.join(userDataPath, 'runbook-execution-host.lock')
-    await writeFile(lockPath, JSON.stringify({
-      pid: process.pid,
-      token: 'expired-owner',
-      startedAt: Date.now() - 60_000,
-    }))
+    await leaveLockOfDeadHost(userDataPath)
     const firstHost = new LocalRunbookExecutionHost({
       userDataPath,
       runtime: createRuntime('first-contender'),
@@ -623,7 +618,8 @@ describe('local runbook execution host', () => {
 
     try {
       expect(successfulStarts).toHaveLength(1)
-      await expect(readFile(lockPath, 'utf-8')).resolves.toContain(`"pid":${process.pid}`)
+      await expect(new LocalRunbookExecutionHost({ userDataPath, runtime: createRuntime('late') }).start())
+        .rejects.toThrow('already starting or listening')
     } finally {
       await firstHost.close()
       await secondHost.close()
@@ -632,22 +628,17 @@ describe('local runbook execution host', () => {
 
   it('does not remove a foreign ownership lock while closing', async () => {
     const userDataPath = await createUserDataDirectory()
-    const lockPath = path.join(userDataPath, 'runbook-execution-host.lock')
+    const lockPath = path.join(userDataPath, 'runbook-execution-host.owner')
     const host = new LocalRunbookExecutionHost({
       userDataPath,
       runtime: createRuntime('original-owner'),
     })
-    const foreignLock = JSON.stringify({
-      pid: process.pid,
-      token: 'foreign-owner',
-      startedAt: Date.now(),
-    })
 
     await host.start()
-    await writeFile(lockPath, foreignLock)
+    await mkdir(path.join(lockPath, 'foreign-owner'), { recursive: true })
     await host.close()
 
-    await expect(readFile(lockPath, 'utf-8')).resolves.toBe(foreignLock)
+    await expect(readdir(lockPath)).resolves.toEqual(['foreign-owner'])
   })
 
   it('serializes concurrent execution starts without serializing execution lifetime', async () => {

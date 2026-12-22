@@ -53,6 +53,21 @@ pnpm run typecheck
 pnpm run lint
 ```
 
+## Command Line Exit Codes
+
+`bitsentry runbooks execute --wait` tells a script how the run ended. `bitsentry help` prints the same list.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command worked. With `--wait`: the run completed. |
+| 1 | The command did not work, or the run was refused and did not start. |
+| 2 | The run failed, or it was interrupted. |
+| 3 | The run was cancelled. |
+| 4 | The run timed out: `--timeout-ms` passed and it still runs, or its idle timeout stopped it. |
+
+Without `--wait`, 0 means that the run started. `get-execution` and `cancel` return 0 when they worked, whatever the state
+of the run: read `status` in their output.
+
 ## Isolated App QA
 
 Use this to run the real dev app for QA or automation without touching any existing profile:
