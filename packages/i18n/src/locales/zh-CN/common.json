@@ -990,5 +990,7 @@
   "common.structured.data": "数据",
   "common.results.statusAwaitingApproval": "等待批准",
   "common.results.statusAwaitingReview": "等待审核",
-  "common.results.statusSkipped": "已跳过"
+  "common.results.statusSkipped": "已跳过",
+  "common.localDatabase.busy": "本地数据库未及时响应，因为另一个 BitSentry 窗口或命令正在使用它。请稍等片刻，然后重试。",
+  "common.localDatabase.full": "磁盘已满，无法保存本地数据库。请释放一些磁盘空间，然后重试。"
 }

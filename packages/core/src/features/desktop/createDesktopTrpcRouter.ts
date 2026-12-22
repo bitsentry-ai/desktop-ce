@@ -7,13 +7,19 @@ import {
   type DesktopRpcChannel,
 } from "./desktop-ipc-contract";
 
-import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
+import { DesktopIpcDispatchError, type DesktopIpcResult } from './desktop-ipc-dispatcher'
 
 interface DesktopIpcDispatchLike {
   dispatch(channel: string, payload: unknown): Promise<DesktopIpcResult>;
 }
 
-const t = initTRPC.create({ isServer: true });
+const t = initTRPC.create({
+  isServer: true,
+  errorFormatter: ({ shape, error }) => ({
+    ...shape,
+    data: { ...shape.data, ipcCode: error.cause instanceof DesktopIpcDispatchError ? error.cause.code : undefined },
+  }),
+});
 
 function createDesktopQueryProcedure(
   dispatcher: DesktopIpcDispatchLike,

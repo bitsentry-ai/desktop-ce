@@ -990,5 +990,7 @@
   "common.structured.data": "Données",
   "common.results.statusAwaitingApproval": "En attente d’approbation",
   "common.results.statusAwaitingReview": "En attente de vérification",
-  "common.results.statusSkipped": "Ignorée"
+  "common.results.statusSkipped": "Ignorée",
+  "common.localDatabase.busy": "La base de données locale n'a pas répondu à temps, car une autre fenêtre ou commande BitSentry l'utilise. Attendez un instant, puis réessayez.",
+  "common.localDatabase.full": "La base de données locale n'a pas pu être enregistrée, car le disque est plein. Libérez de l'espace disque, puis réessayez."
 }
