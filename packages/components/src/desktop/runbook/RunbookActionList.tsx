@@ -34,77 +34,6 @@ export type SortableItemProps = SortableItemOptions & {
 // component once at module level and calls the sortable hook inside it.
 export type SortableItemComponent = (props: SortableItemProps) => ReactNode;
 
-type SortableActionWrapperProps = {
-  id: string;
-  index: number;
-  disabled: boolean;
-  showConnector: boolean;
-  SortableItem: SortableItemComponent;
-  children: (api: {
-    isDragging: boolean;
-    isDragSource: boolean;
-    isDropTarget: boolean;
-  }) => ReactNode;
-};
-
-function SortableActionWrapper({
-  id,
-  index,
-  disabled,
-  showConnector,
-  SortableItem,
-  children,
-}: SortableActionWrapperProps) {
-  // dnd-kit labels the drag handle as a disabled button for screen readers. A step that cannot be dragged still holds
-  // working fields, so a detached element takes those labels instead of the step.
-  const [detachedHandle] = useState(() => document.createElement("span"));
-  return (
-    <SortableItem
-      id={id}
-      index={index}
-      disabled={disabled}
-      group="runbook-actions"
-      type="runbook-action"
-      accept="runbook-action"
-      handle={disabled ? detachedHandle : undefined}
-    >
-      {({ ref, isDragging, isDragSource, isDropTarget }) => {
-        const showDropGap = isDropTarget && !isDragSource;
-
-        // The connector arrow lives inside the sortable element so it moves
-        // with its card while dnd-kit reorders the DOM; a sibling connector
-        // would be left behind mid-drag and cards would pile up between stale
-        // arrows.
-        return (
-          <div
-            // A new element: dnd-kit never takes the drag labels off the old one.
-            key={String(disabled)}
-            ref={ref}
-            data-runbook-action-id={id}
-            className={cn(
-              "transition-[padding,margin] duration-150 ease-out",
-              showDropGap && "py-5",
-            )}
-          >
-            {children({ isDragging, isDragSource, isDropTarget })}
-            {showConnector && (
-              <div
-                aria-hidden="true"
-                className={cn(
-                  "pointer-events-none flex h-7 items-center justify-center text-muted-foreground/50",
-                  (isDragSource || isDragging) && "opacity-0",
-                )}
-              >
-                <ArrowDown size={15} strokeWidth={1.8} />
-              </div>
-            )}
-          </div>
-        );
-      }}
-    </SortableItem>
-  );
-}
-
 type RunbookActionListProps = {
   actions: RunbookActionRecord[];
   SortableItem: SortableItemComponent;
@@ -139,6 +68,9 @@ export function RunbookActionList({
 }: RunbookActionListProps) {
   // Without write permission the steps can be read but not added or reordered.
   const { canWrite } = useRunbookPermissions();
+  // dnd-kit labels the drag handle as a disabled button for screen readers. A step that cannot be dragged still holds
+  // working fields, so a detached element takes those labels instead of the step.
+  const [detachedHandle] = useState(() => document.createElement("span"));
 
   return (
     <div
@@ -147,26 +79,41 @@ export function RunbookActionList({
     >
       {actions.map((action, index) => {
         const expanded = isExpanded(action);
-        const showConnector = !expanded && index < actions.length - 1;
+        const disabled = expanded || !canWrite;
 
         return (
-          <SortableActionWrapper
+          <SortableItem
             key={action.id}
             id={action.id}
             index={index}
-            disabled={expanded || !canWrite}
-            showConnector={showConnector}
-            SortableItem={SortableItem}
+            disabled={disabled}
+            group="runbook-actions"
+            type="runbook-action"
+            accept="runbook-action"
+            handle={disabled ? detachedHandle : undefined}
           >
-            {(sortableApi) => (
-              <>
+            {({ ref, isDragging, isDragSource, isDropTarget }) => (
+              // The connector arrow lives inside the sortable element so it moves with its card while dnd-kit reorders
+              // the DOM; a sibling connector would be left behind mid-drag and cards would pile up between stale arrows.
+              <div
+                // A new element: dnd-kit never takes the drag labels off the old one.
+                key={String(expanded)}
+                ref={ref}
+                data-runbook-action-id={action.id}
+                className={cn(
+                  "transition-[padding,margin] duration-150 ease-out",
+                  isDropTarget && !isDragSource && "py-5",
+                )}
+              >
                 {expanded && renderExpandedCard(action, index)}
-                {!expanded && renderCollapsedCard(action, index, sortableApi)}
+                {!expanded && renderCollapsedCard(action, index, { isDragging, isDragSource, isDropTarget })}
                 {expanded && canWrite && (
                   <div className="flex py-3">
                     <button
                       type="button"
                       data-tour="runbooks-add-action"
+                      // A press outside the step closes it, and the button would move away before the click.
+                      onMouseDown={(event) => { event.stopPropagation(); }}
                       onClick={() => {
                         onAddActionAt(index + 1);
                       }}
@@ -178,9 +125,20 @@ export function RunbookActionList({
                     </button>
                   </div>
                 )}
-              </>
+                {!expanded && index < actions.length - 1 && (
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none flex h-7 items-center justify-center text-muted-foreground/50",
+                      (isDragSource || isDragging) && "opacity-0",
+                    )}
+                  >
+                    <ArrowDown size={15} strokeWidth={1.8} />
+                  </div>
+                )}
+              </div>
             )}
-          </SortableActionWrapper>
+          </SortableItem>
         );
       })}
       {canWrite && actions.length > 0 && !actions.some(isExpanded) && (

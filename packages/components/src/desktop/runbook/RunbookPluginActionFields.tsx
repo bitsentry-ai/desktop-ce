@@ -442,6 +442,7 @@ export function RunbookPluginActionFields({
           <>
             <p className="mt-1.5 text-xs text-muted-foreground/60">
               {t("runbooks.runbook.pluginAuthJsonHelp")}{" "}
+              {action.pluginAuth?.includes("keyring:v1:") === true && t("runbooks.runbook.savedSecretHelp")}{" "}
               {selectedPlugin !== undefined && (
                 <>
                   {t("runbooks.runbook.pluginAuthFields")}: {describePluginFields(authFields, t)}
