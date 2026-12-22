@@ -95,7 +95,7 @@ describe('executeShellCommandTool', () => {
     return { child, groupKill, result: await result }
   }
 
-  async function runTimedOutShell(includeOutputLimitNote?: boolean) {
+  async function runTimedOutShell() {
     const child = createSpawnedShell()
     let groupTerminated = false
     spawnMock.mockReturnValue(child as ChildProcess)
@@ -108,18 +108,12 @@ describe('executeShellCommandTool', () => {
     }) as typeof process.kill)
 
     const result = await executeShellCommandTool.execute(
-      { command: `command-${randomUUID()}`, timeoutMs: 10, includeOutputLimitNote },
+      { command: `command-${randomUUID()}`, timeoutMs: 10 },
       context(),
     )
 
     return { child, groupKill, groupTerminated, result }
   }
-
-  it('puts no note behind the output of a timed out command when the caller asks for none', async () => {
-    const { result } = await runTimedOutShell(false)
-
-    expect(result).toMatchObject({ error: 'Shell command timed out', output: undefined })
-  })
 
   it.skipIf(process.platform !== 'win32')('terminates an active Windows shell when execution is aborted', async () => {
     const { child, result } = await runAbortedShell()

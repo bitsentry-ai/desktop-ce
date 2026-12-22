@@ -31,7 +31,7 @@ import {
   type TemplateResolutionResult,
   type TemplateSecureValueMode,
 } from "./resolver";
-import { executeShellCommandTool } from "../agent-runtime/capabilities/execute-shell-command.capability";
+import { executeShellCommandTool, shellTimeoutNote } from "../agent-runtime/capabilities/execute-shell-command.capability";
 import {
   OrchestrationError,
   runOrchestratedOperation,
@@ -1537,6 +1537,9 @@ export class RunbookExecutionService {
     if (!finalOutputTruncated) step.metadata = initialMetadata;
 
     if (result.error !== undefined && result.error.length > 0) {
+      // The timeout note stands behind the output, so the end of the output is checked without it.
+      const note = `\n${shellTimeoutNote(RUNBOOK_SHELL_STEP_TIMEOUT_MS)}`;
+      if (finalOutput.endsWith(note)) finalOutput = redactor.redactOutput(finalOutput.slice(0, -note.length)) + note;
       const errorIsCut = result.error.length > MAX_STEP_OUTPUT_LENGTH - cutSecretLength;
       throw new ShellStepExecutionError(redactResult(result.error, errorIsCut), {
         exitCode: result.exitCode,

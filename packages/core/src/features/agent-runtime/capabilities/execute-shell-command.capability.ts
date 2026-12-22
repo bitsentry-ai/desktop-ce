@@ -463,8 +463,8 @@ function thisCommandOutput(
   }
   const notes: string[] = []
 
-  if (timedOut && includeOutputLimitNote && typeof timeoutMs === 'number') {
-    notes.push(`[BitSentry stopped this command after ${String(timeoutMs)}ms to avoid a hung runbook.]`)
+  if (timedOut && typeof timeoutMs === 'number') {
+    notes.push(shellTimeoutNote(timeoutMs))
   }
 
   if (outputLimitReached && includeOutputLimitNote) {
@@ -476,6 +476,10 @@ function thisCommandOutput(
   }
 
   return [base, ...notes].filter((part) => part.length > 0).join('\n')
+}
+
+export function shellTimeoutNote(timeoutMs: number): string {
+  return `[BitSentry stopped this command after ${String(timeoutMs)}ms to avoid a hung runbook.]`
 }
 
 function outputLimitNote(
