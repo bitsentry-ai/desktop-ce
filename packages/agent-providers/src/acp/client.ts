@@ -131,12 +131,6 @@ function resolveTimeoutMs(value: number | null | undefined, fallback: number | n
   return fallback
 }
 
-function appendStderrTail(message: string, stderrTail: string, label: string): string {
-  const sanitized = sanitizeStderrTail(stderrTail)
-  if (sanitized === '') return message
-  return `${message}\n${label} stderr:\n${sanitized}`
-}
-
 /**
  * Generic, Effect-free NDJSON JSON-RPC 2.0 client for Agent Client Protocol (ACP)
  * agents over stdio.
@@ -215,8 +209,8 @@ export class AcpClient extends EventEmitter {
 
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (text: string) => {
-      // Redact before truncating so an 8 KiB boundary can never slice off a secret prefix (e.g. `sk-ant-`).
-      this.stderrBuffer = redactStderrSecrets(this.stderrBuffer + text).slice(-DEFAULT_RPC_STDERR_BUFFER)
+      // Kept as it arrives, because a secret can come in two pieces, and long enough to hold the whole tail that is shown.
+      this.stderrBuffer = (this.stderrBuffer + text).slice(-2 * DEFAULT_RPC_STDERR_BUFFER)
     })
 
     child.once('error', (err) => {
@@ -402,19 +396,17 @@ export class AcpClient extends EventEmitter {
   }
 
   private buildTerminationError(reason: string, method: string): Error {
-    const baseMessage = appendStderrTail(
-      `${this.stderrLabel} client ${reason}: pending ${method} cancelled`,
-      this.stderrBuffer,
-      this.stderrLabel,
-    )
+    const stderrTail = this.getStderrTail()
+    let message = `${this.stderrLabel} client ${reason}: pending ${method} cancelled`
+    if (stderrTail !== '') message += `\n${this.stderrLabel} stderr:\n${stderrTail}`
     if (this.exitCode !== null || this.exitSignal !== null) {
-      return new AcpProcessExitedError(baseMessage, {
+      return new AcpProcessExitedError(message, {
         code: this.exitCode,
         signal: this.exitSignal,
-        stderrTail: sanitizeStderrTail(this.stderrBuffer),
+        stderrTail,
       })
     }
-    return new AcpTransportError(baseMessage)
+    return new AcpTransportError(message)
   }
 
   private cleanup(reason: string): Promise<void> {
@@ -435,10 +427,6 @@ export class AcpClient extends EventEmitter {
   }
 
   getStderrTail(): string {
-    return this.stderrBuffer
-  }
-
-  getSanitizedStderrTail(): string {
     return sanitizeStderrTail(this.stderrBuffer)
   }
 

@@ -32,7 +32,7 @@ import {
   type TemplateSecureValueMode,
 } from "./resolver";
 import { currentProcessOwner } from "../../shared/process-owner";
-import { executeShellCommandTool } from "../agent-runtime/capabilities/execute-shell-command.capability";
+import { executeShellCommandTool, shellTimeoutNote } from "../agent-runtime/capabilities/execute-shell-command.capability";
 import {
   OrchestrationError,
   runOrchestratedOperation,
@@ -80,7 +80,7 @@ const EXTERNAL_SOURCE_STEP_TIMEOUT_MS = 60_000;
 const PLUGIN_ACTION_STEP_TIMEOUT_MS = 60_000;
 const RUNBOOK_SHELL_STEP_TIMEOUT_MS = 300_000;
 const RUNBOOK_LLM_STEP_TIMEOUT_MS = 300_000;
-const SHELL_STEP_EMIT_THROTTLE_MS = 250;
+const STEP_EMIT_THROTTLE_MS = 250;
 const STREAMING_DB_PERSIST_INTERVAL_MS = 1_000;
 const EXECUTION_CONTROL_HEARTBEAT_INTERVAL_MS = 2_000;
 export const runbookExecutionEditionSchema = z.enum([
@@ -585,11 +585,6 @@ interface PreparedAiStepInput {
   providerKey: LlmSelection["providerKey"];
 }
 
-interface LocalAiSnapshotThrottleState {
-  pending: boolean;
-  timer: ReturnType<typeof setTimeout> | null;
-}
-
 interface ExecutedStepResult {
   output: string;
   metadata?: JsonInputObject;
@@ -1050,7 +1045,7 @@ export class RunbookExecutionService {
     session.redactedStepCache.delete(actionIndex);
     markSharedStepCompleted(session.snapshot, actionIndex, {
       completedAt: new Date().toISOString(),
-      output: redactSharedExecutionString(session.redactor, result.output),
+      output: session.redactor.redactOutput(result.output),
       metadata: mergeSharedStepMetadata(
         session.redactor,
         session.snapshot.steps[actionIndex].metadata,
@@ -1083,7 +1078,7 @@ export class RunbookExecutionService {
     if (error instanceof ShellStepExecutionError) {
       exitCode = error.exitCode;
       if (error.output !== undefined && error.output.length > 0) {
-        output = redactSharedExecutionString(session.redactor, error.output);
+        output = session.redactor.redactOutput(error.output);
       }
       const shellMetadata: JsonInputObject = {};
       if (exitCode !== undefined) {
@@ -1100,10 +1095,7 @@ export class RunbookExecutionService {
     session.redactedStepCache.delete(actionIndex);
     markSharedStepFailed(session.snapshot, actionIndex, {
       completedAt: new Date().toISOString(),
-      error: redactSharedExecutionString(
-        session.redactor,
-        getErrorMessage(error),
-      ),
+      error: session.redactor.redactOutput(getErrorMessage(error)),
       output,
       metadata,
       exitCode,
@@ -1469,84 +1461,36 @@ export class RunbookExecutionService {
     command: string,
   ): Promise<ExecutedStepResult> {
     const step = session.snapshot.steps[actionIndex];
-    const secretOverlap = Math.max(0, session.redactor.maxSecretLength - 1);
-    const maxPendingBeforeCompact = MAX_STEP_OUTPUT_LENGTH * 2;
+    const { redactor } = session;
+    const initialMetadata = step.metadata;
+    // The two outputs arrive mixed, so each one waits for the rest of its own secrets.
+    const redactChunk = { stdout: redactor.createStream(), stderr: redactor.createStream() };
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
-    let retainedOutput = "";
+    let pending = "";
+    let pendingStream: keyof typeof redactChunk = "stdout";
+    let liveOutput = "";
     let outputTruncated = false;
-    const pendingChunks: string[] = [];
-    let pendingLength = 0;
 
-    const markOutputTruncated = (): void => {
-      if (outputTruncated) {
-        return;
-      }
+    const redactPending = (): void => {
+      // Joins no more than can be kept, plus one character so that the check below sees the cut.
+      liveOutput += redactChunk[pendingStream](pending).slice(-MAX_STEP_OUTPUT_LENGTH - 1);
+      pending = "";
+      if (liveOutput.length <= MAX_STEP_OUTPUT_LENGTH) return;
+      liveOutput = liveOutput.slice(-MAX_STEP_OUTPUT_LENGTH);
+      if (outputTruncated) return;
       outputTruncated = true;
-      step.metadata = mergeSharedStepMetadata(session.redactor, step.metadata, {
+      step.metadata = mergeSharedStepMetadata(redactor, step.metadata, {
         outputTruncated: true,
         maxOutputBytes: MAX_STEP_OUTPUT_LENGTH,
       });
     };
 
-    const clearRunningTruncationMetadata = (): void => {
-      if (step.metadata === undefined || !("outputTruncated" in step.metadata)) {
-        return;
-      }
-      const nextMetadata: JsonInputObject = {};
-      for (const [key, value] of Object.entries(step.metadata)) {
-        if (key !== "outputTruncated" && key !== "maxOutputBytes") {
-          nextMetadata[key] = value;
-        }
-      }
-      step.metadata = Object.keys(nextMetadata).length > 0 ? nextMetadata : undefined;
-    };
-
-    const compactAndRedactOutput = (): void => {
-      if (pendingChunks.length === 0) {
-        return;
-      }
-      const pending = pendingChunks.join("");
-      pendingChunks.length = 0;
-      pendingLength = 0;
-      const combined = `${retainedOutput}${pending}`;
-      const directRedactCeiling = MAX_STEP_OUTPUT_LENGTH * 3;
-      let redacted: string;
-      if (combined.length <= directRedactCeiling) {
-        redacted = redactSharedExecutionString(session.redactor, combined);
-      } else {
-        markOutputTruncated();
-        const windowLength = MAX_STEP_OUTPUT_LENGTH + secretOverlap;
-        const candidate = combined.slice(combined.length - windowLength);
-        const redactedCandidate = redactSharedExecutionString(session.redactor, candidate);
-        redacted = secretOverlap > 0 ? redactedCandidate.slice(secretOverlap) : redactedCandidate;
-      }
-      if (redacted.length > MAX_STEP_OUTPUT_LENGTH) {
-        markOutputTruncated();
-        retainedOutput = redacted.slice(redacted.length - MAX_STEP_OUTPUT_LENGTH);
-      } else {
-        retainedOutput = redacted;
-      }
-      step.output = retainedOutput;
-    };
-
-    const flushOutput = async () => {
-      if (flushTimer !== null) {
-        clearTimeout(flushTimer);
-        flushTimer = null;
-      }
-      compactAndRedactOutput();
-      await this.emitSnapshot(session, { stepIndex: actionIndex });
-    };
-
-    const scheduleFlush = () => {
-      if (flushTimer !== null) {
-        return;
-      }
-      flushTimer = setTimeout(() => {
-        flushTimer = null;
-        compactAndRedactOutput();
-        void this.emitSnapshot(session, { stepIndex: actionIndex });
-      }, SHELL_STEP_EMIT_THROTTLE_MS);
+    const flushOutput = (): Promise<void> => {
+      if (flushTimer !== null) clearTimeout(flushTimer);
+      flushTimer = null;
+      redactPending();
+      step.output = liveOutput;
+      return this.emitSnapshot(session, { stepIndex: actionIndex });
     };
 
     const result = await executeShellCommandTool.execute(
@@ -1563,50 +1507,45 @@ export class RunbookExecutionService {
         sessionId: session.snapshot.executionId,
         toolCallId: step.actionId,
         signal: session.abortController.signal,
-        onChunk: (chunk: string) => {
+        onChunk: (chunk, stream = "stdout") => {
           this.recordActivity(session);
-          pendingChunks.push(chunk);
-          pendingLength += chunk.length;
-          if (pendingLength >= maxPendingBeforeCompact) {
-            compactAndRedactOutput();
-          }
-          scheduleFlush();
+          if (stream !== pendingStream || pending.length > MAX_STEP_OUTPUT_LENGTH * 2) redactPending();
+          pendingStream = stream;
+          pending += chunk;
+          flushTimer ??= setTimeout(() => void flushOutput(), STEP_EMIT_THROTTLE_MS);
         },
       },
     );
 
     await flushOutput();
 
-    let finalOutput = retainedOutput;
-    let finalOutputTruncated = outputTruncated;
-    if (result.output !== undefined && result.output.length > 0) {
-      const redactedResult = redactSharedExecutionString(session.redactor, result.output);
-      const redactedTrimmed = redactedResult.length > MAX_STEP_OUTPUT_LENGTH;
-      finalOutput = redactedTrimmed ? redactedResult.slice(redactedResult.length - MAX_STEP_OUTPUT_LENGTH) : redactedResult;
-      finalOutputTruncated = result.outputTruncated === true || redactedTrimmed;
-    } else if (result.outputTruncated === true) {
-      finalOutputTruncated = true;
-    }
+    // Kept output can start in the middle of a secret, so the piece that can hold its end is dropped.
+    const cutSecretLength = Math.max(0, redactor.maxSecretLength - 1);
+    const redactResult = (text: string, startIsCut: boolean): string =>
+      redactor.redactString(text).slice(startIsCut ? redactor.redactString(text.slice(0, cutSecretLength)).length : 0);
 
-    if (!finalOutputTruncated) {
-      clearRunningTruncationMetadata();
+    let finalOutput = liveOutput;
+    if (result.output !== undefined && result.output.length > 0) {
+      const redacted = redactResult(result.output, result.outputTruncated === true);
+      finalOutput = redacted.slice(-MAX_STEP_OUTPUT_LENGTH);
+      outputTruncated = redacted.length > MAX_STEP_OUTPUT_LENGTH;
     }
+    const finalOutputTruncated = outputTruncated || result.outputTruncated === true;
+    if (!finalOutputTruncated) step.metadata = initialMetadata;
 
     if (result.error !== undefined && result.error.length > 0) {
-      throw new ShellStepExecutionError(result.error, {
+      // The timeout note stands behind the output, so the end of the output is checked without it.
+      const note = `\n${shellTimeoutNote(RUNBOOK_SHELL_STEP_TIMEOUT_MS)}`;
+      if (finalOutput.endsWith(note)) finalOutput = redactor.redactOutput(finalOutput.slice(0, -note.length)) + note;
+      throw new ShellStepExecutionError(redactResult(result.error, result.errorTruncated === true), {
         exitCode: result.exitCode,
         output: finalOutput,
         ...(finalOutputTruncated ? { outputTruncated: true, maxOutputBytes: result.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH } : {}),
       });
     }
 
-    let output = finalOutput;
-    if (output.length === 0) {
-      output = "Command completed with no output.";
-    }
-
     return {
-      output,
+      output: redactor.redactOutput(finalOutput) || "Command completed with no output.",
       metadata: {
         exitCode: result.exitCode ?? 0,
         ...(finalOutputTruncated ? { outputTruncated: true, maxOutputBytes: result.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH } : {}),
@@ -2358,16 +2297,9 @@ export class RunbookExecutionService {
       prompt,
     );
     let output = "";
+    const redactChunk = redactor.createStream();
     const step = session.snapshot.steps[actionIndex];
-    const snapshotState: LocalAiSnapshotThrottleState = {
-      pending: false,
-      timer: null,
-    };
-    const throttledEmitSnapshot = this.createLocalAiSnapshotEmitter(
-      session,
-      snapshotState,
-      actionIndex,
-    );
+    let emitTimer: ReturnType<typeof setTimeout> | undefined;
 
     const result = await runOrchestratedOperation({
       operation: "Local runbook LLM response",
@@ -2389,32 +2321,35 @@ export class RunbookExecutionService {
             localAiAbortController,
             (delta) => {
               this.recordActivity(session);
-              output = this.appendLocalAiDeltaOutput({
-                delta,
-                output,
-                redactor,
-                step,
-                onSnapshotReady: throttledEmitSnapshot,
-              });
+              if (delta.type !== "text" && delta.type !== "command_output") return;
+              const text = (delta.text ?? "").slice(0, MAX_STEP_OUTPUT_LENGTH - output.length);
+              if (text.length === 0) return;
+              output += text;
+              step.output = `${step.output ?? ""}${redactChunk(text)}`;
+              emitTimer ??= setTimeout(() => {
+                emitTimer = undefined;
+                void this.emitSnapshot(session, { stepIndex: actionIndex });
+              }, STEP_EMIT_THROTTLE_MS);
             },
             undefined,
             model,
             accessLevel,
           );
         } finally {
+          clearTimeout(emitTimer);
           signal.removeEventListener("abort", abortLocalAi);
         }
       },
     });
 
-    await this.flushLocalAiSnapshotEmitter(session, snapshotState, actionIndex);
     step.metadata = this.createLocalAiMetadata(
       step.metadata,
       providerKey,
       result,
     );
 
-    const finalOutput = this.finalizeLocalAiOutput(output, result, redactor);
+    const completeOutput = output.trim().length === 0 ? result.output : output;
+    const finalOutput = redactor.redactOutput(redactor.redactString(completeOutput).slice(0, MAX_STEP_OUTPUT_LENGTH));
     this.assertLocalAiStepSucceeded(providerKey, result, finalOutput);
 
     return {
@@ -2499,91 +2434,6 @@ export class RunbookExecutionService {
       );
     }
     contextLines.push("--- End prior results ---", "");
-  }
-
-  private createLocalAiSnapshotEmitter(
-    session: RunbookExecutionSession,
-    snapshotState: LocalAiSnapshotThrottleState,
-    stepIndex: number,
-  ): () => void {
-    const snapshotThrottleMs = 250;
-
-    return () => {
-      snapshotState.pending = true;
-      if (snapshotState.timer !== null) {
-        return;
-      }
-
-      snapshotState.timer = setTimeout(() => {
-        snapshotState.timer = null;
-        if (snapshotState.pending) {
-          snapshotState.pending = false;
-          void this.emitSnapshot(session, { stepIndex });
-        }
-      }, snapshotThrottleMs);
-    };
-  }
-
-  private async flushLocalAiSnapshotEmitter(
-    session: RunbookExecutionSession,
-    snapshotState: LocalAiSnapshotThrottleState,
-    stepIndex: number,
-  ): Promise<void> {
-    if (snapshotState.timer !== null) {
-      clearTimeout(snapshotState.timer);
-      snapshotState.timer = null;
-    }
-    if (snapshotState.pending) {
-      await this.emitSnapshot(session, { stepIndex });
-    }
-  }
-
-  private finalizeLocalAiOutput(
-    output: string,
-    result: LocalAiExecutionResult,
-    redactor: SecureRedactor,
-  ): string {
-    let redactedOutput = redactor.redact(output);
-    if (output.trim().length === 0 && result.output.trim().length > 0) {
-      redactedOutput = redactor.redact(result.output);
-    }
-
-    if (redactedOutput.length > MAX_STEP_OUTPUT_LENGTH) {
-      return redactedOutput.slice(0, MAX_STEP_OUTPUT_LENGTH);
-    }
-
-    return redactedOutput;
-  }
-
-  private appendLocalAiDeltaOutput(args: {
-    delta: LocalAiStreamDelta;
-    output: string;
-    redactor: SecureRedactor;
-    step: RunbookExecutionRecord["steps"][number];
-    onSnapshotReady: () => void;
-  }): string {
-    const { delta, redactor, step, onSnapshotReady } = args;
-    let output = args.output;
-
-    if (delta.type !== "text" && delta.type !== "command_output") {
-      return output;
-    }
-    if (delta.text === undefined || delta.text.length === 0) {
-      return output;
-    }
-    if (output.length >= MAX_STEP_OUTPUT_LENGTH) {
-      return output;
-    }
-
-    output += delta.text;
-    if (output.length > MAX_STEP_OUTPUT_LENGTH) {
-      output = output.slice(0, MAX_STEP_OUTPUT_LENGTH);
-    }
-    // Redact the full accumulated output on each emit to catch secrets
-    // that may be split across streaming deltas.
-    step.output = redactor.redact(output);
-    onSnapshotReady();
-    return output;
   }
 
   private createLlmSelection(
