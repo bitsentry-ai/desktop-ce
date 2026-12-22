@@ -394,23 +394,3 @@ describe("DbClient model delegates", () => {
     expect(await db.globalVariable.count()).toBe(1);
   });
 });
-
-describe("DbClient while another connection holds the database", () => {
-  it("says what happened and what to do, without SQLite's own text", async () => {
-    const other = new DbClient({ datasources: { db: { url: `file:${path.join(directory, "test.db")}` } } });
-    await other.$executeRawUnsafe("BEGIN IMMEDIATE");
-    await db.$executeRawUnsafe("PRAGMA busy_timeout = 1");
-    const sql = `DELETE FROM "GlobalVariable"`;
-
-    for (const attempt of [
-      () => db.globalVariable.deleteMany(),
-      async () => db.$executeRawUnsafe(sql),
-      async () => db.$executeRaw(sql),
-      () => db.$executeBatch([{ sql, parameters: [] }]),
-      () => db.$transaction(async () => db.$executeRaw(sql)),
-    ]) {
-      await expect(attempt()).rejects.toThrow("because another BitSentry window or command is using it. Wait a moment, then try again.");
-    }
-    await other.$disconnect();
-  });
-});

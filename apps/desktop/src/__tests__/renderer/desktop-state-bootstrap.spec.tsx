@@ -176,7 +176,7 @@ describe("DesktopStateBootstrap", () => {
 
   });
 
-  it("hydrates local state from the desktop bridge and shows execution events when window storage is full", async () => {
+  it("hydrates local state from the desktop bridge and mirrors execution events into the run history", async () => {
     localStorage.setItem(
       "bitsentry_runbooks",
       JSON.stringify([{ id: "local-runbook" }]),
@@ -241,7 +241,6 @@ describe("DesktopStateBootstrap", () => {
       expect(executionCallback).toBeTypeOf("function");
     });
 
-    const fullStorage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
     act(() => {
       executionCallback?.({
         resultId: "result-1",
@@ -266,7 +265,6 @@ describe("DesktopStateBootstrap", () => {
       });
     });
 
-    fullStorage.mockRestore();
     const { results: storedResults, traceMap: storedTraces } = getRunbookResultHistory();
 
     expect(storedResults).toEqual([

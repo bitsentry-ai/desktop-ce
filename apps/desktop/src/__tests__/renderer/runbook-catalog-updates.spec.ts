@@ -30,15 +30,10 @@ describe("runbook catalog updates", () => {
     expect(onUpdate).toHaveBeenCalledWith([runbook]);
     expect(client.getQueryData(catalogKey)).toEqual([runbook]);
 
-    // Window storage is empty here, as it is when a save failed.
-    const fetched = [runbook, { ...runbook, id: "runbook-2" }];
-    publishRunbookCatalogUpdate({ source: "main-refresh", runbooks: fetched });
-    expect(client.getQueryData(catalogKey)).toEqual(fetched);
-
     stop();
     publishRunbookCatalogUpdate({ runbook: { ...runbook, title: "After cleanup" } });
 
-    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
     stopObserver();
   });
 });

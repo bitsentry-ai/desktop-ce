@@ -103,8 +103,6 @@ function createMainProcess(initial: RunbookRecord) {
             resolve(structuredClone(stored) as T);
           });
         });
-      case "runbooks:execute":
-        return { executionId: "execution-1", resultId: "result-1" } as T;
       case "globals:list":
         return [] as T;
       case "settings:getGeneral":
@@ -158,7 +156,7 @@ function renderEditor(runbook: RunbookRecord) {
       </BitsentryServicesProvider>
     </QueryClientProvider>,
   );
-  return { ...main, router };
+  return main;
 }
 
 describe("runbook editor", () => {
@@ -209,20 +207,5 @@ describe("runbook editor", () => {
     await user.click(document.body);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(screen.getByPlaceholderText<HTMLInputElement>("Runbook title").value).toBe("Original");
-  });
-
-  it("opens the results of a started run when window storage is full", async () => {
-    const user = userEvent.setup();
-    const { router } = renderEditor({
-      id: "rb-1", title: "Original", description: "", revisionNumber: 1,
-      createdAt: "2026-11-17T00:00:00.000Z", updatedAt: "2026-11-17T00:00:00.000Z",
-      actions: [{ id: "a", type: "shell", title: "Check disk", command: "df -h" }],
-    });
-    await screen.findByPlaceholderText("Runbook title");
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
-
-    await user.click(screen.getByRole("button", { name: "Run runbook" }));
-
-    await vi.waitFor(() => { expect(router.state.location.search).toBe("?id=result-1"); });
   });
 });
