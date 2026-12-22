@@ -103,6 +103,7 @@ describe("ErrorSourceCredentialsStore", () => {
 
     await save("source-2");
     await expect(credentialsStore.get("source-2")).resolves.toMatchObject({ accessToken: "access" });
+    await expect(credentialsStore.get("source-1")).resolves.toMatchObject({ accessToken: null });
   });
 
   it("maps only ENOENT to an empty store and rethrows corrupt or non-ENOENT read errors", async () => {
