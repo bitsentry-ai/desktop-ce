@@ -288,6 +288,9 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
       bridge.invoke<JsonObject>('agent:requestRunbookAuthoringRevision', input),
     restoreRunbookAuthoringProposal: async (input: AgentProposalTarget) =>
       bridge.invoke<JsonObject>('agent:restoreRunbookAuthoringProposal', input),
+    decideRunbookRun: async (input: { approvalId: string; approved: boolean }): Promise<void> => {
+      await bridge.invoke('agent:decideRunbookRun', input)
+    },
     onEvent: (
       callback: (event:
         | {
