@@ -543,9 +543,10 @@ async function assertDetachedExecutionFlow(
 /** Kills the process that runs a runbook. Its command must stop, and the run must not stay "running". */
 async function assertForceKilledExecution(
   context: CliTestContext,
-  userDataDir: string,
   tempRoot: string,
 ): Promise<void> {
+  // Its own profile, or a worker of an earlier run that still lives can be the one that runs this command.
+  const userDataDir = path.join(tempRoot, 'force-kill-user-data')
   const ticksPath = path.join(tempRoot, 'force-kill-ticks')
   const runbookId = await context.importSingleRunbook(userDataDir, tempRoot, 'force-kill', {
     title: 'force-kill',
@@ -596,7 +597,6 @@ async function assertForceKilledExecution(
   if ((await readTicks()) !== ticks) {
     throw new Error('The command went on after the process that ran it was killed')
   }
-  await context.runCliJson(userDataDir, ['runbooks', 'delete', '--runbook-id', runbookId])
 }
 
 async function deleteImportedRunbooks(
@@ -646,7 +646,7 @@ export async function runCliSmokeTest(desktopDir: string): Promise<void> {
     await assertTimedOutExecution(context, userDataDir, runbookIds.timeoutRunbookId, tempRoot)
     await assertEnvironmentSanitizedExecution(context, userDataDir, runbookIds.envSanitizedRunbookId)
     await assertDetachedExecutionFlow(context, userDataDir, runbookIds)
-    await assertForceKilledExecution(context, userDataDir, tempRoot)
+    await assertForceKilledExecution(context, tempRoot)
     await deleteImportedRunbooks(context, userDataDir, runbookIds)
 
     process.stdout.write('Desktop CLI smoke test passed.\n')
