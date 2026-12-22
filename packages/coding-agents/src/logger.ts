@@ -1,5 +1,7 @@
 import defaultLog from 'electron-log'
+import { asRecord } from '@bitsentry-ce/agent-providers'
 import { setAgentProvidersLogger } from '@bitsentry-ce/agent-providers/logger'
+import { redactStderrSecrets } from '@bitsentry-ce/agent-providers/process'
 
 const TEST_LOGGER_KEY = '__BITSENTRY_CODING_AGENTS_LOGGER__'
 
@@ -23,10 +25,21 @@ function getLogger(): CodingAgentsLogger {
   return activeLogger
 }
 
+/** Errors and lines often repeat what a CLI printed, so no log call has to remember to redact them. */
+function writeRedacted(level: keyof CodingAgentsLogger, args: unknown[]): void {
+  const redactText = <T>(value: T): T | string => (typeof value === 'string' ? redactStderrSecrets(value) : value)
+  getLogger()[level](...args.map((arg) => {
+    if (arg instanceof Error) return redactText(arg.stack ?? arg.message)
+    const details = asRecord(arg)
+    if (details === undefined) return redactText(arg)
+    return Object.fromEntries(Object.entries(details).map(([key, value]) => [key, redactText(value)]))
+  }))
+}
+
 export const codingAgentsLogger: CodingAgentsLogger = {
-  info: (...args) => { getLogger().info(...args); },
-  warn: (...args) => { getLogger().warn(...args); },
-  error: (...args) => { getLogger().error(...args); },
+  info: (...args) => { writeRedacted('info', args) },
+  warn: (...args) => { writeRedacted('warn', args) },
+  error: (...args) => { writeRedacted('error', args) },
 }
 
 setAgentProvidersLogger(codingAgentsLogger)

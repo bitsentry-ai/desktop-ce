@@ -2,6 +2,7 @@ import type { ChildProcess } from 'child_process'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import readline from 'readline'
 import { z } from 'zod'
 import { agentProvidersLogger as log } from '../logger.js'
 import { getAgentProcessRuntime } from '../process/process-runtime.js'
@@ -326,10 +327,12 @@ function createClaudeCodeSpawner(
     const child = getAgentProcessRuntime().spawn(command, args, spawnOptions)
     if (child !== undefined && child !== null) {
       children.add(child)
-      child.stderr?.setEncoding('utf8')
-      child.stderr?.on('data', (text: string) => {
-        log.info(`[claude-code-provider] stderr: ${text}`)
-      })
+      if (child.stderr) {
+        // Whole lines, so that a secret cannot reach the log in two pieces.
+        readline.createInterface({ input: child.stderr }).on('line', (line) => {
+          log.info(`[claude-code-provider] stderr: ${line}`)
+        })
+      }
       attachSubprocessTermination(child, options.signal)
     }
     return child

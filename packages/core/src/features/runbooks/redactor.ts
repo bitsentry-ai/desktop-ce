@@ -17,6 +17,9 @@ export interface SecureValueDescriptor {
   derivedValues?: string[];
 }
 
+// A shorter piece of a secret also ends ordinary output by chance.
+const MIN_CUT_SECRET_LENGTH = 4;
+
 interface SecureReplacement {
   value: string;
   redaction: string;
@@ -58,9 +61,42 @@ export class SecureRedactor {
   redactString(value: string): string {
     return this.replacements.reduce(
       (current, replacement) =>
-        current.split(replacement.value).join(replacement.redaction),
+        current.replaceAll(replacement.value, () => replacement.redaction),
       value,
     );
+  }
+
+  /** Redacts complete output, also when its program stopped in the middle of a secret. */
+  redactOutput(value: string): string {
+    const redacted = this.redactString(value);
+    const cut = this.findCutSecret(redacted);
+    return redacted.length - cut < MIN_CUT_SECRET_LENGTH ? redacted : `${redacted.slice(0, cut)}[secure]`;
+  }
+
+  /** Redacts output that arrives in pieces. Text that can be the start of a secret waits for the next piece. */
+  createStream(): (chunk: string) => string {
+    let waiting = "";
+    return (chunk) => {
+      const text = waiting + chunk;
+      let cut = this.findCutSecret(text);
+      for (const { value } of this.replacements) {
+        const start = text.indexOf(value, Math.max(0, cut - value.length + 1));
+        if (start !== -1 && start < cut) cut = start;
+      }
+      waiting = text.slice(cut);
+      return this.redactString(text.slice(0, cut));
+    };
+  }
+
+  /** Where the text ends with the start of a secret, or the text length when it does not. */
+  private findCutSecret(text: string): number {
+    let cut = text.length;
+    for (const { value } of this.replacements) {
+      let start = text.indexOf(value[0], Math.max(0, text.length - value.length + 1));
+      while (start !== -1 && !value.startsWith(text.slice(start))) start = text.indexOf(value[0], start + 1);
+      if (start !== -1) cut = Math.min(cut, start);
+    }
+    return cut;
   }
 
   redact<T>(value: T): T {
@@ -111,8 +147,4 @@ export class SecureRedactor {
 
     return redacted;
   }
-}
-
-export function createSecureRedactor(descriptors: SecureValueDescriptor[]): SecureRedactor {
-  return new SecureRedactor(descriptors);
 }

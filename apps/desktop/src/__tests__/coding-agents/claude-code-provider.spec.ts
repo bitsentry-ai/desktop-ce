@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { EventEmitter } from 'events'
 import { existsSync } from 'fs'
+import { PassThrough } from 'stream'
 import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClaudeCodeQueryOptions, ClaudeSdkQuery } from '@bitsentry-ce/coding-agents'
@@ -14,6 +15,7 @@ type ClaudeQuerySession = AsyncIterable<unknown> & {
 type SpawnedClaudeCodeProcess = EventEmitter & {
   stdin: object
   stdout: object
+  stderr: PassThrough
   pid: number
   killed: boolean
   exitCode: number | null
@@ -684,6 +686,7 @@ describe('executeClaudeCode', () => {
     const spawnedProcess: SpawnedClaudeCodeProcess = Object.assign(new EventEmitter(), {
       stdin: {},
       stdout: {},
+      stderr: new PassThrough(),
       pid: 1234,
       killed: false,
       exitCode: null,
@@ -716,6 +719,11 @@ describe('executeClaudeCode', () => {
     })
 
     expect(spawned).toBe(spawnedProcess)
+    spawnedProcess.stderr.write('401 invalid key sk-ant-')
+    spawnedProcess.stderr.write('0123456789abcdef\n')
+    await vi.waitFor(() => {
+      expect(logMock.info).toHaveBeenCalledWith('[claude-code-provider] stderr: 401 invalid key [REDACTED_KEY]')
+    })
     expect(spawnMock).toHaveBeenCalledWith(
       'C:\\Windows\\System32\\cmd.exe',
       [

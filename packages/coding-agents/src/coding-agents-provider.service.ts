@@ -1,6 +1,6 @@
 import type { JsonObject } from "./json.types.js";
 import { setTimeout as delay } from "node:timers/promises";
-import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime } from "@bitsentry-ce/agent-providers/process";
+import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime, redactStderrSecrets } from "@bitsentry-ce/agent-providers/process";
 import { BinaryProbeCache, createCommandInvocation, resolveOpenCodeWindowsBinary } from "@bitsentry-ce/agent-providers/probe";
 import { asRecord } from "@bitsentry-ce/agent-providers";
 import { CodexAppServerClient, listCodexModels as fetchCodexModels } from "@bitsentry-ce/agent-providers/codex";
@@ -220,7 +220,7 @@ function runOpenCodeModelsCommand(
           if (trimmedStderr.length > 0 && !message.includes(trimmedStderr)) {
             message = `${message}\n${trimmedStderr}`;
           }
-          reject(new Error(message));
+          reject(new Error(redactStderrSecrets(message)));
           return;
         }
         resolve({ stdout, stderr });
@@ -638,6 +638,10 @@ export class CodingAgentsProviderService {
         onDelta,
         debug: this.dependencies.debugRecorder,
       });
+    } catch (error) {
+      // The person and the run history see this text, and a CLI can repeat a key that was refused.
+      if (error instanceof Error) error.message = redactStderrSecrets(error.message);
+      throw error;
     } finally {
       if (mcpEndpoint !== undefined) {
         this.hostMcpServer.closeSession(mcpEndpoint.token);

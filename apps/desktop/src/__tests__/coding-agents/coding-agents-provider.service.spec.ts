@@ -5,6 +5,7 @@ const execFileMock = vi.fn();
 setAgentProcessRuntimeForTesting({ execFile: execFileMock });
 
 import { ChildProcess } from "child_process";
+import { setCodingAgentsLoggerForTesting } from "@bitsentry-ce/coding-agents/logger";
 import {
   CodingAgentsProviderService,
   type CodingAgentsProviderDependencies,
@@ -292,6 +293,38 @@ describe("CodingAgentsProviderService", () => {
 
     expect(models).toEqual(['opencode/big-pickle'])
     expect(execFileMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a key that OpenCode prints out of the log and out of the error', async () => {
+    const key = 'sk-or-v1-0123456789abcdef'
+    const warn = vi.fn()
+    setCodingAgentsLoggerForTesting({ info: vi.fn(), warn, error: vi.fn() })
+    vi.mocked(detectBinary).mockResolvedValue(null)
+    execFileMock.mockImplementation((_command, _args, _options, callback) => {
+      callback?.(new Error('Command failed: opencode models'), '', `Unauthorized: ${key}`)
+      return new ChildProcess()
+    })
+
+    const error: unknown = await createService(createDbMock()).listModels('opencode').catch((cause: unknown) => cause)
+
+    expect(String(error)).toContain('Unauthorized: [REDACTED_KEY]')
+    expect(String(warn.mock.calls)).toContain('Unauthorized: [REDACTED_KEY]')
+    expect(String(warn.mock.calls)).not.toContain(key)
+  })
+
+  it.each([
+    ['claude_code', 'claudeCode', cli.executeClaudeCode, cli.probeClaudeCode],
+    ['codex', 'codex', cli.executeCodex, cli.probeCodex],
+    ['opencode', 'opencode', cli.executeOpenCode, cli.probeOpenCode],
+    ['antigravity', 'antigravity', cli.executeAntigravity, cli.probeAntigravity],
+  ] as const)('hides a key that %s repeats in its error', async (provider, settingsKey, execute, probe) => {
+    probe.mockResolvedValue({ installed: true, version: '1.0.0', auth: { status: 'authenticated' }, status: 'ready' })
+    execute.mockRejectedValue(new Error('401 Incorrect API key provided: refused-key-0123456789'))
+    const service = createService(createDbMock())
+    await service.saveSettings({ [settingsKey]: { enabled: true, binaryPath: 'agent' } })
+
+    await expect(service.execute(provider, 'hello', new AbortController()))
+      .rejects.toThrow('401 Incorrect API key provided: [REDACTED]')
   })
 
   it('dedupes concurrent OpenCode model sync requests', async () => {

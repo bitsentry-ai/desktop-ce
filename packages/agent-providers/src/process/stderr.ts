@@ -80,9 +80,14 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
     pattern: /(\bhttps?:\/\/[^/\s:@]+:)[^@\s/]+@/gi,
     replacement: '$1[REDACTED]@',
   },
-  // Well-known API key prefixes (Anthropic, OpenAI, Google).
+  // A key that a provider refused and repeats, for example "Incorrect API key provided: abc123".
   {
-    pattern: /\b(?:sk-ant-[\w-]{12,}|sk-[\w-]{16,}|AIza[\w-]{20,})\b/g,
+    pattern: /\b(api[ _-]?key(?: provided)?\s*[=:]\s*)(?=[^\s'",;&]*\d)[^\s'",;&]{8,}/gi,
+    replacement: '$1[REDACTED]',
+  },
+  // Well-known API key prefixes (Anthropic, OpenAI, Google, Groq, xAI).
+  {
+    pattern: /\b(?:sk-ant-[\w-]{12,}|sk-[\w-]{16,}|AIza[\w-]{20,}|gsk_\w{16,}|xai-[\w-]{16,})\b/g,
     replacement: '[REDACTED_KEY]',
   },
   // Well-known token prefixes (GitHub, Slack).

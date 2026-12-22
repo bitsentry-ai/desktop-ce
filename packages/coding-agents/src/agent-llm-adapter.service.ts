@@ -29,6 +29,7 @@ import {
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { SecureRedactor } from '@bitsentry-ce/core/features/runbooks/shared'
 import { z } from 'zod'
 
 export const llmProviderKeySchema = z.enum([
@@ -628,6 +629,7 @@ async function postProviderJson(request: {
   url: string
   headers: HeadersInit
   requestBody: unknown
+  apiKey: string
   signal: AbortSignal
   providerLabel: string
   provider: string
@@ -643,7 +645,8 @@ async function postProviderJson(request: {
   })
   if (!response.ok) {
     const body = await response.text().catch(() => '')
-    const suffix = body.length > 0 ? ` - ${body}` : ''
+    // A provider can repeat the key that it refused.
+    const suffix = body.length > 0 ? ` - ${new SecureRedactor([{ key: 'api-key', value: request.apiKey }]).redactString(body)}` : ''
     throw new Error(`${request.providerLabel} request failed: ${String(response.status)} ${response.statusText}${suffix}`)
   }
   return response
@@ -1045,6 +1048,7 @@ export class AgentLlmAdapterService {
       url,
       headers,
       requestBody,
+      apiKey,
       signal,
       providerLabel: 'LLM',
       provider: input.providerKey,
@@ -1090,6 +1094,7 @@ export class AgentLlmAdapterService {
         'Content-Type': 'application/json',
       },
       requestBody,
+      apiKey,
       signal,
       providerLabel: 'LLM',
       provider: input.providerKey,
@@ -1326,6 +1331,7 @@ export class AgentLlmAdapterService {
         'anthropic-version': '2023-06-01',
       },
       requestBody,
+      apiKey,
       signal,
       providerLabel: 'Anthropic',
       provider: 'anthropic',
@@ -1449,6 +1455,7 @@ export class AgentLlmAdapterService {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       headers: { 'Content-Type': 'application/json' },
       requestBody,
+      apiKey,
       signal,
       providerLabel: 'Gemini',
       provider: 'gemini',

@@ -454,7 +454,7 @@ export interface ToolContext {
   sessionId: string
   toolCallId: string
   signal: AbortSignal
-  onChunk: (chunk: string) => void  // For streaming output
+  onChunk: (chunk: string, stream?: 'stdout' | 'stderr') => void  // For streaming output
 }
 
 /**

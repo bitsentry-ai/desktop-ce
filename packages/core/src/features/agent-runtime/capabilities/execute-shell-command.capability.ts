@@ -168,7 +168,7 @@ function createOutputListener(input: {
   terminateOnMaxOutput: boolean
   sessionId: string
   toolCallId: string
-  onChunk: (chunk: string) => void
+  onChunk: ToolContext['onChunk']
   terminateChild: () => void
 }): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -185,7 +185,7 @@ function createOutputListener(input: {
         state: input.state,
         maxOutputBytes: input.maxOutputBytes,
       })
-      input.onChunk(chunk)
+      input.onChunk(chunk, input.stream)
       if (input.terminateOnMaxOutput && input.state.outputLimitReached) {
         log.warn(`[agent-runtime:${input.sessionId}] Shell command output limit reached`, {
           toolCallId: input.toolCallId,

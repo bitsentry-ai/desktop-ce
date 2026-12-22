@@ -1,15 +1,20 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
-type DesktopManagedLlmProviderKey =
-  | 'groq'
-  | 'kilocode'
-  | 'openai'
-  | 'anthropic'
-  | 'gemini'
-  | 'openrouter'
+import { SecureRedactor } from "@bitsentry-ce/core/features/runbooks/shared";
+
+/** `keyOwner` names the provider in the error for a missing key. Providers without it list their models without a key. */
+const PROVIDERS = {
+  groq: { root: 'https://api.groq.com/openai/v1', keyOwner: 'Groq' },
+  kilocode: { root: 'https://api.kilo.ai/api/gateway', keyOwner: null },
+  openai: { root: 'https://api.openai.com/v1', keyOwner: 'OpenAI' },
+  anthropic: { root: 'https://api.anthropic.com', keyOwner: 'Anthropic' },
+  gemini: { root: 'https://generativelanguage.googleapis.com', keyOwner: 'Gemini' },
+  openrouter: { root: 'https://openrouter.ai/api/v1', keyOwner: null },
+}
+type DesktopManagedLlmProviderKey = keyof typeof PROVIDERS
 
 interface DesktopManagedLlmListModelsConfig {
-  apiKey?: string
-  baseUrl?: string
+  apiKey: string
+  baseUrl: string
 }
 
 interface DesktopManagedLlmListModelsResult {
@@ -48,17 +53,7 @@ function dedupeModels(models: string[]): string[] {
 function normalizeProviderKey(value: string): DesktopManagedLlmProviderKey | null {
   const normalized = value.trim().toLowerCase()
   if (normalized === 'grok') return 'groq'
-  if (
-    normalized === 'groq' ||
-    normalized === 'kilocode' ||
-    normalized === 'openai' ||
-    normalized === 'anthropic' ||
-    normalized === 'gemini' ||
-    normalized === 'openrouter'
-  ) {
-    return normalized
-  }
-  return null
+  return Object.hasOwn(PROVIDERS, normalized) ? normalized as DesktopManagedLlmProviderKey : null
 }
 
 function readErrorMessage(rawBody: string, fallback: string): string {
@@ -101,10 +96,8 @@ async function listOpenAiCompatibleModels(
     .filter(Boolean)
 }
 
-async function listGeminiModels(baseUrl: string, apiKey: string): Promise<string[]> {
-  const root = trimTrailingSlash(
-    baseUrl.length > 0 ? baseUrl : 'https://generativelanguage.googleapis.com',
-  ).replace(/\/v1beta$/i, '')
+async function listGeminiModels(rootUrl: string, apiKey: string): Promise<string[]> {
+  const root = rootUrl.replace(/\/v1beta$/i, '')
   const models: string[] = []
   let nextPageToken = ''
   let attempts = 0
@@ -132,10 +125,8 @@ async function listGeminiModels(baseUrl: string, apiKey: string): Promise<string
   return models
 }
 
-async function listAnthropicModels(baseUrl: string, apiKey: string): Promise<string[]> {
-  const root = trimTrailingSlash(
-    baseUrl.length > 0 ? baseUrl : 'https://api.anthropic.com',
-  ).replace(/\/v1$/i, '')
+async function listAnthropicModels(rootUrl: string, apiKey: string): Promise<string[]> {
+  const root = rootUrl.replace(/\/v1$/i, '')
   const models: string[] = []
   let afterId = ''
   let attempts = 0
@@ -167,67 +158,46 @@ async function listAnthropicModels(baseUrl: string, apiKey: string): Promise<str
   return models
 }
 
+function loadProviderModels(
+  providerKey: DesktopManagedLlmProviderKey,
+  root: string,
+  apiKey: string,
+): Promise<string[]> {
+  if (providerKey === 'gemini') return listGeminiModels(root, apiKey)
+  if (providerKey === 'anthropic') return listAnthropicModels(root, apiKey)
+
+  const headers: Record<string, string> = {}
+  if (apiKey.length > 0) {
+    headers.Authorization = `Bearer ${apiKey}`
+    if (providerKey === 'openrouter') {
+      headers['HTTP-Referer'] = 'https://desktop.bitsentry.ai'
+      headers['X-Title'] = 'BitSentry Desktop'
+    }
+  }
+  return listOpenAiCompatibleModels(`${root}/models`, headers)
+}
+
 async function listDesktopManagedModels(
   rawProviderKey: string,
-  config: DesktopManagedLlmListModelsConfig = {},
+  config: DesktopManagedLlmListModelsConfig,
 ): Promise<DesktopManagedLlmListModelsResult> {
   const providerKey = normalizeProviderKey(rawProviderKey)
   if (providerKey === null) throw new Error(`Unknown provider: ${rawProviderKey}`)
 
-  const apiKey = config.apiKey?.trim() ?? ''
-  const baseUrl = config.baseUrl?.trim() ?? ''
-  let models: string[]
+  const { root, keyOwner } = PROVIDERS[providerKey]
+  const apiKey = config.apiKey.trim()
+  if (keyOwner !== null && apiKey.length === 0) throw new Error(`${keyOwner} API key is required`)
 
-  switch (providerKey) {
-    case 'kilocode': {
-      const root = trimTrailingSlash(baseUrl || 'https://api.kilo.ai/api/gateway')
-      const headers: Record<string, string> = {}
-      if (apiKey.length > 0) headers.Authorization = `Bearer ${apiKey}`
-      models = await listOpenAiCompatibleModels(`${root}/models`, headers)
-      break
-    }
-    case 'openai': {
-      if (apiKey.length === 0) throw new Error('OpenAI API key is required')
-      const root = trimTrailingSlash(baseUrl || 'https://api.openai.com/v1')
-      models = await listOpenAiCompatibleModels(`${root}/models`, { Authorization: `Bearer ${apiKey}` })
-      break
-    }
-    case 'groq': {
-      if (apiKey.length === 0) throw new Error('Groq API key is required')
-      const root = trimTrailingSlash(baseUrl || 'https://api.groq.com/openai/v1')
-      models = await listOpenAiCompatibleModels(`${root}/models`, { Authorization: `Bearer ${apiKey}` })
-      break
-    }
-    case 'openrouter': {
-      const root = trimTrailingSlash(baseUrl || 'https://openrouter.ai/api/v1')
-      const headers: Record<string, string> = {}
-      if (apiKey.length > 0) {
-        headers.Authorization = `Bearer ${apiKey}`
-        headers['HTTP-Referer'] = 'https://desktop.bitsentry.ai'
-        headers['X-Title'] = 'BitSentry Desktop'
-      }
-      models = await listOpenAiCompatibleModels(`${root}/models`, headers)
-      break
-    }
-    case 'gemini': {
-      if (apiKey.length === 0) throw new Error('Gemini API key is required')
-      models = await listGeminiModels(baseUrl, apiKey)
-      break
-    }
-    case 'anthropic': {
-      if (apiKey.length === 0) throw new Error('Anthropic API key is required')
-      models = await listAnthropicModels(baseUrl, apiKey)
-      break
-    }
-  }
-
-  const normalizedModels = dedupeModels(models)
-  return {
-    providerKey,
-    models: normalizedModels,
-    count: normalizedModels.length,
-    fetchedAt: new Date().toISOString(),
-  }
+  const baseUrl = config.baseUrl.trim()
+  const models = dedupeModels(
+    await loadProviderModels(providerKey, trimTrailingSlash(baseUrl.length > 0 ? baseUrl : root), apiKey)
+      .catch((error: unknown) => {
+        // A provider can repeat the key that it refused.
+        const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey }])
+        throw new Error(redactor.redactString(error instanceof Error ? error.message : String(error)))
+      }),
+  )
+  return { providerKey, models, count: models.length, fetchedAt: new Date().toISOString() }
 }
 
 export interface DesktopManagedLlmIpcMain {
