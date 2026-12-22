@@ -34,11 +34,14 @@ describe('desktop managed LLM model handler', () => {
   })
 
   it.each(['openai', 'gemini'])('hides the key when %s repeats it in its error', async (providerKey) => {
-    const apiKey = 'refused+key/0123456789='
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      error: { message: `The keys ${apiKey} and ${encodeURIComponent(apiKey)} are not valid.` },
-    }), { status: 401 })))
+    const apiKey = 'refused+key!/0123456789='
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(new Response(JSON.stringify({
+      error: { message: `The key ${apiKey} is not valid for ${url}` },
+    }), { status: 401 }))))
 
-    await expect(registerHandler()({}, providerKey, { apiKey })).rejects.toThrow('The keys [secure:api-key] and [secure:api-key] are not valid.')
+    const error = await registerHandler()({}, providerKey, { apiKey }).catch(String)
+
+    expect(error).toContain('The key [secure:api-key] is not valid for https://')
+    expect(error).not.toContain('0123456789')
   })
 })

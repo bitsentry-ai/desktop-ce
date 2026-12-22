@@ -12,11 +12,6 @@ const PROVIDERS = {
 }
 type DesktopManagedLlmProviderKey = keyof typeof PROVIDERS
 
-interface DesktopManagedLlmListModelsConfig {
-  apiKey: string
-  baseUrl: string
-}
-
 interface DesktopManagedLlmListModelsResult {
   providerKey: DesktopManagedLlmProviderKey
   models: string[]
@@ -86,16 +81,6 @@ async function fetchJson(
   }
 }
 
-async function listOpenAiCompatibleModels(
-  url: string,
-  headers: Record<string, string>,
-): Promise<string[]> {
-  const payload = await fetchJson(url, { method: 'GET', headers }, 'Failed to load model list')
-  return readArray(payload.data)
-    .map((entry) => readString(readRecord(entry)?.id))
-    .filter(Boolean)
-}
-
 async function listGeminiModels(rootUrl: string, apiKey: string): Promise<string[]> {
   const root = rootUrl.replace(/\/v1beta$/i, '')
   const models: string[] = []
@@ -104,13 +89,9 @@ async function listGeminiModels(rootUrl: string, apiKey: string): Promise<string
 
   while (attempts < 20) {
     attempts += 1
-    const query = new URLSearchParams({ pageSize: '1000', key: apiKey })
-    if (nextPageToken.length > 0) query.set('pageToken', nextPageToken)
-    const payload = await fetchJson(
-      `${root}/v1beta/models?${query.toString()}`,
-      { method: 'GET' },
-      'Failed to load Gemini models',
-    )
+    let url = `${root}/v1beta/models?pageSize=1000&key=${encodeURIComponent(apiKey)}`
+    if (nextPageToken.length > 0) url += `&pageToken=${encodeURIComponent(nextPageToken)}`
+    const payload = await fetchJson(url, { method: 'GET' }, 'Failed to load Gemini models')
     for (const entry of readArray(payload.models)) {
       const model = readRecord(entry)
       const methods = readArray(model?.supportedGenerationMethods).map(readString)
@@ -158,7 +139,7 @@ async function listAnthropicModels(rootUrl: string, apiKey: string): Promise<str
   return models
 }
 
-function loadProviderModels(
+async function loadProviderModels(
   providerKey: DesktopManagedLlmProviderKey,
   root: string,
   apiKey: string,
@@ -174,21 +155,21 @@ function loadProviderModels(
       headers['X-Title'] = 'BitSentry Desktop'
     }
   }
-  return listOpenAiCompatibleModels(`${root}/models`, headers)
+  const payload = await fetchJson(`${root}/models`, { method: 'GET', headers }, 'Failed to load model list')
+  return readArray(payload.data).map((entry) => readString(readRecord(entry)?.id))
 }
 
 async function listDesktopManagedModels(
   rawProviderKey: string,
-  config: DesktopManagedLlmListModelsConfig,
+  apiKey: string,
+  baseUrl: string,
 ): Promise<DesktopManagedLlmListModelsResult> {
   const providerKey = normalizeProviderKey(rawProviderKey)
   if (providerKey === null) throw new Error(`Unknown provider: ${rawProviderKey}`)
 
   const { root, keyOwner } = PROVIDERS[providerKey]
-  const apiKey = config.apiKey.trim()
   if (keyOwner !== null && apiKey.length === 0) throw new Error(`${keyOwner} API key is required`)
 
-  const baseUrl = config.baseUrl.trim()
   const models = dedupeModels(
     await loadProviderModels(providerKey, trimTrailingSlash(baseUrl.length > 0 ? baseUrl : root), apiKey)
       .catch((error: unknown) => {
@@ -212,10 +193,7 @@ export function registerDesktopManagedLlmModelHandler(ipcMain: DesktopManagedLlm
         throw new Error('Provider key is required')
       }
       const input = readRecord(config)
-      return listDesktopManagedModels(rawProviderKey, {
-        apiKey: readString(input?.apiKey),
-        baseUrl: readString(input?.baseUrl),
-      })
+      return listDesktopManagedModels(rawProviderKey, readString(input?.apiKey).trim(), readString(input?.baseUrl).trim())
     },
   )
 }

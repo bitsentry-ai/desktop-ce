@@ -6,7 +6,7 @@ setAgentProcessRuntimeForTesting({ execFile: execFileMock });
 
 import { ChildProcess } from "child_process";
 import { inspect } from "node:util";
-import { setCodingAgentsLoggerForTesting } from "@bitsentry-ce/coding-agents/logger";
+import { codingAgentsLogger, setCodingAgentsLoggerForTesting } from "@bitsentry-ce/coding-agents/logger";
 import {
   CodingAgentsProviderService,
   type CodingAgentsProviderDependencies,
@@ -296,10 +296,19 @@ describe("CodingAgentsProviderService", () => {
     expect(execFileMock).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps a key that OpenCode prints out of the log and out of the error', async () => {
+  it('keeps a key out of the log at every depth', () => {
     const key = 'sk-or-v1-0123456789abcdef'
     const warn = vi.fn()
     setCodingAgentsLoggerForTesting({ info: vi.fn(), warn, error: vi.fn() })
+
+    codingAgentsLogger.warn(`line ${key}`, new Error('failed', { cause: new Error(key) }), { args: { lines: [key] }, error: new Error(key) })
+
+    expect(inspect(warn.mock.calls, { depth: null })).toContain("args: { lines: [ '[REDACTED_KEY]' ] }")
+    expect(inspect(warn.mock.calls, { depth: null })).not.toContain(key)
+  })
+
+  it('hides a key that OpenCode prints when its model list fails', async () => {
+    const key = 'sk-or-v1-0123456789abcdef'
     vi.mocked(detectBinary).mockResolvedValue(null)
     execFileMock.mockImplementation((_command, _args, _options, callback) => {
       callback?.(new Error('Command failed: opencode models'), '', `Unauthorized: ${key}`)
@@ -309,8 +318,6 @@ describe("CodingAgentsProviderService", () => {
     const error: unknown = await createService(createDbMock()).listModels('opencode').catch((cause: unknown) => cause)
 
     expect(String(error)).toContain('Unauthorized: [REDACTED_KEY]')
-    expect(String(warn.mock.calls)).toContain('Unauthorized: [REDACTED_KEY]')
-    expect(String(warn.mock.calls)).not.toContain(key)
   })
 
   it('hides a key that an agent repeats in its error, its stack and its cause', async () => {

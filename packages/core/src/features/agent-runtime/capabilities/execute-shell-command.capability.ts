@@ -424,8 +424,8 @@ async function executeShellCommand(
     return {
       error: getErrorMessage(error, 'Unknown shell execution error'),
       output: optionalOutput(output),
-      // A stopped command has its own message. In other cases the error is the kept error output.
-      ...(state.stderrTrimmed && error instanceof OrchestrationError && error.kind === 'operation' ? { errorTruncated: true } : {}),
+      // A stopped command and blank error output have their own message. In other cases the error is the kept error output.
+      ...(state.stderrTrimmed && state.stderrBuffer.trim() !== '' && error instanceof OrchestrationError && error.kind === 'operation' ? { errorTruncated: true } : {}),
       ...(exitCode === undefined ? {} : { exitCode }),
       ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
     }

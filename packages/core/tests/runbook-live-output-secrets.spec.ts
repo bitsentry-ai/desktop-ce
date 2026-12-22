@@ -64,10 +64,12 @@ describe('secrets in live runbook output', () => {
   it('hides the piece of a secret that the output limit or an early stop leaves', async () => {
     const limited = await runStep(nodeStep(`process.stdout.write(secret + 'y'.repeat(49990))`))
     const failed = await runStep(nodeStep(`process.stderr.write(secret + 'y'.repeat(49950) + '\\n'.repeat(40)); process.exitCode = 3`))
+    const blank = await runStep(nodeStep(`process.stderr.write(secret + ' '.repeat(50001)); process.exitCode = 3`))
     const stopped = await runStep(nodeStep(`process.stdout.write('token=' + secret.slice(0, 12)); process.exitCode = 3`))
 
     expectNoSecretPart([...limited.seen, ...failed.seen, ...stopped.seen])
     expect(stopped.output).toBe('token=[secure]')
+    expect(blank.seen.at(-1)).toContain('Command exited with code 3')
   })
 
   it('waits for the rest of a secret in the answer of an AI step', async () => {
