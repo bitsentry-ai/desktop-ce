@@ -24,15 +24,6 @@ function readErrorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-function removeCredential(
-  sources: Record<string, StoredCredential>,
-  sourceId: string,
-): Record<string, StoredCredential> {
-  return Object.fromEntries(
-    Object.entries(sources).filter(([key]) => key !== sourceId),
-  );
-}
-
 function emptyStore(): CredentialsFile {
   return { version: 1, sources: {} };
 }
@@ -140,7 +131,9 @@ async function readStoreForWrite(storePath: string): Promise<CredentialsFile> {
 /** Keeps error-source OAuth tokens encrypted in `auth/error-sources.json` under the user data folder. */
 export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreContract {
   private readonly storePath: string;
-  private writeQueue: Promise<void> = Promise.resolve();
+  private lastWrite: Promise<void> = Promise.resolve();
+  private nextWrite: Promise<void> | undefined;
+  private waitingChanges = new Map<string, StoredCredential | undefined>();
   private readonly pendingMigrationErrors = new Map<string, Error>();
 
   constructor(
@@ -169,18 +162,32 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
     }
   }
 
-  private async withSerializedWrite<T>(operation: () => Promise<T>): Promise<T> {
-    const previous = this.writeQueue;
-    let release!: () => void;
-    this.writeQueue = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await previous;
-    try {
-      return await operation();
-    } finally {
-      release();
+  /** Changes that arrive before the next write starts share that write and its slow disk syncs. */
+  private change(sourceId: string, credential: StoredCredential | undefined): Promise<void> {
+    this.waitingChanges.set(sourceId, credential);
+    this.nextWrite ??= this.lastWrite.then(() => this.writeWaitingChanges());
+    this.lastWrite = this.nextWrite.catch(() => undefined);
+    return this.nextWrite;
+  }
+
+  private async writeWaitingChanges(): Promise<void> {
+    const changes = this.waitingChanges;
+    this.waitingChanges = new Map();
+    this.nextWrite = undefined;
+    const store = await readStoreForWrite(this.storePath);
+    const sources = new Map(Object.entries(store.sources));
+    let changed = false;
+    for (const [sourceId, credential] of changes) {
+      if (credential === undefined) {
+        changed = sources.delete(sourceId) || changed;
+      } else {
+        sources.set(sourceId, credential);
+        changed = true;
+      }
     }
+    if (!changed) return;
+    store.sources = Object.fromEntries(sources);
+    await writePrivateJsonFile(this.storePath, store, this.renameFile);
   }
 
   async get(sourceId: string): Promise<ErrorSourceCredentials> {
@@ -236,21 +243,12 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
         { cause: error },
       );
     }
-    await this.withSerializedWrite(async () => {
-      const store = await readStoreForWrite(this.storePath);
-      store.sources[sourceId] = { encryptedValue };
-      await writePrivateJsonFile(this.storePath, store, this.renameFile);
-    });
+    await this.change(sourceId, { encryptedValue });
     this.pendingMigrationErrors.delete(sourceId);
   }
 
   async clear(sourceId: string): Promise<void> {
-    await this.withSerializedWrite(async () => {
-      const store = await readStoreForWrite(this.storePath);
-      if (!Object.hasOwn(store.sources, sourceId)) return;
-      store.sources = removeCredential(store.sources, sourceId);
-      await writePrivateJsonFile(this.storePath, store, this.renameFile);
-    });
+    await this.change(sourceId, undefined);
     this.pendingMigrationErrors.delete(sourceId);
   }
 }

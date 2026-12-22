@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
+import { normalizeIntegrationTarget, type IntegrationConnection, type IntegrationConnectionInput, type DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/confirm-dialog";
@@ -42,33 +42,26 @@ export interface IntegrationConnectionsPanelProps {
   onEditConnectionChange?: (id: string | null) => void;
 }
 
-const invalidJson = Symbol("invalid JSON");
-
-function parseJson(text: string): JsonValue | typeof invalidJson {
-  try {
-    return JSON.parse(text) as JsonValue
-  } catch {
-    return invalidJson;
-  }
+/** The text as the type its field declares. Throws when it is not valid JSON or, for the destination, not an address the host accepts. */
+function parseValue(field: DesktopPluginFieldDefinition, text: string, isDestination: boolean): JsonValue {
+  if (field.type === "json" || field.type === "string_array") return JSON.parse(text) as JsonValue;
+  if (field.type === "number") return Number(text);
+  if (field.type === "boolean") return text === "true";
+  if (isDestination) normalizeIntegrationTarget(text);
+  return text;
 }
 
-/** Converts the form's text values to the types the plugin declares; returns the label of the first field that is not valid JSON. */
-function parseFields(fields: DesktopPluginFieldDefinition[], values: Record<string, string>): { config: JsonObject } | { invalidField: string } {
+/** Converts the form's text values; for the first one that is wrong, returns its label and the text that says why. */
+function parseFields(fields: DesktopPluginFieldDefinition[], values: Record<string, string>, destinationField: string): { config: JsonObject } | { invalidField: string; reasonKey: string } {
   const config: JsonObject = {};
   for (const field of fields) {
-    const value = values[field.key];
-    if (value === undefined || value === "") {
-      if (field.defaultValue !== undefined) config[field.key] = field.defaultValue as JsonValue;
-    } else if (field.type === "json" || field.type === "string_array") {
-      const parsed = parseJson(value);
-      if (parsed === invalidJson) return { invalidField: field.label };
-      config[field.key] = parsed;
-    } else if (field.type === "number") {
-      config[field.key] = Number(value);
-    } else if (field.type === "boolean") {
-      config[field.key] = value === "true";
-    } else {
-      config[field.key] = value;
+    const value = values[field.key] ?? "";
+    const isDestination = field.key === destinationField;
+    try {
+      if (value !== "") config[field.key] = parseValue(field, value, isDestination);
+      else if (field.defaultValue !== undefined) config[field.key] = field.defaultValue as JsonValue;
+    } catch {
+      return { invalidField: field.label, reasonKey: `settings.integrationConnections.${isDestination ? "invalidUrl" : "invalidJson"}` };
     }
   }
   return { config };
@@ -262,10 +255,10 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
   function save(event: FormEvent) {
     event.preventDefault();
     if (busy || plugin === undefined || contract === undefined) return;
-    const parsed = parseFields(contract.configFields, config);
+    const parsed = parseFields(contract.configFields, config, contract.destinationField);
     if ("invalidField" in parsed) {
       if (contract.configFields.some((field) => field.label === parsed.invalidField && isAdvancedField(field))) setAdvancedOpen(true);
-      setError(t("settings.integrationConnections.invalidJson", { field: parsed.invalidField }));
+      setError(t(parsed.reasonKey, { field: parsed.invalidField }));
       return;
     }
     setBusy(true);

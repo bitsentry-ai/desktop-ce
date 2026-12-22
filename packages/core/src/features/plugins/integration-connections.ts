@@ -41,7 +41,7 @@ function validateVersionedConnection(connection: IntegrationConnectionInput, plu
   if (!hasPluginCredentials(plugin, connection.auth)) throw new Error("Connection credentials are incomplete.");
   if (plugin.id !== "itop") return { ...connection, config, ticketMapping: undefined };
   // A ticket mapping sent beside the configuration is merged into it; one given inside the configuration wins.
-  const ticketMapping = config.ticketMapping === undefined ? connection.ticketMapping : itopTicketMappingSchema.parse(config.ticketMapping);
+  const ticketMapping = config.ticketMapping === undefined ? connection.ticketMapping : z.object({ ticketMapping: itopTicketMappingSchema }).parse(config).ticketMapping;
   return { ...connection, config: ticketMapping === undefined || config.ticketMapping !== undefined ? config : { ...config, ticketMapping }, ticketMapping };
 }
 
@@ -69,10 +69,7 @@ export function validateIntegrationConnection(input: unknown, plugin?: DesktopPl
     throw new Error("Connection contains an unsupported credential field.");
   }
   const endpoint = connection.pluginId === "itop" ? connection.auth.baseUrl : connection.auth.apiBase;
-  const url = new URL(endpoint ?? "");
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-    throw new Error("Connection URL must be HTTPS without embedded credentials, query, or fragment.");
-  }
+  normalizeIntegrationTarget(endpoint);
   if (!hasIntegrationCredentials(connection)) throw new Error("Connection credentials are incomplete.");
   return connection;
 }
