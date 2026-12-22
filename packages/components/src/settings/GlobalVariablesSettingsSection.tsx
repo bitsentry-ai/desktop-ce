@@ -234,7 +234,7 @@ function VariablePanel({
           {activeError !== null && <p className="text-xs text-destructive">{activeError}</p>}
 
           <div className="flex items-center justify-between gap-3">
-            <div data-tour="settings-global-variable-reference" className="text-xs text-muted-foreground">
+            <div data-tour="settings-global-variable-reference" className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
               <span>{t("common.globalVariablesSettingsSection.useAs")} </span>
               <code className="text-foreground">{formatGlobalVariableReference(globalVariable.key)}</code>
               <span> · </span>
