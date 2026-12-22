@@ -143,9 +143,11 @@ export function getRunbookResultHistory(): ResultHistorySnapshot {
 /** Later runs stay in memory: the main process saves each one in the database before this window hears of it. */
 export function replaceRunbookResultHistory(stored: StoredRunHistory): void {
   history = toHistorySnapshot(stored);
+  // The outputs filled window storage. The database has them by now, also those of older versions.
+  localStorage.removeItem(RESULT_TRACES_KEY);
+  localStorage.removeItem(LEGACY_RESULT_TRACES_KEY);
   try {
     localStorage.setItem(RESULTS_KEY, JSON.stringify(stored.results));
-    localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify(stored.resultTraces));
   } catch (error) {
     console.warn("[desktop-state] run history not kept in window storage:", error);
   }

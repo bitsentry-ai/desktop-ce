@@ -79,9 +79,11 @@ export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (row
     if (update.source === "catalog") return;
     let rows: RunbookRecord[];
     if (update.runbook === undefined) rows = update.runbooks ?? readStoredRunbooks();
-    else rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], update.runbook);
+    else {
+      rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], update.runbook);
+      syncRunbooksCache(rows);
+    }
     client.setQueryData(catalogKey, rows);
-    syncRunbooksCache(rows);
     onUpdate(rows);
   });
   return () => {

@@ -238,7 +238,7 @@ export function installDesktopState({
     let refreshSequence = 0;
 
     const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates((update) => {
-      if (update.source === "main-refresh") return;
+      if (update.runbooks !== undefined) return;
       scheduleDesktopStateSync(runbookTimerRef, syncRunbooks);
     });
     const stopResultsUpdates = subscribeToRunbookResultsUpdated((update) => {
@@ -259,7 +259,7 @@ export function installDesktopState({
           const runbooks = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
           if (!active || sequence !== refreshSequence) return;
           saveJson(RUNBOOKS_KEY, runbooks);
-          publishRunbookCatalogUpdate({ source: "main-refresh", runbooks });
+          publishRunbookCatalogUpdate({ runbooks });
         } catch (error) {
           console.error("[desktop-state] runbook refresh failed:", error);
         }

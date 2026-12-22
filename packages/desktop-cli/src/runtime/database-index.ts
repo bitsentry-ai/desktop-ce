@@ -1,7 +1,7 @@
 import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
 import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { mkdir } from 'fs/promises'
 import path from 'path'
 import { DatabaseUnavailableError, DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
@@ -69,31 +69,39 @@ async function purgeFailedRunbookAuthoringAttempts(): Promise<void> {
  * checkpoint is on disk. On a slow disk that outlasts SQLite's own 5 second
  * wait, so keep trying. Nothing has been read or written yet, so it is safe.
  */
-async function openWriteAheadLog(client: DbClient): Promise<void> {
+async function openDatabase(databasePath: string): Promise<DbClient> {
   const deadline = Date.now() + DATABASE_LOCK_WAIT_MS
   for (;;) {
+    const file = statSync(databasePath, { throwIfNoEntry: false })
+    const client = new DbClient({ datasources: { db: { url: getDatabaseUrl() } } })
+    let failure: unknown
     try {
       // The short wait keeps the window responsive: SQLite blocks this thread while it waits.
       await client.$executeRawUnsafe('PRAGMA busy_timeout = 100; PRAGMA journal_mode = WAL')
-      return
     } catch (error) {
-      if (!(error instanceof DatabaseUnavailableError) || error.code !== 'database_busy' || Date.now() >= deadline) throw error
+      failure = error
     }
+    // A restore in another process puts a new file in place. This client then still has the old one.
+    const replaced = file !== undefined && file.ino !== statSync(databasePath).ino
+    if (failure === undefined && !replaced) return client
+    await client.$disconnect()
+    const busy = failure instanceof DatabaseUnavailableError && failure.code === 'database_busy'
+    if (!replaced && (!busy || Date.now() >= deadline)) throw failure
     await new Promise((resolve) => setTimeout(resolve, DATABASE_LOCK_RETRY_DELAY_MS))
   }
 }
 
 async function applyConnectionPragmas(client: DbClient): Promise<void> {
-  await openWriteAheadLog(client)
   // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
   // syncs at checkpoints; it cannot corrupt the database and an app crash loses nothing.
-  await client.$executeRawUnsafe('PRAGMA synchronous = NORMAL')
   // Checkpoints are now the only sync; F_FULLFSYNC makes them reach disk on macOS.
-  await client.$executeRawUnsafe('PRAGMA checkpoint_fullfsync = ON')
   // PASSIVE checkpoints never shrink the -wal file; cap it at 32 MiB.
-  await client.$executeRawUnsafe('PRAGMA journal_size_limit = 33554432')
-  await client.$executeRawUnsafe('PRAGMA foreign_keys = ON')
-  await client.$executeRawUnsafe('PRAGMA busy_timeout = 5000')
+  await client.$executeRawUnsafe(`
+    PRAGMA synchronous = NORMAL;
+    PRAGMA checkpoint_fullfsync = ON;
+    PRAGMA journal_size_limit = 33554432;
+    PRAGMA busy_timeout = 5000;
+  `)
 }
 
 export async function initializeDatabase(): Promise<DbClient> {
@@ -101,17 +109,12 @@ export async function initializeDatabase(): Promise<DbClient> {
 
   const seeders = getConfiguredSeeders()
   const databasePath = getDatabasePath()
-  const databaseUrl = getDatabaseUrl()
   await mkdir(path.dirname(databasePath), { recursive: true })
   const backupWanted = isDatabaseBackupEnabled() && existsSync(databasePath)
   log.info('[database] Initializing SQLite', { databasePath })
 
-  db = new DbClient({
-    datasources: { db: { url: databaseUrl } },
-  })
-
   try {
-    await db.$connect()
+    db = await openDatabase(databasePath)
     log.info('[database] Connected to SQLite')
 
     await applyConnectionPragmas(db)
@@ -129,7 +132,7 @@ export async function initializeDatabase(): Promise<DbClient> {
   } catch (error) {
     log.error('[database] Initialization failed:', error)
     try {
-      await db.$disconnect()
+      await db?.$disconnect()
     } catch (disconnectError) {
       log.warn('[database] Failed to close SQLite after initialization failure:', disconnectError)
     } finally {
@@ -297,16 +300,8 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "ErrorSource_syncEnabled_idx" ON "ErrorSource"("syncEnabled")
     `)
     const errorSourceColumns = await getTableColumns('ErrorSource')
-    if (!errorSourceColumns.has('logLevelThreshold')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorSource" ADD COLUMN "logLevelThreshold" TEXT NOT NULL DEFAULT 'error'
-      `)
-    }
-    if (!errorSourceColumns.has('additionalMetadata')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorSource" ADD COLUMN "additionalMetadata" TEXT
-      `)
-    }
+    await addColumnIfMissing(errorSourceColumns, 'ErrorSource', 'logLevelThreshold', `"logLevelThreshold" TEXT NOT NULL DEFAULT 'error'`)
+    await addColumnIfMissing(errorSourceColumns, 'ErrorSource', 'additionalMetadata', '"additionalMetadata" TEXT')
     await getDb().$executeRawUnsafe(`
       UPDATE "ErrorSource"
       SET "logLevelThreshold" = 'error'
@@ -355,11 +350,7 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "ErrorIssue_lastSeen_idx" ON "ErrorIssue"("lastSeen")
     `)
     const errorIssueColumns = await getTableColumns('ErrorIssue')
-    if (!errorIssueColumns.has('additionalMetadata')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorIssue" ADD COLUMN "additionalMetadata" TEXT
-      `)
-    }
+    await addColumnIfMissing(errorIssueColumns, 'ErrorIssue', 'additionalMetadata', '"additionalMetadata" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "ErrorEvent" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -403,11 +394,7 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "ErrorEvent_requestId_idx" ON "ErrorEvent"("requestId")
     `)
     const errorEventColumns = await getTableColumns('ErrorEvent')
-    if (!errorEventColumns.has('additionalMetadata')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorEvent" ADD COLUMN "additionalMetadata" TEXT
-      `)
-    }
+    await addColumnIfMissing(errorEventColumns, 'ErrorEvent', 'additionalMetadata', '"additionalMetadata" TEXT')
 
 }
 
@@ -428,14 +415,7 @@ async function migrateIncidentSchema(): Promise<void> {
     `)
     const incidentThreadColumns = await getTableColumns('IncidentThread')
     for (const column of ['sessionId', 'lastMessagePreview']) {
-      if (incidentThreadColumns.has(column)) continue
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "IncidentThread" ADD COLUMN "${column}" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
+      await addColumnIfMissing(incidentThreadColumns, 'IncidentThread', column, `"${column}" TEXT`)
     }
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "IncidentMessage" (
@@ -456,15 +436,7 @@ async function migrateIncidentSchema(): Promise<void> {
       )
     `)
     const incidentMessageColumns = await getTableColumns('IncidentMessage')
-    if (!incidentMessageColumns.has('messageJson')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "IncidentMessage" ADD COLUMN "messageJson" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
+    await addColumnIfMissing(incidentMessageColumns, 'IncidentMessage', 'messageJson', '"messageJson" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "IncidentMessage_threadId_sortOrder_idx" ON "IncidentMessage"("threadId", "sortOrder")
     `)
@@ -560,21 +532,9 @@ async function migrateRunbookSchema(): Promise<void> {
         CONSTRAINT "RunbookAction_runbookId_fkey" FOREIGN KEY ("runbookId") REFERENCES "Runbook" ("id") ON DELETE CASCADE ON UPDATE CASCADE
       )
     `)
-    const runbookActionAlterColumns = [
-      { name: 'llmProviderKey', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "llmProviderKey" TEXT' },
-      { name: 'llmModel', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "llmModel" TEXT' },
-      { name: 'headersJson', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "headersJson" TEXT' },
-      { name: 'body', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "body" TEXT' },
-      { name: 'sourceId', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "sourceId" TEXT' },
-      { name: 'parametersJson', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "parametersJson" TEXT' },
-      { name: 'logFilterJson', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "logFilterJson" TEXT' },
-    ]
-    for (const column of runbookActionAlterColumns) {
-      try {
-        await getDb().$executeRawUnsafe(column.sql)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
+    const runbookActionColumns = await getTableColumns('RunbookAction')
+    for (const column of ['llmProviderKey', 'llmModel', 'headersJson', 'body', 'sourceId', 'parametersJson', 'logFilterJson']) {
+      await addColumnIfMissing(runbookActionColumns, 'RunbookAction', column, `"${column}" TEXT`)
     }
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "RunbookAction_runbookId_sortOrder_idx" ON "RunbookAction"("runbookId", "sortOrder")

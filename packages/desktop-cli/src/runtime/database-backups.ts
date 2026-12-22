@@ -15,16 +15,15 @@ export function isDatabaseBackupEnabled(): boolean {
 }
 
 function getTimestampSuffix(): string {
-  return new Date().toISOString().replace(/[:.]/g, '-')
+  return `${new Date().toISOString().replace(/[:.]/g, '-')}-${String(process.pid)}`
 }
 
 async function pruneBackupSnapshots(backupDir: string): Promise<void> {
-  const names = await readdir(backupDir)
-  // The time is in the name, so the oldest come first. Another process may remove the same ones.
-  const stale = names
-    .filter((name) => /^bitsentry-.*\.sqlite(\.partial)?$/.test(name))
-    .sort()
-    .slice(0, -BACKUP_RETENTION_COUNT)
+  // The time is in the name. An unfinished copy goes once it is older than the snapshots that are kept.
+  const names = (await readdir(backupDir)).filter((name) => /^bitsentry-.*\.sqlite(\.partial)?$/.test(name)).sort()
+  const oldestKept = names.filter((name) => name.endsWith('.sqlite')).at(-BACKUP_RETENTION_COUNT) ?? ''
+  const stale = names.filter((name) => name < oldestKept)
+  // Another process may remove the same ones.
   await Promise.all(stale.map((name) => rm(path.join(backupDir, name), { force: true })))
 }
 

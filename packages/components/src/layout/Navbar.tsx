@@ -1,5 +1,5 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
-import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
 import type { JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
@@ -652,7 +652,6 @@ const Navbar: React.FC<NavbarProps> = () => {
   const [runbookToDelete, setRunbookToDelete] = useState<{ id: string; title: string } | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [isDeletingRunbook, setIsDeletingRunbook] = useState(false);
-  const client = useQueryClient();
   const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
 
   const { data: runbookItems = [] } = useQuery({
@@ -672,7 +671,6 @@ const Navbar: React.FC<NavbarProps> = () => {
       await runbooks.delete(runbookToDelete.id);
       const nextRunbooks = await runbooks.list();
       writeLocalRunbookNavItems(nextRunbooks);
-      client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, nextRunbooks);
       if (new URLSearchParams(location.search).get("id") === runbookToDelete.id) void navigate("/runbooks");
       publishRunbookCatalogUpdate({ runbooks: nextRunbooks });
       setRunbookToDelete(null);
