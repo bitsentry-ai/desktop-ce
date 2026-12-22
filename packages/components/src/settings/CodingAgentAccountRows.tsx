@@ -244,15 +244,16 @@ function accountRowContent(
   props: CodingAgentAccountRowProps,
 ): AccountRowContent | null {
   const { agent, account, accountError, signInState, signOutPending, onSignIn, onSignOut, onCheckAgain } = props;
+  const checkAgain = (
+    <Button type="button" variant="outline" size="sm" onClick={onCheckAgain}>
+      {t("settings.codingAgents.checkAgain")}
+    </Button>
+  );
   if (accountError !== null) {
     return {
       title: t("settings.codingAgents.couldNotCheckSignIn"),
       description: accountError,
-      controls: (
-        <Button type="button" variant="outline" size="sm" onClick={onCheckAgain}>
-          {t("settings.codingAgents.checkAgain")}
-        </Button>
-      ),
+      controls: checkAgain,
     };
   }
   if (account === undefined) return null;
@@ -262,22 +263,17 @@ function accountRowContent(
       description: t("settings.localCliProviders.binaryNotFoundOnPath", { binary: agent.binaryName }),
     };
   }
-  const providerCount = connectedProviderCount(account);
-  if (agent.id === "opencode" || (providerCount !== null && !account.canSignIn)) {
-    return {
-      title: t("settings.codingAgents.notice.providersConnected", { count: providerCount ?? 0 }),
-      description: <OpenCodeAccountText />,
-    };
+  if (agent.id === "opencode") {
+    const count = connectedProviderCount(account);
+    const description = <OpenCodeAccountText />;
+    if (count === null) return { title: t("settings.codingAgents.couldNotCheckSignIn"), description, controls: checkAgain };
+    return { title: t("settings.codingAgents.notice.providersConnected", { count }), description };
   }
   if (account.signedIn === null) {
     return {
       title: t("settings.codingAgents.couldNotCheckSignIn"),
       description: agentNoticeText(t, account.notice) ?? undefined,
-      controls: (
-        <Button type="button" variant="outline" size="sm" onClick={onCheckAgain}>
-          {t("settings.codingAgents.checkAgain")}
-        </Button>
-      ),
+      controls: checkAgain,
     };
   }
   const running = isAgentSignInRunning(signInState);

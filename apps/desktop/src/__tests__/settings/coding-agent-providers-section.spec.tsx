@@ -146,7 +146,7 @@ describe('CodingAgentProvidersSection', () => {
       )
       expect(availableModels).toContain('opencode/big-pickle-v2')
     })
-    expect(screen.getByText('OpenCode model probe failed')).toBeTruthy()
+    expect(screen.getByText('settings.localCliProviders.modelsNotLoaded')).toBeTruthy()
     expect(captureRendererException).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ provider: 'opencode', operation: 'listModels' }),
