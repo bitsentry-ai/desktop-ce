@@ -86,6 +86,7 @@ import { ComposerBlockedNotice } from "../../chat/ComposerBlockedNotice";
 import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { TurnStopContext } from "../../chat/turnStop";
 import { addIncidentCitation, readComposedDraft, useIncidentDraftStore } from "./incidentDraftStore";
+import { loadDesktopIncidentList } from "./incidentListPersistence";
 import { useIncidentListStore } from "./incidentListStore";
 import { IncidentMessageList, RunbookDraftsContext, type IncidentMessageListProps } from "./IncidentMessageList";
 import { requireIncidentSessions, useIncidentSessionStore } from "./useIncidentAgentEvents";
@@ -94,6 +95,7 @@ import { useIncidentPersistence } from "./useIncidentPersistence";
 import { useIncidentProviderSelection } from "./useIncidentProviderSelection";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
+import { FetchErrorState } from "../../runbook/results/ResultsStates";
 
 /**
  * Stops the running turn through its session; null while there is no session to cancel. A hook rather than a plain
@@ -543,6 +545,17 @@ export default function IncidentsPage({
   const isArchivedIncident = activeIncident?.archived === true;
   const artifactCount = countIncidentArtifacts(messages, activeId);
   const hasWaitingAgentBubble = messages.some(hasWaitingAgentIndicator);
+  const loadError = useIncidentListStore((state) => state.loadError);
+  let loadFailure: ReactNode = null;
+  if (loadError !== null) {
+    loadFailure = (
+      <FetchErrorState
+        title={t("common.incidents.loadFailed")}
+        error={loadError}
+        onRetry={() => { loadDesktopIncidentList().catch(console.error); }}
+      />
+    );
+  }
   const visibleIncidents = isHistoryContext ? incidents : incidents.filter((incident) => incident.archived !== true);
 
   const artifactsData = useIncidentArtifactsData({
@@ -744,7 +757,8 @@ export default function IncidentsPage({
             {topBarActions}
           </div>
           <div className="flex-1 overflow-y-auto px-6 py-6 page-enter">
-            {visibleIncidents.length === 0 && (
+            {loadFailure}
+            {visibleIncidents.length === 0 && loadFailure === null && (
               <EmptyState
                 className="py-20"
                 icon={ShieldAlert}
@@ -888,7 +902,8 @@ export default function IncidentsPage({
             {/* Messages container with floating scroll button */}
             <div className="relative flex-1 overflow-hidden">
               <div className="absolute inset-0">
-                {activeIncident === null && (
+                {activeIncident === null && loadFailure}
+                {activeIncident === null && loadFailure === null && (
                   <div className="page-enter flex h-full flex-col items-center justify-center gap-3 px-6 pb-6 pt-6 text-center text-muted-foreground">
                     <ShieldAlert size={36} className="opacity-25" />
                     <p className="text-sm">

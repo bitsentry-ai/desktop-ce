@@ -53,6 +53,8 @@ type DragDropProviderComponent = (props: {
 type RunbookEditorViewProps = {
   runbook: RunbookRecord;
   unresolvedGlobalKeys: string[];
+  resourcesFailed?: boolean;
+  onRetryResources?: () => void;
   idleTimeoutPresets: readonly IdleTimeoutPreset[];
   onTitleChange: (value: string) => void;
   onTitleBlur: () => void;
@@ -116,6 +118,8 @@ type RunbookEditorViewProps = {
 export function RunbookEditorView({
   runbook,
   unresolvedGlobalKeys,
+  resourcesFailed,
+  onRetryResources,
   idleTimeoutPresets,
   onTitleChange,
   onTitleBlur,
@@ -209,6 +213,14 @@ export function RunbookEditorView({
           {t("runbooks.runbook.thisRunbookReferencesMissingGlobals")}{" "}
           {unresolvedGlobalKeys.join(", ")}
           {t("runbooks.runbook.addThemInAppSettings")}
+        </div>
+      )}
+      {resourcesFailed === true && (
+        <div role="alert" className="flex items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-3 text-xs text-foreground">
+          {t("runbooks.runbook.failedToLoadPluginsAndSources")}
+          <Button type="button" size="sm" variant="outline" onClick={onRetryResources}>
+            {t("common.actions.tryAgain")}
+          </Button>
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">

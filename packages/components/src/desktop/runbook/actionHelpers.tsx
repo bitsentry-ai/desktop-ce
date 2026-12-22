@@ -245,6 +245,12 @@ function hasValidLlmModel(action: RunbookActionRecord, llmModelOptions: Readonly
   return action.llmProviderKey === undefined || action.llmProviderKey === resolved.providerKey;
 }
 
+/** Whether an HTTP step sets the same header twice. The two values would be sent as one, which breaks a login. */
+export function hasRepeatedHeader(headers: RunbookHttpHeader[] | undefined): boolean {
+  const names = (headers ?? []).map((header) => header.key.trim().toLowerCase()).filter((name) => name.length > 0);
+  return new Set(names).size < names.length;
+}
+
 export function canPersistRunbookAction(
   action: RunbookActionRecord,
   validErrorSourceIds: Set<string>,
@@ -252,6 +258,7 @@ export function canPersistRunbookAction(
   llmModelOptions: ReadonlyArray<LlmModelOption> = [],
 ): boolean {
   if (action.title.trim().length === 0) return false;
+  if (action.type === "http" && hasRepeatedHeader(action.headers)) return false;
   if (
     action.type === "external_source" &&
     ((action.query?.trim() ?? "").length === 0 || !validErrorSourceIds.has(action.sourceId ?? ""))

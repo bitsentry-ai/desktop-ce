@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ArrowDown, Plus } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -14,6 +14,8 @@ export type SortableItemOptions = {
   group: string;
   type: string;
   accept: string;
+  /** The element that starts a drag, when that is not the whole card. */
+  handle?: Element;
 };
 
 export type SortableItemState = {
@@ -53,6 +55,9 @@ function SortableActionWrapper({
   SortableItem,
   children,
 }: SortableActionWrapperProps) {
+  // dnd-kit labels the drag handle as a disabled button for screen readers. A step that cannot be dragged still holds
+  // working fields, so a detached element takes those labels instead of the step.
+  const [detachedHandle] = useState(() => document.createElement("span"));
   return (
     <SortableItem
       id={id}
@@ -61,6 +66,7 @@ function SortableActionWrapper({
       group="runbook-actions"
       type="runbook-action"
       accept="runbook-action"
+      handle={disabled ? detachedHandle : undefined}
     >
       {({ ref, isDragging, isDragSource, isDropTarget }) => {
         const showDropGap = isDropTarget && !isDragSource;
@@ -71,6 +77,8 @@ function SortableActionWrapper({
         // arrows.
         return (
           <div
+            // A new element: dnd-kit never takes the drag labels off the old one.
+            key={String(disabled)}
             ref={ref}
             data-runbook-action-id={id}
             className={cn(

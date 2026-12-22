@@ -33,6 +33,7 @@ import type {
   PluginDataSourceSetupField,
   PluginDescriptor,
 } from "../services/contracts";
+import { FetchErrorState } from "../runbook/results/ResultsStates";
 import { SettingsEmptyState } from "../settings/SettingsEmptyState";
 import { settingsDescriptionClass, settingsPageTitleClass } from "../settings/SettingsRow";
 import { ProviderIcon, type ProviderIconKind } from "./icons";
@@ -438,9 +439,11 @@ export default function DataSourcesManager({
   const {
     data: sources = [],
     isLoading,
+    error: sourcesError,
     refetch: refetchSources,
   } = useErrorSources(Object.keys(pendingSyncs).length > 0 ? 2_000 : false);
-  const { data: plugins = [], isError: pluginsError, isLoading: pluginsLoading } = usePlugins();
+  const { data: plugins = [], error: pluginsError, isLoading: pluginsLoading, refetch: refetchPlugins } = usePlugins();
+  const loadError = sourcesError ?? pluginsError;
   const { data: systemSettings } = useSystemSettings();
   const createMutation = useCreateErrorSource();
   const deleteMutation = useDeleteErrorSource();
@@ -690,7 +693,17 @@ export default function DataSourcesManager({
       {showSourceList && isLoading && (
         <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.loadingExternalSources")}</p>
       )}
-      {showSourceList && !isLoading && sources.length === 0 && (
+      {showSourceList && !isLoading && loadError !== null && (
+        <FetchErrorState
+          title={t("common.dataSourcesManager.sourcesLoadFailed")}
+          error={loadError}
+          onRetry={() => {
+            void refetchSources();
+            void refetchPlugins();
+          }}
+        />
+      )}
+      {showSourceList && !isLoading && sources.length === 0 && loadError === null && (
         <SettingsEmptyState
           icon={Puzzle}
           title={t("common.dataSourcesManager.noExternalSourcesConnected")}
@@ -789,17 +802,20 @@ export default function DataSourcesManager({
                   {t("common.dataSourcesManager.loadingExternalSources")}
                 </p>
               )}
-              {!pluginsLoading && pluginsError && (
+              {!pluginsLoading && pluginsError !== null && (
                 <p role="alert" className="text-sm text-destructive">
-                  {t("common.dataSourcesManager.installIndexError")}
+                  {t("common.dataSourcesManager.installIndexError")}{" "}
+                  <button type="button" className="underline" onClick={() => { void refetchPlugins(); }}>
+                    {t("common.actions.tryAgain")}
+                  </button>
                 </p>
               )}
-              {!pluginsLoading && !pluginsError && providerCards.length === 0 && (
+              {!pluginsLoading && pluginsError === null && providerCards.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   {t("common.dataSourcesManager.installNone")}
                 </p>
               )}
-              {!pluginsLoading && !pluginsError && providerCards.length > 0 && (
+              {!pluginsLoading && pluginsError === null && providerCards.length > 0 && (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {providerCards.map((card) => {
                     const selected = selectedProviderId === card.pluginId;

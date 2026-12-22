@@ -15,7 +15,7 @@ function variable(id: string, key: string): GlobalVariable {
   return { id, key, value: "value", description: "", secure: false, scope: { product: "bitsentry-desktop", owner: "local_app" }, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
 }
 
-function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
+function renderSettings(initial: GlobalVariable[], deleteFailure = false, loadFailure = false) {
   const globals = [...initial];
   const update = vi.fn(async (id: string, patch: Partial<GlobalVariable>) => {
     const index = globals.findIndex((row) => row.id === id);
@@ -28,7 +28,7 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
     if (index >= 0) globals.splice(index, 1);
     return { deleted: true };
   });
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const create = vi.fn(async (input: { key: string; value?: string; description?: string; secure: boolean }) => {
     const row = { ...variable("c", input.key), value: input.value ?? "value", description: input.description ?? "", secure: input.secure };
     globals.push(row);
@@ -37,7 +37,10 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false) {
   const services = {
     runbooks: createRunbookServices(),
     globalVariables: {
-      list: vi.fn(async () => [...globals]),
+      list: vi.fn(async () => {
+        if (loadFailure) throw new Error("database is locked");
+        return [...globals];
+      }),
       create,
       update,
       delete: remove,
@@ -112,5 +115,10 @@ describe("GlobalVariablesSettingsSection", () => {
     expect(remove).toHaveBeenCalledWith("a");
     await advance(600);
     expect(update).toHaveBeenCalledWith("a", expect.objectContaining({ key: "edited" }));
+  });
+
+  it("does not crash when the variables cannot be loaded", async () => {
+    renderSettings([], false, true);
+    expect((await screen.findByRole("alert")).textContent).toContain("database is locked");
   });
 });

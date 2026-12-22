@@ -71,7 +71,7 @@ export async function renderDesktopRendererEntry(options: {
       captureRendererException(error, { componentStack: errorInfo.componentStack ?? null })
     },
   })
-  const queryClient = new QueryClient()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { networkMode: 'always' }, mutations: { networkMode: 'always' } } })
   const stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 

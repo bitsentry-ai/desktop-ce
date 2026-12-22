@@ -116,8 +116,6 @@ function DesktopDragRevalidationHarness() {
     setEditingRunbook: setRunbook,
     ipcInvoke: async <T,>() => currentRunbook as T,
     captureDesktopAnalyticsEvent: () => undefined,
-    summarizeRunbookForTelemetry: () => ({}),
-    summarizeRunbookActionForTelemetry: () => ({}),
     replaceRunbook: () => undefined,
     validErrorSourceIds: new Set(),
     validPluginActionIdsByPluginId: new Map(),
