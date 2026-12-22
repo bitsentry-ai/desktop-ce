@@ -122,12 +122,12 @@ function storedValue(key: string, legacy: string): string | null {
   }
 }
 
-function writeStorageRaw(key: string, raw: string): boolean {
+function writeAndReadBack(key: string, raw: string): string {
   try {
     localStorage.setItem(key, raw);
-    return true;
+    return localStorage.getItem(key) ?? raw;
   } catch {
-    return false;
+    return raw;
   }
 }
 
@@ -226,10 +226,8 @@ export function readStoredResultTracesRaw(): StoredResultTraces {
 }
 
 export function writeStoredRunResultsSnapshot(results: unknown[], traces: StoredResultTraces): void {
-  const nextResultsRaw = JSON.stringify(results);
-  const nextTracesRaw = JSON.stringify(traces);
-  writeStorageRaw(RESULTS_KEY, nextResultsRaw);
-  writeStorageRaw(RESULT_TRACES_KEY, nextTracesRaw);
+  const nextResultsRaw = writeAndReadBack(RESULTS_KEY, JSON.stringify(results));
+  const nextTracesRaw = writeAndReadBack(RESULT_TRACES_KEY, JSON.stringify(traces));
   resultsRaw = nextResultsRaw;
   tracesRaw = nextTracesRaw;
   rawStoredResults = loadRawResultRecords(nextResultsRaw);
@@ -297,8 +295,7 @@ export function mirrorRunbookExecutionEvent(input: {
     } else {
       nextRawResults = [nextRecord, ...baseResults];
     }
-    const serializedResults = JSON.stringify(nextRawResults);
-    writeStorageRaw(RESULTS_KEY, serializedResults);
+    const serializedResults = writeAndReadBack(RESULTS_KEY, JSON.stringify(nextRawResults));
     resultsRaw = serializedResults;
     rawStoredResults = nextRawResults;
     rawStoredResultsRaw = serializedResults;
@@ -312,8 +309,7 @@ export function mirrorRunbookExecutionEvent(input: {
   const existingRawEntry = asObjectRecord(baseRawTraces[input.resultId]);
   const nextRawEntry: StoredResultTraceEntry = existingRawEntry === null ? { execution: input.execution } : { ...existingRawEntry, execution: input.execution };
   traceFragments.set(input.resultId, `${JSON.stringify(input.resultId)}:${JSON.stringify(nextRawEntry)}`);
-  const serializedTraces = `{${Array.from(traceFragments.values()).join(",")}}`;
-  writeStorageRaw(RESULT_TRACES_KEY, serializedTraces);
+  const serializedTraces = writeAndReadBack(RESULT_TRACES_KEY, `{${Array.from(traceFragments.values()).join(",")}}`);
   tracesRaw = serializedTraces;
   traceFragmentsRaw = serializedTraces;
   rawStoredTraces = { ...baseRawTraces, [input.resultId]: nextRawEntry };
