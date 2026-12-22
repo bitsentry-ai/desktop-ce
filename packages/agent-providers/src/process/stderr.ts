@@ -28,6 +28,7 @@ function skipOscSequence(input: string, start: number): number {
  * in a single linear pass without control-character regexes.
  */
 function stripAnsiEscapes(input: string): string {
+  if (!input.includes('\u001B')) return input
   let out = ''
   let i = 0
   while (i < input.length) {

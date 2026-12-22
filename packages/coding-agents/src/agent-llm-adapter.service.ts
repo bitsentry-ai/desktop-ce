@@ -837,7 +837,7 @@ export class AgentLlmAdapterService {
 
   private async getApiKey(providerKey: LlmProviderKey): Promise<string | undefined> {
     if (isLocalAiProviderKey(providerKey)) return undefined
-    return (await this.llmProviderCredentialsStore.getApiKey(providerKey)) ?? undefined
+    return (await this.llmProviderCredentialsStore.getApiKey(providerKey))?.trim()
   }
 
   private async getBaseUrl(providerKey: LlmProviderKey): Promise<string | undefined> {

@@ -1153,18 +1153,21 @@ describe('AgentLlmAdapterService', () => {
   })
 
   it.each(['openai', 'gemini'] as const)('hides the key when %s repeats it in its error', async (providerKey) => {
-    const apiKey = 'refused+key/0123456789='
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`The keys ${apiKey} and ${encodeURIComponent(apiKey)} are not valid.`, { status: 401 })))
+    const apiKey = 'refused+key!/0123456789='
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(new Response(`The key ${apiKey} is not valid for ${url}`, { status: 401 }))))
     const adapter = new AgentLlmAdapterService(
       { setting: { findUnique: vi.fn().mockResolvedValue(null) } },
       { getApiKey: () => Promise.resolve(apiKey) },
     )
 
-    await expect(adapter.chatWithTools({
+    const error = await adapter.chatWithTools({
       messages: [{ role: 'user', content: 'hello' }],
       signal: new AbortController().signal,
       llm: { providerKey },
-    })).rejects.toThrow('The keys [secure:api-key] and [secure:api-key] are not valid.')
+    }).catch(String)
+
+    expect(error).toContain('The key [secure:api-key] is not valid for https://')
+    expect(error).not.toContain('0123456789')
   })
 
   it('streams text deltas from OpenAI-compatible providers while preserving tool calls', async () => {

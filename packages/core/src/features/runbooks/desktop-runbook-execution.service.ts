@@ -80,7 +80,7 @@ const EXTERNAL_SOURCE_STEP_TIMEOUT_MS = 60_000;
 const PLUGIN_ACTION_STEP_TIMEOUT_MS = 60_000;
 const RUNBOOK_SHELL_STEP_TIMEOUT_MS = 300_000;
 const RUNBOOK_LLM_STEP_TIMEOUT_MS = 300_000;
-const SHELL_STEP_EMIT_THROTTLE_MS = 250;
+const STEP_EMIT_THROTTLE_MS = 250;
 const STREAMING_DB_PERSIST_INTERVAL_MS = 1_000;
 const EXECUTION_CONTROL_HEARTBEAT_INTERVAL_MS = 2_000;
 export const runbookExecutionEditionSchema = z.enum([
@@ -583,11 +583,6 @@ interface PreparedAiStepInput {
   prompt: string;
   model: string | undefined;
   providerKey: LlmSelection["providerKey"];
-}
-
-interface LocalAiSnapshotThrottleState {
-  pending: boolean;
-  timer: ReturnType<typeof setTimeout> | null;
 }
 
 interface ExecutedStepResult {
@@ -1517,7 +1512,7 @@ export class RunbookExecutionService {
           if (stream !== pendingStream || pending.length > MAX_STEP_OUTPUT_LENGTH * 2) redactPending();
           pendingStream = stream;
           pending += chunk;
-          flushTimer ??= setTimeout(() => void flushOutput(), SHELL_STEP_EMIT_THROTTLE_MS);
+          flushTimer ??= setTimeout(() => void flushOutput(), STEP_EMIT_THROTTLE_MS);
         },
       },
     );
@@ -2304,15 +2299,7 @@ export class RunbookExecutionService {
     let output = "";
     const redactChunk = redactor.createStream();
     const step = session.snapshot.steps[actionIndex];
-    const snapshotState: LocalAiSnapshotThrottleState = {
-      pending: false,
-      timer: null,
-    };
-    const throttledEmitSnapshot = this.createLocalAiSnapshotEmitter(
-      session,
-      snapshotState,
-      actionIndex,
-    );
+    let emitTimer: ReturnType<typeof setTimeout> | undefined;
 
     const result = await runOrchestratedOperation({
       operation: "Local runbook LLM response",
@@ -2339,19 +2326,22 @@ export class RunbookExecutionService {
               if (text.length === 0) return;
               output += text;
               step.output = `${step.output ?? ""}${redactChunk(text)}`;
-              throttledEmitSnapshot();
+              emitTimer ??= setTimeout(() => {
+                emitTimer = undefined;
+                void this.emitSnapshot(session, { stepIndex: actionIndex });
+              }, STEP_EMIT_THROTTLE_MS);
             },
             undefined,
             model,
             accessLevel,
           );
         } finally {
+          clearTimeout(emitTimer);
           signal.removeEventListener("abort", abortLocalAi);
         }
       },
     });
 
-    await this.flushLocalAiSnapshotEmitter(session, snapshotState, actionIndex);
     step.metadata = this.createLocalAiMetadata(
       step.metadata,
       providerKey,
@@ -2444,43 +2434,6 @@ export class RunbookExecutionService {
       );
     }
     contextLines.push("--- End prior results ---", "");
-  }
-
-  private createLocalAiSnapshotEmitter(
-    session: RunbookExecutionSession,
-    snapshotState: LocalAiSnapshotThrottleState,
-    stepIndex: number,
-  ): () => void {
-    const snapshotThrottleMs = 250;
-
-    return () => {
-      snapshotState.pending = true;
-      if (snapshotState.timer !== null) {
-        return;
-      }
-
-      snapshotState.timer = setTimeout(() => {
-        snapshotState.timer = null;
-        if (snapshotState.pending) {
-          snapshotState.pending = false;
-          void this.emitSnapshot(session, { stepIndex });
-        }
-      }, snapshotThrottleMs);
-    };
-  }
-
-  private async flushLocalAiSnapshotEmitter(
-    session: RunbookExecutionSession,
-    snapshotState: LocalAiSnapshotThrottleState,
-    stepIndex: number,
-  ): Promise<void> {
-    if (snapshotState.timer !== null) {
-      clearTimeout(snapshotState.timer);
-      snapshotState.timer = null;
-    }
-    if (snapshotState.pending) {
-      await this.emitSnapshot(session, { stepIndex });
-    }
   }
 
   private createLlmSelection(
