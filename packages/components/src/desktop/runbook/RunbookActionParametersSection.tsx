@@ -26,26 +26,6 @@ function createEmptyActionParameter(): RunbookActionParameter {
   };
 }
 
-function getParameterInjectionTarget(actionType: RunbookActionRecord["type"]) {
-  if (actionType === "shell") {
-    return "command";
-  }
-
-  if (actionType === "llm") {
-    return "prompt or model";
-  }
-
-  if (actionType === "http") {
-    return "URL, headers, or body";
-  }
-
-  if (actionType === "plugin") {
-    return "auth JSON or input JSON";
-  }
-
-  return "query";
-}
-
 type RunbookActionParametersSectionProps = {
   action: RunbookActionRecord;
   parameters: RunbookActionParameter[];
@@ -63,7 +43,7 @@ export function RunbookActionParametersSection({
   onActionChange,
   t,
 }: RunbookActionParametersSectionProps) {
-  const target = getParameterInjectionTarget(action.type);
+  const target = t(`runbooks.runbook.parameterTarget.${action.type}`);
   const definedKeys = parameters
     .map((parameter) => parameter.key.trim())
     .filter((key) => key.length > 0);
@@ -112,7 +92,7 @@ export function RunbookActionParametersSection({
 
       {definedKeys.length === 0 && (
         <p className="mb-2 text-xs text-muted-foreground/60">
-          {t("runbooks.runbook.defineParametersToInjectDynamic")} {target}.
+          {t("runbooks.runbook.defineParametersToInjectDynamic", { target })}
         </p>
       )}
       {definedKeys.length > 0 && (
