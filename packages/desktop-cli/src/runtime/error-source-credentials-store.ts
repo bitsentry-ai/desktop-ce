@@ -1,5 +1,5 @@
-import { chmod, mkdir, open, readFile, rename, rm } from "fs/promises";
-import { randomUUID } from "crypto";
+import { readFile, rename } from "fs/promises";
+import { writePrivateJsonFile } from "./write-private-json-file.js";
 import path from "path";
 
 import {
@@ -113,40 +113,6 @@ async function readStore(storePath: string): Promise<CredentialsFile> {
       `${STORE_DISPLAY_PATH} is damaged and cannot be read.`,
       { cause: error, corrupt: true },
     );
-  }
-}
-
-async function syncDirectory(directory: string): Promise<void> {
-  const handle = await open(directory, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-async function writeStore(
-  storePath: string,
-  data: CredentialsFile,
-  renameFile: typeof rename,
-): Promise<void> {
-  const directory = path.dirname(storePath);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") await chmod(directory, 0o700);
-  const temporaryPath = `${storePath}.tmp-${randomUUID()}`;
-  try {
-    const file = await open(temporaryPath, "wx", 0o600);
-    try {
-      await file.writeFile(JSON.stringify(data, null, 2), "utf8");
-      await file.sync();
-    } finally {
-      await file.close();
-    }
-    if (process.platform !== "win32") await chmod(temporaryPath, 0o600);
-    await renameFile(temporaryPath, storePath);
-    if (process.platform !== "win32") await syncDirectory(directory);
-  } finally {
-    await rm(temporaryPath, { force: true });
   }
 }
 
@@ -273,7 +239,7 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
     await this.withSerializedWrite(async () => {
       const store = await readStoreForWrite(this.storePath);
       store.sources[sourceId] = { encryptedValue };
-      await writeStore(this.storePath, store, this.renameFile);
+      await writePrivateJsonFile(this.storePath, store, this.renameFile);
     });
     this.pendingMigrationErrors.delete(sourceId);
   }
@@ -283,7 +249,7 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
       const store = await readStoreForWrite(this.storePath);
       if (!Object.hasOwn(store.sources, sourceId)) return;
       store.sources = removeCredential(store.sources, sourceId);
-      await writeStore(this.storePath, store, this.renameFile);
+      await writePrivateJsonFile(this.storePath, store, this.renameFile);
     });
     this.pendingMigrationErrors.delete(sourceId);
   }

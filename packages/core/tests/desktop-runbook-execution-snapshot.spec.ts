@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  createExecutionBoundarySnapshot,
+  type CachedRedactedExecutionStep,
+} from "../src/features/runbooks/execution/snapshot";
+import { SecureRedactor } from "../src/features/runbooks/redactor";
 
 import {
   type LocalAiExecutionResult,
@@ -343,4 +348,72 @@ it("does not execute another action after observing another owner's terminal sta
   ).resolves.toMatchObject({ status: "failed" });
   expect(execute).not.toHaveBeenCalled();
   await service.destroy();
+});
+
+it("reuses cached redacted terminal steps and invalidates on in-place or identity mutations", () => {
+  const redactor = new SecureRedactor([{ namespace: "params", key: "token", value: "s3cr3t" }]);
+  const cache = new Map<number, CachedRedactedExecutionStep>();
+  const completedStep = {
+    actionId: "a1",
+    order: 1,
+    type: "shell" as const,
+    title: "Step 1",
+    status: "completed" as const,
+    output: "bearer s3cr3t",
+    completedAt: "2026-08-03T00:00:05.000Z",
+  };
+  const runningStep = {
+    actionId: "a2",
+    order: 2,
+    type: "shell" as const,
+    title: "Step 2",
+    status: "running" as const,
+    output: "chunk s3cr3t",
+  };
+  const snapshot: RunbookExecutionRecord = {
+    executionId: "exec-cache",
+    runbookId: "rb-1",
+    runbookRevisionNumber: 1,
+    runbookTitle: "Cache test",
+    source: "manual",
+    status: "running",
+    startedAt: "2026-08-03T00:00:00.000Z",
+    steps: [completedStep, runningStep],
+  };
+
+  const first = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(first.steps[0].output).toBe("bearer [secure:token]");
+  expect(first.steps[1].output).toBe("chunk [secure:token]");
+  expect(Object.isFrozen(first.steps[0])).toBe(true);
+
+  runningStep.output = "chunk 2 s3cr3t";
+  const second = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(second.steps[0]).toBe(first.steps[0]);
+  expect(second.steps[1].output).toBe("chunk 2 [secure:token]");
+
+  snapshot.steps[0] = { ...completedStep, output: "replaced s3cr3t" };
+  const afterReplace = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(afterReplace.steps[0]).not.toBe(first.steps[0]);
+  expect(afterReplace.steps[0].output).toBe("replaced [secure:token]");
+
+  const cancelledStep: RunbookExecutionRecord["steps"][number] = {
+    actionId: "a3",
+    order: 3,
+    type: "shell",
+    title: "Step 3",
+    status: "cancelled",
+    output: "partial s3cr3t",
+    completedAt: "2026-08-03T00:00:06.000Z",
+  };
+  snapshot.steps = [cancelledStep];
+  const beforeTail = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(beforeTail.steps[0].output).toBe("partial [secure:token]");
+
+  cancelledStep.output = "partial s3cr3t + tail s3cr3t";
+  cancelledStep.metadata = { outputTruncated: true };
+  const afterTail = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(afterTail.steps[0]).not.toBe(beforeTail.steps[0]);
+  expect(afterTail.steps[0].output).toBe("partial [secure:token] + tail [secure:token]");
+  expect(afterTail.steps[0].metadata).toEqual({ outputTruncated: true });
+  expect(Object.isFrozen(afterTail.steps[0].metadata)).toBe(true);
 });

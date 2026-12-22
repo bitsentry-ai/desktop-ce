@@ -137,73 +137,50 @@ export function createDesktopIpcPayloadValidator(
   const desktopRunbookLlmProviderKeySchema = z.enum(config.llmProviderKeys);
 
   function createDesktopRunbookActionSchema(idValueSchema: z.ZodType) {
-    const telemetryActionSchema = telemetryRunbookActionSchema.extend({
+    const sharedActionFields = {
       id: idValueSchema,
-    });
+      sortOrder: z.number().int().min(0).optional(),
+      title: z.string(),
+      parameters: z.array(runbookActionParameterSchema).optional(),
+      logFilter: config.logFilterConfigSchema.optional(),
+    };
 
     return z.discriminatedUnion("type", [
       z.object({
-        id: idValueSchema,
-        sortOrder: z.number().int().min(0).optional(),
+        ...sharedActionFields,
         type: z.literal("shell"),
-        title: z.string(),
         command: z.string().optional(),
-        parameters: z.array(runbookActionParameterSchema).optional(),
-        logFilter: config.logFilterConfigSchema.optional(),
       }),
       z.object({
-        id: idValueSchema,
-        sortOrder: z.number().int().min(0).optional(),
+        ...sharedActionFields,
         type: z.literal("llm"),
-        title: z.string(),
         prompt: z.string().optional(),
         llmProviderKey: desktopRunbookLlmProviderKeySchema.optional(),
         llmModel: z.string().optional(),
-        parameters: z.array(runbookActionParameterSchema).optional(),
-        logFilter: config.logFilterConfigSchema.optional(),
       }),
       z.object({
-        id: idValueSchema,
-        sortOrder: z.number().int().min(0).optional(),
+        ...sharedActionFields,
         type: z.literal("http"),
-        title: z.string(),
         url: z.string().optional(),
         method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional(),
-        headers: z
-          .array(
-            z.object({
-              key: z.string(),
-              value: z.string(),
-            }),
-          )
-          .optional(),
+        headers: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
         body: z.string().optional(),
-        parameters: z.array(runbookActionParameterSchema).optional(),
-        logFilter: config.logFilterConfigSchema.optional(),
       }),
       z.object({
-        id: idValueSchema,
-        sortOrder: z.number().int().min(0).optional(),
+        ...sharedActionFields,
         type: z.literal("plugin"),
-        title: z.string(),
         pluginId: z.string().min(1),
         pluginActionId: z.string().min(1),
         pluginInput: z.string().optional(),
         pluginAuth: z.string().optional(),
-        parameters: z.array(runbookActionParameterSchema).optional(),
-        logFilter: config.logFilterConfigSchema.optional(),
       }),
       z.object({
-        id: idValueSchema,
-        sortOrder: z.number().int().min(0).optional(),
+        ...sharedActionFields,
         type: z.literal("external_source"),
-        title: z.string(),
         query: z.string().min(1),
         sourceId: z.string().min(1),
-        parameters: z.array(runbookActionParameterSchema).optional(),
-        logFilter: config.logFilterConfigSchema.optional(),
       }),
-      telemetryActionSchema,
+      telemetryRunbookActionSchema.extend({ id: idValueSchema }),
     ]).superRefine((action, ctx) => {
       if (action.type !== "diagnosis") return;
       const config = "telemetryConfig" in action ? action.telemetryConfig : undefined;
@@ -281,33 +258,57 @@ export function createDesktopIpcPayloadValidator(
     options: importFromFileOptionsSchema,
   });
 
+  const pluginIdSchema = z.object({ pluginId: z.string().min(1) });
+  const sessionIdSchema = z.object({ sessionId: z.uuid() });
+  const executionIdSchema = z.object({ executionId: z.uuid() });
+  const threadIdStrictSchema = z.object({ threadId: z.string().min(1) }).strict();
+  const threadOperationIdStrictSchema = z.object({ threadId: z.string().min(1), id: z.uuid() }).strict();
+  const errorSourceMutableFields = {
+    setupValues: jsonInputObjectSchema.optional(),
+    configuration: jsonInputObjectSchema.optional(),
+    additionalMetadata: jsonInputObjectSchema.optional(),
+    logLevelThreshold: z.enum(["error", "warning", "info", "debug"]).optional(),
+    syncEnabled: z.boolean().optional(),
+    autoDiagnosisEnabled: z.boolean().optional(),
+  };
+  const agentTurnSharedFields = {
+    attachments: z.array(attachmentSchema).max(4).optional(),
+    llm: llmSchema,
+    runbookId: z.string().trim().min(1).optional(),
+    runbookRevisionNumber: z.number().int().positive().optional(),
+    incidentThreadId: z.string().trim().min(1).optional(),
+    accessLevel: z.enum(["auto-accept-edits", "full-access"]).optional(),
+  };
+  const authoringProposalScopeFields = {
+    sessionId: z.uuid().optional(),
+    incidentThreadId: z.string().min(1).optional(),
+  };
+  const authoringProposalTargetFields = {
+    ...authoringProposalScopeFields,
+    proposalId: z.uuid(),
+  };
+
   const schemaOverrides: Partial<Record<DesktopRpcChannel, z.ZodType<object>>> = {
     "plugins:selectResource": z.object({ threadId: z.string().min(1), connectionId: z.uuid(), resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200), selected: z.boolean() }).strict(),
     "plugins:refreshResource": z.object({ threadId: z.string().min(1), connectionId: z.uuid(), resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200) }).strict(),
-    "plugins:listResources": z.object({ threadId: z.string().min(1) }).strict(),
-    "plugins:renewOperation": z.object({ threadId: z.string().min(1), id: z.uuid() }).strict(),
+    "plugins:listResources": threadIdStrictSchema,
+    "plugins:renewOperation": threadOperationIdStrictSchema,
     "plugins:reconcileOperation": z.object({ threadId: z.string().min(1), id: z.uuid(), applied: z.boolean(), confirmed: z.boolean(), externalId: z.string().min(1).max(200).optional() }).strict(),
-    "plugins:listOperations": z.object({ threadId: z.string().min(1) }).strict(),
+    "plugins:listOperations": threadIdStrictSchema,
     "plugins:approveOperation": z.object({ threadId: z.string().min(1), id: z.uuid(), closeRequested: z.boolean() }).strict(),
-    "plugins:cancelOperation": z.object({ threadId: z.string().min(1), id: z.uuid() }).strict(),
-    "plugins:getCustomerReportIntake": z.object({ threadId: z.string().min(1) }).strict(),
+    "plugins:cancelOperation": threadOperationIdStrictSchema,
+    "plugins:getCustomerReportIntake": threadIdStrictSchema,
     "plugins:answerCustomerReportIntake": customerReportIntakeAnswerInputSchema,
     "plugins:dismissCustomerReportIntake": customerReportIntakeDismissInputSchema,
     "plugins:saveConnection": desktopIntegrationConnectionInputSchema,
     "plugins:removeConnection": z.object({ id: z.uuid() }).strict(),
-    "plugins:get": z.object({
-      pluginId: z.string().min(1),
-    }),
-    "plugins:getStoredAuth": z.object({
-      pluginId: z.string().min(1),
-    }),
+    "plugins:get": pluginIdSchema,
+    "plugins:getStoredAuth": pluginIdSchema,
     "plugins:updateStoredAuth": z.object({
       pluginId: z.string().min(1),
       auth: jsonInputObjectSchema,
     }),
-    "plugins:clearStoredAuth": z.object({
-      pluginId: z.string().min(1),
-    }),
+    "plugins:clearStoredAuth": pluginIdSchema,
     "plugins:installFromArtifact": z.object({
       artifactBase64: z.string().min(1),
       installRoot: z.string().min(1).optional(),
@@ -329,35 +330,20 @@ export function createDesktopIpcPayloadValidator(
       pluginId: z.string().min(1),
       sourceType: z.string().min(1),
       name: z.string().min(1),
-      setupValues: jsonInputObjectSchema.optional(),
-      configuration: jsonInputObjectSchema.optional(),
-      additionalMetadata: jsonInputObjectSchema.optional(),
-      logLevelThreshold: z
-        .enum(["error", "warning", "info", "debug"])
-        .optional(),
-      syncEnabled: z.boolean().optional(),
-      autoDiagnosisEnabled: z.boolean().optional(),
+      ...errorSourceMutableFields,
     }),
     "errorSources:update": z.object({
       id: z.string().min(1),
       name: z.string().optional(),
-      setupValues: jsonInputObjectSchema.optional(),
-      configuration: jsonInputObjectSchema.optional(),
-      additionalMetadata: jsonInputObjectSchema.optional(),
-      logLevelThreshold: z
-        .enum(["error", "warning", "info", "debug"])
-        .optional(),
-      syncEnabled: z.boolean().optional(),
-      autoDiagnosisEnabled: z.boolean().optional(),
+      ...errorSourceMutableFields,
     }),
-    "errorSources:initiateOAuth": z
-      .object({
-        pluginId: z.string().min(1),
-        sourceType: z.string().min(1),
-        setupValues: jsonInputObjectSchema.optional(),
-        clientId: z.string().min(1).optional(),
-        redirectUri: z.string().min(1).optional(),
-      }),
+    "errorSources:initiateOAuth": z.object({
+      pluginId: z.string().min(1),
+      sourceType: z.string().min(1),
+      setupValues: jsonInputObjectSchema.optional(),
+      clientId: z.string().min(1).optional(),
+      redirectUri: z.string().min(1).optional(),
+    }),
     "errorSources:completeOAuth": z.object({
       pluginId: z.string().min(1),
       sourceType: z.string().min(1),
@@ -371,40 +357,16 @@ export function createDesktopIpcPayloadValidator(
       syncEnabled: z.boolean().optional(),
       autoDiagnosisEnabled: z.boolean().optional(),
     }),
-    "errorSources:testConnection": z.object({
-      id: z.string().min(1),
-    }),
+    "errorSources:testConnection": idSchema,
     "errorSources:probeConnection": z.object({
       pluginId: z.string().min(1),
       sourceType: z.string().min(1),
       setupValues: jsonInputObjectSchema.optional(),
     }),
     "errorSources:triggerSync": z
-      .object({
-        id: z.string().optional(),
-      })
+      .object({ id: z.string().optional() })
       .optional()
       .default({}),
-    "errorIssues:list": z.object({
-      sourceId: z.string().min(1),
-      status: z.string().optional(),
-      level: z.string().optional(),
-      projectIdentifier: z.string().optional(),
-      environment: z.string().optional(),
-      limit: z.number().int().positive().optional(),
-      offset: z.number().int().min(0).optional(),
-    }),
-    "errorEvents:list": z.object({
-      sourceId: z.string().min(1),
-      issueId: z.string().min(1).optional(),
-      level: z.string().optional(),
-      search: z.string().optional(),
-      limit: z.number().int().positive().optional(),
-      offset: z.number().int().min(0).optional(),
-    }),
-    "errorEvents:getOne": z.object({
-      id: z.string().min(1),
-    }),
     "settings:updateGeneral": z.object({
       data: looseObjectSchema,
       userId: z.number().int().positive().optional(),
@@ -428,43 +390,19 @@ export function createDesktopIpcPayloadValidator(
         secure: z.boolean().optional(),
       }),
     }),
-    "globals:delete": z.object({
-      id: z.string().min(1),
-    }),
-    "settings:initializeDefaults": z
-      .object({
-        userId: z.number().int().positive().optional(),
-      })
-      .optional()
-      .default({}),
+    "globals:delete": idSchema,
     "agent:start": z.looseObject({
       prompt: z.string().min(1).max(CHAT_MESSAGE_MAX_LENGTH),
       timeoutMs: z.number().int().positive().max(300000).optional(),
-      attachments: z.array(attachmentSchema).max(4).optional(),
-      llm: llmSchema,
-      runbookId: z.string().trim().min(1).optional(),
-      runbookRevisionNumber: z.number().int().positive().optional(),
-      incidentThreadId: z.string().trim().min(1).optional(),
-      accessLevel: z
-        .enum(["auto-accept-edits", "full-access"])
-        .optional(),
+      ...agentTurnSharedFields,
     }),
     "agent:send": z.looseObject({
       message: z.string().min(1).max(CHAT_MESSAGE_MAX_LENGTH),
       sessionId: z.uuid().optional(),
-      attachments: z.array(attachmentSchema).max(4).optional(),
-      llm: llmSchema,
-      runbookId: z.string().trim().min(1).optional(),
-      runbookRevisionNumber: z.number().int().positive().optional(),
-      incidentThreadId: z.string().trim().min(1).optional(),
-      accessLevel: z
-        .enum(["auto-accept-edits", "full-access"])
-        .optional(),
+      ...agentTurnSharedFields,
       delivery: z.enum(["queue", "steer"]).optional(),
     }),
-    "agent:cancel": z.object({
-      sessionId: z.uuid(),
-    }),
+    "agent:cancel": sessionIdSchema,
     "agent:restoreQueue": z.object({
       incidentThreadId: z.string().trim().min(1),
     }),
@@ -486,39 +424,22 @@ export function createDesktopIpcPayloadValidator(
       z.object({ sessionId: z.uuid(), action: z.literal("steer"), messageId: z.uuid() }),
       z.object({ sessionId: z.uuid(), action: z.literal("resume") }),
     ]),
-    "agent:getStatus": z.object({
-      sessionId: z.uuid(),
-    }),
-    "agent:getSnapshot": z.object({
-      sessionId: z.uuid(),
-    }),
-    "agent:listRunbookAuthoringProposals": z.object({
-      sessionId: z.uuid().optional(),
-      incidentThreadId: z.string().min(1).optional(),
-    }),
+    "agent:getStatus": sessionIdSchema,
+    "agent:getSnapshot": sessionIdSchema,
+    "agent:listRunbookAuthoringProposals": z.object(authoringProposalScopeFields),
     "agent:approveRunbookAuthoringProposal": z.object({
-      sessionId: z.uuid().optional(),
-      incidentThreadId: z.string().min(1).optional(),
-      proposalId: z.uuid(),
+      ...authoringProposalTargetFields,
       approvedOperationIds: z.array(z.string().min(1)).optional(),
     }),
     "agent:rejectRunbookAuthoringProposal": z.object({
-      sessionId: z.uuid().optional(),
-      incidentThreadId: z.string().min(1).optional(),
-      proposalId: z.uuid(),
+      ...authoringProposalTargetFields,
       reason: z.string().max(4000).optional(),
     }),
     "agent:requestRunbookAuthoringRevision": z.object({
-      sessionId: z.uuid().optional(),
-      incidentThreadId: z.string().min(1).optional(),
-      proposalId: z.uuid(),
+      ...authoringProposalTargetFields,
       requestedEdit: z.string().min(1).max(10000),
     }),
-    "agent:restoreRunbookAuthoringProposal": z.object({
-      sessionId: z.uuid().optional(),
-      incidentThreadId: z.string().min(1).optional(),
-      proposalId: z.uuid(),
-    }),
+    "agent:restoreRunbookAuthoringProposal": z.object(authoringProposalTargetFields),
     "dialog:showSaveDialog": z
       .object({
         defaultPath: z.string().min(1).optional(),
@@ -589,12 +510,8 @@ export function createDesktopIpcPayloadValidator(
         .optional(),
       triggerContext: runbookTriggerContextSchema.optional(),
     }),
-    "runbooks:getExecution": z.object({
-      executionId: z.uuid(),
-    }),
-    "runbooks:cancelExecution": z.object({
-      executionId: z.uuid(),
-    }),
+    "runbooks:getExecution": executionIdSchema,
+    "runbooks:cancelExecution": executionIdSchema,
     "incidents:list": optionalLooseObjectSchema,
     "incidents:getThreadMessages": z.object({ threadId: z.string().min(1), before: z.number().int().nonnegative().optional() }).strict(),
     "incidents:saveThread": z.object({ thread: looseObjectSchema.extend({ id: z.string().min(1) }) }).strict(),
@@ -617,10 +534,8 @@ export function createDesktopIpcPayloadValidator(
   }
 
   const idOnlyChannels: DesktopRpcChannel[] = [
-    "errorSources:getOne",
     "errorSources:delete",
     "errorSources:testConnection",
-    "errorEvents:getOne",
   ];
 
   for (const channel of idOnlyChannels) {

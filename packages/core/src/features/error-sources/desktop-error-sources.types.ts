@@ -137,22 +137,3 @@ export interface UpdateErrorSourceInput {
   lastSyncStatus?: SyncStatus | null;
   lastSyncError?: string | null;
 }
-
-export interface ErrorIssueQuery {
-  sourceId: string;
-  status?: string;
-  level?: string;
-  projectIdentifier?: string;
-  environment?: string;
-  limit?: number;
-  offset?: number;
-}
-
-export interface ErrorEventQuery {
-  sourceId: string;
-  issueId?: string;
-  level?: string;
-  search?: string;
-  limit?: number;
-  offset?: number;
-}

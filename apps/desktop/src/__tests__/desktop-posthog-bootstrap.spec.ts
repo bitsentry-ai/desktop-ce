@@ -45,7 +45,6 @@ function createDb(
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       delete: vi.fn().mockResolvedValue({}),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
-      groupBy: vi.fn().mockResolvedValue([]),
     },
     getSetting(key: string) {
       return stored.get(key)

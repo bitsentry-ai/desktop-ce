@@ -53,13 +53,6 @@ const generalSettingsPayloadSchema = createSettingsDataPayloadSchema(
 const securityPolicyPayloadSchema = createSettingsDataPayloadSchema(
   securityPolicyPatchSchema,
 )
-const initializeDefaultsPayloadSchema = z
-  .object({
-    userId: z.number().optional(),
-  })
-  .optional()
-  .default({})
-
 export function createDesktopSettingsHandlers(
   settingsUseCases: SettingsUseCases,
 ){
@@ -80,12 +73,6 @@ export function createDesktopSettingsHandlers(
     'settings:updateSecurity': async (payload: unknown) => {
       const { data, userId } = securityPolicyPayloadSchema.parse(payload)
       return settingsUseCases.updateSecurityPolicy(data, userId ?? 1)
-    },
-
-    'settings:initializeDefaults': async (payload: unknown) => {
-      const { userId } = initializeDefaultsPayloadSchema.parse(payload)
-      await settingsUseCases.initializeDefaults(userId ?? 1)
-      return { success: true }
     },
   }
 }

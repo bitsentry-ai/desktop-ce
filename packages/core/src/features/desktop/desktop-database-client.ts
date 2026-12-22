@@ -1,407 +1,185 @@
 import { retireDesktopTables } from './desktop-retirement'
 import { SqliteWorker } from './desktop-database-worker'
 import BetterSqlite3 from 'better-sqlite3'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'crypto'
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  getTableColumns,
-  gt,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  like,
-  lt,
-  lte,
-  ne,
-  not,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm'
-import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import {
-  integer,
-  real,
-  sqliteTable,
-  text,
-  type AnySQLiteColumn,
-} from 'drizzle-orm/sqlite-core'
-
-
-
-
 
 type SqliteParameter = string | number | bigint | Buffer | null
 type RawSqlStatement = string | TemplateStringsArray
 
-const settingTable = sqliteTable('Setting', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  key: text('key').notNull(),
-  value: text('value').notNull(),
-  type: text('type'),
-  description: text('description'),
-  userId: integer('userId'),
-  createdAt: text('createdAt'),
-  updatedAt: text('updatedAt'),
-})
+interface TableSpec {
+  readonly name: string
+  readonly quotedName: string
+  readonly columns: readonly string[]
+  readonly columnSet: ReadonlySet<string>
+  readonly dates: ReadonlySet<string>
+  readonly booleans: ReadonlySet<string>
+  readonly selectAllSql: string
+  readonly insertSql: string
+}
 
-const auditLogTable = sqliteTable('AuditLog', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  action: text('action').notNull(),
-  userId: integer('userId'),
-  details: text('details'),
-  createdAt: text('createdAt').notNull(),
-})
+interface TableSpecOptions {
+  dates?: readonly string[]
+  booleans?: readonly string[]
+}
 
+function quoteId(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`
+}
 
+function sqliteTable(
+  name: string,
+  columns: readonly string[],
+  options: TableSpecOptions = {},
+): TableSpec {
+  const quotedName = quoteId(name)
+  const quotedColumns = columns.map(quoteId).join(', ')
+  const placeholders = columns.map(() => '?').join(', ')
+  return {
+    name,
+    quotedName,
+    columns,
+    columnSet: new Set(columns),
+    dates: new Set(options.dates ?? []),
+    booleans: new Set(options.booleans ?? []),
+    selectAllSql: quotedColumns,
+    insertSql: `INSERT INTO ${quotedName} (${quotedColumns}) VALUES (${placeholders}) RETURNING ${quotedColumns}`,
+  }
+}
 
+const settingTable = sqliteTable(
+  'Setting',
+  ['id', 'key', 'value', 'type', 'description', 'userId', 'createdAt', 'updatedAt'],
+  { dates: ['createdAt', 'updatedAt'] },
+)
 
+const auditLogTable = sqliteTable(
+  'AuditLog',
+  ['id', 'action', 'userId', 'details', 'createdAt'],
+  { dates: ['createdAt'] },
+)
 
+const errorSourceTable = sqliteTable(
+  'ErrorSource',
+  [
+    'id', 'sourceType', 'name', 'accessTokenRef', 'refreshTokenRef', 'expiresAt',
+    'grantedScopes', 'configuration', 'logLevelThreshold', 'additionalMetadata',
+    'syncEnabled', 'autoDiagnosisEnabled', 'lastSyncAt', 'lastSyncStatus',
+    'lastSyncError', 'createdAt', 'updatedAt',
+  ],
+  {
+    dates: ['expiresAt', 'lastSyncAt', 'createdAt', 'updatedAt'],
+    booleans: ['syncEnabled', 'autoDiagnosisEnabled'],
+  },
+)
 
+const errorIssueTable = sqliteTable(
+  'ErrorIssue',
+  [
+    'id', 'sourceId', 'externalIssueId', 'externalShortId', 'title', 'culprit',
+    'type', 'metadata', 'projectIdentifier', 'level', 'status', 'isUnhandled',
+    'firstSeen', 'lastSeen', 'eventCount', 'userCount', 'tags', 'environment',
+    'release', 'platform', 'additionalMetadata', 'diagnosisStatus',
+    'diagnosisResult', 'createdAt', 'updatedAt',
+  ],
+  {
+    dates: ['firstSeen', 'lastSeen', 'createdAt', 'updatedAt'],
+    booleans: ['isUnhandled'],
+  },
+)
 
+const errorEventTable = sqliteTable(
+  'ErrorEvent',
+  [
+    'id', 'sourceId', 'issueId', 'externalEventId', 'timestamp', 'message',
+    'exceptionType', 'exceptionValue', 'exceptionMechanism', 'stacktrace',
+    'inAppFrames', 'tags', 'contexts', 'userContext', 'requestContext',
+    'environment', 'release', 'serverName', 'traceId', 'requestId',
+    'transactionName', 'additionalMetadata', 'createdAt', 'updatedAt',
+  ],
+  { dates: ['timestamp', 'createdAt', 'updatedAt'] },
+)
 
+const incidentThreadTable = sqliteTable(
+  'IncidentThread',
+  [
+    'id', 'title', 'prompt', 'state', 'sessionId',
+    'createdAt', 'updatedAt', 'archivedAt', 'deletedAt', 'lastMessagePreview',
+  ],
+  { dates: ['createdAt', 'updatedAt', 'archivedAt', 'deletedAt'] },
+)
 
+const runbookAuthoringProposalTable = sqliteTable(
+  'RunbookAuthoringProposal',
+  ['id', 'incidentThreadId', 'artifactId', 'artifactVersion', 'proposalJson', 'createdAt', 'updatedAt'],
+  { dates: ['createdAt', 'updatedAt'] },
+)
 
+const agentQueuedMessageTable = sqliteTable(
+  'AgentQueuedMessage',
+  ['id', 'incidentThreadId', 'position', 'inputJson', 'queuedAt', 'held'],
+  { booleans: ['held'] },
+)
 
-const errorSourceTable = sqliteTable('ErrorSource', {
-  id: text('id').primaryKey(),
-  sourceType: text('sourceType').notNull(),
-  name: text('name').notNull(),
-  accessTokenRef: text('accessTokenRef'),
-  refreshTokenRef: text('refreshTokenRef'),
-  expiresAt: text('expiresAt'),
-  grantedScopes: text('grantedScopes').notNull(),
-  configuration: text('configuration').notNull(),
-  logLevelThreshold: text('logLevelThreshold').notNull(),
-  additionalMetadata: text('additionalMetadata'),
-  syncEnabled: integer('syncEnabled', { mode: 'boolean' }).notNull(),
-  autoDiagnosisEnabled: integer('autoDiagnosisEnabled', { mode: 'boolean' }).notNull(),
-  lastSyncAt: text('lastSyncAt'),
-  lastSyncStatus: text('lastSyncStatus'),
-  lastSyncError: text('lastSyncError'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
+const globalVariableTable = sqliteTable(
+  'GlobalVariable',
+  ['id', 'key', 'value', 'valueRef', 'description', 'secure', 'createdAt', 'updatedAt'],
+  { dates: ['createdAt', 'updatedAt'], booleans: ['secure'] },
+)
 
-const errorIssueTable = sqliteTable('ErrorIssue', {
-  id: text('id').primaryKey(),
-  sourceId: text('sourceId').notNull(),
-  externalIssueId: text('externalIssueId').notNull(),
-  externalShortId: text('externalShortId'),
-  title: text('title').notNull(),
-  culprit: text('culprit'),
-  type: text('type'),
-  metadata: text('metadata'),
-  projectIdentifier: text('projectIdentifier'),
-  level: text('level').notNull(),
-  status: text('status').notNull(),
-  isUnhandled: integer('isUnhandled', { mode: 'boolean' }),
-  firstSeen: text('firstSeen').notNull(),
-  lastSeen: text('lastSeen').notNull(),
-  eventCount: integer('eventCount').notNull(),
-  userCount: integer('userCount'),
-  tags: text('tags'),
-  environment: text('environment'),
-  release: text('release'),
-  platform: text('platform'),
-  additionalMetadata: text('additionalMetadata'),
-  diagnosisStatus: text('diagnosisStatus'),
-  diagnosisResult: text('diagnosisResult'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
+const runbookTable = sqliteTable(
+  'Runbook',
+  ['id', 'title', 'description', 'idleTimeout', 'revisionNumber', 'createdAt', 'updatedAt', 'deletedAt'],
+  { dates: ['createdAt', 'updatedAt', 'deletedAt'] },
+)
 
-const errorEventTable = sqliteTable('ErrorEvent', {
-  id: text('id').primaryKey(),
-  sourceId: text('sourceId').notNull(),
-  issueId: text('issueId').notNull(),
-  externalEventId: text('externalEventId').notNull(),
-  timestamp: text('timestamp').notNull(),
-  message: text('message'),
-  exceptionType: text('exceptionType'),
-  exceptionValue: text('exceptionValue'),
-  exceptionMechanism: text('exceptionMechanism'),
-  stacktrace: text('stacktrace'),
-  inAppFrames: text('inAppFrames'),
-  tags: text('tags'),
-  contexts: text('contexts'),
-  userContext: text('userContext'),
-  requestContext: text('requestContext'),
-  environment: text('environment'),
-  release: text('release'),
-  serverName: text('serverName'),
-  traceId: text('traceId'),
-  requestId: text('requestId'),
-  transactionName: text('transactionName'),
-  additionalMetadata: text('additionalMetadata'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
+const runbookActionTable = sqliteTable(
+  'RunbookAction',
+  [
+    'id', 'runbookId', 'sortOrder', 'type', 'title', 'command', 'prompt',
+    'llmProviderKey', 'llmModel', 'url', 'method', 'headersJson', 'body',
+    'query', 'sourceId', 'parametersJson', 'logFilterJson', 'createdAt', 'updatedAt',
+  ],
+  { dates: ['createdAt', 'updatedAt'] },
+)
 
+const investigationSessionTable = sqliteTable(
+  'InvestigationSession',
+  [
+    'id', 'runbookId', 'runbookVersionId', 'runbookTitle', 'runbookRequestKey',
+    'runbookRevisionNumber', 'runbookContextJson', 'executionId', 'incidentThreadId',
+    'executionSnapshotJson', 'status', 'startedAt', 'completedAt', 'prompt',
+    'createdAt', 'updatedAt',
+  ],
+  { dates: ['startedAt', 'completedAt', 'createdAt', 'updatedAt'] },
+)
 
-const jobRunTable = sqliteTable('JobRun', {
-  id: text('id').primaryKey(),
-  type: text('type').notNull(),
-  status: text('status').notNull(),
-  payload: text('payload'),
-  result: text('result'),
-  error: text('error'),
-  attempt: integer('attempt').notNull(),
-  maxAttempts: integer('maxAttempts').notNull(),
-  timeoutMs: integer('timeoutMs').notNull(),
-  scheduledAt: text('scheduledAt'),
-  startedAt: text('startedAt'),
-  completedAt: text('completedAt'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
+const investigationTraceEntryTable = sqliteTable(
+  'InvestigationTraceEntry',
+  ['id', 'investigationSessionId', 'content', 'createdAt', 'updatedAt'],
+  { dates: ['createdAt', 'updatedAt'] },
+)
 
+const investigationToolRunTable = sqliteTable(
+  'InvestigationToolRun',
+  [
+    'id', 'investigationSessionId', 'sortOrder', 'toolCallId', 'toolName',
+    'state', 'output', 'error', 'createdAt', 'updatedAt',
+  ],
+  { dates: ['createdAt', 'updatedAt'] },
+)
 
+const investigationReportTable = sqliteTable(
+  'InvestigationReport',
+  ['id', 'investigationSessionId', 'content', 'createdAt', 'updatedAt'],
+  { dates: ['createdAt', 'updatedAt'] },
+)
 
-const telemetryDailyTable = sqliteTable('TelemetryDaily', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  telemetryDate: text('telemetryDate').notNull(),
-  currentState: text('currentState').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const telemetryEntryTable = sqliteTable('TelemetryEntry', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  telemetryId: integer('telemetryId').notNull(),
-  entryId: text('entryId'),
-  entryIndex: text('entryIndex'),
-  entryScore: real('entryScore'),
-  entrySource: text('entrySource'),
-  entryTimestamp: text('entryTimestamp').notNull(),
-  fullLog: text('fullLog').notNull(),
-  decoderName: text('decoderName'),
-  location: text('location'),
-  agentName: text('agentName'),
-  agentIp: text('agentIp'),
-  ruleId: integer('ruleId'),
-  ruleDescription: text('ruleDescription'),
-  ruleLevel: integer('ruleLevel'),
-  processName: text('processName'),
-  inputType: text('inputType'),
-  hostname: text('hostname'),
-  groups: text('groups'),
-  ruleGroups: text('ruleGroups'),
-  category: text('category').notNull(),
-  state: text('state').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const diagnosisEntryTable = sqliteTable('DiagnosisEntry', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  telemetryEntryId: integer('telemetryEntryId'),
-  currentState: text('currentState').notNull(),
-  stateHistory: text('stateHistory').notNull(),
-  stateTexts: text('stateTexts'),
-  sourceCategory: text('sourceCategory').notNull(),
-  sourceKind: text('sourceKind').notNull(),
-  logLevel: text('logLevel').notNull(),
-  severity: text('severity').notNull(),
-  category: text('category').notNull(),
-  categoryConfidence: real('categoryConfidence'),
-  description: text('description'),
-  environment: text('environment'),
-  sourceMetadata: text('sourceMetadata'),
-  normalizedData: text('normalizedData'),
-  verificationData: text('verificationData'),
-  debugPayload: text('debugPayload'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const diagnosisEntrySourceRefTable = sqliteTable('DiagnosisEntrySourceRef', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  diagnosisEntryId: integer('diagnosisEntryId').notNull(),
-  sourceTableName: text('sourceTableName').notNull(),
-  sourceFieldName: text('sourceFieldName').notNull(),
-  sourceKeyValue: text('sourceKeyValue').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-
-
-const jobScheduleTable = sqliteTable('JobSchedule', {
-  jobKey: text('jobKey').primaryKey(),
-  cronExpression: text('cronExpression').notNull(),
-  enabled: integer('enabled', { mode: 'boolean' }).notNull(),
-  lastRunAt: text('lastRunAt'),
-  nextRunAt: text('nextRunAt'),
-  catchUpWindowHours: integer('catchUpWindowHours').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const incidentThreadTable = sqliteTable('IncidentThread', {
-  id: text('id').primaryKey(),
-  title: text('title').notNull(),
-  prompt: text('prompt').notNull(),
-  state: text('state').notNull(),
-  sessionId: text('sessionId'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-  archivedAt: text('archivedAt'),
-  deletedAt: text('deletedAt'),
-  lastMessagePreview: text('lastMessagePreview'),
-})
-
-const incidentMessageTable = sqliteTable('IncidentMessage', {
-  id: text('id').primaryKey(),
-  threadId: text('threadId').notNull(),
-  sortOrder: integer('sortOrder').notNull(),
-  kind: text('kind').notNull(),
-  text: text('text'),
-  streamText: text('streamText'),
-  toolCallsJson: text('toolCallsJson'),
-  finalText: text('finalText'),
-  status: text('status'),
-  errorMsg: text('errorMsg'),
-  messageJson: text('messageJson'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const runbookAuthoringProposalTable = sqliteTable('RunbookAuthoringProposal', {
-  id: text('id').primaryKey(),
-  incidentThreadId: text('incidentThreadId').notNull(),
-  artifactId: text('artifactId').notNull(),
-  artifactVersion: integer('artifactVersion').notNull(),
-  proposalJson: text('proposalJson').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const agentQueuedMessageTable = sqliteTable('AgentQueuedMessage', {
-  id: text('id').primaryKey(),
-  incidentThreadId: text('incidentThreadId').notNull(),
-  position: integer('position').notNull(),
-  inputJson: text('inputJson').notNull(),
-  queuedAt: text('queuedAt').notNull(),
-  held: integer('held', { mode: 'boolean' }).notNull(),
-})
-
-const globalVariableTable = sqliteTable('GlobalVariable', {
-  id: text('id').primaryKey(),
-  key: text('key').notNull(),
-  value: text('value'),
-  valueRef: text('valueRef'),
-  description: text('description'),
-  secure: integer('secure', { mode: 'boolean' }).notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const runbookTable = sqliteTable('Runbook', {
-  id: text('id').primaryKey(),
-  title: text('title').notNull(),
-  description: text('description').notNull(),
-  idleTimeout: integer('idleTimeout'),
-  revisionNumber: integer('revisionNumber').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-  deletedAt: text('deletedAt'),
-})
-
-const runbookActionTable = sqliteTable('RunbookAction', {
-  id: text('id').primaryKey(),
-  runbookId: text('runbookId').notNull(),
-  sortOrder: integer('sortOrder').notNull(),
-  type: text('type').notNull(),
-  title: text('title').notNull(),
-  command: text('command'),
-  prompt: text('prompt'),
-  llmProviderKey: text('llmProviderKey'),
-  llmModel: text('llmModel'),
-  url: text('url'),
-  method: text('method'),
-  headersJson: text('headersJson'),
-  body: text('body'),
-  query: text('query'),
-  sourceId: text('sourceId'),
-  parametersJson: text('parametersJson'),
-  logFilterJson: text('logFilterJson'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const runbookVersionTable = sqliteTable('RunbookVersion', {
-  id: text('id').primaryKey(),
-  runbookId: text('runbookId').notNull(),
-  versionNumber: integer('versionNumber').notNull(),
-  isLatest: integer('isLatest', { mode: 'boolean' }).notNull(),
-  actionsJson: text('actionsJson').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-
-
-
-
-const investigationSessionTable = sqliteTable('InvestigationSession', {
-  id: text('id').primaryKey(),
-  runbookId: text('runbookId').notNull(),
-  runbookVersionId: text('runbookVersionId'),
-  runbookTitle: text('runbookTitle').notNull(),
-  runbookRequestKey: text('runbookRequestKey'),
-  runbookRevisionNumber: integer('runbookRevisionNumber'),
-  runbookContextJson: text('runbookContextJson'),
-  executionId: text('executionId'),
-  incidentThreadId: text('incidentThreadId'),
-  executionSnapshotJson: text('executionSnapshotJson'),
-  status: text('status').notNull(),
-  startedAt: text('startedAt').notNull(),
-  completedAt: text('completedAt'),
-  prompt: text('prompt').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const investigationTraceEntryTable = sqliteTable('InvestigationTraceEntry', {
-  id: text('id').primaryKey(),
-  investigationSessionId: text('investigationSessionId').notNull(),
-  content: text('content').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const investigationToolRunTable = sqliteTable('InvestigationToolRun', {
-  id: text('id').primaryKey(),
-  investigationSessionId: text('investigationSessionId').notNull(),
-  sortOrder: integer('sortOrder').notNull(),
-  toolCallId: text('toolCallId').notNull(),
-  toolName: text('toolName').notNull(),
-  state: text('state').notNull(),
-  output: text('output'),
-  error: text('error'),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-const investigationReportTable = sqliteTable('InvestigationReport', {
-  id: text('id').primaryKey(),
-  investigationSessionId: text('investigationSessionId').notNull(),
-  content: text('content').notNull(),
-  createdAt: text('createdAt').notNull(),
-  updatedAt: text('updatedAt').notNull(),
-})
-
-
-const legacyImportLedgerTable = sqliteTable('LegacyImportLedger', {
-  key: text('key').primaryKey(),
-  importedAt: text('importedAt').notNull(),
-  payloadJson: text('payloadJson'),
-})
+const legacyImportLedgerTable = sqliteTable(
+  'LegacyImportLedger',
+  ['key', 'importedAt', 'payloadJson'],
+  { dates: ['importedAt'] },
+)
 
 const modelTables = {
   setting: settingTable,
@@ -409,20 +187,12 @@ const modelTables = {
   errorSource: errorSourceTable,
   errorIssue: errorIssueTable,
   errorEvent: errorEventTable,
-  jobRun: jobRunTable,
-  telemetryDaily: telemetryDailyTable,
-  telemetryEntry: telemetryEntryTable,
-  diagnosisEntry: diagnosisEntryTable,
-  diagnosisEntrySourceRef: diagnosisEntrySourceRefTable,
-  jobSchedule: jobScheduleTable,
   incidentThread: incidentThreadTable,
-  incidentMessage: incidentMessageTable,
   runbookAuthoringProposal: runbookAuthoringProposalTable,
   agentQueuedMessage: agentQueuedMessageTable,
   globalVariable: globalVariableTable,
   runbook: runbookTable,
   runbookAction: runbookActionTable,
-  runbookVersion: runbookVersionTable,
   investigationSession: investigationSessionTable,
   investigationTraceEntry: investigationTraceEntryTable,
   investigationToolRun: investigationToolRunTable,
@@ -459,12 +229,10 @@ export type WhereInput = {
     | undefined
 }
 type SelectInput = { [key: string]: boolean | undefined }
-type IncludeInput = { [key: string]: boolean | undefined }
 type OrderByInput = { [key: string]: 'asc' | 'desc' | undefined }
 
 export interface FindManyArgs {
   where?: WhereInput
-  include?: IncludeInput
   select?: SelectInput
   orderBy?: OrderByInput
   skip?: number
@@ -477,15 +245,11 @@ export interface FindUniqueArgs extends FindManyArgs {
 
 export interface CreateArgs {
   data: DbRow
-  include?: IncludeInput
-  select?: SelectInput
 }
 
 export interface UpdateArgs {
   where: WhereInput
   data: DbRow
-  include?: IncludeInput
-  select?: SelectInput
 }
 
 export interface UpdateManyArgs {
@@ -505,170 +269,10 @@ export interface CountArgs {
   where?: WhereInput
 }
 
-export interface GroupByArgs {
-  by: string[]
-  where?: WhereInput
-  _count?: true | { _all?: boolean }
-}
-
 export interface UpsertArgs {
   where: WhereInput
   create: DbRow
   update: DbRow
-}
-
-export type GroupRow = {
-  [key: string]: SqliteCellValue | number | { _all: number } | undefined
-  _count?: number | { _all: number }
-}
-
-interface ModelDelegate {
-  findUnique(args: FindUniqueArgs): Promise<DbRow | null>
-  findFirst(args?: FindManyArgs): Promise<DbRow | null>
-  findMany(args?: FindManyArgs): Promise<DbRow[]>
-  count(args?: CountArgs): Promise<number>
-  create(args: CreateArgs): Promise<DbRow>
-  update(args: UpdateArgs): Promise<DbRow>
-  updateMany(args: UpdateManyArgs): Promise<{ count: number }>
-  delete(args: DeleteArgs): Promise<DbRow>
-  deleteMany(args?: DeleteManyArgs): Promise<{ count: number }>
-  groupBy(args: GroupByArgs): Promise<GroupRow[]>
-  upsert(args: UpsertArgs): Promise<DbRow>
-}
-
-function combineSqlConditions(conditions: SQL[]): SQL | undefined {
-  if (conditions.length === 0) {
-    return undefined
-  }
-
-  if (conditions.length === 1) {
-    return conditions[0]
-  }
-
-  return and(...conditions)
-}
-
-function combineSqlOrConditions(conditions: SQL[]): SQL | undefined {
-  if (conditions.length === 0) {
-    return undefined
-  }
-
-  if (conditions.length === 1) {
-    return conditions[0]
-  }
-
-  return or(...conditions)
-}
-
-function toSqlLikeText(value: unknown): string {
-  if (value == null) {
-    return ''
-  }
-
-  if (value instanceof Date) {
-    return value.toISOString()
-  }
-
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean' ||
-    typeof value === 'bigint'
-  ) {
-    return String(value)
-  }
-
-  return JSON.stringify(value)
-}
-
-
-function getModelColumn(model: ModelName, field: string): AnySQLiteColumn | undefined {
-  const columns: Record<string, AnySQLiteColumn | undefined> = modelColumns[model]
-  return columns[field]
-}
-
-function hasOwnKey(value: DbColumnFilter | DbRow, key: string): boolean {
-  return Object.hasOwn(value, key)
-}
-
-function setDefaultValue(
-  output: DbRow,
-  key: string,
-  value: SqliteCellValue,
-): void {
-  if (output[key] === undefined) {
-    output[key] = value
-  }
-}
-
-function setUuidDefault(output: DbRow): void {
-  setDefaultValue(output, 'id', randomUUID())
-}
-
-function applyErrorSourceCreateDefaults(output: DbRow): void {
-  setUuidDefault(output)
-  setDefaultValue(output, 'syncEnabled', true)
-  setDefaultValue(output, 'autoDiagnosisEnabled', false)
-  setDefaultValue(output, 'grantedScopes', '[]')
-  setDefaultValue(output, 'configuration', '{}')
-}
-
-function applyDiagnosisEntryCreateDefaults(output: DbRow): void {
-  setDefaultValue(output, 'sourceCategory', 'telemetry')
-  setDefaultValue(output, 'sourceKind', 'telemetry_entry')
-  setDefaultValue(output, 'logLevel', 'infrastructure')
-  setDefaultValue(output, 'severity', 'unknown')
-  setDefaultValue(output, 'category', 'unknown')
-  setDefaultValue(output, 'stateTexts', '{}')
-  setDefaultValue(output, 'stateHistory', '[]')
-  setDefaultValue(output, 'currentState', 'pending')
-}
-
-function applyModelCreateDefaults(model: ModelName, output: DbRow): void {
-  if (model === 'setting') {
-    setDefaultValue(output, 'type', 'string')
-    return
-  }
-  if (model === 'errorSource') {
-    applyErrorSourceCreateDefaults(output)
-    return
-  }
-  if (model === 'errorIssue') {
-    setUuidDefault(output)
-    setDefaultValue(output, 'eventCount', 1)
-    return
-  }
-  if (model === 'errorEvent') {
-    setUuidDefault(output)
-    return
-  }
-  if (model === 'diagnosisEntry') {
-    applyDiagnosisEntryCreateDefaults(output)
-  }
-}
-
-function applyTimestampCreateDefaults(model: ModelName, output: DbRow): void {
-  const now = new Date().toISOString()
-  if (dateColumnsByModel[model].has('createdAt')) {
-    setDefaultValue(output, 'createdAt', now)
-  }
-  if (dateColumnsByModel[model].has('updatedAt')) {
-    setDefaultValue(output, 'updatedAt', now)
-  }
-}
-
-function hydrateDateField(value: SqliteCellValue): SqliteCellValue {
-  if (value instanceof Date) return value
-  const asDate = new Date(toSqlLikeText(value))
-  if (!Number.isNaN(asDate.getTime())) return asDate
-  return value
-}
-
-function hydrateBooleanField(value: SqliteCellValue): SqliteCellValue {
-  if (typeof value === 'boolean') return value
-  if (typeof value === 'number') return value !== 0
-  if (typeof value === 'string') return value !== '0' && value.toLowerCase() !== 'false'
-  return value
 }
 
 export interface DbClientOptions {
@@ -677,145 +281,301 @@ export interface DbClientOptions {
       url?: string
     }
   }
-  log?: unknown
 }
 
-const modelColumns: Record<ModelName, Record<string, AnySQLiteColumn>> = {
-  setting: getTableColumns(settingTable),
-  auditLog: getTableColumns(auditLogTable),
-  errorSource: getTableColumns(errorSourceTable),
-  errorIssue: getTableColumns(errorIssueTable),
-  errorEvent: getTableColumns(errorEventTable),
-  jobRun: getTableColumns(jobRunTable),
-  telemetryDaily: getTableColumns(telemetryDailyTable),
-  telemetryEntry: getTableColumns(telemetryEntryTable),
-  diagnosisEntry: getTableColumns(diagnosisEntryTable),
-  diagnosisEntrySourceRef: getTableColumns(diagnosisEntrySourceRefTable),
-  jobSchedule: getTableColumns(jobScheduleTable),
-  incidentThread: getTableColumns(incidentThreadTable),
-  incidentMessage: getTableColumns(incidentMessageTable),
-  runbookAuthoringProposal: getTableColumns(runbookAuthoringProposalTable),
-  agentQueuedMessage: getTableColumns(agentQueuedMessageTable),
-  globalVariable: getTableColumns(globalVariableTable),
-  runbook: getTableColumns(runbookTable),
-  runbookAction: getTableColumns(runbookActionTable),
-  runbookVersion: getTableColumns(runbookVersionTable),
-  investigationSession: getTableColumns(investigationSessionTable),
-  investigationTraceEntry: getTableColumns(investigationTraceEntryTable),
-  investigationToolRun: getTableColumns(investigationToolRunTable),
-  investigationReport: getTableColumns(investigationReportTable),
-  legacyImportLedger: getTableColumns(legacyImportLedgerTable),
+type BatchCount = { count: number }
+
+interface ModelDelegate {
+  findUnique(args: FindUniqueArgs): Promise<DbRow | null>
+  findFirst(args?: FindManyArgs): Promise<DbRow | null>
+  findMany(args?: FindManyArgs): Promise<DbRow[]>
+  count(args?: CountArgs): Promise<number>
+  create(args: CreateArgs): Promise<DbRow>
+  update(args: UpdateArgs): Promise<DbRow>
+  updateMany(args: UpdateManyArgs): Promise<BatchCount>
+  delete(args: DeleteArgs): Promise<DbRow>
+  deleteMany(args?: DeleteManyArgs): Promise<BatchCount>
+  upsert(args: UpsertArgs): Promise<DbRow>
 }
 
-const dateColumnsByModel: Record<ModelName, Set<string>> = {
-  setting: new Set(['createdAt', 'updatedAt']),
-  auditLog: new Set(['createdAt']),
-  errorSource: new Set(['expiresAt', 'lastSyncAt', 'createdAt', 'updatedAt']),
-  errorIssue: new Set(['firstSeen', 'lastSeen', 'createdAt', 'updatedAt']),
-  errorEvent: new Set(['timestamp', 'createdAt', 'updatedAt']),
-  jobRun: new Set(['scheduledAt', 'startedAt', 'completedAt', 'createdAt', 'updatedAt']),
-  telemetryDaily: new Set(['createdAt', 'updatedAt']),
-  telemetryEntry: new Set(['entryTimestamp', 'createdAt', 'updatedAt']),
-  diagnosisEntry: new Set(['createdAt', 'updatedAt']),
-  diagnosisEntrySourceRef: new Set(['createdAt', 'updatedAt']),
-  jobSchedule: new Set(['lastRunAt', 'nextRunAt', 'createdAt', 'updatedAt']),
-  incidentThread: new Set(['createdAt', 'updatedAt', 'archivedAt', 'deletedAt']),
-  incidentMessage: new Set(['createdAt', 'updatedAt']),
-  runbookAuthoringProposal: new Set(['createdAt', 'updatedAt']),
-  agentQueuedMessage: new Set(),
-  globalVariable: new Set(['createdAt', 'updatedAt']),
-  runbook: new Set(['createdAt', 'updatedAt', 'deletedAt']),
-  runbookAction: new Set(['createdAt', 'updatedAt']),
-  runbookVersion: new Set(['createdAt', 'updatedAt']),
-  investigationSession: new Set(['startedAt', 'completedAt', 'createdAt', 'updatedAt']),
-  investigationTraceEntry: new Set(['createdAt', 'updatedAt']),
-  investigationToolRun: new Set(['createdAt', 'updatedAt']),
-  investigationReport: new Set(['createdAt', 'updatedAt']),
-  legacyImportLedger: new Set(['importedAt']),
-}
-
-const booleanColumnsByModel: Record<ModelName, Set<string>> = {
-  setting: new Set(),
-  auditLog: new Set(),
-  errorSource: new Set(['syncEnabled', 'autoDiagnosisEnabled']),
-  errorIssue: new Set(['isUnhandled']),
-  errorEvent: new Set(),
-  jobRun: new Set(),
-  telemetryDaily: new Set(),
-  telemetryEntry: new Set(),
-  diagnosisEntry: new Set(),
-  diagnosisEntrySourceRef: new Set(),
-  jobSchedule: new Set(['enabled']),
-  incidentThread: new Set(),
-  incidentMessage: new Set(),
-  runbookAuthoringProposal: new Set(),
-  agentQueuedMessage: new Set(['held']),
-  globalVariable: new Set(['secure']),
-  runbook: new Set(),
-  runbookAction: new Set(),
-  runbookVersion: new Set(['isLatest']),
-  investigationSession: new Set(),
-  investigationTraceEntry: new Set(),
-  investigationToolRun: new Set(),
-  investigationReport: new Set(),
-  legacyImportLedger: new Set(),
+interface SqlClause {
+  sql: string
+  params: SqliteParameter[]
+  cacheable: boolean
 }
 
 const STATEMENT_CACHE_SIZE = 200
+const MAX_CACHEABLE_IN_LIST = 4
+const COMPARISON_OPS: readonly (readonly [keyof Pick<DbColumnFilter, 'gte' | 'lte' | 'gt' | 'lt'>, string])[] = [
+  ['gte', '>='],
+  ['lte', '<='],
+  ['gt', '>'],
+  ['lt', '<'],
+]
+
+function settle<T>(run: () => T): Promise<T> {
+  try {
+    return Promise.resolve(run())
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+  }
+}
 
 function resolveDatabasePath(url: string): string {
   if (!url.startsWith('file:')) return url
   return decodeURIComponent(url.slice('file:'.length))
 }
 
-function normalizeSqliteValue(
-  value: ColumnFilter | readonly WhereInput[] | null | undefined,
-): SqliteCellValue {
-  if (value === null || value === undefined) {
-    return null
+function toSqlLikeText(value: unknown): string {
+  if (value == null) return ''
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
   }
-  if (value instanceof Date) {
-    return value.toISOString()
+  return JSON.stringify(value)
+}
+
+function toSqliteParam(value: unknown): SqliteParameter {
+  if (value === null || value === undefined) return null
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'boolean') return value ? 1 : 0
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || Buffer.isBuffer(value)) {
+    return value
   }
-  if (typeof value === 'object') {
-    return null
+  return null
+}
+
+function toWriteParam(value: unknown): SqliteParameter {
+  if (value === null || value === undefined) return null
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'boolean') return value ? 1 : 0
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || Buffer.isBuffer(value)) {
+    return value
+  }
+  throw new TypeError(`Unsupported SQLite write parameter type: ${typeof value}`)
+}
+
+function isPlainObject(value: WhereInput[string] | ColumnFilter | WhereInput): value is DbRow {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
+}
+
+function isDbColumnFilter(value: WhereInput[string]): value is DbColumnFilter {
+  return isPlainObject(value)
+}
+
+function setDefault(output: DbRow, key: string, value: SqliteCellValue): void {
+  if (output[key] === undefined) output[key] = value
+}
+
+function applyCreateDefaults(model: ModelName, spec: TableSpec, output: DbRow): void {
+  if (model === 'setting') setDefault(output, 'type', 'string')
+  else if (model === 'errorSource') {
+    setDefault(output, 'id', randomUUID())
+    setDefault(output, 'syncEnabled', true)
+    setDefault(output, 'autoDiagnosisEnabled', false)
+    setDefault(output, 'grantedScopes', '[]')
+    setDefault(output, 'configuration', '{}')
+  } else if (model === 'errorIssue') {
+    setDefault(output, 'id', randomUUID())
+    setDefault(output, 'eventCount', 1)
+  } else if (model === 'errorEvent') {
+    setDefault(output, 'id', randomUUID())
+  }
+  const now = new Date().toISOString()
+  if (spec.dates.has('createdAt')) setDefault(output, 'createdAt', now)
+  if (spec.dates.has('updatedAt')) setDefault(output, 'updatedAt', now)
+}
+
+function hydrateValue(spec: TableSpec, field: string, value: SqliteCellValue | undefined): SqliteCellValue | undefined {
+  if (value == null) return value
+  if (spec.dates.has(field)) {
+    if (value instanceof Date) return value
+    const parsed = new Date(toSqlLikeText(value))
+    return Number.isNaN(parsed.getTime()) ? value : parsed
+  }
+  if (spec.booleans.has(field)) {
+    if (typeof value === 'boolean') return value
+    if (typeof value === 'number') return value !== 0
+    if (typeof value === 'string') return value !== '0' && value.toLowerCase() !== 'false'
   }
   return value
 }
 
-function isDbColumnFilter(value: WhereInput[string]): value is DbColumnFilter {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
+function hydrateRow(spec: TableSpec, row: DbRow) {
+  const hydrated: DbRow = {}
+  for (const [field, value] of Object.entries(row)) {
+    hydrated[field] = hydrateValue(spec, field, value)
+  }
+  return hydrated
 }
 
-function isPlainObject(value: unknown): value is DbRow {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
+function combineClauses(clauses: SqlClause[], joiner: ' AND ' | ' OR '): SqlClause | undefined {
+  if (clauses.length === 0) return undefined
+  if (clauses.length === 1) return clauses[0]
+  return {
+    sql: `(${clauses.map((clause) => clause.sql).join(joiner)})`,
+    params: clauses.flatMap((clause) => clause.params),
+    cacheable: clauses.every((clause) => clause.cacheable),
+  }
+}
+
+function buildInClause(quotedCol: string, value: DbColumnFilter['in']): SqlClause | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.map(toSqliteParam)
+  if (items.length === 0) return { sql: '1 = 0', params: [], cacheable: true }
+  return {
+    sql: `${quotedCol} IN (${items.map(() => '?').join(', ')})`,
+    params: items,
+    cacheable: items.length <= MAX_CACHEABLE_IN_LIST,
+  }
+}
+
+function buildNotClause(spec: TableSpec, field: string, quotedCol: string, value: DbColumnFilter['not']): SqlClause {
+  if (value == null) return { sql: `${quotedCol} IS NOT NULL`, params: [], cacheable: true }
+  if (isPlainObject(value)) {
+    const nested = buildColumnClause(spec, field, value)
+    return { sql: `NOT (${nested.sql})`, params: nested.params, cacheable: nested.cacheable }
+  }
+  return { sql: `${quotedCol} <> ?`, params: [toSqliteParam(value)], cacheable: true }
+}
+
+function buildFilterOps(
+  spec: TableSpec,
+  field: string,
+  quotedCol: string,
+  filter: DbColumnFilter,
+): SqlClause[] {
+  const ops: SqlClause[] = []
+  if (Object.hasOwn(filter, 'equals')) {
+    const val = filter.equals
+    ops.push(val == null ? { sql: `${quotedCol} IS NULL`, params: [], cacheable: true } : { sql: `${quotedCol} = ?`, params: [toSqliteParam(val)], cacheable: true })
+  }
+  if (Object.hasOwn(filter, 'contains')) {
+    ops.push({ sql: `${quotedCol} LIKE ?`, params: [`%${toSqlLikeText(filter.contains)}%`], cacheable: true })
+  }
+  if (Object.hasOwn(filter, 'startsWith')) {
+    ops.push({ sql: `${quotedCol} LIKE ?`, params: [`${toSqlLikeText(filter.startsWith)}%`], cacheable: true })
+  }
+  if (Object.hasOwn(filter, 'in')) {
+    const inClause = buildInClause(quotedCol, filter.in)
+    if (inClause !== undefined) ops.push(inClause)
+  }
+  for (const [key, operator] of COMPARISON_OPS) {
+    if (Object.hasOwn(filter, key)) {
+      ops.push({ sql: `${quotedCol} ${operator} ?`, params: [toSqliteParam(filter[key])], cacheable: true })
+    }
+  }
+  if (Object.hasOwn(filter, 'not')) {
+    ops.push(buildNotClause(spec, field, quotedCol, filter.not))
+  }
+  return ops
+}
+
+function buildColumnClause(
+  spec: TableSpec,
+  field: string,
+  rawValue: WhereInput[string],
+): SqlClause {
+  const quotedCol = quoteId(field)
+  if (rawValue === null) return { sql: `${quotedCol} IS NULL`, params: [], cacheable: true }
+  if (!isDbColumnFilter(rawValue)) return { sql: `${quotedCol} = ?`, params: [toSqliteParam(rawValue)], cacheable: true }
+  const ops = buildFilterOps(spec, field, quotedCol, rawValue)
+  if (ops.length === 0) return { sql: `${quotedCol} = ?`, params: [null], cacheable: true }
+  return combineClauses(ops, ' AND ') ?? { sql: `${quotedCol} = ?`, params: [null], cacheable: true }
+}
+
+function buildLogicalClause(
+  spec: TableSpec,
+  rawValue: unknown,
+  joiner: ' AND ' | ' OR ',
+): SqlClause | undefined {
+  if (!Array.isArray(rawValue)) return undefined
+  const nested: SqlClause[] = []
+  for (const entry of rawValue) {
+    if (!isPlainObject(entry)) continue
+    const clause = buildWhereClause(spec, entry)
+    if (clause !== undefined) nested.push(clause)
+  }
+  return combineClauses(nested, joiner)
+}
+
+function buildWhereClause(spec: TableSpec, where?: WhereInput): SqlClause | undefined {
+  if (where === undefined) return undefined
+  const clauses: SqlClause[] = []
+  for (const [field, rawValue] of Object.entries(where)) {
+    if (field === 'OR' || field === 'AND') {
+      const logical = buildLogicalClause(spec, rawValue, field === 'OR' ? ' OR ' : ' AND ')
+      if (logical !== undefined) clauses.push(logical)
+      continue
+    }
+    if (!spec.columnSet.has(field)) continue
+    clauses.push(buildColumnClause(spec, field, rawValue))
+  }
+  return combineClauses(clauses, ' AND ')
+}
+
+function buildOrderClause(spec: TableSpec, orderBy?: OrderByInput): string {
+  if (orderBy === undefined) return ''
+  const first = Object.entries(orderBy)[0]
+  if (first === undefined) return ''
+  const [field, direction] = first
+  if (!spec.columnSet.has(field)) return ''
+  return ` ORDER BY ${quoteId(field)} ${direction === 'asc' ? 'ASC' : 'DESC'}`
+}
+
+function prepareFields(spec: TableSpec, data: DbRow) {
+  const prepared: DbRow = {}
+  for (const [field, value] of Object.entries(data)) {
+    if (value === undefined || !spec.columnSet.has(field)) continue
+    if (value === null) prepared[field] = null
+    else if (value instanceof Date) prepared[field] = value.toISOString()
+    else if (spec.booleans.has(field)) prepared[field] = Boolean(value)
+    else prepared[field] = value
+  }
+  return prepared
+}
+
+function buildSelectProjection(spec: TableSpec, selectedCols: string[] | null): string {
+  if (selectedCols === null) return spec.selectAllSql
+  if (selectedCols.length === 0) return '1'
+  return selectedCols.map(quoteId).join(', ')
+}
+
+function appendWhere(baseSql: string, whereClause: SqlClause | undefined): string {
+  if (whereClause === undefined) return baseSql
+  return `${baseSql} WHERE ${whereClause.sql}`
+}
+
+function resolveSelectColumns(spec: TableSpec, select?: SelectInput): string[] | null {
+  if (select === undefined) return null
+  const cols: string[] = []
+  for (const [field, enabled] of Object.entries(select)) {
+    if (enabled === true && spec.columnSet.has(field)) cols.push(field)
+  }
+  return cols
 }
 
 export class DbClient {
   private readonly sqlite: BetterSqlite3.Database
-  private readonly db: BetterSQLite3Database<typeof modelTables>
   private readonly dbPath: string
   private worker: SqliteWorker | null = null
   private readonly statements = new Map<string, BetterSqlite3.Statement>()
+  private transactionQueue: Promise<void> = Promise.resolve()
+  private transactionWaiters = 0
+  private asyncTransactionDepth = 0
+  private readonly inAsyncTransaction = new AsyncLocalStorage<{ active: boolean }>()
 
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')
   readonly errorSource = this.createDelegate('errorSource')
   readonly errorIssue = this.createDelegate('errorIssue')
   readonly errorEvent = this.createDelegate('errorEvent')
-  readonly jobRun = this.createDelegate('jobRun')
-  readonly telemetryDaily = this.createDelegate('telemetryDaily')
-  readonly telemetryEntry = this.createDelegate('telemetryEntry')
-  readonly diagnosisEntry = this.createDelegate('diagnosisEntry')
-  readonly diagnosisEntrySourceRef = this.createDelegate('diagnosisEntrySourceRef')
-  readonly jobSchedule = this.createDelegate('jobSchedule')
   readonly incidentThread = this.createDelegate('incidentThread')
   readonly runbookAuthoringProposal = this.createDelegate('runbookAuthoringProposal')
   readonly agentQueuedMessage = this.createDelegate('agentQueuedMessage')
   readonly globalVariable = this.createDelegate('globalVariable')
   readonly runbook = this.createDelegate('runbook')
   readonly runbookAction = this.createDelegate('runbookAction')
-  readonly runbookVersion = this.createDelegate('runbookVersion')
   readonly investigationSession = this.createDelegate('investigationSession')
   readonly investigationTraceEntry = this.createDelegate('investigationTraceEntry')
   readonly investigationToolRun = this.createDelegate('investigationToolRun')
@@ -831,11 +591,9 @@ export class DbClient {
     this.dbPath = resolveDatabasePath(dbUrl)
     this.sqlite = new BetterSqlite3(this.dbPath)
     this.sqlite.pragma('foreign_keys = ON')
-    this.db = drizzle(this.sqlite, { schema: modelTables })
   }
 
   $connect(): Promise<void> {
-    // better-sqlite3 opens on construction
     return Promise.resolve()
   }
 
@@ -846,10 +604,6 @@ export class DbClient {
     this.sqlite.close()
   }
 
-  /**
-   * Starts the worker connection that takes over WAL checkpoints and
-   * `$queryRawInWorker`. Until it is ready, or after it exits, both run here.
-   */
   async $startWorker(): Promise<void> {
     if (this.worker !== null) return
     const worker = await SqliteWorker.start(this.dbPath, () => {
@@ -861,7 +615,6 @@ export class DbClient {
     this.sqlite.pragma('wal_autocheckpoint = 0')
   }
 
-  /** Read-only query on the worker connection; it sees only committed data. */
   async $queryRawInWorker<T = DbRow>(
     statement: string,
     ...parameters: SqliteParameter[]
@@ -870,7 +623,6 @@ export class DbClient {
     try {
       return await this.worker.all<T>(statement, parameters)
     } catch {
-      // A read cut off by the worker exiting reruns here; a real SQL error fails again here.
       return this.$queryRaw<T>(statement, ...parameters)
     }
   }
@@ -880,535 +632,224 @@ export class DbClient {
     return Promise.resolve(null)
   }
 
-  $queryRawUnsafe<T = DbRow>(
-    statement: string,
-  ): Promise<T[]> {
-    const prepared = this.sqlite.prepare(statement)
-    const rows = prepared.all() as T[]
-    return Promise.resolve(rows)
+  $queryRawUnsafe<T = DbRow>(statement: string): Promise<T[]> {
+    return Promise.resolve(this.sqlite.prepare(statement).all() as T[])
   }
 
-  /** Parameterized single-statement query for operational stores (supports positional or tagged-template SQL). */
   $queryRaw<T = DbRow>(
     statement: RawSqlStatement,
     ...parameters: SqliteParameter[]
   ): Promise<T[]> {
-    const sql = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(this.prepareCached(sql).all(...parameters) as T[])
+    const sqlText = typeof statement === 'string' ? statement : statement.join('?')
+    return Promise.resolve(this.prepareCached(sqlText).all(...parameters) as T[])
   }
 
-  /** Parameterized single-statement mutation for operational stores (supports positional or tagged-template SQL). */
   $executeRaw(
     statement: RawSqlStatement,
     ...parameters: SqliteParameter[]
   ): Promise<number> {
-    const sql = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(this.prepareCached(sql).run(...parameters).changes)
+    const sqlText = typeof statement === 'string' ? statement : statement.join('?')
+    return Promise.resolve(this.prepareCached(sqlText).run(...parameters).changes)
   }
 
-  /** Synchronous transaction: unrelated async IPC work cannot join this batch. */
-  $executeBatch(statements: { sql: string; parameters: (string | number | null)[] }[]): Promise<void> {
-    this.sqlite.transaction(() => {
+  async $executeBatch(statements: { sql: string; parameters: (string | number | null)[] }[]): Promise<void> {
+    await this.$batchSync(() => {
       for (const statement of statements) this.prepareCached(statement.sql).run(...statement.parameters)
-    }).immediate()
-    return Promise.resolve()
+    })
   }
 
-  // Compiling an upsert costs more than running it, and a message save repeats one per row.
-  private prepareCached(sql: string): BetterSqlite3.Statement {
-    let statement = this.statements.get(sql)
-    if (statement === undefined) {
-      if (this.statements.size >= STATEMENT_CACHE_SIZE) this.statements.delete(this.statements.keys().next().value ?? '')
-      statement = this.sqlite.prepare(sql)
-      this.statements.set(sql, statement)
+  private async runSerialized<T>(operation: () => Promise<T> | T): Promise<T> {
+    this.transactionWaiters += 1
+    const previous = this.transactionQueue
+    let release!: () => void
+    this.transactionQueue = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    try {
+      await previous
+      return await operation()
+    } finally {
+      this.transactionWaiters -= 1
+      release()
     }
-    return statement
+  }
+
+  async $batchSync<T>(operation: () => T): Promise<T> {
+    if (this.inAsyncTransaction.getStore()?.active === true) {
+      return this.sqlite.transaction(operation)()
+    }
+    if (this.asyncTransactionDepth === 0 && this.transactionWaiters === 0 && !this.sqlite.inTransaction) {
+      return this.sqlite.transaction(operation).immediate()
+    }
+    return this.runSerialized(() => this.sqlite.transaction(operation).immediate())
   }
 
   async $transaction<T>(operation: () => Promise<T>): Promise<T> {
-    this.sqlite.exec('BEGIN IMMEDIATE')
-    try {
-      const result = await operation()
-      this.sqlite.exec('COMMIT')
-      return result
-    } catch (error) {
-      this.sqlite.exec('ROLLBACK')
-      throw error
+    if (this.inAsyncTransaction.getStore()?.active === true) {
+      throw new Error('Cannot start a nested DbClient.$transaction')
     }
+    return this.runSerialized(async () => {
+      this.asyncTransactionDepth += 1
+      const context = { active: true }
+      try {
+        this.sqlite.exec('BEGIN IMMEDIATE')
+        try {
+          const result = await this.inAsyncTransaction.run(context, operation)
+          this.sqlite.exec('COMMIT')
+          return result
+        } catch (error) {
+          if (this.sqlite.inTransaction) this.sqlite.exec('ROLLBACK')
+          throw error
+        } finally {
+          context.active = false
+        }
+      } finally {
+        this.asyncTransactionDepth -= 1
+      }
+    })
+  }
+
+  private prepare(sqlText: string, cacheable = true): BetterSqlite3.Statement {
+    return cacheable ? this.prepareCached(sqlText) : this.sqlite.prepare(sqlText)
+  }
+
+  private prepareCached(sqlText: string): BetterSqlite3.Statement {
+    let statement = this.statements.get(sqlText)
+    if (statement === undefined) {
+      if (this.statements.size >= STATEMENT_CACHE_SIZE) {
+        this.statements.delete(this.statements.keys().next().value ?? '')
+      }
+      statement = this.sqlite.prepare(sqlText)
+    } else {
+      this.statements.delete(sqlText)
+    }
+    this.statements.set(sqlText, statement)
+    return statement
   }
 
   private createDelegate(model: ModelName): ModelDelegate {
     return {
-      findUnique: (args: FindUniqueArgs) => this.findUnique(model, args),
-      findFirst: (args?: FindManyArgs) => this.findFirst(model, args ?? {}),
-      findMany: (args?: FindManyArgs) => this.findMany(model, args ?? {}),
-      count: (args?: CountArgs) => this.count(model, args ?? {}),
-      create: (args: CreateArgs) => this.create(model, args),
-      update: (args: UpdateArgs) => this.update(model, args),
-      updateMany: (args: UpdateManyArgs) => this.updateMany(model, args),
-      delete: (args: DeleteArgs) => this.delete(model, args),
-      deleteMany: (args?: DeleteManyArgs) => this.deleteMany(model, args ?? {}),
-      groupBy: (args: GroupByArgs) => this.groupBy(model, args),
-      upsert: (args: UpsertArgs) => this.upsert(model, args),
+      findUnique: (args: FindUniqueArgs) => settle(() => this.findFirst(model, args)),
+      findFirst: (args?: FindManyArgs) => settle(() => this.findFirst(model, args ?? {})),
+      findMany: (args?: FindManyArgs) => settle(() => this.findMany(model, args ?? {})),
+      count: (args?: CountArgs) => settle(() => this.count(model, args ?? {})),
+      create: (args: CreateArgs) => settle(() => this.create(model, args)),
+      update: (args: UpdateArgs) => settle(() => this.update(model, args)),
+      updateMany: (args: UpdateManyArgs) => settle(() => this.updateMany(model, args)),
+      delete: (args: DeleteArgs) => settle(() => this.delete(model, args)),
+      deleteMany: (args?: DeleteManyArgs) => settle(() => this.deleteMany(model, args ?? {})),
+      upsert: (args: UpsertArgs) => settle(() => this.upsert(model, args)),
     }
   }
 
-  private async findUnique(model: ModelName, args: FindUniqueArgs): Promise<DbRow | null> {
-    const rows = await this.findMany(model, { ...args, take: 1 })
-    return rows[0] ?? null
+  private findFirst(model: ModelName, args: FindManyArgs): DbRow | null {
+    return this.findMany(model, { ...args, take: 1 })[0] ?? null
   }
 
-  private async findFirst(model: ModelName, args: FindManyArgs): Promise<DbRow | null> {
-    const rows = await this.findMany(model, { ...args, take: 1 })
-    return rows[0] ?? null
+  private findMany(model: ModelName, args: FindManyArgs): DbRow[] {
+    const spec = modelTables[model]
+    const selectedCols = resolveSelectColumns(spec, args.select)
+    const selectClause = buildSelectProjection(spec, selectedCols)
+    const whereClause = buildWhereClause(spec, args.where)
+    const params: SqliteParameter[] = whereClause === undefined ? [] : [...whereClause.params]
+    let sqlText = appendWhere(`SELECT ${selectClause} FROM ${spec.quotedName}`, whereClause)
+    sqlText += buildOrderClause(spec, args.orderBy)
+    if (typeof args.take === 'number') {
+      sqlText += ' LIMIT ?'
+      params.push(args.take)
+    }
+    if (typeof args.skip === 'number' && args.skip !== 0) {
+      sqlText += ' OFFSET ?'
+      params.push(args.skip)
+    }
+    const rows = this.prepare(sqlText, whereClause?.cacheable ?? true).all(...params) as DbRow[]
+    if (selectedCols !== null && selectedCols.length === 0) return rows.map(() => ({}))
+    return rows.map((row) => hydrateRow(spec, row))
   }
 
-  private async findMany(model: ModelName, args: FindManyArgs): Promise<DbRow[]> {
-    const table = modelTables[model]
-    const whereExpr = this.buildWhere(model, args.where)
-    const orderExpr = this.buildOrder(model, args.orderBy)
-
-    let query = this.db.select().from(table).$dynamic()
-
-    if (whereExpr !== undefined) query = query.where(whereExpr)
-    if (orderExpr !== undefined) query = query.orderBy(orderExpr)
-    if (typeof args.take === 'number') query = query.limit(args.take)
-    if (typeof args.skip === 'number') query = query.offset(args.skip)
-
-    const baseRows = query.all().map((row) => this.hydrateRow(model, row))
-
-    let rowsWithInclude = baseRows
-    if (args.include !== undefined) {
-      const include = args.include
-      rowsWithInclude = await Promise.all(
-        baseRows.map((row) => this.applyInclude(model, row, include)),
-      )
-    }
-
-    if (args.select === undefined) return rowsWithInclude
-    const select = args.select
-    return rowsWithInclude.map((row) => this.applySelect(row, select))
+  private count(model: ModelName, args: CountArgs): number {
+    const spec = modelTables[model]
+    const whereClause = buildWhereClause(spec, args.where)
+    const sqlText = appendWhere(`SELECT count(*) AS "value" FROM ${spec.quotedName}`, whereClause)
+    const row = this.prepare(sqlText, whereClause?.cacheable ?? true)
+      .get(...(whereClause?.params ?? [])) as { value?: number } | undefined
+    return row?.value ?? 0
   }
 
-  private count(model: ModelName, args: CountArgs): Promise<number> {
-    const whereExpr = this.buildWhere(model, args.where)
-
-    let query = this.db
-      .select({ value: sql<number>`count(*)` })
-      .from(modelTables[model])
-      .$dynamic()
-
-    if (whereExpr !== undefined) query = query.where(whereExpr)
-
-    const row = query.get()
-    return Promise.resolve(row?.value ?? 0)
+  private create(model: ModelName, args: CreateArgs): DbRow {
+    const spec = modelTables[model]
+    const prepared = prepareFields(spec, args.data)
+    applyCreateDefaults(model, spec, prepared)
+    const params = spec.columns.map((column) => toWriteParam(prepared[column]))
+    const rows = this.prepareCached(spec.insertSql).all(...params) as DbRow[]
+    const created = rows[0]
+    if (created === undefined) throw new Error(`${model}.create failed to fetch inserted row`)
+    return hydrateRow(spec, created)
   }
 
-  private async create(model: ModelName, args: CreateArgs): Promise<DbRow> {
-    const prepared = this.applyCreateDefaults(model, this.prepareData(model, args.data))
-    const result = this.db.insert(modelTables[model]).values(prepared).run()
-
-    let where: WhereInput | null = null
-    if (prepared.id !== undefined) {
-      where = { id: prepared.id }
-    } else if (result.lastInsertRowid !== undefined) {
-      where = { id: Number(result.lastInsertRowid) }
-    } else if (prepared.key !== undefined) {
-      where = { key: prepared.key }
-    }
-
-    if (where === null) {
-      if (args.select !== undefined) {
-        return this.applySelect(prepared, args.select)
-      }
-
-      return prepared
-    }
-
-    const created = await this.findUnique(model, {
-      where,
-      include: args.include,
-      select: args.select,
-    })
-
-    if (created === null) {
-      throw new Error(`${model}.create failed to fetch inserted row`)
-    }
-    return created
-  }
-
-  private async update(model: ModelName, args: UpdateArgs): Promise<DbRow> {
-    const existing = await this.findFirst(model, { where: args.where })
-    if (existing === null) {
-      throw new Error(`${model}.update target not found`)
-    }
-
-    const prepared = this.applyUpdateDefaults(model, this.prepareData(model, args.data))
-    if (Object.keys(prepared).length > 0) {
-      const whereExpr = this.buildWhere(model, args.where)
-      if (whereExpr === undefined) {
-        throw new Error(`${model}.update requires where`)
-      }
-      this.db.update(modelTables[model]).set(prepared).where(whereExpr).run()
-    }
-
-    const pkValue = existing.id
-    let followupWhere = args.where
-    if (pkValue !== undefined) {
-      followupWhere = { id: pkValue }
-    }
-    const updated = await this.findUnique(model, {
-      where: followupWhere,
-      include: args.include,
-      select: args.select,
-    })
-    if (updated === null) {
-      throw new Error(`${model}.update failed to fetch updated row`)
-    }
+  private update(model: ModelName, args: UpdateArgs): DbRow {
+    const updated = this.updateReturning(model, args.where, args.data)
+    if (updated === null) throw new Error(`${model}.update target not found`)
     return updated
   }
 
-  private updateMany(model: ModelName, args: UpdateManyArgs): Promise<{ count: number }> {
-    const preparedBase = this.prepareData(model, args.data)
-    if (Object.keys(preparedBase).length === 0) return Promise.resolve({ count: 0 })
-    const prepared = this.applyUpdateDefaults(model, preparedBase)
-
-    let query = this.db.update(modelTables[model]).set(prepared).$dynamic()
-    const whereExpr = this.buildWhere(model, args.where)
-    if (whereExpr !== undefined) query = query.where(whereExpr)
-
-    const result = query.run()
-    return Promise.resolve({ count: result.changes })
+  private updateReturning(model: ModelName, where: WhereInput, data: DbRow): DbRow | null {
+    const spec = modelTables[model]
+    const whereClause = this.requireWhere(model, spec, where, 'update')
+    const prepared = prepareFields(spec, data)
+    if (spec.dates.has('updatedAt') && prepared.updatedAt === undefined) {
+      prepared.updatedAt = new Date().toISOString()
+    }
+    const entries = Object.entries(prepared)
+    if (entries.length === 0) return this.findFirst(model, { where })
+    const setClause = entries.map(([col]) => `${quoteId(col)} = ?`).join(', ')
+    const params = [...entries.map(([, val]) => toWriteParam(val)), ...whereClause.params]
+    const sqlText = `UPDATE ${spec.quotedName} SET ${setClause} WHERE ${whereClause.sql} RETURNING ${spec.selectAllSql}`
+    const rows = this.prepare(sqlText, whereClause.cacheable).all(...params) as DbRow[]
+    return rows[0] === undefined ? null : hydrateRow(spec, rows[0])
   }
 
-  private async delete(model: ModelName, args: DeleteArgs): Promise<DbRow> {
-    const existing = await this.findFirst(model, { where: args.where })
-    if (existing === null) {
-      throw new Error(`${model}.delete target not found`)
+  private updateMany(model: ModelName, args: UpdateManyArgs): BatchCount {
+    const spec = modelTables[model]
+    const prepared = prepareFields(spec, args.data)
+    if (Object.keys(prepared).length === 0) return { count: 0 }
+    if (spec.dates.has('updatedAt') && prepared.updatedAt === undefined) {
+      prepared.updatedAt = new Date().toISOString()
     }
-    const whereExpr = this.buildWhere(model, args.where)
-    if (whereExpr === undefined) {
-      throw new Error(`${model}.delete requires where`)
-    }
-    this.db.delete(modelTables[model]).where(whereExpr).run()
-    return existing
+    const entries = Object.entries(prepared)
+    const whereClause = buildWhereClause(spec, args.where)
+    const setClause = entries.map(([col]) => `${quoteId(col)} = ?`).join(', ')
+    const params = [...entries.map(([, val]) => toWriteParam(val)), ...(whereClause?.params ?? [])]
+    const sqlText = appendWhere(`UPDATE ${spec.quotedName} SET ${setClause}`, whereClause)
+    return { count: this.prepare(sqlText, whereClause?.cacheable ?? true).run(...params).changes }
   }
 
-  private deleteMany(model: ModelName, args: DeleteManyArgs): Promise<{ count: number }> {
-    let query = this.db.delete(modelTables[model]).$dynamic()
-    const whereExpr = this.buildWhere(model, args.where)
-    if (whereExpr !== undefined) query = query.where(whereExpr)
-    const result = query.run()
-    return Promise.resolve({ count: result.changes })
+  private delete(model: ModelName, args: DeleteArgs): DbRow {
+    const spec = modelTables[model]
+    const whereClause = this.requireWhere(model, spec, args.where, 'delete')
+    const sqlText = `DELETE FROM ${spec.quotedName} WHERE ${whereClause.sql} RETURNING ${spec.selectAllSql}`
+    const rows = this.prepare(sqlText, whereClause.cacheable).all(...whereClause.params) as DbRow[]
+    const deleted = rows[0]
+    if (deleted === undefined) throw new Error(`${model}.delete target not found`)
+    return hydrateRow(spec, deleted)
   }
 
-  private async upsert(model: ModelName, args: UpsertArgs): Promise<DbRow> {
-    const existing = await this.findUnique(model, { where: args.where })
-    if (existing !== null) {
-      return this.update(model, { where: args.where, data: args.update })
-    }
+  private deleteMany(model: ModelName, args: DeleteManyArgs): BatchCount {
+    const spec = modelTables[model]
+    const whereClause = buildWhereClause(spec, args.where)
+    const sqlText = appendWhere(`DELETE FROM ${spec.quotedName}`, whereClause)
+    return { count: this.prepare(sqlText, whereClause?.cacheable ?? true).run(...(whereClause?.params ?? [])).changes }
+  }
+
+  private upsert(model: ModelName, args: UpsertArgs): DbRow {
+    const updated = this.updateReturning(model, args.where, args.update)
+    if (updated !== null) return updated
     return this.create(model, { data: args.create })
   }
 
-  private groupBy(model: ModelName, args: GroupByArgs): Promise<GroupRow[]> {
-    const groupField = args.by[0]
-    if (groupField.length === 0) return Promise.resolve([])
-
-    const column = getModelColumn(model, groupField)
-    if (column === undefined) return Promise.resolve([])
-
-    let query = this.db
-      .select({
-        groupValue: column,
-        count: sql<number>`count(*)`,
-      })
-      .from(modelTables[model])
-      .$dynamic()
-
-    const whereExpr = this.buildWhere(model, args.where)
-    if (whereExpr !== undefined) query = query.where(whereExpr)
-
-    query = query.groupBy(column)
-
-    const rows = query.all() as Array<{ groupValue: SqliteCellValue | null; count: number }>
-    const countAsObject = isPlainObject(args._count)
-
-    const grouped = rows.map((row) => {
-      const value = this.hydrateField(model, groupField, row.groupValue ?? null)
-      const countValue = row.count
-      return { _count: countAsObject ? { _all: countValue } : countValue, [groupField]: value }
-    })
-    return Promise.resolve(grouped)
+  private requireWhere(model: ModelName, spec: TableSpec, where: WhereInput, operation: string): SqlClause {
+    const whereClause = buildWhereClause(spec, where)
+    if (whereClause === undefined) throw new Error(`${model}.${operation} requires where`)
+    return whereClause
   }
-
-  private buildWhere(model: ModelName, where?: WhereInput): SQL | undefined {
-    if (where === undefined || Object.keys(where).length === 0) return undefined
-
-    const conditions: SQL[] = []
-
-    for (const [field, rawValue] of Object.entries(where)) {
-      if (field === 'OR') {
-        this.addLogicalCondition(model, conditions, rawValue, 'OR')
-        continue
-      }
-
-      if (field === 'AND') {
-        this.addLogicalCondition(model, conditions, rawValue, 'AND')
-        continue
-      }
-
-      const column = getModelColumn(model, field)
-      if (column === undefined) continue
-
-      const condition = this.buildColumnCondition(model, field, column, rawValue)
-      if (condition !== undefined) conditions.push(condition)
-    }
-
-    return combineSqlConditions(conditions)
-  }
-
-  private addLogicalCondition(
-    model: ModelName,
-    conditions: SQL[],
-    rawValue: unknown,
-    operator: 'AND' | 'OR',
-  ): void {
-    if (!Array.isArray(rawValue)) {
-      return
-    }
-
-    const nestedConditions: SQL[] = []
-    for (const entry of rawValue) {
-      if (!isPlainObject(entry)) {
-        continue
-      }
-
-      const condition = this.buildWhere(model, entry)
-      if (condition !== undefined) {
-        nestedConditions.push(condition)
-      }
-    }
-
-    let combined: SQL | undefined
-    if (operator === 'OR') {
-      combined = combineSqlOrConditions(nestedConditions)
-    } else {
-      combined = combineSqlConditions(nestedConditions)
-    }
-
-    if (combined !== undefined) {
-      conditions.push(combined)
-    }
-  }
-
-  private buildColumnCondition(
-    model: ModelName,
-    field: string,
-    column: AnySQLiteColumn,
-    rawValue: WhereInput[string],
-  ): SQL | undefined {
-    if (rawValue === null) {
-      return isNull(column)
-    }
-
-    if (!isDbColumnFilter(rawValue)) {
-      return eq(column, normalizeSqliteValue(rawValue ?? null))
-    }
-
-    const operations: SQL[] = []
-    this.addEqualsOperation(operations, column, rawValue)
-    this.addTextMatchOperation(operations, column, rawValue, 'contains')
-    this.addTextMatchOperation(operations, column, rawValue, 'startsWith')
-    this.addInOperation(operations, column, rawValue)
-    this.addComparisonOperation(operations, column, rawValue, 'gte')
-    this.addComparisonOperation(operations, column, rawValue, 'lte')
-    this.addComparisonOperation(operations, column, rawValue, 'gt')
-    this.addComparisonOperation(operations, column, rawValue, 'lt')
-    this.addNotOperation(model, field, operations, column, rawValue)
-
-    if (operations.length === 0) {
-      return eq(column, normalizeSqliteValue(rawValue ?? null))
-    }
-    return combineSqlConditions(operations)
-  }
-
-  private addEqualsOperation(
-    operations: SQL[],
-    column: AnySQLiteColumn,
-    rawValue: DbColumnFilter,
-  ): void {
-    if (!hasOwnKey(rawValue, 'equals')) return
-    const equalsValue = rawValue.equals
-    if (equalsValue === null || equalsValue === undefined) {
-      operations.push(isNull(column))
-      return
-    }
-
-    operations.push(eq(column, normalizeSqliteValue(equalsValue)))
-  }
-
-  private addTextMatchOperation(
-    operations: SQL[],
-    column: AnySQLiteColumn,
-    rawValue: DbColumnFilter,
-    operation: 'contains' | 'startsWith',
-  ): void {
-    if (!hasOwnKey(rawValue, operation)) return
-    const value = rawValue[operation] ?? null
-    if (operation === 'contains') {
-      operations.push(like(column, `%${toSqlLikeText(value)}%`))
-      return
-    }
-
-    operations.push(like(column, `${toSqlLikeText(value)}%`))
-  }
-
-  private addInOperation(
-    operations: SQL[],
-    column: AnySQLiteColumn,
-    rawValue: DbColumnFilter,
-  ): void {
-    if (!hasOwnKey(rawValue, 'in')) return
-    const inValue = rawValue.in
-    if (!Array.isArray(inValue)) return
-
-    const normalized = inValue.map((item) => normalizeSqliteValue(item))
-    if (normalized.length === 0) {
-      operations.push(sql`1 = 0`)
-      return
-    }
-
-    operations.push(inArray(column, normalized))
-  }
-
-  private addComparisonOperation(
-    operations: SQL[],
-    column: AnySQLiteColumn,
-    rawValue: DbColumnFilter,
-    operation: 'gte' | 'lte' | 'gt' | 'lt',
-  ): void {
-    if (!hasOwnKey(rawValue, operation)) return
-    const value = normalizeSqliteValue(rawValue[operation] ?? null)
-    if (operation === 'gte') {
-      operations.push(gte(column, value))
-      return
-    }
-    if (operation === 'lte') {
-      operations.push(lte(column, value))
-      return
-    }
-    if (operation === 'gt') {
-      operations.push(gt(column, value))
-      return
-    }
-
-    operations.push(lt(column, value))
-  }
-
-  private addNotOperation(
-    model: ModelName,
-    field: string,
-    operations: SQL[],
-    column: AnySQLiteColumn,
-    rawValue: DbColumnFilter,
-  ): void {
-    if (!hasOwnKey(rawValue, 'not')) return
-    const notValue = rawValue.not
-    if (notValue === null || notValue === undefined) {
-      operations.push(isNotNull(column))
-      return
-    }
-    if (isPlainObject(notValue)) {
-      const nested = this.buildColumnCondition(model, field, column, notValue)
-      if (nested !== undefined) operations.push(not(nested))
-      return
-    }
-
-    operations.push(ne(column, normalizeSqliteValue(notValue)))
-  }
-
-  private buildOrder(model: ModelName, orderBy?: OrderByInput): SQL | undefined {
-    if (orderBy === undefined) return undefined
-    const orderEntries = Object.entries(orderBy)
-    const orderEntry = orderEntries[0]
-    if (orderEntry === undefined) return undefined
-    const [field, direction] = orderEntry
-    if (field === '') return undefined
-
-    const column = getModelColumn(model, field)
-    if (column === undefined) return undefined
-    if (direction === 'asc') {
-      return asc(column)
-    }
-    return desc(column)
-  }
-
-  private prepareData(model: ModelName, data: DbRow){
-    const prepared: DbRow = {}
-    for (const [field, value] of Object.entries(data)) {
-      if (value === undefined) continue
-      prepared[field] = this.toDbFieldValue(model, field, value)
-    }
-    return prepared
-  }
-
-  private applyCreateDefaults(model: ModelName, prepared: DbRow){
-    const output = { ...prepared }
-    applyModelCreateDefaults(model, output)
-    applyTimestampCreateDefaults(model, output)
-    return output
-  }
-
-  private applyUpdateDefaults(model: ModelName, prepared: DbRow){
-    const output = { ...prepared }
-    if (dateColumnsByModel[model].has('updatedAt') && output.updatedAt === undefined) {
-      output.updatedAt = new Date().toISOString()
-    }
-    return { ...output }
-  }
-
-  private toDbFieldValue(model: ModelName, field: string, value: SqliteCellValue): SqliteCellValue {
-    if (value === null) return null
-    if (value instanceof Date) return value.toISOString()
-    if (booleanColumnsByModel[model].has(field)) {
-      return Boolean(value)
-    }
-    return value
-  }
-
-  private hydrateRow(model: ModelName, row: DbRow){
-    const hydrated = { ...row }
-    for (const [field, value] of Object.entries(hydrated)) {
-      hydrated[field] = this.hydrateField(model, field, value)
-    }
-    return hydrated
-  }
-
-  private hydrateField(model: ModelName, field: string, value: SqliteCellValue | undefined): SqliteCellValue | undefined {
-    if (value == null) return value
-
-    if (dateColumnsByModel[model].has(field)) {
-      return hydrateDateField(value)
-    }
-
-    if (booleanColumnsByModel[model].has(field)) {
-      return hydrateBooleanField(value)
-    }
-
-    return value
-  }
-
-  private applySelect(row: DbRow, select: SelectInput){
-    const selected: DbRow = {}
-    for (const [field, enabled] of Object.entries(select)) {
-      if (enabled) selected[field] = row[field]
-    }
-    return selected
-  }
-
-  private async applyInclude(
-    _model: ModelName,
-    row: DbRow,
-    _include: IncludeInput,
-  ): Promise<DbRow> { return { ...row } }
 }

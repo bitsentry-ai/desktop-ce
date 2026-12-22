@@ -80,7 +80,6 @@ function createDb(runbooks: Row[], actions: Row[] = []) {
       incidentThread: table(empty),
       runbook: runbookTable,
       runbookAction: table(actions),
-      runbookVersion: table(empty),
       investigationSession: table(empty),
       investigationTraceEntry: table(empty),
       investigationToolRun: table(empty),
