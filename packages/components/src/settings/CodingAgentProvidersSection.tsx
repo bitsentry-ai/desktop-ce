@@ -69,15 +69,16 @@ type ProviderStates = Record<ProviderId, CodingAgentProviderState>
 type ProviderStateSetter = React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
 type SyncState = 'idle' | 'syncing' | 'synced' | 'error'
 
-const PROBE_STATUS_CLASSES: Record<DesktopCliProbeResult['status'], string> = {
-  ready: 'text-[hsl(var(--primary))]',
-  warning: 'text-foreground',
-  error: 'text-[hsl(var(--destructive-text))]',
-}
-
 const fieldControlClass = 'w-full flex-nowrap sm:w-auto sm:min-w-[18rem] sm:flex-1'
 const inputClass = 'w-full min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors'
 const accountsQueryKey = [CE_QUERY_KEY_PREFIX, 'coding-agent-accounts'] as const
+
+function getProbeStatusClass(status: DesktopCliProbeResult['status'] | undefined): string {
+  if (status === 'ready') return 'text-[hsl(var(--primary))]'
+  if (status === 'warning') return 'text-foreground'
+  if (status === 'error') return 'text-[hsl(var(--destructive-text))]'
+  return 'text-muted-foreground'
+}
 
 function ignoreAnalyticsEvent(): void {}
 function ignoreRendererException(): void {}
@@ -304,7 +305,7 @@ function ProviderBinaryRow({
         <>
           {probeStatusText !== null && (
             <p
-              className={state.probe === undefined ? 'text-muted-foreground' : PROBE_STATUS_CLASSES[state.probe.status]}
+              className={getProbeStatusClass(state.probe?.status)}
             >
               {probeStatusText}
             </p>
