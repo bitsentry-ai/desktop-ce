@@ -26,7 +26,7 @@ function getLogger(): CodingAgentsLogger {
 }
 
 /** Errors and lines often repeat what a CLI printed, so no log call has to remember to redact them. */
-function redactLogValue(value: unknown): unknown {
+function redactLogValue<T>(value: T): T | string | object {
   if (typeof value === 'string') return redactStderrSecrets(value)
   if (value instanceof Error) {
     const text = redactStderrSecrets(value.stack ?? value.message)
