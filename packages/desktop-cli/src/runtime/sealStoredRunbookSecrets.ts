@@ -1,12 +1,12 @@
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import {
   buildDerivedSecureValues,
-  createSecureRedactor,
   MIN_REDACTED_LENGTH,
   sealLogin,
   sealLoginsIn,
   sealSecret,
   secretParts,
+  SecureRedactor,
   withoutLogins,
   type RunbookSecretVault,
 } from '@bitsentry-ce/core/features/runbooks'
@@ -79,7 +79,7 @@ async function redactHistory(client: DbClient, secrets: Set<string>): Promise<vo
     const written = [value, ...buildDerivedSecureValues(value)]
     return { key: 'login', derivedValues: [...new Set([...written, ...written.map(inJson)])] }
   })
-  const redactor = createSecureRedactor(forms)
+  const redactor = new SecureRedactor(forms)
   const needles = [JSON.stringify([...new Set(forms.flatMap((form) => [...form.derivedValues, ...form.derivedValues.map(inJson)]))])]
   for (const table of HISTORY_TABLES) {
     for (const column of await textColumns(client, table)) {
