@@ -294,7 +294,7 @@
   "common.dataSourcesManager.syncNow": "Sync now",
   "common.dataSourcesManager.syncResultCounts": "Issues: {{issues}}. Events: {{events}}.",
   "common.dataSourcesManager.updatedSource": "Updated plugin \"{{name}}\".",
-  "common.dataSourcesManager.unknownSyncError": "Unknown sync error.",
+  "common.dataSourcesManager.unknownSyncError": "Unknown error.",
   "common.dataSourcesManager.warning": "Warning",
   "common.dataSourcesManager.workerEndpointUnavailable": "Worker service endpoint is unavailable.",
   "common.globalVariablesSettingsSection.addVariable": "+ Add variable",

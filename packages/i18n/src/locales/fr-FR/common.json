@@ -294,7 +294,7 @@
   "common.dataSourcesManager.syncNow": "Synchroniser maintenant",
   "common.dataSourcesManager.syncResultCounts": "Issues : {{issues}}. Événements : {{events}}.",
   "common.dataSourcesManager.updatedSource": "Plugin \"{{name}}\" mis à jour.",
-  "common.dataSourcesManager.unknownSyncError": "Erreur de synchronisation inconnue.",
+  "common.dataSourcesManager.unknownSyncError": "Erreur inconnue.",
   "common.dataSourcesManager.warning": "Avertissement",
   "common.dataSourcesManager.workerEndpointUnavailable": "Le point de terminaison du service worker est indisponible.",
   "common.globalVariablesSettingsSection.addVariable": "+ Ajouter une variable",

@@ -20,7 +20,7 @@ function readStoredProgress(): string {
   }
 }
 
-/** The finished tour ids in a stored progress string (see {@link getTourProgressSnapshot}). */
+/** The finished and the closed tour ids in a stored progress string (see {@link getTourProgressSnapshot}). */
 export function completedTourIds(progress: string): Set<string> {
   if (progress === "") {
     return new Set();
@@ -70,11 +70,17 @@ export function resetTourProgress(tourId?: string) {
   }
   const completed = getCompletedTours();
   completed.delete(tourId);
+  completed.delete(closedTourId(tourId));
   writeCompletedTours(completed);
 }
 
 export function isTourCompleted(tourId: string): boolean {
   return getCompletedTours().has(tourId);
+}
+
+/** A tour the person finished or closed does not start by itself again. */
+function isTourSeen(tourId: string): boolean {
+  return isTourCompleted(tourId) || isTourCompleted(closedTourId(tourId));
 }
 
 /**
@@ -108,10 +114,8 @@ export interface StartTourOpts {
 
 // ── Module-level state (survives component unmount) ──────────────────────────
 
-let activeTourDriver: Driver | null = null;
-let activeTourNavigate: ((path: string) => void) | null = null;
-let activeTourRoute: string | null = null;
-let activeTourReturnRoute: string | null = null;
+/** Ends the tour that is running. */
+let closeActiveTour: (() => void) | null = null;
 /** True while a tour navigates and prepares its page, before its first step shows. */
 let startingTour = false;
 
@@ -217,19 +221,25 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
   const aborted = () => signal?.aborted === true;
   if (aborted()) return;
   // An automatic start never interrupts a tour that is running or that the person just opened from Help.
-  // Nor does it bring back a tour the person finished or closed.
-  const seen = isTourCompleted(tourDef.id) || isTourCompleted(closedTourId(tourDef.id));
-  if (opts?.force !== true && (seen || activeTourDriver !== null || startingTour)) return;
+  if (opts?.force !== true && (isTourSeen(tourDef.id) || closeActiveTour !== null || startingTour)) return;
   let instance: Driver | null = null;
-  let notifyDestroyed: (() => void) | undefined;
-  // driver.js reports the end of a tour only after its first highlight animation, so a tour closed sooner is ended here.
+  // Set when the person clicks Done on the last step; closing the tour earlier does not count as finishing it.
+  let finished = false;
   const close = () => {
-    const current = instance;
-    current?.destroy();
-    if (current !== null && activeTourDriver === current) notifyDestroyed?.();
+    if (closeActiveTour !== close) return;
+    closeActiveTour = null;
+    signal?.removeEventListener("abort", abort);
+    instance?.destroy();
+    if (!aborted()) markTourCompleted(finished ? tourDef.id : closedTourId(tourDef.id));
+    if (opts?.navigate === undefined || tourDef.route === undefined) return;
+    if (tourDef.returnRoute !== undefined) {
+      opts.navigate(tourDef.returnRoute);
+    } else if (tourDef.route.startsWith("/tour/")) {
+      opts.navigate(tourDef.route.replace(/^\/tour\//, "/"));
+    }
   };
   const abort = () => {
-    if (activeTourDriver === null) startingTour = false;
+    if (closeActiveTour === null) startingTour = false;
     close();
   };
   signal?.addEventListener("abort", abort, { once: true });
@@ -237,12 +247,7 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
   try {
 
     // Tear down any previous tour
-    activeTourDriver?.destroy();
-
-    // Capture navigate + route for post-tour navigation
-    activeTourNavigate = opts?.navigate ?? null;
-    activeTourRoute = tourDef.route ?? null;
-    activeTourReturnRoute = tourDef.returnRoute ?? null;
+    closeActiveTour?.();
 
     // 1. Navigate to the tour's page
     if (tourDef.route !== undefined && opts?.navigate !== undefined) {
@@ -260,24 +265,6 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
     const steps = tourDef.skipMissingTargets === true ? tourDef.steps.filter(stepTargetPresent) : tourDef.steps;
     if (steps.length === 0) return;
 
-    const tourId = tourDef.id;
-    // Set when the person clicks Done on the last step; closing the tour earlier does not count as finishing it.
-    let finished = false;
-    notifyDestroyed = () => {
-      signal?.removeEventListener("abort", abort);
-      if (!aborted()) markTourCompleted(finished ? tourId : closedTourId(tourId));
-      if (activeTourNavigate !== null && activeTourRoute !== null) {
-        if (activeTourReturnRoute !== null) {
-          activeTourNavigate(activeTourReturnRoute);
-        } else if (activeTourRoute.startsWith("/tour/")) {
-          activeTourNavigate(activeTourRoute.replace(/^\/tour\//, "/"));
-        }
-      }
-      activeTourDriver = null;
-      activeTourNavigate = null;
-      activeTourRoute = null;
-      activeTourReturnRoute = null;
-    };
     const { t } = getSharedI18nInstance();
     // 3. Create driver and start the tour
     const config: Config = {
@@ -301,24 +288,24 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
         instance.moveNext();
       },
       onDestroyStarted: close,
-      onDestroyed: () => { notifyDestroyed?.(); },
     };
 
     // Loaded here so the tour library stays out of the startup bundle.
     const driverFactory = (await import("driver.js")).driver;
     if (aborted()) return;
     instance = driverFactory(config);
-    activeTourDriver = instance;
+    closeActiveTour = close;
     instance.drive();
   } catch (err) {
     console.error(`[tour:${tourDef.id}] start() failed:`, err);
   } finally {
     startingTour = false;
-    if (activeTourDriver === null) signal?.removeEventListener("abort", abort);
+    if (closeActiveTour !== close) signal?.removeEventListener("abort", abort);
   }
 }
 
 export async function startTour(tourId: TourId, opts?: StartTourOpts) {
+  if (opts?.force !== true && isTourSeen(tourId)) return;
   try {
     // Loaded on start, like driver.js, to keep tours out of the startup bundle.
     const { getTours } = await import("./tour-definitions");

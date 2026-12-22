@@ -10,6 +10,7 @@ export function shortRelativeTime(
   nowMs: number = Date.now(),
 ): string {
   const diff = nowMs - new Date(iso).getTime();
+  if (Number.isNaN(diff)) return "";
   const minutes = Math.floor(diff / 60_000);
   if (minutes < 1) return t("common.relativeTime.justNow");
   if (minutes < 60) return t("common.relativeTime.minutesAgo", { count: minutes });

@@ -77,8 +77,7 @@ const GETTING_STARTED: readonly TourId[] = [tourIdSchema.enum.main, tourIdSchema
 const INVESTIGATE_TOURS: readonly TourId[] = ["incidents", "results"];
 const AUTOMATE_TOURS: readonly TourId[] = ["runbooks", "runbookCreation", "dataSources"];
 
-function useDesktopTourGroups(): HelpTourGroup[] {
-  const { t } = useTranslation();
+function desktopTourGroups(t: ReturnType<typeof useTranslation>["t"]): HelpTourGroup[] {
   const tours = getTours(t);
   const pick = (ids: readonly TourId[]) => ids.map((id) => tours[id]);
   return [
@@ -93,8 +92,8 @@ export const HelpSection: React.FC<HelpSectionProps> = ({ navigate, groups }) =>
   // another tab.
   const progress = useSyncExternalStore(subscribeToTourProgress, getTourProgressSnapshot, () => "");
   const completedIds = completedTourIds(progress);
-  const desktopGroups = useDesktopTourGroups();
-  const visibleGroups = (groups ?? desktopGroups).filter((group) => group.tours.length > 0);
+  const { t } = useTranslation();
+  const visibleGroups = (groups ?? desktopTourGroups(t)).filter((group) => group.tours.length > 0);
 
   return (
     <div className="space-y-4">

@@ -177,7 +177,8 @@ export function RunbookEditorView({
 }: RunbookEditorViewProps) {
   const currentTimeoutMinutes = resolvedIdleTimeoutMinutes(runbook);
   const currentTimeoutLabel =
-    currentTimeoutMinutes === 0 ? t("runbooks.runbook.noTimeout") : `${String(currentTimeoutMinutes)}m`;
+    idleTimeoutPresets.find((preset) => preset.value === currentTimeoutMinutes)
+      ?.label ?? t("runbooks.runbooks.idleTimeoutMinutesShort", { count: currentTimeoutMinutes });
 
   return (
     <div ref={actionEditorRootRef} onMouseDownCapture={onActionEditorMouseDown} className="flex flex-1 flex-col overflow-hidden">

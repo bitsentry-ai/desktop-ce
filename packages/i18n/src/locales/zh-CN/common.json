@@ -294,7 +294,7 @@
   "common.dataSourcesManager.syncNow": "立即同步",
   "common.dataSourcesManager.syncResultCounts": "Issue：{{issues}}。事件：{{events}}。",
   "common.dataSourcesManager.updatedSource": "已更新插件“{{name}}”。",
-  "common.dataSourcesManager.unknownSyncError": "未知同步错误。",
+  "common.dataSourcesManager.unknownSyncError": "未知错误。",
   "common.dataSourcesManager.warning": "警告",
   "common.dataSourcesManager.workerEndpointUnavailable": "Worker 服务端点不可用。",
   "common.globalVariablesSettingsSection.addVariable": "+ 添加变量",

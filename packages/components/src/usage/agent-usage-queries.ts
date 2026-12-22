@@ -45,10 +45,8 @@ export function useAgentLimitsQuery(usage: AgentUsageApi | undefined, enabled: b
     retry: false,
     staleTime: LIMITS_STALE_MS,
     refetchOnWindowFocus: true,
-    queryFn: async () => {
-      // The sidebar names the limit in words that otherwise load with the Usage page.
-      await loadNamespaces(["usage"]);
-      return requireUsage(usage, unavailable).getLimits({ refresh: false });
-    },
+    // The sidebar names the limit in words that otherwise load with the Usage page.
+    queryFn: () =>
+      Promise.all([requireUsage(usage, unavailable).getLimits({ refresh: false }), loadNamespaces(["usage"])]).then(([report]) => report),
   });
 }

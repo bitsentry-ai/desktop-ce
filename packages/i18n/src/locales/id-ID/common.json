@@ -294,7 +294,7 @@
   "common.dataSourcesManager.syncNow": "Sinkronkan Sekarang",
   "common.dataSourcesManager.syncResultCounts": "Issue: {{issues}}. Event: {{events}}.",
   "common.dataSourcesManager.updatedSource": "Plugin \"{{name}}\" diperbarui.",
-  "common.dataSourcesManager.unknownSyncError": "Kesalahan sinkronisasi tidak diketahui.",
+  "common.dataSourcesManager.unknownSyncError": "Kesalahan tidak diketahui.",
   "common.dataSourcesManager.warning": "Peringatan",
   "common.dataSourcesManager.workerEndpointUnavailable": "Endpoint layanan worker tidak tersedia.",
   "common.globalVariablesSettingsSection.addVariable": "+ Tambah variabel",
