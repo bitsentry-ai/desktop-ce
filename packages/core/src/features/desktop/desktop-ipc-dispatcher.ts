@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "../../shared/json"
+import { getErrorMessage } from "../../shared/errors";
 import { isRecord } from "../../shared/values"
 import { ZodError } from "zod";
 import {
@@ -167,7 +168,7 @@ function normalizeKnownDispatchError(error: unknown): Error | null {
 function createValidationError(error: ZodError): DesktopIpcDispatchError {
   return new DesktopIpcDispatchError({
     code: "validation_error",
-    message: error.issues[0]?.message ?? "Invalid IPC payload",
+    message: getErrorMessage(error),
     field: error.issues[0]?.path?.join("."),
   });
 }
@@ -187,14 +188,6 @@ function isCoreError(error: unknown): error is CoreError {
   if (!isRecord(error)) return false;
 
   return typeof error.code === "string";
-}
-
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return "Unknown error";
 }
 
 const SENSITIVE_KEY_TERMS = [
