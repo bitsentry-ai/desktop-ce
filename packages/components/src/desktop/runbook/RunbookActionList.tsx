@@ -37,6 +37,7 @@ export type SortableItemComponent = (props: SortableItemProps) => ReactNode;
 type SortableActionWrapperProps = {
   id: string;
   index: number;
+  expanded: boolean;
   disabled: boolean;
   showConnector: boolean;
   SortableItem: SortableItemComponent;
@@ -50,6 +51,7 @@ type SortableActionWrapperProps = {
 function SortableActionWrapper({
   id,
   index,
+  expanded,
   disabled,
   showConnector,
   SortableItem,
@@ -78,7 +80,7 @@ function SortableActionWrapper({
         return (
           <div
             // A new element: dnd-kit never takes the drag labels off the old one.
-            key={String(disabled)}
+            key={String(expanded)}
             ref={ref}
             data-runbook-action-id={id}
             className={cn(
@@ -154,6 +156,7 @@ export function RunbookActionList({
             key={action.id}
             id={action.id}
             index={index}
+            expanded={expanded}
             disabled={expanded || !canWrite}
             showConnector={showConnector}
             SortableItem={SortableItem}
