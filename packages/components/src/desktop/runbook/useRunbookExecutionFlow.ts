@@ -81,17 +81,16 @@ export function useRunbookExecutionFlow({
   const handleRun = () => {
     if (editingRunbook === null || editingRunbook.actions.length === 0) return;
 
-    const parameters = collectRuntimeParameters(editingRunbook, t);
     captureDesktopAnalyticsEvent("desktop_runbook_run_dialog_opened", {
       ...summarizeRunbookForTelemetry(editingRunbook),
-      runtime_parameter_count: parameters.length,
+      runtime_parameter_count: runtimeParameters.length,
     });
-    if (parameters.length === 0) {
+    if (runtimeParameters.length === 0) {
       void launchRunbook();
       return;
     }
 
-    setRuntimeParameterValues(initialRuntimeParameterValues(parameters));
+    setRuntimeParameterValues(initialRuntimeParameterValues(runtimeParameters));
     setVisibleSecureParameters(new Set());
     setRunDialogOpen(true);
   };
@@ -106,7 +105,6 @@ export function useRunbookExecutionFlow({
     );
     setRunDialogOpen(false);
     setRuntimeParameterValues({});
-    setVisibleSecureParameters(new Set());
     void launchRunbook(parameterValues);
   };
 
@@ -137,6 +135,7 @@ export function useRunbookExecutionFlow({
       });
     }
     setRunDialogOpen(false);
+    setRuntimeParameterValues({});
   };
 
   return {

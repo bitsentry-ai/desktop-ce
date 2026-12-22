@@ -5,6 +5,8 @@ const execFileMock = vi.fn();
 setAgentProcessRuntimeForTesting({ execFile: execFileMock });
 
 import { ChildProcess } from "child_process";
+import { inspect } from "node:util";
+import { codingAgentsLogger, setCodingAgentsLoggerForTesting } from "@bitsentry-ce/coding-agents/logger";
 import {
   CodingAgentsProviderService,
   type CodingAgentsProviderDependencies,
@@ -294,6 +296,44 @@ describe("CodingAgentsProviderService", () => {
     expect(execFileMock).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps a key out of the log at every depth', () => {
+    const key = 'sk-or-v1-0123456789abcdef'
+    const warn = vi.fn()
+    setCodingAgentsLoggerForTesting({ info: vi.fn(), warn, error: vi.fn() })
+
+    codingAgentsLogger.warn(`line ${key}`, new Error('failed', { cause: new Error(key) }), { args: { lines: [key] }, error: new Error(key) })
+
+    expect(inspect(warn.mock.calls, { depth: null })).toContain("args: { lines: [ '[REDACTED_KEY]' ] }")
+    expect(inspect(warn.mock.calls, { depth: null })).not.toContain(key)
+  })
+
+  it('hides a key that OpenCode prints when its model list fails', async () => {
+    const key = 'sk-or-v1-0123456789abcdef'
+    vi.mocked(detectBinary).mockResolvedValue(null)
+    execFileMock.mockImplementation((_command, _args, _options, callback) => {
+      callback?.(new Error('Command failed: opencode models'), '', `Unauthorized: ${key}`)
+      return new ChildProcess()
+    })
+
+    const error: unknown = await createService(createDbMock()).listModels('opencode').catch((cause: unknown) => cause)
+
+    expect(String(error)).toContain('Unauthorized: [REDACTED_KEY]')
+  })
+
+  it('hides a key that an agent repeats in its error, its stack and its cause', async () => {
+    cli.probeCodex.mockResolvedValue({ installed: true, version: '1.0.0', auth: { status: 'authenticated' }, status: 'ready' })
+    const cause = new DOMException('401 Incorrect API key provided: "refused-key-0123456789"')
+    cli.executeCodex.mockRejectedValue(new Error('OPENAI_API_KEY=refused-key-0123456789 failed', { cause }))
+    const service = createService(createDbMock())
+    await service.saveSettings({ codex: { enabled: true, binaryPath: 'codex' } })
+
+    const error = await service.execute('codex', 'hello', new AbortController()).catch((caught: unknown) => caught)
+
+    expect(String(error)).toBe('Error: OPENAI_API_KEY=[REDACTED] failed')
+    expect(cause.message).toBe('401 Incorrect API key provided: "[REDACTED]"')
+    expect(inspect(error)).not.toContain('refused-key')
+  })
+
   it('dedupes concurrent OpenCode model sync requests', async () => {
     vi.mocked(detectBinary).mockResolvedValue(null)
     let completeModelsCommand: ((stdout: string) => void) | undefined
@@ -322,9 +362,7 @@ describe("CodingAgentsProviderService", () => {
 
     const first = service.listModels('opencode')
     const second = service.listModels('opencode')
-    await Promise.resolve()
-
-    expect(execFileMock).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => { expect(execFileMock).toHaveBeenCalledTimes(1) })
     completeModelsCommand?.('opencode/big-pickle\n')
     await expect(Promise.all([first, second])).resolves.toEqual([
       ['opencode/big-pickle'],

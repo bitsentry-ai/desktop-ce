@@ -2,6 +2,7 @@ import type {
   RunbookHttpHeader,
   RunbookHttpMethod,
 } from "../../services";
+import { hasRepeatedHeader } from "./actionHelpers";
 import {
   createEmptyHttpHeader,
   type RunbookActionTypeFieldsProps,
@@ -31,6 +32,9 @@ export function RunbookHttpActionFields({
   onActionChange,
   t,
 }: RunbookHttpActionFieldsProps) {
+  const changeHeader = (index: number, header: RunbookHttpHeader) => {
+    onActionChange({ ...action, headers: headers.map((item, itemIndex) => (itemIndex === index ? header : item)) });
+  };
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
@@ -93,18 +97,40 @@ export function RunbookHttpActionFields({
               {t("runbooks.runbook.noHeadersConfigured")}
             </p>
           )}
-          {headers.length > 0 &&
-            headers.map((header, headerIndex) => (
-              <RunbookHttpHeaderRow
-                key={`${action.id}:header:${String(headerIndex)}`}
-                action={action}
-                header={header}
-                headerIndex={headerIndex}
-                headers={headers}
-                onActionChange={onActionChange}
-                t={t}
+          {headers.map((header, headerIndex) => (
+            <div key={`${action.id}:header:${String(headerIndex)}`} className="flex gap-2">
+              <input
+                value={header.key}
+                onChange={(event) => { changeHeader(headerIndex, { ...header, key: event.target.value }); }}
+                placeholder={t("runbooks.runbook.headerName")}
+                className="w-1/3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
               />
-            ))}
+              <input
+                value={header.value}
+                onChange={(event) => { changeHeader(headerIndex, { ...header, value: event.target.value }); }}
+                placeholder={t("runbooks.runbook.headerValue")}
+                className="min-w-0 flex-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const nextHeaders = headers.filter((_item, index) => index !== headerIndex);
+                  onActionChange({
+                    ...action,
+                    headers: nextHeaders.length > 0 ? nextHeaders : undefined,
+                  });
+                }}
+                className="rounded-lg border border-border px-2 py-2 text-xs text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+              >
+                {t("common.actions.remove")}
+              </button>
+            </div>
+          ))}
+          {hasRepeatedHeader(headers) && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("runbooks.runbook.headerRepeated")}
+            </p>
+          )}
         </div>
       </div>
       <div>
@@ -125,80 +151,6 @@ export function RunbookHttpActionFields({
           className="w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50 disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
-    </div>
-  );
-}
-
-type RunbookHttpHeaderRowProps = Pick<
-  RunbookActionTypeFieldsProps,
-  "action" | "onActionChange" | "t"
-> & {
-  header: RunbookHttpHeader;
-  headerIndex: number;
-  headers: RunbookHttpHeader[];
-};
-
-function RunbookHttpHeaderRow({
-  action,
-  header,
-  headerIndex,
-  headers,
-  onActionChange,
-  t,
-}: RunbookHttpHeaderRowProps) {
-  return (
-    <div className="flex gap-2">
-      <input
-        value={header.key}
-        onChange={(event) => {
-          const nextHeaders = [...(action.headers ?? [])];
-          nextHeaders[headerIndex] = {
-            ...header,
-            key: event.target.value,
-          };
-          onActionChange({
-            ...action,
-            headers: nextHeaders,
-          });
-        }}
-        placeholder={t("runbooks.runbook.headerName")}
-        className="w-1/3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
-      />
-      <input
-        value={header.value}
-        onChange={(event) => {
-          const nextHeaders = [...(action.headers ?? [])];
-          nextHeaders[headerIndex] = {
-            ...header,
-            value: event.target.value,
-          };
-          onActionChange({
-            ...action,
-            headers: nextHeaders,
-          });
-        }}
-        placeholder={t("runbooks.runbook.headerValue")}
-        className="min-w-0 flex-1 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
-      />
-      <button
-        type="button"
-        onClick={() => {
-          const nextHeaders = headers.filter(
-            (_item, index) => index !== headerIndex,
-          );
-          let updatedHeaders: RunbookHttpHeader[] | undefined;
-          if (nextHeaders.length > 0) {
-            updatedHeaders = nextHeaders;
-          }
-          onActionChange({
-            ...action,
-            headers: updatedHeaders,
-          });
-        }}
-        className="rounded-lg border border-border px-2 py-2 text-xs text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-      >
-        {t("common.actions.remove")}
-      </button>
     </div>
   );
 }

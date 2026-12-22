@@ -30,11 +30,11 @@ const draftReconcileModeSchema = z.enum([
 /**
  * How `replaceRunbook` reconciles the open draft with the persisted runbook.
  *
- * `adopt` takes the server's copy wholesale, which is what a save or a delete
- * wants. `preserve-actions` keeps the draft's own action objects so a reorder
+ * `adopt` takes the server's copy wholesale, which is what a save wants.
+ * `preserve-actions` keeps the draft's own action objects so a reorder
  * cannot discard unsaved edits in another card. `keep-actions` keeps the
- * draft's whole action list, including unsaved new actions, for a save that
- * changes only the runbook's metadata.
+ * draft's whole action list, including unsaved new actions, for a delete or a
+ * save that changes only the runbook's metadata.
  */
 export type DraftReconcileMode = z.infer<typeof draftReconcileModeSchema>;
 
@@ -70,6 +70,19 @@ function syncRunbooksCache(runbooks: RunbookRecord[]) {
   }
 }
 
+function commitCatalog(client: QueryClient, rows: RunbookRecord[]) {
+  client.setQueryData(catalogKey, rows);
+  syncRunbooksCache(rows);
+  publishRunbookCatalogUpdate({ source: "catalog", runbooks: rows });
+}
+
+/** Puts one runbook in the loaded catalog. Before it has loaded, that would hide every other runbook, so it loads instead. */
+function putInCatalog(client: QueryClient, runbook: RunbookRecord) {
+  const rows = client.getQueryData<RunbookRecord[]>(catalogKey);
+  if (rows === undefined) void client.invalidateQueries({ queryKey: catalogKey });
+  else commitCatalog(client, replaceRunbookInList(rows, runbook));
+}
+
 let runbookCatalogUpdatesInstalled = false;
 
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
@@ -77,14 +90,10 @@ export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (row
   const stopUpdates = subscribeToRunbookCatalogUpdates((update) => {
     if (client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
     if (update.source === "catalog") return;
-    let rows: RunbookRecord[];
-    if (update.runbook === undefined) rows = update.runbooks ?? readStoredRunbooks();
-    else {
-      rows = replaceRunbookInList(client.getQueryData(catalogKey) ?? [], update.runbook);
-      syncRunbooksCache(rows);
-    }
-    client.setQueryData(catalogKey, rows);
-    onUpdate(rows);
+    if (update.runbook === undefined) client.setQueryData(catalogKey, update.runbooks ?? readStoredRunbooks());
+    else putInCatalog(client, update.runbook);
+    const rows = client.getQueryData<RunbookRecord[]>(catalogKey);
+    if (rows !== undefined) onUpdate(rows);
   });
   return () => {
     runbookCatalogUpdatesInstalled = false;
@@ -112,7 +121,7 @@ export function useRunbookCatalogFlow({
 }: UseRunbookCatalogFlowOptions) {
   if (!runbookCatalogUpdatesInstalled) throw new Error("installRunbookCatalogUpdates(queryClient, onUpdate) must run at app startup before useRunbookCatalogFlow renders");
   const client = useQueryClient();
-  const { data: runbooks = emptyCatalog, isFetching: loading, refetch } = useQuery({
+  const { data: runbooks = emptyCatalog, isFetching: loading, isLoadingError, error, refetch } = useQuery({
     queryKey: catalogKey,
     queryFn: ({ signal }) => readCatalog(client, ipcInvoke, signal).catch((error: unknown) => {
       console.error("Failed to load runbooks:", error);
@@ -129,9 +138,10 @@ export function useRunbookCatalogFlow({
   const editingRunbook = editingState.draft;
   const setEditingRunbook = useCallback<Dispatch<SetStateAction<RunbookRecord | null>>>((update) => {
     setEditingState((current) => {
+      // A late reply for a runbook the user has left must not replace the one that is open now.
+      if (current.activeId !== activeId) return current;
       const draft = typeof update === "function" ? update(current.draft) : update;
-      if (current.activeId === activeId && current.draft === draft) return current;
-      return { activeId, draft };
+      return current.draft === draft ? current : { activeId, draft };
     });
   }, [activeId]);
 
@@ -144,12 +154,6 @@ export function useRunbookCatalogFlow({
     [activeId, editingRunbook],
   );
 
-  const commitRunbooks = useCallback((rows: RunbookRecord[]) => {
-    client.setQueryData(catalogKey, rows);
-    syncRunbooksCache(rows);
-    publishRunbookCatalogUpdate({ source: "catalog", runbooks: rows });
-  }, [client]);
-
   const refreshRunbooks = useCallback(async () => {
     const result = await refetch({ throwOnError: true });
     return result.data ?? emptyCatalog;
@@ -157,8 +161,7 @@ export function useRunbookCatalogFlow({
 
   const replaceRunbook = useCallback(
     (updated: RunbookRecord, draftMode: DraftReconcileMode = draftReconcileModeSchema.enum.adopt) => {
-      const rows = client.getQueryData<RunbookRecord[]>(catalogKey) ?? emptyCatalog;
-      const current = rows.find(
+      const current = client.getQueryData<RunbookRecord[]>(catalogKey)?.find(
         (runbook) => runbook.id === updated.id,
       );
       if (
@@ -166,7 +169,7 @@ export function useRunbookCatalogFlow({
         current.revisionNumber > updated.revisionNumber
       )
         return;
-      commitRunbooks(replaceRunbookInList(rows, updated));
+      putInCatalog(client, updated);
       setEditingState((current) => {
         const prev = current.draft;
         if (current.activeId !== updated.id) return current;
@@ -183,17 +186,12 @@ export function useRunbookCatalogFlow({
         return { ...current, draft };
       });
     },
-    [client, commitRunbooks],
+    [client],
   );
 
   const handleDeleteSuccess = useCallback(
     (nextRunbooks: RunbookRecord[], nextRunbook: RunbookRecord | null) => {
-      commitRunbooks(nextRunbooks);
-      if (nextRunbook === null) {
-        setEditingRunbook(null);
-      } else {
-        setEditingRunbook(cloneRunbook(nextRunbook));
-      }
+      commitCatalog(client, nextRunbooks);
 
       if (nextRunbook !== null) {
         navigateToRunbook(nextRunbook.id);
@@ -202,12 +200,7 @@ export function useRunbookCatalogFlow({
 
       navigateToRunbooks();
     },
-    [
-      commitRunbooks,
-      navigateToRunbook,
-      navigateToRunbooks,
-      setEditingRunbook,
-    ],
+    [client, navigateToRunbook, navigateToRunbooks],
   );
 
   const [previousDraftInputs, setPreviousDraftInputs] = useState({ activeId, runbooks });
@@ -227,13 +220,14 @@ export function useRunbookCatalogFlow({
   const handleNew = useCallback(async () => {
     const id = crypto.randomUUID();
     try {
+      // Without the saved runbooks, the new one would replace them in the list and in the local copy.
+      if (client.getQueryData(catalogKey) === undefined) await refreshRunbooks();
       const created = await ipcInvoke<RunbookRecord>("runbooks:create", {
         id,
         title: "New Runbook",
         description: "",
       });
-      commitRunbooks([created, ...(client.getQueryData<RunbookRecord[]>(catalogKey) ?? emptyCatalog)]);
-      setEditingRunbook(cloneRunbook(created));
+      putInCatalog(client, created);
       captureDesktopAnalyticsEvent("desktop_runbook_created", {
         ...summarizeRunbookForTelemetry(created),
         creation_source: "manual",
@@ -244,11 +238,10 @@ export function useRunbookCatalogFlow({
     }
   }, [
     captureDesktopAnalyticsEvent,
-    commitRunbooks,
     ipcInvoke,
     navigateToRunbook,
     client,
-    setEditingRunbook,
+    refreshRunbooks,
     summarizeRunbookForTelemetry,
   ]);
 
@@ -259,28 +252,11 @@ export function useRunbookCatalogFlow({
     handleDeleteSuccess,
     handleNew,
     loading,
+    loadError: isLoadingError ? error : null,
     refreshRunbooks,
     replaceRunbook,
+    retryLoad: refetch,
     runbooks,
     setEditingRunbook,
-    syncRunbooksCache,
-  } satisfies {
-    activeEditingRunbook: RunbookRecord | null;
-    activeRunbook: RunbookRecord | null;
-    editingRunbook: RunbookRecord | null;
-    handleDeleteSuccess: (
-      nextRunbooks: RunbookRecord[],
-      nextRunbook: RunbookRecord | null,
-    ) => void;
-    handleNew: () => Promise<void>;
-    loading: boolean;
-    refreshRunbooks: () => Promise<RunbookRecord[]>;
-    replaceRunbook: (
-      updated: RunbookRecord,
-      draftMode?: DraftReconcileMode,
-    ) => void;
-    runbooks: RunbookRecord[];
-    setEditingRunbook: Dispatch<SetStateAction<RunbookRecord | null>>;
-    syncRunbooksCache: (nextRunbooks: RunbookRecord[]) => void;
   };
 }

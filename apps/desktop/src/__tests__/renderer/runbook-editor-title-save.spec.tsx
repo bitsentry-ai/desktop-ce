@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { type ComponentProps } from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -66,27 +66,30 @@ beforeAll(() => loadNamespaces(["runbooks"]));
 
 let stopUpdates: Array<() => void> = [];
 let failMeta = false;
+let failDelete = false;
 
 afterEach(() => {
   cleanup();
   for (const stop of stopUpdates) stop();
   stopUpdates = [];
   failMeta = false;
+  failDelete = false;
   localStorage.clear();
+  sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
 /**
  * Stands in for the desktop main process: it holds one runbook, and keeps each
- * metadata save waiting until the test lets it finish.
+ * metadata save and delete waiting until the test lets it finish.
  */
-function createMainProcess(initial: RunbookRecord) {
+function createMainProcess(initial: RunbookRecord, others: RunbookRecord[]) {
   let stored = structuredClone(initial);
   const pending: Array<() => void> = [];
   const ipcInvoke = async <T,>(channel: string, payload?: unknown): Promise<T> => {
     switch (channel) {
       case "runbooks:list":
-        return [structuredClone(stored)] as T;
+        return structuredClone([stored, ...others]) as T;
       case "runbooks:get":
         return structuredClone(stored) as T;
       case "runbooks:updateMeta":
@@ -103,6 +106,17 @@ function createMainProcess(initial: RunbookRecord) {
             resolve(structuredClone(stored) as T);
           });
         });
+      case "runbooks:deleteAction": {
+        if (failDelete) throw new Error("disk full");
+        const { actionId } = payload as { actionId: string };
+        const actions = stored.actions.filter((action) => action.id !== actionId);
+        return new Promise<T>((resolve) => {
+          pending.push(() => {
+            stored = { ...stored, actions };
+            resolve(structuredClone(stored) as T);
+          });
+        });
+      }
       case "globals:list":
         return [] as T;
       case "settings:getGeneral":
@@ -126,8 +140,8 @@ function createMainProcess(initial: RunbookRecord) {
   };
 }
 
-function renderEditor(runbook: RunbookRecord) {
-  const main = createMainProcess(runbook);
+function renderEditor(runbook: RunbookRecord, others: RunbookRecord[] = []) {
+  const main = createMainProcess(runbook, others);
   const localeState = installI18n({ locale: "en-US", detectLocale: false });
   const queryClient = new QueryClient();
   const services = createDesktopLocalBitsentryServices({ ipcInvoke: main.ipcInvoke });
@@ -156,7 +170,7 @@ function renderEditor(runbook: RunbookRecord) {
       </BitsentryServicesProvider>
     </QueryClientProvider>,
   );
-  return main;
+  return { ...main, open: (path: string) => act(async () => { await router.navigate(path); }) };
 }
 
 describe("runbook editor", () => {
@@ -207,5 +221,54 @@ describe("runbook editor", () => {
     await user.click(document.body);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(screen.getByPlaceholderText<HTMLInputElement>("Runbook title").value).toBe("Original");
+  });
+
+  const diskCheck: RunbookRecord = {
+    id: "rb-1", title: "Disk check", description: "", revisionNumber: 1,
+    createdAt: "2026-11-17T00:00:00.000Z", updatedAt: "2026-11-17T00:00:00.000Z",
+    actions: [{ id: "a", type: "shell", title: "Check disk", command: "df -h" }],
+  };
+
+  it("keeps a new step's title after a visit to another runbook, also when typing goes on", async () => {
+    const user = userEvent.setup();
+    const main = renderEditor(diskCheck, [{ ...diskCheck, id: "rb-2", title: "Other", actions: [] }]);
+    await user.click(await screen.findByRole("button", { name: "Add step" }));
+    await user.keyboard("Restart");
+
+    await main.open("/runbooks?id=rb-2");
+    expect(screen.queryByDisplayValue("Restart")).toBeNull();
+    await main.open("/runbooks?id=rb-1");
+    fireEvent.change(screen.getByDisplayValue("Restart"), { target: { value: "Restart nginx" } });
+
+    expect(screen.getByDisplayValue("Restart nginx")).toBeTruthy();
+    expect(screen.getByText("Check disk")).toBeTruthy();
+  });
+
+  it("keeps a new step's text when another step is deleted", async () => {
+    const user = userEvent.setup();
+    const main = renderEditor({ ...diskCheck, actions: [...diskCheck.actions, { id: "b", type: "shell", title: "Uptime", command: "uptime" }] });
+    await user.click((await screen.findAllByRole("button", { name: "Delete action" }))[0]);
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    await user.keyboard("Restart");
+    await main.finishSaves();
+    expect(screen.getByDisplayValue("Restart")).toBeTruthy();
+    expect(screen.queryByText("Check disk")).toBeNull();
+
+    await user.click(screen.getAllByRole("button", { name: "Delete action" })[0]);
+    await main.finishSaves();
+    expect(screen.getByDisplayValue("Restart")).toBeTruthy();
+    expect(screen.getByText("Uptime")).toBeTruthy();
+  });
+
+  it("keeps the open step's text when deleting it fails", async () => {
+    failDelete = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderEditor(diskCheck);
+    await user.click(await screen.findByText("Check disk"));
+    fireEvent.change(await screen.findByDisplayValue("df -h"), { target: { value: "df -i" } });
+    await user.click(screen.getByRole("button", { name: "Delete action" }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByDisplayValue("df -i")).toBeTruthy();
   });
 });

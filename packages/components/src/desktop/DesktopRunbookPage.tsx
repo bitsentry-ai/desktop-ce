@@ -17,7 +17,6 @@ import { useRunbookNavigation } from "./runbook/useRunbookNavigation";
 import { useRunbookPersistenceFlow } from "./runbook/useRunbookPersistenceFlow";
 import { useRunbookResourceData } from "./runbook/useRunbookResourceData";
 import {
-  summarizeRunbookActionForTelemetry,
   summarizeRunbookForTelemetry,
 } from "./runbook/runbookRecordHelpers";
 import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
@@ -98,7 +97,7 @@ export default function DesktopRunbookPage({
   const [searchParams] = useSearchParams();
   const activeId = searchParams.get("id");
   const { toast } = useToast();
-  const { data: globalVariables = [] } = useGlobalVariables();
+  const { data: globalVariables } = useGlobalVariables();
   const {
     openResult,
     openRunbook,
@@ -107,6 +106,8 @@ export default function DesktopRunbookPage({
   } = useRunbookNavigation();
 
   const {
+    resourcesFailed,
+    retryResources,
     errorSourceOptions,
     errorSourceLabelsById,
     errorSourcesLoading,
@@ -129,6 +130,8 @@ export default function DesktopRunbookPage({
     handleDeleteSuccess,
     handleNew,
     loading,
+    loadError,
+    retryLoad,
     refreshRunbooks,
     replaceRunbook,
     runbooks,
@@ -172,8 +175,6 @@ export default function DesktopRunbookPage({
     setEditingRunbook,
     ipcInvoke,
     captureDesktopAnalyticsEvent,
-    summarizeRunbookForTelemetry,
-    summarizeRunbookActionForTelemetry,
     replaceRunbook,
     validErrorSourceIds,
     validPluginActionIdsByPluginId,
@@ -181,6 +182,13 @@ export default function DesktopRunbookPage({
     onActionSaveFailed: (error) => {
       toast({
         title: t("runbooks.runbook.saveStepFailed"),
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      });
+    },
+    onActionDeleteFailed: (error) => {
+      toast({
+        title: t("runbooks.runbook.deleteStepFailed"),
         description: error instanceof Error ? error.message : undefined,
         variant: "destructive",
       });
@@ -280,6 +288,10 @@ export default function DesktopRunbookPage({
       <RunbookLibraryScreen
         libraryProps={{
           loading,
+          loadError,
+          onRetryLoad() {
+            void retryLoad();
+          },
           runbooks,
           onOpenImportDialog() {
             void handleOpenImportDialog();
@@ -322,6 +334,8 @@ export default function DesktopRunbookPage({
       editorProps={{
         runbook: actionEditingRunbook,
         unresolvedGlobalKeys,
+        resourcesFailed,
+        onRetryResources: retryResources,
         idleTimeoutPresets: IDLE_TIMEOUT_PRESETS,
         onTitleChange: handleTitleChange,
         onTitleBlur: handleTitleBlur,
@@ -359,7 +373,7 @@ export default function DesktopRunbookPage({
         llmProviderLabelsByKey,
         llmModelOptions,
         selectableLlmProviderCount,
-        globalVariables,
+        globalVariables: globalVariables ?? [],
         logFilterSamples,
         onActionDragStart: handleActionDragStart,
         onActionDragEnd(event) {

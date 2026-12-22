@@ -111,7 +111,7 @@ export function ModelPicker({
   const { isFavorite, toggleFavorite } = useFavoriteModels();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [modelsUnavailable, setModelsUnavailable] = useState(false);
+  const [discoveryFailure, setDiscoveryFailure] = useState<{ provider: ModelCatalogProviderKey; reason: "key" | "agent" | "connection" } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const discoveryRequestRef = useRef(0);
   const discoveredModels = useDiscoveredModels();
@@ -150,12 +150,15 @@ export function ModelPicker({
   );
 
   const discover = (providerKey: ModelCatalogProviderKey | null) => {
-    setModelsUnavailable(false);
+    setDiscoveryFailure(null);
     if (providerKey === null) return;
     discoveryRequestRef.current += 1;
     const request = discoveryRequestRef.current;
-    void refreshDiscoveredModels(providerKey, providerConfigs).catch(() => {
-      if (discoveryRequestRef.current === request) setModelsUnavailable(true);
+    void refreshDiscoveredModels(providerKey, providerConfigs).catch((error: unknown) => {
+      if (discoveryRequestRef.current !== request) return;
+      // Each provider refuses a key in its own words, for example "Incorrect API key provided" or "invalid x-api-key".
+      const apiReason = /api[ -]key/i.test(String(error)) ? "key" : "connection";
+      setDiscoveryFailure({ provider: providerKey, reason: isCliProvider(providerKey) ? "agent" : apiReason });
     });
   };
 
@@ -233,11 +236,15 @@ export function ModelPicker({
   );
   if (
     panelProvider !== null &&
-    modelsUnavailable
+    discoveryFailure?.provider === panelProvider
   ) {
+    const provider = getProviderModelCatalog(panelProvider)?.displayName ?? panelProvider;
     modelListContent = (
       <div className="px-3 py-3 text-xs text-muted-foreground">
-        {t("common.modelPicker.modelsUnavailable")}
+        <p className="font-medium">
+          {discoveryFailure.reason === "key" ? t("common.modelPicker.keyRejected", { provider }) : t("common.modelPicker.modelsUnavailable")}
+        </p>
+        <p>{t(`common.modelPicker.nextStep.${discoveryFailure.reason}`, { provider })}</p>
       </div>
     );
   } else if (panelProvider !== null && panelModels.length > 0) {
