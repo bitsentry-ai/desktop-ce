@@ -1349,6 +1349,8 @@ export interface AgentServicePort {
     incidentThreadId?: string;
     proposalId: string;
   }): Promise<RunbookAuthoringProposalDecisionResult>;
+  /** Starts or refuses a run that waits for the engineer's yes. Absent where the host has its own run approval. */
+  decideRunbookRun?(input: { approvalId: string; approved: boolean }): Promise<void>;
   onEvent(
     handler: (data: AgentEventPayload<AgentEvent>) => void,
   ): () => void;

@@ -620,16 +620,9 @@ app
           cancelExecution: async (executionId) => {
             await runbookHandlers['runbooks:cancelExecution']({ executionId })
           },
-          async waitForExecution(executionId, options) {
-            const hasTimeout = options?.timeoutMs !== undefined && options.timeoutMs > 0
-            const deadline = hasTimeout ? Date.now() + (options?.timeoutMs ?? 0) : null
-            const pollIntervalMs = Math.max(250, options?.pollIntervalMs ?? 1_000)
-            for (;;) {
-              const execution = await runbookHandlers['runbooks:getExecution']({ executionId })
-              if (execution === null || execution.status !== 'running') return execution
-              if (deadline !== null && Date.now() >= deadline) return execution
-              await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
-            }
+          waitForExecution: async (executionId, options) => {
+            await runbookExecutionService?.waitForCompletion(executionId, options)
+            return runbookHandlers['runbooks:getExecution']({ executionId })
           },
         },
       })
@@ -677,6 +670,7 @@ app
         'agent:rejectRunbookAuthoringProposal',
         'agent:requestRunbookAuthoringRevision',
         'agent:restoreRunbookAuthoringProposal',
+        'agent:decideRunbookRun',
         'runbooks:execute',
         'runbooks:getExecution',
         'runbooks:cancelExecution',

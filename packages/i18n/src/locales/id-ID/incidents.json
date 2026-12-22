@@ -196,5 +196,11 @@
   "incidents.integrationRecovery.refusedBeforeWrite": "iTop menolak permintaan ini sebelum menulis apa pun. Periksa koneksi dan izinnya, lalu ajukan perubahan lagi.",
   "incidents.integrationWrites.restricted": "Tindakan terbatas: memerlukan pemberi persetujuan terdaftar dan referensi perubahan atau tiket",
   "incidents.integrationWrites.approvalReference": "Referensi perubahan atau tiket (3–200 karakter)",
-  "incidents.integrationWrites.policyDenied": "Dilarang oleh kebijakan"
+  "incidents.integrationWrites.policyDenied": "Dilarang oleh kebijakan",
+  "incidents.runApproval.title": "Jalankan “{{title}}”?",
+  "incidents.runApproval.reason": "Belum ada yang dijalankan. Mode Alat Aman bertanya dulu karena runbook ini dapat mengubah sesuatu. Periksa langkah dan nilainya.",
+  "incidents.runApproval.approve": "Setujui dan jalankan",
+  "incidents.runApproval.failed": "Runbook tidak berjalan. Runbook sudah berubah atau permintaan ini terlalu lama. Minta agen menjalankannya lagi.",
+  "incidents.runApproval.approvedMessage": "Saya menyetujui “{{title}}”. Runbook sudah berjalan. Beri tahu saya hasilnya.",
+  "incidents.runApproval.deniedMessage": "Saya tidak menyetujui “{{title}}”. Jangan jalankan."
 }

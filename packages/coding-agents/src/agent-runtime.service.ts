@@ -65,7 +65,6 @@ import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/pl
 import {
   CUSTOMER_REPORT_INTAKE_PROMPT,
   createAgentToolResultEnvelope,
-  declinesRunbookExecution,
   executeHostTool,
   getHostTools,
   isHostToolName,
@@ -255,11 +254,9 @@ const MAX_STRUCTURED_RUNBOOK_ISSUES = 10
 const MAX_DERIVED_JOURNAL_TIME_WINDOW_SPAN_MS = 24 * 60 * 60 * 1000
 const INCIDENT_TIMESTAMP_PATTERN =
   /\b\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z| UTC|[+-]\d\d:?\d\d)?\b/g
-const RUNBOOK_EXECUTION_INTENT_PATTERN = /\b(run|start|execute|trigger|launch)\b/
-const RUNBOOK_RESULT_REQUEST_PATTERN =
-  /\b(what|summarize|summary|result|results|output|said|says|showed|shows|found|finds|reported|reports|returned|returns|figure out|inspect|check)\b/
-const RUNBOOK_IMPERATIVE_TITLE_PATTERN =
-  /^(?:run|start|execute|trigger|launch|check|inspect|summarize)\b/
+const RUN_VERBS = '(?:re ?)?(?:run|start|execute|trigger|launch)'
+/** A quote, or a word that turns a message naming a runbook into a condition, a question or a refusal. */
+const NOT_A_RUN_REQUEST_PATTERN = /(?:^\s*>)|\b(?:don't|dont|not|never|if|unless|when|before|after|how|why|does|should|would)\b/i
 
 function readUnknownRecord(value: unknown): JsonObject | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null
@@ -414,6 +411,8 @@ interface AgentSession {
   currentTurnRunbookExecutionLookups?: Set<string>
   currentTurnStartedRunbookExecutionIds?: Set<string>
   currentTurnHostToolCalls?: Map<string, ObservedHostToolCall>
+  /** Runs of the latest turn that wait for the engineer's yes, by approval id. */
+  runApprovals?: Map<string, () => Promise<ToolResult>>
   currentTurnVisibleRunbookExecutionIds?: Set<string>
   runbookAuthoringProposals: RunbookAuthoringProposal[]
   hasRunbookParameters?: boolean
@@ -528,8 +527,6 @@ function reorderQueuedEntry(
   session.queuedFollowUps.splice(0, session.queuedFollowUps.length, ...remaining)
 }
 
-type ExecuteRunbookInput = ExecuteRunbookHostToolInput
-
 type CompletedToolResult = {
   toolCall: ToolCall
   result: ToolResult
@@ -549,13 +546,6 @@ type ObservedHostToolCall = {
   toolCall: ToolCall
   result?: ToolResult
   modelContext?: string
-}
-
-type DirectRunbookExecutionResult = {
-  toolCall: ToolCall
-  result: ToolResult
-  modelContext: string
-  visibleResult: VisibleRunbookToolResult | null
 }
 
 type VisibleRunbookToolResult = {
@@ -851,44 +841,20 @@ function normalizeRunbookMention(value: string): string {
     .replace(/\s+/g, ' ')
 }
 
-function hasRunbookExecutionBlocker(rawText: string, normalizedText: string): boolean {
-  return /\b(don't|dont|do not|never|not)\b/.test(rawText.toLowerCase()) ||
-    /\b(should|would)\s+(we|i|you)\s+(run|start|execute|trigger|launch)\b/.test(normalizedText)
-}
-
-function asksForNamedRunbookOutput(
-  rawText: string,
-  normalizedText: string,
-  normalizedRunbookTitle: string,
-): boolean {
-  if (normalizedRunbookTitle.length === 0 || hasRunbookExecutionBlocker(rawText, normalizedText)) return false
-  if (!normalizedText.includes(normalizedRunbookTitle)) return false
-  return RUNBOOK_RESULT_REQUEST_PATTERN.test(normalizedText.replaceAll(normalizedRunbookTitle, ' '))
-}
-
-const BARE_RUNBOOK_PREFIXES = ['please ', 'can you ', 'could you ']
-const BARE_RUNBOOK_SUFFIXES = [' now', ' please']
-
-function isBareRunbookTitleCommand(normalizedText: string, normalizedTitle: string): boolean {
-  if (!RUNBOOK_IMPERATIVE_TITLE_PATTERN.test(normalizedTitle)) return false
-  let trimmed = normalizedText
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const prefix of BARE_RUNBOOK_PREFIXES) {
-      if (trimmed.startsWith(prefix)) {
-        trimmed = trimmed.slice(prefix.length)
-        changed = true
-      }
-    }
-    for (const suffix of BARE_RUNBOOK_SUFFIXES) {
-      if (trimmed.endsWith(suffix)) {
-        trimmed = trimmed.slice(0, -suffix.length)
-        changed = true
-      }
-    }
-  }
-  return trimmed === normalizedTitle
+/**
+ * Whether the message opens with a clear request to run the runbook, such as "please run Health Check", or is only the
+ * runbook's title when that is a command itself, such as "Check backend logs". Everything else is for the model.
+ */
+function asksToRunRunbook(text: string, title: string): boolean {
+  if (title.length === 0 || NOT_A_RUN_REQUEST_PATTERN.test(text)) return false
+  const request = normalizeRunbookMention(text)
+  // A question counts only when it is "can you run it" and nothing more.
+  const isQuestion = text.includes('?')
+  const opening = isQuestion ? '^(?:please )?(?:can|could) you (?:please )?' : '^(?:(?:please|can you|could you|now) )*'
+  const ending = isQuestion ? '$' : '(?:$| (?:for|with|using|since|until|from|and)\\b)'
+  const named = new RegExp(`${opening}${RUN_VERBS} (?:the |our |my )?(?:runbook )?${title}(?: (?:runbook|again|now|please))*${ending}`)
+  const titleAlone = new RegExp(`${opening}${title}(?: (?:now|please))*$`)
+  return named.test(request) || (new RegExp(`^(?:${RUN_VERBS}|check|inspect|summarize) `).test(title) && titleAlone.test(request))
 }
 
 function escapeRegExp(value: string): string {
@@ -1596,6 +1562,16 @@ export class AgentRuntimeService {
 
   /** Per incident: the last queue written to the store, and the write in progress. Writes for one incident run in order. */
   private readonly queuePersistence = new Map<string, { signature: string; write: Promise<void> }>()
+
+  /** Starts a run that waits for the engineer's yes, once, or drops it. */
+  async decideRunbookRun({ approvalId, approved }: { approvalId: string; approved: boolean }): Promise<void> {
+    const waiting = [...this.sessions.values()].find((session) => session.runApprovals?.has(approvalId) === true)?.runApprovals
+    const start = waiting?.get(approvalId)
+    waiting?.delete(approvalId)
+    if (!approved) return
+    if (start === undefined) throw new Error('This run is no longer waiting for approval.')
+    await start()
+  }
 
   /**
    * Start a new agent session.
@@ -2635,6 +2611,7 @@ export class AgentRuntimeService {
       session.currentTurnRunbookExecutionLookups = new Set()
       session.currentTurnStartedRunbookExecutionIds = new Set()
       session.currentTurnHostToolCalls = new Map()
+      session.runApprovals = new Map()
       session.currentTurnVisibleRunbookExecutionIds = new Set()
       session.currentTurnId = randomUUID()
       const state: AgentLoopState = {
@@ -2645,38 +2622,14 @@ export class AgentRuntimeService {
         awaitingRunbookSummary: false,
         visibleRunbookExecutionIds: new Set<string>(),
       }
-      const directRunbookExecution = await this.runExplicitlyMentionedRunbook(session)
-      if (directRunbookExecution !== null) {
+      const directRun = await this.runExplicitlyMentionedRunbook(session)
+      if (directRun !== undefined) {
         state.awaitingRunbookSummary = true
-        state.lastToolResult = directRunbookExecution.result
-        this.sendEvent(sessionId, {
-          type: 'tool_start',
-          timestamp: new Date().toISOString(),
-          toolName: directRunbookExecution.toolCall.name,
-          toolCallId: directRunbookExecution.toolCall.id,
-          input: directRunbookExecution.toolCall.args,
-        })
-        this.sendEvent(sessionId, {
-          type: 'tool_end',
-          timestamp: new Date().toISOString(),
-          toolCallId: directRunbookExecution.toolCall.id,
-          state: getToolEndState(directRunbookExecution.result),
-          output: directRunbookExecution.result.output,
-          error: directRunbookExecution.result.error,
-          modelContext: directRunbookExecution.modelContext,
-        })
+        state.lastToolResult = directRun.result
         session.messages.push({
           role: 'system',
-          content: directRunbookExecution.modelContext,
+          content: `The user's message clearly asked to run this runbook. This was app-owned runbook runtime behavior, not an AI-requested tool call.\n${directRun.modelContext}`,
         })
-        if (directRunbookExecution.visibleResult !== null) {
-          this.sendEvent(sessionId, {
-            type: 'assistant_delta',
-            timestamp: new Date().toISOString(),
-            delta: directRunbookExecution.visibleResult.text,
-            kind: 'command_output',
-          })
-        }
       }
       while (state.iterations < MAX_TOOL_ITERATIONS) {
         const stopped = await this.runAgentLoopIteration(session, state)
@@ -3313,60 +3266,20 @@ export class AgentRuntimeService {
     return this.runbookGateway
   }
 
-  private async runExplicitlyMentionedRunbook(session: AgentSession): Promise<DirectRunbookExecutionResult | null> {
-    if (!this.hasRunbookTools()) return null
-
-    const latestUserMessageIndex = findLastMessageIndexByRole(session.messages, 'user')
-    if (latestUserMessageIndex < 0) return null
-
-    const latestUserMessage = session.messages[latestUserMessageIndex]
-    if (declinesRunbookExecution(readTypedUserMessageText(latestUserMessage.content))) return null
-    const userText = readChatMessageText(latestUserMessage.content)
-    const normalizedUserText = normalizeRunbookMention(userText)
-    if (normalizedUserText.length === 0 || hasRunbookExecutionBlocker(userText, normalizedUserText)) return null
-
-    const hasExecutionIntent = RUNBOOK_EXECUTION_INTENT_PATTERN.test(normalizedUserText)
-    const hasResultRequest = RUNBOOK_RESULT_REQUEST_PATTERN.test(normalizedUserText)
-    if (!hasExecutionIntent && !hasResultRequest) return null
-
+  private async runExplicitlyMentionedRunbook(session: AgentSession): Promise<CompletedToolResult | undefined> {
+    const latestUserMessage = [...session.messages].reverse().find((message) => message.role === 'user')
+    if (!this.hasRunbookTools() || latestUserMessage === undefined) return undefined
+    const typedText = readTypedUserMessageText(latestUserMessage.content)
     const matches = (await this.getRunbookGateway().listExecutable())
-      .map((runbook) => ({ runbook, normalizedTitle: normalizeRunbookMention(runbook.title) }))
-      .filter(({ normalizedTitle }) => normalizedTitle.length > 0 && normalizedUserText.includes(normalizedTitle))
-    if (matches.length !== 1) return null
-
-    const { runbook, normalizedTitle } = matches[0]
-    const hasTitleExternalExecutionIntent = RUNBOOK_EXECUTION_INTENT_PATTERN.test(
-      normalizedUserText.replaceAll(normalizedTitle, ' '),
-    )
-    if (
-      !hasTitleExternalExecutionIntent &&
-      !isBareRunbookTitleCommand(normalizedUserText, normalizedTitle) &&
-      !asksForNamedRunbookOutput(userText, normalizedUserText, normalizedTitle)
-    ) {
-      return null
-    }
-    const parameterValues = resolveDirectRunbookParameterValues(runbook, userText)
-    if (parameterValues === null) return null
+      .filter((runbook) => asksToRunRunbook(typedText, normalizeRunbookMention(runbook.title)))
+    if (matches.length !== 1) return undefined
+    const [runbook] = matches
+    const parameterValues = resolveDirectRunbookParameterValues(runbook, readChatMessageText(latestUserMessage.content))
+    if (parameterValues === null) return undefined
 
     log.info(`[agent-runtime:${session.id}] Running explicitly mentioned runbook through the app runtime: ${runbook.title}`)
-
-    const result = await this.executeRunbook(session, {
-      runbookId: runbook.id,
-      runbookTitle: runbook.title,
-      parameterValues,
-    })
-    const modelContext = this.buildDirectRunbookExecutionConversationContent(runbook.title, result.output?.trim() ?? '', result)
-
-    return {
-      toolCall: {
-        id: `direct-execute-runbook-${randomUUID()}`,
-        name: 'execute_runbook',
-        args: { runbookId: runbook.id, runbookTitle: runbook.title },
-      },
-      result,
-      modelContext,
-      visibleResult: this.buildVisibleRunbookExecutionResult(result),
-    }
+    await executeHostTool(this.createHostToolContext(session, { observeEvents: true }), 'execute_runbook', { runbookId: runbook.id, parameterValues })
+    return this.takeCompletedHostToolCalls(session)[0]
   }
 
   private findNewestIncidentSession(incidentThreadId: string, activeOnly: boolean): AgentSession | null {
@@ -3455,19 +3368,6 @@ export class AgentRuntimeService {
     return result
   }
 
-  private async executeRunbook(session: AgentSession, input: ExecuteRunbookInput): Promise<ToolResult> {
-    this.sendEvent(session.id, {
-      type: 'activity',
-      timestamp: new Date().toISOString(),
-      phase: 'running_runbook',
-    })
-    const result = await executeHostTool(this.createHostToolContext(session), 'execute_runbook', input)
-    if (result === null) {
-      return { error: 'The execute_runbook host tool is not registered' }
-    }
-    return result
-  }
-
   private createHostToolContext(
     session: AgentSession,
     options: { observeEvents?: boolean } = {},
@@ -3483,6 +3383,7 @@ export class AgentRuntimeService {
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),
       resolveParameterValues: (sessionRef, runbook, input) =>
         this.resolveRunbookParameterValues(sessionRef as AgentSession, runbook, input),
+      requestRunApproval: (approvalId, start) => { session.runApprovals?.set(approvalId, start) },
       summarizeExecution: summarizeRunbookExecutionForToolOutput,
       rememberExecution: (sessionRef, execution) =>
         this.rememberJournalTimeWindowParameters(sessionRef as AgentSession, execution),
@@ -4012,7 +3913,7 @@ export class AgentRuntimeService {
     const status = readFirstStringProperty([payload, executionSummary], 'status', 'completed')
     const executionId = readFirstStringProperty([payload, executionSummary], 'executionId', '')
     const normalizedStatus = status.toLowerCase()
-    if (normalizedStatus === 'pending' || normalizedStatus === 'running' || normalizedStatus === 'started') {
+    if (['pending', 'running', 'started', 'waiting_for_approval'].includes(normalizedStatus)) {
       return null
     }
 
@@ -4135,27 +4036,6 @@ export class AgentRuntimeService {
     lines.push('  Parameters:', ...formatRunbookParameterSummary(parameters).map((parameter) => `  ${parameter}`))
   }
 
-  private buildDirectRunbookExecutionConversationContent(
-    runbookTitle: string,
-    rawOutput: string,
-    result: ToolResult,
-  ): string {
-    if (result.error !== undefined && result.error.length > 0) {
-      return [
-        `BitSentry directly tried to run the "${runbookTitle}" runbook because the user's message clearly named that exact runbook.`,
-        `The app-owned runbook runtime failed before returning a successful execution result.`,
-        `Error: ${result.error}`,
-        'Explain the failure to the user. Do not claim the model called execute_runbook.',
-      ].join('\n')
-    }
-    return [
-      `BitSentry directly ran the "${runbookTitle}" runbook because the user's message clearly named that exact runbook.`,
-      'This was app-owned runbook runtime behavior, not an AI-requested tool call.',
-      this.buildRunbookExecutionConversationContent('execute_runbook', rawOutput),
-      'Summarize the runbook result for the user in clean Markdown.',
-    ].join('\n')
-  }
-
   private buildRunbookExecutionConversationContent(toolName: string, rawOutput: string): string {
     const payload = this.safeParseObject(rawOutput)
     const executionSummary = readExecutionSummaryRecord(toolName, payload)
@@ -4179,6 +4059,8 @@ export class AgentRuntimeService {
       `- Runbook: ${runbookTitle}`,
       `- Status: ${status}`,
     ]
+    const note = readStringProperty(payload, 'message')
+    if (note !== null) lines.push(`- ${note}`)
     this.appendRunbookExecutionStepLines(lines, executionSummary)
     this.appendRunbookExecutionOutputLines(lines, executionSummary)
     this.appendRunbookExecutionWindowLines(lines, {

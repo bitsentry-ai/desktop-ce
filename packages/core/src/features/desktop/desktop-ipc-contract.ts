@@ -54,6 +54,7 @@ export const DESKTOP_RPC_CHANNELS = [
   'agent:rejectRunbookAuthoringProposal',
   'agent:requestRunbookAuthoringRevision',
   'agent:restoreRunbookAuthoringProposal',
+  'agent:decideRunbookRun',
   'runbooks:list',
   'runbooks:get',
   'runbooks:create',

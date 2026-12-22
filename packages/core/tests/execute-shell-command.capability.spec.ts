@@ -14,6 +14,7 @@ type SpawnedShell = EventEmitter & {
   signalCode: NodeJS.Signals | null
   stdout: PassThrough
   stderr: PassThrough
+  stdio: PassThrough[]
   kill: ReturnType<typeof vi.fn>
 }
 
@@ -28,6 +29,7 @@ function createSpawnedShell(): SpawnedShell {
   child.signalCode = null
   child.stdout = new PassThrough()
   child.stderr = new PassThrough()
+  child.stdio = []
   child.kill = vi.fn(() => true)
   return child
 }
@@ -71,12 +73,10 @@ describe('executeShellCommandTool', () => {
       output: 'Command completed with no output.',
       exitCode: 0,
     })
-    expect(spawnMock).toHaveBeenCalledWith(command, expect.objectContaining({
-      shell: true,
-      detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: expect.objectContaining({ CI: '1' }),
-    }))
+    expect(spawnMock.mock.calls[0]?.[2]).toMatchObject({
+      detached: true,
+      env: { CI: '1', BITSENTRY_OWNED_COMMAND: command },
+    })
   })
 
   async function runAbortedShell() {
@@ -297,7 +297,7 @@ describe('executeShellCommandTool', () => {
       queueMicrotask(() => exitChild(child, 0, null))
       await resultPromise
 
-      const spawnOptions = spawnMock.mock.calls[0]?.[1] as { env: Record<string, string | undefined> }
+      const spawnOptions = spawnMock.mock.calls[0]?.[2] as { env: Record<string, string | undefined> }
       expect(spawnOptions.env.ANTHROPIC_API_KEY).toBeUndefined()
       expect(spawnOptions.env.OPENAI_API_KEY).toBeUndefined()
       expect(spawnOptions.env.BITSENTRY_HOST_MCP_TOKEN).toBeUndefined()

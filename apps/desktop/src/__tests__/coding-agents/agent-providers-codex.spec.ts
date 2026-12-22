@@ -38,6 +38,7 @@ const RESUMING_CODEX = `
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const msg = JSON.parse(line)
   log(msg)
+  if (msg.method === 'config/read') return respond(msg.id, { config: {} })
   if (msg.method === 'initialize') return respond(msg.id, { userAgent: 'codex-0.159.0' })
   if (msg.method === 'thread/unsubscribe') return respond(msg.id, {})
   if (msg.method === 'thread/resume') {

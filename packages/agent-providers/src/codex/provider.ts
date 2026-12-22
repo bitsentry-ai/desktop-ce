@@ -145,7 +145,7 @@ function hasThreadUnloadDelayOverride(args: string[]): boolean {
 function buildProcessLaunchArgs(codexArgs: string[], accessLevel: AccessLevel): string[] {
   const args = [...codexArgs]
   if (accessLevel !== 'full-access') {
-    args.push('-c', 'features.shell_tool=false', '-c', 'features.unified_exec=false')
+    for (const feature of ['shell_tool', 'unified_exec', 'apps', 'plugins']) args.push('-c', `features.${feature}=false`)
   }
   if (accessLevel === 'runbook-only') {
     args.push('-c', 'web_search="disabled"', '-c', 'features.view_image=false')
@@ -174,19 +174,27 @@ function extractCodexErrorNotification(params: JsonObject | undefined): CodexErr
   return { message, willRetry: params?.willRetry === true }
 }
 
+/** Codex merges a thread's config into the user's, so their own MCP servers can only be switched off by name. */
+async function disableUserMcpServers(client: CodexAppServerClient, cwd: string): Promise<JsonInputObject> {
+  const response = asRecord(await client.sendRequest('config/read', { cwd, includeLayers: false }))
+  const servers = asRecord(asRecord(response?.config)?.mcp_servers) ?? {}
+  return Object.fromEntries(Object.keys(servers).map((name) => [name, { enabled: false }]))
+}
+
 function buildThreadConfig(options: {
   mcpEndpoint?: ProviderMcpEndpoint
+  mcpServers?: JsonInputObject
   hostMcpServerName: string
   effort?: string
   model?: string
 }): JsonInputObject | undefined {
   const config: JsonInputObject = {}
+  if (options.mcpServers !== undefined) config.mcp_servers = options.mcpServers
   if (options.mcpEndpoint !== undefined) {
     config.include_permissions_instructions = false
     config.include_apps_instructions = false
     config.include_collaboration_mode_instructions = false
     config.project_doc_max_bytes = 0
-    config.features = { apps: false, plugins: false }
     config.skills = { include_instructions: false }
     config.mcp_servers = {
       [options.hostMcpServerName]: {
@@ -693,6 +701,7 @@ async function openCodexThread(
       resumeThreadId,
       threadConfig: buildThreadConfig({
         mcpEndpoint: options.mcpEndpoint,
+        mcpServers: context.accessLevel === 'auto-accept-edits' ? await disableUserMcpServers(client, cwd) : undefined,
         hostMcpServerName: context.hostMcpServerName,
         effort,
         model: options.model,

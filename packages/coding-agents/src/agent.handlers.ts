@@ -42,6 +42,7 @@ export interface AgentRuntimeSessionController {
   rejectRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; reason?: string }): Promise<RunbookAuthoringProposalDecisionResult>
   requestRunbookAuthoringRevision(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }): Promise<RunbookAuthoringProposalDecisionResult>
   restoreRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string }): Promise<RunbookAuthoringProposalDecisionResult>
+  decideRunbookRun(input: { approvalId: string; approved: boolean }): Promise<void>
 }
 
 export interface AgentHandlerDependencies {
@@ -107,6 +108,7 @@ export type DesktopAgentHandlers = {
   'agent:rejectRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
   'agent:requestRunbookAuthoringRevision'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
   'agent:restoreRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
+  'agent:decideRunbookRun'(payload: unknown): Promise<void>
 }
 
 export function createDesktopAgentHandlers(
@@ -209,6 +211,7 @@ export function createDesktopAgentHandlers(
     'agent:rejectRunbookAuthoringProposal': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.rejectRunbookAuthoringProposal(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string; reason?: string }),
     'agent:requestRunbookAuthoringRevision': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.requestRunbookAuthoringRevision(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }),
     'agent:restoreRunbookAuthoringProposal': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.restoreRunbookAuthoringProposal(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string }),
+    'agent:decideRunbookRun': (payload: unknown): Promise<void> => agentRuntime.decideRunbookRun(payload as { approvalId: string; approved: boolean }),
   }
 }
 

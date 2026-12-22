@@ -1,10 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { chmod, link, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
 import type { RunbookCliRuntime } from '../cli/runRunbooksCli.js'
+import { acquireOwnerLock } from './acquireOwnerLock.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
 
 export const LOCAL_RUNBOOK_EXECUTION_HOST_VERSION = 1 as const
@@ -12,14 +13,11 @@ export const LOCAL_RUNBOOK_EXECUTION_HOST_VERSION = 1 as const
 const MAX_PROTOCOL_LINE_BYTES = 1_000_000
 const CONNECTION_TIMEOUT_MS = 5_000
 const METADATA_FILE_NAME = 'runbook-execution-host.json'
-const OWNERSHIP_LOCK_FILE_NAME = 'runbook-execution-host.lock'
+const OWNERSHIP_LOCK_NAME = 'runbook-execution-host.owner'
 const HOST_METADATA_RETRY_DELAY_MS = 50
 const HOST_HANDOFF_RETRY_WINDOW_MS = 1_000
 const HOST_ACQUISITION_TIMEOUT_MS = 30_000
-const HOST_STARTUP_STALE_MS = 5_000
 const EXECUTION_HANDOFF_GRACE_MS = 1_000
-const OWNERSHIP_LOCK_ACQUISITION_ATTEMPTS = 5
-const OWNERSHIP_LOCK_RETRY_DELAY_MS = 10
 
 type HostMethod =
   | 'ping'
@@ -89,14 +87,14 @@ export type LocalRunbookExecutionClientOptions = {
 }
 
 export class LocalRunbookExecutionHostVersionError extends Error {}
-export class LocalRunbookExecutionHostAlreadyRunningError extends Error {}
+export class LocalRunbookExecutionHostAlreadyRunningError extends Error {
+  constructor(message = 'A local runbook execution host is already starting or listening for this user data directory.') {
+    super(message)
+  }
+}
 
 function metadataPath(userDataPath: string): string {
   return path.join(userDataPath, METADATA_FILE_NAME)
-}
-
-function ownershipLockPath(userDataPath: string): string {
-  return path.join(userDataPath, OWNERSHIP_LOCK_FILE_NAME)
 }
 
 function endpointForUserDataPath(userDataPath: string): string {
@@ -192,9 +190,7 @@ async function endpointIsListening(endpoint: string): Promise<boolean> {
 async function removeStaleUnixSocket(endpoint: string): Promise<void> {
   if (process.platform === 'win32') return
   if (await endpointIsListening(endpoint)) {
-    throw new LocalRunbookExecutionHostAlreadyRunningError(
-      'A local runbook execution host is already listening for this user data directory.',
-    )
+    throw new LocalRunbookExecutionHostAlreadyRunningError()
   }
   await rm(endpoint, { force: true })
 }
@@ -222,181 +218,6 @@ async function removeMetadataIfOwned(userDataPath: string, token: string): Promi
   }
 }
 
-function isMissingProcess(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error &&
-    (error as NodeJS.ErrnoException).code === 'ESRCH'
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return !isMissingProcess(error)
-  }
-}
-
-type OwnershipLock = {
-  pid: number
-  token: string | null
-  startedAt: number | null
-}
-
-function parseOwnershipLock(raw: string): OwnershipLock | null {
-  try {
-    const value: unknown = JSON.parse(raw)
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-    const { pid, token, startedAt } = value as { pid?: unknown; token?: unknown; startedAt?: unknown }
-    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return null
-    return {
-      pid,
-      token: typeof token === 'string' ? token : null,
-      startedAt: typeof startedAt === 'number' && Number.isFinite(startedAt) ? startedAt : null,
-    }
-  } catch {
-    return null
-  }
-}
-
-function ownershipLockSiblingPath(lockPath: string, purpose: 'publish' | 'reclaim' | 'release'): string {
-  return `${lockPath}.${process.pid}.${randomBytes(12).toString('hex')}.${purpose}`
-}
-
-function isOwnershipLockLive(lock: OwnershipLock): boolean {
-  return isProcessAlive(lock.pid) &&
-    (lock.startedAt === null || Date.now() - lock.startedAt < HOST_STARTUP_STALE_MS)
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error &&
-    (error as NodeJS.ErrnoException).code === 'EEXIST'
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error &&
-    (error as NodeJS.ErrnoException).code === 'ENOENT'
-}
-
-async function publishOwnershipLock(lockPath: string, token: string): Promise<void> {
-  const scratchPath = ownershipLockSiblingPath(lockPath, 'publish')
-  try {
-    const handle = await open(scratchPath, 'wx', 0o600)
-    try {
-      await handle.writeFile(JSON.stringify({ pid: process.pid, token, startedAt: Date.now() }), 'utf-8')
-    } finally {
-      await handle.close()
-    }
-    await link(scratchPath, lockPath)
-  } finally {
-    await rm(scratchPath, { force: true })
-  }
-}
-
-async function restoreOwnershipLock(quarantinePath: string, lockPath: string): Promise<void> {
-  try {
-    await link(quarantinePath, lockPath)
-  } catch (error) {
-    // A contender may have published its own lock while this one was
-    // quarantined. That lock must be left untouched.
-    if (!isAlreadyExists(error)) throw error
-  }
-  await rm(quarantinePath, { force: true })
-}
-
-async function waitBeforeOwnershipLockRetry(attempt: number): Promise<void> {
-  if (attempt === OWNERSHIP_LOCK_ACQUISITION_ATTEMPTS - 1) return
-  const jitterMs = randomBytes(1)[0] % OWNERSHIP_LOCK_RETRY_DELAY_MS
-  await new Promise((resolve) => setTimeout(resolve, OWNERSHIP_LOCK_RETRY_DELAY_MS + jitterMs))
-}
-
-type OwnershipLockContention = 'retry' | 'already-running' | 'reclaimed'
-
-const LOCAL_HOST_ALREADY_RUNNING_MESSAGE =
-  'A local runbook execution host is already starting or listening for this user data directory.'
-
-async function resolveOwnershipLockContention(lockPath: string): Promise<OwnershipLockContention> {
-  const rawLock = await readFile(lockPath, 'utf-8').catch(() => null)
-  if (rawLock === null) return 'retry'
-
-  const current = parseOwnershipLock(rawLock)
-  if (current !== null && isOwnershipLockLive(current)) return 'already-running'
-
-  const quarantinePath = ownershipLockSiblingPath(lockPath, 'reclaim')
-  try {
-    await rename(lockPath, quarantinePath)
-  } catch (error) {
-    if (isMissingFile(error)) return 'retry'
-    throw error
-  }
-
-  const quarantinedLock = await readFile(quarantinePath, 'utf-8').catch(() => null)
-  const quarantinedOwner = quarantinedLock === null ? null : parseOwnershipLock(quarantinedLock)
-  if (quarantinedOwner !== null && isOwnershipLockLive(quarantinedOwner)) {
-    await restoreOwnershipLock(quarantinePath, lockPath)
-    return 'already-running'
-  }
-
-  await rm(quarantinePath, { force: true })
-  return 'reclaimed'
-}
-
-async function acquireOwnershipLock(userDataPath: string, token: string): Promise<string> {
-  const lockPath = ownershipLockPath(userDataPath)
-  await mkdir(userDataPath, { recursive: true, mode: 0o700 })
-
-  for (let attempt = 0; attempt < OWNERSHIP_LOCK_ACQUISITION_ATTEMPTS; attempt += 1) {
-    try {
-      await publishOwnershipLock(lockPath, token)
-      return lockPath
-    } catch (error) {
-      if (!isAlreadyExists(error)) throw error
-
-      const contention = await resolveOwnershipLockContention(lockPath)
-      if (contention === 'already-running') {
-        throw new LocalRunbookExecutionHostAlreadyRunningError(
-          LOCAL_HOST_ALREADY_RUNNING_MESSAGE,
-        )
-      }
-      if (contention === 'retry') {
-        await waitBeforeOwnershipLockRetry(attempt)
-        continue
-      }
-      await waitBeforeOwnershipLockRetry(attempt)
-    }
-  }
-
-  throw new LocalRunbookExecutionHostAlreadyRunningError(
-    'A local runbook execution host is already starting or listening for this user data directory.',
-  )
-}
-
-async function removeOwnershipLock(lockPath: string | null, token: string): Promise<void> {
-  if (lockPath === null) return
-  const quarantinePath = ownershipLockSiblingPath(lockPath, 'release')
-  try {
-    await rename(lockPath, quarantinePath)
-  } catch (error) {
-    if (isMissingFile(error)) return
-    throw error
-  }
-
-  try {
-    const lock = parseOwnershipLock(await readFile(quarantinePath, 'utf-8'))
-    if (lock !== null && lock.token !== null && tokensMatch(lock.token, token)) {
-      await rm(quarantinePath, { force: true })
-      return
-    }
-    await restoreOwnershipLock(quarantinePath, lockPath)
-  } catch (error) {
-    try {
-      await restoreOwnershipLock(quarantinePath, lockPath)
-    } catch {
-      // Preserve the quarantined file rather than risk deleting another host's lock.
-    }
-    throw error
-  }
-}
-
 function toErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message !== '') return error.message
   return 'Local runbook execution host request failed.'
@@ -409,7 +230,7 @@ export class LocalRunbookExecutionHost {
   private readonly endpoint: string
   private readonly token = createToken()
   private server: net.Server | null = null
-  private ownershipLock: string | null = null
+  private releaseOwnership: (() => Promise<void>) | null = null
   private runtime: LocalRunbookExecutionHostRuntime | null
   private runtimePromise: Promise<LocalRunbookExecutionHostRuntime> | null = null
   private readonly activeExecutionStarts = new Set<Promise<void>>()
@@ -424,73 +245,48 @@ export class LocalRunbookExecutionHost {
 
   async start(): Promise<void> {
     if (this.server !== null) return
-    this.ownershipLock = await acquireOwnershipLock(this.options.userDataPath, this.token)
-    try {
-      await removeStaleUnixSocket(this.endpoint)
-    } catch (error) {
-      await removeOwnershipLock(this.ownershipLock, this.token)
-      this.ownershipLock = null
-      throw error
+    // A Windows pipe name is exclusive and goes away with its process. A Unix socket file needs the lock.
+    if (process.platform !== 'win32') {
+      // The short wait clears a lock that a killed process left half made.
+      this.releaseOwnership = await acquireOwnerLock(path.join(this.options.userDataPath, OWNERSHIP_LOCK_NAME), 100)
+      if (this.releaseOwnership === null) throw new LocalRunbookExecutionHostAlreadyRunningError()
     }
 
     const server = net.createServer((socket) => this.handleConnection(socket))
     try {
+      await removeStaleUnixSocket(this.endpoint)
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
         server.listen(this.endpoint, () => {
           server.removeListener('error', reject)
+          this.server = server
           resolve()
         })
       })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-        await removeOwnershipLock(this.ownershipLock, this.token)
-        this.ownershipLock = null
-        throw new LocalRunbookExecutionHostAlreadyRunningError(
-          'A local runbook execution host is already listening for this user data directory.',
-        )
-      }
-      await removeOwnershipLock(this.ownershipLock, this.token)
-      this.ownershipLock = null
-      throw error
-    }
-
-    try {
       await writeMetadata(this.options.userDataPath, {
         version: LOCAL_RUNBOOK_EXECUTION_HOST_VERSION,
         endpoint: this.endpoint,
         token: this.token,
       })
-      this.server = server
     } catch (error) {
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-      if (process.platform !== 'win32') await rm(this.endpoint, { force: true })
-      await removeOwnershipLock(this.ownershipLock, this.token)
-      this.ownershipLock = null
+      await this.close()
+      if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+        throw new LocalRunbookExecutionHostAlreadyRunningError()
+      }
       throw error
     }
   }
 
   async close(): Promise<void> {
-    await this.stopAcceptingConnections()
-    await this.removeHostFiles()
-  }
-
-  private async stopAcceptingConnections(): Promise<void> {
     const server = this.server
     this.server = null
-    if (server === null) return
-    await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)))
-  }
-
-  private async removeHostFiles(): Promise<void> {
-    // A contender which lost the ownership race has no authority to remove
-    // another host's endpoint, metadata, or lock.
-    if (this.ownershipLock === null) return
-    if (process.platform !== 'win32') await rm(this.endpoint, { force: true })
-    await removeMetadataIfOwned(this.options.userDataPath, this.token)
-    await removeOwnershipLock(this.ownershipLock, this.token)
-    this.ownershipLock = null
+    if (server !== null) {
+      // Closing also removes the Unix socket.
+      await new Promise<void>((resolve, reject) => server.close((error) => error === undefined ? resolve() : reject(error)))
+      await removeMetadataIfOwned(this.options.userDataPath, this.token)
+    }
+    await this.releaseOwnership?.()
+    this.releaseOwnership = null
   }
 
   async waitForActiveExecutions(): Promise<void> {
