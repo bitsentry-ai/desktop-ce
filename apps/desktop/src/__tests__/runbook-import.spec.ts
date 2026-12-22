@@ -10,7 +10,7 @@ import {
 import type { DesktopRunbookHandlersDatabase } from "@bitsentry-ce/core/features/runbooks/create-desktop-runbook-handlers";
 
 type MockedDesktopRunbookDatabase = {
-  [K in keyof DesktopRunbookHandlersDatabase]: DesktopRunbookHandlersDatabase[K] extends (
+  [K in Exclude<keyof DesktopRunbookHandlersDatabase, "secretVault">]: DesktopRunbookHandlersDatabase[K] extends (
     ...args: never[]
   ) => Promise<infer _Result>
     ? MockedFunction<DesktopRunbookHandlersDatabase[K]>
@@ -484,6 +484,28 @@ describe("RunbookStore importRunbooks", () => {
     expect(storedActions[0]).toMatchObject({ url: null });
     const imported = await store.get(String(storedRunbooks[0].id));
     expect(imported?.actions[0]?.pluginAuth).toBeUndefined();
+  });
+
+  it("seals a step login, leaves it out of the export and says so on import", async () => {
+    const rows: DbRow[] = [];
+    const runbook = { id: "runbook-1", title: "Login runbook", description: "", revisionNumber: 1, deletedAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    const { store, db } = createStore({
+      runbook: { findUnique: vi.fn(async () => runbook), findMany: vi.fn(async () => [runbook]) },
+      runbookAction: {
+        findMany: vi.fn(async () => rows),
+        create: vi.fn(async ({ data }: CreateArgs) => { rows.push(data); return data; }),
+      },
+    });
+    Object.assign(db, { secretVault: { sealPayload: async () => "keyring:v1:c2VhbGVk", openPayload: vi.fn() } });
+
+    const action = { id: "action-1", type: "plugin" as const, title: "Query", pluginId: "github", pluginActionId: "list_issues", pluginInput: "{}", pluginAuth: '{"baseUrl":"https://example.test","token":"fake-secret-1"}' };
+    await store.updateActions({ runbookId: runbook.id, actions: [action] });
+    expect(JSON.parse(String(rows[0].url))).toEqual({ baseUrl: "https://example.test", token: "keyring:v1:c2VhbGVk" });
+
+    const artifact = await store.exportRunbooks({ ids: [runbook.id] });
+    expect(JSON.stringify(artifact)).not.toContain("keyring:v1:");
+    const summary = await store.importRunbooks({ artifact, options: { dryRun: true } });
+    expect(JSON.stringify(summary)).toContain("Type it again in the step before you run it");
   });
 
   it("rejects external source actions that reference an undefined artifact sourceRef", async () => {

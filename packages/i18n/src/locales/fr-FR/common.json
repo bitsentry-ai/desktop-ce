@@ -320,6 +320,7 @@
   "common.globalVariablesSettingsSection.saved": "Enregistré",
   "common.globalVariablesSettingsSection.saveError": "Erreur d'enregistrement",
   "common.globalVariablesSettingsSection.secretValue": "Valeur secrète",
+  "common.globalVariablesSettingsSection.secretIsRequired": "Saisissez la valeur secrète. Une variable secrète ne peut pas être vide.",
   "common.globalVariablesSettingsSection.secure": "Sécurisé",
   "common.globalVariablesSettingsSection.secureValue": "Valeur sécurisée",
   "common.globalVariablesSettingsSection.storeSharedRunbookValues": "Stockez les valeurs partagées de runbook et les secrets sécurisés pour les réutiliser via ${globals.key}.",

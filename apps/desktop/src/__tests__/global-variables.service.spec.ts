@@ -1,3 +1,4 @@
+import type { DbRow } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import { describe, expect, it, vi } from 'vitest'
 import { DesktopGlobalVariablesService } from '@bitsentry-ce/core/features/runbooks'
 
@@ -51,5 +52,30 @@ describe('DesktopGlobalVariablesService', () => {
         },
       ],
     })
+  })
+
+  it('seals a secret variable and refuses an empty one', async () => {
+    const rows: DbRow[] = []
+    const db = {
+      secretVault: {
+        sealPayload: async (_id: string, value: string) => `keyring:v1:${Buffer.from(value).toString('base64')}`,
+        openPayload: async (_id: string, value: string) => Buffer.from(value.slice('keyring:v1:'.length), 'base64').toString(),
+      },
+      globalVariable: {
+        findMany: async () => rows,
+        findUnique: async ({ where }: { where: { id?: string; key?: string } }) =>
+          rows.find((row) => row.id === where.id || row.key === where.key) ?? null,
+        create: async ({ data }: { data: DbRow }) => { rows.push(data); return data },
+        update: async ({ data }: { data: DbRow }) => Object.assign(rows[0], data),
+      },
+    }
+    const service = new DesktopGlobalVariablesService(db as never)
+
+    await expect(service.create({ key: 'API_TOKEN', value: '  ', secure: true })).rejects.toThrow('needs a value')
+    const { id } = await service.create({ key: 'API_TOKEN', value: 'fake-secret-1', secure: true })
+    await service.update(id, { description: 'For the API' })
+
+    expect(JSON.stringify(rows)).not.toContain('fake-secret-1')
+    expect((await service.loadResolvedGlobals()).values).toEqual({ API_TOKEN: 'fake-secret-1' })
   })
 })

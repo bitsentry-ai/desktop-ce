@@ -41,6 +41,7 @@ const RESULTS_KEY = "bitsentry_results";
 const LEGACY_RESULTS_KEY = "bitsentry_investigations";
 const RESULT_TRACES_KEY = "bitsentry_result_traces";
 const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
+export const RESULT_STORAGE_KEYS = new Set([RESULTS_KEY, LEGACY_RESULTS_KEY, RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY]);
 const RUN_RESULT_STATUSES = new Set<string>([
   "awaiting_approval", "awaiting_review", "queued", "pending",
   "running", "claim_expired", "completed", "failed", "cancelled",

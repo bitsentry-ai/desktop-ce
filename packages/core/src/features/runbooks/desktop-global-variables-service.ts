@@ -7,6 +7,7 @@ import {
   type GlobalVariableInput,
   type GlobalVariablePatch,
 } from './globals.schemas'
+import { openSecret, sealSecret, type RunbookSecretVault } from './runbook-secrets'
 
 const DESKTOP_SCOPE = {
   product: 'bitsentry-desktop',
@@ -19,13 +20,9 @@ type ResolvedGlobalDefinition = {
   secure?: boolean
   description?: string
 }
-type ResolvedGlobalsAccumulator = {
-  values: Record<string, string>
-  definitions: ResolvedGlobalDefinition[]
-  secureKeys: Set<string>
-}
 
 export interface DesktopGlobalVariablesDb {
+  secretVault?: RunbookSecretVault
   globalVariable: {
     findMany(args: { orderBy: { key: 'asc' } }): Promise<GlobalVariableRow[]>
     findUnique(args: {
@@ -76,39 +73,6 @@ function normalizeGlobalVariablePatch(
   return globalVariablePatchSchema.parse(normalizedPatch)
 }
 
-function resolveNextSecure(
-  parsed: GlobalVariablePatch,
-  current: GlobalVariable,
-): boolean {
-  if (parsed.secure !== undefined) {
-    return parsed.secure
-  }
-
-  return current.secure === true
-}
-
-function resolveNextValue(
-  parsed: GlobalVariablePatch,
-  current: GlobalVariable,
-): string | undefined {
-  if (Object.hasOwn(parsed, 'value')) {
-    return parsed.value
-  }
-
-  return current.value
-}
-
-function resolveNextDescription(
-  parsed: GlobalVariablePatch,
-  current: GlobalVariable,
-): string | null {
-  if (parsed.description !== undefined) {
-    return parsed.description ?? null
-  }
-
-  return current.description ?? null
-}
-
 function rowString(value: unknown): string | undefined {
   if (typeof value === 'string') {
     return value
@@ -134,22 +98,10 @@ function toResolvedGlobalDefinition(
   return definition
 }
 
-function addResolvedGlobalRow(
-  accumulator: ResolvedGlobalsAccumulator,
-  row: GlobalVariableRow,
-): void {
-  const key = String(row.key)
-  const secure = row.secure === true
-  const value = rowString(row.value)
-  accumulator.definitions.push(toResolvedGlobalDefinition(key, row, secure))
+const EMPTY_SECRET = "A secret variable needs a value. Type the secret, then save again."
 
-  if (secure) {
-    accumulator.secureKeys.add(key)
-  }
-
-  if (value !== undefined) {
-    accumulator.values[key] = value
-  }
+function isBlank(value: string | undefined): boolean {
+  return value === undefined || value.trim().length === 0
 }
 
 function generateUuid(): string {
@@ -158,6 +110,10 @@ function generateUuid(): string {
 
 export class DesktopGlobalVariablesService {
   constructor(protected readonly db: DesktopGlobalVariablesDb) {}
+
+  get secretVault(): RunbookSecretVault | undefined {
+    return this.db.secretVault
+  }
 
   async list(): Promise<GlobalVariable[]> {
     const rows = await this.db.globalVariable.findMany({
@@ -182,7 +138,8 @@ export class DesktopGlobalVariablesService {
     return this.toGlobalVariable(row)
   }
 
-  async create(input: GlobalVariableInput): Promise<GlobalVariable> {
+  /** An import brings secret variables without their value; every other caller must give one. */
+  async create(input: GlobalVariableInput, imported = false): Promise<GlobalVariable> {
     const parsed = globalVariableInputSchema.parse({
       ...input,
       key: input.key.trim(),
@@ -198,15 +155,16 @@ export class DesktopGlobalVariablesService {
 
     const secure = parsed.secure === true
     const now = new Date().toISOString()
-    let rawValue: string | undefined
-    if (typeof parsed.value === 'string') {
-      rawValue = parsed.value
+    let { value } = parsed
+    if (secure) {
+      if (isBlank(value) && !imported) throw new Error(EMPTY_SECRET)
+      value = value === undefined || isBlank(value) ? undefined : await sealSecret(this.db.secretVault, value)
     }
     const created = await this.db.globalVariable.create({
       data: {
         id: generateUuid(),
         key: parsed.key,
-        value: rawValue ?? null,
+        value: value ?? null,
         description: parsed.description ?? null,
         secure,
         createdAt: now,
@@ -232,14 +190,24 @@ export class DesktopGlobalVariablesService {
     const current = this.toGlobalVariable(existing)
     const nextKey = parsed.key ?? current.key
     await this.assertUniqueKey(id, nextKey, current.key)
+    const secure = parsed.secure ?? current.secure === true
+    let value = parsed.value ?? rowString(existing.value)
+    if (secure) {
+      // A blank field keeps the saved secret.
+      if (isBlank(value)) value = rowString(existing.value)
+      if (value === undefined || isBlank(value)) throw new Error(EMPTY_SECRET)
+      value = await sealSecret(this.db.secretVault, value)
+    } else if (current.secure === true && parsed.value === undefined) {
+      throw new Error('Type a new value before you make a secret variable visible.')
+    }
 
     const updated = await this.db.globalVariable.update({
       where: { id },
       data: {
         key: nextKey,
-        value: resolveNextValue(parsed, current) ?? null,
-        description: resolveNextDescription(parsed, current),
-        secure: resolveNextSecure(parsed, current),
+        value: value ?? null,
+        description: parsed.description ?? current.description ?? null,
+        secure,
         updatedAt: new Date().toISOString(),
       },
     })
@@ -260,25 +228,38 @@ export class DesktopGlobalVariablesService {
     return { deleted: true }
   }
 
-  async loadResolvedGlobals(): Promise<{
+  /** The values for one run. A secret that cannot be opened stops only the runbooks that use it. */
+  async loadResolvedGlobals(runbook?: unknown): Promise<{
     values: Record<string, string>
-    definitions: Array<{ key: string; secure?: boolean; description?: string }>
+    definitions: ResolvedGlobalDefinition[]
     secureKeys: Set<string>
   }> {
     const rows = await this.db.globalVariable.findMany({
       orderBy: { key: 'asc' },
     })
-    const accumulator: ResolvedGlobalsAccumulator = {
-      values: {},
-      definitions: [],
-      secureKeys: new Set<string>(),
-    }
-
+    const usedIn = JSON.stringify(runbook ?? '')
+    const values: Record<string, string> = {}
+    const definitions: ResolvedGlobalDefinition[] = []
+    const secureKeys = new Set<string>()
     for (const row of rows) {
-      addResolvedGlobalRow(accumulator, row)
+      const key = String(row.key)
+      const secure = row.secure === true
+      const value = rowString(row.value)
+      definitions.push(toResolvedGlobalDefinition(key, row, secure))
+      if (secure) secureKeys.add(key)
+      try {
+        const opened = secure ? await this.openSaved(value) : value
+        if (opened !== undefined) values[key] = opened
+      } catch (cause) {
+        if (new RegExp(`globals\\.${key}(?![\\w.-])`).test(usedIn)) throw new Error(`Global variable "${key}": ${(cause as Error).message}`, { cause })
+      }
     }
+    return { values, definitions, secureKeys }
+  }
 
-    return accumulator
+  private async openSaved(value: string | undefined): Promise<string> {
+    if (value === undefined || isBlank(value)) throw new Error(EMPTY_SECRET)
+    return openSecret(this.db.secretVault, value)
   }
 
   protected async assertUniqueKey(

@@ -17,6 +17,8 @@ import {
   normalizeRunbookIdleTimeout,
 } from '../runbooks/desktop-runbook.types'
 import { parseExecutionSnapshot } from '../runbooks/desktop-runbook-result.store'
+import { toStoredRunbookActionData } from '../runbooks/desktop-runbook.store'
+import { sealLogin, withoutLogins, type RunbookSecretVault } from '../runbooks/runbook-secrets'
 
 type RunbookExecutionRecord = NonNullable<ReturnType<typeof parseExecutionSnapshot>>
 type DesktopStateRow = DbRow
@@ -48,6 +50,8 @@ interface DesktopStateUpsertTable {
 type DesktopStateCollectionTable = DesktopStateDeleteManyTable & DesktopStateCreateTable & DesktopStateFindManyTable
 
 export interface DesktopStateDatabase {
+  secretVault?: RunbookSecretVault
+  clearWindowStorage?(): Promise<void>
   legacyImportLedger: DesktopStateFindUniqueTable & DesktopStateUpsertTable
   incidentThread: DesktopStateFindManyTable
   runbook:
@@ -180,11 +184,14 @@ interface DesktopProductStateSnapshot {
 }
 
 interface DesktopStatePayload extends Partial<DesktopProductStateSnapshot> {
+  windowStorage?: JsonObject
   investigations?: unknown[]
   investigationTraces?: JsonObject
 }
 
 const PHASE1_IMPORT_KEY = 'phase1.localstorage.bootstrap'
+const WINDOW_STORAGE_KEY = 'window-storage'
+const WINDOW_STORAGE_EMPTIED = 'bitsentry.windowStorageEmptied'
 
 function parseTimestamp(value: unknown): number | undefined {
   if (value instanceof Date) return value.getTime()
@@ -498,7 +505,7 @@ function normalizeResult(raw: unknown): StoredRunResult | null {
     runbookId: asString(value.runbookId),
     runbookTitle: asString(value.runbookTitle, 'Runbook'),
     runbookRevisionNumber,
-    runbookContextJson: asOptionalString(value.runbookContextJson),
+    runbookContextJson: withoutLogins(asOptionalString(value.runbookContextJson)),
     status: asString(value.status, 'failed') as StoredRunResult['status'],
     startedAt: asIsoString(value.startedAt),
     completedAt: asNullableIsoString(value.completedAt),
@@ -641,14 +648,6 @@ function serializeNullableJson(value: unknown): string | null {
   return JSON.stringify(value)
 }
 
-function nullableValue<T>(value: T | undefined): T | null {
-  if (value === undefined) {
-    return null
-  }
-
-  return value
-}
-
 // Messages keep the id they were created with; older rows fall back to the row
 // id, or to threadId + sortOrder, so renderer reconciliation has a stable key.
 function normalizeIncidentMessageRow(rawMessage: unknown): IncidentChatMessage {
@@ -692,34 +691,18 @@ function addRunbookAction(
   if (runbookId.length === 0) return
 
   const list = actionsByRunbookId.get(runbookId) ?? []
-  const type = normalizeRunbookActionType(action.type) as RunbookActionRecord['type']
-  const runbookAction: RunbookActionRecord = {
-    id: asString(action.id),
-    type,
-    title: asString(action.title),
-    command: asOptionalString(action.command),
-    prompt: asOptionalString(action.prompt),
-    llmProviderKey: asOptionalString(action.llmProviderKey) as RunbookActionRecord['llmProviderKey'],
-    llmModel: asOptionalString(action.llmModel),
-    url: asOptionalString(action.url),
-    method: asOptionalString(action.method) as RunbookActionRecord['method'],
-    headers: normalizeRunbookHeaders(safeJsonParse(action.headersJson, [])),
-    body: asOptionalString(action.body),
-    query: asOptionalString(action.query),
-    sourceId: asOptionalString(action.sourceId),
-    logFilter: normalizeRunbookLogFilter(action.logFilterJson),
-    parameters: normalizeRunbookParameters(safeJsonParse(action.parametersJson, [])),
-  }
-  if (type === 'plugin') {
-    runbookAction.pluginId = asOptionalString(action.sourceId)
-    runbookAction.pluginActionId = asOptionalString(action.query)
-    runbookAction.pluginInput = asOptionalString(action.body)
-    runbookAction.pluginAuth = asOptionalString(action.url)
-    runbookAction.sourceId = undefined
-    runbookAction.query = undefined
-    runbookAction.body = undefined
-    runbookAction.url = undefined
-  }
+  const isPlugin = normalizeRunbookActionType(action.type) === 'plugin'
+  const runbookAction = normalizeRunbookAction({
+    ...action,
+    headers: safeJsonParse(action.headersJson, []),
+    logFilter: action.logFilterJson,
+    parameters: safeJsonParse(action.parametersJson, []),
+    ...(isPlugin && {
+      pluginId: action.sourceId, pluginActionId: action.query, pluginInput: action.body, pluginAuth: action.url,
+      sourceId: undefined, query: undefined, body: undefined, url: undefined,
+    }),
+  })
+  if (runbookAction === null) return
   list.push(runbookAction)
   actionsByRunbookId.set(runbookId, list)
 }
@@ -786,46 +769,6 @@ function normalizeIncidentRow(rawIncident: unknown): IncidentThreadRecord {
   }
 }
 
-function normalizeRunbookRow(
-  rawRunbook: unknown,
-  actionsByRunbookId: Map<string, RunbookActionRecord[]>,
-): RunbookRecord {
-  const runbook = asObject(rawRunbook)
-  const id = asString(runbook.id)
-  return {
-    id,
-    title: asString(runbook.title, 'New Runbook'),
-    description: asString(runbook.description),
-    idleTimeout: normalizeRunbookIdleTimeout(runbook.idleTimeout),
-    revisionNumber: normalizeRevisionNumber(runbook.revisionNumber),
-    actions: actionsByRunbookId.get(id) ?? [],
-    createdAt: asIsoString(runbook.createdAt),
-    updatedAt: asIsoString(runbook.updatedAt),
-  }
-}
-
-function normalizeResultRow(rawResult: unknown): StoredRunResult {
-  const result = asObject(rawResult)
-  let runbookRevisionNumber: number | undefined
-  if (result.runbookRevisionNumber != null && Number.isFinite(Number(result.runbookRevisionNumber))) {
-    runbookRevisionNumber = Math.max(1, Number(result.runbookRevisionNumber))
-  }
-
-  return {
-    id: asString(result.id),
-    executionId: asOptionalString(result.executionId),
-    incidentThreadId: asOptionalString(result.incidentThreadId),
-    runbookId: asString(result.runbookId),
-    runbookTitle: asString(result.runbookTitle, 'Runbook'),
-    runbookRevisionNumber,
-    runbookContextJson: asOptionalString(result.runbookContextJson),
-    status: asString(result.status, 'failed') as StoredRunResult['status'],
-    startedAt: asIsoString(result.startedAt),
-    completedAt: asNullableIsoString(result.completedAt),
-    prompt: asString(result.prompt),
-  }
-}
-
 function parseResultExecutionSnapshot(
   resultRowsById: Map<string, JsonObject>,
   resultId: string,
@@ -864,7 +807,7 @@ function normalizeResultTraceEntries(
 class DesktopStateStore {
   constructor(private readonly db: DesktopStateDatabase) {}
 
-  async bootstrap(payload: DesktopStatePayload): Promise<DesktopProductStateSnapshot> {
+  async bootstrap(payload: DesktopStatePayload): Promise<DesktopProductStateSnapshot & { windowStorage?: JsonObject }> {
     const runbooks = normalizeRunbooksList(payload.runbooks)
     const results = normalizeResultsList(payloadResults(payload))
     const resultTraces = normalizeResultTraces(payloadResultTraces(payload))
@@ -879,7 +822,26 @@ class DesktopStateStore {
       await this.bootstrapExistingState(runbooks, results, resultTraces)
     }
 
-    return this.readSnapshot()
+    return { ...await this.readSnapshot(), windowStorage: await this.emptyWindowStorage(asObject(payload.windowStorage)) }
+  }
+
+  /**
+   * The browser keeps old text in its storage files, also after it is replaced. So the files are emptied once, after the
+   * logins in them were sealed. The window's other settings wait in the database, so that a crash does not lose them.
+   */
+  private async emptyWindowStorage(settings: JsonObject): Promise<JsonObject | undefined> {
+    if (this.db.clearWindowStorage === undefined) return undefined
+    if (settings[WINDOW_STORAGE_EMPTIED] !== undefined) {
+      await this.db.$executeRawUnsafe(`DELETE FROM "LegacyImportLedger" WHERE "key" = '${WINDOW_STORAGE_KEY}'`)
+      return undefined
+    }
+    const where = { key: WINDOW_STORAGE_KEY }
+    const waiting = await this.db.legacyImportLedger.findUnique({ where })
+    const kept = { ...safeJsonParse<JsonObject>(waiting?.payloadJson, {}), ...settings }
+    const row = { ...where, importedAt: new Date().toISOString(), payloadJson: JSON.stringify(kept) }
+    await this.db.legacyImportLedger.upsert({ where, update: row, create: row })
+    await this.db.clearWindowStorage()
+    return { ...kept, [WINDOW_STORAGE_EMPTIED]: '1' }
   }
 
   private async bootstrapFirstImport(
@@ -1015,11 +977,22 @@ class DesktopStateStore {
    * so a stale snapshot cannot erase main-process writes.
    */
   private async replaceRunbooksForLegacyImport(runbooks: RunbookRecord[]): Promise<void> {
+    const sealed = await Promise.all(runbooks.map((runbook) => this.withSealedLogins(runbook)))
     await this.db.runbookAction.deleteMany({})
     await this.db.runbook.deleteMany({})
 
-    for (const runbook of runbooks) {
+    for (const runbook of sealed) {
       await this.replaceRunbook(runbook)
+    }
+  }
+
+  private async withSealedLogins(runbook: RunbookRecord): Promise<RunbookRecord> {
+    return {
+      ...runbook,
+      actions: await Promise.all(runbook.actions.map(async (action) => ({
+        ...action,
+        pluginAuth: await sealLogin(this.db.secretVault, action.pluginAuth),
+      }))),
     }
   }
 
@@ -1051,89 +1024,34 @@ class DesktopStateStore {
         continue
       }
 
-      const data = {
-        id: runbook.id,
-        title: runbook.title,
-        description: runbook.description,
-        idleTimeout: runbook.idleTimeout ?? null,
-        revisionNumber: runbook.revisionNumber,
-        createdAt: runbook.createdAt,
-        updatedAt: runbook.updatedAt,
-      }
-      await this.db.runbook.upsert({
-        where: { id: runbook.id },
-        update: data,
-        create: data,
-      })
-      existingById.set(runbook.id, data)
-
-      await this.db.runbookAction.deleteMany({
-        where: { runbookId: runbook.id },
-      })
-      for (let index = 0; index < runbook.actions.length; index += 1) {
-        await this.replaceRunbookAction(runbook, runbook.actions[index], index)
-      }
+      await this.replaceRunbook(await this.withSealedLogins(runbook))
+      existingById.set(runbook.id, { updatedAt: runbook.updatedAt })
     }
   }
 
   private async replaceRunbook(runbook: RunbookRecord): Promise<void> {
-    await this.db.runbook.create({
-      data: {
-        id: runbook.id,
-        title: runbook.title,
-        description: runbook.description,
-        idleTimeout: runbook.idleTimeout ?? null,
-        revisionNumber: runbook.revisionNumber,
-        createdAt: runbook.createdAt,
-        updatedAt: runbook.updatedAt,
-      },
-    })
-
-    for (let index = 0; index < runbook.actions.length; index += 1) {
-      await this.replaceRunbookAction(runbook, runbook.actions[index], index)
+    const data = {
+      id: runbook.id,
+      title: runbook.title,
+      description: runbook.description,
+      idleTimeout: runbook.idleTimeout ?? null,
+      revisionNumber: runbook.revisionNumber,
+      createdAt: runbook.createdAt,
+      updatedAt: runbook.updatedAt,
     }
-  }
-
-  private async replaceRunbookAction(
-    runbook: RunbookRecord,
-    action: RunbookActionRecord,
-    index: number,
-  ): Promise<void> {
-    let url = action.url
-    let body = action.body
-    let query = action.query
-    let sourceId = action.sourceId
-    if (action.type === 'plugin') {
-      url =
-        typeof action.pluginAuth === 'string' && action.pluginAuth.trim().length > 0 ? action.pluginAuth : undefined
-      body = action.pluginInput
-      query = action.pluginActionId
-      sourceId = action.pluginId
+    await this.db.runbook.upsert({ where: { id: runbook.id }, update: data, create: data })
+    await this.db.runbookAction.deleteMany({ where: { runbookId: runbook.id } })
+    for (const [index, action] of runbook.actions.entries()) {
+      await this.db.runbookAction.create({
+        data: {
+          ...toStoredRunbookActionData(action, runbook.updatedAt),
+          id: action.id,
+          runbookId: runbook.id,
+          sortOrder: index,
+          createdAt: runbook.updatedAt,
+        },
+      })
     }
-
-    await this.db.runbookAction.create({
-      data: {
-        id: action.id,
-        runbookId: runbook.id,
-        sortOrder: index,
-        type: normalizeRunbookActionType(action.type),
-        title: action.title,
-        command: nullableValue(action.command),
-        prompt: nullableValue(action.prompt),
-        llmProviderKey: nullableValue(action.llmProviderKey),
-        llmModel: nullableValue(action.llmModel),
-        url: nullableValue(url),
-        method: nullableValue(action.method),
-        headersJson: serializeNullableJson(action.headers),
-        body: nullableValue(body),
-        query: nullableValue(query),
-        sourceId: nullableValue(sourceId),
-        logFilterJson: serializeNullableJson(action.logFilter),
-        parametersJson: serializeNullableJson(action.parameters),
-        createdAt: runbook.updatedAt,
-        updatedAt: runbook.updatedAt,
-      },
-    })
   }
 
   private async replaceResults(
@@ -1291,8 +1209,8 @@ class DesktopStateStore {
     }
 
     return {
-      runbooks: runbooks.map((runbook) => normalizeRunbookRow(runbook, runbookActionsByRunbookId)),
-      results: resultRows.map((result) => normalizeResultRow(result)),
+      runbooks: normalizeRunbooksList(runbooks).map((runbook) => ({ ...runbook, actions: runbookActionsByRunbookId.get(runbook.id) ?? [] })),
+      results: normalizeResultsList(resultRows),
       resultTraces: normalizeResultTraceEntries(resultRows, resultTraces),
     }
   }

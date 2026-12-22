@@ -45,7 +45,8 @@ import type {
   RunbookResultPersistence,
 } from "./desktop-runbook-result.store";
 import type { DesktopRunbookStore as RunbookStore } from "./desktop-runbook.store";
-import { collectRunbookGlobalReferences } from "./import-export";
+import { buildRunbookContext } from "./build-runbook-context";
+import { openLogins } from "./runbook-secrets";
 import {
   resolveCatalogModel,
   resolveCatalogModelForProvider,
@@ -60,7 +61,6 @@ import {
   validateRunbookParameterValues,
   type RunbookActionRecord,
   type RunbookActionParameter,
-  type RunbookContextV1,
   type RunbookExecutionCompletionReason,
   type RunbookExecutionRecord,
   type RunbookExecutionSource,
@@ -247,67 +247,6 @@ type RunbookCancellationReason = Extract<
   RunbookExecutionCompletionReason,
   "user_cancelled" | "idle_timeout"
 >;
-
-type RunbookActionContext = RunbookContextV1["actions"][number];
-type RunbookActionContextPayload = RunbookActionContext["payload"];
-
-function setIfNonEmpty(
-  target: RunbookActionContextPayload,
-  key: "command" | "prompt" | "llmModel" | "url" | "query" | "sourceId" | "pluginId" | "pluginActionId",
-  value: string | undefined,
-): void {
-  if (value !== undefined && value.length > 0) target[key] = value;
-}
-
-const EXECUTION_ACTION_PAYLOAD_BUILDERS: Partial<Record<
-  RunbookActionRecord["type"],
-  (action: RunbookActionRecord) => RunbookActionContextPayload
->> = {
-  shell: (action) => {
-    const payload: RunbookActionContextPayload = {};
-    setIfNonEmpty(payload, "command", action.command);
-    return payload;
-  },
-  llm: (action) => {
-    const payload: RunbookActionContextPayload = {};
-    setIfNonEmpty(payload, "prompt", action.prompt);
-    if (action.llmProviderKey !== undefined) payload.llmProviderKey = action.llmProviderKey;
-    setIfNonEmpty(payload, "llmModel", action.llmModel);
-    return payload;
-  },
-  http: (action) => {
-    const payload: RunbookActionContextPayload = {};
-    setIfNonEmpty(payload, "url", action.url);
-    if (action.method !== undefined) payload.method = action.method;
-    if (action.headers !== undefined && action.headers.length > 0) payload.headers = action.headers;
-    if (typeof action.body === "string") payload.body = action.body;
-    return payload;
-  },
-  plugin: (action) => {
-    const payload: RunbookActionContextPayload = {};
-    setIfNonEmpty(payload, "pluginId", action.pluginId);
-    setIfNonEmpty(payload, "pluginActionId", action.pluginActionId);
-    if (typeof action.pluginInput === "string") payload.pluginInput = action.pluginInput;
-    if (typeof action.pluginAuth === "string") payload.pluginAuth = action.pluginAuth;
-    return payload;
-  },
-  external_source: (action) => {
-    const payload: RunbookActionContextPayload = {};
-    setIfNonEmpty(payload, "query", action.query);
-    setIfNonEmpty(payload, "sourceId", action.sourceId);
-    return payload;
-  },
-};
-
-function buildExecutionActionContextPayload(
-  action: RunbookActionRecord,
-): RunbookActionContextPayload {
-  const builder = EXECUTION_ACTION_PAYLOAD_BUILDERS[action.type];
-  if (builder !== undefined) return builder(action);
-  const payload: RunbookActionContextPayload = {};
-  if (action.telemetryConfig !== undefined) payload.telemetryConfig = action.telemetryConfig;
-  return payload;
-}
 
 const SELF_HOSTED_PROVIDER_REFUSAL =
   "Self-hosted OpenAI-compatible providers run in the Dashboard. Choose a Desktop provider for this step.";
@@ -651,9 +590,9 @@ export class RunbookExecutionService {
       resolveStartContext(options);
     const executionId = randomUUID();
     const resultId = randomUUID();
-    const resolvedGlobals =
-      await this.globalVariablesService.loadResolvedGlobals();
-    const context = this.toRunbookContext(runbook, resolvedGlobals.definitions);
+    const opened = await openLogins(this.globalVariablesService.secretVault, runbook);
+    const resolvedGlobals = await this.globalVariablesService.loadResolvedGlobals(opened.runbook);
+    const context = buildRunbookContext(runbook, resolvedGlobals.definitions, runbook.description || runbook.title);
     const idleTimeoutMinutes = this.resolveIdleTimeoutMinutes(runbook);
     const startedAt = new Date().toISOString();
     const sharedSessionState = createSharedExecutionSessionState({
@@ -674,6 +613,7 @@ export class RunbookExecutionService {
       ),
       globals: resolvedGlobals.values,
       globalDefinitions: resolvedGlobals.definitions,
+      loginSecrets: opened.secrets,
     });
 
     const session: RunbookExecutionSession = {
@@ -709,7 +649,7 @@ export class RunbookExecutionService {
     this.startExecutionHeartbeat(session);
     await this.emitSnapshot(session);
 
-    session.runPromise = this.runExecution(session, runbook);
+    session.runPromise = this.runExecution(session, opened.runbook);
     return { executionId, resultId };
   }
 
@@ -1963,14 +1903,9 @@ export class RunbookExecutionService {
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed);
-    } catch (error) {
-      let message = String(error);
-      if (error instanceof Error) {
-        message = error.message;
-      }
-      throw new Error(
-        `${fieldLabel} must resolve to a valid JSON object: ${message}`, { cause: error },
-      );
+    } catch {
+      // The parser quotes the text around the mistake, which can be part of a secret.
+      throw new Error(`${fieldLabel} must resolve to a valid JSON object. Check its quotes, commas and brackets.`);
     }
 
     if (
@@ -2763,7 +2698,7 @@ export class RunbookExecutionService {
           2,
         );
       case "get_runbook_context":
-        return JSON.stringify(this.toRunbookContext(runbook, []), null, 2);
+        return JSON.stringify(buildRunbookContext(runbook, [], runbook.description || runbook.title), null, 2);
       default:
         return JSON.stringify(
           {
@@ -2773,124 +2708,6 @@ export class RunbookExecutionService {
           2,
         );
     }
-  }
-
-  private toRunbookContext(
-    runbook: RunbookRecord,
-    globalDefinitions: Array<{
-      key: string;
-      secure?: boolean;
-      description?: string;
-    }>,
-  ): RunbookContextV1 {
-    const counts: RunbookContextV1["summary"]["actionTypeCounts"] = {
-      shell: 0,
-      llm: 0,
-      http: 0,
-      plugin: 0,
-      external_source: 0,
-      telemetry_existing_entry: 0,
-      data_source_query: 0,
-      telemetry_ingest: 0,
-      diagnosis: 0,
-    };
-
-    for (const action of runbook.actions) {
-      counts[action.type] += 1;
-    }
-
-    const referencedKeys = collectRunbookGlobalReferences({
-      actions: runbook.actions.map((action) => ({
-        type: action.type,
-        title: action.title,
-        command: action.command,
-        prompt: action.prompt,
-        url: action.url,
-        body: action.body,
-        query: action.query,
-        headers: action.headers,
-      })),
-    });
-    const globalDefinitionsByKey = new Map(
-      globalDefinitions.map((globalDefinition) => [
-        globalDefinition.key,
-        globalDefinition,
-      ]),
-    );
-    const globalReferences = referencedKeys.map((key: string) => {
-      const globalDefinition = globalDefinitionsByKey.get(key);
-      const reference: NonNullable<RunbookContextV1["globalReferences"]>[number] = {
-        key,
-      };
-
-      if (globalDefinition?.secure === true) {
-        reference.secure = true;
-      }
-      if (
-        globalDefinition?.description !== undefined &&
-        globalDefinition.description.length > 0
-      ) {
-        reference.description = globalDefinition.description;
-      }
-
-      return reference;
-    });
-
-    let summaryPurposeText = runbook.title;
-    if (runbook.description.length > 0) {
-      summaryPurposeText = runbook.description;
-    }
-    const actions = runbook.actions.map(
-      (item, index): RunbookActionContext => ({
-        id: item.id,
-        order: index + 1,
-        type: item.type,
-        title: item.title,
-        payload: this.toRunbookActionContextPayload(item),
-      }),
-    );
-
-    const context: RunbookContextV1 = {
-      format: "bitsentry.runbook.context",
-      version: 1,
-      runbook: {
-        id: runbook.id,
-        title: runbook.title,
-        description: runbook.description,
-        revisionNumber: runbook.revisionNumber,
-        updatedAt: runbook.updatedAt,
-        actionCount: runbook.actions.length,
-      },
-      summary: {
-        purposeText: summaryPurposeText,
-        actionTypeCounts: counts,
-        orderedActionTitles: runbook.actions.map((action) => action.title),
-      },
-      actions,
-    };
-
-    if (globalReferences.length > 0) {
-      context.globalReferences = globalReferences;
-    }
-
-    return context;
-  }
-
-  private toRunbookActionContextPayload(
-    action: RunbookActionRecord,
-  ): RunbookActionContextPayload {
-    const payload = buildExecutionActionContextPayload(action);
-    if (
-      action.type === "shell" ||
-      action.type === "llm" ||
-      action.type === "http" ||
-      action.type === "plugin" ||
-      action.type === "external_source"
-    ) {
-      if (action.parameters !== undefined && action.parameters.length > 0) payload.parameters = action.parameters;
-      if (action.logFilter !== undefined) payload.logFilter = action.logFilter;
-    }
-    return payload;
   }
 
   private applyConfiguredLogFilter(

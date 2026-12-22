@@ -7,6 +7,7 @@ import {
   mirrorRunbookExecutionEvent,
   readStoredResultTracesRaw,
   readStoredRunResultRecords,
+  RESULT_STORAGE_KEYS,
   subscribeToRunbookResultsUpdated,
   writeStoredRunResultsSnapshot,
   type StoredResultTraces,
@@ -24,6 +25,8 @@ interface DesktopProductStateSnapshot {
   runbooks: unknown[];
   results: unknown[];
   resultTraces: StoredResultTraces;
+  /** The window's other settings. The app sends them back when it emptied the storage files. */
+  windowStorage?: Record<string, string>;
 }
 
 interface RunbookExecutionEvent {
@@ -87,10 +90,14 @@ function readLocalSnapshot(): DesktopProductStateSnapshot {
     runbooks: loadJson(RUNBOOKS_KEY, []),
     results: readStoredRunResultRecords(),
     resultTraces: readStoredResultTracesRaw(),
+    windowStorage: Object.fromEntries(
+      Object.entries(localStorage as Record<string, string>).filter(([key]) => key !== RUNBOOKS_KEY && !RESULT_STORAGE_KEYS.has(key)),
+    ),
   };
 }
 
 function writeLocalSnapshot(snapshot: DesktopProductStateSnapshot): void {
+  for (const [key, value] of Object.entries(snapshot.windowStorage ?? {})) localStorage.setItem(key, value);
   saveJson(RUNBOOKS_KEY, snapshot.runbooks);
   writeStoredRunResultsSnapshot(snapshot.results, snapshot.resultTraces);
 }

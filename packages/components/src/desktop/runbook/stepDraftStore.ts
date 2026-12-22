@@ -15,6 +15,9 @@ export type StoredStepDraft = {
 
 const KEY_PREFIX = "bitsentry:runbook-step-draft:";
 
+/** Logins typed in an open step. They stay in memory, because the browser writes its storage to disk as plain text. */
+const typedLogins = new Map<string, string | undefined>();
+
 function storageKey(runbookId: string): string {
   return `${KEY_PREFIX}${runbookId}`;
 }
@@ -48,7 +51,8 @@ export function writeStoredStepDraft(
   draft: StoredStepDraft,
 ): boolean {
   try {
-    sessionStorage.setItem(storageKey(runbookId), JSON.stringify(draft));
+    typedLogins.set(runbookId, draft.action.pluginAuth);
+    sessionStorage.setItem(storageKey(runbookId), JSON.stringify({ ...draft, action: { ...draft.action, pluginAuth: undefined } }));
     return true;
   } catch {
     return false;
@@ -61,7 +65,9 @@ export function readStoredStepDraft(runbookId: string): StoredStepDraft | null {
     const raw = sessionStorage.getItem(storageKey(runbookId));
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    return isStoredStepDraft(parsed) ? parsed : null;
+    if (!isStoredStepDraft(parsed)) return null;
+    if (typedLogins.has(runbookId)) parsed.action.pluginAuth = typedLogins.get(runbookId);
+    return parsed;
   } catch {
     return null;
   }
@@ -69,6 +75,7 @@ export function readStoredStepDraft(runbookId: string): StoredStepDraft | null {
 
 /** Forgets the unsaved step for this runbook (saved, discarded or undone); false when storage is unavailable. */
 export function clearStoredStepDraft(runbookId: string): boolean {
+  typedLogins.delete(runbookId);
   try {
     sessionStorage.removeItem(storageKey(runbookId));
     return true;
@@ -89,7 +96,9 @@ export function applyStoredStepDraft<
   );
   if (existing !== -1) {
     const actions = [...runbook.actions];
-    actions[existing] = draft.action;
+    // After a reload the typed login is gone, so the step shows its saved login again.
+    const saved = runbook.actions[existing];
+    actions[existing] = { pluginAuth: saved.pluginId === draft.action.pluginId ? saved.pluginAuth : undefined, ...draft.action };
     return { ...runbook, actions };
   }
   if (!draft.isNew) return null;

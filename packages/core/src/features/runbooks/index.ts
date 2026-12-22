@@ -5,6 +5,7 @@ export * from './worker-v2.schemas';
 export * from './execution';
 export * from './resolver';
 export * from './redactor';
+export * from './runbook-secrets';
 export * from './log-filter';
 export * from './reorder-commit';
 export * from './globals.schemas';

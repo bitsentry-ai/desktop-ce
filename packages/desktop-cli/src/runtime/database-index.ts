@@ -1,19 +1,25 @@
 import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
 import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
-import { mkdir } from 'fs/promises'
+import { mkdir, unlink } from 'fs/promises'
 import path from 'path'
 import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import type { RunbookSecretVault } from '@bitsentry-ce/core/features/runbooks'
 import {
   createDatabaseSnapshot,
   isDatabaseBackupEnabled,
+  listDatabaseSnapshots,
   restoreDatabaseSnapshot,
 } from './database-backups.js'
 import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
+import { clearWindowStorage } from './electron-app.js'
+import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
+import { getRuntimeUserDataPath } from './runtime-paths.js'
+import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSecrets.js'
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 21
+const DATABASE_SCHEMA_VERSION = 23
 
 export type DesktopDatabaseRuntimeSeeders = {
   seedDefaults(client: DbClient): Promise<void>
@@ -91,19 +97,23 @@ export async function initializeDatabase(): Promise<DbClient> {
     datasources: { db: { url: databaseUrl } },
   })
 
+  db.secretVault = new LocalPluginCredentialsStore(getRuntimeUserDataPath())
+
   try {
     await db.$connect()
     log.info('[database] Connected to SQLite')
 
     await applyConnectionPragmas(db)
 
-    await runMigrations()
+    await runMigrations(db, db.secretVault)
+    if ((await getAppliedMigrationVersions()).has(22)) db.clearWindowStorage = clearWindowStorage
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
   } catch (error) {
     log.error('[database] Initialization failed:', error)
-    if (backupPath !== null) {
+    // Another process that uses the database is no reason to put an older copy in its place.
+    if (backupPath !== null && (error as { code?: string }).code !== 'SQLITE_BUSY') {
       try {
         await getDb().$disconnect()
         await restoreDatabaseSnapshot(backupPath, databasePath)
@@ -738,7 +748,32 @@ async function addColumnIfMissing(
   }
 }
 
-async function runMigrations(): Promise<void> {
+async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
+  try {
+    await sealStoredRunbookSecrets(client, vault)
+    await eraseFreePages(client)
+    for (const snapshot of await listDatabaseSnapshots()) {
+      const backup = new DbClient({ datasources: { db: { url: snapshot } } })
+      try {
+        await sealStoredRunbookSecrets(backup, vault)
+        await eraseFreePages(backup)
+      } catch (error) {
+        if (!['SQLITE_CORRUPT', 'SQLITE_NOTADB'].includes((error as { code?: string }).code ?? '')) throw error
+        log.warn('[database] Removed a damaged backup, because nobody can restore it:', snapshot)
+        await unlink(snapshot)
+      } finally {
+        await backup.$disconnect()
+      }
+    }
+    await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
+  } catch (error) {
+    // Without a key store, or while another process reads the database, the old data stays as it is and the next start
+    // tries again. Until then a run that needs one of these secrets stops and says why.
+    log.warn('[database] Runbook secrets are not sealed yet:', error)
+  }
+}
+
+async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await ensureMigrationLedger()
   const appliedVersions = await getAppliedMigrationVersions()
   if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
@@ -782,6 +817,7 @@ async function runMigrations(): Promise<void> {
       await purgeFailedRunbookAuthoringAttempts()
       await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
+    await sealRunbookSecrets(client, vault)
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')

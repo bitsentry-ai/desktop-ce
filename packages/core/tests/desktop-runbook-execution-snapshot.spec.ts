@@ -147,7 +147,7 @@ type LocalAiExecute = (
   onDelta?: (delta: LocalAiStreamDelta) => void,
 ) => Promise<LocalAiExecutionResult>;
 
-function createHarness(options?: { execute?: LocalAiExecute }) {
+function createHarness(options?: { execute?: LocalAiExecute; pluginRuntime?: { executeAction: (request: { auth: unknown }) => Promise<object> } }) {
   const store = new FakeResultStore();
   const execute =
     options?.execute ??
@@ -177,6 +177,9 @@ function createHarness(options?: { execute?: LocalAiExecute }) {
     { getRunbookOrThrow: async () => runbook } as never,
     {
       loadResolvedGlobals: async () => ({ definitions: [], values: {} }),
+      secretVault: {
+        openPayload: async (_id: string, value: string) => value.replace("keyring:v1:", "opened-"),
+      },
     } as never,
     {} as never,
     {} as never,
@@ -187,7 +190,7 @@ function createHarness(options?: { execute?: LocalAiExecute }) {
       execute: async (_provider, _prompt, _controller, onDelta) =>
         execute(onDelta),
     },
-    {} as never,
+    (options?.pluginRuntime ?? {}) as never,
   );
   return { service, store, runbook };
 }
@@ -333,6 +336,26 @@ describe("completion subscription races", () => {
       await service.destroy();
     }
   });
+});
+
+it("opens a sealed step login for the plugin and keeps it out of the run history", async () => {
+  const executeAction = vi.fn(async ({ auth }: { auth: unknown }) => ({
+    ok: true, status: 200, data: { echo: auth }, summary: JSON.stringify(auth),
+  }));
+  const { service, store, runbook } = createHarness({ pluginRuntime: { executeAction } });
+  runbook.actions = [{
+    id: "query", type: "plugin", title: "Query", pluginId: "postgres", pluginActionId: "query", pluginInput: "{}",
+    parameters: [{ id: "port", key: "port", defaultValue: "5432" }],
+    pluginAuth: '{"host":"db.example.test","port":${params.port},"password":"keyring:v1:c2VjcmV0"}',
+  }];
+  const createSession = vi.spyOn(store as RunbookResultPersistence, "createRunbookResultSession");
+  const { executionId } = await service.start(runbook.id);
+  await expect(service.waitForCompletion(executionId)).resolves.toMatchObject({ status: "completed" });
+
+  expect(executeAction.mock.calls[0][0].auth).toEqual({ host: "db.example.test", port: 5432, password: "opened-c2VjcmV0" });
+  expect(JSON.stringify([store.snapshot, createSession.mock.calls])).not.toContain("opened-c2VjcmV0");
+  expect(JSON.stringify(createSession.mock.calls[0][0].context)).not.toContain("pluginAuth");
+  await service.destroy();
 });
 
 it("does not execute another action after observing another owner's terminal state", async () => {

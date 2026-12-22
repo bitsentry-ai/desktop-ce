@@ -1,5 +1,5 @@
 import path from 'path'
-import { access, copyFile, mkdir, readdir, stat, unlink } from 'fs/promises'
+import { access, copyFile, mkdir, readdir, unlink } from 'fs/promises'
 import log from './cli-log.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
 
@@ -26,22 +26,12 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function pruneBackupSnapshots(backupDir: string): Promise<void> {
-  const names = await readdir(backupDir)
-  const snapshots = (
-    await Promise.all(
-      names
-        .filter((name) => name.endsWith('.sqlite'))
-        .map(async (name) => {
-          const fullPath = path.join(backupDir, name)
-          const fileStat = await stat(fullPath)
-          return { fullPath, mtimeMs: fileStat.mtimeMs }
-        }),
-    )
-  ).sort((left, right) => right.mtimeMs - left.mtimeMs)
-
-  const stale = snapshots.slice(BACKUP_RETENTION_COUNT)
-  await Promise.all(stale.map((snapshot) => unlink(snapshot.fullPath)))
+/** The snapshots of the database, newest first. The date in the name sorts them. */
+export async function listDatabaseSnapshots(): Promise<string[]> {
+  const directory = getBackupDirectory()
+  if (!(await pathExists(directory))) return []
+  const names = (await readdir(directory)).filter((name) => name.endsWith('.sqlite'))
+  return names.sort().reverse().map((name) => path.join(directory, name))
 }
 
 export async function createDatabaseSnapshot(databasePath: string): Promise<string | null> {
@@ -57,7 +47,8 @@ export async function createDatabaseSnapshot(databasePath: string): Promise<stri
     `bitsentry-${getTimestampSuffix()}.sqlite`,
   )
   await copyFile(databasePath, backupPath)
-  await pruneBackupSnapshots(backupDir)
+  const stale = (await listDatabaseSnapshots()).slice(BACKUP_RETENTION_COUNT)
+  await Promise.all(stale.map((snapshot) => unlink(snapshot)))
   log.info(`[database] Created backup snapshot: ${backupPath}`)
   return backupPath
 }

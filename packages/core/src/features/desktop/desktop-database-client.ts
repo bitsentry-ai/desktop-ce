@@ -3,6 +3,7 @@ import { SqliteWorker } from './desktop-database-worker'
 import BetterSqlite3 from 'better-sqlite3'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'crypto'
+import type { RunbookSecretVault } from '../runbooks/runbook-secrets'
 
 type SqliteParameter = string | number | bigint | Buffer | null
 type RawSqlStatement = string | TemplateStringsArray
@@ -564,6 +565,11 @@ export class DbClient {
   private transactionWaiters = 0
   private asyncTransactionDepth = 0
   private readonly inAsyncTransaction = new AsyncLocalStorage<{ active: boolean }>()
+
+  /** Seals the secrets that runbooks and global variables save here. Set by whoever opens the profile's database. */
+  secretVault?: RunbookSecretVault
+  /** Empties the storage files of the app's windows. Not set while they can still hold logins that are not sealed. */
+  clearWindowStorage?: () => Promise<void>
 
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')

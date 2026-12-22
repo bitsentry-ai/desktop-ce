@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,13 +9,14 @@ import {
   getDatabase,
   initializeDatabase,
 } from '@bitsentry-ce/desktop-cli/runtime/database-index'
+import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
 import { setRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
 import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
 type BetterSqlite3Constructor = typeof import('better-sqlite3')
 
-const CURRENT_SCHEMA_VERSION = 21
+const CURRENT_SCHEMA_VERSION = 23
 const tempDirectories: string[] = []
 let Database: BetterSqlite3Constructor | undefined
 let nativeModuleWarning: string | undefined
@@ -193,7 +194,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
         ('user-tombstone', 'User deleted runbook', '', 1, '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:02.000Z');
       INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "createdAt", "updatedAt") VALUES
         ('failed-authoring-action', 'failed-authoring-shell', 0, 'shell', 'Leftover action', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:01.000Z');
-      DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
+      DELETE FROM "_MigrationLedger" WHERE "version" >= 21;
       PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
     `)
     sqlite.close()
@@ -282,6 +283,57 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await getDatabase().$executeRawUnsafe(`UPDATE "Setting" SET "value" = 'codex' WHERE "key" = 'llm.provider'`)
     await seedDefaults(getDatabase())
     expect(await readProvider()).toEqual([{ value: 'codex' }])
+  })
+
+  it('seals stored runbook secrets, also after a crash, and leaves none in any file', async () => {
+    const { directory, databasePath } = await makeDatabaseDirectory()
+    configureNoopSeeders()
+    setRuntimeUserDataPath(directory)
+    await initializeDatabase()
+    await closeDatabase()
+    const login = '{"host":"db.example.test","password":"fake-login-1"}'
+    const proposalLogin = JSON.stringify({ privateKey: 'fake-login-2\nsecond "line"' })
+    const proposal = JSON.stringify({ proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
+    const sqlite = newDatabase(databasePath)
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS "refuse_older_versions";
+      INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt") VALUES ('r1', 'Runbook', '', 1, '2026-08-01', '2026-08-01');
+      INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "url", "createdAt", "updatedAt") VALUES ('a1', 'r1', 0, 'plugin', 'Query', '${login}', '2026-08-01', '2026-08-01');
+      INSERT INTO "GlobalVariable" ("id", "key", "value", "secure", "createdAt", "updatedAt") VALUES ('g1', 'TOKEN', 'fake-global-1', 1, '2026-08-01', '2026-08-01');
+      INSERT INTO "InvestigationSession" ("id", "runbookId", "runbookTitle", "runbookContextJson", "executionSnapshotJson", "status", "startedAt", "prompt", "createdAt", "updatedAt")
+        VALUES ('s1', 'r1', 'Runbook', '${JSON.stringify({ actions: [{ title: 'Query', pluginAuth: login }] })}', '{"output":"connected with fake-login-1"}', 'completed', '2026-08-01', '', '2026-08-01', '2026-08-01');
+      INSERT INTO "RunbookAuthoringProposal" ("id", "incidentThreadId", "artifactId", "artifactVersion", "proposalJson", "createdAt", "updatedAt") VALUES ('p1', 'i1', 'p1', 1, '${proposal}', '2026-08-01', '2026-08-01');
+      INSERT INTO "AgentQueuedMessage" ("id", "incidentThreadId", "position", "inputJson", "queuedAt") VALUES ('q1', 'i1', 0, '${JSON.stringify({ message: proposal })}', '2026-08-01');
+      DELETE FROM "_MigrationLedger" WHERE "version" > 21;
+    `)
+    await mkdir(path.join(directory, 'db-backups'))
+    sqlite.exec(`VACUUM INTO '${path.join(directory, 'db-backups', 'bitsentry-2026.sqlite')}'`)
+    sqlite.close()
+    await writeFile(path.join(directory, 'db-backups', 'bitsentry-2027.sqlite'), 'damaged copy with fake-login-1')
+    const filesWith = async (text: string) => {
+      const files = (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+      const contents = await Promise.all(files.map((file) => readFile(path.join(file.parentPath, file.name), 'latin1')))
+      return contents.filter((content) => content.includes(text)).length
+    }
+    const seal = vi.spyOn(LocalPluginCredentialsStore.prototype, 'sealPayload')
+      .mockResolvedValueOnce('keyring:v1:Zmlyc3Q=').mockRejectedValueOnce(new Error('The app stopped here'))
+    const readLogin = () => getDatabase().$queryRawUnsafe<{ url: string }>('SELECT "url" FROM "RunbookAction"')
+
+    await initializeDatabase()
+    expect(await readLogin()).toEqual([{ url: login }])
+    await closeDatabase()
+
+    seal.mockResolvedValue('keyring:v1:c2VhbGVk')
+    await initializeDatabase()
+    const [{ url }] = await readLogin()
+    expect(JSON.parse(url)).toEqual({ host: 'db.example.test', password: 'keyring:v1:c2VhbGVk' })
+    expect(() => getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
+      .toThrow('Install the latest BitSentry')
+    await closeDatabase()
+    seal.mockRestore()
+
+    expect(await filesWith('fake-login-') + await filesWith('fake-global-1')).toBe(0)
+    expect(await filesWith('keyring:v1:c2VhbGVk')).toBe(2)
   })
 
   it('fails closed and releases the database client when migration initialization fails', async () => {

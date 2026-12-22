@@ -320,6 +320,7 @@
   "common.globalVariablesSettingsSection.saved": "已保存",
   "common.globalVariablesSettingsSection.saveError": "保存错误",
   "common.globalVariablesSettingsSection.secretValue": "密钥值",
+  "common.globalVariablesSettingsSection.secretIsRequired": "请输入密钥值。密钥变量不能为空。",
   "common.globalVariablesSettingsSection.secure": "加密",
   "common.globalVariablesSettingsSection.secureValue": "加密值",
   "common.globalVariablesSettingsSection.storeSharedRunbookValues": "存储共享的运行手册值和加密密钥，以便通过 ${globals.key} 复用。",

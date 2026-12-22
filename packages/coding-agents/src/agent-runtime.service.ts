@@ -3034,7 +3034,6 @@ export class AgentRuntimeService {
     log.info(`[agent-runtime:${sessionId}] Executing tool:`, {
       toolCallId,
       toolName,
-      args,
     })
 
     try {

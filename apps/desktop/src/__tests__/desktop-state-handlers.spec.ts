@@ -154,6 +154,23 @@ describe("desktop state handlers", () => {
     expect(snapshot.runbooks[0]?.actions[0]?.pluginAuth).toBeUndefined();
   });
 
+  it("empties the window storage once and keeps its settings through a crash", async () => {
+    const { db } = createDesktopStateDatabase();
+    let waiting: JsonObject | null = null;
+    db.legacyImportLedger.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) => where.key === "window-storage" ? waiting : { key: where.key });
+    db.legacyImportLedger.upsert.mockImplementation(async ({ create }: { create: JsonObject }) => { if (create.key === "window-storage") waiting = create; });
+    const clearWindowStorage = vi.fn().mockResolvedValue(undefined);
+    const bootstrap = createDesktopStateHandlers({ ...db, clearWindowStorage })["desktopState:bootstrap"];
+    const start = async (windowStorage: Record<string, string>) =>
+      (await bootstrap({ runbooks: [], results: [], windowStorage }) as { windowStorage?: Record<string, string> }).windowStorage;
+
+    await start({ theme: "dark" });
+    const restored = await start({});
+    expect(restored).toMatchObject({ theme: "dark" });
+    expect(await start(restored ?? {})).toBeUndefined();
+    expect(clearWindowStorage).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["running", "completed"] as const)(
     "does not replace a main-process-owned %s execution with renderer cache",
     async (status) => {
