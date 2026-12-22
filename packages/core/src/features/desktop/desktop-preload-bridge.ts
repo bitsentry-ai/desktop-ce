@@ -105,6 +105,7 @@ type LocalLlmProbeResult = {
   status: 'ready' | 'error' | 'warning'
   errorKind?: string
   message?: string
+  replacementPath?: string
 }
 
 type LocalLlmDoctorResult = {

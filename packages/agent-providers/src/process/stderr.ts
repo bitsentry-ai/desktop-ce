@@ -27,7 +27,7 @@ function skipOscSequence(input: string, start: number): number {
  * Strips ANSI CSI (`ESC [ ...`) and OSC (`ESC ] ... BEL/ST`) escape sequences
  * in a single linear pass without control-character regexes.
  */
-function stripAnsiEscapes(input: string): string {
+export function stripAnsiEscapes(input: string): string {
   if (!input.includes('\u001B')) return input
   let out = ''
   let i = 0

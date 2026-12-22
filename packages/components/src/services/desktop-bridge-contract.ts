@@ -1,5 +1,5 @@
 import type { JsonInputObject, JsonObject } from '../json.types'
-import { desktopUpdaterStatusSchema, type DesktopLocalLlmSettings } from "./desktop-api";
+import { desktopUpdaterStatusSchema, type DesktopCliProbeResult, type DesktopLocalLlmSettings } from "./desktop-api";
 import { z } from "zod";
 import type { AgentAccountsApi, AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 
@@ -254,31 +254,9 @@ export interface DesktopBitsentryBridge<
       fetchedAt: string;
     }>;
     local: {
-      getSettings: () => Promise<{
-        claudeCode: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
-        codex: {
-          enabled: boolean;
-          binaryPath: string;
-          codexArgs?: string[];
-          lastProbe?: unknown;
-        };
-        opencode: {
-          enabled: boolean;
-          binaryPath: string;
-          opencodeArgs?: string[];
-          lastProbe?: unknown;
-        };
-        antigravity: { enabled: boolean; binaryPath: string; lastProbe?: unknown };
-      }>;
+      getSettings: () => Promise<DesktopLocalLlmSettings>;
       saveSettings: (patch: JsonInputObject) => Promise<DesktopLocalLlmSettings>;
-      probe: (provider: DesktopLlmProviderKey) => Promise<{
-        installed: boolean;
-        version: string | null;
-        auth: { status: "authenticated" | "unauthenticated" | "unknown" };
-        status: "ready" | "error" | "warning";
-        errorKind?: string;
-        message?: string;
-      }>;
+      probe: (provider: DesktopLlmProviderKey) => Promise<DesktopCliProbeResult>;
       detectBinary: (
         provider: DesktopLlmProviderKey,
         preferredBinaryPath?: string,
