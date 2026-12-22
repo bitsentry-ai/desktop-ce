@@ -80,7 +80,8 @@ export function isTourCompleted(tourId: string): boolean {
 
 /** A tour the person finished or closed does not start by itself again. */
 function isTourSeen(tourId: string): boolean {
-  return isTourCompleted(tourId) || isTourCompleted(closedTourId(tourId));
+  const seen = getCompletedTours();
+  return seen.has(tourId) || seen.has(closedTourId(tourId));
 }
 
 /**
@@ -114,10 +115,8 @@ export interface StartTourOpts {
 
 // ── Module-level state (survives component unmount) ──────────────────────────
 
-/** Ends the tour that is running. */
+/** Ends the tour that is running, or that still prepares its page. */
 let closeActiveTour: (() => void) | null = null;
-/** True while a tour navigates and prepares its page, before its first step shows. */
-let startingTour = false;
 
 /** The element a step points at, or null when it points at nothing on this page (a missing target falls back to body). */
 function resolveStepTarget(step: DriveStep): Element | null {
@@ -221,15 +220,16 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
   const aborted = () => signal?.aborted === true;
   if (aborted()) return;
   // An automatic start never interrupts a tour that is running or that the person just opened from Help.
-  if (opts?.force !== true && (isTourSeen(tourDef.id) || closeActiveTour !== null || startingTour)) return;
+  if (opts?.force !== true && (isTourSeen(tourDef.id) || closeActiveTour !== null)) return;
   let instance: Driver | null = null;
   // Set when the person clicks Done on the last step; closing the tour earlier does not count as finishing it.
   let finished = false;
   const close = () => {
     if (closeActiveTour !== close) return;
     closeActiveTour = null;
-    signal?.removeEventListener("abort", abort);
-    instance?.destroy();
+    signal?.removeEventListener("abort", close);
+    if (instance === null) return;
+    instance.destroy();
     if (!aborted()) markTourCompleted(finished ? tourDef.id : closedTourId(tourDef.id));
     if (opts?.navigate === undefined || tourDef.route === undefined) return;
     if (tourDef.returnRoute !== undefined) {
@@ -238,17 +238,10 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
       opts.navigate(tourDef.route.replace(/^\/tour\//, "/"));
     }
   };
-  const abort = () => {
-    if (closeActiveTour === null) startingTour = false;
-    close();
-  };
-  signal?.addEventListener("abort", abort, { once: true });
-  startingTour = true;
+  closeActiveTour?.();
+  closeActiveTour = close;
+  signal?.addEventListener("abort", close, { once: true });
   try {
-
-    // Tear down any previous tour
-    closeActiveTour?.();
-
     // 1. Navigate to the tour's page
     if (tourDef.route !== undefined && opts?.navigate !== undefined) {
       opts.navigate(tourDef.route);
@@ -258,9 +251,9 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
     if (tourDef.prepare !== undefined) {
       await tourDef.prepare(opts?.navigate);
     }
-    if (aborted()) return;
+    if (closeActiveTour !== close) return;
     await waitForTargets(tourDef.steps, 3000);
-    if (aborted()) return;
+    if (closeActiveTour !== close) return;
 
     const steps = tourDef.skipMissingTargets === true ? tourDef.steps.filter(stepTargetPresent) : tourDef.steps;
     if (steps.length === 0) return;
@@ -292,15 +285,13 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
 
     // Loaded here so the tour library stays out of the startup bundle.
     const driverFactory = (await import("driver.js")).driver;
-    if (aborted()) return;
+    if (closeActiveTour !== close) return;
     instance = driverFactory(config);
-    closeActiveTour = close;
     instance.drive();
   } catch (err) {
     console.error(`[tour:${tourDef.id}] start() failed:`, err);
   } finally {
-    startingTour = false;
-    if (closeActiveTour !== close) signal?.removeEventListener("abort", abort);
+    if (instance === null) close();
   }
 }
 
@@ -310,7 +301,6 @@ export async function startTour(tourId: TourId, opts?: StartTourOpts) {
     // Loaded on start, like driver.js, to keep tours out of the startup bundle.
     const { getTours } = await import("./tour-definitions");
     const tourDef = getTours(getSharedI18nInstance().t)[tourId];
-    if (tourDef === undefined) return;
     await startTourDefinition(tourDef, opts);
   } catch (err) {
     console.error(`[tour:${tourId}] start() failed:`, err);

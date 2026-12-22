@@ -4,7 +4,6 @@ import { getTours, tourIdSchema, type TourDefinition, type TourId } from "./tour
 import {
   completedTourIds,
   getTourProgressSnapshot,
-  resetTourProgress,
   startTourDefinition,
   subscribeToTourProgress,
 } from "./useTour";
@@ -27,9 +26,6 @@ const TourRow: React.FC<TourRowProps> = ({ tour, completed, navigate }) => {
   const { t } = useTranslation();
 
   const handleClick = () => {
-    if (completed) {
-      resetTourProgress(tour.id);
-    }
     void startTourDefinition(tour, { force: true, navigate });
   };
 

@@ -73,12 +73,7 @@ const SYNC_STATUS_KEYS = new Map<string, string>([
 function toMessage(error: unknown): string {
   if (typeof error === "string") return error.trim();
   if (typeof error !== "object" || error === null) return "";
-  if ("message" in error && typeof error.message === "string") return error.message.trim();
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return "";
-  }
+  return "message" in error && typeof error.message === "string" ? error.message.trim() : "";
 }
 
 function formatStoredSyncErrorMessage(error: unknown, t: Translate): string {
