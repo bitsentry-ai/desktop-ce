@@ -1,5 +1,5 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Download, GripVertical, History, Play, SquarePen, Trash2 } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { getTourActionMeta, TourActionTypeGrid, TourField, TourPreviewShell } from "./TourPreviewShell";
@@ -95,7 +95,7 @@ export default function TourRunbooksPreview() {
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-6">
-          <div data-tour="runbooks-actions-list" className="max-w-2xl space-y-2">
+          <div data-tour="runbooks-actions-list" className="max-w-2xl">
             {DEMO_ACTIONS.map((action, index) => {
               const isExpanded = expandedId === action.id;
               const { label, icon: Icon } = getTourActionMeta(action.type);
@@ -136,36 +136,51 @@ export default function TourRunbooksPreview() {
                 );
               }
               return (
-                <div
-                  key={action.id}
-                  data-tour={index === 0 ? "runbooks-first-action" : undefined}
-                  onClick={() => {
-                    setExpandedId(action.id);
-                  }}
-                  className="group flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all select-none hover:border-border/80 hover:bg-card/80"
-                >
-                  <GripVertical
-                    size={14}
-                    className="shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/40 transition-colors"
-                  />
-                  <span
-                    className="w-4 shrink-0 text-center text-[10px] font-mono text-muted-foreground/40 tabular-nums"
+                <Fragment key={action.id}>
+                  <div
+                    data-tour={index === 0 ? "runbooks-first-action" : undefined}
+                    onClick={() => {
+                      setExpandedId(action.id);
+                    }}
+                    className="group flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all select-none hover:border-border/80 hover:bg-card/80"
                   >
-                    {index + 1}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium">{action.title}</span>
-                      <span
-                        className="inline-flex items-center gap-1 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-                      >
-                        <Icon size={9} />
-                        {label}
-                      </span>
+                    <GripVertical
+                      size={14}
+                      className="shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/40 transition-colors"
+                    />
+                    <span
+                      className="w-4 shrink-0 text-center text-[10px] font-mono text-muted-foreground/40 tabular-nums"
+                    >
+                      {index + 1}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium">{action.title}</span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                        >
+                          <Icon size={9} />
+                          {label}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{action.summary}</p>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{action.summary}</p>
                   </div>
-                </div>
+                  {index < DEMO_ACTIONS.length - 1 && (
+                    <div className="flex justify-center py-1">
+                      <svg width="14" height="14" viewBox="0 0 14 14" className="text-muted-foreground/20">
+                        <path
+                          d="M7 2v8M4 7l3 3 3-3"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
+                  )}
+                </Fragment>
               );
             })}
           </div>

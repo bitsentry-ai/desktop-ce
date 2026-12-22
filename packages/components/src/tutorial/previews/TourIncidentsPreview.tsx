@@ -156,6 +156,9 @@ export default function TourIncidentsPreview() {
                       className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent sm:px-3"
                     >
                       {t("common.tourIncidentsPreview.groqGptOss120b")}
+                      <svg width="10" height="10" viewBox="0 0 10 10" className="opacity-50">
+                        <path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                      </svg>
                     </button>
                   </div>
                   <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
