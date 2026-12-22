@@ -88,18 +88,20 @@ function isEmptyFolder(directory: string): boolean {
   }
 }
 
-function findPluginEntryPath(directory: string, entryName: string): string | undefined {
+function findPluginEntryPath(directory: string, entryName: string, pluginDirectories: string[]): string | undefined {
   const candidateEntryPaths = [
     path.join(directory, entryName, "plugin.js"),
     path.join(directory, entryName, "dist", "plugin.js"),
   ];
   const existing = candidateEntryPaths.find((entryPath) => fs.existsSync(entryPath));
+  if (existing !== undefined) return existing;
   // An install that stopped halfway leaves an empty folder. Any other folder without a plugin file is not ours.
-  if (existing === undefined && isEmptyFolder(path.join(directory, entryName))) return candidateEntryPaths[0];
-  return existing;
+  const folder = path.resolve(directory, entryName);
+  const isPluginDirectory = pluginDirectories.some((other) => path.resolve(other) === folder);
+  return !isPluginDirectory && isEmptyFolder(folder) ? candidateEntryPaths[0] : undefined;
 }
 
-function collectPluginEntryPaths(directory: string): string[] {
+function collectPluginEntryPaths(directory: string, pluginDirectories: string[]): string[] {
   if (!fs.existsSync(directory)) {
     return [];
   }
@@ -113,7 +115,7 @@ function collectPluginEntryPaths(directory: string): string[] {
     }
 
     if (entry.isDirectory()) {
-      const pluginEntryPath = findPluginEntryPath(directory, entry.name);
+      const pluginEntryPath = findPluginEntryPath(directory, entry.name, pluginDirectories);
       if (pluginEntryPath !== undefined) {
         pluginEntries.push(pluginEntryPath);
       }
@@ -158,7 +160,7 @@ export function loadDesktopLocalPlugins(
   const workspaceRoot = resolveWorkspaceRoot();
 
   for (const directory of directories) {
-    for (const entryPath of collectPluginEntryPaths(directory)) {
+    for (const entryPath of collectPluginEntryPaths(directory, directories)) {
       try {
         plugins.push(loadPluginEntry(entryPath, workspaceRoot));
       } catch (error) {

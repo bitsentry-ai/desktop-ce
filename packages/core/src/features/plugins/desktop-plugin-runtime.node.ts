@@ -326,8 +326,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     const installResult = await installPluginFromArtifact({
       artifact,
       installRoot: request.installRoot ?? this.localPluginDirectories[0] ?? path.join(process.cwd(), ".bitsentry", "plugins"),
-    });
-    this.reloadRegistry();
+    }).finally(() => { this.reloadRegistry(); });
 
     const descriptor = this.getPlugin(installResult.pluginId);
     if (descriptor === null) {

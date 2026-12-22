@@ -202,6 +202,7 @@ export function useDamagedPlugins() {
   return useQuery({
     queryKey: [...queryKeys.pluginsRoot, 'damaged'],
     queryFn: () => plugins?.listDamaged?.() ?? [],
+    staleTime: 1000 * 30,
     networkMode: 'always',
   });
 }
