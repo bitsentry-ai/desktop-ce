@@ -73,6 +73,7 @@ function syncRunbooksCache(runbooks: RunbookRecord[]) {
 function commitCatalog(client: QueryClient, rows: RunbookRecord[]) {
   client.setQueryData(catalogKey, rows);
   syncRunbooksCache(rows);
+  publishRunbookCatalogUpdate({ source: "catalog", runbooks: rows });
 }
 
 /** Puts one runbook in the loaded catalog. Before it has loaded, that would hide every other runbook, so it loads instead. */
@@ -82,10 +83,6 @@ function putInCatalog(client: QueryClient, runbook: RunbookRecord) {
   else commitCatalog(client, replaceRunbookInList(rows, runbook));
 }
 
-function notifyRunbooksUpdated(runbook?: RunbookRecord) {
-  publishRunbookCatalogUpdate({ source: "catalog", ...(runbook === undefined ? {} : { runbook }) });
-}
-
 let runbookCatalogUpdatesInstalled = false;
 
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
@@ -93,7 +90,7 @@ export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (row
   const stopUpdates = subscribeToRunbookCatalogUpdates((update) => {
     if (client.getQueryCache().find({ queryKey: catalogKey })?.isActive() !== true) return;
     if (update.source === "catalog") return;
-    if (update.runbook === undefined) client.setQueryData(catalogKey, readStoredRunbooks());
+    if (update.runbook === undefined) client.setQueryData(catalogKey, update.runbooks ?? readStoredRunbooks());
     else putInCatalog(client, update.runbook);
     const rows = client.getQueryData<RunbookRecord[]>(catalogKey);
     if (rows !== undefined) onUpdate(rows);
@@ -188,9 +185,6 @@ export function useRunbookCatalogFlow({
         }
         return { ...current, draft };
       });
-      // Carries the runbook so listeners reconcile in memory instead of
-      // re-reading and re-writing the whole library from localStorage.
-      notifyRunbooksUpdated(updated);
     },
     [client],
   );
@@ -198,7 +192,6 @@ export function useRunbookCatalogFlow({
   const handleDeleteSuccess = useCallback(
     (nextRunbooks: RunbookRecord[], nextRunbook: RunbookRecord | null) => {
       commitCatalog(client, nextRunbooks);
-      notifyRunbooksUpdated();
 
       if (nextRunbook !== null) {
         navigateToRunbook(nextRunbook.id);
@@ -235,7 +228,6 @@ export function useRunbookCatalogFlow({
         description: "",
       });
       putInCatalog(client, created);
-      notifyRunbooksUpdated(created);
       captureDesktopAnalyticsEvent("desktop_runbook_created", {
         ...summarizeRunbookForTelemetry(created),
         creation_source: "manual",

@@ -7,7 +7,7 @@ import { installDesktopWorkspace } from "@bitsentry-ce/components/desktop/deskto
 import { DesktopStateBootstrapView as DesktopStateBootstrap } from "@bitsentry-ce/components/desktop/DesktopStateBootstrapView";
 import * as DesktopIpcRuntime from "@bitsentry-ce/components/desktop/DesktopIpcRuntime";
 import * as DesktopPosthogRenderer from "@bitsentry-ce/components/desktop/DesktopPosthogRenderer";
-import { publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
+import { getRunbookResultHistory, publishRunbookResultsUpdated } from "@bitsentry-ce/components/runbook/executionEvents";
 import { publishRunbookCatalogUpdate } from "@bitsentry-ce/components/desktop/runbook/runbookCatalogUpdates";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
@@ -176,7 +176,7 @@ describe("DesktopStateBootstrap", () => {
 
   });
 
-  it("hydrates local state from the desktop bridge and mirrors execution events into storage", async () => {
+  it("hydrates local state from the desktop bridge and mirrors execution events into the run history", async () => {
     localStorage.setItem(
       "bitsentry_runbooks",
       JSON.stringify([{ id: "local-runbook" }]),
@@ -265,12 +265,7 @@ describe("DesktopStateBootstrap", () => {
       });
     });
 
-    const storedResults: unknown = JSON.parse(
-      localStorage.getItem("bitsentry_results") ?? "[]",
-    );
-    const storedTraces: unknown = JSON.parse(
-      localStorage.getItem("bitsentry_result_traces") ?? "{}",
-    );
+    const { results: storedResults, traceMap: storedTraces } = getRunbookResultHistory();
 
     expect(storedResults).toEqual([
       {

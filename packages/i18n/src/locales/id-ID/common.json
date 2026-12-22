@@ -1004,5 +1004,7 @@
   "common.dataSourcesManager.selectPluginFirst": "Pilih dulu plugin kode yang terinstal.",
   "common.dataSourcesManager.linkSourceFailed": "Plugin tidak dapat ditambahkan: {{error}}",
   "common.dataSourcesManager.removeSourceFailed": "Plugin tidak dapat dihapus: {{error}}",
-  "common.dataSourcesManager.updateSourceFailed": "Plugin tidak dapat diperbarui: {{error}}"
+  "common.dataSourcesManager.updateSourceFailed": "Plugin tidak dapat diperbarui: {{error}}",
+  "common.localDatabase.busy": "Basis data lokal tidak menjawab tepat waktu karena sedang dipakai oleh jendela atau perintah BitSentry lain. Tunggu sebentar, lalu coba lagi.",
+  "common.localDatabase.full": "Basis data lokal tidak dapat disimpan karena disk penuh. Kosongkan ruang disk, lalu coba lagi."
 }

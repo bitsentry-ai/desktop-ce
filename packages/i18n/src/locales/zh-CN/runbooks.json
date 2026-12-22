@@ -438,5 +438,6 @@
   "runbooks.runbook.titleTooShort": "标题太短，无法清楚识别运行手册。",
   "runbooks.runbook.descriptionIsEmpty": "描述为空。",
   "runbooks.runbook.descriptionTooShort": "描述太短（少于 {{count}} 个字符）。机器人可能无法正确匹配。",
-  "runbooks.runbook.unknownModel": "未知模型。请从列表中选择一个模型。"
+  "runbooks.runbook.unknownModel": "未知模型。请从列表中选择一个模型。",
+  "runbooks.runbook.runNotStarted": "运行手册未启动"
 }

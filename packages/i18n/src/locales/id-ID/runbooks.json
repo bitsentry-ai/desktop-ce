@@ -438,5 +438,6 @@
   "runbooks.runbook.titleTooShort": "Judul terlalu pendek untuk mengenali runbook dengan jelas.",
   "runbooks.runbook.descriptionIsEmpty": "Deskripsi masih kosong.",
   "runbooks.runbook.descriptionTooShort": "Deskripsi terlalu pendek (kurang dari {{count}} karakter). Bot mungkin tidak dapat mencocokkannya dengan benar.",
-  "runbooks.runbook.unknownModel": "Model tidak dikenal. Pilih model dari daftar."
+  "runbooks.runbook.unknownModel": "Model tidak dikenal. Pilih model dari daftar.",
+  "runbooks.runbook.runNotStarted": "Runbook tidak dimulai"
 }

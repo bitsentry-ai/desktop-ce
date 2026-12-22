@@ -1004,5 +1004,7 @@
   "common.dataSourcesManager.selectPluginFirst": "Sélectionnez d'abord un plugin de code installé.",
   "common.dataSourcesManager.linkSourceFailed": "Impossible d'ajouter le plugin : {{error}}",
   "common.dataSourcesManager.removeSourceFailed": "Impossible de supprimer le plugin : {{error}}",
-  "common.dataSourcesManager.updateSourceFailed": "Impossible de mettre à jour le plugin : {{error}}"
+  "common.dataSourcesManager.updateSourceFailed": "Impossible de mettre à jour le plugin : {{error}}",
+  "common.localDatabase.busy": "La base de données locale n'a pas répondu à temps, car une autre fenêtre ou commande BitSentry l'utilise. Attendez un instant, puis réessayez.",
+  "common.localDatabase.full": "La base de données locale n'a pas pu être enregistrée, car le disque est plein. Libérez de l'espace disque, puis réessayez."
 }

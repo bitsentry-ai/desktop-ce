@@ -438,5 +438,6 @@
   "runbooks.runbook.titleTooShort": "Title is too short to identify the runbook clearly.",
   "runbooks.runbook.descriptionIsEmpty": "Description is empty.",
   "runbooks.runbook.descriptionTooShort": "Description is too short (less than {{count}} characters). The bot may not match it correctly.",
-  "runbooks.runbook.unknownModel": "Unknown model. Choose a model from the list."
+  "runbooks.runbook.unknownModel": "Unknown model. Choose a model from the list.",
+  "runbooks.runbook.runNotStarted": "The runbook did not start"
 }
