@@ -884,6 +884,7 @@
   "common.dataSourcesManager.installAgain": "重新安装",
   "common.dataSourcesManager.installFailed": "插件安装失败。原因：{{reason}}",
   "common.dataSourcesManager.installFileFailed": "此文件安装失败。请选择为 BitSentry 制作的 .plugin.js 文件。原因：{{reason}}",
+  "common.dataSourcesManager.removeDamagedConfirm": "这会删除此插件的文件夹，它的设置和登录信息会保留。",
   "common.dataSourcesManager.removeDamagedFailed": "插件移除失败。原因：{{reason}}",
   "common.dataSourcesManager.installSuccess": "Plugin installed.",
   "common.dataSourcesManager.installLoading": "Loading",

@@ -264,6 +264,7 @@ ${patch}
     }
     await mkdir(path.join(pluginsRoot, 'empty'))
     await mkdir(path.join(pluginsRoot, 'my-notes', 'drafts'), { recursive: true })
+    await mkdir(path.join(pluginsRoot, 'locked'), { mode: 0 })
     const handlers = createDesktopPluginHandlers(createDesktopNodePluginRuntimeService([path.dirname(pluginsRoot), pluginsRoot]))
 
     expect((await handlers['plugins:list']()).damaged).toEqual([
@@ -278,7 +279,7 @@ ${patch}
     }
     for (const id of ['cut-off', 'empty']) await handlers['plugins:removeDamaged']({ pluginId: id })
     expect((await handlers['plugins:list']()).damaged).toEqual([])
-    await expect(readdir(pluginsRoot)).resolves.toEqual(['healthy', 'my-notes', 'no-name'])
+    await expect(readdir(pluginsRoot)).resolves.toEqual(['healthy', 'locked', 'my-notes', 'no-name'])
   })
 
   it('names the wrong field when a file is not a complete plugin', async () => {

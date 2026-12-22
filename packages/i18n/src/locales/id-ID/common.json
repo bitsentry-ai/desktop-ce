@@ -884,6 +884,7 @@
   "common.dataSourcesManager.installAgain": "Pasang lagi",
   "common.dataSourcesManager.installFailed": "Plugin gagal dipasang. Alasan: {{reason}}",
   "common.dataSourcesManager.installFileFailed": "File ini gagal dipasang. Pilih file .plugin.js yang dibuat untuk BitSentry. Alasan: {{reason}}",
+  "common.dataSourcesManager.removeDamagedConfirm": "Folder plugin ini akan dihapus. Pengaturan dan data login tetap disimpan.",
   "common.dataSourcesManager.removeDamagedFailed": "Plugin gagal dihapus. Alasan: {{reason}}",
   "common.dataSourcesManager.installSuccess": "Plugin installed.",
   "common.dataSourcesManager.installLoading": "Loading",

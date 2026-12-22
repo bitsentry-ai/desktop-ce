@@ -250,6 +250,7 @@
   "settings.integrationConnections.active": "Active",
   "settings.integrationConnections.inactive": "Inactive",
   "settings.integrationConnections.activeHint": "Une connexion inactive reste enregistrée mais n'est pas proposée au chat.",
+  "settings.integrationConnections.saveFailedReason": "La connexion n'a pas été enregistrée. Raison : {{reason}}",
   "settings.integrationConnections.invalidUrl": "{{field}} doit être une adresse complète commençant par https://, sans nom d'utilisateur, mot de passe, ? ni #.",
   "settings.integrationConnections.invalidJson": "{{field}} doit être un JSON valide.",
   "settings.integrationConnections.emptyTitle": "Ajoutez votre première intégration",

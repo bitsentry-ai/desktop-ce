@@ -24,7 +24,7 @@ export default function DesktopIntegrationsPage() {
       save: (input) => saveConnection(input).catch((error: unknown) => {
         const reason = getErrorMessage(error);
         // The plugin SDK refuses with a bare code such as invalid_configuration; the panel's own text says more.
-        throw /^[a-z_]+$/.test(reason) ? error : new IntegrationConnectionInputError(reason);
+        throw /^[a-z_]+$/.test(reason) ? error : new IntegrationConnectionInputError(t("settings.integrationConnections.saveFailedReason", { reason }));
       }),
     };
   }

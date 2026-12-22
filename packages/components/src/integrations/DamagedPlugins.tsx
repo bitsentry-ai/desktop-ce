@@ -1,6 +1,10 @@
 import { toast } from "sonner";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
+  AlertDialogTitle, AlertDialogTrigger,
+} from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { useDamagedPlugins, useInstallPluginFromIndex, useRemoveDamagedPlugin } from "../services/hooks";
@@ -32,19 +36,37 @@ export function DamagedPlugins() {
               variant="outline"
               disabled={busy}
               aria-label={`${t("common.dataSourcesManager.installAgain")} ${id}`}
-              onClick={() => { install.mutate({ name: id }, { onError: fail("common.dataSourcesManager.installFailed") }); }}
+              onClick={() => {
+                install.mutate({ name: id }, {
+                  onSuccess: () => { toast.success(t("common.dataSourcesManager.installSuccess")); },
+                  onError: fail("common.dataSourcesManager.installFailed"),
+                });
+              }}
             >
               {t("common.dataSourcesManager.installAgain")}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              aria-label={`${t("common.dataSourcesManager.removeSource")} ${id}`}
-              onClick={() => { remove.mutate(id, { onError: fail("common.dataSourcesManager.removeDamagedFailed") }); }}
-            >
-              {t("common.dataSourcesManager.removeSource")}
-            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button size="sm" variant="outline" disabled={busy} aria-label={`${t("common.dataSourcesManager.removeSource")} ${id}`}>
+                  {t("common.dataSourcesManager.removeSource")}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{`${t("common.dataSourcesManager.removeSource")} ${id}`}</AlertDialogTitle>
+                  <AlertDialogDescription>{t("common.dataSourcesManager.removeDamagedConfirm")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t("common.actions.cancel")}</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={busy}
+                    onClick={() => { remove.mutate(id, { onError: fail("common.dataSourcesManager.removeDamagedFailed") }); }}
+                  >
+                    {t("common.dataSourcesManager.removeSource")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </li>
       ))}

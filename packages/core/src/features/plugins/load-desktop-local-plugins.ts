@@ -80,6 +80,14 @@ function readPluginExport(moduleExports: unknown): pluginSdk.DesktopCodePlugin {
   return pluginSdk.desktopCodePluginSchema.parse(moduleExports);
 }
 
+function isEmptyFolder(directory: string): boolean {
+  try {
+    return fs.readdirSync(directory).length === 0;
+  } catch {
+    return false;
+  }
+}
+
 function findPluginEntryPath(directory: string, entryName: string): string | undefined {
   const candidateEntryPaths = [
     path.join(directory, entryName, "plugin.js"),
@@ -87,7 +95,7 @@ function findPluginEntryPath(directory: string, entryName: string): string | und
   ];
   const existing = candidateEntryPaths.find((entryPath) => fs.existsSync(entryPath));
   // An install that stopped halfway leaves an empty folder. Any other folder without a plugin file is not ours.
-  if (existing === undefined && fs.readdirSync(path.join(directory, entryName)).length === 0) return candidateEntryPaths[0];
+  if (existing === undefined && isEmptyFolder(path.join(directory, entryName))) return candidateEntryPaths[0];
   return existing;
 }
 

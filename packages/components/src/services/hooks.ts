@@ -213,7 +213,7 @@ export function useRemoveDamagedPlugin() {
   return useMutation({
     mutationFn: async (pluginId: string) => plugins?.removeDamaged?.(pluginId),
     networkMode: 'always',
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 

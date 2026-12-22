@@ -97,7 +97,7 @@ describe('Desktop Integrations page', () => {
     const form = screen.getByLabelText('Instance URL').closest('form') as HTMLFormElement
 
     fireEvent.submit(form)
-    expect((await screen.findByRole('alert')).textContent).toBe('A connection with that name already exists.')
+    expect((await screen.findByRole('alert')).textContent).toBe('settings.integrationConnections.saveFailedReason:A connection with that name already exists.')
     fireEvent.submit(form)
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('settings.integrationConnections.saveFailed') })
   })
@@ -114,6 +114,9 @@ describe('Desktop Integrations page', () => {
     const remove = screen.getByRole('button', { name: 'common.dataSourcesManager.removeSource itop' })
     await waitFor(() => { expect(remove).toHaveProperty('disabled', false) })
     fireEvent.click(remove)
+    const confirm = await screen.findByRole('button', { name: 'common.dataSourcesManager.removeSource' })
+    expect(removeDamaged).not.toHaveBeenCalled()
+    fireEvent.click(confirm)
     await waitFor(() => { expect(screen.queryByText('itop')).toBeNull() })
     expect(removeDamaged).toHaveBeenCalledWith('itop')
   })

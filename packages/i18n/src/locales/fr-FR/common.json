@@ -884,6 +884,7 @@
   "common.dataSourcesManager.installAgain": "Réinstaller",
   "common.dataSourcesManager.installFailed": "Le plugin n'a pas été installé. Raison : {{reason}}",
   "common.dataSourcesManager.installFileFailed": "Ce fichier n'a pas été installé. Choisissez un fichier .plugin.js conçu pour BitSentry. Raison : {{reason}}",
+  "common.dataSourcesManager.removeDamagedConfirm": "Le dossier du plugin sera supprimé. Ses paramètres et ses identifiants sont conservés.",
   "common.dataSourcesManager.removeDamagedFailed": "Le plugin n'a pas été supprimé. Raison : {{reason}}",
   "common.dataSourcesManager.installSuccess": "Plugin installed.",
   "common.dataSourcesManager.installLoading": "Loading",
