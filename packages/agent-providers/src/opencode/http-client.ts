@@ -71,12 +71,20 @@ export interface OpenCode2RunTurnResult {
   variantUnavailable?: boolean
 }
 
+interface OpenCode2TurnState {
+  output: string
+  tokenUsage: ProviderTokenUsage | undefined
+  finished: boolean
+  turnError: Error | undefined
+  variantUnavailable: boolean
+  toolNames: Map<string, string>
+  textJoiner: AssistantTextJoiner
+}
+
 function normalizeBaseUrl(url: string): string {
-  let result = url
-  while (result.endsWith('/')) {
-    result = result.slice(0, -1)
-  }
-  return result
+  let end = url.length
+  while (end > 0 && url[end - 1] === '/') end -= 1
+  return url.slice(0, end)
 }
 
 interface OpenCodeModelRef {
@@ -124,6 +132,8 @@ function formatIdleDuration(timeoutMs: number): string {
   return `${String(Math.round(timeoutMs / 1_000))}s`
 }
 
+const OPENCODE_AUTO_ACCEPT_PERMISSIONS = new Set(['read', 'glob', 'grep', 'edit', 'question'])
+
 function isPermissionAllowed(
   permissionName: string | undefined,
   accessLevel: AccessLevel,
@@ -133,13 +143,7 @@ function isPermissionAllowed(
   if (permissionName === undefined) return false
   if (allowedToolNames?.has(permissionName) === true) return true
   if (accessLevel === 'runbook-only') return permissionName === 'question'
-  return (
-    permissionName === 'read' ||
-    permissionName === 'glob' ||
-    permissionName === 'grep' ||
-    permissionName === 'edit' ||
-    permissionName === 'question'
-  )
+  return OPENCODE_AUTO_ACCEPT_PERMISSIONS.has(permissionName)
 }
 
 function extractSseEvent(raw: unknown): OpenCode2SseEvent | null {
@@ -428,11 +432,11 @@ export class OpenCode2HttpClient {
     const sseController = new AbortController()
     const idleTimeoutMs =
       options.sseIdleTimeoutMs === undefined ? DEFAULT_SSE_IDLE_TIMEOUT_MS : options.sseIdleTimeoutMs
-    const turnState = {
+    const turnState: OpenCode2TurnState = {
       output: '',
-      tokenUsage: undefined as ProviderTokenUsage | undefined,
+      tokenUsage: undefined,
       finished: false,
-      turnError: undefined as Error | undefined,
+      turnError: undefined,
       variantUnavailable: false,
       toolNames: new Map<string, string>(),
       textJoiner: createAssistantTextJoiner(),
@@ -541,21 +545,23 @@ export class OpenCode2HttpClient {
     body: ReadableStream<Uint8Array>,
     sessionId: string,
     options: OpenCode2RunTurnOptions,
-    turnState: {
-      output: string
-      tokenUsage: ProviderTokenUsage | undefined
-      finished: boolean
-      turnError: Error | undefined
-      variantUnavailable: boolean
-      toolNames: Map<string, string>
-      textJoiner: AssistantTextJoiner
-    },
+    turnState: OpenCode2TurnState,
     sseController: AbortController,
     resetIdleTimer: () => void,
   ): Promise<void> {
     const reader = body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
+    const dispatchSseData = (data: string): void => {
+      try {
+        const event = extractSseEvent(JSON.parse(data) as unknown)
+        if (event !== null) {
+          this.handleTurnSseEvent(event, sessionId, options, turnState, sseController, resetIdleTimer)
+        }
+      } catch {
+        // Ignore heartbeat/comment or malformed SSE frames.
+      }
+    }
 
     try {
       for (;;) {
@@ -563,45 +569,11 @@ export class OpenCode2HttpClient {
         const { value, done } = await reader.read()
         if (done) {
           buffer += decoder.decode()
-          if (buffer.trim().length > 0) {
-            parseSseDataBlocks(`${buffer}\n\n`, (data) => {
-              try {
-                const event = extractSseEvent(JSON.parse(data) as unknown)
-                if (event !== null) {
-                  this.handleTurnSseEvent(
-                    event,
-                    sessionId,
-                    options,
-                    turnState,
-                    sseController,
-                    resetIdleTimer,
-                  )
-                }
-              } catch {
-                // Ignore trailing heartbeat/comment frames.
-              }
-            })
-          }
+          if (buffer.trim().length > 0) parseSseDataBlocks(`${buffer}\n\n`, dispatchSseData)
           break
         }
         buffer += decoder.decode(value, { stream: true })
-        buffer = parseSseDataBlocks(buffer, (data) => {
-          try {
-            const event = extractSseEvent(JSON.parse(data) as unknown)
-            if (event !== null) {
-              this.handleTurnSseEvent(
-                event,
-                sessionId,
-                options,
-                turnState,
-                sseController,
-                resetIdleTimer,
-              )
-            }
-          } catch {
-            // Ignore heartbeat/comment or malformed SSE frames.
-          }
-        })
+        buffer = parseSseDataBlocks(buffer, dispatchSseData)
       }
     } catch (readError) {
       if (!turnState.finished && options.abortSignal?.aborted !== true) {
@@ -618,15 +590,7 @@ export class OpenCode2HttpClient {
     event: OpenCode2SseEvent,
     sessionId: string,
     options: OpenCode2RunTurnOptions,
-    turnState: {
-      output: string
-      tokenUsage: ProviderTokenUsage | undefined
-      finished: boolean
-      turnError: Error | undefined
-      variantUnavailable: boolean
-      toolNames: Map<string, string>
-      textJoiner: AssistantTextJoiner
-    },
+    turnState: OpenCode2TurnState,
     sseController: AbortController,
     resetIdleTimer: () => void,
   ): void {
@@ -649,7 +613,7 @@ export class OpenCode2HttpClient {
   private applyTerminalEvent(
     event: OpenCode2SseEvent,
     options: OpenCode2RunTurnOptions,
-    turnState: { output: string; turnError: Error | undefined; variantUnavailable: boolean },
+    turnState: OpenCode2TurnState,
   ): boolean {
     switch (event.type) {
       case 'session.execution.succeeded':
@@ -678,12 +642,7 @@ export class OpenCode2HttpClient {
   private handleStreamContentEvent(
     event: OpenCode2SseEvent,
     options: OpenCode2RunTurnOptions,
-    turnState: {
-      output: string
-      tokenUsage: ProviderTokenUsage | undefined
-      toolNames: Map<string, string>
-      textJoiner: AssistantTextJoiner
-    },
+    turnState: OpenCode2TurnState,
   ): boolean {
     switch (event.type) {
       case 'session.text.delta': {

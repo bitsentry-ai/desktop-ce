@@ -2,6 +2,15 @@ import { customerReportDisplayText } from '../plugins/customer-reports'
 import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
 import { isJsonInputObject } from '../../shared/json'
+import {
+  asIsoString,
+  asNullableIsoString,
+  asOptionalNonEmptyString,
+  asOptionalString,
+  asRecord as asObject,
+  asString,
+  safeJsonParse,
+} from '../../shared/values'
 import { logFilterConfigSchema, type LogFilterConfig } from '../runbooks'
 import {
   normalizeRunbookActionType,
@@ -48,7 +57,6 @@ export interface DesktopStateDatabase {
     & DesktopStateFindManyTable
     & DesktopStateUpsertTable
   runbookAction: DesktopStateCollectionTable
-  runbookVersion: DesktopStateDeleteManyTable
   investigationSession:
     & DesktopStateCountTable
     & DesktopStateDeleteManyTable
@@ -178,44 +186,6 @@ interface DesktopStatePayload extends Partial<DesktopProductStateSnapshot> {
 
 const PHASE1_IMPORT_KEY = 'phase1.localstorage.bootstrap'
 
-function asObject(value: unknown): JsonObject {
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    return value as JsonObject
-  }
-
-  return {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  if (typeof value === 'string') {
-    return value
-  }
-
-  return fallback
-}
-
-function asOptionalString(value: unknown): string | undefined {
-  if (typeof value === 'string') {
-    return value
-  }
-
-  return undefined
-}
-
-function asIsoString(value: unknown): string {
-  if (value instanceof Date) return value.toISOString()
-  if (typeof value === 'string' && value.trim().length > 0) {
-    const parsed = new Date(value)
-    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString()
-  }
-  return new Date().toISOString()
-}
-
-function asNullableIsoString(value: unknown): string | undefined {
-  if (value == null || value === '') return undefined
-  return asIsoString(value)
-}
-
 function parseTimestamp(value: unknown): number | undefined {
   if (value instanceof Date) return value.getTime()
   if (typeof value !== 'string') return undefined
@@ -231,21 +201,8 @@ function isAtLeastAsRecent(existing: unknown, incoming: unknown): boolean {
     && existingTimestamp >= incomingTimestamp
 }
 
-function safeJsonParse<T>(value: unknown, fallback: T): T {
-  if (typeof value !== 'string' || value.trim().length === 0) return fallback
-  try {
-    return JSON.parse(value) as T
-  } catch {
-    return fallback
-  }
-}
-
 function asOptionalRecord(value: unknown): JsonInputObject | undefined {
-  if (isJsonInputObject(value)) {
-    return value
-  }
-
-  return undefined
+  return isJsonInputObject(value) ? value : undefined
 }
 
 function normalizeToolCall(value: unknown): ToolCallRecord | null {
@@ -411,14 +368,6 @@ function incidentThreadColumnUpdate(column: string): string[] {
     return ['"lastMessagePreview"=COALESCE(excluded."lastMessagePreview", "IncidentThread"."lastMessagePreview")']
   }
   return [`"${column}"=excluded."${column}"`]
-}
-
-function asOptionalNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length === 0) {
-    return undefined
-  }
-
-  return value
 }
 
 function latestIterationText(value: JsonInputObject): string {
@@ -877,9 +826,12 @@ function normalizeResultRow(rawResult: unknown): StoredRunResult {
   }
 }
 
-function parseResultExecutionSnapshot(resultRows: unknown[], resultId: string): RunbookExecutionRecord | null {
-  const row = resultRows.find((result) => asString(asObject(result).id) === resultId)
-  const executionSnapshotJson = asOptionalString(asObject(row).executionSnapshotJson)
+function parseResultExecutionSnapshot(
+  resultRowsById: Map<string, JsonObject>,
+  resultId: string,
+): RunbookExecutionRecord | null {
+  const row = resultRowsById.get(resultId)
+  const executionSnapshotJson = asOptionalString(row?.executionSnapshotJson)
   if (executionSnapshotJson !== undefined && executionSnapshotJson.length > 0) {
     return parseExecutionSnapshot(executionSnapshotJson)
   }
@@ -891,16 +843,21 @@ function normalizeResultTraceEntries(
   resultRows: unknown[],
   resultTraces: Record<string, ResultTraceMemory>,
 ): Record<string, ResultTraceMemory> {
+  const resultRowsById = new Map<string, JsonObject>()
+  for (const rawRow of resultRows) {
+    const row = asObject(rawRow)
+    const id = asString(row.id)
+    if (id.length > 0) resultRowsById.set(id, row)
+  }
+
   return Object.fromEntries(
-    Object.entries(resultTraces).map(([resultId, trace]) => {
-      return [
-        resultId,
-        {
-          ...trace,
-          execution: parseResultExecutionSnapshot(resultRows, resultId),
-        },
-      ]
-    }),
+    Object.entries(resultTraces).map(([resultId, trace]) => [
+      resultId,
+      {
+        ...trace,
+        execution: parseResultExecutionSnapshot(resultRowsById, resultId),
+      },
+    ]),
   )
 }
 
@@ -1059,7 +1016,6 @@ class DesktopStateStore {
    */
   private async replaceRunbooksForLegacyImport(runbooks: RunbookRecord[]): Promise<void> {
     await this.db.runbookAction.deleteMany({})
-    await this.db.runbookVersion.deleteMany({})
     await this.db.runbook.deleteMany({})
 
     for (const runbook of runbooks) {
@@ -1068,11 +1024,19 @@ class DesktopStateStore {
   }
 
   private async mergeRunbooksFromRenderer(runbooks: RunbookRecord[]): Promise<void> {
+    if (runbooks.length === 0) return
+
+    const existingRows = await this.db.runbook.findMany({
+      select: { id: true, updatedAt: true, deletedAt: true },
+    })
+    const existingById = new Map<string, DesktopStateRow>()
+    for (const row of existingRows) {
+      const id = asString(row.id)
+      if (id.length > 0) existingById.set(id, row)
+    }
+
     for (const runbook of runbooks) {
-      const matchingRunbooks = await this.db.runbook.findMany({
-        where: { id: runbook.id },
-      })
-      const existingRunbook = matchingRunbooks[0]
+      const existingRunbook = existingById.get(runbook.id)
 
       // Explicit deletion creates a tombstone. A stale renderer snapshot must
       // never recreate that row, even if it is newer than the deletion.
@@ -1101,6 +1065,7 @@ class DesktopStateStore {
         update: data,
         create: data,
       })
+      existingById.set(runbook.id, data)
 
       await this.db.runbookAction.deleteMany({
         where: { runbookId: runbook.id },
@@ -1179,7 +1144,9 @@ class DesktopStateStore {
     // source of truth for a run. Execution-backed rows are owned by the
     // execution service, so this sync must not delete them or overwrite the
     // columns it maintains (status, completedAt, executionSnapshotJson).
-    const existingRows = await this.db.investigationSession.findMany({})
+    const existingRows = await this.db.investigationSession.findMany({
+      select: { id: true, executionId: true },
+    })
     const ownedByExecution = new Set<string>()
     for (const row of existingRows) {
       const id = asString(row.id)
@@ -1351,7 +1318,7 @@ const INCIDENT_MESSAGE_PAGE_BYTES = 1024 * 1024
 const MESSAGE_BYTES_SQL = 'length(CAST("messageJson" AS BLOB))'
 
 /** A thread's newest messages before `before` (a sortOrder), in display order; `before` is the cursor for the next older page, or null at the start. */
-export async function loadIncidentThreadMessagePage(
+async function loadIncidentThreadMessagePage(
   db: Pick<DesktopStateDatabase, '$queryRawInWorker'>,
   threadId: string,
   before?: number,
@@ -1444,7 +1411,7 @@ export async function saveIncidentThreadMessages(
  * Appends messages after a thread's last stored message in one batch. Nothing
  * is deleted, so a renderer that has not loaded the history cannot drop it.
  */
-export async function appendIncidentThreadMessages(
+async function appendIncidentThreadMessages(
   db: Pick<DesktopStateDatabase, '$executeBatch'>,
   threadId: string,
   rawMessages: readonly unknown[],

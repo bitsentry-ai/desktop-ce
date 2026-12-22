@@ -8,7 +8,7 @@ import { getErrorMessage } from "../../shared/errors";
 import { SqliteErrorSourcesRepositoryAdapter, type ErrorSourceDatabase } from "./desktop-sqlite-error-sources.adapter";
 import { SqliteErrorIssuesRepositoryAdapter, type ErrorIssueDatabase } from "./desktop-sqlite-error-issues.adapter";
 import { SqliteErrorEventsRepositoryAdapter, type ErrorEventDatabase } from "./desktop-sqlite-error-events.adapter";
-import { ErrorSourceSyncService, type ErrorSourceSyncDatabase } from "./desktop-error-source-sync.service";
+import { ErrorSourceSyncService } from "./desktop-error-source-sync.service";
 import { SyncSchedulerService } from "./desktop-sync-scheduler.service";
 import type { DesktopOauthManagerService, DesktopOAuthSettingsDatabase } from "./desktop-oauth-manager";
 import type {
@@ -19,7 +19,6 @@ import type {
 } from "./desktop-error-sources.types";
 import type {
   DesktopPluginDataSourceSetupField,
-  DesktopPluginDataSourceRecord,
   DesktopPluginPersistedDataSourceSetup,
   DesktopPluginRuntimeService,
 } from "../plugins";
@@ -33,6 +32,13 @@ import {
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
 } from "./desktop-plugin-error-source-actions";
+import {
+  buildGenericPluginQueryInput,
+  buildPluginAuthFromSource,
+  readConfiguredStringArray as readStringArray,
+  readPluginIssueBatch,
+  readSourcePluginId,
+} from "./desktop-error-source-plugin-helpers";
 
 const INTERRUPTED_SYNC_MESSAGE =
   "Previous sync was interrupted before completion.";
@@ -103,24 +109,6 @@ const triggerSyncPayloadSchema = z
   .object({ id: z.string().optional() })
   .optional()
   .default({});
-const errorIssuesListPayloadSchema = z.object({
-  sourceId: z.string().min(1),
-  status: z.string().optional(),
-  level: z.string().optional(),
-  projectIdentifier: z.string().optional(),
-  environment: z.string().optional(),
-  limit: z.coerce.number().optional(),
-  offset: z.coerce.number().optional(),
-});
-const errorEventsListPayloadSchema = z.object({
-  sourceId: z.string().min(1),
-  issueId: z.string().optional(),
-  level: z.string().optional(),
-  search: z.string().optional(),
-  limit: z.coerce.number().optional(),
-  offset: z.coerce.number().optional(),
-});
-
 type DesktopOauthManagerServiceClass = new (
   db: DesktopOAuthSettingsDatabase,
   pluginRuntime?: DesktopPluginRuntimeService,
@@ -400,15 +388,6 @@ async function resolvePersistedPluginSetup(
   });
 }
 
-function readSourcePluginId(source: ErrorSource): string {
-  const pluginId = readPluginId(source.additionalMetadata?.pluginId);
-  if (pluginId !== undefined) {
-    return pluginId;
-  }
-
-  return source.sourceType;
-}
-
 function mergeErrorSourceAdditionalMetadata(
   additionalMetadata: JsonInputObject | null | undefined,
   pluginId: string | undefined,
@@ -456,22 +435,6 @@ function sanitizeErrorSourceConfiguration(
   const sanitized: JsonObject = { ...configuration };
   delete sanitized.oauthClientSecret;
   return sanitized;
-}
-
-function readStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (typeof item !== "string") {
-      return [];
-    }
-
-    const normalized = item.trim();
-    if (normalized.length === 0) {
-      return [];
-    }
-
-    return [normalized];
-  });
 }
 
 function readProbeRecord(value: unknown): JsonObject {
@@ -540,32 +503,6 @@ function readProbeProjects(
       ),
     };
   });
-}
-
-function readPluginConnectionIndexPattern(
-  configuration: ErrorSourceConfiguration,
-): string | undefined {
-  const indexPatterns = readStringArray(configuration.indexPatterns);
-  if (indexPatterns.length > 0) {
-    return indexPatterns.join(",");
-  }
-
-  return undefined;
-}
-
-function pluginSourceRecord(
-  source: ErrorSource,
-): DesktopPluginDataSourceRecord {
-  return {
-    id: source.id,
-    sourceType: source.sourceType,
-    name: source.name,
-    accessTokenRef: source.accessTokenRef,
-    refreshTokenRef: source.refreshTokenRef,
-    expiresAt: source.expiresAt,
-    grantedScopes: source.grantedScopes,
-    configuration: { ...source.configuration },
-  };
 }
 
 function buildUpdatedErrorSourceConfiguration(input: {
@@ -641,17 +578,6 @@ function buildTokenMetadataUpdate(
   return { credentialUpdate, tokenMetadataUpdate };
 }
 
-async function buildPluginAuthFromSource(
-  source: ErrorSource,
-  pluginRuntime: DesktopPluginRuntimeService,
-): Promise<JsonInputObject> {
-  const pluginId = readSourcePluginId(source);
-  return pluginRuntime.buildErrorSourceAuth({
-    pluginId,
-    source: pluginSourceRecord(source),
-  });
-}
-
 function buildPluginProbeAuth(input: {
   pluginRuntime: DesktopPluginRuntimeService;
   pluginId: string;
@@ -679,75 +605,18 @@ function readPluginIssueCount(data: unknown): number {
   return 0;
 }
 
-function readPluginIssueBatch(data: unknown): {
-      issues: unknown[];
-      hasMore: boolean;
-    } | null {
-  if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    return null;
-  }
-
-  const rawIssues = (data as { issues?: unknown }).issues;
-  if (!Array.isArray(rawIssues)) {
-    return null;
-  }
-
-  return {
-    issues: rawIssues,
-    hasMore: (data as { hasMore?: unknown }).hasMore === true,
-  };
-}
-
 function readUnknownArray(value: unknown): unknown[] {
-  if (Array.isArray(value)) {
-    return value;
-  }
-
-  return [];
+  return Array.isArray(value) ? value : [];
 }
 
 function readConfiguredOrganizationCount(
   configuration: ErrorSourceConfiguration,
 ): number {
-  if (readOptionalTrimmed(configuration.orgSlug) === undefined) {
-    return 0;
-  }
-
-  return 1;
+  return readOptionalTrimmed(configuration.orgSlug) === undefined ? 0 : 1;
 }
 
-function buildGenericPluginConnectionInput(
-  source: ErrorSource,
-) {
-  const input: JsonObject = {
-    query: "*",
-    limit: 1,
-    sourceId: source.id,
-    sourceName: source.name,
-    sourceType: source.sourceType,
-  };
-
-  const orgSlug = readOptionalTrimmed(source.configuration.orgSlug);
-  if (orgSlug !== undefined) {
-    input.orgSlug = orgSlug;
-  }
-
-  const projectIds = readStringArray(source.configuration.projectIds);
-  if (projectIds.length > 0) {
-    input.projectIds = projectIds;
-  }
-
-  const projectSlugs = readStringArray(source.configuration.projectSlugs);
-  if (projectSlugs.length > 0) {
-    input.projectSlugs = projectSlugs;
-  }
-
-  const indexPattern = readPluginConnectionIndexPattern(source.configuration);
-  if (indexPattern !== undefined) {
-    input.indexPattern = indexPattern;
-  }
-
-  return input;
+function buildGenericPluginConnectionInput(source: ErrorSource): JsonObject {
+  return buildGenericPluginQueryInput({ source, query: "*", limit: 1 });
 }
 
 function isMissingPluginAuthError(error: unknown): boolean {
@@ -789,7 +658,7 @@ export async function stopDesktopErrorSourcesSyncScheduler(): Promise<void> {
   await scheduler?.stop();
 }
 
-export type DesktopErrorSourcesDatabase = ErrorSourceDatabase & ErrorIssueDatabase & ErrorEventDatabase & ErrorSourceSyncDatabase & DesktopOAuthSettingsDatabase;
+export type DesktopErrorSourcesDatabase = ErrorSourceDatabase & ErrorIssueDatabase & ErrorEventDatabase & DesktopOAuthSettingsDatabase;
 
 export function createDesktopErrorSourcesHandlers(
   db: DesktopErrorSourcesDatabase,
@@ -807,7 +676,6 @@ export function createDesktopErrorSourcesHandlers(
   const credentialsStore = dependencies.credentialsStore;
   const oauthManager = new dependencies.OauthManagerService(db, pluginRuntime);
   const syncService = new ErrorSourceSyncService(
-    db,
     sourcesRepository,
     issuesRepository,
     eventsRepository,
@@ -952,15 +820,6 @@ export function createDesktopErrorSourcesHandlers(
         data: data.map((source) => toRendererErrorSource(source)),
         total: data.length,
       };
-    },
-
-    "errorSources:getOne": async (rawPayload: unknown) => {
-      const payload = idPayloadSchema.parse(rawPayload);
-      await syncRecovery;
-      const source = await sourcesRepository.findById(payload.id);
-      if (source === null)
-        throw new Error(`Error source ${payload.id} not found`);
-      return toRendererErrorSource(source);
     },
 
     "errorSources:create": async (rawPayload: unknown) => {
@@ -1390,39 +1249,6 @@ export function createDesktopErrorSourcesHandlers(
       }
       log.info("[error-sources] triggerSync:start all enabled sources");
       return syncService.syncAllEnabled();
-    },
-
-    "errorIssues:list": async (rawPayload: unknown) => {
-      const payload = errorIssuesListPayloadSchema.parse(rawPayload);
-      return issuesRepository.list({
-        sourceId: payload.sourceId,
-        status: payload.status,
-        level: payload.level,
-        projectIdentifier: payload.projectIdentifier,
-        environment: payload.environment,
-        limit: payload.limit,
-        offset: payload.offset,
-      });
-    },
-
-    "errorEvents:list": async (rawPayload: unknown) => {
-      const payload = errorEventsListPayloadSchema.parse(rawPayload);
-      return eventsRepository.list({
-        sourceId: payload.sourceId,
-        issueId: payload.issueId,
-        level: payload.level,
-        search: payload.search,
-        limit: payload.limit,
-        offset: payload.offset,
-      });
-    },
-
-    "errorEvents:getOne": async (rawPayload: unknown) => {
-      const payload = idPayloadSchema.parse(rawPayload);
-      const event = await eventsRepository.findById(payload.id);
-      if (event === null)
-        throw new Error(`Error event ${payload.id} not found`);
-      return event;
     },
   };
 }

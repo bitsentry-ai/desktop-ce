@@ -16,7 +16,6 @@ describe('DesktopShutdownCoordinator', () => {
       closeSentry: vi.fn(() => { calls.push('sentry') }),
       destroyRunbookExecution: vi.fn(() => { calls.push('runbook-execution') }),
       stopErrorSourceSync: vi.fn(() => { calls.push('error-source-sync') }),
-      stopJobRuntime: vi.fn(() => { calls.push('job-runtime') }),
       closeDatabase: vi.fn(async () => {
         calls.push('database')
         await databaseClosed
@@ -40,7 +39,6 @@ describe('DesktopShutdownCoordinator', () => {
       'sentry',
       'runbook-execution',
       'error-source-sync',
-      'job-runtime',
       'database',
     ])
 
@@ -58,7 +56,6 @@ describe('DesktopShutdownCoordinator', () => {
       closeSentry: vi.fn(),
       destroyRunbookExecution: vi.fn(),
       stopErrorSourceSync: vi.fn(),
-      stopJobRuntime: vi.fn(),
       closeDatabase: vi.fn(),
     }
     const coordinator = new DesktopShutdownCoordinator(actions)
@@ -88,7 +85,6 @@ describe('DesktopShutdownCoordinator', () => {
       closeSentry: vi.fn(),
       destroyRunbookExecution: vi.fn(),
       stopErrorSourceSync: vi.fn(),
-      stopJobRuntime: vi.fn(),
       closeDatabase: vi.fn(),
       onShutdownError,
     }

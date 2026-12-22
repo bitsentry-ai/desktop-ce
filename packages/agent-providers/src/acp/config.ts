@@ -1,13 +1,9 @@
-import { asRecord, asString, type JsonObject, type McpServerConfig } from '../types.js'
+import { asArray, asRecord, asString, type JsonObject, type McpServerConfig } from '../types.js'
 import type {
   AcpAgentCapabilities,
   AcpConfigOption,
   AcpConfigOptionChoice,
 } from './types.js'
-
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
-}
 
 function parseOptionChoice(raw: unknown): AcpConfigOptionChoice | null {
   if (typeof raw === 'string') {

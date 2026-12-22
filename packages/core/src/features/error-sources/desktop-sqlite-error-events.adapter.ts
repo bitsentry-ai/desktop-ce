@@ -1,7 +1,7 @@
 import type { JsonObject } from "../../shared/json";
 import { randomUUID } from 'crypto'
-import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
-import type { ErrorEvent, ErrorEventQuery } from './desktop-error-sources.types'
+import type { DbClient, DbRow } from '../desktop/desktop-database-client'
+import type { ErrorEvent } from './desktop-error-sources.types'
 import {
   nullableJsonRecordArraySchema,
   nullableJsonRecordSchema,
@@ -40,90 +40,89 @@ export interface UpsertErrorEventInput {
 }
 
 export interface ErrorEventDatabase {
-  errorEvent: Pick<DbClient["errorEvent"], "create" | "findUnique" | "findMany" | "update" | "count">;
+  errorEvent: Pick<DbClient["errorEvent"], "upsert">;
+  $executeBatch?: DbClient["$executeBatch"];
 }
+
+const UPSERT_ERROR_EVENT_SQL = `INSERT INTO "ErrorEvent" (
+  "id", "sourceId", "issueId", "externalEventId", "timestamp", "message",
+  "exceptionType", "exceptionValue", "exceptionMechanism", "stacktrace",
+  "inAppFrames", "tags", "contexts", "userContext", "requestContext",
+  "environment", "release", "serverName", "traceId", "requestId",
+  "transactionName", "additionalMetadata", "createdAt", "updatedAt"
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT("sourceId", "externalEventId") DO UPDATE SET
+  "issueId" = excluded."issueId",
+  "timestamp" = excluded."timestamp",
+  "message" = excluded."message",
+  "exceptionType" = excluded."exceptionType",
+  "exceptionValue" = excluded."exceptionValue",
+  "exceptionMechanism" = excluded."exceptionMechanism",
+  "stacktrace" = excluded."stacktrace",
+  "inAppFrames" = excluded."inAppFrames",
+  "tags" = excluded."tags",
+  "contexts" = excluded."contexts",
+  "userContext" = excluded."userContext",
+  "requestContext" = excluded."requestContext",
+  "environment" = excluded."environment",
+  "release" = excluded."release",
+  "serverName" = excluded."serverName",
+  "traceId" = excluded."traceId",
+  "requestId" = excluded."requestId",
+  "transactionName" = excluded."transactionName",
+  "additionalMetadata" = excluded."additionalMetadata",
+  "updatedAt" = excluded."updatedAt"`
 
 export class SqliteErrorEventsRepositoryAdapter {
   constructor(private readonly db: ErrorEventDatabase) {}
 
   async upsert(input: UpsertErrorEventInput): Promise<ErrorEvent> {
-    const existing = await this.db.errorEvent.findUnique({
-      where: {
-        sourceId: input.sourceId,
-        externalEventId: input.externalEventId,
-      },
-    })
-
     const eventData = this.toEventData(input)
-
-    let row: SqliteRow
-    if (existing !== null) {
-      row = await this.db.errorEvent.update({
-        where: { id: existing.id },
-        data: eventData,
-      })
-    } else {
-      row = await this.db.errorEvent.create({
-        data: {
-          id: randomUUID(),
-          ...eventData,
-        },
-      })
-    }
-
-    return this.toDomain(row)
-  }
-
-  async findById(id: string): Promise<ErrorEvent | null> {
-    const row = await this.db.errorEvent.findUnique({ where: { id } })
-    if (row === null) {
-      return null
-    }
-
-    return this.toDomain(row)
-  }
-
-  async list(query: ErrorEventQuery): Promise<{ data: ErrorEvent[]; total: number }> {
-    const take = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 50)))
-    const skip = Math.max(0, Math.trunc(query.offset ?? 0))
-    const where: WhereInput = { sourceId: query.sourceId }
-    if (query.issueId !== undefined && query.issueId.length > 0) {
-      where.issueId = query.issueId
-    }
-    const keyword = this.normalizeSearch(query.search)
-
-    if (keyword.length === 0) {
-      const [rows, total] = await Promise.all([
-        this.db.errorEvent.findMany({
-          where,
-          orderBy: { timestamp: 'desc' },
-          take,
-          skip,
-        }),
-        this.db.errorEvent.count({ where }),
-      ])
-
-      return {
-        data: rows.map((row) => this.toDomain(row)),
-        total,
-      }
-    }
-
-    const rows = await this.db.errorEvent.findMany({
-      where,
-      orderBy: { timestamp: 'desc' },
-      take: 1000,
-      skip: 0,
+    const row = await this.db.errorEvent.upsert({
+      where: { sourceId: input.sourceId, externalEventId: input.externalEventId },
+      update: eventData,
+      create: { id: randomUUID(), ...eventData },
     })
+    return this.toDomain(row)
+  }
 
-    const filtered = rows
-      .map((row) => this.toDomain(row))
-      .filter((row: ErrorEvent) => this.matchesSearchKeyword(row, keyword))
-
-    return {
-      data: filtered.slice(skip, skip + take),
-      total: filtered.length,
+  async upsertMany(inputs: readonly UpsertErrorEventInput[]): Promise<void> {
+    if (inputs.length === 0) return
+    if (this.db.$executeBatch === undefined) {
+      for (const input of inputs) await this.upsert(input)
+      return
     }
+    const now = new Date().toISOString()
+    const statements = inputs.map((input) => ({
+      sql: UPSERT_ERROR_EVENT_SQL,
+      parameters: [
+        randomUUID(),
+        input.sourceId,
+        input.issueId,
+        input.externalEventId,
+        input.timestamp,
+        sqliteNullableValue(input.message),
+        sqliteNullableValue(input.exceptionType),
+        sqliteNullableValue(input.exceptionValue),
+        sqliteJsonText(input.exceptionMechanism),
+        sqliteJsonText(input.stacktrace),
+        sqliteJsonArrayText(input.inAppFrames),
+        sqliteJsonText(input.tags),
+        sqliteJsonText(input.contexts),
+        sqliteJsonText(input.userContext),
+        sqliteJsonText(input.requestContext),
+        sqliteNullableValue(input.environment),
+        sqliteNullableValue(input.release),
+        sqliteNullableValue(input.serverName),
+        sqliteNullableValue(input.traceId),
+        sqliteNullableValue(input.requestId),
+        sqliteNullableValue(input.transactionName),
+        sqliteJsonText(input.additionalMetadata),
+        now,
+        now,
+      ],
+    }))
+    await this.db.$executeBatch(statements)
   }
 
   private toDomain(row: SqliteRow): ErrorEvent {
@@ -183,35 +182,5 @@ export class SqliteErrorEventsRepositoryAdapter {
       transactionName: sqliteNullableValue(input.transactionName),
       additionalMetadata: sqliteJsonText(input.additionalMetadata),
     }
-  }
-
-  private matchesSearchKeyword(row: ErrorEvent, keyword: string): boolean {
-    return this.searchHaystack(row).includes(keyword)
-  }
-
-  private searchHaystack(row: ErrorEvent): string {
-    return [
-      row.externalEventId,
-      row.message,
-      row.exceptionType,
-      row.exceptionValue,
-      row.environment,
-      row.release,
-      row.serverName,
-      row.transactionName,
-      row.traceId,
-      row.requestId,
-    ]
-      .map((value) => sqliteNullableValue(value) ?? '')
-      .join(' ')
-      .toLowerCase()
-  }
-
-  private normalizeSearch(search: string | undefined): string {
-    if (search !== undefined) {
-      return search.trim().toLowerCase()
-    }
-
-    return ''
   }
 }

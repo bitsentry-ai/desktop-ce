@@ -1,7 +1,7 @@
 import type { JsonObject } from "../../shared/json";
 import { randomUUID } from 'crypto'
-import type { DbClient, DbRow, WhereInput } from '../desktop/desktop-database-client'
-import type { ErrorIssue, ErrorIssueQuery } from './desktop-error-sources.types'
+import type { DbClient, DbRow } from '../desktop/desktop-database-client'
+import type { ErrorIssue } from './desktop-error-sources.types'
 import {
   nullableJsonRecordSchema,
   parseSqliteJson,
@@ -40,75 +40,107 @@ export interface UpsertErrorIssueInput {
 }
 
 export interface ErrorIssueDatabase {
-  errorIssue: Pick<DbClient["errorIssue"], "create" | "findUnique" | "findMany" | "update" | "count">;
+  errorIssue: Pick<DbClient["errorIssue"], "upsert">;
+  $batchSync?: DbClient["$batchSync"];
+  $queryRaw?: DbClient["$queryRaw"];
+}
+
+const UPSERT_ERROR_ISSUE_SQL = `INSERT INTO "ErrorIssue" (
+  "id", "sourceId", "externalIssueId", "externalShortId", "title", "culprit",
+  "type", "metadata", "projectIdentifier", "level", "status", "isUnhandled",
+  "firstSeen", "lastSeen", "eventCount", "userCount", "tags", "environment",
+  "release", "platform", "additionalMetadata", "createdAt", "updatedAt"
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT("sourceId", "externalIssueId") DO UPDATE SET
+  "externalShortId" = excluded."externalShortId",
+  "title" = excluded."title",
+  "culprit" = excluded."culprit",
+  "type" = excluded."type",
+  "metadata" = excluded."metadata",
+  "projectIdentifier" = excluded."projectIdentifier",
+  "level" = excluded."level",
+  "status" = excluded."status",
+  "isUnhandled" = excluded."isUnhandled",
+  "firstSeen" = excluded."firstSeen",
+  "lastSeen" = excluded."lastSeen",
+  "eventCount" = excluded."eventCount",
+  "userCount" = excluded."userCount",
+  "tags" = excluded."tags",
+  "environment" = excluded."environment",
+  "release" = excluded."release",
+  "platform" = excluded."platform",
+  "additionalMetadata" = excluded."additionalMetadata",
+  "updatedAt" = excluded."updatedAt"
+RETURNING "id", "sourceId", "externalIssueId", "externalShortId", "title", "culprit",
+  "type", "metadata", "projectIdentifier", "level", "status", "isUnhandled",
+  "firstSeen", "lastSeen", "eventCount", "userCount", "tags", "environment",
+  "release", "platform", "additionalMetadata", "diagnosisStatus",
+  "diagnosisResult", "createdAt", "updatedAt"`
+
+function toSqliteBooleanParam(value: boolean | null | undefined): number | null {
+  if (value === null || value === undefined) return null
+  return value ? 1 : 0
 }
 
 export class SqliteErrorIssuesRepositoryAdapter {
   constructor(private readonly db: ErrorIssueDatabase) {}
 
   async upsert(input: UpsertErrorIssueInput): Promise<ErrorIssue> {
-    const existing = await this.db.errorIssue.findUnique({
-      where: {
-        sourceId: input.sourceId,
-        externalIssueId: input.externalIssueId,
-      },
-    })
-
     const issueData = this.toIssueData(input)
-
-    if (existing !== null) {
-      const row = await this.db.errorIssue.update({
-        where: { id: existing.id },
-        data: issueData,
-      })
-      return this.toDomain(row)
-    }
-
-    const row = await this.db.errorIssue.create({
-      data: {
-        id: randomUUID(),
-        ...issueData,
-      },
+    const row = await this.db.errorIssue.upsert({
+      where: { sourceId: input.sourceId, externalIssueId: input.externalIssueId },
+      update: issueData,
+      create: { id: randomUUID(), ...issueData },
     })
-
     return this.toDomain(row)
   }
 
-  async findById(id: string): Promise<ErrorIssue | null> {
-    const row = await this.db.errorIssue.findUnique({ where: { id } })
-    if (row === null) {
-      return null
+  async upsertMany(inputs: readonly UpsertErrorIssueInput[]): Promise<ErrorIssue[]> {
+    if (inputs.length === 0) return []
+    const db = this.db
+    if (db.$batchSync === undefined || db.$queryRaw === undefined) {
+      const results: ErrorIssue[] = []
+      for (const input of inputs) results.push(await this.upsert(input))
+      return results
     }
-
-    return this.toDomain(row)
-  }
-
-  async list(query: ErrorIssueQuery): Promise<{ data: ErrorIssue[]; total: number }> {
-    const where = {
-      sourceId: query.sourceId,
-    }
-    this.addIssueFilter(where, 'status', query.status)
-    this.addIssueFilter(where, 'level', query.level)
-    this.addIssueFilter(where, 'projectIdentifier', query.projectIdentifier)
-    this.addIssueFilter(where, 'environment', query.environment)
-
-    const take = Math.max(1, Math.min(200, Math.trunc(query.limit ?? 50)))
-    const skip = Math.max(0, Math.trunc(query.offset ?? 0))
-
-    const [rows, total] = await Promise.all([
-      this.db.errorIssue.findMany({
-        where,
-        orderBy: { lastSeen: 'desc' },
-        take,
-        skip,
-      }),
-      this.db.errorIssue.count({ where }),
-    ])
-
-    return {
-      data: rows.map((row) => this.toDomain(row)),
-      total,
-    }
+    const queryRaw = db.$queryRaw.bind(db)
+    const now = new Date().toISOString()
+    const rowPromises = await db.$batchSync(() =>
+      inputs.map((input) =>
+        queryRaw<SqliteRow>(
+          UPSERT_ERROR_ISSUE_SQL,
+          randomUUID(),
+          input.sourceId,
+          input.externalIssueId,
+          sqliteNullableValue(input.externalShortId),
+          input.title,
+          sqliteNullableValue(input.culprit),
+          sqliteNullableValue(input.type),
+          sqliteJsonText(input.metadata),
+          sqliteNullableValue(input.projectIdentifier),
+          input.level,
+          input.status,
+          toSqliteBooleanParam(input.isUnhandled),
+          input.firstSeen,
+          input.lastSeen,
+          input.eventCount,
+          sqliteNullableValue(input.userCount),
+          sqliteJsonText(input.tags),
+          sqliteNullableValue(input.environment),
+          sqliteNullableValue(input.release),
+          sqliteNullableValue(input.platform),
+          sqliteJsonText(input.additionalMetadata),
+          now,
+          now,
+        ),
+      ),
+    )
+    const rowLists = await Promise.all(rowPromises)
+    return rowLists.map((rows) => {
+      const row = rows[0]
+      if (row === undefined) throw new Error('errorIssue.upsertMany failed to return row')
+      return this.toDomain(row)
+    })
   }
 
   private toDomain(row: SqliteRow): ErrorIssue {
@@ -168,17 +200,5 @@ export class SqliteErrorIssuesRepositoryAdapter {
       platform: sqliteNullableValue(input.platform),
       additionalMetadata: sqliteJsonText(input.additionalMetadata),
     }
-  }
-
-  private addIssueFilter(
-    where: WhereInput,
-    key: 'status' | 'level' | 'projectIdentifier' | 'environment',
-    value: string | undefined,
-  ): void {
-    if (value === undefined || value.length === 0) {
-      return
-    }
-
-    where[key] = value
   }
 }

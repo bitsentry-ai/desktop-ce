@@ -1,6 +1,13 @@
 import { randomUUID } from "crypto";
 import type { DbClient, DbRow } from "../desktop/desktop-database-client";
-import { isJsonInputObject, isJsonObject, type JsonInputObject } from "../../shared/json";
+import { isJsonObject, type JsonInputObject } from "../../shared/json";
+import {
+  asIsoString,
+  asJsonInputObject as asObject,
+  asOptionalString,
+  asString,
+  safeJsonParse,
+} from "../../shared/values";
 import {
   SqliteErrorSourcesRepositoryAdapter,
   type ErrorSourceDatabase,
@@ -79,49 +86,27 @@ export interface DesktopRunbookStoreDatabase extends ErrorSourceDatabase {
   $executeRawUnsafe(query: string): Promise<null>;
 }
 
+interface TransactionalStoreDatabase {
+  $transaction<T>(operation: () => Promise<T>): Promise<T>;
+}
+
+function hasDatabaseTransaction(
+  db: DesktopRunbookStoreDatabase,
+): db is DesktopRunbookStoreDatabase & TransactionalStoreDatabase {
+  return "$transaction" in db && typeof (db as Partial<TransactionalStoreDatabase>).$transaction === "function";
+}
+
 export interface DesktopRunbookStoreGlobalVariablesService {
   list(): Promise<GlobalVariable[]>;
   create(input: GlobalVariableInput): Promise<GlobalVariable>;
 }
 
-function asObject(value: unknown): JsonInputObject {
-  if (isJsonInputObject(value)) {
-    return value;
-  }
-
-  return {};
-}
-
-function asString(value: unknown, fallback = ""): string {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  return fallback;
-}
-
-function asOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  return value;
-}
-
 function serializeOptionalJson(value: unknown): string | null {
-  if (value === undefined) {
-    return null;
-  }
-
-  return JSON.stringify(value);
+  return value === undefined ? null : JSON.stringify(value);
 }
 
 function warningsForResult(warnings: Set<string>): string[] | undefined {
-  if (warnings.size === 0) {
-    return undefined;
-  }
-
-  return [...warnings];
+  return warnings.size === 0 ? undefined : [...warnings];
 }
 
 function normalizeImportedFingerprintLlmProviderKey(
@@ -484,185 +469,84 @@ function buildRunbookFingerprint(
   );
 }
 
-function asIsoString(value: unknown): string {
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = new Date(value);
-    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
-  }
-  return new Date().toISOString();
+function parseJsonOrValue<T>(value: unknown, normalize: (v: unknown) => T | undefined): T | undefined {
+  if (typeof value === "string") return normalize(safeJsonParse<unknown>(value, undefined));
+  return normalize(value);
 }
 
 function normalizeRunbookHeaders(
   value: unknown,
 ): RunbookHttpHeader[] | undefined {
   if (!Array.isArray(value)) return undefined;
-
-  const headers = value
-    .map((item) => {
-      const header = asObject(item);
-      const key = asString(header.key).trim();
-      if (key.length === 0) return null;
-
-      return {
-        key,
-        value: asString(header.value),
-      };
-    })
-    .filter((item): item is RunbookHttpHeader => item !== null);
-
-  if (headers.length === 0) {
-    return undefined;
+  const headers: RunbookHttpHeader[] = [];
+  for (const item of value) {
+    const header = asObject(item);
+    const key = asString(header.key).trim();
+    if (key.length > 0) headers.push({ key, value: asString(header.value) });
   }
-
-  return headers;
+  return headers.length === 0 ? undefined : headers;
 }
 
 function parseRunbookHeaders(value: unknown): RunbookHttpHeader[] | undefined {
-  if (Array.isArray(value)) {
-    return normalizeRunbookHeaders(value);
-  }
+  return parseJsonOrValue(value, normalizeRunbookHeaders);
+}
 
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return undefined;
+function normalizeRunbookParameter(item: unknown): RunbookActionParameter | null {
+  const parameter = asObject(item);
+  const key = asString(parameter.key).trim();
+  if (key.length === 0) return null;
+  const trimmedLabel = asString(parameter.label, key).trim();
+  const secure = parameter.secure === true;
+  const normalized: RunbookActionParameter = {
+    id: asString(parameter.id, key),
+    key,
+    label: trimmedLabel.length > 0 ? trimmedLabel : key,
+  };
+  if (typeof parameter.description === "string") normalized.description = parameter.description;
+  if (typeof parameter.defaultValue === "string" && !secure) normalized.defaultValue = parameter.defaultValue;
+  if (typeof parameter.required === "boolean") normalized.required = parameter.required;
+  if (secure) normalized.secure = true;
+  if (parameter.raw === true) normalized.raw = true;
+  if (Array.isArray(parameter.allowedValues)) {
+    const allowed = parameter.allowedValues.filter((entry): entry is string => typeof entry === "string");
+    if (allowed.length > 0) normalized.allowedValues = allowed;
   }
-
-  try {
-    return normalizeRunbookHeaders(JSON.parse(value));
-  } catch {
-    return undefined;
-  }
+  if (typeof parameter.pattern === "string" && parameter.pattern.length > 0) normalized.pattern = parameter.pattern;
+  return normalized;
 }
 
 function normalizeRunbookParameters(
   value: unknown,
 ): RunbookActionParameter[] | undefined {
   if (!Array.isArray(value)) return undefined;
-
-  const parameters = value.flatMap((item): RunbookActionParameter[] => {
-    const parameter = asObject(item);
-    const key = asString(parameter.key).trim();
-    if (key.length === 0) return [];
-
-    let label = asString(parameter.label, key).trim();
-    if (label.length === 0) {
-      label = key;
-    }
-    const secure = parameter.secure === true;
-    const normalizedParameter: RunbookActionParameter = {
-      id: asString(parameter.id, key),
-      key,
-      label,
-    };
-
-    if (typeof parameter.description === "string") {
-      normalizedParameter.description = parameter.description;
-    }
-
-    if (typeof parameter.defaultValue === "string" && !secure) {
-      normalizedParameter.defaultValue = parameter.defaultValue;
-    }
-
-    if (typeof parameter.required === "boolean") {
-      normalizedParameter.required = parameter.required;
-    }
-
-    if (secure) {
-      normalizedParameter.secure = true;
-    }
-
-    if (parameter.raw === true) {
-      normalizedParameter.raw = true;
-    }
-
-    if (Array.isArray(parameter.allowedValues)) {
-      const allowedValues = parameter.allowedValues.filter(
-        (entry): entry is string => typeof entry === "string",
-      );
-      if (allowedValues.length > 0) {
-        normalizedParameter.allowedValues = allowedValues;
-      }
-    }
-
-    if (typeof parameter.pattern === "string" && parameter.pattern.length > 0) {
-      normalizedParameter.pattern = parameter.pattern;
-    }
-
-    return [normalizedParameter];
-  });
-
-  if (parameters.length === 0) {
-    return undefined;
-  }
-
-  return parameters;
+  const parameters = value
+    .map(normalizeRunbookParameter)
+    .filter((entry): entry is RunbookActionParameter => entry !== null);
+  return parameters.length === 0 ? undefined : parameters;
 }
 
-function parseRunbookParameters(
-  value: unknown,
-): RunbookActionParameter[] | undefined {
-  if (Array.isArray(value)) {
-    return normalizeRunbookParameters(value);
-  }
-
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return undefined;
-  }
-
-  try {
-    return normalizeRunbookParameters(JSON.parse(value));
-  } catch {
-    return undefined;
-  }
+function parseRunbookParameters(value: unknown): RunbookActionParameter[] | undefined {
+  return parseJsonOrValue(value, normalizeRunbookParameters);
 }
 
-function normalizeRunbookLogFilter(
-  value: unknown,
-): LogFilterConfig | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-
+function normalizeRunbookLogFilter(value: unknown): LogFilterConfig | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
   const parsed = logFilterConfigSchema.safeParse(value);
-  if (!parsed.success) {
-    return undefined;
-  }
-
-  return parsed.data;
+  return parsed.success ? parsed.data : undefined;
 }
 
 function parseRunbookLogFilter(value: unknown): LogFilterConfig | undefined {
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return normalizeRunbookLogFilter(value);
-  }
-
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return undefined;
-  }
-
-  try {
-    return normalizeRunbookLogFilter(JSON.parse(value));
-  } catch {
-    return undefined;
-  }
+  return parseJsonOrValue(value, normalizeRunbookLogFilter);
 }
 
 function parseRunbookLlmProviderKey(value: unknown): RunbookLlmProviderKey | undefined {
   const parsed = runbookLlmProviderKeySchema.safeParse(value);
-  if (!parsed.success) {
-    return undefined;
-  }
-
-  return parsed.data;
+  return parsed.success ? parsed.data : undefined;
 }
 
 function parseRunbookHttpMethod(value: unknown): RunbookHttpMethod | undefined {
   const parsed = runbookHttpMethodSchema.safeParse(value);
-  if (!parsed.success) {
-    return undefined;
-  }
-
-  return parsed.data;
+  return parsed.success ? parsed.data : undefined;
 }
 
 function isTelemetryActionType(type: RunbookActionType): boolean {
@@ -787,52 +671,36 @@ function parseTelemetryConfig(
   }
 }
 
-function serializeRunbookActionBody(
-  action: DesktopRunbookActionRecord,
-): string | null {
-  if (action.type === "plugin") {
-    return action.pluginInput ?? null;
+function serializeActionBody(action: DesktopRunbookActionRecord): string | null {
+  if (action.type === "plugin") return action.pluginInput ?? null;
+  if (isTelemetryActionType(action.type) && action.telemetryConfig !== undefined) {
+    return JSON.stringify(action.telemetryConfig);
   }
-
-  if (isTelemetryActionType(action.type)) {
-    if (action.telemetryConfig !== undefined) {
-      return JSON.stringify(action.telemetryConfig);
-    }
-
-    return action.body ?? null;
-  }
-
   return action.body ?? null;
 }
 
-function serializeStoredRunbookActionUrl(
+function toStoredRunbookActionData(
   action: DesktopRunbookActionRecord,
-): string | null {
-  if (action.type === "plugin") {
-    return action.pluginAuth ?? null;
-  }
-
-  return action.url ?? null;
-}
-
-function serializeStoredRunbookActionQuery(
-  action: DesktopRunbookActionRecord,
-): string | null {
-  if (action.type === "plugin") {
-    return action.pluginActionId ?? null;
-  }
-
-  return action.query ?? null;
-}
-
-function serializeStoredRunbookActionSourceId(
-  action: DesktopRunbookActionRecord,
-): string | null {
-  if (action.type === "plugin") {
-    return action.pluginId ?? null;
-  }
-
-  return action.sourceId ?? null;
+  now: string,
+): DbRow {
+  const isPlugin = action.type === "plugin";
+  return {
+    type: action.type,
+    title: action.title,
+    command: action.command ?? null,
+    prompt: action.prompt ?? null,
+    llmProviderKey: action.llmProviderKey ?? null,
+    llmModel: action.llmModel ?? null,
+    url: isPlugin ? (action.pluginAuth ?? null) : (action.url ?? null),
+    method: action.method ?? null,
+    headersJson: action.headers !== undefined && action.headers.length > 0 ? JSON.stringify(action.headers) : null,
+    body: serializeActionBody(action),
+    query: isPlugin ? (action.pluginActionId ?? null) : (action.query ?? null),
+    sourceId: isPlugin ? (action.pluginId ?? null) : (action.sourceId ?? null),
+    parametersJson: action.parameters !== undefined && action.parameters.length > 0 ? JSON.stringify(action.parameters) : null,
+    logFilterJson: serializeOptionalJson(action.logFilter),
+    updatedAt: now,
+  };
 }
 
 function createEmptyActionTypeCounts(): DesktopRunbookContext["summary"]["actionTypeCounts"] {
@@ -849,117 +717,36 @@ function createEmptyActionTypeCounts(): DesktopRunbookContext["summary"]["action
   };
 }
 
-function copySharedRunbookActionFields(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): void {
-  if (action.parameters !== undefined && action.parameters.length > 0) {
-    target.parameters = action.parameters;
-  }
+type ActionFieldCopier = (target: DesktopRunbookActionRecord, action: DesktopRunbookActionRecord) => void;
 
-  if (action.logFilter !== undefined) {
-    target.logFilter = action.logFilter;
-  }
-}
-
-function sanitizeShellRunbookAction(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): DesktopRunbookActionRecord {
-  if (typeof action.command === "string") {
-    target.command = action.command;
-  }
-  return target;
-}
-
-function sanitizeLlmRunbookAction(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): DesktopRunbookActionRecord {
-  if (typeof action.prompt === "string") {
-    target.prompt = action.prompt;
-  }
-  if (typeof action.llmProviderKey === "string") {
-    target.llmProviderKey = action.llmProviderKey;
-  }
-  if (typeof action.llmModel === "string") {
-    target.llmModel = action.llmModel;
-  }
-  return target;
-}
-
-function sanitizeHttpRunbookAction(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): DesktopRunbookActionRecord {
-  if (typeof action.url === "string") {
-    target.url = action.url;
-  }
-  if (action.method !== undefined) {
-    target.method = action.method;
-  }
-  if (action.headers !== undefined && action.headers.length > 0) {
-    target.headers = action.headers;
-  }
-  if (typeof action.body === "string") {
-    target.body = action.body;
-  }
-  return target;
-}
-
-function sanitizePluginRunbookAction(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): DesktopRunbookActionRecord {
-  if (typeof action.pluginId === "string") {
-    target.pluginId = action.pluginId;
-  }
-  if (typeof action.pluginActionId === "string") {
-    target.pluginActionId = action.pluginActionId;
-  }
-  if (typeof action.pluginInput === "string") {
-    target.pluginInput = action.pluginInput;
-  }
-  if (
-    typeof action.pluginAuth === "string" &&
-    action.pluginAuth.trim().length > 0
-  ) {
-    target.pluginAuth = action.pluginAuth;
-  }
-  return target;
-}
-
-function sanitizeExternalSourceRunbookAction(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): DesktopRunbookActionRecord {
-  if (typeof action.query === "string") {
-    target.query = action.query;
-  }
-  if (typeof action.sourceId === "string") {
-    target.sourceId = action.sourceId;
-  }
-  return target;
-}
-
-function sanitizeTelemetryRunbookAction(
-  target: DesktopRunbookActionRecord,
-  action: DesktopRunbookActionRecord,
-): DesktopRunbookActionRecord {
-  if (typeof action.body === "string") {
-    target.body = action.body;
-  }
-  if (typeof action.query === "string") {
-    target.query = action.query;
-  }
-  if (typeof action.sourceId === "string") {
-    target.sourceId = action.sourceId;
-  }
-  if (action.telemetryConfig !== undefined) {
-    target.telemetryConfig = action.telemetryConfig;
-  }
-  return target;
-}
+const SANITIZE_ACTION_COPIERS: Partial<Record<RunbookActionType, ActionFieldCopier>> = {
+  shell: (target, action) => {
+    if (typeof action.command === "string") target.command = action.command;
+  },
+  llm: (target, action) => {
+    if (typeof action.prompt === "string") target.prompt = action.prompt;
+    if (typeof action.llmProviderKey === "string") target.llmProviderKey = action.llmProviderKey;
+    if (typeof action.llmModel === "string") target.llmModel = action.llmModel;
+  },
+  http: (target, action) => {
+    if (typeof action.url === "string") target.url = action.url;
+    if (action.method !== undefined) target.method = action.method;
+    if (action.headers !== undefined && action.headers.length > 0) target.headers = action.headers;
+    if (typeof action.body === "string") target.body = action.body;
+  },
+  plugin: (target, action) => {
+    if (typeof action.pluginId === "string") target.pluginId = action.pluginId;
+    if (typeof action.pluginActionId === "string") target.pluginActionId = action.pluginActionId;
+    if (typeof action.pluginInput === "string") target.pluginInput = action.pluginInput;
+    if (typeof action.pluginAuth === "string" && action.pluginAuth.trim().length > 0) {
+      target.pluginAuth = action.pluginAuth;
+    }
+  },
+  external_source: (target, action) => {
+    if (typeof action.query === "string") target.query = action.query;
+    if (typeof action.sourceId === "string") target.sourceId = action.sourceId;
+  },
+};
 
 function sanitizeRunbookAction(
   action: DesktopRunbookActionRecord,
@@ -969,29 +756,22 @@ function sanitizeRunbookAction(
     type: action.type,
     title: action.title,
   };
-  copySharedRunbookActionFields(sanitized, action);
+  if (action.parameters !== undefined && action.parameters.length > 0) sanitized.parameters = action.parameters;
+  if (action.logFilter !== undefined) sanitized.logFilter = action.logFilter;
 
-  switch (action.type) {
-    case "shell":
-      return sanitizeShellRunbookAction(sanitized, action);
-    case "llm":
-      return sanitizeLlmRunbookAction(sanitized, action);
-    case "http":
-      return sanitizeHttpRunbookAction(sanitized, action);
-    case "plugin":
-      return sanitizePluginRunbookAction(sanitized, action);
-    case "external_source":
-      return sanitizeExternalSourceRunbookAction(sanitized, action);
-    case "telemetry_existing_entry":
-    case "data_source_query":
-    case "telemetry_ingest":
-    case "diagnosis":
-      return sanitizeTelemetryRunbookAction(sanitized, action);
-    default:
-      throw new Error(
-        `Unsupported runbook action type: ${String(action.type)}`,
-      );
+  const copier = SANITIZE_ACTION_COPIERS[action.type];
+  if (copier !== undefined) {
+    copier(sanitized, action);
+    return sanitized;
   }
+  if (isTelemetryActionType(action.type)) {
+    if (typeof action.body === "string") sanitized.body = action.body;
+    if (typeof action.query === "string") sanitized.query = action.query;
+    if (typeof action.sourceId === "string") sanitized.sourceId = action.sourceId;
+    if (action.telemetryConfig !== undefined) sanitized.telemetryConfig = action.telemetryConfig;
+    return sanitized;
+  }
+  throw new Error(`Unsupported runbook action type: ${String(action.type)}`);
 }
 
 function assertValidAction(action: DesktopRunbookActionRecord): void {
@@ -1127,67 +907,48 @@ function toRunbookRecord(
 
 type RunbookActionPayload = DesktopRunbookContext["actions"][number]["payload"];
 
-function applySharedActionPayload(action: DesktopRunbookActionRecord, payload: RunbookActionPayload): void {
-  if (action.parameters !== undefined && action.parameters.length > 0) payload.parameters = action.parameters;
-  if (action.logFilter !== undefined) payload.logFilter = action.logFilter;
-}
-
-function applyShellActionPayload(action: DesktopRunbookActionRecord, payload: RunbookActionPayload): void {
-  if (action.command !== undefined && action.command.length > 0) payload.command = action.command;
-}
-
-function applyLlmActionPayload(action: DesktopRunbookActionRecord, payload: RunbookActionPayload): void {
-  if (action.prompt !== undefined && action.prompt.length > 0) payload.prompt = action.prompt;
-  if (action.llmProviderKey !== undefined) payload.llmProviderKey = action.llmProviderKey;
-  if (action.llmModel !== undefined && action.llmModel.length > 0) payload.llmModel = action.llmModel;
-}
-
-function applyHttpActionPayload(action: DesktopRunbookActionRecord, payload: RunbookActionPayload): void {
-  if (action.url !== undefined && action.url.length > 0) payload.url = action.url;
-  if (action.method !== undefined) payload.method = action.method;
-  if (action.headers !== undefined && action.headers.length > 0) payload.headers = action.headers;
-  if (typeof action.body === "string") payload.body = action.body;
-}
-
-function applyPluginActionPayload(action: DesktopRunbookActionRecord, payload: RunbookActionPayload): void {
-  if (action.pluginId !== undefined && action.pluginId.length > 0) payload.pluginId = action.pluginId;
-  if (action.pluginActionId !== undefined && action.pluginActionId.length > 0) payload.pluginActionId = action.pluginActionId;
-  if (typeof action.pluginInput === "string") payload.pluginInput = action.pluginInput;
-}
-
-function applyExternalSourceActionPayload(action: DesktopRunbookActionRecord, payload: RunbookActionPayload): void {
-  if (action.query !== undefined && action.query.length > 0) payload.query = action.query;
-  if (action.sourceId !== undefined && action.sourceId.length > 0) payload.sourceId = action.sourceId;
-}
+const CONTEXT_ACTION_PAYLOAD_COPIERS: Partial<
+  Record<RunbookActionType, (action: DesktopRunbookActionRecord, payload: RunbookActionPayload) => void>
+> = {
+  shell: (action, payload) => {
+    if (action.command !== undefined && action.command.length > 0) payload.command = action.command;
+  },
+  llm: (action, payload) => {
+    if (action.prompt !== undefined && action.prompt.length > 0) payload.prompt = action.prompt;
+    if (action.llmProviderKey !== undefined) payload.llmProviderKey = action.llmProviderKey;
+    if (action.llmModel !== undefined && action.llmModel.length > 0) payload.llmModel = action.llmModel;
+  },
+  http: (action, payload) => {
+    if (action.url !== undefined && action.url.length > 0) payload.url = action.url;
+    if (action.method !== undefined) payload.method = action.method;
+    if (action.headers !== undefined && action.headers.length > 0) payload.headers = action.headers;
+    if (typeof action.body === "string") payload.body = action.body;
+  },
+  plugin: (action, payload) => {
+    if (action.pluginId !== undefined && action.pluginId.length > 0) payload.pluginId = action.pluginId;
+    if (action.pluginActionId !== undefined && action.pluginActionId.length > 0) payload.pluginActionId = action.pluginActionId;
+    if (typeof action.pluginInput === "string") payload.pluginInput = action.pluginInput;
+  },
+  external_source: (action, payload) => {
+    if (action.query !== undefined && action.query.length > 0) payload.query = action.query;
+    if (action.sourceId !== undefined && action.sourceId.length > 0) payload.sourceId = action.sourceId;
+  },
+};
 
 function actionPayload(action: DesktopRunbookActionRecord): RunbookActionPayload {
   const payload: RunbookActionPayload = {};
-  applySharedActionPayload(action, payload);
-  switch (action.type) {
-    case "shell":
-      applyShellActionPayload(action, payload);
-      return payload;
-    case "llm":
-      applyLlmActionPayload(action, payload);
-      return payload;
-    case "http":
-      applyHttpActionPayload(action, payload);
-      return payload;
-    case "plugin":
-      applyPluginActionPayload(action, payload);
-      return payload;
-    case "external_source":
-      applyExternalSourceActionPayload(action, payload);
-      return payload;
-    case "telemetry_existing_entry":
-    case "data_source_query":
-    case "telemetry_ingest":
-    case "diagnosis":
-      if (action.telemetryConfig !== undefined) payload.telemetryConfig = action.telemetryConfig;
-      return payload;
-    default:
-      throw new Error(`Unsupported runbook action type: ${String(action.type)}`);
+  if (action.parameters !== undefined && action.parameters.length > 0) payload.parameters = action.parameters;
+  if (action.logFilter !== undefined) payload.logFilter = action.logFilter;
+  const copier = CONTEXT_ACTION_PAYLOAD_COPIERS[action.type];
+  if (copier !== undefined) {
+    copier(action, payload);
+    return payload;
   }
+  if (isTelemetryActionType(action.type)) {
+    if (action.telemetryConfig !== undefined) payload.telemetryConfig = action.telemetryConfig;
+    return payload;
+  }
+  throw new Error(`Unsupported runbook action type: ${String(action.type)}`);
 }
 
 function describeAction(action: DesktopRunbookActionRecord, order: number): string {
@@ -1271,33 +1032,29 @@ export class DesktopRunbookStore {
   }
 
   private async withTransaction<T>(operation: () => Promise<T>): Promise<T> {
+    if (hasDatabaseTransaction(this.db)) {
+      return this.db.$transaction(operation);
+    }
     await this.db.$executeRawUnsafe("BEGIN");
-
     try {
       const result = await operation();
       await this.db.$executeRawUnsafe("COMMIT");
       return result;
     } catch (error) {
-      try {
-        await this.db.$executeRawUnsafe("ROLLBACK");
-      } catch {
-        // Rethrow the original failure; a failed rollback adds nothing.
-      }
+      await this.db.$executeRawUnsafe("ROLLBACK").catch(() => undefined);
       throw error;
     }
   }
 
-  private async bumpRevision(
-    runbook: DesktopRunbookRecord,
-  ): Promise<DesktopRunbookRecord> {
-    const updated = await this.db.runbook.update({
-      where: { id: runbook.id },
-      data: {
-        revisionNumber: runbook.revisionNumber + 1,
-        updatedAt: new Date().toISOString(),
-      },
+  private async bumpRunbookRevisionRow(
+    runbookId: string,
+    currentRevision: number,
+    now = new Date().toISOString(),
+  ): Promise<DbRow> {
+    return this.db.runbook.update({
+      where: { id: runbookId },
+      data: { revisionNumber: currentRevision + 1, updatedAt: now },
     });
-    return this.hydrateRunbook(updated);
   }
 
   async list(): Promise<DesktopRunbookRecord[]> {
@@ -1412,89 +1169,50 @@ export class DesktopRunbookStore {
         title: nextTitle,
         description: nextDescription,
         idleTimeout: nextIdleTimeout ?? null,
+        revisionNumber: current.revisionNumber + 1,
+        updatedAt: new Date().toISOString(),
       },
     });
 
-    return this.bumpRevision(
-      await this.hydrateRunbook(updated),
-    );
+    return toRunbookRecord(updated, current.actions);
   }
 
   async updateActions(
     payload: JsonInputObject | DesktopRunbookActionsUpdate,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
-    const current = await this.getRunbookOrThrow(runbookId);
-    let actionInputs: Array<JsonInputObject> = [];
+    let actionInputs: JsonInputObject[] = [];
     if (Array.isArray(payload.actions)) {
       actionInputs = payload.actions.map((action) => asObject(action));
     }
-    const now = new Date().toISOString();
 
-    const nextActions = actionInputs.map((action, index) =>
-      parseIncomingRunbookAction(action, {
-        id: asString(action.id, current.actions[index]?.id ?? randomUUID()),
-        type: current.actions[index]?.type,
-      }),
-    );
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const now = new Date().toISOString();
+      const nextActions = actionInputs.map((action, index) =>
+        parseIncomingRunbookAction(action, {
+          id: asString(action.id, current.actions[index]?.id ?? randomUUID()),
+          type: current.actions[index]?.type,
+        }),
+      );
 
-    await this.withTransaction(async () => {
-      await this.db.runbookAction.deleteMany({
-        where: { runbookId },
-      });
-
+      await this.db.runbookAction.deleteMany({ where: { runbookId } });
+      const storedActions: DesktopRunbookActionRecord[] = [];
       for (let index = 0; index < nextActions.length; index += 1) {
         const action = nextActions[index];
-        let headersJson: string | null = null;
-        if (action.headers !== undefined && action.headers.length > 0) {
-          headersJson = JSON.stringify(action.headers);
-        }
-
-        let parametersJson: string | null = null;
-        if (action.parameters !== undefined && action.parameters.length > 0) {
-          parametersJson = JSON.stringify(action.parameters);
-        }
-
-        let logFilterJson: string | null = null;
-        if (action.logFilter !== undefined) {
-          logFilterJson = JSON.stringify(action.logFilter);
-        }
-
-        await this.db.runbookAction.create({
-          data: {
-            id: action.id,
-            runbookId,
-            sortOrder: index,
-            type: action.type,
-            title: action.title,
-            command: action.command ?? null,
-            prompt: action.prompt ?? null,
-            llmProviderKey: action.llmProviderKey ?? null,
-            llmModel: action.llmModel ?? null,
-            url: serializeStoredRunbookActionUrl(action),
-            method: action.method ?? null,
-            headersJson,
-            body: serializeRunbookActionBody(action),
-            query: serializeStoredRunbookActionQuery(action),
-            sourceId: serializeStoredRunbookActionSourceId(action),
-            parametersJson,
-            logFilterJson,
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
+        const rowData = {
+          id: action.id,
+          runbookId,
+          sortOrder: index,
+          ...toStoredRunbookActionData(action, now),
+          createdAt: now,
+        };
+        await this.db.runbookAction.create({ data: rowData });
+        storedActions.push(toRunbookAction(rowData));
       }
-
-      await this.db.runbook.update({
-        where: { id: runbookId },
-        data: {
-          revisionNumber: current.revisionNumber + 1,
-          updatedAt: now,
-        },
-      });
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      return toRunbookRecord(updated, storedActions);
     });
-
-    return this.getRunbookOrThrow(runbookId);
   }
 
   async saveAction(
@@ -1503,89 +1221,55 @@ export class DesktopRunbookStore {
     const runbookId = asString(payload.runbookId);
     const action = asObject(payload.action);
     const actionId = asString(action.id);
-    const current = await this.getRunbookOrThrow(runbookId);
-    const existing = current.actions.find((item) => item.id === actionId);
-    const now = new Date().toISOString();
 
-    if (existing !== undefined) {
-      const nextAction = parseIncomingRunbookAction(action, {
-        id: actionId,
-        type: existing.type,
-      });
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const existingIndex = current.actions.findIndex((item) => item.id === actionId);
+      const now = new Date().toISOString();
 
-      await this.db.runbookAction.update({
-        where: { id: actionId, runbookId },
-        data: {
-          type: nextAction.type,
-          title: nextAction.title,
-          command: nextAction.command ?? null,
-          prompt: nextAction.prompt ?? null,
-          llmProviderKey: nextAction.llmProviderKey ?? null,
-          llmModel: nextAction.llmModel ?? null,
-          url: serializeStoredRunbookActionUrl(nextAction),
-          method: nextAction.method ?? null,
-          headersJson: serializeOptionalJson(nextAction.headers),
-          body: serializeRunbookActionBody(nextAction),
-          query: serializeStoredRunbookActionQuery(nextAction),
-          sourceId: serializeStoredRunbookActionSourceId(nextAction),
-          parametersJson: serializeOptionalJson(nextAction.parameters),
-          logFilterJson: serializeOptionalJson(nextAction.logFilter),
-          updatedAt: now,
-        },
-      });
+      if (existingIndex !== -1) {
+        const existing = current.actions[existingIndex];
+        const nextAction = parseIncomingRunbookAction(action, {
+          id: actionId,
+          type: existing.type,
+        });
+        const storedData = toStoredRunbookActionData(nextAction, now);
+        await this.db.runbookAction.update({
+          where: { id: actionId, runbookId },
+          data: storedData,
+        });
+        const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+        const nextActions = [...current.actions];
+        nextActions[existingIndex] = toRunbookAction({ ...storedData, id: actionId });
+        return toRunbookRecord(updated, nextActions);
+      }
 
-      return this.bumpRevision(await this.getRunbookOrThrow(runbookId));
-    }
+      const requestedSortOrder = Number(action.sortOrder);
+      const nextAction = parseIncomingRunbookAction(action, { id: actionId });
+      let insertAt = current.actions.length;
+      if (Number.isFinite(requestedSortOrder)) {
+        insertAt = Math.max(0, Math.min(current.actions.length, requestedSortOrder));
+      }
 
-    const requestedSortOrder = Number(action.sortOrder);
-    const nextAction = parseIncomingRunbookAction(action, {
-      id: actionId,
-    });
-    let insertAt = current.actions.length;
-    if (Number.isFinite(requestedSortOrder)) {
-      insertAt = Math.max(0, Math.min(current.actions.length, requestedSortOrder));
-    }
-
-    for (
-      let index = current.actions.length - 1;
-      index >= insertAt;
-      index -= 1
-    ) {
-      const item = current.actions[index];
-      await this.db.runbookAction.update({
-        where: { id: item.id, runbookId },
-        data: {
-          sortOrder: index + 1,
-          updatedAt: now,
-        },
-      });
-    }
-
-    await this.db.runbookAction.create({
-      data: {
+      for (let index = current.actions.length - 1; index >= insertAt; index -= 1) {
+        await this.db.runbookAction.update({
+          where: { id: current.actions[index].id, runbookId },
+          data: { sortOrder: index + 1, updatedAt: now },
+        });
+      }
+      const rowData = {
         id: actionId,
         runbookId,
         sortOrder: insertAt,
-        type: nextAction.type,
-        title: nextAction.title,
-        command: nextAction.command ?? null,
-        prompt: nextAction.prompt ?? null,
-        llmProviderKey: nextAction.llmProviderKey ?? null,
-        llmModel: nextAction.llmModel ?? null,
-        url: serializeStoredRunbookActionUrl(nextAction),
-        method: nextAction.method ?? null,
-        headersJson: serializeOptionalJson(nextAction.headers),
-        body: serializeRunbookActionBody(nextAction),
-        query: serializeStoredRunbookActionQuery(nextAction),
-        sourceId: serializeStoredRunbookActionSourceId(nextAction),
-        parametersJson: serializeOptionalJson(nextAction.parameters),
-        logFilterJson: serializeOptionalJson(nextAction.logFilter),
+        ...toStoredRunbookActionData(nextAction, now),
         createdAt: now,
-        updatedAt: now,
-      },
+      };
+      await this.db.runbookAction.create({ data: rowData });
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const nextActions = [...current.actions];
+      nextActions.splice(insertAt, 0, toRunbookAction(rowData));
+      return toRunbookRecord(updated, nextActions);
     });
-
-    return this.bumpRevision(await this.getRunbookOrThrow(runbookId));
   }
 
   async deleteAction(
@@ -1593,35 +1277,24 @@ export class DesktopRunbookStore {
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     const actionId = asString(payload.actionId);
-    const current = await this.getRunbookOrThrow(runbookId);
-    const targetIndex = current.actions.findIndex(
-      (action) => action.id === actionId,
-    );
-    if (targetIndex === -1) {
-      return current;
-    }
 
-    const now = new Date().toISOString();
-    await this.db.runbookAction.delete({
-      where: { id: actionId, runbookId },
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const targetIndex = current.actions.findIndex((action) => action.id === actionId);
+      if (targetIndex === -1) return current;
+
+      const now = new Date().toISOString();
+      await this.db.runbookAction.delete({ where: { id: actionId, runbookId } });
+      for (let index = targetIndex + 1; index < current.actions.length; index += 1) {
+        await this.db.runbookAction.update({
+          where: { id: current.actions[index].id, runbookId },
+          data: { sortOrder: index - 1, updatedAt: now },
+        });
+      }
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const nextActions = current.actions.filter((_, index) => index !== targetIndex);
+      return toRunbookRecord(updated, nextActions);
     });
-
-    for (
-      let index = targetIndex + 1;
-      index < current.actions.length;
-      index += 1
-    ) {
-      const item = current.actions[index];
-      await this.db.runbookAction.update({
-        where: { id: item.id, runbookId },
-        data: {
-          sortOrder: index - 1,
-          updatedAt: now,
-        },
-      });
-    }
-
-    return this.bumpRevision(await this.getRunbookOrThrow(runbookId));
   }
 
   async reorderActions(
@@ -1632,34 +1305,38 @@ export class DesktopRunbookStore {
     if (Array.isArray(payload.actionIdsInOrder)) {
       actionIdsInOrder = payload.actionIdsInOrder.map((item) => String(item));
     }
-    const current = await this.getRunbookOrThrow(runbookId);
-    const currentIds = current.actions.map((action) => action.id);
 
-    if (
-      actionIdsInOrder.length !== currentIds.length ||
-      currentIds.some((id) => !actionIdsInOrder.includes(id))
-    ) {
-      throw new Error(
-        "Runbook action reorder payload does not match current runbook actions",
-      );
-    }
+    return this.withTransaction(async () => {
+      const current = await this.getRunbookOrThrow(runbookId);
+      const currentIds = current.actions.map((action) => action.id);
 
-    if (currentIds.every((id, index) => actionIdsInOrder[index] === id)) {
-      return current;
-    }
+      if (
+        actionIdsInOrder.length !== currentIds.length ||
+        currentIds.some((id) => !actionIdsInOrder.includes(id))
+      ) {
+        throw new Error(
+          "Runbook action reorder payload does not match current runbook actions",
+        );
+      }
 
-    const now = new Date().toISOString();
-    for (let index = 0; index < actionIdsInOrder.length; index += 1) {
-      await this.db.runbookAction.update({
-        where: { id: actionIdsInOrder[index], runbookId },
-        data: {
-          sortOrder: index,
-          updatedAt: now,
-        },
-      });
-    }
+      if (currentIds.every((id, index) => actionIdsInOrder[index] === id)) {
+        return current;
+      }
 
-    return this.bumpRevision(await this.getRunbookOrThrow(runbookId));
+      const now = new Date().toISOString();
+      for (let index = 0; index < actionIdsInOrder.length; index += 1) {
+        await this.db.runbookAction.update({
+          where: { id: actionIdsInOrder[index], runbookId },
+          data: { sortOrder: index, updatedAt: now },
+        });
+      }
+      const updated = await this.bumpRunbookRevisionRow(runbookId, current.revisionNumber, now);
+      const byId = new Map(current.actions.map((action) => [action.id, action]));
+      const reordered = actionIdsInOrder
+        .map((id) => byId.get(id))
+        .filter((action): action is DesktopRunbookActionRecord => action !== undefined);
+      return toRunbookRecord(updated, reordered);
+    });
   }
 
   async remove(payload: JsonInputObject): Promise<{ ok: true }> {

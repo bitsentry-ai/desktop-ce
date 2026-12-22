@@ -1,6 +1,6 @@
-import { mkdir, open, readFile, rename, rm } from 'fs/promises'
+import { readFile, rename } from 'fs/promises'
+import { writePrivateJsonFile } from './write-private-json-file.js'
 import { withCredentialFileLock } from './withCredentialFileLock.js'
-import { randomUUID } from 'node:crypto'
 import { keychainPluginCredentialCipher } from './keychainPluginCredentialCipher.js'
 import path from 'path'
 import { createRequire } from 'node:module'
@@ -193,36 +193,6 @@ async function readStore(storePath: string): Promise<PluginCredentialsFile> {
   }
 }
 
-async function writeStore(
-  storePath: string,
-  data: PluginCredentialsFile,
-  renameFile: typeof rename,
-): Promise<void> {
-  await mkdir(path.dirname(storePath), { recursive: true, mode: 0o700 })
-  const tempPath = `${storePath}.tmp-${randomUUID()}`
-  try {
-    const file = await open(tempPath, 'wx', 0o600)
-    try {
-      await file.writeFile(JSON.stringify(data, null, 2), 'utf8')
-      await file.sync()
-    } finally {
-      await file.close()
-    }
-    // Never unlink the original as a fallback: failed replacement preserves it.
-    await renameFile(tempPath, storePath)
-    if (process.platform !== 'win32') {
-      const directory = await open(path.dirname(storePath), 'r')
-      try {
-        await directory.sync()
-      } finally {
-        await directory.close()
-      }
-    }
-  } finally {
-    await rm(tempPath, { force: true })
-  }
-}
-
 export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore {
   private readonly storePath: string
   private readonly renameFile: typeof rename
@@ -338,11 +308,11 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
           return encrypted
         },
         saveAuth: (id, values) => { store.plugins[id] = this.encrypt(values, cipher, id) },
-        flush: () => writeStore(this.storePath, store, this.renameFile),
+        flush: () => writePrivateJsonFile(this.storePath, store, this.renameFile),
       })
       // Originals remain encrypted for backup verification; no legacy record is cleared here.
       store.plugins['bitsentry.integration-sqlite-cutover.v1'] = this.encrypt({ completed: 'true' }, cipher, 'bitsentry.integration-sqlite-cutover.v1')
-      await writeStore(this.storePath, store, this.renameFile)
+      await writePrivateJsonFile(this.storePath, store, this.renameFile)
     })
   }
 
@@ -351,7 +321,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
     return this.serial(async () => {
       const store = await readStore(this.storePath)
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await writeStore(this.storePath, store, this.renameFile)
+      if (this.migrate(store, cipher)) await writePrivateJsonFile(this.storePath, store, this.renameFile)
       const encrypted = cipher.encrypt(value, `database:${recordId}`)
       if (cipher.decrypt(encrypted, `database:${recordId}`) !== value) throw new Error('Payload encryption verification failed')
       return encrypted
@@ -367,7 +337,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       const store = await readStore(this.storePath)
       if (!Object.hasOwn(store.plugins, pluginId)) return {}
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await writeStore(this.storePath, store, this.renameFile)
+      if (this.migrate(store, cipher)) await writePrivateJsonFile(this.storePath, store, this.renameFile)
       const record = store.plugins[pluginId]
       return record === undefined ? {} : this.decode(record, cipher, pluginId)
     })
@@ -392,7 +362,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
           configurable: true,
         })
       }
-      await writeStore(this.storePath, store, this.renameFile)
+      await writePrivateJsonFile(this.storePath, store, this.renameFile)
       return { ...normalized }
     })
   }
@@ -404,7 +374,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       const cipher = this.cipherFactory()
       this.migrate(store, cipher)
       store.plugins = removePluginRecord(store.plugins, pluginId)
-      await writeStore(this.storePath, store, this.renameFile)
+      await writePrivateJsonFile(this.storePath, store, this.renameFile)
     })
   }
 }

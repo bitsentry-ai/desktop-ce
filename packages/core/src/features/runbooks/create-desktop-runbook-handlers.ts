@@ -11,7 +11,8 @@ import {
   type RunbookTriggerContext,
 } from "./desktop-runbook.types";
 import type { RunbookGateway } from './runbook.gateway'
-import { isJsonInputObject, type JsonInputObject } from '../../shared/json'
+import type { JsonInputObject } from '../../shared/json'
+import { asJsonInputObject as asObject, asString } from '../../shared/values'
 import type { ErrorSourceCredentialsStore } from "../error-sources/resolve-error-source-credentials";
 import {
   runbookExportArtifactV1Schema,
@@ -109,22 +110,6 @@ export interface DesktopRunbookHandlerDependencies {
   fileSystem: DesktopRunbookHandlerFileSystem;
   trustedRunbookPaths: DesktopRunbookTrustedPathRuntime;
   logger: DesktopRunbookHandlerLogger;
-}
-
-function asObject(value: unknown): JsonInputObject {
-  if (isJsonInputObject(value)) {
-    return value;
-  }
-
-  return {};
-}
-
-function asString(value: unknown, fallback = ""): string {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  return fallback;
 }
 
 function asAccessLevel(

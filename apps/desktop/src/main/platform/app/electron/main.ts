@@ -13,7 +13,6 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
-  powerMonitor,
   safeStorage,
   session,
   shell,
@@ -299,10 +298,9 @@ const getBrowserWindow = (): BrowserWindow | null =>
   desktopShell.mainWindow as BrowserWindow | null
 const formatStartupError = formatDesktopStartupError
 const writeStartupDiagnosticsArtifact = (
-  desktopServices: DesktopServices,
   localDispatcher: DesktopIpcDispatcher,
 ) =>
-  writeDesktopStartupDiagnosticsArtifact(app, desktopServices, localDispatcher).catch((error: unknown) => {
+  writeDesktopStartupDiagnosticsArtifact(app, localDispatcher).catch((error: unknown) => {
     log.warn(String(error))
   })
 
@@ -326,6 +324,22 @@ function writeSmokeMarker(marker: string): void {
   } catch (error) {
     log.error("[smoke] Failed to write marker", { marker }, error)
   }
+}
+
+async function destroyCodingAgents(): Promise<void> {
+  await localAiProvider?.destroy()
+  unregisterCodingAgentsHandlers(ipcMain)
+  localAiProvider = null
+  unregisterAgentUsageHandlers(ipcMain)
+  await agentUsage?.destroy()
+  agentUsage = null
+}
+
+async function destroyRunbookExecution(): Promise<void> {
+  await localRunbookExecutionHost?.close()
+  localRunbookExecutionHost = null
+  await runbookExecutionService?.destroy()
+  runbookExecutionService = null
 }
 
 const createWindow = async () => {
@@ -405,20 +419,9 @@ const createWindow = async () => {
         log.info('[updater] tearing down runtime before install...')
         try {
           await agentRuntime?.destroy()
-          await localRunbookExecutionHost?.close()
-          localRunbookExecutionHost = null
-          await runbookExecutionService?.destroy()
-          runbookExecutionService = null
-          await localAiProvider?.destroy()
-          unregisterCodingAgentsHandlers(ipcMain)
-          localAiProvider = null
-          unregisterAgentUsageHandlers(ipcMain)
-          await agentUsage?.destroy()
-          agentUsage = null
+          await destroyRunbookExecution()
+          await destroyCodingAgents()
           await stopDesktopErrorSourcesSyncScheduler()
-          if (services !== null) {
-            await services.jobRuntime.stop()
-          }
         } catch (error) {
           log.error('[updater] teardown error (continuing with install):', error)
         }
@@ -439,25 +442,10 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
     updaterController = null
   },
   destroyAgentRuntime: () => agentRuntime?.destroy(),
-  destroyCodingAgents: async () => {
-    await localAiProvider?.destroy()
-    unregisterCodingAgentsHandlers(ipcMain)
-    localAiProvider = null
-    unregisterAgentUsageHandlers(ipcMain)
-    await agentUsage?.destroy()
-    agentUsage = null
-  },
+  destroyCodingAgents,
   closeSentry,
-  destroyRunbookExecution: async () => {
-    await localRunbookExecutionHost?.close()
-    localRunbookExecutionHost = null
-    await runbookExecutionService?.destroy()
-    runbookExecutionService = null
-  },
+  destroyRunbookExecution,
   stopErrorSourceSync: stopDesktopErrorSourcesSyncScheduler,
-  stopJobRuntime: async () => {
-    await services?.jobRuntime.stop()
-  },
   closeDatabase,
   onShutdownError: (step, error) => {
     log.error("[main] Failed to release resource during shutdown", { step }, error)
@@ -750,9 +738,29 @@ app
       }
 
       ipcMain.handle('bitsentry:llm:getProviders', async () => {
-        const primarySetting = await db.setting.findUnique({ where: { key: 'llm.provider' } })
+        const providerKeys: readonly LocalAiProviderKey[] = [
+          'claude_code',
+          'codex',
+          'opencode',
+          'antigravity',
+        ]
+        const settingKeys = [
+          'llm.provider',
+          ...providerKeys.flatMap((providerKey) => [
+            `llm.${providerKey}.model`,
+            `llm.${providerKey}.availableModels`,
+          ]),
+        ]
+        const settingRows = await db.setting.findMany({
+          where: { key: { in: settingKeys } },
+        })
+        const settingsByKey = new Map(
+          settingRows
+            .filter((row): row is typeof row & { key: string } => typeof row.key === 'string')
+            .map((row) => [row.key, row] as const),
+        )
         const primaryKey = getDesktopLocalPrimaryProviderKey(
-          readSettingString(primarySetting),
+          readSettingString(settingsByKey.get('llm.provider')),
         )
 
         const listReadyModels = async (
@@ -769,18 +777,10 @@ app
           primaryProviderKey: primaryKey,
           normalizeModel: (providerKey, rawModel) =>
             getCatalogModel(providerKey, rawModel)?.id ?? rawModel,
-          readModelSetting: async (providerKey) => {
-            const setting = await db.setting.findUnique({
-              where: { key: `llm.${providerKey}.model` },
-            })
-            return readSettingString(setting)
-          },
-          readAvailableModels: async (providerKey) => {
-            const setting = await db.setting.findUnique({
-              where: { key: `llm.${providerKey}.availableModels` },
-            })
-            return readSettingStringArray(setting)
-          },
+          readModelSetting: (providerKey) =>
+            Promise.resolve(readSettingString(settingsByKey.get(`llm.${providerKey}.model`))),
+          readAvailableModels: (providerKey) =>
+            Promise.resolve(readSettingStringArray(settingsByKey.get(`llm.${providerKey}.availableModels`))),
           resolveAvailableModels: (providerKey, isReady, provider) =>
             listReadyModels(
               provider as LocalAiProviderService,
@@ -811,9 +811,7 @@ app
       )
 
       ipcMain.handle('bitsentry:database:reset', async () => {
-        await services?.jobRuntime.stop()
         await resetDatabase()
-        services?.jobRuntime.start()
         return { ok: true }
       })
 
@@ -838,25 +836,14 @@ app
           },
         }),
       )
-      await desktopServices.settingsUseCases.initializeDefaults(1)
       await runBoundedStartupTask('localAiProvider.loadSettings', () => activeLocalAiProvider.loadSettings())
-      await desktopServices.jobRuntime.resumePending()
       await runBoundedStartupTask('localRunbookExecutionHost.start', () => activeLocalRunbookExecutionHost.start())
 
-      desktopServices.jobRuntime.start()
-
-      // Pause/resume job runtime on system suspend/resume
-      powerMonitor.on('suspend', () => {
-        services?.jobRuntime.pause()
-      })
-      powerMonitor.on('resume', () => {
-        services?.jobRuntime.resume()
-      })
 
       log.debug("[main] Registered IPC channels", {
         count: dispatcher.getRegisteredChannels().length,
       })
-      void writeStartupDiagnosticsArtifact(desktopServices, dispatcher)
+      void writeStartupDiagnosticsArtifact(dispatcher)
 
       const ipcReadyMs = Date.now() - startupStartedAt
       await createWindow()

@@ -1,4 +1,5 @@
 import type { DbRow } from "../desktop/desktop-database-client";
+import { asIsoString } from "../../shared/values";
 import {
   globalVariableInputSchema,
   globalVariablePatchSchema,
@@ -56,31 +57,9 @@ export interface DesktopGlobalVariablesDb {
 }
 
 function normalizeString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined
-  }
-
+  if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
-  if (trimmed.length > 0) {
-    return trimmed
-  }
-
-  return undefined
-}
-
-function asIsoString(value: unknown): string {
-  if (value instanceof Date) {
-    return value.toISOString()
-  }
-
-  if (typeof value === 'string' && value.trim().length > 0) {
-    const parsed = new Date(value)
-    if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toISOString()
-    }
-  }
-
-  return new Date().toISOString()
+  return trimmed.length > 0 ? trimmed : undefined
 }
 
 function normalizeGlobalVariablePatch(

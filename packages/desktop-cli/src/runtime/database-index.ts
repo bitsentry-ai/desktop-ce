@@ -13,7 +13,7 @@ import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 20
+const DATABASE_SCHEMA_VERSION = 21
 
 export type DesktopDatabaseRuntimeSeeders = {
   seedDefaults(client: DbClient): Promise<void>
@@ -42,10 +42,10 @@ function getDb(): DbClient {
 }
 
 /**
- * Earlier authoring approvals soft-deleted a shell after persistence failed.
- * Those shells were never visible to an operator, but their global action ids
- * remained allocated. The matching timestamps are the legacy rollback marker;
- * user-initiated deletes update only deletedAt and are deliberately preserved.
+ * Earlier authoring approvals soft-deleted a shell after persistence failed,
+ * leaving matching deletedAt and updatedAt timestamps. Run this cleanup once
+ * during the v21 migration instead of on every startup; later user deletes
+ * stay tombstoned even when deletedAt and updatedAt land in the same millisecond.
  */
 async function purgeFailedRunbookAuthoringAttempts(): Promise<void> {
   await getDb().$executeRawUnsafe(`
@@ -87,14 +87,8 @@ export async function initializeDatabase(): Promise<DbClient> {
   }
   log.info('[database] Initializing SQLite', { databasePath })
 
-  let logLevels = ['error']
-  if (process.env.NODE_ENV === 'development') {
-    logLevels = ['warn', 'error']
-  }
-
   db = new DbClient({
     datasources: { db: { url: databaseUrl } },
-    log: logLevels,
   })
 
   try {
@@ -104,7 +98,6 @@ export async function initializeDatabase(): Promise<DbClient> {
     await applyConnectionPragmas(db)
 
     await runMigrations()
-    await purgeFailedRunbookAuthoringAttempts()
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
@@ -116,7 +109,6 @@ export async function initializeDatabase(): Promise<DbClient> {
         await restoreDatabaseSnapshot(backupPath, databasePath)
         db = new DbClient({
           datasources: { db: { url: databaseUrl } },
-          log: logLevels,
         })
         await getDb().$connect()
         await applyConnectionPragmas(getDb())
@@ -394,387 +386,6 @@ async function migrateCoreSchema(): Promise<void> {
       `)
     }
 
-    // Phase 4: Ticket table
-
-    // Phase 5: JobRun table
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "JobRun" (
-        "id" TEXT NOT NULL PRIMARY KEY,
-        "type" TEXT NOT NULL,
-        "status" TEXT NOT NULL DEFAULT 'queued',
-        "payload" TEXT,
-        "result" TEXT,
-        "error" TEXT,
-        "attempt" INTEGER NOT NULL DEFAULT 0,
-        "maxAttempts" INTEGER NOT NULL DEFAULT 3,
-        "timeoutMs" INTEGER NOT NULL DEFAULT 300000,
-        "scheduledAt" DATETIME,
-        "startedAt" DATETIME,
-        "completedAt" DATETIME,
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "JobRun_status_idx" ON "JobRun"("status")
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "JobRun_type_idx" ON "JobRun"("type")
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "JobRun_scheduledAt_idx" ON "JobRun"("scheduledAt")
-    `)
-
-    // Phase 5: Report table
-
-    // Phase 5: Scan table
-}
-
-async function createTelemetrySchema(): Promise<void> {
-    // Gate 3: Telemetry + diagnosis + CVE persistence
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "TelemetryDaily" (
-        "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "telemetryDate" TEXT NOT NULL,
-        "currentState" TEXT NOT NULL DEFAULT 'pending',
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE UNIQUE INDEX IF NOT EXISTS "TelemetryDaily_telemetryDate_key" ON "TelemetryDaily"("telemetryDate")
-    `)
-
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "TelemetryEntry" (
-        "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "telemetryId" INTEGER NOT NULL,
-        "entryId" TEXT,
-        "entryIndex" TEXT,
-        "entryScore" REAL,
-        "entrySource" TEXT,
-        "entryTimestamp" DATETIME NOT NULL,
-        "fullLog" TEXT NOT NULL,
-        "decoderName" TEXT,
-        "location" TEXT,
-        "agentName" TEXT,
-        "agentIp" TEXT,
-        "ruleId" INTEGER,
-        "ruleDescription" TEXT,
-        "ruleLevel" INTEGER,
-        "processName" TEXT,
-        "inputType" TEXT,
-        "hostname" TEXT,
-        "groups" TEXT,
-        "ruleGroups" TEXT,
-        "category" TEXT NOT NULL DEFAULT 'unknown',
-        "state" TEXT NOT NULL DEFAULT 'pending',
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "TelemetryEntry_entryTimestamp_idx" ON "TelemetryEntry"("entryTimestamp")
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "TelemetryEntry_state_idx" ON "TelemetryEntry"("state")
-    `)
-    const baseTelemetryColumns = await getTableColumns('TelemetryEntry')
-    if (baseTelemetryColumns.has('entryId')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE UNIQUE INDEX IF NOT EXISTS "TelemetryEntry_telemetryId_entryId_key" ON "TelemetryEntry"("telemetryId", "entryId")
-      `)
-    }
-
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "DiagnosisEntry" (
-        "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "telemetryEntryId" INTEGER,
-        "currentState" TEXT NOT NULL DEFAULT 'pending',
-        "stateHistory" TEXT NOT NULL DEFAULT '[]',
-        "stateTexts" TEXT NOT NULL DEFAULT '{}',
-        "sourceCategory" TEXT NOT NULL DEFAULT 'telemetry',
-        "sourceKind" TEXT NOT NULL DEFAULT 'telemetry_entry',
-        "logLevel" TEXT NOT NULL DEFAULT 'infrastructure',
-        "severity" TEXT NOT NULL DEFAULT 'unknown',
-        "category" TEXT NOT NULL DEFAULT 'unknown',
-        "categoryConfidence" REAL,
-        "description" TEXT,
-        "environment" TEXT,
-        "sourceMetadata" TEXT,
-        "normalizedData" TEXT,
-        "verificationData" TEXT,
-        "debugPayload" TEXT,
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL,
-        CONSTRAINT "DiagnosisEntry_telemetryEntryId_fkey" FOREIGN KEY ("telemetryEntryId") REFERENCES "TelemetryEntry" ("id") ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "DiagnosisEntrySourceRef" (
-        "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "diagnosisEntryId" INTEGER NOT NULL,
-        "sourceTableName" TEXT NOT NULL,
-        "sourceFieldName" TEXT NOT NULL,
-        "sourceKeyValue" TEXT NOT NULL,
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL,
-        CONSTRAINT "DiagnosisEntrySourceRef_diagnosisEntryId_fkey" FOREIGN KEY ("diagnosisEntryId") REFERENCES "DiagnosisEntry" ("id") ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE UNIQUE INDEX IF NOT EXISTS "DiagnosisEntry_telemetryEntryId_key" ON "DiagnosisEntry"("telemetryEntryId")
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE UNIQUE INDEX IF NOT EXISTS "DiagnosisEntrySourceRef_diagnosisEntryId_key" ON "DiagnosisEntrySourceRef"("diagnosisEntryId")
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "DiagnosisEntrySourceRef_lookup_idx" ON "DiagnosisEntrySourceRef"("sourceTableName", "sourceFieldName", "sourceKeyValue")
-    `)
-
-
-
-    // Gate 3: schedule registry base table (logic is implemented in Gate 5)
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "JobSchedule" (
-        "jobKey" TEXT NOT NULL PRIMARY KEY,
-        "cronExpression" TEXT NOT NULL,
-        "enabled" BOOLEAN NOT NULL DEFAULT 1,
-        "lastRunAt" DATETIME,
-        "nextRunAt" DATETIME,
-        "catchUpWindowHours" INTEGER NOT NULL DEFAULT 24,
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL
-      )
-    `)
-
-    // Gate 4: Worker-core parity alignment for desktop runtime
-    const telemetryEntryAlterColumns = [
-      { sql: `ALTER TABLE "TelemetryEntry" ADD COLUMN "entryId" TEXT` },
-      { sql: `ALTER TABLE "TelemetryEntry" ADD COLUMN "entryIndex" TEXT` },
-      { sql: `ALTER TABLE "TelemetryEntry" ADD COLUMN "entryScore" REAL` },
-      { sql: `ALTER TABLE "TelemetryEntry" ADD COLUMN "entrySource" TEXT` },
-      { sql: `ALTER TABLE "TelemetryEntry" ADD COLUMN "ruleGroups" TEXT` },
-    ]
-    for (const col of telemetryEntryAlterColumns) {
-      try {
-        await getDb().$executeRawUnsafe(col.sql)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) {
-          throw error
-        }
-      }
-    }
-
-    const diagnosisEntryAlterColumns = [
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "currentState" TEXT NOT NULL DEFAULT 'pending'` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "sourceCategory" TEXT NOT NULL DEFAULT 'telemetry'` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "sourceKind" TEXT NOT NULL DEFAULT 'telemetry_entry'` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "logLevel" TEXT NOT NULL DEFAULT 'infrastructure'` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "severity" TEXT NOT NULL DEFAULT 'unknown'` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "category" TEXT NOT NULL DEFAULT 'unknown'` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "categoryConfidence" REAL` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "description" TEXT` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "environment" TEXT` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "sourceMetadata" TEXT` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "normalizedData" TEXT` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "verificationData" TEXT` },
-      { sql: `ALTER TABLE "DiagnosisEntry" ADD COLUMN "debugPayload" TEXT` },
-    ]
-    for (const col of diagnosisEntryAlterColumns) {
-      try {
-        await getDb().$executeRawUnsafe(col.sql)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) {
-          throw error
-        }
-      }
-    }
-}
-
-async function backfillTelemetrySchema(): Promise<Set<string>> {
-    const telemetryColumns = await getTableColumns('TelemetryEntry')
-    if (telemetryColumns.has('entryId')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "TelemetryEntry"
-        SET "entryId" = COALESCE(NULLIF("entryId", ''), CAST("id" AS TEXT))
-        WHERE "entryId" IS NULL OR "entryId" = ''
-      `)
-    }
-    if (telemetryColumns.has('entryIndex')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "TelemetryEntry"
-        SET "entryIndex" = COALESCE(NULLIF("entryIndex", ''), NULLIF("hostname", ''), 'desktop-local')
-        WHERE "entryIndex" IS NULL OR "entryIndex" = ''
-      `)
-    }
-    if (telemetryColumns.has('entrySource')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "TelemetryEntry"
-        SET "entrySource" = COALESCE(NULLIF("entrySource", ''), NULLIF("fullLog", ''), '{}')
-        WHERE "entrySource" IS NULL OR "entrySource" = ''
-      `)
-    }
-    if (telemetryColumns.has('ruleGroups')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "TelemetryEntry"
-        SET "ruleGroups" = COALESCE(NULLIF("ruleGroups", ''), NULLIF("groups", ''), '[]')
-        WHERE "ruleGroups" IS NULL OR "ruleGroups" = ''
-      `)
-    }
-
-    await getDb().$executeRawUnsafe(`
-      INSERT OR IGNORE INTO "TelemetryDaily" ("telemetryDate", "currentState", "createdAt", "updatedAt")
-      SELECT
-        date("entryTimestamp") AS telemetry_date,
-        'pending',
-        MIN(COALESCE("createdAt", CURRENT_TIMESTAMP)),
-        MAX(COALESCE("updatedAt", CURRENT_TIMESTAMP))
-      FROM "TelemetryEntry"
-      WHERE "entryTimestamp" IS NOT NULL
-      GROUP BY date("entryTimestamp")
-    `)
-
-    await getDb().$executeRawUnsafe(`
-      UPDATE "TelemetryEntry"
-      SET "telemetryId" = (
-        SELECT td."id"
-        FROM "TelemetryDaily" td
-        WHERE td."telemetryDate" = date("TelemetryEntry"."entryTimestamp")
-      )
-      WHERE EXISTS (
-        SELECT 1
-        FROM "TelemetryDaily" td
-        WHERE td."telemetryDate" = date("TelemetryEntry"."entryTimestamp")
-      )
-    `)
-    return telemetryColumns
-}
-
-async function normalizeDiagnosisSchema(): Promise<Set<string>> {
-    const diagnosisColumns = await getTableColumns('DiagnosisEntry')
-    if (diagnosisColumns.has('currentState')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "DiagnosisEntry"
-        SET "currentState" = COALESCE(NULLIF("currentState", ''), 'pending')
-        WHERE "currentState" IS NULL OR "currentState" = ''
-      `)
-    }
-    if (diagnosisColumns.has('category')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "DiagnosisEntry"
-        SET "category" = 'unknown'
-        WHERE "category" IS NULL OR trim("category") = ''
-      `)
-    }
-    if (diagnosisColumns.has('sourceCategory')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "DiagnosisEntry"
-        SET "sourceCategory" = 'telemetry'
-        WHERE "sourceCategory" IS NULL OR trim("sourceCategory") = ''
-      `)
-    }
-    if (diagnosisColumns.has('sourceKind')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "DiagnosisEntry"
-        SET "sourceKind" = 'telemetry_entry'
-        WHERE "sourceKind" IS NULL OR trim("sourceKind") = ''
-      `)
-    }
-    if (diagnosisColumns.has('logLevel')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "DiagnosisEntry"
-        SET "logLevel" = 'infrastructure'
-        WHERE "logLevel" IS NULL OR trim("logLevel") = ''
-      `)
-    }
-    if (diagnosisColumns.has('severity')) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "DiagnosisEntry"
-        SET "severity" = 'unknown'
-        WHERE "severity" IS NULL OR trim("severity") = ''
-      `)
-    }
-    await getDb().$executeRawUnsafe(`
-      UPDATE "DiagnosisEntry"
-      SET "stateTexts" = COALESCE(NULLIF("stateTexts", ''), '{}')
-      WHERE "stateTexts" IS NULL OR "stateTexts" = ''
-    `)
-    return diagnosisColumns
-}
-
-async function createDiagnosisSourceRefsAndIndexes(
-  telemetryColumns: Set<string>,
-  diagnosisColumns: Set<string>,
-): Promise<void> {
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "DiagnosisEntrySourceRef" (
-        "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-        "diagnosisEntryId" INTEGER NOT NULL,
-        "sourceTableName" TEXT NOT NULL,
-        "sourceFieldName" TEXT NOT NULL,
-        "sourceKeyValue" TEXT NOT NULL,
-        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" DATETIME NOT NULL,
-        CONSTRAINT "DiagnosisEntrySourceRef_diagnosisEntryId_fkey" FOREIGN KEY ("diagnosisEntryId") REFERENCES "DiagnosisEntry" ("id") ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `)
-
-    await getDb().$executeRawUnsafe(`
-      INSERT OR IGNORE INTO "DiagnosisEntrySourceRef" (
-        "diagnosisEntryId",
-        "sourceTableName",
-        "sourceFieldName",
-        "sourceKeyValue",
-        "createdAt",
-        "updatedAt"
-      )
-      SELECT
-        de."id",
-        'TelemetryEntry',
-        'id',
-        CAST(COALESCE(de."telemetryEntryId", de."id") AS TEXT),
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
-      FROM "DiagnosisEntry" de
-    `)
-
-    if (telemetryColumns.has('entryId')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE UNIQUE INDEX IF NOT EXISTS "TelemetryEntry_telemetryId_entryId_key" ON "TelemetryEntry"("telemetryId", "entryId")
-      `)
-    }
-    if (diagnosisColumns.has('currentState')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE INDEX IF NOT EXISTS "DiagnosisEntry_currentState_idx" ON "DiagnosisEntry"("currentState")
-      `)
-    }
-    if (diagnosisColumns.has('category')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE INDEX IF NOT EXISTS "DiagnosisEntry_category_idx" ON "DiagnosisEntry"("category")
-      `)
-    }
-    if (diagnosisColumns.has('sourceCategory')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE INDEX IF NOT EXISTS "DiagnosisEntry_sourceCategory_idx" ON "DiagnosisEntry"("sourceCategory")
-      `)
-    }
-    if (diagnosisColumns.has('logLevel')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE INDEX IF NOT EXISTS "DiagnosisEntry_logLevel_idx" ON "DiagnosisEntry"("logLevel")
-      `)
-    }
-    if (diagnosisColumns.has('severity')) {
-      await getDb().$executeRawUnsafe(`
-        CREATE INDEX IF NOT EXISTS "DiagnosisEntry_severity_idx" ON "DiagnosisEntry"("severity")
-      `)
-    }
-    await getDb().$executeRawUnsafe(`
-      CREATE UNIQUE INDEX IF NOT EXISTS "DiagnosisEntrySourceRef_diagnosisEntryId_key" ON "DiagnosisEntrySourceRef"("diagnosisEntryId")
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "DiagnosisEntrySourceRef_lookup_idx" ON "DiagnosisEntrySourceRef"("sourceTableName", "sourceFieldName", "sourceKeyValue")
-    `)
 }
 
 async function migrateIncidentSchema(): Promise<void> {
@@ -945,21 +556,6 @@ async function migrateRunbookSchema(): Promise<void> {
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "RunbookAction_runbookId_sortOrder_idx" ON "RunbookAction"("runbookId", "sortOrder")
     `)
-    await getDb().$executeRawUnsafe(`
-      CREATE TABLE IF NOT EXISTS "RunbookVersion" (
-        "id" TEXT NOT NULL PRIMARY KEY,
-        "runbookId" TEXT NOT NULL,
-        "versionNumber" INTEGER NOT NULL,
-        "isLatest" BOOLEAN NOT NULL DEFAULT 1,
-        "actionsJson" TEXT NOT NULL,
-        "createdAt" DATETIME NOT NULL,
-        "updatedAt" DATETIME NOT NULL,
-        CONSTRAINT "RunbookVersion_runbookId_fkey" FOREIGN KEY ("runbookId") REFERENCES "Runbook" ("id") ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `)
-    await getDb().$executeRawUnsafe(`
-      CREATE INDEX IF NOT EXISTS "RunbookVersion_runbookId_idx" ON "RunbookVersion"("runbookId", "versionNumber" DESC)
-    `)
 }
 
 async function migrateInvestigationSessionSchema(): Promise<void> {
@@ -1100,76 +696,6 @@ async function migrateCompactExternalSourcePayloads(appliedVersions: Set<number>
         SET "additionalMetadata" = NULL
         WHERE "additionalMetadata" IS NOT NULL
       `)
-      await getDb().$executeRawUnsafe(`
-        UPDATE "TelemetryEntry"
-        SET
-          "entrySource" = (
-            SELECT json_object(
-              'schema', 'external-source-ref',
-              'version', 1,
-              'sourceType', COALESCE(es."sourceType", json_extract("TelemetryEntry"."entrySource", '$.sourceType'), "TelemetryEntry"."inputType"),
-              'sourceId', ee."sourceId",
-              'issueId', ei."id",
-              'issueExternalId', ei."externalIssueId",
-              'issueTitle', ei."title",
-              'issueEnvironment', ei."environment",
-              'projectIdentifier', ei."projectIdentifier",
-              'eventId', ee."id",
-              'eventExternalId', ee."externalEventId",
-              'eventMessage', ee."message",
-              'eventExceptionValue', ee."exceptionValue",
-              'eventEnvironment', ee."environment",
-              'serverName', ee."serverName"
-            )
-            FROM "ErrorEvent" ee
-            LEFT JOIN "ErrorIssue" ei ON ei."id" = ee."issueId"
-            LEFT JOIN "ErrorSource" es ON es."id" = ee."sourceId"
-            WHERE ee."externalEventId" = "TelemetryEntry"."entryId"
-              AND ee."sourceId" = json_extract("TelemetryEntry"."entrySource", '$.sourceId')
-            LIMIT 1
-          ),
-          "fullLog" = COALESCE(
-            (
-              SELECT substr(
-                COALESCE(
-                  NULLIF(ee."message", ''),
-                  NULLIF(ee."exceptionValue", ''),
-                  NULLIF(ei."title", ''),
-                  upper(COALESCE(es."sourceType", "TelemetryEntry"."inputType")) || ' error event'
-                ) ||
-                CASE
-                  WHEN COALESCE(ei."projectIdentifier", ei."externalIssueId", ee."externalEventId") IS NULL THEN ''
-                  ELSE ' [' ||
-                    COALESCE(ei."projectIdentifier", ei."externalIssueId", ee."externalEventId") ||
-                    CASE
-                      WHEN ei."externalIssueId" IS NOT NULL AND ee."externalEventId" IS NOT NULL
-                        THEN ' | ' || ee."externalEventId"
-                      ELSE ''
-                    END ||
-                  ']'
-                END,
-                1,
-                1024
-              )
-              FROM "ErrorEvent" ee
-              LEFT JOIN "ErrorIssue" ei ON ei."id" = ee."issueId"
-              LEFT JOIN "ErrorSource" es ON es."id" = ee."sourceId"
-              WHERE ee."externalEventId" = "TelemetryEntry"."entryId"
-                AND ee."sourceId" = json_extract("TelemetryEntry"."entrySource", '$.sourceId')
-              LIMIT 1
-            ),
-            "fullLog"
-          )
-        WHERE "inputType" IN ('sentry', 'posthog', 'wazuh')
-          AND json_valid("entrySource")
-          AND json_extract("entrySource", '$.sourceId') IS NOT NULL
-          AND EXISTS (
-            SELECT 1
-            FROM "ErrorEvent" ee
-            WHERE ee."externalEventId" = "TelemetryEntry"."entryId"
-              AND ee."sourceId" = json_extract("TelemetryEntry"."entrySource", '$.sourceId')
-          )
-      `)
       await markMigrationApplied(15, 'compact_external_source_payloads')
     }
 }
@@ -1218,10 +744,6 @@ async function runMigrations(): Promise<void> {
   if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
   try {
     await migrateCoreSchema()
-    await createTelemetrySchema()
-    const telemetryColumns = await backfillTelemetrySchema()
-    const diagnosisColumns = await normalizeDiagnosisSchema()
-    await createDiagnosisSourceRefsAndIndexes(telemetryColumns, diagnosisColumns)
     await migrateIncidentSchema()
     await migrateRunbookSchema()
     await migrateInvestigationSessionSchema()
@@ -1256,6 +778,10 @@ async function runMigrations(): Promise<void> {
       await markMigrationApplied(18, 'generic_integration_storage')
     }
     await markMigrationApplied(20, 'incident_messages_and_agent_queue')
+    if (!appliedVersions.has(21)) {
+      await purgeFailedRunbookAuthoringAttempts()
+      await markMigrationApplied(21, 'purge_failed_authoring_attempts')
+    }
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')

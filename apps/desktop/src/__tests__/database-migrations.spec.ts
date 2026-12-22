@@ -11,10 +11,11 @@ import {
 } from '@bitsentry-ce/desktop-cli/runtime/database-index'
 import { setRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
+import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
 type BetterSqlite3Constructor = typeof import('better-sqlite3')
 
-const CURRENT_SCHEMA_VERSION = 20
+const CURRENT_SCHEMA_VERSION = 21
 const tempDirectories: string[] = []
 let Database: BetterSqlite3Constructor | undefined
 let nativeModuleWarning: string | undefined
@@ -178,7 +179,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'IntegrationConnection' }])
   })
 
-  it('purges failed authoring shells on startup without removing user tombstones', async () => {
+  it('purges failed authoring shells once on upgrade without removing user tombstones', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
     configureNoopSeeders()
     setRuntimeUserDataPath(directory)
@@ -192,6 +193,8 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
         ('user-tombstone', 'User deleted runbook', '', 1, '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:02.000Z');
       INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "createdAt", "updatedAt") VALUES
         ('failed-authoring-action', 'failed-authoring-shell', 0, 'shell', 'Leftover action', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:01.000Z');
+      DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
+      PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
     `)
     sqlite.close()
 
@@ -205,6 +208,80 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
 
     expect(remainingRunbooks).toEqual([{ id: 'user-tombstone' }])
     expect(remainingActions).toEqual([])
+
+    await getDatabase().$executeRawUnsafe(`
+      INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt", "deletedAt") VALUES
+        ('same-millisecond-delete', 'Deleted by the user', '', 1, '2026-08-02T00:00:00.000Z', '2026-08-02T00:00:01.000Z', '2026-08-02T00:00:01.000Z')
+    `)
+    await closeDatabase()
+    await initializeDatabase()
+
+    expect(await getDatabase().$queryRawUnsafe<{ id: string }>(
+      'SELECT "id" FROM "Runbook" ORDER BY "id" ASC',
+    )).toEqual([{ id: 'same-millisecond-delete' }, { id: 'user-tombstone' }])
+  })
+
+  it('keeps legacy job, runbook version, and telemetry tables intact on upgrade so older builds can still open the database', async () => {
+    const { directory, databasePath } = await makeDatabaseDirectory()
+    configureNoopSeeders()
+    setRuntimeUserDataPath(directory)
+    await initializeDatabase()
+    await closeDatabase()
+
+    const sqlite = newDatabase(databasePath)
+    sqlite.exec(`
+      CREATE TABLE "JobRun" ("id" TEXT NOT NULL PRIMARY KEY, "status" TEXT NOT NULL);
+      CREATE TABLE "JobSchedule" ("id" TEXT NOT NULL PRIMARY KEY, "cron" TEXT NOT NULL);
+      CREATE TABLE "RunbookVersion" ("id" TEXT NOT NULL PRIMARY KEY, "runbookId" TEXT NOT NULL, "actionsJson" TEXT NOT NULL);
+      CREATE TABLE "TelemetryEntry" ("id" TEXT NOT NULL PRIMARY KEY, "message" TEXT NOT NULL);
+      CREATE TABLE "DiagnosisEntry" ("id" TEXT NOT NULL PRIMARY KEY, "summary" TEXT NOT NULL);
+      INSERT INTO "JobRun" ("id", "status") VALUES ('job-1', 'completed');
+      INSERT INTO "TelemetryEntry" ("id", "message") VALUES ('telemetry-1', 'kept');
+      INSERT INTO "DiagnosisEntry" ("id", "summary") VALUES ('diagnosis-1', 'kept');
+      DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
+      PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
+    `)
+    sqlite.close()
+
+    await initializeDatabase()
+    const tables = await getDatabase().$queryRawUnsafe<{ name: string }>(
+      `SELECT "name" FROM sqlite_master WHERE type = 'table' AND "name" IN ('JobRun', 'JobSchedule', 'RunbookVersion', 'TelemetryEntry', 'DiagnosisEntry') ORDER BY "name" ASC`,
+    )
+
+    expect(tables).toEqual([
+      { name: 'DiagnosisEntry' },
+      { name: 'JobRun' },
+      { name: 'JobSchedule' },
+      { name: 'RunbookVersion' },
+      { name: 'TelemetryEntry' },
+    ])
+    expect(await getDatabase().$queryRawUnsafe<{ id: string }>('SELECT "id" FROM "JobRun"'))
+      .toEqual([{ id: 'job-1' }])
+    expect(await getDatabase().$queryRawUnsafe<{ id: string }>('SELECT "id" FROM "TelemetryEntry"'))
+      .toEqual([{ id: 'telemetry-1' }])
+    expect(await getDatabase().$queryRawUnsafe<{ id: string }>('SELECT "id" FROM "DiagnosisEntry"'))
+      .toEqual([{ id: 'diagnosis-1' }])
+  })
+
+  it('seeds the default llm provider once without overwriting a saved choice', async () => {
+    const { directory } = await makeDatabaseDirectory()
+    configureNoopSeeders()
+    setRuntimeUserDataPath(directory)
+    await initializeDatabase()
+    const { seedDefaults } = createDesktopDatabaseSeeders({
+      defaultLlmProvider: 'claude-code',
+      logger: { info: vi.fn(), error: vi.fn() },
+    })
+    const readProvider = () => getDatabase().$queryRawUnsafe<{ value: string }>(
+      `SELECT "value" FROM "Setting" WHERE "key" = 'llm.provider'`,
+    )
+
+    await seedDefaults(getDatabase())
+    expect(await readProvider()).toEqual([{ value: 'claude-code' }])
+
+    await getDatabase().$executeRawUnsafe(`UPDATE "Setting" SET "value" = 'codex' WHERE "key" = 'llm.provider'`)
+    await seedDefaults(getDatabase())
+    expect(await readProvider()).toEqual([{ value: 'codex' }])
   })
 
   it('fails closed and releases the database client when migration initialization fails', async () => {

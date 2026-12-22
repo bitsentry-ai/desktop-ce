@@ -3,19 +3,11 @@ import type { JsonObject, JsonValue, ToolJsonSchema } from './json.types.js'
  * Agent LLM Adapter Service
  *
  * Main-process LLM client for agentic tool execution.
- * Extracted from electron/index.ts bitsentry:llm:ping helpers.
- *
- * Features:
- * - Resolves primary provider + apiKey/baseUrl/model from settings + local auth store
- * - Runs streaming chat calls with tool support
- * - Supports OpenAI-compatible, Gemini, Anthropic, Ollama providers
- *
  * Guardrails:
  * - API keys are loaded from a dedicated local auth store on demand
  * - Streaming responses for real-time agent feedback
  * - Tool-calling support for agentic workflows
  */
-
 import type {
   LocalAiExecutionResult,
   LocalAiProviderKey,
@@ -28,6 +20,7 @@ import {
   type AgentToolResultEnvelope,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
+import { asRecord } from '@bitsentry-ce/agent-providers'
 import { codingAgentsLogger as log } from './logger.js'
 import {
   getCatalogModel,
@@ -36,25 +29,23 @@ import {
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
-import { z } from "zod";
+import { z } from 'zod'
 
 export const llmProviderKeySchema = z.enum([
-  "groq",
-  "kilocode",
-  "openai",
-  "anthropic",
-  "gemini",
-  "openrouter",
-  "claude_code",
-  "codex",
-  "opencode",
-  "antigravity",
-]);
+  'groq',
+  'kilocode',
+  'openai',
+  'anthropic',
+  'gemini',
+  'openrouter',
+  'claude_code',
+  'codex',
+  'opencode',
+  'antigravity',
+])
 
 export type LlmProviderKey = z.infer<typeof llmProviderKeySchema>
 
-// Insertion order decides the winner for the rare model id that appears in
-// more than one CLI catalog and is not served by the default provider.
 const CLI_PROVIDER_RESOLUTION_ORDER: readonly LlmProviderKey[] = [
   'claude_code',
   'codex',
@@ -62,9 +53,6 @@ const CLI_PROVIDER_RESOLUTION_ORDER: readonly LlmProviderKey[] = [
   'antigravity',
 ]
 
-// model id -> CLI providers that serve it. A model can belong to several
-// providers, so the value is a list, in resolution order. Keys use the model
-// catalog's normalization (trim + lowercase). Built once on first use.
 let cliProvidersByModelId: Map<string, LlmProviderKey[]> | undefined
 
 function getCliProvidersByModelId(): Map<string, LlmProviderKey[]> {
@@ -79,7 +67,6 @@ function getCliProvidersByModelId(): Map<string, LlmProviderKey[]> {
       }
     }
   }
-
   return cliProvidersByModelId
 }
 
@@ -102,16 +89,8 @@ export function createAgentLlmSettingsStore(
     setting: {
       async findUnique(args) {
         const row = await store.setting.findUnique(args)
-        if (row === null || typeof row !== 'object' || !('value' in row)) {
-          return null
-        }
-
-        const { value } = row
-        if (typeof value === 'string') {
-          return { value }
-        }
-
-        return { value: null }
+        if (row === null || typeof row !== 'object' || !('value' in row)) return null
+        return { value: typeof row.value === 'string' ? row.value : null }
       },
     },
   }
@@ -121,10 +100,7 @@ export function createDesktopAgentLlmAdapter(
   store: RawAgentLlmSettingsStore,
   llmProviderCredentialsStore?: AgentLlmCredentialsStore,
 ): AgentLlmAdapterService {
-  return new AgentLlmAdapterService(
-    createAgentLlmSettingsStore(store),
-    llmProviderCredentialsStore,
-  )
+  return new AgentLlmAdapterService(createAgentLlmSettingsStore(store), llmProviderCredentialsStore)
 }
 
 export type AgentLlmCredentialsStore = {
@@ -132,9 +108,7 @@ export type AgentLlmCredentialsStore = {
 }
 
 const NOOP_LLM_CREDENTIALS_STORE: AgentLlmCredentialsStore = {
-  getApiKey() {
-    return Promise.resolve(null)
-  },
+  getApiKey: () => Promise.resolve(null),
 }
 
 export interface LocalAiProviderPort {
@@ -155,13 +129,6 @@ export interface LocalAiProviderPort {
 }
 
 type LocalAiAccessLevel = Parameters<LocalAiProviderPort['execute']>[6]
-
-function resolveAgentLocalAiAccessLevel(
-  _providerKey: LocalAiProviderKey,
-  accessLevel: LocalAiAccessLevel,
-): LocalAiAccessLevel {
-  return accessLevel ?? 'auto-accept-edits'
-}
 
 export interface ChatImageAttachment {
   type: 'image'
@@ -202,6 +169,11 @@ export type ToolCall = AgentToolCall
 export interface LlmToolDefinition {
   name: string
   description: string
+  /**
+   * Shared and cached across turns: the agent runtime compiles each tool schema once, and the Gemini
+   * adapter caches its sanitized copy by this object's identity. Treat it as read-only; copy it before
+   * changing it.
+   */
   inputSchema: ToolJsonSchema
 }
 
@@ -250,9 +222,6 @@ export interface ChatResponse {
   }
 }
 
-/**
- * Default models per provider.
- */
 const DEFAULT_MODELS: Record<LlmProviderKey, string> = {
   groq: 'openai/gpt-oss-120b',
   kilocode: 'kilo-auto/frontier',
@@ -266,154 +235,54 @@ const DEFAULT_MODELS: Record<LlmProviderKey, string> = {
   antigravity: 'gemini-4-neon',
 }
 
-function isLlmProviderKey(value: string): value is LlmProviderKey {
-  return value in DEFAULT_MODELS
+const DEFAULT_BASE_URLS: Record<LlmProviderKey, string> = {
+  groq: 'https://api.groq.com/openai/v1',
+  kilocode: 'https://api.kilo.ai/api/gateway',
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com',
+  gemini: 'https://generativelanguage.googleapis.com',
+  openrouter: 'https://openrouter.ai/api/v1',
+  claude_code: '',
+  codex: '',
+  opencode: '',
+  antigravity: '',
 }
 
-function isLocalAiProviderKey(providerKey: LlmProviderKey): providerKey is LocalAiProviderKey {
-  switch (providerKey) {
-    case 'claude_code':
-    case 'codex':
-    case 'opencode':
-    case 'antigravity':
-      return true
-    default:
-      return false
-  }
-}
+const OPENAI_COMPATIBLE_PROVIDERS = new Set<LlmProviderKey>(['openai', 'groq', 'kilocode', 'openrouter'])
+const OPENAI_GPT5_PATTERN = /^gpt-5(?:[.-]|$)/i
+const OPENAI_GPT51_PATTERN = /^gpt-5\.1(?:[.-]|$)/i
+const OPENAI_GPT56_PATTERN = /^gpt-5\.6(?:[.-]|$)/i
+const OPENAI_O_FAMILY_PATTERN = /^o[134](?:[.-]|$)/i
 
-function isUsableOpenCodeFreeModel(model: string): boolean {
-  return /^opencode\/.+(?:free|pickle)/i.test(model.trim())
-}
-
-function isOpenAiProvider(providerKey: LlmProviderKey): boolean {
-  return providerKey === 'openai'
-}
-
-function isOpenAiCompatibleReasoningProvider(providerKey: LlmProviderKey): boolean {
-  return providerKey === 'openai'
-    || providerKey === 'groq'
-    || providerKey === 'kilocode'
-    || providerKey === 'openrouter'
-}
-
-function normalizeRoutedModelId(model: string): string {
-  return model.trim().toLowerCase()
-}
-
-function isOpenAiGpt5FamilyModel(model: string): boolean {
-  return /^gpt-5(?:[.-]|$)/i.test(model.trim())
-}
-
-function isOpenAiGpt56FamilyModel(model: string): boolean {
-  return /^gpt-5\.6(?:[.-]|$)/i.test(model.trim())
-}
-
-function isOpenAiOFamilyModel(model: string): boolean {
-  return /^o[134](?:[.-]|$)/i.test(model.trim())
-}
-
-function isOpenAiReasoningFamilyModel(model: string): boolean {
-  return isOpenAiGpt5FamilyModel(model) || isOpenAiOFamilyModel(model)
-}
-
-function isOpenAiGpt51FamilyModel(model: string): boolean {
-  return /^gpt-5\.1(?:[.-]|$)/i.test(model.trim())
-}
-
-function getOpenAiCompletionLimitParams(
-  providerKey: LlmProviderKey,
-  maxOutputTokens: number,
-) {
-  if (isOpenAiProvider(providerKey)) {
-    return { max_completion_tokens: maxOutputTokens }
-  }
-  return { max_tokens: maxOutputTokens }
-}
-
-function getOpenAiSamplingParams(
-  providerKey: LlmProviderKey,
-  model: string,
-) {
-  if (isOpenAiProvider(providerKey) && isOpenAiReasoningFamilyModel(model)) {
-    return {}
-  }
-  return { temperature: 0.2 }
-}
-
-// All values the OpenAI API accepts for reasoning_effort. 'xhigh' is a catalog alias
-// for 'high' (OpenAI doesn't have xhigh, so we cap at high).
 const OPENAI_EFFORT_MAP = new Map<string, string>([
   ['none', 'none'], ['minimal', 'minimal'], ['low', 'low'], ['medium', 'medium'],
   ['high', 'high'], ['xhigh', 'high'], ['max', 'high'], ['ultrathink', 'high'],
 ])
 
-function getExplicitOpenAiReasoningEffort(effortLevel?: string): string | null {
-  if (effortLevel === undefined || effortLevel.length === 0) {
-    return null
-  }
+const ROUTED_REASONING_EFFORTS: ReadonlyArray<{
+  provider: LlmProviderKey
+  match: (modelId: string) => boolean
+  efforts: readonly string[]
+}> = [
+  { provider: 'groq', match: (m) => /^openai\/gpt-oss-(?:20b|120b)$/.test(m), efforts: ['low', 'medium', 'high'] },
+  { provider: 'kilocode', match: (m) => m === 'anthropic/claude-opus-4.6', efforts: ['low', 'medium', 'high', 'max'] },
+  { provider: 'kilocode', match: (m) => m === 'openai/gpt-5.2', efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] },
+  { provider: 'openrouter', match: (m) => m === 'openai/gpt-5.2', efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] },
+  { provider: 'openrouter', match: (m) => m === 'openai/o3', efforts: ['low', 'medium', 'high'] },
+  { provider: 'openrouter', match: (m) => m === 'anthropic/claude-opus-4', efforts: ['low', 'medium', 'high', 'max'] },
+]
 
-  return OPENAI_EFFORT_MAP.get(effortLevel) ?? null
-}
-
-function getRoutedReasoningEffort(
-  providerKey: LlmProviderKey,
-  model: string,
-  effortLevel?: string,
-): string | null {
-  if (effortLevel === undefined || effortLevel.length === 0) {
-    return null
-  }
-
-  const modelId = normalizeRoutedModelId(model)
-  let supportedEfforts: readonly string[] | undefined
-
-  if (providerKey === 'groq' && /^openai\/gpt-oss-(?:20b|120b)$/.test(modelId)) {
-    supportedEfforts = ['low', 'medium', 'high']
-  } else if (
-    providerKey === 'kilocode'
-    && (modelId === 'anthropic/claude-opus-4.6' || modelId === 'openai/gpt-5.2')
-  ) {
-    if (modelId.startsWith('anthropic/')) {
-      supportedEfforts = ['low', 'medium', 'high', 'max']
-    } else {
-      supportedEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
-    }
-  } else if (providerKey === 'openrouter') {
-    if (modelId === 'openai/gpt-5.2') {
-      supportedEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
-    } else if (modelId === 'openai/o3') {
-      supportedEfforts = ['low', 'medium', 'high']
-    } else if (modelId === 'anthropic/claude-opus-4') {
-      supportedEfforts = ['low', 'medium', 'high', 'max']
-    }
-  }
-
-  return supportedEfforts?.includes(effortLevel) === true ? effortLevel : null
-}
-
-function getOpenAiThinkingEffort(
-  model: string,
-  thinkingEnabled: boolean | undefined,
-): string | null {
-  if (thinkingEnabled === undefined || isOpenAiOFamilyModel(model)) {
-    return null
-  }
-
-  if (!isOpenAiGpt5FamilyModel(model) || isOpenAiGpt51FamilyModel(model)) {
-    if (thinkingEnabled) {
-      return 'medium'
-    }
-    return 'none'
-  }
-
-  if (thinkingEnabled) {
-    return 'medium'
-  }
-  return 'minimal'
+function isLocalAiProviderKey(providerKey: LlmProviderKey): providerKey is LocalAiProviderKey {
+  return CLI_PROVIDER_RESOLUTION_ORDER.includes(providerKey)
 }
 
 type OpenAiReasoningParams = { reasoning_effort?: string }
+
+function getRoutedEffortParam(providerKey: LlmProviderKey, model: string, effortLevel: string): OpenAiReasoningParams {
+  const modelId = model.trim().toLowerCase()
+  const rule = ROUTED_REASONING_EFFORTS.find((r) => r.provider === providerKey && r.match(modelId))
+  return rule?.efforts.includes(effortLevel) === true ? { reasoning_effort: effortLevel } : {}
+}
 
 function getOpenAiReasoningParams(
   providerKey: LlmProviderKey,
@@ -421,52 +290,27 @@ function getOpenAiReasoningParams(
   thinkingEnabled: boolean | undefined,
   effortLevel?: string,
 ): OpenAiReasoningParams {
-  if (!isOpenAiCompatibleReasoningProvider(providerKey)) {
-    return {}
+  if (!OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) return {}
+  if (providerKey !== 'openai') {
+    return effortLevel ? getRoutedEffortParam(providerKey, model, effortLevel) : {}
   }
-
-  // Prefer an explicit effort level from composer traitValues.
-  // OpenAI keeps its API-specific clamp; routed providers pass through only
-  // values advertised by the selected model.
-  let explicitEffort: string | null
-  if (isOpenAiProvider(providerKey)) {
-    explicitEffort = getExplicitOpenAiReasoningEffort(effortLevel)
-  } else {
-    explicitEffort = getRoutedReasoningEffort(providerKey, model, effortLevel)
+  if (effortLevel) {
+    const mapped = OPENAI_EFFORT_MAP.get(effortLevel)
+    if (mapped !== undefined) return { reasoning_effort: mapped }
   }
-  if (explicitEffort !== null) {
-    return { reasoning_effort: explicitEffort }
-  }
-
-  if (!isOpenAiProvider(providerKey)) {
-    return {}
-  }
-
-  const thinkingEffort = getOpenAiThinkingEffort(model, thinkingEnabled)
-  if (thinkingEffort !== null) {
-    return { reasoning_effort: thinkingEffort }
-  }
-
-  return {}
-}
-
-function shouldUseOpenAiResponsesApi(
-  providerKey: LlmProviderKey,
-  model: string,
-  tools: LlmToolDefinition[] | undefined,
-): boolean {
-  return providerKey === 'openai'
-    && isOpenAiGpt56FamilyModel(model)
-    && (tools?.length ?? 0) > 0
+  if (thinkingEnabled === undefined) return {}
+  const trimmed = model.trim()
+  if (OPENAI_O_FAMILY_PATTERN.test(trimmed)) return {}
+  if (thinkingEnabled) return { reasoning_effort: 'medium' }
+  const useNone = !OPENAI_GPT5_PATTERN.test(trimmed) || OPENAI_GPT51_PATTERN.test(trimmed)
+  return { reasoning_effort: useNone ? 'none' : 'minimal' }
 }
 
 function getOpenAiResponsesReasoningEffort(
   model: string,
-  reasoningParams: Record<string, string>,
+  reasoningParams: OpenAiReasoningParams,
 ): string {
-  const explicitEffort = reasoningParams.reasoning_effort
-  if (explicitEffort !== undefined) return explicitEffort
-
+  if (reasoningParams.reasoning_effort !== undefined) return reasoningParams.reasoning_effort
   const defaultEffort = getComposerDefaultTraitValues(getCatalogModel('openai', model)).effort
   return typeof defaultEffort === 'string' ? defaultEffort : 'medium'
 }
@@ -582,18 +426,6 @@ function toGeminiParts(content: string | ChatContentPart[]): Array<JsonObject> {
   })
 }
 
-function flattenMessageText(m: ChatMessage): string {
-  if (typeof m.content === 'string') return `[${m.role}]: ${m.content}`
-  if (Array.isArray(m.content)) {
-    const text = m.content
-      .filter((part): part is Extract<ChatContentPart, { type: 'text' }> => part.type === 'text')
-      .map((part) => part.text)
-      .join('\n')
-    return `[${m.role}]: ${text}`
-  }
-  return `[${m.role}]: `
-}
-
 function createNativeToolCall(value: unknown, providerLabel: string): ToolCall | null {
   const parsed = agentToolCallSchema.safeParse(value)
   if (parsed.success) return parsed.data
@@ -658,32 +490,15 @@ type OpenAiResponsesPayload = {
   usage?: { input_tokens?: number; output_tokens?: number }
 }
 
-function hasEventStreamContentType(response: Response): boolean {
-  return response.headers.get('content-type')?.includes('text/event-stream') ?? false
-}
-
 function parseSseEvent(rawEvent: string): SseEvent | null {
   const dataLines: string[] = []
   let event: string | undefined
-
   for (const line of rawEvent.split('\n')) {
-    if (line.length === 0 || line.startsWith(':')) {
-      continue
-    }
-    if (line.startsWith('event:')) {
-      event = line.slice(6).trim()
-      continue
-    }
-    if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).trimStart())
-    }
+    if (line.length === 0 || line.startsWith(':')) continue
+    if (line.startsWith('event:')) event = line.slice(6).trim()
+    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
   }
-
-  if (dataLines.length === 0) {
-    return null
-  }
-
-  return { event, data: dataLines.join('\n') }
+  return dataLines.length === 0 ? null : { event, data: dataLines.join('\n') }
 }
 
 async function* iterateSseEvents(stream: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
@@ -695,31 +510,30 @@ async function* iterateSseEvents(stream: ReadableStream<Uint8Array>): AsyncGener
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+      let chunk = decoder.decode(value, { stream: true })
+      const searchStart = Math.max(0, buffer.length - 2)
+      if (buffer.endsWith('\r') && chunk.startsWith('\n')) {
+        buffer = `${buffer.slice(0, -1)}\n`
+        chunk = chunk.slice(1)
+      }
+      buffer += chunk.replace(/\r\n/g, '\n')
+      let searchFrom = searchStart
 
-      let boundary = buffer.indexOf('\n\n')
+      let boundary = buffer.indexOf('\n\n', searchFrom)
       while (boundary !== -1) {
-        const rawEvent = buffer.slice(0, boundary)
+        const event = parseSseEvent(buffer.slice(0, boundary))
         buffer = buffer.slice(boundary + 2)
-        boundary = buffer.indexOf('\n\n')
-
-        const event = parseSseEvent(rawEvent)
-        if (event !== null) {
-          yield event
-        }
+        searchFrom = 0
+        if (event !== null) yield event
+        boundary = buffer.indexOf('\n\n', searchFrom)
       }
     }
 
     buffer += decoder.decode().replace(/\r\n/g, '\n')
     const rawEvent = buffer.trim()
-    if (rawEvent.length === 0) {
-      return
-    }
-
+    if (rawEvent.length === 0) return
     const event = parseSseEvent(rawEvent)
-    if (event !== null) {
-      yield event
-    }
+    if (event !== null) yield event
   } finally {
     reader.releaseLock()
   }
@@ -727,98 +541,48 @@ async function* iterateSseEvents(stream: ReadableStream<Uint8Array>): AsyncGener
 
 function parseJsonObject(value: string, context: string): JsonObject {
   const normalized = value.trim()
-  if (normalized.length === 0) {
-    return {}
-  }
-
+  if (normalized.length === 0) return {}
   try {
-    const parsed = JSON.parse(normalized) as unknown
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as JsonObject
-    }
+    return asRecord(JSON.parse(normalized) as unknown) ?? {}
   } catch (error) {
     log.warn(`[agent-llm] Failed to parse ${context}:`, error)
+    return {}
   }
-
-  return {}
 }
 
-function emitTextDelta(onDelta: OnDelta | undefined, text: string): void {
-  if (text.length === 0) {
-    return
-  }
-
-  onDelta?.({
-    type: 'text',
-    text,
-  })
-}
-
-function createLocalAiDeltaHandler(
-  onDelta: OnDelta | undefined,
-): (delta: LocalAiStreamDelta) => void {
+function createLocalAiDeltaHandler(onDelta: OnDelta | undefined): (delta: LocalAiStreamDelta) => void {
   return (delta) => {
     if (delta.type === 'token_usage') {
-      onDelta?.({
-        type: 'token_usage',
-        tokenUsage: delta.tokenUsage,
-      })
+      onDelta?.({ type: 'token_usage', tokenUsage: delta.tokenUsage })
       return
     }
-
     if (delta.type === 'steer_handle') {
       onDelta?.(delta)
       return
     }
-
-    if (delta.type !== 'text' || delta.text === undefined || delta.text.length === 0) {
-      return
+    if (delta.type === 'text' && delta.text !== undefined && delta.text.length > 0) {
+      onDelta?.({ type: 'text', text: delta.text })
     }
-
-    emitTextDelta(onDelta, delta.text)
   }
-}
-
-function getEffortTrait(traitValues?: Record<string, string | boolean>): string | undefined {
-  const effort = traitValues?.effort
-  if (typeof effort === 'string') {
-    return effort
-  }
-  return undefined
 }
 
 function toTokenUsage(
   providerKey: LlmProviderKey,
   model: string,
   inputTokens: number | undefined,
-  normalizedOutputTokens = 0,
+  outputTokens = 0,
 ): ChatResponse['tokenUsage'] {
-  if (inputTokens === undefined) {
-    return undefined
-  }
-
-
+  if (inputTokens === undefined) return undefined
   return {
     inputTokens,
-    outputTokens: normalizedOutputTokens,
-    contextTokens: inputTokens + normalizedOutputTokens,
+    outputTokens,
+    contextTokens: inputTokens + outputTokens,
     contextLimit: getModelContextWindowLimit(getCatalogModel(providerKey, model), {}),
   }
 }
 
-function formatProviderHttpError(providerLabel: string, response: Response, body: string): string {
-  let message = `${providerLabel} request failed: ${String(response.status)} ${response.statusText}`
-  if (body.length > 0) {
-    message += ` - ${body}`
-  }
-  return message
-}
-
 function getRequiredToolCallId(m: ChatMessage, providerLabel: string): string {
-  if (m.toolCallId !== undefined && m.toolCallId.length > 0) {
-    return m.toolCallId
-  }
-
+  if (m.toolCallId !== undefined && m.toolCallId.length > 0) return m.toolCallId
   throw new Error(`${providerLabel} tool result is missing tool call id`)
 }
 
@@ -833,37 +597,23 @@ function getRequestEndpoint(url: string): string {
 function getNestedValue(value: unknown, path: readonly string[]): JsonValue | undefined {
   let current = value as JsonValue | undefined
   for (const key of path) {
-    if (current === null || typeof current !== 'object') {
-      return undefined
-    }
+    if (current === null || typeof current !== 'object') return undefined
     current = (current as JsonObject)[key]
   }
   return current
 }
 
-function logEffortEvidence(
-  provider: string,
-  model: string,
-  endpoint: string,
-  serializedRequestBody: string,
-): void {
-  let requestBody: unknown
-  try {
-    requestBody = JSON.parse(serializedRequestBody) as unknown
-  } catch {
-    requestBody = undefined
-  }
+const EFFORT_PARAMETERS: ReadonlyArray<{ name: string; path: readonly string[] }> = [
+  { name: 'reasoning_effort', path: ['reasoning_effort'] },
+  { name: 'reasoning.effort', path: ['reasoning', 'effort'] },
+  { name: 'output_config.effort', path: ['output_config', 'effort'] },
+  { name: 'thinking.budget_tokens', path: ['thinking', 'budget_tokens'] },
+  { name: 'generationConfig.thinkingConfig.thinkingLevel', path: ['generationConfig', 'thinkingConfig', 'thinkingLevel'] },
+]
 
-  const effortParameters: Array<{ name: string; path: readonly string[] }> = [
-    { name: 'reasoning_effort', path: ['reasoning_effort'] },
-    { name: 'reasoning.effort', path: ['reasoning', 'effort'] },
-    { name: 'output_config.effort', path: ['output_config', 'effort'] },
-    { name: 'thinking.budget_tokens', path: ['thinking', 'budget_tokens'] },
-    { name: 'generationConfig.thinkingConfig.thinkingLevel', path: ['generationConfig', 'thinkingConfig', 'thinkingLevel'] },
-  ]
-  const matchedParameter = effortParameters.find(({ path }) => getNestedValue(requestBody, path) !== undefined)
+function logEffortEvidence(provider: string, model: string, endpoint: string, requestBody: unknown): void {
+  const matchedParameter = EFFORT_PARAMETERS.find(({ path }) => getNestedValue(requestBody, path) !== undefined)
   const effort = matchedParameter === undefined ? null : getNestedValue(requestBody, matchedParameter.path)
-
   // Deliberately log only provider-safe routing metadata. Never include the prompt, API key, headers, or response content.
   log.info('[effort-evidence]', {
     provider,
@@ -874,26 +624,44 @@ function logEffortEvidence(
   })
 }
 
+async function postProviderJson(request: {
+  url: string
+  headers: HeadersInit
+  requestBody: unknown
+  signal: AbortSignal
+  providerLabel: string
+  provider: string
+  model: string
+  endpoint: string
+}): Promise<Response> {
+  logEffortEvidence(request.provider, request.model, request.endpoint, request.requestBody)
+  const response = await fetch(request.url, {
+    method: 'POST',
+    headers: request.headers,
+    body: JSON.stringify(request.requestBody),
+    signal: request.signal,
+  })
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    const suffix = body.length > 0 ? ` - ${body}` : ''
+    throw new Error(`${request.providerLabel} request failed: ${String(response.status)} ${response.statusText}${suffix}`)
+  }
+  return response
+}
+
 function logCliEffortEvidence(
   provider: string,
   model: string,
   traitValues: Record<string, string | boolean> | undefined,
 ): void {
-  const effort = traitValues?.effort
+  const effort = typeof traitValues?.effort === 'string' ? traitValues.effort : null
   log.info('[effort-evidence]', {
     provider,
     model,
     endpoint: 'cli',
-    effort: typeof effort === 'string' ? effort : null,
-    parameter: typeof effort === 'string' ? 'traitValues.effort' : null,
+    effort,
+    parameter: effort === null ? null : 'traitValues.effort',
   })
-}
-
-function getGeminiRole(role: ChatMessage['role']): 'model' | 'user' {
-  if (role === 'assistant') {
-    return 'model'
-  }
-  return 'user'
 }
 
 const ANTHROPIC_MANUAL_THINKING_BUDGETS = {
@@ -906,54 +674,27 @@ const ANTHROPIC_MANUAL_THINKING_BUDGETS = {
 type AnthropicEffort = keyof typeof ANTHROPIC_MANUAL_THINKING_BUDGETS
 
 function getAnthropicEffort(effortLevel: string | undefined): AnthropicEffort {
-  if (effortLevel === 'xhigh' || effortLevel === 'ultrathink') {
-    return 'max'
-  }
-
+  if (effortLevel === 'xhigh' || effortLevel === 'ultrathink') return 'max'
   if (effortLevel !== undefined && effortLevel in ANTHROPIC_MANUAL_THINKING_BUDGETS) {
     return effortLevel as AnthropicEffort
   }
-
   return 'high'
 }
 
-function usesAdaptiveAnthropicThinking(model: string): boolean {
-  return /^claude-(?:opus|sonnet|haiku|fable|mythos)-(?:4[-.](?:[6-9]|[1-9]\d)|[5-9]\d*)(?:-|$)/.test(model)
-}
+const ADAPTIVE_ANTHROPIC_THINKING_PATTERN =
+  /^claude-(?:opus|sonnet|haiku|fable|mythos)-(?:4[-.](?:[6-9]|[1-9]\d)|[5-9]\d*)(?:-|$)/
 
 function getAnthropicThinkingConfig(
   model: string,
   thinkingEnabled: boolean | undefined,
   effortLevel: string | undefined,
 ): JsonObject {
-  if (thinkingEnabled !== true) {
-    return {}
-  }
-
+  if (thinkingEnabled !== true) return {}
   const effort = getAnthropicEffort(effortLevel)
-  if (usesAdaptiveAnthropicThinking(model)) {
-    return {
-      thinking: { type: 'adaptive' },
-      output_config: { effort },
-    }
+  if (ADAPTIVE_ANTHROPIC_THINKING_PATTERN.test(model)) {
+    return { thinking: { type: 'adaptive' }, output_config: { effort } }
   }
-
-  const budgetTokens = ANTHROPIC_MANUAL_THINKING_BUDGETS[effort]
-
-  return {
-    thinking: {
-      type: 'enabled',
-      budget_tokens: budgetTokens,
-    },
-  }
-}
-
-function getGeminiSystemInstruction(systemInstruction: string): JsonObject | undefined {
-  if (systemInstruction.length === 0) {
-    return undefined
-  }
-
-  return { parts: [{ text: systemInstruction }] }
+  return { thinking: { type: 'enabled', budget_tokens: ANTHROPIC_MANUAL_THINKING_BUDGETS[effort] } }
 }
 
 const GEMINI_SCHEMA_ALLOWED_KEYS = new Set([
@@ -978,33 +719,13 @@ const GEMINI_SCHEMA_ALLOWED_KEYS = new Set([
   'pattern',
 ])
 
-function isRecord(value: unknown): value is JsonObject {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function decodeJsonPointerPart(part: string): string {
-  return part.replaceAll('~1', '/').replaceAll('~0', '~')
-}
-
-function resolveGeminiSchemaReference(
-  root: JsonObject,
-  reference: string,
-): JsonValue | undefined {
-  if (!reference.startsWith('#/')) {
-    return undefined
-  }
-
+function resolveGeminiSchemaReference(root: JsonObject, reference: string): JsonValue | undefined {
+  if (!reference.startsWith('#/')) return undefined
   return reference
     .slice(2)
     .split('/')
-    .map(decodeJsonPointerPart)
-    .reduce<JsonValue | undefined>((value, part) => {
-      if (!isRecord(value)) {
-        return undefined
-      }
-
-      return value[part]
-    }, root)
+    .map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'))
+    .reduce<JsonValue | undefined>((value, part) => asRecord(value)?.[part], root)
 }
 
 function sanitizeGeminiSchema(
@@ -1061,14 +782,14 @@ function sanitizeGeminiSchema(
   return visit(root, new Set()) as JsonObject
 }
 
-function getGeminiTools(
-  functionDeclarations: Array<JsonObject> | undefined,
-): Array<JsonObject> | undefined {
-  if (functionDeclarations === undefined) {
-    return undefined
-  }
+const geminiSchemaCache = new WeakMap<ToolJsonSchema, JsonObject>()
 
-  return [{ functionDeclarations }]
+function toCachedGeminiSchema(schema: ToolJsonSchema): JsonObject {
+  const cached = geminiSchemaCache.get(schema)
+  if (cached !== undefined) return cached
+  const sanitized = sanitizeGeminiSchema(schema)
+  geminiSchemaCache.set(schema, sanitized)
+  return sanitized
 }
 
 const GEMINI_3_THINKING_LEVELS = new Set(['minimal', 'low', 'medium', 'high'])
@@ -1080,38 +801,13 @@ function getGeminiGenerationConfig(
 ): JsonObject | undefined {
   if (model.startsWith('gemini-3')) {
     const selectedLevel = traitValues?.thinkingLevel
-    let thinkingLevel = 'high'
-    if (typeof selectedLevel === 'string' && GEMINI_3_THINKING_LEVELS.has(selectedLevel)) {
-      thinkingLevel = selectedLevel
-    }
-
-    return {
-      thinkingConfig: { thinkingLevel },
-    }
+    const thinkingLevel = typeof selectedLevel === 'string' && GEMINI_3_THINKING_LEVELS.has(selectedLevel) ? selectedLevel : 'high'
+    return { thinkingConfig: { thinkingLevel } }
   }
-
-  if (thinkingEnabled === undefined) {
-    return undefined
-  }
-
-  let thinkingBudget = 0
-  if (thinkingEnabled) {
-    thinkingBudget = -1
-  }
-
-  return {
-    thinkingConfig: {
-      thinkingBudget,
-    },
-  }
+  if (thinkingEnabled === undefined) return undefined
+  return { thinkingConfig: { thinkingBudget: thinkingEnabled ? -1 : 0 } }
 }
 
-/**
- * Agent LLM Adapter Service
- *
- * Provides tool-calling LLM capabilities for agent runtime.
- * All provider configuration resolved from settings + the local provider auth store.
- */
 type OpenAiStreamingState = {
   content: string
   tokenUsage: ChatResponse['tokenUsage']
@@ -1130,84 +826,43 @@ export class AgentLlmAdapterService {
     this.localAiProvider = provider
   }
 
-  /**
-   * Get the primary LLM provider from settings.
-   */
   private async getProvider(overrideProviderKey?: LlmProviderKey): Promise<LlmProviderKey | null> {
     if (overrideProviderKey !== undefined) return overrideProviderKey
     const setting = await this.db.setting.findUnique({ where: { key: 'llm.provider' } })
-    if (setting === null) return null
-
-    const provider = setting.value?.trim()
-    if (provider === undefined || provider.length === 0) return null
-
-    if (isLlmProviderKey(provider)) {
-      return provider
-    }
-
-    return null
+    const provider = setting?.value?.trim()
+    return provider !== undefined && provider in DEFAULT_MODELS ? (provider as LlmProviderKey) : null
   }
 
-  /**
-   * Get API key for a provider from the local provider auth store.
-   */
   private async getApiKey(providerKey: LlmProviderKey): Promise<string | undefined> {
     if (isLocalAiProviderKey(providerKey)) return undefined
-    const apiKey = await this.llmProviderCredentialsStore.getApiKey(providerKey)
-    return apiKey ?? undefined
+    return (await this.llmProviderCredentialsStore.getApiKey(providerKey)) ?? undefined
   }
 
-  /**
-   * Get base URL for a provider from settings.
-   */
   private async getBaseUrl(providerKey: LlmProviderKey): Promise<string | undefined> {
-    const setting = await this.db.setting.findUnique({
-      where: { key: `llm.${providerKey}.baseUrl` },
-    })
+    const setting = await this.db.setting.findUnique({ where: { key: `llm.${providerKey}.baseUrl` } })
     return setting?.value?.trim() ?? undefined
   }
 
-  /**
-   * Get model for a provider from settings.
-   */
-
   private async getModel(providerKey: LlmProviderKey, overrideModel?: string): Promise<string> {
-    const normalizeModel = (model: string): string => {
-      if (providerKey !== 'opencode') return model
-      return getCatalogModel('opencode', model)?.id ?? model
-    }
+    const normalizeModel = (model: string): string =>
+      providerKey === 'opencode' ? (getCatalogModel('opencode', model)?.id ?? model) : model
     const trimmedOverrideModel = overrideModel?.trim()
-    if (trimmedOverrideModel !== undefined && trimmedOverrideModel.length > 0) {
-      return normalizeModel(trimmedOverrideModel)
-    }
-    const setting = await this.db.setting.findUnique({
-      where: { key: `llm.${providerKey}.model` },
-    })
+    if (trimmedOverrideModel) return normalizeModel(trimmedOverrideModel)
+    const setting = await this.db.setting.findUnique({ where: { key: `llm.${providerKey}.model` } })
     const savedModel = setting?.value?.trim()
-    if (savedModel !== undefined && savedModel.length > 0) return normalizeModel(savedModel)
+    if (savedModel) return normalizeModel(savedModel)
 
     if (providerKey === 'opencode' && this.localAiProvider?.isReady('opencode') === true) {
       try {
         const models = await this.localAiProvider.listModels('opencode')
-        const freeModel = models.find(isUsableOpenCodeFreeModel)
+        const freeModel = models.find((m) => /^opencode\/.+(?:free|pickle)/i.test(m.trim()))
         if (freeModel !== undefined) return freeModel
       } catch (error) {
         log.warn('[agent-llm] Failed to resolve OpenCode free default model:', error)
       }
     }
-
     return DEFAULT_MODELS[providerKey]
   }
-
-  /**
-   * Chat with LLM with optional tool calling.
-   *
-   * This is the main entry point for agent runtime.
-   * Handles all provider differences and streaming.
-   *
-   * @param input - Chat request with messages, tools, signal, and delta callback
-   * @returns Chat response with content and optional tool calls
-   */
 
   /**
    * The provider used when a caller does not name one. Runbook actions read
@@ -1219,11 +874,8 @@ export class AgentLlmAdapterService {
    */
   async getDefaultProviderKey(model?: string): Promise<LlmProviderKey | null> {
     const defaultProvider = await this.getProvider()
-
     const normalizedModel = model?.trim().toLowerCase() ?? ''
-    if (normalizedModel.length === 0) {
-      return defaultProvider
-    }
+    if (normalizedModel.length === 0) return defaultProvider
 
     const matches = getCliProvidersByModelId().get(normalizedModel)
     const catalogMatch = resolveCatalogModel(normalizedModel)
@@ -1231,82 +883,49 @@ export class AgentLlmAdapterService {
       // Keep provider-less legacy CLI actions on a compatible configured CLI
       // provider when one exists, but never route a remote catalog model to a
       // CLI just because that CLI happens to advertise the same ID.
-      if (
-        defaultProvider !== null
-        && CLI_PROVIDER_RESOLUTION_ORDER.includes(defaultProvider)
-        && matches !== undefined
-        && matches.length > 0
-      ) {
+      if (defaultProvider !== null && CLI_PROVIDER_RESOLUTION_ORDER.includes(defaultProvider) && matches && matches.length > 0) {
         return matches[0]
       }
       return catalogMatch.providerKey
     }
-
-    if (matches === undefined) {
-      return defaultProvider
-    }
-    if (defaultProvider !== null && matches.includes(defaultProvider)) {
-      return defaultProvider
-    }
-
-    return matches[0]
+    if (matches === undefined) return defaultProvider
+    return defaultProvider !== null && matches.includes(defaultProvider) ? defaultProvider : matches[0]
   }
 
   async chatWithTools(input: ChatWithToolsInput): Promise<ChatResponse> {
     const providerKey = await this.getProvider(input.llm?.providerKey)
-
     if (providerKey === null) {
       throw new Error('No LLM provider configured. Please configure a provider in Settings.')
     }
-
-    // CLI providers route through CodingAgentsProviderService with access-level
-    // based permission control.
     if (isLocalAiProviderKey(providerKey)) {
       return await this.chatWithLocalAiProvider(input, providerKey)
     }
 
     const apiKey = await this.getApiKey(providerKey)
-
-    if (apiKey === undefined || apiKey.length === 0) {
+    if (!apiKey) {
       throw new Error(`No API key configured for provider: ${providerKey}. Please configure in Settings.`)
     }
 
-    const baseUrl = await this.getBaseUrl(providerKey)
-    const model = await this.getModel(providerKey, input.llm?.model)
-
-    log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-
-    switch (providerKey) {
-      case 'groq':
-      case 'kilocode':
-      case 'openai':
-      case 'openrouter':
-        return await this.chatOpenAiCompatible({
-          ...input,
-          providerKey,
-          apiKey,
-          baseUrl: baseUrl ?? this.getDefaultBaseUrl(providerKey),
-          model,
-        })
-
-      case 'anthropic':
-        return await this.chatAnthropic({
-          ...input,
-          apiKey,
-          baseUrl: baseUrl ?? this.getDefaultBaseUrl(providerKey),
-          model,
-        })
-
-      case 'gemini':
-        return await this.chatGemini({
-          ...input,
-          apiKey,
-          model,
-        })
-
-      default:
-        throw new Error('Unsupported provider')
+    if (providerKey === 'gemini') {
+      const model = await this.getModel(providerKey, input.llm?.model)
+      log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
+      return await this.chatGemini({ ...input, apiKey, model })
     }
+
+    const [baseUrl, model] = await Promise.all([
+      this.getBaseUrl(providerKey),
+      this.getModel(providerKey, input.llm?.model),
+    ])
+    log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
+    const resolvedBaseUrl = baseUrl ?? DEFAULT_BASE_URLS[providerKey]
+
+    if (providerKey === 'anthropic') {
+      return await this.chatAnthropic({ ...input, apiKey, baseUrl: resolvedBaseUrl, model })
+    }
+    if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
+      return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl: resolvedBaseUrl, model })
+    }
+    throw new Error('Unsupported provider')
   }
 
   private async chatWithLocalAiProvider(
@@ -1316,21 +935,16 @@ export class AgentLlmAdapterService {
     if (this.localAiProvider === undefined) {
       throw new Error('Local AI provider service is not available.')
     }
-
     const model = await this.getModel(providerKey, input.llm?.model)
     log.info(`[agent-llm] Using CLI provider: ${providerKey}, model: ${model}`)
 
     const abortController = new AbortController()
     const onAbort = (): void => { abortController.abort() }
-    if (input.signal.aborted) {
-      abortController.abort()
-    } else {
-      input.signal.addEventListener('abort', onAbort, { once: true })
-    }
+    if (input.signal.aborted) abortController.abort()
+    else input.signal.addEventListener('abort', onAbort, { once: true })
 
-    const accessLevel = resolveAgentLocalAiAccessLevel(providerKey, input.accessLevel)
-
-    const toolProtocol = input.hostToolContext === undefined ? 'none' : 'mcp'
+    const accessLevel: LocalAiAccessLevel = input.accessLevel ?? 'auto-accept-edits'
+    const toolProtocol: AgentToolProtocol = input.hostToolContext === undefined ? 'none' : 'mcp'
     logCliEffortEvidence(providerKey, model, input.traitValues)
 
     try {
@@ -1346,25 +960,23 @@ export class AgentLlmAdapterService {
         input.hostToolContext,
         this.buildLocalAiSystemPrompt(input),
       )
-
-      this.emitLocalAiTokenUsage(input.onDelta, result)
-      return this.toLocalAiChatResponse(result, toolProtocol)
+      if (result.tokenUsage !== undefined) {
+        input.onDelta?.({ type: 'token_usage', tokenUsage: result.tokenUsage })
+      }
+      return { content: result.output, toolCalls: [], toolProtocol, tokenUsage: result.tokenUsage }
     } finally {
       input.signal.removeEventListener('abort', onAbort)
     }
   }
 
-  private buildLocalAiPrompt(
-    input: ChatWithToolsInput,
-  ): string {
+  private buildLocalAiPrompt(input: ChatWithToolsInput): string {
     // Each turn runs as a fresh CLI subprocess. The full BitSentry transcript is
     // replayed explicitly so CLI-native session state cannot leak across runs.
     // MCP executes host tools inside the current subprocess, so historical tool
     // transcripts are deliberately excluded from this text-only replay.
     return input.messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
-      .map((message) => ({ ...message, toolCalls: undefined }))
-      .map(flattenMessageText)
+      .map((message) => `[${message.role}]: ${normalizeTextContent(message.content)}`)
       .join('\n')
   }
 
@@ -1377,35 +989,6 @@ export class AgentLlmAdapterService {
     return systemPrompt.length > 0 ? systemPrompt : undefined
   }
 
-  private emitLocalAiTokenUsage(
-    onDelta: OnDelta | undefined,
-    result: LocalAiExecutionResult,
-  ): void {
-    if (result.tokenUsage === undefined) {
-      return
-    }
-
-    onDelta?.({
-      type: 'token_usage',
-      tokenUsage: result.tokenUsage,
-    })
-  }
-
-  private toLocalAiChatResponse(
-    result: LocalAiExecutionResult,
-    toolProtocol: AgentToolProtocol,
-  ): ChatResponse {
-    return {
-      content: result.output,
-      toolCalls: [],
-      toolProtocol,
-      tokenUsage: result.tokenUsage,
-    }
-  }
-
-  /**
-   * OpenAI-compatible chat (OpenRouter, Groq, OpenAI).
-   */
   private async chatOpenAiCompatible(input: ChatWithToolsInput & {
     providerKey: LlmProviderKey
     apiKey: string
@@ -1413,13 +996,9 @@ export class AgentLlmAdapterService {
     model: string
   }): Promise<ChatResponse> {
     const { messages, tools, signal, onDelta, apiKey, baseUrl, model } = input
-    const reasoningParams = getOpenAiReasoningParams(
-      input.providerKey,
-      model,
-      input.llm?.thinkingEnabled,
-      getEffortTrait(input.traitValues),
-    )
-    if (shouldUseOpenAiResponsesApi(input.providerKey, model, tools)) {
+    const effort = typeof input.traitValues?.effort === 'string' ? input.traitValues.effort : undefined
+    const reasoningParams = getOpenAiReasoningParams(input.providerKey, model, input.llm?.thinkingEnabled, effort)
+    if (input.providerKey === 'openai' && OPENAI_GPT56_PATTERN.test(model.trim()) && (tools?.length ?? 0) > 0) {
       return await this.chatOpenAiResponses({
         ...input,
         apiKey,
@@ -1437,60 +1016,45 @@ export class AgentLlmAdapterService {
       headers.set('X-Title', 'BitSentry Desktop')
     }
 
-    // Convert our tools to OpenAI format
-    const openAiTools = tools?.map(tool => ({
-      type: 'function' as const,
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.inputSchema,
-      },
-    }))
-
-    const endpoint = getRequestEndpoint(`${baseUrl}/chat/completions`)
+    const isOpenAi = input.providerKey === 'openai'
+    const isReasoningModel = OPENAI_GPT5_PATTERN.test(model.trim()) || OPENAI_O_FAMILY_PATTERN.test(model.trim())
     const requestBody = {
       model,
       stream: true,
-      stream_options: {
-        include_usage: true,
-      },
-      messages: messages.map(m => ({
+      stream_options: { include_usage: true },
+      messages: messages.map((m) => ({
         role: m.role,
         content: toOpenAiMessageContent(m.content),
         tool_call_id: m.toolCallId,
-        tool_calls: m.toolCalls?.map(tc => ({
+        tool_calls: m.toolCalls?.map((tc) => ({
           id: tc.id,
           type: 'function' as const,
-          function: {
-            name: tc.name,
-            arguments: JSON.stringify(tc.args),
-          },
+          function: { name: tc.name, arguments: JSON.stringify(tc.args) },
         })),
       })),
-      tools: openAiTools,
-      ...getOpenAiSamplingParams(input.providerKey, model),
-      ...getOpenAiCompletionLimitParams(input.providerKey, 4096),
+      tools: tools?.map((tool) => ({
+        type: 'function' as const,
+        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+      })),
+      ...(isOpenAi && isReasoningModel ? {} : { temperature: 0.2 }),
+      ...(isOpenAi ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }),
       ...reasoningParams,
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence(input.providerKey, model, endpoint, serializedRequestBody)
-
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
+    const url = `${baseUrl}/chat/completions`
+    const response = await postProviderJson({
+      url,
       headers,
-      body: serializedRequestBody,
+      requestBody,
       signal,
+      providerLabel: 'LLM',
+      provider: input.providerKey,
+      model,
+      endpoint: getRequestEndpoint(url),
     })
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('LLM', response, body))
-    }
-
-    if (response.body !== null && hasEventStreamContentType(response)) {
+    if (response.body !== null && (response.headers.get('content-type')?.includes('text/event-stream') ?? false)) {
       return this.readOpenAiStreamingResponse(response.body, onDelta, input.providerKey, model)
     }
-
     return this.readOpenAiCompletionResponse(response, input.providerKey, model)
   }
 
@@ -1519,22 +1083,19 @@ export class AgentLlmAdapterService {
       reasoning: { effort: reasoningEffort },
       max_output_tokens: 4096,
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence(input.providerKey, model, endpoint, serializedRequestBody)
-    const response = await fetch(`${baseUrl}/responses`, {
-      method: 'POST',
+    const response = await postProviderJson({
+      url: `${baseUrl}/responses`,
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: serializedRequestBody,
+      requestBody,
       signal,
+      providerLabel: 'LLM',
+      provider: input.providerKey,
+      model,
+      endpoint,
     })
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('LLM', response, body))
-    }
 
     return this.readOpenAiResponsesResponse(response, input.providerKey, model)
   }
@@ -1754,27 +1315,23 @@ export class AgentLlmAdapterService {
       ...getAnthropicThinkingConfig(
         model,
         input.llm?.thinkingEnabled,
-        getEffortTrait(input.traitValues),
+        typeof input.traitValues?.effort === 'string' ? input.traitValues.effort : undefined,
       ),
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence('anthropic', model, endpoint, serializedRequestBody)
-
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: 'POST',
+    const response = await postProviderJson({
+      url: `${baseUrl}/v1/messages`,
       headers: {
         'x-api-key': apiKey,
         'Content-Type': 'application/json',
         'anthropic-version': '2023-06-01',
       },
-      body: serializedRequestBody,
+      requestBody,
       signal,
+      providerLabel: 'Anthropic',
+      provider: 'anthropic',
+      model,
+      endpoint,
     })
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('Anthropic', response, body))
-    }
 
     const data = await response.json() as {
       content?: Array<{
@@ -1866,46 +1423,38 @@ export class AgentLlmAdapterService {
           }
         }
         return {
-          role: getGeminiRole(m.role),
+          role: m.role === 'assistant' ? 'model' : 'user',
           parts: toGeminiParts(m.content),
         }
       })
 
-    // Convert tools to Gemini format
-    const functionDeclarations = tools?.map(tool => ({
+    const functionDeclarations = tools?.map((tool) => ({
       name: tool.name,
       description: tool.description,
-      parameters: sanitizeGeminiSchema(tool.inputSchema),
+      parameters: toCachedGeminiSchema(tool.inputSchema),
     }))
 
     const endpoint = `/v1beta/models/${model}:generateContent`
     const requestBody = {
-      systemInstruction: getGeminiSystemInstruction(systemInstruction),
+      systemInstruction: systemInstruction.length === 0 ? undefined : { parts: [{ text: systemInstruction }] },
       contents,
-      tools: getGeminiTools(functionDeclarations),
+      tools: functionDeclarations === undefined ? undefined : [{ functionDeclarations }],
       generationConfig: getGeminiGenerationConfig(
         model,
         input.llm?.thinkingEnabled,
         input.traitValues,
       ),
     }
-    const serializedRequestBody = JSON.stringify(requestBody)
-    logEffortEvidence('gemini', model, endpoint, serializedRequestBody)
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: serializedRequestBody,
-        signal,
-      },
-    )
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(formatProviderHttpError('Gemini', response, body))
-    }
+    const response = await postProviderJson({
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      headers: { 'Content-Type': 'application/json' },
+      requestBody,
+      signal,
+      providerLabel: 'Gemini',
+      provider: 'gemini',
+      model,
+      endpoint,
+    })
 
     const data = await response.json() as {
       candidates?: Array<{
@@ -1913,10 +1462,7 @@ export class AgentLlmAdapterService {
           parts?: Array<{
             text?: string
             thoughtSignature?: string
-            functionCall?: {
-              name: string
-              args: JsonObject
-            }
+            functionCall?: { name: string; args: JsonObject }
           }>
         }
       }>
@@ -1928,9 +1474,7 @@ export class AgentLlmAdapterService {
     const toolCalls: ToolCall[] = []
 
     for (const part of parts) {
-      if (part.text !== undefined && part.text.length > 0) {
-        content += part.text
-      }
+      if (part.text !== undefined && part.text.length > 0) content += part.text
       if (part.functionCall !== undefined) {
         const toolCall = createNativeToolCall({
           id: `gemini_${String(Date.now())}_${String(toolCalls.length)}`,
@@ -1949,24 +1493,5 @@ export class AgentLlmAdapterService {
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage('gemini', model, meta?.promptTokenCount, meta?.candidatesTokenCount),
     }
-  }
-
-  /**
-   * Get default base URL for a provider.
-   */
-  private getDefaultBaseUrl(providerKey: LlmProviderKey): string {
-    const defaults: Record<LlmProviderKey, string> = {
-      groq: 'https://api.groq.com/openai/v1',
-      kilocode: 'https://api.kilo.ai/api/gateway',
-      openai: 'https://api.openai.com/v1',
-      anthropic: 'https://api.anthropic.com',
-      gemini: 'https://generativelanguage.googleapis.com',
-      openrouter: 'https://openrouter.ai/api/v1',
-      claude_code: '',
-      codex: '',
-      opencode: '',
-      antigravity: '',
-    }
-    return defaults[providerKey]
   }
 }

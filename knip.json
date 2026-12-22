@@ -39,10 +39,8 @@
         "babel-plugin-react-compiler",
         "bindings",
         "driver.js",
-        "drizzle-orm",
         "electron-updater",
         "file-uri-to-path",
-        "node-cron",
         "posthog-js"
       ]
     },
@@ -232,9 +230,6 @@
     ],
     "packages/core/src/features/error-sources/error-sources.schemas.ts": [
       "duplicates"
-    ],
-    "packages/core/src/features/jobs/desktop-job-runtime.ts": [
-      "types"
     ]
   },
   "ignoreBinaries": [

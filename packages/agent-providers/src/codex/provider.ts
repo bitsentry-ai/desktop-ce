@@ -77,12 +77,7 @@ export interface CodexExecutionOptions {
 
 function getCompletedAgentMessageText(item: JsonObject | undefined): string | undefined {
   if (item?.type !== 'agentMessage') return undefined
-  if (typeof item.text === 'string') return item.text
-  return asString(asRecord(item.message)?.text)
-}
-
-function getNotificationTextDelta(params: JsonObject | undefined): string | undefined {
-  return asString(params?.delta ?? params?.textDelta)
+  return typeof item.text === 'string' ? item.text : asString(asRecord(item.message)?.text)
 }
 
 /** A shared app-server carries several threads; messages for other threads are not ours. */
@@ -97,19 +92,13 @@ export function codexStreamDeltasFromNotification(
   params: unknown,
 ): ProviderStreamDelta[] {
   const record = asRecord(params)
-  const text = getNotificationTextDelta(record)
+  const text = asString(record?.delta ?? record?.textDelta)
   if (text === undefined) return []
-
-  if (method === 'item/agentMessage/delta') {
-    return [{ type: 'text', text }]
-  }
+  if (method === 'item/agentMessage/delta') return [{ type: 'text', text }]
   if (method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta') {
     return [{ type: 'reasoning', text }]
   }
-  if (
-    method === 'item/commandExecution/outputDelta' ||
-    method === 'item/fileChange/outputDelta'
-  ) {
+  if (method === 'item/commandExecution/outputDelta' || method === 'item/fileChange/outputDelta') {
     return [{ type: 'command_output', text }]
   }
   return []
@@ -668,12 +657,6 @@ function watchTurnCompletion(context: CodexTurnContext, client: CodexAppServerCl
   })
 }
 
-function readEffort(options: CodexExecutionOptions): string | undefined {
-  const effort = options.traitValues?.effort
-  if (typeof effort !== 'string' || effort.length === 0) return undefined
-  return effort
-}
-
 function buildTurnPrompt(options: CodexExecutionOptions): string {
   if (options.mcpEndpoint !== undefined) return options.prompt
   if (options.systemPrompt === undefined || options.systemPrompt.trim().length === 0) return options.prompt
@@ -763,7 +746,8 @@ async function runCodexTurn(
   client.on('notification', listeners.onNotification)
   client.on('serverRequest', listeners.onServerRequest)
 
-  const effort = readEffort(options)
+  const rawEffort = options.traitValues?.effort
+  const effort = typeof rawEffort === 'string' && rawEffort.length > 0 ? rawEffort : undefined
   await openCodexThread(context, client, cwd, effort)
 
   if (options.abortController.signal.aborted) {
@@ -858,29 +842,18 @@ function buildCodexResult(context: CodexTurnContext): ProviderExecutionResult {
   }
 }
 
-async function createScratchDirectory(
-  cwd: string | undefined,
-  accessLevel: AccessLevel,
-): Promise<string | undefined> {
-  if (cwd !== undefined || accessLevel === 'full-access') return undefined
-  return await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
-}
-
-async function removeScratchDirectory(scratchDirectory: string | undefined): Promise<void> {
-  if (scratchDirectory !== undefined) {
-    await rm(scratchDirectory, { recursive: true, force: true })
-  }
-}
-
 export async function executeCodex(
   options: CodexExecutionOptions,
 ): Promise<ProviderExecutionResult> {
   const accessLevel = resolveAccessLevel(options.accessLevel, options.mcpEndpoint !== undefined)
-  const scratchDirectory = await createScratchDirectory(options.cwd, accessLevel)
+  let scratchDirectory: string | undefined
+  if (options.cwd === undefined && accessLevel !== 'full-access') {
+    scratchDirectory = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-codex-'))
+  }
   const cwd = options.cwd ?? scratchDirectory ?? os.tmpdir()
   const launchArgs = buildProcessLaunchArgs(options.codexArgs ?? [], accessLevel)
   if (options.abortController.signal.aborted) {
-    await removeScratchDirectory(scratchDirectory)
+    if (scratchDirectory !== undefined) await rm(scratchDirectory, { recursive: true, force: true })
     return { output: '', exitCode: -1 }
   }
 
@@ -917,7 +890,7 @@ export async function executeCodex(
   } finally {
     options.abortController.signal.removeEventListener('abort', onAbort)
     await finishCodexTurn(context, lease, listeners, turnSucceeded)
-    await removeScratchDirectory(scratchDirectory)
+    if (scratchDirectory !== undefined) await rm(scratchDirectory, { recursive: true, force: true })
   }
 
   return buildCodexResult(context)

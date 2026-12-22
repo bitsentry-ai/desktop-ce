@@ -188,12 +188,18 @@ function createPluginHostContext(
   };
 }
 
+const normalizedResourceEnvelopeSchema = z.object({
+  resourceType: z.string(),
+  stateVersion: z.number().int().positive(),
+  state: z.unknown(),
+}).passthrough();
+
 function validateNormalizedResources<T>(plugin: DesktopCodePlugin, data: T): T {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return data;
   const result = data as JsonObject;
   if (!Array.isArray(result.resources)) return data;
   const resources = result.resources.map((value: unknown) => {
-    const resource = z.object({ resourceType: z.string(), stateVersion: z.number().int().positive(), state: z.unknown() }).passthrough().parse(value);
+    const resource = normalizedResourceEnvelopeSchema.parse(value);
     return { ...resource, state: validatePluginResourceState(plugin, resource.resourceType, resource.stateVersion, resource.state) };
   });
   return { ...result, resources } as T;
@@ -488,6 +494,12 @@ export class DesktopPluginRuntimeService {
     return this.registry.get(pluginId);
   }
 
+  private requirePluginHost(pluginId: string): DesktopPluginCodeHostContext {
+    const host = this.registry.getPluginHost(pluginId);
+    if (host === null) throw new Error(`Unknown plugin: ${pluginId}`);
+    return host;
+  }
+
   async resolveErrorSourceSetup(input: {
     pluginId: string;
     setupValues: JsonInputObject;
@@ -497,17 +509,12 @@ export class DesktopPluginRuntimeService {
     if (errorSource?.resolveSetup === undefined) {
       resolved = defaultResolveErrorSourceSetup(input.setupValues);
     } else {
-      const host = this.registry.getPluginHost(input.pluginId);
-      if (host === null) {
-        throw new Error(`Unknown plugin: ${input.pluginId}`);
-      }
       resolved = await errorSource.resolveSetup({
         pluginId: input.pluginId,
         setupValues: input.setupValues,
-        host,
+        host: this.requirePluginHost(input.pluginId),
       });
     }
-
     return desktopPluginPersistedDataSourceSetupSchema.parse(resolved);
   }
 
@@ -520,16 +527,10 @@ export class DesktopPluginRuntimeService {
     if (errorSource?.buildAuth === undefined) {
       return jsonInputObjectSchema.parse(defaultBuildErrorSourceAuth(source));
     }
-
-    const host = this.registry.getPluginHost(input.pluginId);
-    if (host === null) {
-      throw new Error(`Unknown plugin: ${input.pluginId}`);
-    }
-
     return jsonInputObjectSchema.parse(await errorSource.buildAuth({
       pluginId: input.pluginId,
       source,
-      host,
+      host: this.requirePluginHost(input.pluginId),
     }));
   }
 
@@ -544,16 +545,10 @@ export class DesktopPluginRuntimeService {
     if (errorSource?.buildProbeAuth === undefined) {
       return jsonInputObjectSchema.parse(defaultBuildErrorSourceProbeAuth(persistedSetup));
     }
-
-    const host = this.registry.getPluginHost(input.pluginId);
-    if (host === null) {
-      throw new Error(`Unknown plugin: ${input.pluginId}`);
-    }
-
     return jsonInputObjectSchema.parse(await errorSource.buildProbeAuth({
       pluginId: input.pluginId,
       persistedSetup,
-      host,
+      host: this.requirePluginHost(input.pluginId),
     }));
   }
 
@@ -575,32 +570,28 @@ export class DesktopPluginRuntimeService {
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {
     const parsedRequest = desktopPluginExecutionRequestSchema.parse(input);
-    const request = {
-      ...parsedRequest,
-      auth: jsonInputObjectSchema.parse(parsedRequest.auth),
-      input: jsonInputObjectSchema.parse(parsedRequest.input),
-    };
-    const plugin = this.registry.get(request.pluginId);
+    const auth = jsonInputObjectSchema.parse(parsedRequest.auth);
+    const plugin = this.registry.get(parsedRequest.pluginId);
     if (plugin === null) {
-      throw new Error(`Unknown plugin: ${request.pluginId}`);
+      throw new Error(`Unknown plugin: ${parsedRequest.pluginId}`);
     }
 
-    const action = this.registry.getAction(request.pluginId, request.actionId);
+    const action = this.registry.getAction(parsedRequest.pluginId, parsedRequest.actionId);
     if (action === null) {
       throw new Error(
-        `Unknown action "${request.actionId}" for plugin "${request.pluginId}"`,
+        `Unknown action "${parsedRequest.actionId}" for plugin "${parsedRequest.pluginId}"`,
       );
     }
     // Checked on the instance that executes, so a registry reload cannot swap in a different risk level.
     if (policy?.requiredRiskLevel !== undefined && action.riskLevel !== policy.requiredRiskLevel) {
       throw new Error(
-        `Action "${request.actionId}" for plugin "${request.pluginId}" is not a ${policy.requiredRiskLevel} action.`,
+        `Action "${parsedRequest.actionId}" for plugin "${parsedRequest.pluginId}" is not a ${policy.requiredRiskLevel} action.`,
       );
     }
 
     for (const field of plugin.auth.fields) {
       if (!field.required) continue;
-      const value = request.auth[field.key];
+      const value = auth[field.key];
       let normalizedValue = "";
       if (typeof value === "string") {
         normalizedValue = value.trim();
@@ -612,12 +603,19 @@ export class DesktopPluginRuntimeService {
       }
     }
 
-    if (!hasPluginCredentials(plugin, request.auth)) throw new Error("Connection credentials are incomplete.");
-    const config = request.connectionConfig === undefined ? undefined : this.registry.validateConnectionConfig(request.pluginId, request.connectionConfig.version, request.connectionConfig.value);
+    if (!hasPluginCredentials(plugin, auth)) throw new Error("Connection credentials are incomplete.");
+    let config: JsonObject | undefined;
+    if (parsedRequest.connectionConfig !== undefined) {
+      config = this.registry.validateConnectionConfig(
+        parsedRequest.pluginId,
+        parsedRequest.connectionConfig.version,
+        parsedRequest.connectionConfig.value,
+      );
+    }
     return action.execute({
       config,
-      auth: request.auth,
-      input: request.input,
+      auth,
+      input: parsedRequest.input as JsonInputObject,
       operation,
     });
   }

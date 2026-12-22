@@ -37,7 +37,6 @@ function createDesktopStateDatabase() {
     incidentThread: createNoopTable(),
     runbook: createNoopTable(),
     runbookAction,
-    runbookVersion: createNoopTable(),
     investigationSession,
     investigationTraceEntry: createNoopTable(),
     investigationToolRun: createNoopTable(),

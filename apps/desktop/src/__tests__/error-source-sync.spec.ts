@@ -24,6 +24,7 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
     vi.fn<
       (
         input: DesktopPluginExecutionRequest,
+        options?: { signal?: AbortSignal },
       ) => Promise<DesktopPluginExecutionResult>
     >();
 
@@ -41,8 +42,9 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
 
   override executeAction(
     input: DesktopPluginExecutionRequest,
+    options?: { signal?: AbortSignal },
   ): Promise<DesktopPluginExecutionResult> {
-    return this.executeActionMock(input);
+    return this.executeActionMock(input, options);
   }
 }
 
@@ -213,26 +215,14 @@ describe("Sentry external source sync", () => {
       update: vi.fn().mockResolvedValue(source),
     };
     const service = new ErrorSourceSyncService(
-      {
-        $queryRawUnsafe: () => Promise.resolve([]),
-        telemetryDaily: { upsert: vi.fn() },
-        telemetryEntry: {
-          findUnique: vi.fn().mockResolvedValue(null),
-          create: vi.fn().mockResolvedValue({ id: 1 }),
-        },
-        diagnosisEntry: { upsert: vi.fn() },
-        diagnosisEntrySourceRef: { upsert: vi.fn() },
-      },
       sourcesRepository,
       {
         upsert: vi.fn((input: UpsertErrorIssueInput) =>
           Promise.resolve(makeIssue(input)),
         ),
-        findById: vi.fn(),
       },
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       new TestPluginRuntimeService([]),
     );
@@ -301,7 +291,6 @@ describe("Sentry external source sync", () => {
         updateMany,
         count: rejectUnexpectedDatabaseCall,
         deleteMany: rejectUnexpectedDatabaseCall,
-        groupBy: rejectUnexpectedDatabaseCall,
         upsert: rejectUnexpectedDatabaseCall,
       },
     };
@@ -381,26 +370,14 @@ describe("Sentry external source sync", () => {
       update: vi.fn().mockResolvedValue(source),
     };
     const service = new ErrorSourceSyncService(
-      {
-        $queryRawUnsafe: () => Promise.resolve([]),
-        telemetryDaily: { upsert: vi.fn() },
-        telemetryEntry: {
-          findUnique: vi.fn(),
-          create: vi.fn(),
-        },
-        diagnosisEntry: { upsert: vi.fn() },
-        diagnosisEntrySourceRef: { upsert: vi.fn() },
-      },
       sourcesRepository,
       {
         upsert: vi.fn((input: UpsertErrorIssueInput) =>
           Promise.resolve(makeIssue(input)),
         ),
-        findById: vi.fn(),
       },
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       runtime,
     );
@@ -495,24 +472,12 @@ describe("Sentry external source sync", () => {
       update: vi.fn().mockResolvedValue(source),
     };
     const service = new ErrorSourceSyncService(
-      {
-        $queryRawUnsafe: () => Promise.resolve([]),
-        telemetryDaily: { upsert: vi.fn() },
-        telemetryEntry: {
-          findUnique: vi.fn(),
-          create: vi.fn(),
-        },
-        diagnosisEntry: { upsert: vi.fn() },
-        diagnosisEntrySourceRef: { upsert: vi.fn() },
-      },
       sourcesRepository,
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       runtime,
     );
@@ -574,24 +539,12 @@ describe("Sentry external source sync", () => {
       Promise.resolve(makeIssue(input)),
     );
     const service = new ErrorSourceSyncService(
-      {
-        $queryRawUnsafe: () => Promise.resolve([]),
-        telemetryDaily: { upsert: vi.fn().mockResolvedValue({ id: 1 }) },
-        telemetryEntry: {
-          findUnique: vi.fn().mockResolvedValue(null),
-          create: vi.fn().mockResolvedValue({ id: 1 }),
-        },
-        diagnosisEntry: { upsert: vi.fn().mockResolvedValue({ id: 1 }) },
-        diagnosisEntrySourceRef: { upsert: vi.fn() },
-      },
       sourcesRepository,
       {
         upsert: upsertIssue,
-        findById: vi.fn(),
       },
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       runtime,
     );
@@ -666,21 +619,10 @@ describe("Sentry external source sync", () => {
       findById: vi.fn(),
     };
     const service = new ErrorSourceSyncService(
-      {
-        $queryRawUnsafe: () => Promise.resolve([]),
-        telemetryDaily: { upsert: vi.fn().mockResolvedValue({ id: 1 }) },
-        telemetryEntry: {
-          findUnique: vi.fn().mockResolvedValue(null),
-          create: vi.fn().mockResolvedValue({ id: 1 }),
-        },
-        diagnosisEntry: { upsert: vi.fn().mockResolvedValue({ id: 1 }) },
-        diagnosisEntrySourceRef: { upsert: vi.fn() },
-      },
       sourcesRepository,
       issueRepository,
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       runtime,
     );
@@ -796,24 +738,12 @@ describe("Sentry external source sync", () => {
       update: vi.fn().mockResolvedValue(source),
     };
     const service = new ErrorSourceSyncService(
-      {
-        $queryRawUnsafe: () => Promise.resolve([]),
-        telemetryDaily: { upsert: vi.fn().mockResolvedValue({ id: 1 }) },
-        telemetryEntry: {
-          findUnique: vi.fn().mockResolvedValue(null),
-          create: vi.fn().mockResolvedValue({ id: 1 }),
-        },
-        diagnosisEntry: { upsert: vi.fn().mockResolvedValue({ id: 1 }) },
-        diagnosisEntrySourceRef: { upsert: vi.fn() },
-      },
       sourcesRepository,
       {
         upsert: vi.fn((input: UpsertErrorIssueInput) => Promise.resolve(makeIssue(input))),
-        findById: vi.fn(),
       },
       {
         upsert: vi.fn(),
-        findById: vi.fn(),
       },
       runtime,
     );
@@ -826,5 +756,135 @@ describe("Sentry external source sync", () => {
     expect(sourcesRepository.update).not.toHaveBeenCalledWith(
       expect.objectContaining({ id: source.id, lastSyncAt: "2026-06-01T09:00:00.000Z", lastSyncStatus: "success" }),
     );
+  });
+});
+
+describe("plugin issue event sync fan-out", () => {
+  function readIssueId(request: DesktopPluginExecutionRequest): string {
+    const issueId = request.input?.issueId;
+    return typeof issueId === "string" ? issueId : "";
+  }
+
+  function listedEventsDescriptor(): DesktopPluginDescriptor {
+    const descriptor = createSentryPluginDescriptor();
+    return {
+      ...descriptor,
+      actions: [...descriptor.actions, createProviderAction("list_issue_events")],
+    };
+  }
+
+  function issuesResult(count: number): DesktopPluginExecutionResult {
+    return {
+      pluginId: "sentry",
+      actionId: "list_issues",
+      ok: true,
+      status: 200,
+      summary: "Listed issues.",
+      data: {
+        issues: Array.from({ length: count }, (_, index) => ({
+          id: `issue-${String(index)}`,
+          title: `Issue ${String(index)}`,
+          level: "error",
+          lastSeen: "2026-06-01T08:45:00.000Z",
+        })),
+        hasMore: false,
+      },
+    };
+  }
+
+  function eventsResult(issueId: string): DesktopPluginExecutionResult {
+    return {
+      pluginId: "sentry",
+      actionId: "list_issue_events",
+      ok: true,
+      status: 200,
+      summary: "Listed events.",
+      data: { events: [{ id: `${issueId}-event`, level: "error", message: "boom" }], hasMore: false },
+    };
+  }
+
+  function repositories(source: ErrorSource) {
+    return {
+      sources: {
+        findById: vi.fn().mockResolvedValue(source),
+        findSyncEnabled: vi.fn().mockResolvedValue([source]),
+        updateSyncStatus: vi.fn().mockResolvedValue(undefined),
+        update: vi.fn().mockResolvedValue(source),
+      },
+      issues: {
+        upsert: vi.fn((input: UpsertErrorIssueInput) => Promise.resolve(makeIssue(input))),
+      },
+      events: { upsert: vi.fn() },
+    };
+  }
+
+  it("lists issue events at most six at a time and counts every event", async () => {
+    const source = makeSource();
+    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    let active = 0;
+    let peak = 0;
+    runtime.executeActionMock.mockImplementation(async (input) => {
+      if (input.actionId === "list_issues") return issuesResult(20);
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active -= 1;
+      return eventsResult(readIssueId(input));
+    });
+    const repos = repositories(source);
+    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+
+    await expect(service.syncSourceById(source.id)).resolves.toMatchObject({ syncedIssues: 20, syncedEvents: 20 });
+    expect(peak).toBe(6);
+    expect(repos.events.upsert).toHaveBeenCalledTimes(20);
+    expect(repos.sources.update).toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "success" }));
+  });
+
+  it("lists events once for an issue that pagination returns twice", async () => {
+    const source = makeSource();
+    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    const listedIssues: string[] = [];
+    runtime.executeActionMock.mockImplementation((input) => {
+      if (input.actionId !== "list_issues") {
+        listedIssues.push(readIssueId(input));
+        return Promise.resolve(eventsResult(readIssueId(input)));
+      }
+      const result = issuesResult(2);
+      const issues = (result.data as { issues: unknown[] }).issues;
+      return Promise.resolve({ ...result, data: { issues: [...issues, issues[0]], hasMore: false } });
+    });
+    const repos = repositories(source);
+    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+
+    await expect(service.syncSourceById(source.id)).resolves.toMatchObject({ syncedIssues: 2, syncedEvents: 2 });
+    expect(listedIssues.sort()).toEqual(["issue-0", "issue-1"]);
+  });
+
+  it("stops starting issues, aborts in-flight siblings and keeps the watermark after one issue fails", async () => {
+    const source = makeSource();
+    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    const abortedIssues: string[] = [];
+    const startedIssues: string[] = [];
+    runtime.executeActionMock.mockImplementation(async (input, options) => {
+      if (input.actionId === "list_issues") return issuesResult(20);
+      const issueId = readIssueId(input);
+      startedIssues.push(issueId);
+      if (issueId === "issue-2") throw new Error("upstream returned 429");
+      await new Promise<void>((resolve) => {
+        options?.signal?.addEventListener("abort", () => {
+          abortedIssues.push(issueId);
+          resolve();
+        });
+      });
+      throw new Error("aborted");
+    });
+    const repos = repositories(source);
+    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+
+    await expect(service.syncSourceById(source.id)).rejects.toThrow("upstream returned 429");
+    expect(startedIssues).toHaveLength(6);
+    expect(abortedIssues.sort()).toEqual(["issue-0", "issue-1", "issue-3", "issue-4", "issue-5"]);
+    expect(repos.sources.update).not.toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "success" }));
+    expect(repos.sources.update).toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "failed" }));
   });
 });

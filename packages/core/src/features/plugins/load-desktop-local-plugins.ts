@@ -104,9 +104,8 @@ function collectPluginEntryPaths(directory: string): string[] {
   return pluginEntries;
 }
 
-function loadPluginEntry(entryPath: string): LoadedDesktopCodePlugin {
+function loadPluginEntry(entryPath: string, workspaceRoot: string): LoadedDesktopCodePlugin {
   const pluginRoot = path.dirname(entryPath);
-  const workspaceRoot = resolveWorkspaceRoot();
   const relativePluginRoot = path.relative(workspaceRoot, pluginRoot);
 
   Reflect.deleteProperty(localRequire.cache, localRequire.resolve(entryPath));
@@ -133,11 +132,12 @@ export function loadDesktopLocalPlugins(
   options?: LoadDesktopLocalPluginsOptions,
 ): LoadedDesktopCodePlugin[] {
   const plugins: LoadedDesktopCodePlugin[] = [];
+  const workspaceRoot = resolveWorkspaceRoot();
 
   for (const directory of directories) {
     for (const entryPath of collectPluginEntryPaths(directory)) {
       try {
-        plugins.push(loadPluginEntry(entryPath));
+        plugins.push(loadPluginEntry(entryPath, workspaceRoot));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         options?.onError?.({ entryPath, message });

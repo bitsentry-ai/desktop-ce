@@ -17,7 +17,7 @@ import {
   type OpenCodeSqliteQuery,
 } from './opencode-usage-reader.js'
 import type { UsageFileScan, UsageScanCache } from './usage-scan-cache.js'
-import { withPrivateSqliteCopy } from './with-private-sqlite-copy.js'
+import { isMissing, withPrivateSqliteCopy } from './with-private-sqlite-copy.js'
 
 const FILE_SCAN_CONCURRENCY = 4
 const DAY_MS = 86_400_000
@@ -42,10 +42,6 @@ export interface UsageScanContext {
 
 function historyCutoffMs(context: UsageScanContext): number {
   return context.nowMs - LONGEST_RANGE_DAYS_PLUS_TIME_ZONE_DAY * DAY_MS
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 async function isDirectory(directory: string): Promise<boolean> {
@@ -91,6 +87,19 @@ async function forEachLimited<T>(items: readonly T[], limit: number, run: (item:
   await Promise.all(workers)
 }
 
+function createEmptyUsageScan(provider: AgentProviderKey, found = false): ProviderUsageScan {
+  return { provider, found, records: [], scannedFiles: 0, skippedFiles: 0, skippedRecords: 0 }
+}
+
+async function ignoreMissing<T>(operation: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await operation()
+  } catch (error) {
+    if (isMissing(error)) return undefined
+    throw error
+  }
+}
+
 function appendRecords(target: AgentUsageRecord[], source: readonly AgentUsageRecord[]): void {
   for (const record of source) target.push(record)
 }
@@ -120,14 +129,7 @@ export async function scanTranscriptUsage(
   reader: TranscriptUsageReader,
   context: UsageScanContext,
 ): Promise<ProviderUsageScan> {
-  const scan: ProviderUsageScan = {
-    provider: reader.provider,
-    found: false,
-    records: [],
-    scannedFiles: 0,
-    skippedFiles: 0,
-    skippedRecords: 0,
-  }
+  const scan = createEmptyUsageScan(reader.provider)
   const files = new Set<string>()
   for (const root of reader.roots(context.env, context.homeDir)) {
     if (!(await isDirectory(root))) continue
@@ -141,10 +143,7 @@ export async function scanTranscriptUsage(
   const recent = new Set<string>()
   await forEachLimited([...files], FILE_SCAN_CONCURRENCY, async (filePath) => {
     try {
-      const info = await stat(filePath).catch((error: unknown) => {
-        if (isMissing(error)) return undefined
-        throw error
-      })
+      const info = await ignoreMissing(() => stat(filePath))
       if (info === undefined || info.mtimeMs < cutoffMs) return
       recent.add(filePath)
       const stamp = fileStamp(info.size, info.mtimeMs)
@@ -179,23 +178,12 @@ async function databaseState(dbPath: string): Promise<{ stamp: string; mtimeMs: 
   }
 }
 
-async function databaseStamp(dbPath: string): Promise<string> {
-  return (await databaseState(dbPath)).stamp
-}
-
 /** Reads every OpenCode database read-only, reusing cached results while the database and its write-ahead log are unchanged. */
 export async function scanOpenCodeUsage(
   context: UsageScanContext,
   query: OpenCodeSqliteQuery,
 ): Promise<ProviderUsageScan> {
-  const scan: ProviderUsageScan = {
-    provider: 'opencode',
-    found: false,
-    records: [],
-    scannedFiles: 0,
-    skippedFiles: 0,
-    skippedRecords: 0,
-  }
+  const scan = createEmptyUsageScan('opencode')
   const directory = openCodeDataDirectory(context.env, context.homeDir)
   if (!(await isDirectory(directory))) return scan
   const databases = await listFiles(directory, isOpenCodeDatabaseName)
@@ -203,15 +191,12 @@ export async function scanOpenCodeUsage(
   const sinceMs = historyCutoffMs(context)
   for (const dbPath of databases) {
     try {
-      const stamp = await databaseStamp(dbPath).catch((error: unknown) => {
-        if (isMissing(error)) return undefined
-        throw error
-      })
-      if (stamp === undefined) continue
-      let result = context.cache.get(dbPath, stamp)
+      const state = await ignoreMissing(() => databaseState(dbPath))
+      if (state === undefined) continue
+      let result = context.cache.get(dbPath, state.stamp)
       if (result === undefined) {
         const read = await withPrivateSqliteCopy(dbPath, (copyPath) => readOpenCodeDatabase(copyPath, query, sinceMs))
-        result = { provider: 'opencode', stamp, records: read.records, skippedRecords: read.skippedRecords }
+        result = { provider: 'opencode', stamp: state.stamp, records: read.records, skippedRecords: read.skippedRecords }
         context.cache.set(dbPath, result)
       }
       scan.scannedFiles += 1
@@ -235,9 +220,9 @@ async function antigravityDatabases(context: UsageScanContext): Promise<{ found:
     found = true
     const conversations = path.join(root, 'conversations')
     const directory = (await isDirectory(conversations)) ? conversations : root
-    for (const dbPath of await walkFiles(directory, (name) => name.endsWith('.db'))) {
-      databases.add(await realpath(dbPath).catch(() => dbPath))
-    }
+    const listed = await walkFiles(directory, (name) => name.endsWith('.db'))
+    const resolved = await Promise.all(listed.map((dbPath) => realpath(dbPath).catch(() => dbPath)))
+    for (const dbPath of resolved) databases.add(dbPath)
   }
   return { found, databases: [...databases] }
 }
@@ -252,23 +237,13 @@ export async function scanAntigravityUsage(
   query: OpenCodeSqliteQuery,
 ): Promise<ProviderUsageScan> {
   const { found, databases } = await antigravityDatabases(context)
-  const scan: ProviderUsageScan = {
-    provider: 'antigravity',
-    found,
-    records: [],
-    scannedFiles: 0,
-    skippedFiles: 0,
-    skippedRecords: 0,
-  }
+  const scan = createEmptyUsageScan('antigravity', found)
   const sinceMs = historyCutoffMs(context)
   const recent = new Set<string>()
   const databaseScans = new Map<string, AntigravityDatabaseScan>()
   await forEachLimited(databases, FILE_SCAN_CONCURRENCY, async (dbPath) => {
     try {
-      const state = await databaseState(dbPath).catch((error: unknown) => {
-        if (isMissing(error)) return undefined
-        throw error
-      })
+      const state = await ignoreMissing(() => databaseState(dbPath))
       if (state === undefined || state.mtimeMs < sinceMs) return
       recent.add(dbPath)
       const cached = context.cache.get(dbPath, state.stamp)

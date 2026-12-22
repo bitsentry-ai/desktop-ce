@@ -45,14 +45,95 @@ export function cloneExecutionSnapshot(
   };
 }
 
+export interface CachedRedactedExecutionStep {
+  readonly source: RunbookExecutionSnapshotStep;
+  readonly status: RunbookExecutionSnapshotStep["status"];
+  readonly completedAt?: string;
+  readonly error?: string;
+  readonly output?: string;
+  readonly metadata?: RunbookExecutionSnapshotStep["metadata"];
+  readonly structuredOutput?: RunbookExecutionSnapshotStep["structuredOutput"];
+  readonly input?: RunbookExecutionSnapshotStep["input"];
+  readonly streamDeltas?: RunbookExecutionSnapshotStep["streamDeltas"];
+  readonly redacted: RunbookExecutionSnapshotStep;
+}
+
+function isTerminalStepStatus(status: RunbookExecutionSnapshotStep["status"]): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function isCacheEntryFresh(
+  cached: CachedRedactedExecutionStep,
+  step: RunbookExecutionSnapshotStep,
+): boolean {
+  return (
+    cached.source === step &&
+    cached.status === step.status &&
+    cached.completedAt === step.completedAt &&
+    cached.error === step.error &&
+    cached.output === step.output &&
+    cached.metadata === step.metadata &&
+    cached.structuredOutput === step.structuredOutput &&
+    cached.input === step.input &&
+    cached.streamDeltas === step.streamDeltas
+  );
+}
+
+function freezeValue(value: unknown): void {
+  if (typeof value !== "object" || value === null || ArrayBuffer.isView(value) || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (const item of value) freezeValue(item);
+    return;
+  }
+  for (const nested of Object.values(value)) freezeValue(nested);
+}
+
+function redactStepWithCache(
+  step: RunbookExecutionSnapshotStep,
+  index: number,
+  redactor: ExecutionRedactorLike,
+  cache: Map<number, CachedRedactedExecutionStep> | undefined,
+): RunbookExecutionSnapshotStep {
+  if (cache !== undefined && isTerminalStepStatus(step.status)) {
+    const cached = cache.get(index);
+    if (cached !== undefined && isCacheEntryFresh(cached, step)) {
+      return cached.redacted;
+    }
+    const redacted = redactor.redact(step);
+    freezeValue(redacted);
+    cache.set(index, {
+      source: step,
+      status: step.status,
+      completedAt: step.completedAt,
+      error: step.error,
+      output: step.output,
+      metadata: step.metadata,
+      structuredOutput: step.structuredOutput,
+      input: step.input,
+      streamDeltas: step.streamDeltas,
+      redacted,
+    });
+    return redacted;
+  }
+  return redactor.redact(step);
+}
+
 export function createExecutionBoundarySnapshot(
   snapshot: RunbookExecutionSnapshot,
   redactedParameterValues: Record<string, string>,
   redactor: ExecutionRedactorLike,
+  redactedStepCache?: Map<number, CachedRedactedExecutionStep>,
 ): RunbookExecutionSnapshot {
-  const next = cloneExecutionSnapshot(snapshot);
-  next.parameterValues = redactedParameterValues;
-  return redactor.redact(next);
+  const envelope = redactor.redact({
+    ...snapshot,
+    parameterValues: redactedParameterValues,
+    steps: [] as RunbookExecutionSnapshotStep[],
+  });
+  envelope.steps = snapshot.steps.map((step, index) =>
+    redactStepWithCache(step, index, redactor, redactedStepCache),
+  );
+  return envelope;
 }
 
 export function createClaimedRunningSnapshot<T extends RunbookExecutionSnapshot>(

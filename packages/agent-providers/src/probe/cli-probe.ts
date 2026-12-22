@@ -11,7 +11,7 @@ import {
   createCodingAgentsProcessEnv,
   withAgentHomeEnv,
 } from '../process/process-env.js'
-import { sanitizeStderrTail } from '../process/stderr.js'
+import { redactStderrSecrets, sanitizeStderrTail } from '../process/stderr.js'
 import {
   buildWindowsCmdCommandLine,
   getEnvValue,
@@ -20,6 +20,7 @@ import {
 } from '../process/windows-cmd.js'
 import {
   asRecord,
+  getErrorMessage,
   type AgentProviderKey,
   type CLIProbeErrorKind,
   type CLIProbeResult,
@@ -105,23 +106,11 @@ function toProbeError(error: unknown, fallbackKind: CLIProbeErrorKind): CLIProbe
 }
 
 function parseJsonRecord(value: string): JsonObject | undefined {
-  const parsed: unknown = JSON.parse(value)
-  return asRecord(parsed)
-}
-
-function includesAny(value: string, markers: readonly string[]): boolean {
-  return markers.some((marker) => value.includes(marker))
-}
-
-function getPlatformPath(): typeof path.win32 {
-  if (process.platform === 'win32') return path.win32
-  return path.posix
+  return asRecord(JSON.parse(value) as unknown)
 }
 
 function getHomeDir(env: NodeJS.ProcessEnv): string | undefined {
-  if (process.platform === 'win32') {
-    return getEnvValue(env, 'USERPROFILE') ?? getEnvValue(env, 'HOME')
-  }
+  if (process.platform === 'win32') return getEnvValue(env, 'USERPROFILE') ?? getEnvValue(env, 'HOME')
   return getEnvValue(env, 'HOME')
 }
 
@@ -129,39 +118,28 @@ function expandHomeDir(inputPath: string, env: NodeJS.ProcessEnv = process.env):
   const homeDir = getHomeDir(env)
   if (inputPath === '~') return homeDir ?? inputPath
   if (inputPath.startsWith('~/') || inputPath.startsWith('~\\')) {
-    return getPlatformPath().join(homeDir ?? '~', inputPath.slice(2))
+    const platformPath = process.platform === 'win32' ? path.win32 : path.posix
+    return platformPath.join(homeDir ?? '~', inputPath.slice(2))
   }
   return inputPath
 }
 
-function hasRelativeBinaryPrefix(binaryPath: string): boolean {
+function isExplicitBinaryPath(binaryPath: string): boolean {
+  const platformPath = process.platform === 'win32' ? path.win32 : path.posix
   return (
-    binaryPath.startsWith('./') ||
-    binaryPath.startsWith('../') ||
-    binaryPath.startsWith('~/') ||
-    binaryPath.startsWith('.\\') ||
-    binaryPath.startsWith('..\\')
+    platformPath.isAbsolute(binaryPath) ||
+    /^(?:\.\.?|~)[/\\]/.test(binaryPath) ||
+    binaryPath.includes(path.sep) ||
+    binaryPath.includes('/') ||
+    binaryPath.includes('\\')
   )
 }
 
-function hasPathSeparator(binaryPath: string): boolean {
-  if (binaryPath.includes(path.sep)) return true
-  if (path.sep !== '/' && binaryPath.includes('/')) return true
-  return path.sep !== '\\' && binaryPath.includes('\\')
-}
-
-function isExplicitBinaryPath(binaryPath: string): boolean {
-  if (getPlatformPath().isAbsolute(binaryPath)) return true
-  if (hasRelativeBinaryPrefix(binaryPath)) return true
-  return hasPathSeparator(binaryPath)
-}
-
 function uniqueValues(values: Array<string | null | undefined>): string[] {
-  const seen = new Set<string>()
   const unique: string[] = []
+  const seen = new Set<string>()
   for (const value of values) {
-    if (value === null || value === undefined || value === '') continue
-    if (seen.has(value)) continue
+    if (!value || seen.has(value)) continue
     seen.add(value)
     unique.push(value)
   }
@@ -183,7 +161,7 @@ function describeProbeError(error: unknown): ProbeErrorDetails {
     code: probeError.code,
     message: probeError.message,
     exitCode: probeError.exitCode,
-    stderr: probeError.stderr.slice(0, 1_000),
+    stderr: redactStderrSecrets(probeError.stderr).slice(0, 1_000),
   }
 }
 
@@ -191,37 +169,28 @@ function getWindowsPathext(env: NodeJS.ProcessEnv = process.env): string[] {
   const configured = getEnvValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD'
   const parsed = configured
     .split(';')
-    .map((extension) => extension.trim().toLowerCase())
-    .filter((extension) => extension !== '')
-    .map((extension) => (extension.startsWith('.') ? extension : `.${extension}`))
-
+    .map((ext) => ext.trim().toLowerCase())
+    .filter((ext) => ext !== '')
+    .map((ext) => (ext.startsWith('.') ? ext : `.${ext}`))
   return uniqueValues([...WINDOWS_PREFERRED_PATHEXT, ...parsed])
 }
 
 function hasWindowsExecutableExtension(binaryPath: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const extension = path.win32.extname(binaryPath).toLowerCase()
-  if (extension === '') return false
-  return getWindowsPathext(env).includes(extension)
+  return extension !== '' && getWindowsPathext(env).includes(extension)
 }
 
 function expandWindowsPathextCandidates(binaryPath: string, env: NodeJS.ProcessEnv = process.env): string[] {
-  if (process.platform !== 'win32' || path.win32.extname(binaryPath) !== '') {
-    return [binaryPath]
-  }
-  return uniqueValues([
-    ...getWindowsPathext(env).map((extension) => `${binaryPath}${extension}`),
-    binaryPath,
-  ])
+  if (process.platform !== 'win32' || path.win32.extname(binaryPath) !== '') return [binaryPath]
+  return uniqueValues([...getWindowsPathext(env).map((ext) => `${binaryPath}${ext}`), binaryPath])
 }
 
 async function resolveExplicitBinaryCandidates(
   binaryPath: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string[]> {
-  const candidates =
-    process.platform === 'win32' ? expandWindowsPathextCandidates(binaryPath, env) : [binaryPath]
+  const candidates = process.platform === 'win32' ? expandWindowsPathextCandidates(binaryPath, env) : [binaryPath]
   const accessible: string[] = []
-
   for (const candidate of candidates) {
     try {
       await getAgentProcessRuntime().access(candidate, constants.X_OK)
@@ -230,7 +199,6 @@ async function resolveExplicitBinaryCandidates(
       // Try next candidate.
     }
   }
-
   return accessible
 }
 
@@ -240,111 +208,47 @@ async function resolveBinaryCandidates(
 ): Promise<string[]> {
   const trimmed = binaryPath.trim()
   if (trimmed === '') return []
-
   const expanded = expandHomeDir(trimmed, env)
-  if (isExplicitBinaryPath(expanded)) {
-    return resolveExplicitBinaryCandidates(expanded, env)
-  }
+  if (isExplicitBinaryPath(expanded)) return resolveExplicitBinaryCandidates(expanded, env)
 
   const resolverCommand = process.platform === 'win32' ? 'where' : 'which'
   try {
     const result = await runProbeCommand(resolverCommand, [expanded], PROBE_TIMEOUT_MS, env)
-    return uniqueValues(
-      `${result.stdout}\n${result.stderr}`
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-    )
+    return uniqueValues(`${result.stdout}\n${result.stderr}`.split(/\r?\n/).map((line) => line.trim()))
   } catch {
     return []
   }
 }
 
-function addUnixFallbackCandidates(
-  candidates: string[],
-  binaryName: string,
-  env: NodeJS.ProcessEnv,
-): void {
-  if (process.platform === 'win32') return
-
-  const platformPath = getPlatformPath()
-  const homeDir = getHomeDir(env)
-  candidates.push(`/opt/homebrew/bin/${binaryName}`, `/usr/local/bin/${binaryName}`)
-  if (homeDir !== undefined) {
+function getWindowsFallbackCandidates(binaryName: string, env: NodeJS.ProcessEnv): string[] {
+  const candidates: string[] = []
+  const appData = getEnvValue(env, 'APPDATA')
+  if (appData !== undefined) {
+    const npmBin = path.win32.join(appData, 'npm')
+    if (binaryName === 'opencode') {
+      candidates.push(path.win32.join(npmBin, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'))
+    }
+    candidates.push(path.win32.join(npmBin, `${binaryName}.cmd`), path.win32.join(npmBin, binaryName))
+  }
+  const localAppData = getEnvValue(env, 'LOCALAPPDATA')
+  if (localAppData !== undefined) {
     candidates.push(
-      platformPath.join(homeDir, '.local', 'bin', binaryName),
-      platformPath.join(homeDir, '.cargo', 'bin', binaryName),
+      path.win32.join(localAppData, 'pnpm', `${binaryName}.cmd`),
+      path.win32.join(localAppData, 'pnpm', binaryName),
+      path.win32.join(localAppData, 'Volta', 'bin', `${binaryName}.exe`),
+      path.win32.join(localAppData, 'Volta', 'bin', `${binaryName}.cmd`),
     )
   }
-}
-
-function addWindowsAppDataCandidates(
-  candidates: string[],
-  binaryName: string,
-  env: NodeJS.ProcessEnv,
-): void {
-  const appData = getEnvValue(env, 'APPDATA')
-  if (appData === undefined) return
-  const npmBin = path.win32.join(appData, 'npm')
-  if (binaryName === 'opencode') {
-    candidates.push(path.win32.join(npmBin, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'))
-  }
-  candidates.push(path.win32.join(npmBin, `${binaryName}.cmd`), path.win32.join(npmBin, binaryName))
-}
-
-function addWindowsLocalAppDataCandidates(
-  candidates: string[],
-  binaryName: string,
-  env: NodeJS.ProcessEnv,
-): void {
-  const localAppData = getEnvValue(env, 'LOCALAPPDATA')
-  if (localAppData === undefined) return
-  candidates.push(
-    path.win32.join(localAppData, 'pnpm', `${binaryName}.cmd`),
-    path.win32.join(localAppData, 'pnpm', binaryName),
-    path.win32.join(localAppData, 'Volta', 'bin', `${binaryName}.exe`),
-    path.win32.join(localAppData, 'Volta', 'bin', `${binaryName}.cmd`),
-  )
-}
-
-function addWindowsUserProfileCandidates(
-  candidates: string[],
-  binaryName: string,
-  env: NodeJS.ProcessEnv,
-): void {
   const userProfile = getEnvValue(env, 'USERPROFILE')
-  if (userProfile === undefined) return
-  candidates.push(
-    path.win32.join(userProfile, '.bun', 'bin', `${binaryName}.exe`),
-    path.win32.join(userProfile, '.bun', 'bin', binaryName),
-    path.win32.join(userProfile, 'scoop', 'shims', `${binaryName}.exe`),
-    path.win32.join(userProfile, 'scoop', 'shims', `${binaryName}.cmd`),
-  )
-}
-
-function addWindowsFallbackCandidates(
-  candidates: string[],
-  binaryName: string,
-  env: NodeJS.ProcessEnv,
-): void {
-  if (process.platform !== 'win32') return
-  addWindowsAppDataCandidates(candidates, binaryName, env)
-  addWindowsLocalAppDataCandidates(candidates, binaryName, env)
-  addWindowsUserProfileCandidates(candidates, binaryName, env)
-}
-
-function addNpmPrefixCandidate(
-  candidates: string[],
-  binaryName: string,
-  env: NodeJS.ProcessEnv,
-): void {
-  const npmPrefix = getEnvValue(env, 'npm_config_prefix')
-  if (npmPrefix === undefined) return
-  if (process.platform === 'win32') {
-    candidates.push(path.win32.join(npmPrefix, `${binaryName}.cmd`))
-    return
+  if (userProfile !== undefined) {
+    candidates.push(
+      path.win32.join(userProfile, '.bun', 'bin', `${binaryName}.exe`),
+      path.win32.join(userProfile, '.bun', 'bin', binaryName),
+      path.win32.join(userProfile, 'scoop', 'shims', `${binaryName}.exe`),
+      path.win32.join(userProfile, 'scoop', 'shims', `${binaryName}.cmd`),
+    )
   }
-  candidates.push(path.posix.join(npmPrefix, 'bin', binaryName))
+  return candidates
 }
 
 function getFallbackBinaryCandidates(
@@ -352,9 +256,23 @@ function getFallbackBinaryCandidates(
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const candidates = [binaryName]
-  addUnixFallbackCandidates(candidates, binaryName, env)
-  addWindowsFallbackCandidates(candidates, binaryName, env)
-  addNpmPrefixCandidate(candidates, binaryName, env)
+  if (process.platform === 'win32') {
+    candidates.push(...getWindowsFallbackCandidates(binaryName, env))
+  } else {
+    candidates.push(`/opt/homebrew/bin/${binaryName}`, `/usr/local/bin/${binaryName}`)
+    const homeDir = getHomeDir(env)
+    if (homeDir !== undefined) {
+      candidates.push(
+        path.posix.join(homeDir, '.local', 'bin', binaryName),
+        path.posix.join(homeDir, '.cargo', 'bin', binaryName),
+      )
+    }
+  }
+  const npmPrefix = getEnvValue(env, 'npm_config_prefix')
+  if (npmPrefix !== undefined) {
+    if (process.platform === 'win32') candidates.push(path.win32.join(npmPrefix, `${binaryName}.cmd`))
+    else candidates.push(path.posix.join(npmPrefix, 'bin', binaryName))
+  }
   return uniqueValues(candidates)
 }
 
@@ -567,39 +485,16 @@ export function parseVersion(output: string): string | null {
   return trimmed === '' ? null : trimmed
 }
 
-function versionOutput(result: { stdout: string; stderr: string }): string {
-  return result.stdout === '' ? result.stderr : result.stdout
-}
-
-/**
- * Resolves a provider binary AND captures its `--version` string in a single
- * subprocess spawn (avoiding the redundant double `--version` check).
- */
-export async function resolveProviderBinaryWithVersion(
+async function tryCandidateBatch(
   provider: ProbeProvider,
-  preferredBinaryPath?: string,
+  candidates: readonly string[],
 ): Promise<ResolvedProviderBinary | null> {
-  const binaryName = PROVIDER_BINARY_NAMES[provider]
-  log.info('[local-ai] coding agent detection started', {
-    provider,
-    preferredBinaryPathPresent: preferredBinaryPath !== undefined && preferredBinaryPath !== '',
-  })
-
-  const candidates = uniqueValues([
-    preferredBinaryPath,
-    ...getFallbackBinaryCandidates(binaryName),
-    ...(await getProviderKnownWindowsCandidates(provider)),
-  ])
-
   for (const candidate of candidates) {
-    const resolvedCandidates = await resolveBinaryCandidates(candidate)
-
-    for (const resolved of resolvedCandidates) {
+    for (const resolved of await resolveBinaryCandidates(candidate)) {
       const executablePath = provider === 'opencode' ? resolveOpenCodeWindowsBinary(resolved) : resolved
-
       try {
         const versionResult = await runProbeCommand(executablePath, ['--version'], PROBE_TIMEOUT_MS)
-        const version = parseVersion(versionOutput(versionResult))
+        const version = parseVersion(versionResult.stdout || versionResult.stderr)
         log.info('[local-ai] coding agent detection resolved', {
           provider,
           candidate,
@@ -618,14 +513,45 @@ export async function resolveProviderBinaryWithVersion(
       }
     }
   }
-
-  log.warn('[local-ai] coding agent detection failed', { provider, candidates })
   return null
 }
 
-function authStatusFromRecordFlags(
-  record: JsonObject | undefined,
-): CLIProbeResult['auth'] | undefined {
+/**
+ * Resolves a provider binary AND captures its `--version` string in a single
+ * subprocess spawn (avoiding the redundant double `--version` check).
+ */
+export async function resolveProviderBinaryWithVersion(
+  provider: ProbeProvider,
+  preferredBinaryPath?: string,
+): Promise<ResolvedProviderBinary | null> {
+  const binaryName = PROVIDER_BINARY_NAMES[provider]
+  log.info('[local-ai] coding agent detection started', {
+    provider,
+    preferredBinaryPathPresent: preferredBinaryPath !== undefined && preferredBinaryPath !== '',
+  })
+
+  const primaryCandidates = uniqueValues([
+    preferredBinaryPath,
+    ...getFallbackBinaryCandidates(binaryName),
+  ])
+  const primaryMatch = await tryCandidateBatch(provider, primaryCandidates)
+  if (primaryMatch !== null) return primaryMatch
+
+  const primarySet = new Set(primaryCandidates)
+  const windowsCandidates = (await getProviderKnownWindowsCandidates(provider)).filter(
+    (candidate) => !primarySet.has(candidate),
+  )
+  const windowsMatch = await tryCandidateBatch(provider, windowsCandidates)
+  if (windowsMatch !== null) return windowsMatch
+
+  log.warn('[local-ai] coding agent detection failed', {
+    provider,
+    candidates: [...primaryCandidates, ...windowsCandidates],
+  })
+  return null
+}
+
+function authStatusFromRecordFlags(record: JsonObject | undefined): CLIProbeResult['auth'] | undefined {
   if (record === undefined) return undefined
   if (record.authenticated === true || record.loggedIn === true || record.auth === true) {
     return { status: 'authenticated' }
@@ -638,33 +564,19 @@ function authStatusFromRecordFlags(
 
 function parseClaudeAuthOutput(stdout: string, stderr: string): CLIProbeResult['auth'] {
   const combined = `${stdout}\n${stderr}`.toLowerCase()
-  if (includesAny(combined, CLAUDE_UNAUTHENTICATED_MARKERS)) {
+  if (CLAUDE_UNAUTHENTICATED_MARKERS.some((m) => combined.includes(m))) {
     return { status: 'unauthenticated' }
   }
-
   try {
-    const parsed = parseJsonRecord(stdout.trim())
-    const authStatus = authStatusFromRecordFlags(parsed)
+    const authStatus = authStatusFromRecordFlags(parseJsonRecord(stdout.trim()))
     if (authStatus !== undefined) return authStatus
   } catch {
     // Not JSON, fall through.
   }
-
   if (combined.includes('authenticated') || combined.includes('logged in')) {
     return { status: 'authenticated' }
   }
   return { status: 'unknown' }
-}
-
-function probeStatusFromAuth(auth: CLIProbeResult['auth']): CLIProbeResult['status'] {
-  return auth.status === 'authenticated' ? 'ready' : 'warning'
-}
-
-function authWarningMessage(auth: CLIProbeResult['auth'], providerName: string): string | undefined {
-  if (auth.status === 'unknown') {
-    return `Could not verify ${providerName} authentication status.`
-  }
-  return undefined
 }
 
 function notInstalledResult(binaryPath: string): CLIProbeResult {
@@ -680,11 +592,7 @@ function notInstalledResult(binaryPath: string): CLIProbeResult {
 
 async function runClaudeAuthStatus(resolvedBinaryPath: string): Promise<CLIProbeResult['auth']> {
   const env = withAgentHomeEnv(createClaudeCodeSubscriptionEnv(process.env), process.env)
-  // Prefer `claude auth status --json` (T3 Code ClaudeAuth.ts), falling back to plain `auth status`.
-  for (const args of [
-    ['auth', 'status', '--json'],
-    ['auth', 'status'],
-  ]) {
+  for (const args of [['auth', 'status', '--json'], ['auth', 'status']]) {
     try {
       const result = await runProbeCommand(resolvedBinaryPath, args, PROBE_TIMEOUT_MS, env)
       const parsed = parseClaudeAuthOutput(result.stdout, result.stderr)
@@ -695,9 +603,7 @@ async function runClaudeAuthStatus(resolvedBinaryPath: string): Promise<CLIProbe
         const lower = `${probeError.stdout}\n${probeError.stderr}`.toLowerCase()
         const unknownJsonFlag =
           args.includes('--json') && (lower.includes('unknown option') || lower.includes('unrecognized'))
-        if (!unknownJsonFlag) {
-          return parseClaudeAuthOutput(probeError.stdout, probeError.stderr)
-        }
+        if (!unknownJsonFlag) return parseClaudeAuthOutput(probeError.stdout, probeError.stderr)
       } else if (args.length === 2) {
         return { status: 'unknown' }
       }
@@ -707,10 +613,16 @@ async function runClaudeAuthStatus(resolvedBinaryPath: string): Promise<CLIProbe
 }
 
 export async function probeClaudeCode(binaryPath: string): Promise<CLIProbeResult> {
-  const resolved = await resolveProviderBinaryWithVersion('claude_code', binaryPath)
-  if (resolved === null) return notInstalledResult(binaryPath)
+  return (await resolveAndProbeProvider('claude_code', binaryPath)).probe
+}
 
-  const auth = await runClaudeAuthStatus(resolved.resolvedPath)
+function authProbeResult(
+  resolved: ResolvedProviderBinary,
+  auth: CLIProbeResult['auth'],
+  copy: { providerName: string; unauthenticatedMessage: string; fallbackMessage?: string },
+  compatibility?: CLIProbeResult['compatibility'],
+): CLIProbeResult {
+  const compat = compatibility === undefined ? {} : { compatibility }
   if (auth.status === 'unauthenticated') {
     return {
       installed: true,
@@ -718,21 +630,46 @@ export async function probeClaudeCode(binaryPath: string): Promise<CLIProbeResul
       auth,
       status: 'error',
       errorKind: 'unauthenticated',
-      message: 'Claude Code is not authenticated. Run `claude auth login` and try again.',
+      message: copy.unauthenticatedMessage,
+      ...compat,
     }
   }
-
+  const warningMsg = auth.status === 'unknown' ? `Could not verify ${copy.providerName} authentication status.` : undefined
   return {
     installed: true,
     version: resolved.version,
     auth,
-    status: probeStatusFromAuth(auth),
-    message: authWarningMessage(auth, 'Claude Code'),
+    status: auth.status === 'authenticated' ? 'ready' : 'warning',
+    message: warningMsg ?? copy.fallbackMessage,
+    ...compat,
   }
 }
 
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function handshakeFailureResult(
+  resolved: ResolvedProviderBinary,
+  auth: CLIProbeResult['auth'],
+  label: string,
+  error: unknown,
+  compatibility?: CLIProbeResult['compatibility'],
+): CLIProbeResult {
+  const message = getErrorMessage(error)
+  return {
+    installed: true,
+    version: resolved.version,
+    auth,
+    status: 'error',
+    errorKind: appServerProbeErrorKindFromMessage(message.toLowerCase()),
+    message: `${label} probe failed: ${message}`,
+    ...(compatibility === undefined ? {} : { compatibility }),
+  }
+}
+
+async function probeResolvedClaudeCode(resolved: ResolvedProviderBinary): Promise<CLIProbeResult> {
+  const auth = await runClaudeAuthStatus(resolved.resolvedPath)
+  return authProbeResult(resolved, auth, {
+    providerName: 'Claude Code',
+    unauthenticatedMessage: 'Claude Code is not authenticated. Run `claude auth login` and try again.',
+  })
 }
 
 function appServerProbeErrorKindFromMessage(lowerMessage: string): CLIProbeErrorKind {
@@ -748,46 +685,26 @@ export async function probeCodex(
   args?: string[],
   clientInfo: ProbeClientInfo = DEFAULT_PROBE_CLIENT_INFO,
 ): Promise<CLIProbeResult> {
-  const resolved = await resolveProviderBinaryWithVersion('codex', binaryPath)
-  if (resolved === null) return notInstalledResult(binaryPath)
+  return (await resolveAndProbeProvider('codex', binaryPath, args, clientInfo)).probe
+}
 
+async function probeResolvedCodex(
+  resolved: ResolvedProviderBinary,
+  args: string[] | undefined,
+  clientInfo: ProbeClientInfo,
+): Promise<CLIProbeResult> {
   const compat = checkCliCompatibility('codex', resolved.version)
-  let auth: CLIProbeResult['auth'] = { status: 'unknown' }
+  let auth: CLIProbeResult['auth']
   try {
     auth = await probeCodexAccount(resolved.resolvedPath, args, clientInfo)
   } catch (error: unknown) {
-    const message = getErrorMessage(error)
-    return {
-      installed: true,
-      version: resolved.version,
-      auth,
-      status: 'error',
-      errorKind: appServerProbeErrorKindFromMessage(message.toLowerCase()),
-      message: `Codex app-server probe failed: ${message}`,
-      compatibility: compat.status,
-    }
+    return handshakeFailureResult(resolved, { status: 'unknown' }, 'Codex app-server', error, compat.status)
   }
-
-  if (auth.status === 'unauthenticated') {
-    return {
-      installed: true,
-      version: resolved.version,
-      auth,
-      status: 'error',
-      errorKind: 'unauthenticated',
-      message: 'Codex is not authenticated. Run `codex login` and try again.',
-      compatibility: compat.status,
-    }
-  }
-
-  return {
-    installed: true,
-    version: resolved.version,
-    auth,
-    status: probeStatusFromAuth(auth),
-    message: authWarningMessage(auth, 'Codex') ?? compat.warning,
-    compatibility: compat.status,
-  }
+  return authProbeResult(resolved, auth, {
+    providerName: 'Codex',
+    unauthenticatedMessage: 'Codex is not authenticated. Run `codex login` and try again.',
+    fallbackMessage: compat.warning,
+  }, compat.status)
 }
 
 function isOpenCodeModelCharacter(value: string | undefined): boolean {
@@ -838,15 +755,6 @@ export function parseOpenCodeModelIds(stdout: string, stderr: string): string[] 
   return [...models]
 }
 
-function getUnknownArray(value: unknown): unknown[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  return value as unknown[]
-}
-
-function getOpenCodeAuthenticatedProviders(record: JsonObject): unknown[] | undefined {
-  return getUnknownArray(record.providers) ?? getUnknownArray(record.authenticated)
-}
-
 function parseOpenCodeJsonAuth(stdout: string): CLIProbeResult['auth'] | undefined {
   try {
     const parsed: unknown = JSON.parse(stdout.trim())
@@ -855,7 +763,9 @@ function parseOpenCodeJsonAuth(stdout: string): CLIProbeResult['auth'] | undefin
     }
     const record = asRecord(parsed)
     if (record === undefined) return undefined
-    const providers = getOpenCodeAuthenticatedProviders(record)
+    let providers: unknown[] | undefined
+    if (Array.isArray(record.providers)) providers = record.providers as unknown[]
+    else if (Array.isArray(record.authenticated)) providers = record.authenticated as unknown[]
     if (providers !== undefined) {
       return providers.length > 0 ? { status: 'authenticated' } : { status: 'unauthenticated' }
     }
@@ -868,7 +778,7 @@ function parseOpenCodeJsonAuth(stdout: string): CLIProbeResult['auth'] | undefin
 function parseOpenCodeAuthOutput(stdout: string, stderr: string): CLIProbeResult['auth'] {
   const combined = `${stdout}\n${stderr}`.trim()
   const lower = combined.toLowerCase()
-  if (includesAny(lower, OPEN_CODE_UNAUTHENTICATED_MARKERS)) {
+  if (OPEN_CODE_UNAUTHENTICATED_MARKERS.some((m) => lower.includes(m))) {
     return { status: 'unauthenticated' }
   }
   if (combined === '') return { status: 'unknown' }
@@ -884,12 +794,6 @@ function parseOpenCodeAuthOutput(stdout: string, stderr: string): CLIProbeResult
     return { status: 'authenticated' }
   }
   return { status: 'unknown' }
-}
-
-function hasUsableOpenCodeFreeModels(stdout: string, stderr: string): boolean {
-  return parseOpenCodeModelIds(stdout, stderr).some((model) =>
-    /^(?:opencode\/)?.+(?:free|pickle)/i.test(model),
-  )
 }
 
 // Mirrors T3 Code `provider-opencode`: cache v2+ permanently per binary path,
@@ -910,13 +814,11 @@ export async function getOpenCodeMajorVersion(binaryPath: string): Promise<numbe
   if (cachedV2 !== undefined) return cachedV2
 
   const result = await runProbeCommand(binaryPath, ['--version'], OPENCODE_VERSION_TIMEOUT_MS)
-  const major = parseMajorVersion(parseVersion(versionOutput(result)))
+  const major = parseMajorVersion(parseVersion(result.stdout || result.stderr))
   if (major === undefined) {
     throw new Error(`Could not read the OpenCode version from \`${binaryPath} --version\`.`)
   }
-  if (major >= 2) {
-    openCodeV2MajorVersions.set(binaryPath, major)
-  }
+  if (major >= 2) openCodeV2MajorVersions.set(binaryPath, major)
   return major
 }
 
@@ -959,16 +861,22 @@ async function hasOpenCodeFreeModels(
       openCodeProbeArgs(args, ['models'], isOpenCode2),
       PROBE_TIMEOUT_MS,
     )
-    return hasUsableOpenCodeFreeModels(modelsResult.stdout, modelsResult.stderr)
+    return parseOpenCodeModelIds(modelsResult.stdout, modelsResult.stderr).some((model) =>
+      /^(?:opencode\/)?.+(?:free|pickle)/i.test(model),
+    )
   } catch {
     return false
   }
 }
 
 export async function probeOpenCode(binaryPath: string, args?: string[]): Promise<CLIProbeResult> {
-  const resolved = await resolveProviderBinaryWithVersion('opencode', binaryPath)
-  if (resolved === null) return notInstalledResult(binaryPath)
+  return (await resolveAndProbeProvider('opencode', binaryPath, args)).probe
+}
 
+async function probeResolvedOpenCode(
+  resolved: ResolvedProviderBinary,
+  args: string[] | undefined,
+): Promise<CLIProbeResult> {
   const major = parseMajorVersion(resolved.version)
   const isOpenCode2 = major !== undefined && major >= 2
   if (isOpenCode2) {
@@ -981,31 +889,14 @@ export async function probeOpenCode(binaryPath: string, args?: string[]): Promis
   let hasFreeModels = false
   if (auth.status !== 'authenticated') {
     hasFreeModels = await hasOpenCodeFreeModels(resolved.resolvedPath, args, isOpenCode2)
-    if (hasFreeModels) {
-      auth = { status: 'authenticated' }
-    }
+    if (hasFreeModels) auth = { status: 'authenticated' }
   }
 
-  if (auth.status === 'unauthenticated') {
-    return {
-      installed: true,
-      version: resolved.version,
-      auth,
-      status: 'error',
-      errorKind: 'unauthenticated',
-      message: 'OpenCode is not authenticated. Run `opencode auth login` and try again.',
-    }
-  }
-
-  let message = authWarningMessage(auth, 'OpenCode')
-  if (hasFreeModels) message = 'OpenCode free hosted models are available.'
-  return {
-    installed: true,
-    version: resolved.version,
-    auth,
-    status: probeStatusFromAuth(auth),
-    message,
-  }
+  return authProbeResult(resolved, auth, {
+    providerName: 'OpenCode',
+    unauthenticatedMessage: 'OpenCode is not authenticated. Run `opencode auth login` and try again.',
+    fallbackMessage: hasFreeModels ? 'OpenCode free hosted models are available.' : undefined,
+  })
 }
 
 /**
@@ -1017,7 +908,7 @@ export function parseAntigravityAuthStatus(
 ): CLIProbeResult['auth'] {
   if (outcome.exitCode === 0) return { status: 'authenticated' }
   const lower = `${outcome.stdout}\n${outcome.stderr}`.toLowerCase()
-  if (includesAny(lower, ANTIGRAVITY_UNAUTHENTICATED_MARKERS)) return { status: 'unauthenticated' }
+  if (ANTIGRAVITY_UNAUTHENTICATED_MARKERS.some((m) => lower.includes(m))) return { status: 'unauthenticated' }
   return { status: 'unknown' }
 }
 
@@ -1039,42 +930,25 @@ export async function probeAntigravity(
   binaryPath: string,
   clientInfo: ProbeClientInfo = DEFAULT_PROBE_CLIENT_INFO,
 ): Promise<CLIProbeResult> {
-  const resolved = await resolveProviderBinaryWithVersion('antigravity', binaryPath)
-  if (resolved === null) return notInstalledResult(binaryPath)
+  return (await resolveAndProbeProvider('antigravity', binaryPath, undefined, clientInfo)).probe
+}
 
+async function probeResolvedAntigravity(
+  resolved: ResolvedProviderBinary,
+  clientInfo: ProbeClientInfo,
+): Promise<CLIProbeResult> {
   const auth = await readAntigravityAuth(resolved.resolvedPath)
-  if (auth.status === 'unauthenticated') {
-    return {
-      installed: true,
-      version: resolved.version,
-      auth,
-      status: 'error',
-      errorKind: 'unauthenticated',
-      message: 'Antigravity is not signed in. Run `agy login` and try again.',
+  if (auth.status !== 'unauthenticated') {
+    try {
+      await probeAntigravityAcp(resolved.resolvedPath, clientInfo)
+    } catch (error: unknown) {
+      return handshakeFailureResult(resolved, auth, 'Antigravity ACP', error)
     }
   }
-
-  try {
-    await probeAntigravityAcp(resolved.resolvedPath, clientInfo)
-  } catch (error: unknown) {
-    const message = getErrorMessage(error)
-    return {
-      installed: true,
-      version: resolved.version,
-      auth,
-      status: 'error',
-      errorKind: appServerProbeErrorKindFromMessage(message.toLowerCase()),
-      message: `Antigravity ACP probe failed: ${message}`,
-    }
-  }
-
-  return {
-    installed: true,
-    version: resolved.version,
-    auth,
-    status: probeStatusFromAuth(auth),
-    message: authWarningMessage(auth, 'Antigravity'),
-  }
+  return authProbeResult(resolved, auth, {
+    providerName: 'Antigravity',
+    unauthenticatedMessage: 'Antigravity is not signed in. Run `agy login` and try again.',
+  })
 }
 
 function getRpcErrorMessage(value: unknown): string {
@@ -1093,10 +967,6 @@ function parseProbeLine(line: string): JsonObject | undefined {
 
 function childExitMessage(command: string, code: number | null, signal: NodeJS.Signals | null): string {
   return `${command} exited before probe completed (code=${String(code)}, signal=${String(signal)})`
-}
-
-interface ProbeLifecycleState {
-  completed: boolean
 }
 
 function createProbeCleanup(
@@ -1118,16 +988,74 @@ function createProbeCleanup(
   }
 }
 
-function createProbeRejector(
-  state: ProbeLifecycleState,
-  cleanup: () => Promise<void>,
-  reject: (error: Error) => void,
-): (error: Error) => Promise<void> {
-  return async (error: Error): Promise<void> => {
-    state.completed = true
-    await cleanup()
-    reject(error)
-  }
+interface JsonRpcProbeControl<T> {
+  write(message: unknown): void
+  finish(value: T): void
+  fail(error: Error): void
+}
+
+interface JsonRpcProbeOptions<T> {
+  invocation: CommandInvocation
+  shell?: boolean
+  timeoutMs: number
+  timeoutMessage: string
+  exitLabel: string
+  start(control: JsonRpcProbeControl<T>, stdinWritable: boolean): void
+  onMessage(message: JsonObject, control: JsonRpcProbeControl<T>): void
+}
+
+function runJsonRpcProbe<T>(options: JsonRpcProbeOptions<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const child = getAgentProcessRuntime().spawn(options.invocation.command, options.invocation.args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      ...(options.shell === undefined ? {} : { shell: options.shell }),
+      env: createProbeEnv(process.env),
+    })
+    const output = readline.createInterface({ input: child.stdout })
+    let completed = false
+
+    const timeout = setTimeout(() => {
+      if (!completed) control.fail(new Error(options.timeoutMessage))
+    }, options.timeoutMs)
+
+    const cleanup = createProbeCleanup(timeout, output, child)
+    const settle = async (complete: () => void): Promise<void> => {
+      completed = true
+      await cleanup()
+      complete()
+    }
+    const control: JsonRpcProbeControl<T> = {
+      write: (message) => {
+        if (child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`)
+      },
+      finish: (value) => {
+        void settle(() => {
+          resolve(value)
+        })
+      },
+      fail: (error) => {
+        void settle(() => {
+          reject(error)
+        })
+      },
+    }
+
+    output.on('line', (line) => {
+      const parsed = parseProbeLine(line)
+      if (parsed !== undefined) options.onMessage(parsed, control)
+    })
+    child.stdin.on('error', (err) => {
+      if (!completed) control.fail(err)
+    })
+    child.once('error', (err) => {
+      if (!completed) control.fail(err)
+    })
+    child.once('exit', (code, signal) => {
+      if (!completed) control.fail(new Error(childExitMessage(options.exitLabel, code, signal)))
+    })
+    options.start(control, child.stdin.writable)
+  })
 }
 
 function runAntigravityAcpInitialize(
@@ -1135,63 +1063,18 @@ function runAntigravityAcpInitialize(
   geminiDir: string,
   clientInfo: ProbeClientInfo,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = getAgentProcessRuntime().spawn(binaryPath, ['acp', '--gemini-dir', geminiDir], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-      shell: process.platform === 'win32',
-      env: createProbeEnv(process.env),
-    })
-
-    const output = readline.createInterface({ input: child.stdout })
-    const state: ProbeLifecycleState = { completed: false }
-
-    const timeout = setTimeout(() => {
-      if (!state.completed) {
-        void rejectProbe(new Error('Antigravity ACP probe timed out'))
-      }
-    }, ANTIGRAVITY_ACP_PROBE_TIMEOUT_MS)
-
-    const cleanup = createProbeCleanup(timeout, output, child)
-    const resolveProbe = async (): Promise<void> => {
-      state.completed = true
-      await cleanup()
-      resolve()
-    }
-    const rejectProbe = createProbeRejector(state, cleanup, reject)
-
-    output.on('line', (line) => {
-      const parsed = parseProbeLine(line)
-      if (parsed === undefined || parsed.id !== 1) return
-      if (parsed.error !== undefined) {
-        void rejectProbe(new Error(`Antigravity initialize failed: ${getRpcErrorMessage(parsed.error)}`))
+  return runJsonRpcProbe<undefined>({
+    invocation: { command: binaryPath, args: ['acp', '--gemini-dir', geminiDir] },
+    shell: process.platform === 'win32',
+    timeoutMs: ANTIGRAVITY_ACP_PROBE_TIMEOUT_MS,
+    timeoutMessage: 'Antigravity ACP probe timed out',
+    exitLabel: 'agy acp',
+    start: (control, stdinWritable) => {
+      if (!stdinWritable) {
+        control.fail(new Error('Antigravity ACP stdin closed before initialize'))
         return
       }
-      if (asRecord(parsed.result) === undefined) {
-        void rejectProbe(new Error('Antigravity initialize returned an invalid response'))
-        return
-      }
-      // Passive probe: never send `authenticate` (can trigger browser login popups).
-      void resolveProbe()
-    })
-
-    child.once('error', (err) => {
-      if (!state.completed) void rejectProbe(err)
-    })
-
-    child.once('exit', (code, signal) => {
-      if (!state.completed) {
-        void rejectProbe(new Error(childExitMessage('agy acp', code, signal)))
-      }
-    })
-
-    if (!child.stdin.writable) {
-      void rejectProbe(new Error('Antigravity ACP stdin closed before initialize'))
-      return
-    }
-
-    child.stdin.write(
-      `${JSON.stringify({
+      control.write({
         jsonrpc: '2.0',
         id: 1,
         method: 'initialize',
@@ -1203,8 +1086,21 @@ function runAntigravityAcpInitialize(
           },
           clientInfo,
         },
-      })}\n`,
-    )
+      })
+    },
+    onMessage: (parsed, control) => {
+      if (parsed.id !== 1) return
+      if (parsed.error !== undefined) {
+        control.fail(new Error(`Antigravity initialize failed: ${getRpcErrorMessage(parsed.error)}`))
+        return
+      }
+      if (asRecord(parsed.result) === undefined) {
+        control.fail(new Error('Antigravity initialize returned an invalid response'))
+        return
+      }
+      // Passive probe: never send `authenticate` (can trigger browser login popups).
+      control.finish(undefined)
+    },
   })
 }
 
@@ -1251,88 +1147,50 @@ function probeCodexAccount(
   extraArgs: string[] | undefined,
   clientInfo: ProbeClientInfo,
 ): Promise<CLIProbeResult['auth']> {
-  return new Promise((resolve, reject) => {
-    const spawnArgs = [...(extraArgs ?? []), 'app-server']
-    const commandEnv = createProbeEnv(process.env)
-    let invocation: CommandInvocation = { command: binaryPath, args: spawnArgs }
-    if (process.platform === 'win32' && isWindowsCmdShim(binaryPath)) {
-      invocation = createWindowsCmdInvocation(binaryPath, spawnArgs, commandEnv)
-    }
-
-    const child = getAgentProcessRuntime().spawn(invocation.command, invocation.args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-      env: commandEnv,
-    })
-
-    const output = readline.createInterface({ input: child.stdout })
-    const state: ProbeLifecycleState = { completed: false }
-
-    const timeout = setTimeout(() => {
-      if (!state.completed) {
-        void rejectProbe(new Error('Codex app-server probe timed out'))
-      }
-    }, CODEX_PROBE_TIMEOUT_MS)
-
-    const cleanup = createProbeCleanup(timeout, output, child)
-    const writeMessage = (msg: unknown): void => {
-      if (child.stdin.writable) {
-        child.stdin.write(`${JSON.stringify(msg)}\n`)
-      }
-    }
-    const resolveProbe = async (auth: CLIProbeResult['auth']): Promise<void> => {
-      state.completed = true
-      await cleanup()
-      resolve(auth)
-    }
-    const rejectProbe = createProbeRejector(state, cleanup, reject)
-
-    const initId = 1
-    const accountId = 2
-
-    output.on('line', (line) => {
-      const parsed = parseProbeLine(line)
-      if (parsed === undefined) return
+  const spawnArgs = [...(extraArgs ?? []), 'app-server']
+  let invocation: CommandInvocation = { command: binaryPath, args: spawnArgs }
+  if (process.platform === 'win32' && isWindowsCmdShim(binaryPath)) {
+    invocation = createWindowsCmdInvocation(binaryPath, spawnArgs, createProbeEnv(process.env))
+  }
+  const initId = 1
+  const accountId = 2
+  return runJsonRpcProbe<CLIProbeResult['auth']>({
+    invocation,
+    timeoutMs: CODEX_PROBE_TIMEOUT_MS,
+    timeoutMessage: 'Codex app-server probe timed out',
+    exitLabel: 'codex app-server',
+    start: (control) => {
+      control.write({
+        id: initId,
+        method: 'initialize',
+        params: {
+          clientInfo,
+          capabilities: {
+            experimentalApi: true,
+            optOutNotificationMethods: ['turn/diff/updated'],
+          },
+        },
+      })
+    },
+    onMessage: (parsed, control) => {
       if (parsed.id === initId) {
         if (parsed.error !== undefined) {
-          void rejectProbe(new Error(`Codex initialize failed: ${getRpcErrorMessage(parsed.error)}`))
+          control.fail(new Error(`Codex initialize failed: ${getRpcErrorMessage(parsed.error)}`))
           return
         }
-        writeMessage({ method: 'initialized' })
+        control.write({ method: 'initialized' })
         // Passive account check: `refreshToken: false` avoids mutating auth tokens during probes.
-        writeMessage({ id: accountId, method: 'account/read', params: { refreshToken: false } })
+        control.write({ id: accountId, method: 'account/read', params: { refreshToken: false } })
         return
       }
       if (parsed.id === accountId) {
         if (parsed.error !== undefined) {
-          void resolveProbe(authStatusFromCodexError(parsed.error))
+          control.finish(authStatusFromCodexError(parsed.error))
           return
         }
-        void resolveProbe(authStatusFromCodexAccount(asRecord(parsed.result)))
+        control.finish(authStatusFromCodexAccount(asRecord(parsed.result)))
       }
-    })
-
-    child.once('error', (err) => {
-      if (!state.completed) void rejectProbe(err)
-    })
-
-    child.once('exit', (code, signal) => {
-      if (!state.completed) {
-        void rejectProbe(new Error(childExitMessage('codex app-server', code, signal)))
-      }
-    })
-
-    writeMessage({
-      id: initId,
-      method: 'initialize',
-      params: {
-        clientInfo,
-        capabilities: {
-          experimentalApi: true,
-          optOutNotificationMethods: ['turn/diff/updated'],
-        },
-      },
-    })
+    },
   })
 }
 
@@ -1352,25 +1210,51 @@ export interface DoctorResult {
   stderrTail?: string
 }
 
-const PROVIDER_PROBES = {
-  claude_code: (binaryPath: string) => probeClaudeCode(binaryPath),
-  codex: (binaryPath: string, args?: string[]) => probeCodex(binaryPath, args),
-  opencode: (binaryPath: string, args?: string[]) => probeOpenCode(binaryPath, args),
-  antigravity: (binaryPath: string) => probeAntigravity(binaryPath),
-} satisfies Record<ProbeProvider, (binaryPath: string, args?: string[]) => Promise<CLIProbeResult>>
+type ResolvedProviderProbe = (
+  resolved: ResolvedProviderBinary,
+  args: string[] | undefined,
+  clientInfo: ProbeClientInfo,
+) => Promise<CLIProbeResult>
+
+const RESOLVED_PROVIDER_PROBES: Record<ProbeProvider, ResolvedProviderProbe> = {
+  claude_code: (resolved) => probeResolvedClaudeCode(resolved),
+  codex: probeResolvedCodex,
+  opencode: (resolved, args) => probeResolvedOpenCode(resolved, args),
+  antigravity: (resolved, _args, clientInfo) => probeResolvedAntigravity(resolved, clientInfo),
+}
+
+export interface ResolvedProbeResult {
+  resolvedPath: string | null
+  probe: CLIProbeResult
+}
+
+/**
+ * Detects a provider binary and probes it with one `--version` spawn: the same
+ * result as `detectBinary` followed by the provider's probe function.
+ */
+export async function resolveAndProbeProvider(
+  provider: ProbeProvider,
+  binaryPath: string,
+  args?: string[],
+  clientInfo: ProbeClientInfo = DEFAULT_PROBE_CLIENT_INFO,
+): Promise<ResolvedProbeResult> {
+  const resolved = await resolveProviderBinaryWithVersion(provider, binaryPath)
+  if (resolved === null) return { resolvedPath: null, probe: notInstalledResult(binaryPath) }
+  const probe = await RESOLVED_PROVIDER_PROBES[provider](resolved, args, clientInfo)
+  return { resolvedPath: resolved.resolvedPath, probe }
+}
 
 export async function doctor(
   provider: ProbeProvider,
   binaryPath: string,
   args?: string[],
 ): Promise<DoctorResult> {
-  const resolved = await detectBinary(provider, binaryPath)
-  const probe = await PROVIDER_PROBES[provider](resolved ?? binaryPath, args)
+  const { resolvedPath, probe } = await resolveAndProbeProvider(provider, binaryPath, args)
 
   let stderrTail: string | undefined
   if (!probe.installed || probe.status === 'error') {
     try {
-      const result = await runProbeCommand(resolved ?? binaryPath, ['--version'], PROBE_TIMEOUT_MS)
+      const result = await runProbeCommand(resolvedPath ?? binaryPath, ['--version'], PROBE_TIMEOUT_MS)
       const sanitized = sanitizeStderrTail(result.stderr).slice(-500)
       if (sanitized !== '') stderrTail = sanitized
     } catch {
@@ -1382,7 +1266,7 @@ export async function doctor(
     provider,
     binaryPath,
     probe,
-    resolvedPath: resolved ?? undefined,
+    resolvedPath: resolvedPath ?? undefined,
     stderrTail,
   }
 }

@@ -1,6 +1,4 @@
 import BetterSqlite3 from 'better-sqlite3'
-import { drizzle } from 'drizzle-orm/better-sqlite3'
-import { sql } from 'drizzle-orm'
 
 const RETIRED_DESKTOP_TABLES = ['Role', 'Status', 'User', 'Session', 'Agent', 'AgentHealth', 'AgentTag', 'Vulnerability', 'VulnerabilityAgent', 'VulnerabilityTimeline', 'ThreatIntelligence', 'ThreatIndicator', 'Integration', 'IntegrationHealth', 'Ticket', 'Report', 'Scan', 'CveEntry', 'TelemetryCveLink', 'DiagnosisSession', 'DiagnosisTraceEntry', 'DiagnosisToolRun', 'DiagnosisReport', 'ActivityEvent'] as const
 const quote = (value: string): string => '"' + value.replaceAll('"', '""') + '"'
@@ -20,14 +18,15 @@ function decode(cell: Cell) {
 function rows(database: BetterSqlite3.Database, table: string): Cell[][] {
   return (database.prepare(`SELECT * FROM ${quote(table)}`).safeIntegers(true).raw(true).all() as unknown[][]).map(row => row.map(encode)).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
 }
-function insertArchivedRow(
-  database: ReturnType<typeof drizzle>,
+function insertArchivedRows(
+  database: BetterSqlite3.Database,
   table: ArchivedTable,
-  row: Cell[],
 ): void {
-  const columns = sql.join(table.columns.map((column) => sql.identifier(column)), sql`, `)
-  const values = sql.join(row.map((cell) => sql.param(decode(cell))), sql`, `)
-  database.run(sql`INSERT INTO ${sql.identifier(table.name)} (${columns}) VALUES (${values})`)
+  if (table.rows.length === 0) return
+  const columns = table.columns.map(quote).join(', ')
+  const placeholders = table.columns.map(() => '?').join(', ')
+  const stmt = database.prepare(`INSERT INTO ${quote(table.name)} (${columns}) VALUES (${placeholders})`)
+  for (const row of table.rows) stmt.run(...row.map(decode))
 }
 
 export function verifyDesktopRetirementArchive(payload: string): void {
@@ -37,9 +36,8 @@ export function verifyDesktopRetirementArchive(payload: string): void {
   try {
     restored.pragma('foreign_keys = OFF')
     for (const table of archive.tables) restored.exec(table.sql)
-    const restoredRows = drizzle(restored)
     for (const table of archive.tables) {
-      for (const row of table.rows) insertArchivedRow(restoredRows, table, row)
+      insertArchivedRows(restored, table)
       if (JSON.stringify(rows(restored, table.name)) !== JSON.stringify(table.rows)) throw new Error('Retirement archive restore mismatch')
     }
     if (restored.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Retirement archive integrity check failed')

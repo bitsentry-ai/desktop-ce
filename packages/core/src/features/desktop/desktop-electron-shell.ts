@@ -52,13 +52,6 @@ export interface DesktopElectronShell {
   closeSplashWindow: () => void
 }
 
-export interface DesktopStartupDiagnosticsServices {
-  jobRuntime: {
-    listSchedules: () => Promise<Array<import('../jobs/desktop-job-runtime').JobScheduleRecord>>
-    list: (filter: { status: 'queued' }) => Promise<unknown[]>
-  }
-}
-
 export interface DesktopStartupDiagnosticsDispatcher {
   getRegisteredChannels: () => string[]
 }
@@ -112,17 +105,11 @@ export function formatDesktopStartupError(error: unknown): string {
 
 export async function writeDesktopStartupDiagnosticsArtifact(
   app: DesktopShellAppPort,
-  services: DesktopStartupDiagnosticsServices,
   dispatcher: DesktopStartupDiagnosticsDispatcher,
 ): Promise<void> {
   const diagnosticsDir = path.join(app.getPath('userData'), 'diagnostics')
   try {
     await mkdir(diagnosticsDir, { recursive: true })
-
-    const [schedules, queuedJobs] = await Promise.all([
-      services.jobRuntime.listSchedules(),
-      services.jobRuntime.list({ status: 'queued' }),
-    ])
 
     const artifact = {
       generatedAt: new Date().toISOString(),
@@ -140,8 +127,6 @@ export async function writeDesktopStartupDiagnosticsArtifact(
         logs: app.getPath('logs'),
       },
       runtime: {
-        queuedJobs: queuedJobs.length,
-        schedules,
         registeredChannels: dispatcher.getRegisteredChannels().sort(),
       },
     }

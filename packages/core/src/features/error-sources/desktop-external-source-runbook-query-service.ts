@@ -1,4 +1,4 @@
-import type { JsonInputObject, JsonObject } from "../../shared/json";
+import type { JsonObject } from "../../shared/json";
 import {
   DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT,
 } from "./external-source-query.schemas";
@@ -12,7 +12,6 @@ import {
 import type {
   DesktopPluginRuntimeService,
 } from "../plugins/desktop-plugin-registry";
-import type { DesktopPluginDataSourceRecord } from "../plugins/plugins.types";
 import {
   errorSourceProviderActionKeySchema,
   hasErrorSourceProviderAction,
@@ -23,6 +22,12 @@ import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
 } from "./resolve-error-source-credentials";
+import {
+  buildGenericPluginQueryInput,
+  buildPluginAuthFromSource,
+  readPluginIssueBatch,
+  readSourcePluginId,
+} from "./desktop-error-source-plugin-helpers";
 
 export interface ExternalSourceRunbookQueryInput {
   sourceId: string;
@@ -60,39 +65,6 @@ function readQueryInput(input: ExternalSourceRunbookQueryInput) {
   return { sourceId, query };
 }
 
-function readConfiguredStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
-
-function readPluginIndexPattern(
-  configuration: ErrorSourceConfiguration,
-): string | undefined {
-  const configuredIndexPatterns = readConfiguredStringArray(
-    configuration.indexPatterns,
-  );
-  if (configuredIndexPatterns.length > 0) {
-    return configuredIndexPatterns.join(",");
-  }
-
-  return undefined;
-}
-
-function readSourcePluginId(source: ErrorSource): string {
-  const pluginId = source.additionalMetadata?.pluginId;
-  if (typeof pluginId === "string" && pluginId.trim().length > 0) {
-    return pluginId.trim();
-  }
-
-  return source.sourceType;
-}
-
 function readPluginOutput(data: unknown): string {
   if (
     data !== null &&
@@ -104,89 +76,6 @@ function readPluginOutput(data: unknown): string {
   }
 
   throw new Error("External Source code plugin returned no output");
-}
-
-function pluginSourceRecord(source: ErrorSource): DesktopPluginDataSourceRecord {
-  return {
-    id: source.id,
-    sourceType: source.sourceType,
-    name: source.name,
-    accessTokenRef: source.accessTokenRef,
-    refreshTokenRef: source.refreshTokenRef,
-    expiresAt: source.expiresAt,
-    grantedScopes: source.grantedScopes,
-    configuration: { ...source.configuration },
-  };
-}
-
-function buildPluginAuthFromSource(
-  source: ErrorSource,
-  pluginRuntime: DesktopPluginRuntimeService,
-): Promise<JsonInputObject> {
-  const pluginId = readSourcePluginId(source);
-  return pluginRuntime.buildErrorSourceAuth({
-    pluginId,
-    source: pluginSourceRecord(source),
-  });
-}
-
-function buildGenericPluginQueryInput(
-  source: ErrorSource,
-  query: string,
-  limit: number,
-) {
-  const input: JsonObject = {
-    query,
-    limit,
-    sourceId: source.id,
-    sourceName: source.name,
-    sourceType: source.sourceType,
-  };
-
-  const orgSlug = source.configuration.orgSlug?.trim();
-  if (orgSlug !== undefined && orgSlug.length > 0) {
-    input.orgSlug = orgSlug;
-  }
-
-  const configuredProjectIds = readConfiguredStringArray(
-    source.configuration.projectIds,
-  );
-  if (configuredProjectIds.length > 0) {
-    input.projectIds = configuredProjectIds;
-  }
-
-  const configuredProjectSlugs = readConfiguredStringArray(
-    source.configuration.projectSlugs,
-  );
-  if (configuredProjectSlugs.length > 0) {
-    input.projectSlugs = configuredProjectSlugs;
-  }
-
-  const indexPattern = readPluginIndexPattern(source.configuration);
-  if (indexPattern !== undefined) {
-    input.indexPattern = indexPattern;
-  }
-
-  return input;
-}
-
-function readPluginIssueBatch(data: unknown): {
-      issues: unknown[];
-      hasMore: boolean;
-    } | null {
-  if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    return null;
-  }
-
-  const rawIssues = (data as { issues?: unknown }).issues;
-  if (!Array.isArray(rawIssues)) {
-    return null;
-  }
-
-  return {
-    issues: rawIssues,
-    hasMore: (data as { hasMore?: unknown }).hasMore === true,
-  };
 }
 
 function readTrimmedRecordString(
@@ -335,7 +224,11 @@ async function executeCustomPluginQuery(args: {
   });
   const refreshedSource = { ...source, accessTokenRef };
   const auth = await buildPluginAuthFromSource(refreshedSource, pluginRuntime);
-  const input = buildGenericPluginQueryInput(refreshedSource, query, limit);
+  const input = buildGenericPluginQueryInput({
+    source: refreshedSource,
+    query,
+    limit,
+  });
 
   if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.queryIssues)) {
     const request = {

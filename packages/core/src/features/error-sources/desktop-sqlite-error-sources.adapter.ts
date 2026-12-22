@@ -28,7 +28,7 @@ import {
 } from "./desktop-sqlite-row";
 
 export interface ErrorSourceDatabase {
-  errorSource: Pick<DbClient['errorSource'], 'create' | 'findUnique' | 'findFirst' | 'findMany' | 'count' | 'update' | 'updateMany' | 'upsert' | 'delete' | 'deleteMany' | 'groupBy'>;
+  errorSource: Pick<DbClient['errorSource'], 'create' | 'findUnique' | 'findFirst' | 'findMany' | 'count' | 'update' | 'updateMany' | 'upsert' | 'delete' | 'deleteMany'>;
 }
 
 export class SqliteErrorSourcesRepositoryAdapter {
