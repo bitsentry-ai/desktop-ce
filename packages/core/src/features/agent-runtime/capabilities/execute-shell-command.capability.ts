@@ -1,6 +1,7 @@
 import { spawn } from 'child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
+import { getErrorMessage } from '../../../shared/errors'
 import type { ToolContext, ToolDefinition, ToolResult } from '../types'
 import {
   OrchestrationError,
@@ -419,14 +420,9 @@ async function executeShellCommand(
       terminateOnMaxOutput,
       includeOutputLimitNote,
     )
-    let errorMessage = 'Unknown shell execution error'
-    if (error instanceof Error) {
-      errorMessage = error.message
-    }
-
     const exitCode = state.exitCode ?? undefined
     return {
-      error: errorMessage,
+      error: getErrorMessage(error, 'Unknown shell execution error'),
       output: optionalOutput(output),
       // A stopped command has its own message. In other cases the error is the kept error output.
       ...(state.stderrTrimmed && error instanceof OrchestrationError && error.kind === 'operation' ? { errorTruncated: true } : {}),
