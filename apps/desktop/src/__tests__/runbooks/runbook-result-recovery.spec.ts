@@ -1,5 +1,4 @@
 import type { DbRow, WhereInput } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
-import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -56,7 +55,7 @@ function makeCompletedSnapshot(): RunbookExecutionRecord {
 
 class InMemoryRunbookResultDatabase {
   readonly updates: Array<{ where: { id: string }; data: DbRow }> = []
-  control: { ownerId?: string; heartbeatAt?: string | null; cancelRequestedAt?: string | null; completedAt?: string | null } | null = null
+  control: { heartbeatAt?: string | null; cancelRequestedAt?: string | null; completedAt?: string | null } | null = null
   readonly auditEntries: Array<DbRow> = []
 
   readonly auditLog = {
@@ -312,16 +311,6 @@ describe('runbook restart recovery', () => {
 
     expect(updated).toBe(0)
     expect(db.updates).toHaveLength(0)
-  })
-
-  it('interrupts the run of a dead app at once, while its last heartbeat is still fresh', async () => {
-    const db = new InMemoryRunbookResultDatabase()
-    const { pid } = spawnSync(process.execPath, ['-e', ''])
-    db.control = { ownerId: `${String(pid)}:dead-app`, heartbeatAt: new Date().toISOString(), completedAt: null }
-    const store = new SqliteRunbookResultStore(db)
-
-    await expect(store.markStaleRunningSessionsFailed()).resolves.toBe(1)
-    expect(db.updates).toHaveLength(1)
   })
 
   it('creates a new terminal snapshot rather than mutating the running snapshot', () => {

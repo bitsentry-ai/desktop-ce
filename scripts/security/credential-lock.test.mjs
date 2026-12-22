@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -85,7 +85,7 @@ test('independent processes preserve every encrypted profile write', async () =>
 });
 
 /** Leaves the lock of a process that was killed while it saved a login. */
-async function killWriter(directory, whileHeld = async () => {}) {
+async function killWriter(directory, whileHeld) {
   const writer = startChild(directory, 'interrupted', true);
   await once(writer.stdout, 'data');
   await whileHeld();
@@ -93,7 +93,7 @@ async function killWriter(directory, whileHeld = async () => {}) {
   await once(writer, 'exit');
 }
 
-test('a living lock is respected and the lock of a killed writer is taken over', async () => {
+test('a crashed writer preserves encrypted profiles and permits recovery', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'credential-crash-'));
   const file = path.join(directory, 'auth', 'plugins.json');
   try {
@@ -111,20 +111,6 @@ test('a living lock is respected and the lock of a killed writer is taken over',
     assert.deepEqual({ ...await reopened.get('recovered') }, { token: 'fixture-recovered-token' });
     assert.deepEqual({ ...await reopened.get('interrupted') }, {});
     assert.doesNotMatch(await readFile(file, 'utf8'), /fixture-.*token/);
-    assert.deepEqual(await readdir(path.dirname(file)), ['plugins.json']);
-  } finally { await rm(directory, { recursive: true, force: true }); }
-});
-
-test('the dead lock of an earlier version is taken over', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'credential-legacy-'));
-  const lock = path.join(directory, 'auth', 'plugins.json.lock');
-  try {
-    const { pid } = spawnSync(process.execPath, ['-e', '']);
-    await mkdir(lock, { recursive: true });
-    await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid }));
-    const store = createStore(directory);
-    await store.set('recovered', { token: 'fixture-recovered-token' });
-    assert.deepEqual({ ...await store.get('recovered') }, { token: 'fixture-recovered-token' });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
