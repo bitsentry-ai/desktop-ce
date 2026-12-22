@@ -81,12 +81,13 @@ import {
   saveProviderLock,
 } from "./incidentStorage";
 import { IncidentComposer } from "./IncidentComposer";
+import { RunbookRunApproval } from "./RunbookRunApproval";
 import { ComposerBlockedNotice } from "../../chat/ComposerBlockedNotice";
 import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { TurnStopContext } from "../../chat/turnStop";
 import { addIncidentCitation, readComposedDraft, useIncidentDraftStore } from "./incidentDraftStore";
 import { useIncidentListStore } from "./incidentListStore";
-import { IncidentMessageList, type IncidentMessageListProps } from "./IncidentMessageList";
+import { IncidentMessageList, RunbookDraftsContext, type IncidentMessageListProps } from "./IncidentMessageList";
 import { requireIncidentSessions, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import { useIncidentComposerAttachments } from "./useIncidentComposerAttachments";
 import { useIncidentPersistence } from "./useIncidentPersistence";
@@ -841,6 +842,7 @@ export default function IncidentsPage({
 
   // ── Chat view ─────────────────────────────────────────────────────────────
   const messagesTopSpacerClass = isArchivedIncident ? "h-28" : "h-6";
+  const lastMessage: ChatMessage | undefined = rawMessages[rawMessages.length - 1];
   const showScrollIndicator =
     scrolledUpIncidentId !== null && scrolledUpIncidentId === activeId && rawMessages.length > 0;
 
@@ -911,6 +913,7 @@ export default function IncidentsPage({
                     />
                   )}
                   {activeIncident !== null && (
+                    <RunbookDraftsContext value={artifactsData.runbookResults.proposals}>
                     <MessageListComponent
                       key={activeId}
                       threadId={activeIncident.id}
@@ -925,6 +928,7 @@ export default function IncidentsPage({
                       citationRevealRef={citationRevealRef}
                       onStartReached={() => { loadOlderMessages(activeIncident.id); }}
                     />
+                    </RunbookDraftsContext>
                   )}
                 </CustomerReportIntakeChatContext.Provider>
                 </TurnStopContext>
@@ -951,6 +955,14 @@ export default function IncidentsPage({
                 </button>
               )}
             </div>
+
+            {activeIncident !== null && activeIncident.state !== "RUNNING" && !isArchivedIncident && (
+              <RunbookRunApproval
+                key={lastMessage?.id}
+                message={lastMessage}
+                onDecided={(text) => { void handleSend({ accessLevel: selectedAccessLevel }, text); }}
+              />
+            )}
 
             {/* Composer */}
             {activeIncident !== null && (

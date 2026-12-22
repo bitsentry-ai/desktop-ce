@@ -58,6 +58,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const msg = JSON.parse(line)
   fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(msg) + '\\n')
 
+  if (msg.method === 'config/read') return respond(msg.id, { config: {} })
+
   if (msg.method === 'initialize') return respond(msg.id, { userAgent: 'codex-0.159.0' })
   if (msg.method === 'thread/unsubscribe') return respond(msg.id, {})
   if (msg.method === 'model/list') {
@@ -223,8 +225,8 @@ describe('Codex protocol & performance upgrades (T3 Code parity)', () => {
       result: { decision: 'denied' },
     })
     expect(chooseCodexApprovalResponse('applyPatchApproval', {}, 'auto-accept-edits')).toEqual({
-      choice: 'allow-file-change',
-      result: { decision: 'approved' },
+      choice: 'deny',
+      result: { decision: 'denied' },
     })
     expect(
       chooseCodexApprovalResponse(

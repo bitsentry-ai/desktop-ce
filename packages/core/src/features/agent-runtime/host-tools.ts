@@ -51,7 +51,7 @@ import {
   resolveCatalogModelForProvider,
 } from '../llm/modelCatalog'
 
-const safeToolsShellWarning = 'Safe Tools mode will refuse this runbook. Use an llm or plugin step for read-only data shaping.'
+const safeToolsWarning = 'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or plugin step for read-only data shaping.'
 const editParentProposalPlaceholders = new Set([
   '',
   '.',
@@ -366,6 +366,8 @@ export interface HostToolContext {
   pluginRuntime?: Pick<DesktopPluginRuntimeService, 'listPlugins'>
   enabledApiProviders?: string
   getLatestUserPrompt?: () => string | undefined
+  /** Keeps a run that needs a yes in Safe Tools mode; the host calls `start` once the engineer approves it. */
+  requestRunApproval?: (approvalId: string, start: () => Promise<ToolResult>) => void
   onToolEvent?: (event: HostToolEvent) => void
 }
 
@@ -776,16 +778,47 @@ function applySafeToolsWarning(
 ): RunbookAuthoringProposal {
   if (
     context.session.accessLevel !== 'auto-accept-edits' ||
-    !proposal.proposedRunbook.actions.some((action) => action.type === 'shell')
+    onlyReads(context, proposal.proposedRunbook)
   ) {
     return proposal
   }
 
   proposal.validation = {
     ...proposal.validation,
-    warnings: [...proposal.validation.warnings, safeToolsShellWarning],
+    warnings: [...proposal.validation.warnings, safeToolsWarning],
   }
   return proposal
+}
+
+/** Whether no step can change anything. A GET request can, so only step types and plugin actions known to read count. */
+function onlyReads(context: HostToolContext, runbook: Pick<RunbookRecord, 'actions'>): boolean {
+  return runbook.actions.every((action) => {
+    if (action.type !== 'plugin') return action.type === 'llm' || action.type === 'external_source'
+    const plugin = context.pluginRuntime?.listPlugins().find((row) => row.id === action.pluginId?.trim())
+    return plugin?.actions.find((row) => row.id === action.pluginActionId?.trim())?.riskLevel === 'read'
+  })
+}
+
+/**
+ * What the engineer approves. It names every value the run uses, also those only a step's text asks for, with secrets
+ * hidden. The chat shows the steps from the saved runbook, so no command goes to the model.
+ */
+function describeRunForApproval(approvalId: string, runbook: RunbookRecord, values: RunbookParameterValues = {}): JsonObject {
+  const declared = runbook.actions.flatMap((action) => action.parameters ?? [])
+  const shown = [...collectKnownRunbookParameterKeys(runbook)].map((key) => {
+    const rows = declared.filter((row) => row.key === key)
+    if (rows.some((row) => row.secure === true)) return [key, '••••••']
+    return [key, values[key] ?? [...new Set(rows.map((row) => row.defaultValue ?? ''))].join(', ')]
+  })
+  return {
+    status: 'waiting_for_approval',
+    approvalId,
+    runbookId: runbook.id,
+    runbookTitle: runbook.title,
+    revisionNumber: runbook.revisionNumber,
+    parameterValues: Object.fromEntries(shown),
+    message: 'Nothing has run yet. Safe Tools mode needs the engineer to approve this run in the chat. Tell them and end your turn. Do not call execute_runbook again for it.',
+  }
 }
 
 async function executeRunbook(
@@ -842,10 +875,23 @@ async function executeRunbook(
       secureMissingParameters: missing.secureKeys,
     })
   }
+  const requestKey = (context.buildRequestKey ?? defaultRequestKey)(context.session, runbook, parameterValues)
+  const start = () => startRunbook(context, runbook, parameterValues, requestKey)
+  if (context.requestRunApproval === undefined || context.session.accessLevel === 'full-access' || onlyReads(context, runbook)) return start()
+  context.requestRunApproval(requestKey, start)
+  return { output: JSON.stringify(describeRunForApproval(requestKey, runbook, parameterValues), null, 2) }
+}
+
+async function startRunbook(
+  context: HostToolContext,
+  runbook: RunbookRecord,
+  parameterValues: RunbookParameterValues | undefined,
+  requestKey: string,
+): Promise<ToolResult> {
   const execution = await context.gateway.start({
     runbookId: runbook.id,
     expectedRevisionNumber: runbook.revisionNumber,
-    requestKey: (context.buildRequestKey ?? defaultRequestKey)(context.session, runbook, parameterValues),
+    requestKey,
     incidentId: context.session.incidentThreadId,
     parameterValues,
     source: 'agent',
@@ -1222,7 +1268,7 @@ export const hostTools = [
   },
   {
     name: 'execute_runbook',
-    description: 'Start a real runbook execution by runbookId or runbookTitle. Do not call when the user only asks to find, list, recommend, or draft a runbook, or says not to run it. Include all required parameters without defaults in parameterValues; saved defaults are fallback values only.',
+    description: 'Start a real runbook execution by runbookId or runbookTitle. Do not call when the user only asks to find, list, recommend, or draft a runbook, or says not to run it. In Safe Tools mode a runbook that can change something waits for the engineer to approve it. Include all required parameters without defaults in parameterValues; saved defaults are fallback values only.',
     argsSchema: executeRunbookHostToolSchema,
     handler: async (context: HostToolContext, args: ExecuteRunbookHostToolInput) => await executeRunbook(context, args),
   },

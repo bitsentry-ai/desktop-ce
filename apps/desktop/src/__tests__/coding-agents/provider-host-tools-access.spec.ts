@@ -96,11 +96,11 @@ describe.each(accessLevels)('host tools at %s', (accessLevel) => {
 })
 
 describe('OpenCode permission environment', () => {
-  it('denies shell commands and allows edits in auto-accept-edits mode', () => {
+  it('only reads in auto-accept-edits mode', () => {
     const permissionEnv = createOpenCodePermissionEnv('auto-accept-edits')
 
     expect(permissionEnv).toEqual({ OPENCODE_PERMISSION: expect.any(String) })
-    expect(JSON.parse(permissionEnv.OPENCODE_PERMISSION ?? '{}')).toMatchObject({ bash: 'deny', edit: 'allow' })
+    expect(JSON.parse(permissionEnv.OPENCODE_PERMISSION ?? '{}')).toEqual({ '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', list: 'allow' })
   })
 
   it('adds no permission overrides in full-access mode', () => {
@@ -205,11 +205,7 @@ describe('incident-chat runbook-only runtime tool stripping (H3)', () => {
   it.each(accessLevels)('denies OpenCode built-in tools in runbook-only mode even at full-access (%s)', (accessLevel) => {
     const env = createOpenCodePermissionEnv(resolveAccessLevel(accessLevel, true), getOpenCodeHostToolPermissions())
     const parsed = JSON.parse(env.OPENCODE_PERMISSION ?? '{}') as Record<string, string>
-    expect(parsed.bash).toBe('deny')
-    expect(parsed.edit).toBe('deny')
-    expect(parsed.read).toBe('deny')
-    expect(parsed.execute).toBe('deny')
-    expect(parsed.browser).toBe('deny')
+    expect(Object.entries(parsed).filter(([name]) => !name.startsWith(`${HOST_MCP_SERVER_NAME}_`))).toEqual([['*', 'deny']])
     for (const hostTool of getHostTools()) {
       expect(parsed[`${HOST_MCP_SERVER_NAME}_${hostTool.name}`]).toBe('allow')
     }

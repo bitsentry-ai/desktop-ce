@@ -1106,7 +1106,7 @@ function runAntigravityAcpInitialize(
 
 /** Runs the ACP handshake against a throwaway config folder, so a probe never writes to the user's `~/.gemini`. */
 async function probeAntigravityAcp(binaryPath: string, clientInfo: ProbeClientInfo): Promise<void> {
-  const isolated = await createIsolatedAntigravityHome()
+  const isolated = await createIsolatedAntigravityHome('runbook-only')
   try {
     await runAntigravityAcpInitialize(binaryPath, isolated.geminiDir, clientInfo)
   } finally {

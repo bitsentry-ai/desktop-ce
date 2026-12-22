@@ -72,7 +72,8 @@ describe('agent safety regressions', () => {
     expect(chooseCodexApprovalResponse('execCommandApproval', {}, 'full-access')?.choice).toBe('allow-full-access')
 
     expect(chooseCodexApprovalResponse('item/fileChange/requestApproval', {}, 'runbook-only')?.choice).toBe('deny')
-    expect(chooseCodexApprovalResponse('item/fileChange/requestApproval', {}, 'auto-accept-edits')?.choice).toBe('allow-file-change')
+    expect(chooseCodexApprovalResponse('item/fileChange/requestApproval', {}, 'auto-accept-edits')?.choice).toBe('deny')
+    expect(chooseCodexApprovalResponse('item/fileChange/requestApproval', {}, 'full-access')?.choice).toBe('allow-file-change')
 
     expect(
       chooseCodexApprovalResponse(
@@ -158,7 +159,7 @@ describe('agent safety regressions', () => {
     })
     expect(await runPermissionsTurn('auto-accept-edits')).toEqual({
       'p-read': 'once',
-      'p-edit': 'once',
+      'p-edit': 'reject',
       'p-bash': 'reject',
       'p-host': 'once',
     })
@@ -308,6 +309,17 @@ describe('agent safety regressions', () => {
       'should we run Health Check?',
       'the Health Check team owns this service',
       'the Run Database Backup owner left',
+      'what did Health Check find?',
+      'show Health Check output',
+      'What does Health Check do?',
+      'How do I run Health Check?',
+      'What happens if I run Health Check?',
+      'Explain Health Check to me and tell me who can start it.',
+      'Run Health Check? No, tell me what it does first.',
+      'Start Health Check documentation.',
+      'Can you run Health Check on a schedule?',
+      'Run Health Check at 22:00 tonight.',
+      '> Run Health Check\nWhat does this step mean',
     ]) {
       expect(await didRunbookRun(shouldNotRun), shouldNotRun).toBe(false)
     }
@@ -315,10 +327,10 @@ describe('agent safety regressions', () => {
     for (const shouldRun of [
       'run Health Check',
       're-run Health Check',
-      'what did Health Check find?',
-      'show Health Check output',
       'Run Database Backup',
       'Please run database backup now',
+      'Can you please run the Health Check runbook now?',
+      'run health check and tell me what it says',
     ]) {
       expect(await didRunbookRun(shouldRun), shouldRun).toBe(true)
     }

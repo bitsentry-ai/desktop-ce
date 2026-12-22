@@ -342,7 +342,7 @@ function createClaudeCodeSpawner(
 export function resolveDefaultClaudeAllowedTools(
   accessLevel: ClaudeCodeAccessLevel,
 ): string[] | undefined {
-  return accessLevel === 'auto-accept-edits' ? ['Read', 'Glob', 'Grep', 'LS', 'Edit', 'Write'] : undefined
+  return accessLevel === 'auto-accept-edits' ? ['Read', 'Glob', 'Grep', 'LS'] : undefined
 }
 
 function recordClaudeTextDelta(
@@ -662,13 +662,6 @@ function handleClaudeSessionMessage(
   }
 }
 
-function resolveClaudePermissionMode(
-  accessLevel: ClaudeCodeAccessLevel,
-): ClaudeCodeQueryOptions['permissionMode'] {
-  if (accessLevel === 'auto-accept-edits') return 'acceptEdits'
-  return accessLevel === 'full-access' ? 'bypassPermissions' : undefined
-}
-
 function buildClaudeCodeQueryOptions(
   options: ClaudeCodeExecutionOptions,
   effectiveAccessLevel: ClaudeCodeAccessLevel,
@@ -676,7 +669,6 @@ function buildClaudeCodeQueryOptions(
   children: Set<ChildProcess>,
 ): ClaudeCodeQueryOptions {
   const resolvedTools = options.allowedTools ?? resolveDefaultClaudeAllowedTools(effectiveAccessLevel)
-  const permissionMode = resolveClaudePermissionMode(effectiveAccessLevel)
   const shouldWrapWindowsCmdShim =
     process.platform === 'win32' && isWindowsCmdShim(options.binaryPath)
   const normalizedEffort = normalizeClaudeEffort(options.effort)
@@ -697,10 +689,9 @@ function buildClaudeCodeQueryOptions(
     queryOptions.effort = normalizedEffort
     queryOptions.thinking = { type: 'adaptive', display: 'summarized' }
   }
-  if (permissionMode !== undefined) {
-    queryOptions.permissionMode = permissionMode
-  }
-  if (permissionMode === 'bypassPermissions') {
+  // Other levels keep Claude Code's default mode, which refuses every tool that would have to ask.
+  if (effectiveAccessLevel === 'full-access') {
+    queryOptions.permissionMode = 'bypassPermissions'
     queryOptions.allowDangerouslySkipPermissions = true
   }
   if (options.contextWindow?.trim().toLowerCase() === '1m') {
@@ -708,8 +699,8 @@ function buildClaudeCodeQueryOptions(
   }
   if (resolvedTools !== undefined) {
     queryOptions.allowedTools = resolvedTools
-    if (resolvedTools.length === 0) {
-      queryOptions.tools = []
+    if (resolvedTools.length === 0 || effectiveAccessLevel === 'auto-accept-edits') {
+      queryOptions.tools = resolvedTools
     }
   }
   if (options.mcpServers !== undefined && Object.keys(options.mcpServers).length > 0) {

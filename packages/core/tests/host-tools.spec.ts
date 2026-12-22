@@ -504,7 +504,7 @@ describe('host tools', () => {
         valid: true,
         errors: [],
         warnings: expect.arrayContaining([
-          'Safe Tools mode will refuse this runbook. Use an llm or plugin step for read-only data shaping.',
+          'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or plugin step for read-only data shaping.',
         ]),
       },
     })

@@ -440,6 +440,7 @@ export function createDesktopIpcPayloadValidator(
       requestedEdit: z.string().min(1).max(10000),
     }),
     "agent:restoreRunbookAuthoringProposal": z.object(authoringProposalTargetFields),
+    "agent:decideRunbookRun": z.object({ approvalId: z.string().min(1), approved: z.boolean() }),
     "dialog:showSaveDialog": z
       .object({
         defaultPath: z.string().min(1).optional(),
