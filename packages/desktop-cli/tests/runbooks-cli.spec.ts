@@ -2,7 +2,7 @@ import { ChildProcess } from 'child_process'
 import { writeFileSync } from 'fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { runRunbooksCli, type DetachedWorkerSpawn } from '../src/cli/runRunbooksCli'
+import { runRunbooksCli, type DetachedWorkerSpawn, type RunbookCliRuntime } from '../src/cli/runRunbooksCli'
 
 describe('detached runbook CLI startup', () => {
   afterEach(() => {
@@ -34,6 +34,31 @@ describe('detached runbook CLI startup', () => {
   }
 
   const started = { executionId: 'synthetic-execution', resultId: 'synthetic-result' }
+
+  it.each([
+    [{ status: 'completed' }, 0],
+    [{ status: 'failed' }, 2],
+    [{ status: 'cancelled', completionReason: 'user_cancelled' }, 3],
+    [{ status: 'cancelled', completionReason: 'idle_timeout' }, 4],
+    [{ status: 'running' }, 4],
+    [null, 1],
+  ])('ends "execute --wait" for %j with exit code %i', async (execution, exitCode) => {
+    const previousExitCode = process.exitCode
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+    const runtime = {
+      waitForExecution: async () => execution as Awaited<ReturnType<RunbookCliRuntime['waitForExecution']>>,
+      destroy: async () => undefined,
+    } as RunbookCliRuntime
+    try {
+      await runRunbooksCli(async () => runtime, ['node', 'bitsentry', 'runbooks', 'execute', '--runbook-id', 'r', '--wait'], {}, (_command, args) => {
+        writeFileSync(args[args.indexOf('--startup-file') + 1], JSON.stringify(started))
+        return new ChildProcess()
+      })
+      expect(process.exitCode).toBe(exitCode)
+    } finally {
+      process.exitCode = previousExitCode
+    }
+  })
 
   it('returns published startup IDs after the worker has already exited successfully', async () => {
     const cli = prepareWorker((file, child) => {

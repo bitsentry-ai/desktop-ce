@@ -46,6 +46,10 @@ export interface DesktopRunbookRuntimeDatabase {
 
 export interface DesktopRunbookRuntimeExecutionService {
   destroy(): Promise<void>;
+  waitForCompletion(
+    executionId: string,
+    options?: WaitForExecutionOptions,
+  ): Promise<RunbookExecutionRecord | null>;
 }
 
 export interface DesktopRunbookRuntimeHandlers {
@@ -193,16 +197,6 @@ export interface DesktopEditionRunbookRuntimeBindings<
   approveRunbookImportPaths(filePaths: string[]): void;
 }
 
-function toCliExecutionRecord(
-  execution: RunbookExecutionRecord | null,
-) {
-  if (execution === null) {
-    return null;
-  }
-
-  return { ...execution };
-}
-
 async function invokeHandler<T>(
   handlers: DesktopRunbookRuntimeHandlers,
   channel: keyof DesktopRunbookRuntimeHandlers,
@@ -210,22 +204,6 @@ async function invokeHandler<T>(
 ): Promise<T> {
   const handler = handlers[channel];
   return (await handler(payload)) as T;
-}
-
-function resolveDeadline(timeoutMs: number | undefined): number | null {
-  if (timeoutMs === undefined || timeoutMs <= 0) {
-    return null;
-  }
-
-  return Date.now() + timeoutMs;
-}
-
-function hasDeadlineExpired(deadline: number | null): boolean {
-  if (deadline === null) {
-    return false;
-  }
-
-  return Date.now() >= deadline;
 }
 
 function findDatabasePath(rows: Array<{ path?: string }>): string {
@@ -559,8 +537,11 @@ export class DesktopRunbookRuntimeBase {
   async getExecution(
     executionId: string,
   ): Promise<RunbookExecutionRecord | null> {
-    const execution = await this.getExecutionRecord(executionId);
-    return toCliExecutionRecord(execution);
+    return invokeHandler<RunbookExecutionRecord | null>(
+      this.dependencies.runbookHandlers,
+      "runbooks:getExecution",
+      { executionId },
+    );
   }
 
   async cancelExecution(executionId: string): Promise<void> {
@@ -573,27 +554,13 @@ export class DesktopRunbookRuntimeBase {
 
   async waitForExecution(
     executionId: string,
-    options: WaitForExecutionOptions = {},
+    options?: WaitForExecutionOptions,
   ): Promise<RunbookExecutionRecord | null> {
-    const pollIntervalMs = Math.max(250, options.pollIntervalMs ?? 1_000);
-    const deadline = resolveDeadline(options.timeoutMs);
-
-    for (;;) {
-      const execution = await this.getExecutionRecord(executionId);
-      if (execution === null) {
-        return null;
-      }
-
-      if (execution.status !== "running") {
-        return toCliExecutionRecord(execution);
-      }
-
-      if (hasDeadlineExpired(deadline)) {
-        return toCliExecutionRecord(execution);
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
-    }
+    await this.dependencies.executionService.waitForCompletion(
+      executionId,
+      options,
+    );
+    return this.getExecution(executionId);
   }
 
   async getDatabasePath(): Promise<string> {
@@ -601,15 +568,5 @@ export class DesktopRunbookRuntimeBase {
       Array<{ path?: string }>
     >("PRAGMA database_list");
     return findDatabasePath(rows);
-  }
-
-  private async getExecutionRecord(
-    executionId: string,
-  ): Promise<RunbookExecutionRecord | null> {
-    return invokeHandler<RunbookExecutionRecord | null>(
-      this.dependencies.runbookHandlers,
-      "runbooks:getExecution",
-      { executionId },
-    );
   }
 }
