@@ -54,7 +54,7 @@ const KNOWN_ID_MODEL_QUALITY = 2
 const NAMED_MODEL_QUALITY = 1
 
 /** The model Antigravity means by each model id it records, for calls that carry no model name. */
-export const ANTIGRAVITY_MODEL_IDS: ReadonlyMap<number, string> = new Map<number, string>([
+const ANTIGRAVITY_MODEL_IDS: ReadonlyMap<number, string> = new Map<number, string>([
   [246, 'gemini-2.5-pro'],
   [312, 'gemini-2.5-flash'],
   [313, 'gemini-2.5-flash-thinking'],
@@ -149,7 +149,7 @@ export function antigravityDataRoots(env: NodeJS.ProcessEnv, homeDir: string): s
  * routing variants share their base model's price; `-h` is dropped only from
  * Gemini models.
  */
-export function antigravityPriceModel(model: string): string {
+function antigravityPriceModel(model: string): string {
   if (FLASH_ROUTING_MODEL.test(model)) return 'gemini-3.5-flash'
   const alias = PRICE_MODEL_ALIASES.get(model)
   if (alias !== undefined) return alias

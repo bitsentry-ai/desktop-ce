@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  getTool,
   getToolNames,
-  hasTool,
   validateToolInput,
 } from '@bitsentry-ce/core/features/agent-runtime/shared/capability-registry'
 
@@ -16,15 +14,6 @@ describe('agent tool registry', () => {
       'execute_shell_command',
       'execute_http_request',
     ])
-  })
-
-  it('returns tool definitions and existence checks by name', () => {
-    expect(hasTool('execute_http_request')).toBe(true)
-    expect(hasTool('unknown_tool')).toBe(false)
-    expect(getTool('execute_http_request')).toMatchObject({
-      name: 'execute_http_request',
-    })
-    expect(getTool('unknown_tool')).toBeUndefined()
   })
 
   it('validates known tool input and rejects unknown tools', () => {

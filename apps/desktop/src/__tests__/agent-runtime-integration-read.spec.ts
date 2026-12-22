@@ -20,6 +20,7 @@ import type { IntegrationConnection } from '@bitsentry-ce/core/features/plugins/
 import { createAgentRuntimeRunbookGateway } from "./helpers/createAgentRuntimeRunbookGateway"
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
+type RecordingLlmAdapter = AgentRuntimeLlmAdapter & { received: LlmChatRequest[] }
 
 const readAction: DesktopPluginDescriptor['actions'][number] = {
   id: 'get_document',
@@ -80,22 +81,28 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   throw new Error('Timed out waiting for agent runtime')
 }
 
-function readIntegrationTurn(): AgentRuntimeLlmAdapter {
+function readIntegrationTurn(): RecordingLlmAdapter {
+  const received: LlmChatRequest[] = []
   return {
-    chatWithTools: vi.fn().mockResolvedValueOnce({
-      content: 'Reading the failover document.',
-      toolCalls: [{
-        id: 'call-read',
-        name: 'read_integration',
-        args: { connectionId: connection.id, actionId: 'get_document', input: { id: 'doc-1' } },
-      }],
-    }).mockResolvedValueOnce({ content: 'Done.', toolCalls: [] }),
+    received,
+    chatWithTools: async (request) => {
+      received.push(request)
+      if (received.length > 1) return { content: 'Done.', toolCalls: [], toolProtocol: 'native_function_calling' }
+      return {
+        content: 'Reading the failover document.',
+        toolCalls: [{
+          id: 'call-read',
+          name: 'read_integration',
+          args: { connectionId: connection.id, actionId: 'get_document', input: { id: 'doc-1' } },
+        }],
+        toolProtocol: 'native_function_calling',
+      }
+    },
   }
 }
 
-function followUpToolContent(llmAdapter: AgentRuntimeLlmAdapter): string | undefined {
-  const followUp = vi.mocked(llmAdapter.chatWithTools).mock.calls[1]?.[0] as LlmChatRequest | undefined
-  const content = followUp?.messages.find((message) => message.role === 'tool')?.content
+function followUpToolContent(llmAdapter: RecordingLlmAdapter): string | undefined {
+  const content = llmAdapter.received.at(1)?.messages.find((message) => message.role === 'tool')?.content
   return typeof content === 'string' ? content : JSON.stringify(content)
 }
 
@@ -240,27 +247,24 @@ describe('direct integration reads', () => {
     }
 
     it('retains the linked document after a successful read', async () => {
-      const save = vi.fn(async () => undefined)
+      const saved: unknown[] = []
       const llmAdapter = readIntegrationTurn()
-      const service = createRuntime(llmAdapter, pluginRuntimeWith(save))
+      const service = createRuntime(llmAdapter, pluginRuntimeWith(async (resources) => { saved.push(...resources) }))
 
       const sessionId = await service.start({ prompt: 'Find the failover document', llm: { providerKey: 'anthropic', model: 'model-a' }, incidentThreadId: 'thread-1' })
       await waitFor(() => service.getStatus(sessionId).state === 'COMPLETED')
 
-      expect(save).toHaveBeenCalledTimes(1)
-      expect(save).toHaveBeenCalledWith([expect.objectContaining({ threadId: 'thread-1', connectionId: connection.id, externalId: 'doc-1', resourceType: 'document' })])
+      expect(saved).toEqual([expect.objectContaining({ threadId: 'thread-1', connectionId: connection.id, externalId: 'doc-1', resourceType: 'document' })])
       expect(followUpToolContent(llmAdapter)).toContain('Evidence')
     })
 
     it('still returns the read result when retaining the resource fails', async () => {
-      const save = vi.fn(async () => { throw new Error('resource store unavailable') })
       const llmAdapter = readIntegrationTurn()
-      const service = createRuntime(llmAdapter, pluginRuntimeWith(save))
+      const service = createRuntime(llmAdapter, pluginRuntimeWith(async () => { throw new Error('resource store unavailable') }))
 
       const sessionId = await service.start({ prompt: 'Find the failover document', llm: { providerKey: 'anthropic', model: 'model-a' }, incidentThreadId: 'thread-1' })
       await waitFor(() => service.getStatus(sessionId).state === 'COMPLETED')
 
-      expect(save).toHaveBeenCalledTimes(1)
       expect(followUpToolContent(llmAdapter)).toContain('Evidence')
       expect(followUpToolContent(llmAdapter)).toContain('the resource card could not be saved')
       expect(followUpToolContent(llmAdapter)).not.toContain('resource store unavailable')

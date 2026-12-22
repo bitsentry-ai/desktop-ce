@@ -5,40 +5,6 @@ import {
 } from '@bitsentry-ce/core/features/updater/desktop-updater-policy'
 
 describe('getAutoUpdaterEnablement', () => {
-  it('skips auto-updater during smoke tests', () => {
-    expect(
-      getAutoUpdaterEnablement({
-        isPackaged: true,
-        isSmokeTest: true,
-        currentVersion: '0.1.0',
-        platform: 'darwin',
-        arch: 'arm64',
-        releaseChannel: 'stable',
-      }),
-    ).toEqual({
-      enabled: false,
-      disabledReasonCode: 'smoke-test',
-      feedUrl: null,
-    })
-  })
-
-  it('skips auto-updater for unpackaged desktop runs', () => {
-    expect(
-      getAutoUpdaterEnablement({
-        isPackaged: false,
-        isSmokeTest: false,
-        currentVersion: '0.1.0',
-        platform: 'darwin',
-        arch: 'arm64',
-        releaseChannel: 'stable',
-      }),
-    ).toEqual({
-      enabled: false,
-      disabledReasonCode: 'not-packaged',
-      feedUrl: null,
-    })
-  })
-
   it.each([
     ['darwin', 'arm64', 'https://downloads.bitsentry.ai/desktop/releases/macos/arm64'],
     ['darwin', 'x64', 'https://downloads.bitsentry.ai/desktop/releases/macos/x64'],

@@ -16,7 +16,7 @@ export interface RecordTable {
   columns: string[];
 }
 
-export const RECORD_TABLE_MAX_ROWS = 200;
+const RECORD_TABLE_MAX_ROWS = 200;
 /** Four columns fit the Output pane at 1440px without truncating identifiers. */
 const MAX_COLUMNS = 4;
 const MIN_ROWS = 2;

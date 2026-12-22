@@ -53,7 +53,7 @@ export function useUnseenIncidentOutcomes() {
   return readUnseenIncidentOutcomes(useSyncExternalStore(subscribeOutcomes, readOutcomeStorage, () => null));
 }
 
-export function readUnseenIncidentOutcomes(value = readOutcomeStorage()) {
+function readUnseenIncidentOutcomes(value = readOutcomeStorage()) {
   try {
     const parsed: unknown = JSON.parse(value ?? "{}");
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};

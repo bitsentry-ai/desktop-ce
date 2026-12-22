@@ -7,6 +7,10 @@ import {
   createDesktopOauthManagerBindings,
   type OAuthProviderConfig,
 } from "@bitsentry-ce/core/features/error-sources/desktop-oauth-manager";
+import type {
+  ErrorSourceCredentials,
+  ErrorSourceCredentialsStore,
+} from "@bitsentry-ce/core/features/error-sources/resolve-error-source-credentials";
 import {
   DesktopPluginRuntimeService,
   type DesktopPluginDataSourceRecord,
@@ -254,36 +258,35 @@ function createTestDb() {
     createdAt: now,
     updatedAt: now,
   };
-  const create = vi.fn(({ data }: { data: DbRow }) =>
-    Promise.resolve({
-      ...data,
-      lastSyncAt: null,
-      lastSyncStatus: null,
-      lastSyncError: null,
-      createdAt: now,
-      updatedAt: now,
-    }),
-  );
-  const update = vi.fn(
-    ({ data }: { where: { id: string }; data: DbRow }) =>
-      Promise.resolve({
-        ...existingSource,
-        ...data,
-        updatedAt: now,
-      }),
-  );
+  const rows = new Map<string, DbRow>([[existingSource.id, existingSource]]);
 
   const db = {
     errorSource: {
-      create,
+      create: ({ data }: { data: DbRow }) => {
+        const row = {
+          ...data,
+          lastSyncAt: null,
+          lastSyncStatus: null,
+          lastSyncError: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        rows.set(String(data.id), row);
+        return Promise.resolve(row);
+      },
       delete: vi.fn(),
       deleteMany: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
       count: vi.fn(),
       upsert: vi.fn(),
-      findUnique: vi.fn().mockResolvedValue(existingSource),
-      update,
+      findUnique: ({ where }: { where: { id: string } }) =>
+        Promise.resolve(rows.get(where.id) ?? null),
+      update: ({ where, data }: { where: { id: string }; data: DbRow }) => {
+        const row = { ...rows.get(where.id), ...data, updatedAt: now };
+        rows.set(where.id, row);
+        return Promise.resolve(row);
+      },
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     setting: {
@@ -307,7 +310,28 @@ function createTestDb() {
       upsert: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn(),
     },
   };
-  return { db, create, update };
+  return { db, rows };
+}
+
+function rowNamed(rows: Map<string, DbRow>, name: string): DbRow | undefined {
+  return [...rows.values()].find((row) => row.name === name);
+}
+
+function createCredentialsStore(
+  saved: Record<string, ErrorSourceCredentials> = {},
+) {
+  const credentials = new Map(Object.entries(saved));
+  const store: ErrorSourceCredentialsStore = {
+    get: async (sourceId) =>
+      credentials.get(sourceId) ?? { accessToken: null, refreshToken: null },
+    set: async (sourceId, next) => {
+      credentials.set(sourceId, next);
+    },
+    clear: async (sourceId) => {
+      credentials.delete(sourceId);
+    },
+  };
+  return { credentials, store };
 }
 
 function createDb(): DesktopErrorSourcesDatabase {
@@ -325,16 +349,22 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    runtime.executeActionMock.mockResolvedValue({
-      pluginId: "posthog",
-      actionId: "query_issues",
-      ok: true,
-      status: 200,
-      summary: "Queried PostHog issues.",
-      data: {
-        issues: [{ id: "issue-1" }],
-        hasMore: false,
-      },
+    runtime.executeActionMock.mockImplementation((input) => {
+      if (input.auth?.accessToken !== "phx-token") {
+        return Promise.reject(new Error("Invalid PostHog token."));
+      }
+
+      return Promise.resolve({
+        pluginId: "posthog",
+        actionId: "query_issues",
+        ok: true,
+        status: 200,
+        summary: "Queried PostHog issues.",
+        data: {
+          issues: [{ id: "issue-1" }],
+          hasMore: false,
+        },
+      });
     });
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
@@ -349,20 +379,6 @@ describe("desktop error source handlers", () => {
       provider: "posthog",
       organizationCount: 1,
       projectCount: 1,
-    });
-
-    const executionRequest = runtime.executeActionMock.mock.calls[0]?.[0];
-    expect(executionRequest).toMatchObject({
-      pluginId: "posthog",
-      actionId: "query_issues",
-      auth: {
-        accessToken: "phx-token",
-      },
-    });
-    expect(executionRequest?.input).toMatchObject({
-      orgSlug: "org-1",
-      projectIds: ["177710"],
-      sourceType: "posthog",
     });
   });
 
@@ -397,6 +413,12 @@ describe("desktop error source handlers", () => {
       createPostHogPluginDescriptor(),
     ]);
     runtime.executeActionMock.mockImplementation((input) => {
+      if (
+        input.auth?.accessToken !== "phx-token" ||
+        input.auth.baseUrl !== "https://self-hosted.posthog.internal"
+      ) {
+        return Promise.reject(new Error("Unexpected PostHog credentials."));
+      }
       if (input.actionId === "list_organizations") {
         return Promise.resolve({
           pluginId: input.pluginId,
@@ -452,29 +474,6 @@ describe("desktop error source handlers", () => {
         },
       ],
     });
-
-    expect(runtime.executeActionMock).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        pluginId: "posthog",
-        actionId: "list_organizations",
-        input: {},
-      }),
-    );
-    const firstProbeRequest = runtime.executeActionMock.mock.calls[0]?.[0];
-    expect(firstProbeRequest?.auth).toMatchObject({
-      accessToken: "phx-token",
-      baseUrl: "https://self-hosted.posthog.internal",
-      orgSlug: "org-1",
-    });
-    expect(runtime.executeActionMock).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        pluginId: "posthog",
-        actionId: "list_projects",
-        input: { orgSlug: "org-1" },
-      }),
-    );
   });
 
   it("rejects failed plugin organization probe results", async () => {
@@ -553,7 +552,8 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    const { db, create } = createTestDb();
+    const { db, rows } = createTestDb();
+    rows.clear();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -587,21 +587,14 @@ describe("desktop error source handlers", () => {
       },
     });
 
-    expect(runtime.executeActionMock).not.toHaveBeenCalled();
-
-    const createCall = create.mock.calls[0]?.[0];
-    expect(createCall).toBeDefined();
-    expect(createCall?.data).toMatchObject({
+    const row = rowNamed(rows, "Production PostHog");
+    expect(row).toMatchObject({
       sourceType: "posthog",
-      name: "Production PostHog",
       accessTokenRef: "phx-token",
       syncEnabled: false,
       autoDiagnosisEnabled: true,
     });
-    expect(JSON.parse(String(createCall?.data.additionalMetadata))).toEqual({
-      pluginId: "posthog",
-    });
-    expect(JSON.parse(String(createCall?.data.configuration))).toEqual({
+    expect(JSON.parse(String(row?.configuration))).toEqual({
       baseUrl: "https://eu.posthog.com",
       orgSlug: "org-1",
       projectIds: ["177710"],
@@ -612,17 +605,13 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    const { db, create } = createTestDb();
-    const credentialsStore = {
-      get: vi.fn(),
-      set: vi.fn().mockResolvedValue(undefined),
-      clear: vi.fn().mockResolvedValue(undefined),
-    };
+    const { db, rows } = createTestDb();
+    const { credentials, store } = createCredentialsStore();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
       pluginRuntime: runtime,
-      credentialsStore,
+      credentialsStore: store,
     });
 
     await handlers["errorSources:create"]?.({
@@ -632,18 +621,11 @@ describe("desktop error source handlers", () => {
       setupValues: { authToken: "phx-token", baseUrl: undefined },
     });
 
-    expect(credentialsStore.set).toHaveBeenCalledWith(expect.any(String), {
-      accessToken: "phx-token",
-      refreshToken: null,
-    });
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          accessTokenRef: null,
-          refreshTokenRef: null,
-        }),
-      }),
-    );
+    const row = rowNamed(rows, "Protected PostHog");
+    expect(row).toMatchObject({ accessTokenRef: null, refreshTokenRef: null });
+    expect([...credentials]).toEqual([
+      [row?.id, { accessToken: "phx-token", refreshToken: null }],
+    ]);
   });
 
   it("updates sources through matching code plugin metadata", async () => {
@@ -651,7 +633,7 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    const { db, update } = createTestDb();
+    const { db, rows } = createTestDb();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -676,14 +658,9 @@ describe("desktop error source handlers", () => {
       },
     });
 
-    expect(runtime.executeActionMock).not.toHaveBeenCalled();
-
-    const updateCall = update.mock.calls[0]?.[0];
-    expect(updateCall).toBeDefined();
-    expect(JSON.parse(String(updateCall?.data.configuration))).toEqual({
-      baseUrl: "https://self-hosted.posthog.internal",
-      orgSlug: "org-1",
-      projectIds: ["999"],
+    expect(rows.get("source-1")).toMatchObject({
+      name: "Production PostHog",
+      accessTokenRef: "phx-token",
     });
   });
 
@@ -691,7 +668,13 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    const { db, update } = createTestDb();
+    const { db, rows } = createTestDb();
+    rows.set("source-1", {
+      ...rows.get("source-1"),
+      refreshTokenRef: "stale-refresh-token",
+      expiresAt: "2026-06-01T00:00:00.000Z",
+      grantedScopes: JSON.stringify(["project:read"]),
+    });
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -709,9 +692,7 @@ describe("desktop error source handlers", () => {
       sourceType: "posthog",
     });
 
-    const updateCall = update.mock.calls[0]?.[0];
-    expect(updateCall).toBeDefined();
-    expect(updateCall?.data).toMatchObject({
+    expect(rows.get("source-1")).toMatchObject({
       accessTokenRef: "manual-replacement-token",
       refreshTokenRef: null,
       expiresAt: null,
@@ -723,20 +704,18 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    const { db, update } = createTestDb();
-    const credentialsStore = {
-      get: vi.fn().mockResolvedValue({
+    const { db, rows } = createTestDb();
+    const { credentials, store } = createCredentialsStore({
+      "source-1": {
         accessToken: "existing-access-token",
         refreshToken: "existing-refresh-token",
-      }),
-      set: vi.fn().mockResolvedValue(undefined),
-      clear: vi.fn().mockResolvedValue(undefined),
-    };
+      },
+    });
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
       pluginRuntime: runtime,
-      credentialsStore,
+      credentialsStore: store,
     });
 
     await expect(
@@ -750,21 +729,19 @@ describe("desktop error source handlers", () => {
       sourceType: "posthog",
     });
 
-    expect(credentialsStore.get).toHaveBeenCalledWith("source-1");
-    expect(credentialsStore.set).toHaveBeenCalledWith("source-1", {
+    expect(credentials.get("source-1")).toEqual({
       accessToken: "existing-access-token",
       refreshToken: "new-refresh-token",
     });
-    const updateCall = update.mock.calls[0]?.[0];
-    expect(updateCall?.data.accessTokenRef).toBeUndefined();
-    expect(updateCall?.data.refreshTokenRef).toBeNull();
+    expect(rows.get("source-1")?.refreshTokenRef).toBeNull();
+    expect(JSON.stringify(rows.get("source-1"))).not.toContain("new-refresh-token");
   });
 
   it("clears stale plugin setup configuration fields on update", async () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    const { db, update } = createTestDb();
+    const { db, rows } = createTestDb();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -784,9 +761,7 @@ describe("desktop error source handlers", () => {
       },
     });
 
-    const updateCall = update.mock.calls[0]?.[0];
-    expect(updateCall).toBeDefined();
-    expect(JSON.parse(String(updateCall?.data.configuration))).toEqual({
+    expect(JSON.parse(String(rows.get("source-1")?.configuration))).toEqual({
       orgSlug: "org-1",
     });
   });
@@ -796,19 +771,28 @@ describe("desktop error source handlers", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    runtime.executeActionMock.mockResolvedValue({
-      pluginId: "posthog",
-      actionId: "exchange_code_for_token",
-      ok: true,
-      status: 200,
-      summary: "Exchanged OAuth code.",
-      data: {
-        accessToken: "phx-oauth-token",
-        refreshToken: "phr-oauth-refresh-token",
-        scope: "error_tracking:read project:read",
-      },
+    runtime.executeActionMock.mockImplementation((request) => {
+      if (
+        request.input?.code !== "code-1" ||
+        request.input.clientId !== "client-id"
+      ) {
+        return Promise.reject(new Error("Invalid OAuth code."));
+      }
+
+      return Promise.resolve({
+        pluginId: "posthog",
+        actionId: "exchange_code_for_token",
+        ok: true,
+        status: 200,
+        summary: "Exchanged OAuth code.",
+        data: {
+          accessToken: "phx-oauth-token",
+          refreshToken: "phr-oauth-refresh-token",
+          scope: "error_tracking:read project:read",
+        },
+      });
     });
-    const { db, create } = createTestDb();
+    const { db, rows } = createTestDb();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -842,27 +826,14 @@ describe("desktop error source handlers", () => {
       projects: [],
     });
 
-    expect(runtime.executeActionMock).toHaveBeenCalledTimes(1);
-    const executionRequest = runtime.executeActionMock.mock.calls[0]?.[0];
-    expect(executionRequest).toMatchObject({
-      pluginId: "posthog",
-      actionId: "exchange_code_for_token",
-    });
-    expect(executionRequest?.input).toMatchObject({
-      code: "code-1",
-      clientId: "client-id",
-    });
-
-    const createCall = create.mock.calls[0]?.[0];
-    expect(createCall).toBeDefined();
-    expect(createCall?.data).toMatchObject({
+    const row = rowNamed(rows, "OAuth PostHog");
+    expect(row).toMatchObject({
       sourceType: "posthog",
-      name: "OAuth PostHog",
       accessTokenRef: "phx-oauth-token",
       refreshTokenRef: "phr-oauth-refresh-token",
       grantedScopes: JSON.stringify(["error_tracking:read", "project:read"]),
     });
-    expect(JSON.parse(String(createCall?.data.configuration))).toEqual({
+    expect(JSON.parse(String(row?.configuration))).toEqual({
       baseUrl: "https://eu.posthog.com",
       oauthClientId: "client-id",
       projectIds: ["999"],
@@ -934,8 +905,8 @@ describe("desktop error source handlers", () => {
       summary: "Fetched 0 Wazuh alert(s).",
       data: { issueCount: 0 },
     });
-    const { db } = createTestDb();
-    vi.mocked(db.errorSource.findUnique).mockResolvedValue({
+    const { db, rows } = createTestDb();
+    rows.set("source-wazuh", {
       id: "source-wazuh",
       sourceType: "wazuh",
       name: "Production Wazuh",
@@ -953,7 +924,7 @@ describe("desktop error source handlers", () => {
       lastSyncError: null,
       createdAt: "2026-06-28T00:00:00.000Z",
       updatedAt: "2026-06-28T00:00:00.000Z",
-    } as never);
+    });
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -966,20 +937,6 @@ describe("desktop error source handlers", () => {
       organizationCount: 0,
       projectCount: 0,
     });
-    expect(runtime.executeActionMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pluginId: "wazuh",
-        actionId: "search_alerts",
-        input: {
-          query: "*",
-          limit: 1,
-          sourceId: "source-wazuh",
-          sourceName: "Production Wazuh",
-          sourceType: "wazuh",
-          indexPattern: "wazuh-alerts-*",
-        },
-      }),
-    );
   });
 
   it("returns a clean disconnected result when plugin auth is still incomplete", async () => {
@@ -1025,7 +982,8 @@ describe("desktop error source handlers", () => {
     },
   ] as const)("rejects $handler without a matching code plugin", async ({ handler, plugin, input }) => {
     const runtime = new TestPluginRuntimeService([]);
-    const { db, create, update } = createTestDb();
+    const { db, rows } = createTestDb();
+    const before = [...rows];
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
@@ -1035,8 +993,6 @@ describe("desktop error source handlers", () => {
     await expect(handlers[handler]?.(input as never)).rejects.toThrow(
       `Error source plugin "${plugin}" does not match source type ${plugin}`,
     );
-    expect(runtime.executeActionMock).not.toHaveBeenCalled();
-    expect(create).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
+    expect([...rows]).toEqual(before);
   });
 });

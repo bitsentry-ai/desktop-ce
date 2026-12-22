@@ -134,7 +134,8 @@ describe('agent runtime queue and steer', () => {
   })
 
   it('steers a Codex turn through turn/steer and records the steer before the answer', async () => {
-    const steer = vi.fn(async () => {})
+    const steered: string[] = []
+    const steer = async (text: string) => { steered.push(text) }
     const llm = createScriptedLlm()
     const runtime = new AgentRuntimeService(() => null, llm.adapter)
     const sessionId = await runtime.start({ prompt: 'Check the logs.', llm: { providerKey: 'codex', model: 'gpt-test' } })
@@ -143,7 +144,7 @@ describe('agent runtime queue and steer', () => {
     expect(runtime.getSnapshot(sessionId).canSteer).toBe(true)
 
     await runtime.send({ sessionId, message: 'Only the last hour.', delivery: 'steer' })
-    expect(steer).toHaveBeenCalledWith('Only the last hour.')
+    expect(steered).toEqual(['Only the last hour.'])
     await waitFor(() => runtime.getSnapshot(sessionId).queuedMessages?.length === 0)
 
     llm.calls[0].onDelta?.({ type: 'steer_handle', steer: null })

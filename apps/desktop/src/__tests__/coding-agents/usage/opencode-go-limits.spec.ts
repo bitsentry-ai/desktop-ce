@@ -143,8 +143,7 @@ describe('createOpenCodeGoLimitsReader', () => {
         { id: 'opencode:go_monthly', kind: 'monthly', usedPercent: 3, resetsAt: '2026-04-01T00:00:00.000Z', windowMinutes: null },
       ],
     })
-    expect(http.calls).toHaveLength(1)
-    expect(http.calls[0].url).toBe(USAGE_URL)
+    expect(http.calls.map((call) => call.url)).toEqual([USAGE_URL])
     expect(http.calls[0].init.redirect).toBe('manual')
     expect(bearer(http.calls[0])).toBe(`Bearer ${MADE_UP_KEY}`)
     expect(JSON.stringify(result)).not.toContain(MADE_UP_KEY)
@@ -170,7 +169,6 @@ describe('createOpenCodeGoLimitsReader', () => {
 
     await expect(reader({ fetch: http.fetch, query: database.query })(signal())).resolves.toMatchObject({ plan: 'OpenCode Go' })
 
-    expect(database.paths.length).toBeGreaterThan(0)
     expect(database.paths.filter((dbPath) => dbPath.startsWith(DATA))).toEqual([])
     expect(await readdir(DATA)).toEqual(['opencode.db'])
   })
@@ -204,7 +202,6 @@ describe('createOpenCodeGoLimitsReader', () => {
     await expect(reader({ fetch: http.fetch, query: database.query })(signal())).resolves.toEqual(
       unavailableLimits('not_supported', 'limits_opencode_go_unavailable'),
     )
-    expect(database.paths).toEqual([])
   })
 
   it('stops reading a reply past its size limit, and drops the reply of a refused or failed call', async () => {

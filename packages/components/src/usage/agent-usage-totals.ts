@@ -36,7 +36,7 @@ function bucketValue(bucket: AgentUsageBucket, measure: UsageMeasure): number {
  * Turns values into percentages with one decimal that add up to exactly 100 (largest remainder), so a list of
  * shares never reads 99.9% or 100.1%. All zeros when the values add up to nothing.
  */
-export function sharesOfTotal(values: readonly number[]): number[] {
+function sharesOfTotal(values: readonly number[]): number[] {
   const total = values.reduce((sum, value) => sum + value, 0);
   if (total <= 0) return values.map(() => 0);
   const exact = values.map((value) => (value / total) * SHARE_STEPS);

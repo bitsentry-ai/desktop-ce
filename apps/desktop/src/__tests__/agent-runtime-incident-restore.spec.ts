@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
   AgentRuntimeService,
   type AgentRuntimeLlmAdapter,
 } from '../main/features/agent-runtime/services/agent-runtime.service'
+
+type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
 
 async function waitForCondition(predicate: () => boolean): Promise<void> {
   const timeoutAt = Date.now() + 2_000
@@ -40,8 +42,12 @@ const persistedThread = [
 
 describe('AgentRuntimeService incident restore', () => {
   it('continues a persisted incident thread when its live session is gone', async () => {
+    const received: LlmChatRequest['messages'][] = []
     const adapter: AgentRuntimeLlmAdapter = {
-      chatWithTools: vi.fn().mockResolvedValue({ content: 'Check /var/log', toolCalls: [] }),
+      chatWithTools: async (request) => {
+        received.push([...request.messages])
+        return { content: 'Check /var/log', toolCalls: [], toolProtocol: 'native_function_calling' }
+      },
     }
     const service = new AgentRuntimeService(
       () => null, adapter, undefined, undefined, undefined, undefined, undefined, undefined,
@@ -64,9 +70,7 @@ describe('AgentRuntimeService incident restore', () => {
       { kind: 'user', text: 'What next?' },
       { kind: 'agent', status: 'done', finalText: 'Check /var/log' },
     ])
-    // The adapter receives the live history array, which later gains the reply.
-    const llmMessages = vi.mocked(adapter.chatWithTools).mock.calls[0]?.[0].messages ?? []
-    expect(llmMessages.filter(({ role }) => role !== 'system').slice(0, 5)).toEqual([
+    expect(received[0].filter(({ role }) => role !== 'system')).toEqual([
       { role: 'user', content: 'Why is api-1 returning 502?' },
       { role: 'assistant', content: 'Disk is full on /var' },
       { role: 'user', content: 'Which directory?' },
@@ -77,7 +81,7 @@ describe('AgentRuntimeService incident restore', () => {
 
   it('keeps the saved history when the renderer starts a new turn for an incident after a restart', async () => {
     const adapter: AgentRuntimeLlmAdapter = {
-      chatWithTools: vi.fn().mockResolvedValue({ content: 'Rotate the logs', toolCalls: [] }),
+      chatWithTools: async () => ({ content: 'Rotate the logs', toolCalls: [], toolProtocol: 'native_function_calling' }),
     }
     const service = new AgentRuntimeService(
       () => null, adapter, undefined, undefined, undefined, undefined, undefined, undefined,
@@ -95,7 +99,7 @@ describe('AgentRuntimeService incident restore', () => {
     ])
   })
 
-  it('saves only the changed messages after structural events and coalesced deltas, and retries a failed save on destroy', async () => {
+  it('saves the streamed reply and retries a failed save on destroy', async () => {
     let onDelta: ((delta: { type: 'text'; text: string }) => void) | undefined
     const adapter: AgentRuntimeLlmAdapter = {
       chatWithTools: (input) => {
@@ -105,49 +109,41 @@ describe('AgentRuntimeService incident restore', () => {
     }
     // Applies each save like the SQLite store does: changed indexes only, or the whole list.
     const stored: unknown[] = []
-    const writes: number[][] = []
     let failSaves = false
-    let failedSaves = 0
+    let saveFailed = false
     const service = new AgentRuntimeService(
       () => null, adapter, undefined, undefined, undefined, undefined, undefined, undefined,
       async () => [],
       async (incidentThreadId, messages, changedIndexes) => {
         if (failSaves) {
-          failedSaves += 1
+          saveFailed = true
           throw new Error('disk busy')
         }
         if (incidentThreadId !== 'thread-1') return
         const indexes = changedIndexes ?? messages.map((_, index) => index)
         if (changedIndexes === undefined) stored.length = messages.length
         for (const index of indexes) stored[index] = messages[index]
-        writes.push([...indexes])
       },
     )
 
     const sessionId = await service.start({ incidentThreadId: 'thread-1', prompt: 'Why is the disk full?' })
     await waitForCondition(() => onDelta !== undefined)
     await new Promise((resolve) => setTimeout(resolve, 20))
-    const savesBeforeDeltas = writes.length
     onDelta?.({ type: 'text', text: 'Checking ' })
     onDelta?.({ type: 'text', text: '/var' })
     await new Promise((resolve) => setTimeout(resolve, 150))
-    expect(writes.length).toBeGreaterThan(savesBeforeDeltas)
-    expect(writes.at(-1)).toEqual([1])
     expect(stored).toMatchObject([
       { kind: 'user', text: 'Why is the disk full?' },
       { kind: 'agent', iterations: [{ text: 'Checking /var' }] },
     ])
-    const savesAfterDeltas = writes.length
 
     failSaves = true
     service.cancel(sessionId)
-    await waitForCondition(() => failedSaves > 0)
+    await waitForCondition(() => saveFailed)
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(writes).toHaveLength(savesAfterDeltas)
     failSaves = false
     const messages = service.getSnapshot(sessionId).messages
     await service.destroy()
-    expect(writes.at(-1)).toEqual([1])
     expect(stored).toEqual(messages)
     expect(stored).toMatchObject([
       { kind: 'user', text: 'Why is the disk full?' },

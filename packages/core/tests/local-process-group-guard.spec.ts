@@ -5,15 +5,22 @@ import { terminateProcessTree } from '../src/features/agent-runtime/shared/local
 function fakeChild(pid: number | undefined) {
   const child = new ChildProcess()
   Object.defineProperty(child, 'pid', { value: pid })
-  vi.spyOn(child, 'kill').mockImplementation((signal) => {
+  child.kill = (signal) => {
     if (typeof signal === 'string') {
       Object.defineProperty(child, 'signalCode', { value: signal, configurable: true })
     }
     return true
-  })
-  vi.spyOn(child, 'once')
-  vi.spyOn(child, 'removeListener')
+  }
   return child
+}
+
+function recordSentSignals() {
+  const sent: Array<[pid: number, signal: string | number | undefined]> = []
+  vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    sent.push([pid, signal])
+    return true
+  })
+  return sent
 }
 
 const fast = { graceMs: 0, forceKillWaitMs: 0 }
@@ -24,32 +31,32 @@ describe.skipIf(process.platform === 'win32')('terminateProcessTree PID guard', 
   })
 
   it.each([1, 0, -1, Number.NaN, 2.5])('signals only the direct child for unsafe PID %s', async (pid) => {
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    const sent = recordSentSignals()
     const child = fakeChild(pid)
 
     await terminateProcessTree(child, fast)
 
-    expect(kill).not.toHaveBeenCalled()
-    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(sent).toEqual([])
+    expect(child.signalCode).toBe('SIGTERM')
   })
 
   it('never signals its own process group', async () => {
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    const sent = recordSentSignals()
     const child = fakeChild(process.pid)
 
     await terminateProcessTree(child, fast)
 
-    expect(kill).not.toHaveBeenCalled()
-    expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    expect(sent).toEqual([])
+    expect(child.signalCode).toBe('SIGTERM')
   })
 
   it('signals the process group of a detached child', async () => {
-    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    const sent = recordSentSignals()
     const child = fakeChild(900_000)
 
     await terminateProcessTree(child, fast)
 
-    expect(kill).toHaveBeenCalledWith(-900_000, 'SIGTERM')
-    expect(child.kill).not.toHaveBeenCalled()
+    expect(sent).toContainEqual([-900_000, 'SIGTERM'])
+    expect(child.signalCode).toBeNull()
   })
 })

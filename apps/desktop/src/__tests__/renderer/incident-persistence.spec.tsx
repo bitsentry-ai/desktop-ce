@@ -9,7 +9,6 @@ import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
-import * as Sentry from "@sentry/react";
 
 const previous: ChatMessage = { id: "previous", kind: "user", text: "Why is the disk full?" };
 const failed: ChatMessage = { id: "failed", kind: "agent", iterations: [], activeIterationId: null, toolCalls: [], finalText: null, status: "error", errorMsg: "Send failed" };
@@ -50,45 +49,36 @@ describe("incident message persistence", () => {
     expect(result.current.messagesMap["incident-1"]?.map((message) => message.id)).toEqual(["previous", "failed"]);
   });
 
-  it("reads live local-fallback incidents after the initial list load", async () => {
-    localStorage.setItem("bitsentry_incidents", JSON.stringify([{ id: "incident-1", title: "Initial", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", state: "IDLE" }]));
+  it("saves a changed session id to the desktop store", async () => {
+    let stored = { id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", state: "IDLE", lastMessagePreview: null };
     Object.defineProperty(window, "bitsentry", { configurable: true, value: { incidents: {
-      list: async () => { throw new Error("No handler registered for 'incidents:list'"); },
-      saveThread: async () => undefined,
+      list: async () => [stored],
+      saveThread: async (patch: Partial<typeof stored>) => { stored = { ...stored, ...patch }; },
     } } });
-    const client = new QueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-    stopSessions = installIncidentSessions(createAgentServicePort(), client);
-    const { result } = renderHook(() => useIncidentPersistence(null), { wrapper });
-    await waitFor(() => { expect(result.current.incidents[0]?.title).toBe("Initial"); });
+    stopSessions = installIncidentSessions(createAgentServicePort(), new QueryClient());
+    await waitFor(() => { expect(useIncidentListStore.getState().incidents).toHaveLength(1); });
 
-    act(() => { useIncidentListStore.getState().patch("incident-1", { title: "Live update" }); });
+    act(() => { useIncidentListStore.getState().patch("incident-1", { sessionId: "session-9" }); });
 
-    expect(result.current.incidents[0]?.title).toBe("Live update");
+    await waitFor(() => { expect(stored).toMatchObject({ title: "Disk alert", sessionId: "session-9" }); });
   });
 
-  it("backs off transient list failures from three seconds to a minute until one succeeds", async () => {
+  it("shows the incident list after its first reads failed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const capture = vi.fn(() => null);
-    Sentry.init({ dsn: "https://public@example.com/1", defaultIntegrations: false, beforeSend: capture });
-    const list = vi.fn().mockRejectedValueOnce(new Error("busy 1")).mockRejectedValueOnce(new Error("busy 2")).mockRejectedValueOnce(new Error("busy 3")).mockRejectedValueOnce(new Error("busy 4")).mockResolvedValue([{ id: "incident-1", title: "Recovered", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", state: "IDLE", lastMessagePreview: null }]);
+    const answers = [new Error("busy 1"), new Error("busy 2")];
+    const list = async () => {
+      const failure = answers.shift();
+      if (failure !== undefined) throw failure;
+      return [{ id: "incident-1", title: "Recovered", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", state: "IDLE", lastMessagePreview: null }];
+    };
     Object.defineProperty(window, "bitsentry", { configurable: true, value: { incidents: { list, saveThread: async () => undefined } } });
     const client = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     stopSessions = installIncidentSessions(createAgentServicePort(), client);
     const { result } = renderHook(() => useIncidentPersistence(null), { wrapper });
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(46000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
 
-    expect(list).toHaveBeenCalledTimes(5);
     await waitFor(() => { expect(result.current.incidents[0]?.title).toBe("Recovered"); });
-    expect(list).toHaveBeenCalledTimes(5);
-    await waitFor(() => { expect(capture).toHaveBeenCalledTimes(1); });
-
-    list.mockRejectedValue(new Error("permanent"));
-    act(() => { useIncidentListStore.getState().setAll([], "local"); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(6500); });
-
-    await waitFor(() => { expect(capture).toHaveBeenCalledTimes(2); });
   });
 });

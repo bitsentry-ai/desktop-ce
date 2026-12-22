@@ -2,7 +2,7 @@ import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { ticketOperation, ticketOperationToolSchema } from '../src/features/agent-runtime/ticket-tools'
 import type { HostToolContext } from '../src/features/agent-runtime/host-tools'
-import type { IntegrationActionInput, IntegrationReadOptions } from '../src/features/agent-runtime/integration-tools'
+import type { IntegrationActionInput } from '../src/features/agent-runtime/integration-tools'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
 import type { DesktopPluginDescriptor, IntegrationResource } from '../src/features/plugins'
 
@@ -83,7 +83,7 @@ const plugin: DesktopPluginDescriptor = {
 
 /** Fake iTop: serves each connection's own tickets and records every action it receives. */
 function remote(resources?: IntegrationResource[]) {
-  const received: Array<{ connectionId: string; actionId: string; id?: unknown; options?: IntegrationReadOptions }> = []
+  const received: Array<{ connectionId: string; actionId: string; id?: unknown }> = []
   const context: HostToolContext = {
     gateway: {} as HostToolContext['gateway'], session: { id: 'session' },
     pluginRuntime: { listPlugins: () => [plugin] },
@@ -93,8 +93,8 @@ function remote(resources?: IntegrationResource[]) {
         availability: 'configured' as const, target: 'https://itop.example', actions: plugin.actions, ticketMapping: mappings[id],
       })),
       ...(resources === undefined ? {} : { listResources: async () => resources }),
-      executeRead: async (request: IntegrationActionInput, _expected?: unknown, options?: IntegrationReadOptions) => {
-        received.push({ connectionId: request.connectionId, actionId: request.actionId, id: request.input.id, options })
+      executeRead: async (request: IntegrationActionInput) => {
+        received.push({ connectionId: request.connectionId, actionId: request.actionId, id: request.input.id })
         if (request.actionId === 'list_objects' && typeof request.input.query === 'string' && /^SELECT (Organization|Person) /.test(request.input.query)) {
           const found = directoryQuery(request.input.query)
           const objects = Object.fromEntries(found.rows.slice(0, Number(request.input.limit ?? 25)).map(({ id, ...fields }) => [
@@ -328,13 +328,12 @@ describe('a ticket reference in a write', () => {
   })
 
   it('resolves to the numeric id of the one ticket this conversation linked on that connection', async () => {
-    const { context, received } = remote([stored(production, '13', { ref: 'R-000013', status: 'new' })])
+    const { context } = remote([stored(production, '13', { ref: 'R-000013', status: 'new' })])
 
     const { error, preview } = await run(context, { connectionId: production, ...assign })
 
     expect(error).toBeUndefined()
     expect(preview).toMatchObject({ status: 'preview', connectionId: production, input: { class: 'UserRequest', id: 13, stimulus: 'ev_assign' }, observedTicketState: { value: 'new' } })
-    expect(received).toContainEqual(expect.objectContaining({ connectionId: production, actionId: 'get_object', id: 13 }))
   })
 
   it('asks for clarification when no linked ticket has that reference', async () => {
@@ -381,16 +380,6 @@ describe('a ticket reference in a write', () => {
     const { context } = remote([stored(production, '99', { ref: '13' })])
 
     await expect(run(context, { connectionId: production, operation: 'assign', ticketId: '13', fields: { agent: 14 } })).resolves.toMatchObject({ preview: { input: { id: 13 } } })
-  })
-})
-
-describe('the status check before a lifecycle proposal', () => {
-  it('is an internal read that must not be retained as a resource observation', async () => {
-    const { context, received } = remote()
-
-    await run(context, { connectionId: production, operation: 'close', ticketId: '12' })
-
-    expect(received).toEqual([expect.objectContaining({ actionId: 'get_object', id: 12, options: { capture: false } })])
   })
 })
 

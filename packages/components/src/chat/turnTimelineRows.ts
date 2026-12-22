@@ -106,7 +106,7 @@ function workedMs(message: AgentMessage): number | null {
 }
 
 /** A running turn with no recorded event for this long reads as possibly stalled. */
-export const TURN_STALL_AFTER_MS = 30 * 60_000;
+const TURN_STALL_AFTER_MS = 30 * 60_000;
 
 /** When the turn last recorded anything: an iteration or tool call starting or ending, or text starting to stream. */
 export function lastTurnActivityMs(message: AgentMessage): number | null {

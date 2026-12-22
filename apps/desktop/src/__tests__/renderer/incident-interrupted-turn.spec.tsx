@@ -73,7 +73,7 @@ async function loadIncidentApp() {
   const { TooltipProvider } = await import("@bitsentry-ce/components/ui/tooltip");
   const { MemoryRouter } = await import("react-router-dom");
   return async () => {
-    const services = { runbooks: createRunbookServices(), agent: createAgentServicePort({ cancel: vi.fn(), getStatus: vi.fn(async () => null), onEvent: vi.fn(() => () => undefined) }) };
+    const services = { runbooks: createRunbookServices(), agent: createAgentServicePort({ getStatus: async () => null }) };
     const queryClient = new QueryClient();
     stopSessions = installIncidentSessions(services.agent, queryClient);
     stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient);
@@ -95,22 +95,24 @@ async function loadIncidentApp() {
 let mountIncidentApp = await loadIncidentApp();
 
 async function relaunch(thread: { state: string; sessionId?: string }, messages: ChatMessage[]) {
-  const saveThread = vi.fn(async () => undefined);
-  const appendThreadMessages = vi.fn(async () => undefined);
+  const stored = {
+    thread: { id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", lastMessagePreview: null, ...thread },
+    messages: [...messages],
+  };
   Object.defineProperty(window, "bitsentry", {
     configurable: true,
     value: {
       incidents: {
-        list: vi.fn(async () => [{ id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", lastMessagePreview: null, ...thread }]),
-        saveThread,
-        getThreadMessages: vi.fn(async () => ({ messages, before: null })),
-        appendThreadMessages,
+        list: async () => [stored.thread],
+        saveThread: async (patch: Partial<typeof stored.thread>) => { stored.thread = { ...stored.thread, ...patch }; },
+        getThreadMessages: async () => ({ messages, before: null }),
+        appendThreadMessages: async (_threadId: string, added: ChatMessage[]) => { stored.messages.push(...added); },
       },
     },
   });
   await mountIncidentApp();
   await screen.findByText("Checking the largest folders");
-  return { saveThread, appendThreadMessages };
+  return stored;
 }
 
 /** The status pill in the incident's top bar. */
@@ -136,14 +138,14 @@ afterEach(async () => {
 
 describe("a turn interrupted by closing the app", () => {
   it("shows the reply and the badge as interrupted after a relaunch, and keeps the history", async () => {
-    const { saveThread, appendThreadMessages } = await relaunch({ state: "RUNNING" }, [user, agentTurn("streaming")]);
+    const stored = await relaunch({ state: "RUNNING" }, [user, agentTurn("streaming")]);
 
     expect(await screen.findByText("common.incidents.sessionInterrupted")).not.toBeNull();
     expect(screen.queryByText("common.incidents.sessionCancelled")).toBeNull();
     await waitFor(() => { expect(headerStatus()).toBe("common.incidents.statusInterrupted"); });
     expect(screen.getByText("Why is the disk full?")).not.toBeNull();
-    expect(appendThreadMessages).not.toHaveBeenCalled();
-    expect(saveThread).not.toHaveBeenCalledWith(expect.objectContaining({ state: "FAILED" }));
+    expect(stored.messages).toEqual([user, agentTurn("streaming")]);
+    expect(stored.thread.state).not.toBe("FAILED");
   });
 
   it("shows the same interrupted state when the saved session is gone from main", async () => {

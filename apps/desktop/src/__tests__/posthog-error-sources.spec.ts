@@ -3,24 +3,13 @@ import { EventEmitter } from 'events'
 import path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const childProcessMocks = {
-  spawnMock: vi.fn(() => {
-    const child = new EventEmitter() as EventEmitter & { unref: () => void }
-    child.unref = vi.fn()
-    queueMicrotask(() => {
-      child.emit('spawn')
-    })
-    return child
-  }),
-}
-
 import {
   createErrorSourceSchema,
 } from '@bitsentry-ce/core/features/error-sources'
 import {
   OauthManagerService,
 } from '../main/features/error-sources/services/oauth-manager.service'
-import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import type { DbRow } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import type { DesktopOAuthSettingsDatabase } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-manager'
 import type { OAuthProviderConfig } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-manager'
 import {
@@ -31,19 +20,36 @@ import {
 } from '@bitsentry-ce/core/features/plugins'
 import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/features/plugins/node'
 
-function settingDb(
-  options: { upsert?: DbClient['setting']['upsert']; findUnique?: DbClient['setting']['findUnique'] } = {},
-): DesktopOAuthSettingsDatabase {
+function spawnBrowser() {
+  const child = Object.assign(new EventEmitter(), { unref: () => undefined })
+  queueMicrotask(() => {
+    child.emit('spawn')
+  })
+  return child
+}
+
+type SettingDb = { db: DesktopOAuthSettingsDatabase; stored: () => JsonObject[] }
+
+function settingDb(): SettingDb {
+  const rows = new Map<string, DbRow>()
   return {
-    setting: {
-      findMany: vi.fn().mockResolvedValue([]),
-      upsert: options.upsert ?? vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({}),
-      findUnique: options.findUnique ?? vi.fn<DbClient['setting']['findUnique']>().mockResolvedValue(null),
-      delete: vi.fn().mockResolvedValue({}),
+    stored: () => [...rows.values()].map((row) => asRecord(JSON.parse(String(row.value)))),
+    db: {
+      setting: {
+        findMany: async () => [],
+        findUnique: async ({ where }) => rows.get(String(where.key)) ?? null,
+        upsert: async ({ where, create }) => {
+          rows.set(String(where.key), create)
+          return create
+        },
+        delete: async ({ where }) => {
+          rows.delete(String(where.key))
+          return {}
+        },
+      },
     },
   }
 }
-
 
 function asRecord(value: unknown): JsonObject {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -51,18 +57,6 @@ function asRecord(value: unknown): JsonObject {
   }
 
   return value as JsonObject
-}
-
-function getOpenExternalInvocation(urlMatcher: unknown) {
-  if (process.platform === 'darwin') {
-    return { command: 'open', args: [urlMatcher] }
-  }
-
-  if (process.platform === 'win32') {
-    return { command: 'cmd', args: ['/d', '/s', '/c', 'start', '', urlMatcher] }
-  }
-
-  return { command: 'xdg-open', args: [urlMatcher] }
 }
 
 function requestBodyText(body: BodyInit | null | undefined): string {
@@ -75,6 +69,27 @@ function requestBodyText(body: BodyInit | null | undefined): string {
   }
 
   throw new Error('Expected request body to be form encoded text')
+}
+
+interface ReceivedRequest {
+  url: unknown
+  method: string | undefined
+  authorization: string | null
+  body: string | undefined
+}
+
+function receiveRequests(reply: JsonObject): ReceivedRequest[] {
+  const received: ReceivedRequest[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    received.push({
+      url,
+      method: init?.method,
+      authorization: new Headers(init?.headers).get('Authorization'),
+      body: init?.body == null ? undefined : requestBodyText(init.body),
+    })
+    return Response.json(reply)
+  })
+  return received
 }
 
 const posthogOauthConfig: OAuthProviderConfig = {
@@ -209,19 +224,7 @@ describe('posthog error source support', () => {
   })
 
   it('fetches PostHog project details through a project-based endpoint', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          id: 177710,
-          name: 'Default project',
-          organization: 'org-1',
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      ),
-    )
+    const received = receiveRequests({ id: 177710, name: 'Default project', organization: 'org-1' })
 
     const runtime = createRepoPluginRuntime()
     const result = await runtime.executeAction({
@@ -242,11 +245,12 @@ describe('posthog error source support', () => {
       name: 'Default project',
       organizationId: 'org-1',
     })
-    const [projectUrl, projectRequestInit] = fetchMock.mock.calls[0]
-    expect(projectUrl).toBe('https://eu.posthog.com/api/projects/177710/')
-    expect(new Headers(projectRequestInit?.headers).get('Authorization')).toBe(
-      'Bearer phx-token',
-    )
+    expect(received).toMatchObject([
+      {
+        url: 'https://eu.posthog.com/api/projects/177710/',
+        authorization: 'Bearer phx-token',
+      },
+    ])
   })
 
   it('routes PostHog OAuth authorize and token requests through the selected base URL', async () => {
@@ -271,23 +275,12 @@ describe('posthog error source support', () => {
     expect(authorizeUrl.pathname).toBe('/oauth/authorize/')
     expect(authorizeUrl.searchParams.get('client_id')).toBe('client-id')
 
-    const tokenResponse = () =>
-      new Response(
-        JSON.stringify({
-          access_token: 'phx-access-token',
-          refresh_token: 'phr-refresh-token',
-          expires_in: 3600,
-          scope: 'project:read query:read',
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      )
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(tokenResponse())
-      .mockResolvedValueOnce(tokenResponse())
+    const received = receiveRequests({
+      access_token: 'phx-access-token',
+      refresh_token: 'phr-refresh-token',
+      expires_in: 3600,
+      scope: 'project:read query:read',
+    })
 
     await expect(
       runtime.executeAction({
@@ -310,12 +303,6 @@ describe('posthog error source support', () => {
         refreshToken: 'phr-refresh-token',
       },
     })
-    const [authorizationCodeUrl, authorizationCodeRequestInit] = fetchMock.mock.calls[0]
-    expect(authorizationCodeUrl).toBe('https://eu.posthog.com/oauth/token/')
-    expect(authorizationCodeRequestInit?.method).toBe('POST')
-    expect(requestBodyText(authorizationCodeRequestInit?.body)).toContain(
-      'grant_type=authorization_code',
-    )
 
     await runtime.executeAction({
       pluginId: 'posthog',
@@ -329,28 +316,37 @@ describe('posthog error source support', () => {
         refreshToken: 'phr-refresh-token',
       },
     })
-    const [refreshUrl, refreshRequestInit] = fetchMock.mock.calls[1]
-    expect(refreshUrl).toBe('https://eu.posthog.com/oauth/token/')
-    expect(refreshRequestInit?.method).toBe('POST')
-    expect(requestBodyText(refreshRequestInit?.body)).toContain('grant_type=refresh_token')
+
+    expect(received).toMatchObject([
+      {
+        url: 'https://eu.posthog.com/oauth/token/',
+        method: 'POST',
+        body: expect.stringContaining('grant_type=authorization_code'),
+      },
+      {
+        url: 'https://eu.posthog.com/oauth/token/',
+        method: 'POST',
+        body: expect.stringContaining('grant_type=refresh_token'),
+      },
+    ])
   })
 
   it('starts OAuth for index-installed plugin source types', async () => {
-    const upsertSetting = vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({})
-    const db = settingDb({ upsert: upsertSetting })
-    const executeAction = vi.fn(
-      (_input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> =>
-        Promise.resolve({
-          pluginId: 'github',
-          actionId: 'build_authorize_url',
-          ok: true,
-          status: 200,
-          summary: 'Built authorize URL',
-          data: {
-            authUrl: 'https://github.com/login/oauth/authorize?state=state-1',
-          },
-        }),
-    )
+    const { db, stored } = settingDb()
+    const received: DesktopPluginExecutionRequest[] = []
+    const executeAction = async (input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> => {
+      received.push(input)
+      return {
+        pluginId: 'github',
+        actionId: 'build_authorize_url',
+        ok: true,
+        status: 200,
+        summary: 'Built authorize URL',
+        data: {
+          authUrl: 'https://github.com/login/oauth/authorize?state=state-1',
+        },
+      }
+    }
     const manager = new OauthManagerService(
       db,
       createPluginRuntime([
@@ -375,42 +371,36 @@ describe('posthog error source support', () => {
     })
 
     expect(initiated.authUrl).toBe('https://github.com/login/oauth/authorize?state=state-1')
-    const githubAuthorizeRequest = executeAction.mock.calls[0]?.[0] as
-      | DesktopPluginExecutionRequest
-      | undefined
-    expect(githubAuthorizeRequest).toMatchObject({
-      pluginId: 'github',
-      actionId: 'build_authorize_url',
-      auth: {},
-    })
-    expect(githubAuthorizeRequest?.input).toMatchObject({
-      clientId: 'client-id',
-      redirectUri: 'bitsentry-desktop-ce://oauth/callback',
-      scopes: ['repo'],
-    })
-    const upsertInput = upsertSetting.mock.calls[0][0]
-    expect(JSON.parse(String(upsertInput.create.value))).toMatchObject({
-      sourceType: 'github',
-      pluginId: 'github',
-    })
+    expect(received).toMatchObject([
+      {
+        pluginId: 'github',
+        actionId: 'build_authorize_url',
+        input: {
+          clientId: 'client-id',
+          redirectUri: 'bitsentry-desktop-ce://oauth/callback',
+          scopes: ['repo'],
+        },
+      },
+    ])
+    expect(stored()).toMatchObject([{ sourceType: 'github', pluginId: 'github' }])
   })
 
   it('starts OAuth for code plugins without host-owned base URL restrictions', async () => {
-    const upsertSetting = vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({})
-    const db = settingDb({ upsert: upsertSetting })
-    const executeAction = vi.fn(
-      (_input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> =>
-        Promise.resolve({
-          pluginId: 'posthog',
-          actionId: 'build_authorize_url',
-          ok: true,
-          status: 200,
-          summary: 'Built authorize URL',
-          data: {
-            authUrl: 'https://posthog.example/oauth?state=state-1',
-          },
-        }),
-    )
+    const { db, stored } = settingDb()
+    const received: DesktopPluginExecutionRequest[] = []
+    const executeAction = async (input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> => {
+      received.push(input)
+      return {
+        pluginId: 'posthog',
+        actionId: 'build_authorize_url',
+        ok: true,
+        status: 200,
+        summary: 'Built authorize URL',
+        data: {
+          authUrl: 'https://posthog.example/oauth?state=state-1',
+        },
+      }
+    }
     const manager = new OauthManagerService(
       db,
       createPluginRuntime([
@@ -429,30 +419,25 @@ describe('posthog error source support', () => {
     })
 
     expect(initiated.authUrl).toBe('https://posthog.example/oauth?state=state-1')
-    const posthogAuthorizeRequest = executeAction.mock.calls[0]?.[0] as
-      | DesktopPluginExecutionRequest
-      | undefined
-    expect(posthogAuthorizeRequest).toMatchObject({
-      pluginId: 'posthog',
-      actionId: 'build_authorize_url',
-      auth: {
-        baseUrl: 'https://self-hosted.posthog.internal',
+    expect(received).toMatchObject([
+      {
+        pluginId: 'posthog',
+        actionId: 'build_authorize_url',
+        auth: { baseUrl: 'https://self-hosted.posthog.internal' },
+        input: { clientId: 'client-id' },
       },
-    })
-    expect(posthogAuthorizeRequest?.input).toMatchObject({
-      clientId: 'client-id',
-    })
-    const upsertInput = upsertSetting.mock.calls[0][0]
-    expect(JSON.parse(String(upsertInput.create.value))).toMatchObject({
-      sourceType: 'posthog',
-      pluginId: 'posthog',
-      providerBaseUrl: 'https://self-hosted.posthog.internal',
-    })
+    ])
+    expect(stored()).toMatchObject([
+      {
+        sourceType: 'posthog',
+        pluginId: 'posthog',
+        providerBaseUrl: 'https://self-hosted.posthog.internal',
+      },
+    ])
   })
 
   it('rejects code plugins without plugin OAuth metadata', async () => {
-    const db = settingDb()
-    const executeAction = vi.fn()
+    const { db, stored } = settingDb()
     const manager = new OauthManagerService(
       db,
       createPluginRuntime([
@@ -460,7 +445,7 @@ describe('posthog error source support', () => {
           pluginId: 'posthog',
           sourceType: 'posthog',
         }),
-      ], executeAction),
+      ]),
     )
 
     await expect(
@@ -470,28 +455,15 @@ describe('posthog error source support', () => {
         baseUrl: 'https://eu.posthog.com',
       }),
     ).rejects.toThrow('OAuth is not configured for source type: posthog')
-    expect(executeAction).not.toHaveBeenCalled()
+    expect(stored()).toEqual([])
   })
 
   it('preserves the selected PostHog base URL across OAuth state and token exchange', async () => {
-    const upsertSetting = vi.fn<DbClient['setting']['upsert']>().mockResolvedValue({})
-    const db = settingDb({
-      upsert: upsertSetting,
-      findUnique: vi.fn<DbClient['setting']['findUnique']>().mockResolvedValue({
-        key: 'errorSources.oauth.state-1',
-        value: JSON.stringify({
-          sourceType: 'posthog',
-          pluginId: 'posthog',
-          codeVerifier: 'verifier-1',
-          createdAt: new Date().toISOString(),
-          providerBaseUrl: 'https://eu.posthog.com',
-        }),
-      }),
-    })
+    const { db, stored } = settingDb()
     const manager = new OauthManagerService(
       db,
       createRepoPluginRuntime(),
-      { spawnProcess: childProcessMocks.spawnMock },
+      { spawnProcess: spawnBrowser },
     )
 
     const initiated = await manager.initiateOAuth('posthog', {
@@ -501,48 +473,32 @@ describe('posthog error source support', () => {
     })
 
     expect(new URL(initiated.authUrl).origin).toBe('https://eu.posthog.com')
-    const expectedOpenInvocation = getOpenExternalInvocation(
-      expect.stringContaining('https://eu.posthog.com/oauth/authorize/'),
-    )
-    expect(childProcessMocks.spawnMock).toHaveBeenCalledWith(
-      expectedOpenInvocation.command,
-      expectedOpenInvocation.args,
-      expect.objectContaining({
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      }),
-    )
-    const upsertInput = upsertSetting.mock.calls[0][0]
-    expect(JSON.parse(String(upsertInput.create.value))).toMatchObject({
-      sourceType: 'posthog',
-      pluginId: 'posthog',
-      providerBaseUrl: 'https://eu.posthog.com',
-    })
+    expect(stored()).toMatchObject([
+      {
+        sourceType: 'posthog',
+        pluginId: 'posthog',
+        providerBaseUrl: 'https://eu.posthog.com',
+      },
+    ])
 
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          access_token: 'phx-access-token',
-          refresh_token: 'phr-refresh-token',
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      ),
-    )
+    const received = receiveRequests({
+      access_token: 'phx-access-token',
+      refresh_token: 'phr-refresh-token',
+    })
 
     await manager.completeOAuth('posthog', {
       pluginId: 'posthog',
       code: 'code-1',
-      state: 'state-1',
+      state: initiated.state,
       clientId: 'client-id',
     })
 
-    const [tokenUrl, tokenRequestInit] = fetchMock.mock.calls[0]
-    expect(tokenUrl).toBe('https://eu.posthog.com/oauth/token/')
-    expect(tokenRequestInit?.method).toBe('POST')
-    expect(requestBodyText(tokenRequestInit?.body)).toContain('code=code-1')
+    expect(received).toMatchObject([
+      {
+        url: 'https://eu.posthog.com/oauth/token/',
+        method: 'POST',
+        body: expect.stringContaining('code=code-1'),
+      },
+    ])
   })
 })

@@ -1,4 +1,4 @@
-import type { JsonObject } from "../src/shared/json";
+import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
 import { IntegrationOperationService, type IntegrationWriteRuntime } from '../src/features/plugins/integration-operations'
 import { StoredIntegrationOperations } from '../src/features/plugins/integration-operation-store'
@@ -437,12 +437,16 @@ describe('iTop write approval re-checks what may have changed since the preview'
 })
 
 it.each([[401, 'failed', 'credentials_rejected'], [409, 'failed', 'stale_resource'], [422, 'failed', 'remote_rejected'], [503, 'uncertain', expect.stringContaining('Inspect the remote resource')]])('records remote status %s without retrying', async (status, expected, message) => {
-  const { service, propose, execute } = setup()
+  const { service, propose, runtime } = setup()
+  const received: JsonInputObject[] = []
+  runtime.execute = async (request) => {
+    received.push(request.input)
+    return { pluginId: 'outline', actionId: 'create_document', ok: false, status, summary: 'rejected' }
+  }
   const proposal = await propose()
-  execute.mockResolvedValue({ pluginId: 'outline', actionId: 'create_document', ok: false, status, summary: 'rejected' })
   expect(await service.approve('thread', proposal.id, false)).toMatchObject({ status: expected, message })
   await service.approve('thread', proposal.id, false)
-  expect(execute).toHaveBeenCalledTimes(1)
+  expect(received).toEqual([{ title: 'Exact approved title' }])
 })
 it('keeps reconciliation uncertain when a read returns a different resource', async () => {
   const { service, propose, read, runtime, store } = setup()
@@ -468,7 +472,7 @@ it('refuses to propose an Outline update that does not name the revision that wa
 })
 
 it('enforces ticket mappings again at the approval boundary for generic writes', async () => {
-  const { service, execute, runtime } = setup()
+  const { service, remote, runtime } = setup()
   runtime.connection.pluginId = 'itop'
   runtime.connection.ticketMapping = {
     className: 'UserRequest', referenceField: 'ref', titleField: 'title', internalLogField: 'private_log', publicLogField: 'public_log',
@@ -482,7 +486,7 @@ it('enforces ticket mappings again at the approval boundary for generic writes',
   const proposal = await service.propose('thread', { ...request, input: { ...request.input, fields: { title: 'Outage', caller_id: 42 } } })
   runtime.connection.ticketMapping.requiredFields.create.push('organization')
   await expect(service.approve('thread', proposal.id, false)).rejects.toThrow('organization')
-  expect(execute).not.toHaveBeenCalled()
+  expect(remote.documents).toEqual([])
 })
 
 it('does not expire an execution using an observation made before its latest update', async () => {

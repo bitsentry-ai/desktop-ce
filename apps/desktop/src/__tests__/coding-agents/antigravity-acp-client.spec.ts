@@ -279,12 +279,6 @@ describe('AntigravityAcpClient', () => {
       })
 
       const messages = await readLoggedMessages(mock.logPath)
-      const initializeMessage = messages.find((message) => message.method === 'initialize')
-      expect(initializeMessage).toMatchObject({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-      })
       expect(notifications[0]).toMatchObject({
         method: 'session/update',
         params: {

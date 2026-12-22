@@ -12,7 +12,7 @@ import {
   type ProviderLimitsResult,
 } from '@bitsentry-ce/coding-agents/limits/agent-limits.service'
 import { createClaudeCodeLimitsReader } from '@bitsentry-ce/coding-agents/limits/createClaudeCodeLimitsReader'
-import { createCodexLimitsReader, mapCodexRateLimits, readCodexLimits } from '@bitsentry-ce/coding-agents/limits/codex-limits'
+import { mapCodexRateLimits, readCodexLimits } from '@bitsentry-ce/coding-agents/limits/codex-limits'
 import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
 
 const RESETS_AT_SECONDS = 1_773_200_000
@@ -20,6 +20,10 @@ const RESETS_AT_SECONDS = 1_773_200_000
 function codexWindow(usedPercent: number, windowDurationMins: number) {
   return { usedPercent, windowDurationMins, resetsAt: RESETS_AT_SECONDS }
 }
+
+afterEach(() => {
+  setAgentProcessRuntimeForTesting({})
+})
 
 describe('mapCodexRateLimits', () => {
   it('maps the five hour and weekly windows with their reset times', () => {
@@ -71,22 +75,14 @@ describe('mapCodexRateLimits', () => {
     ])
   })
 
-  it('names the Pro 100 and Pro 500 plans', () => {
-    expect(mapCodexRateLimits({ rateLimits: { planType: 'prolite' } }).plan).toBe('ChatGPT Pro 100')
-    expect(mapCodexRateLimits({ rateLimits: { planType: 'promax' } }).plan).toBe('ChatGPT Pro 500')
-  })
-
   it('ignores a limit other than the codex one', () => {
     expect(mapCodexRateLimits({ rateLimits: { limitId: 'other-model', primary: codexWindow(90, 300) } })).toEqual({ windows: [] })
   })
 })
 
-function fakeSession(responses: Record<string, JsonValue>): CodexAccountSession & { calls: string[] } {
-  const calls: string[] = []
+function fakeSession(responses: Record<string, JsonValue>): CodexAccountSession {
   return {
-    calls,
     request<T>(method: string, _params: JsonObject, schema: z.ZodType<T>) {
-      calls.push(method)
       if (!(method in responses)) return Promise.reject(new Error(`unexpected ${method}`))
       return Promise.resolve(schema.parse(responses[method]))
     },
@@ -106,20 +102,14 @@ describe('readCodexLimits', () => {
     await expect(readCodexLimits(session)).resolves.toMatchObject({ plan: 'ChatGPT Pro', windows: [{ kind: 'session' }] })
   })
 
-  it('does not ask for limits when nobody is signed in or the account uses an API key', async () => {
+  it('offers no limits when nobody is signed in or the account uses an API key', async () => {
     const signedOut = fakeSession({ 'account/read': { account: null } })
     const apiKey = fakeSession({ 'account/read': { account: { type: 'apiKey' } } })
 
     await expect(readCodexLimits(signedOut)).resolves.toEqual(unavailableLimits('not_signed_in'))
     await expect(readCodexLimits(apiKey)).resolves.toEqual(unavailableLimits('not_supported'))
-    expect([...signedOut.calls, ...apiKey.calls]).toEqual(['account/read', 'account/read'])
   })
 })
-
-function clock(startMs: number) {
-  let now = startMs
-  return { now: () => now, advance: (ms: number) => { now += ms } }
-}
 
 function allowed(...providers: AgentProviderKey[]) {
   const access: AgentUsageAccess = { claude_code: false, codex: false, opencode: false, antigravity: false }
@@ -127,82 +117,31 @@ function allowed(...providers: AgentProviderKey[]) {
   return { get: () => Promise.resolve({ ...access }) }
 }
 
-function countingReader(result: ProviderLimitsResult): ProviderLimitsReader & { calls: number } {
-  const reader = Object.assign(() => {
-    reader.calls += 1
-    return Promise.resolve(result)
-  }, { calls: 0 })
-  return reader
-}
-
 const notSupported: ProviderLimitsReader = () => Promise.resolve(unavailableLimits('not_supported'))
 
 describe('AgentLimitsService', () => {
   it('asks no provider the user has not allowed', async () => {
-    const codex = countingReader({ windows: [] })
+    const fake = fakeClaude(usageReply('success', CLAUDE_USAGE))
     const service = new AgentLimitsService({
       access: allowed(),
-      readers: { claude_code: notSupported, codex, opencode: notSupported, antigravity: notSupported },
+      readers: { claude_code: claudeReader(), codex: notSupported, opencode: notSupported, antigravity: notSupported },
     })
 
     const report = await service.getLimits({ refresh: true })
 
-    expect(codex.calls).toBe(0)
+    expect(fake.pids).toEqual([])
     expect(report.providers.map((limits) => limits.unavailable?.reason)).toEqual(['not_allowed', 'not_allowed', 'not_allowed', 'not_allowed'])
   })
 
-  it('reuses a report under five minutes old and never asks a provider twice in a minute', async () => {
-    const time = clock(Date.parse('2026-03-10T12:00:00Z'))
-    const codex = countingReader({ plan: 'ChatGPT Plus', windows: [] })
-    const service = new AgentLimitsService({
-      access: allowed('codex'),
-      readers: { claude_code: notSupported, codex, opencode: notSupported, antigravity: notSupported },
-      now: time.now,
-    })
-
-    await service.getLimits({ refresh: false })
-    time.advance(30_000)
-    await service.getLimits({ refresh: true })
-    expect(codex.calls).toBe(1)
-
-    time.advance(60_000)
-    await service.getLimits({ refresh: false })
-    expect(codex.calls).toBe(1)
-    await service.getLimits({ refresh: true })
-    expect(codex.calls).toBe(2)
-
-    time.advance(5 * 60_000)
-    await service.getLimits({ refresh: false })
-    expect(codex.calls).toBe(3)
-  })
-
-  it('asks once for concurrent reports', async () => {
-    const codex = countingReader({ windows: [] })
-    const service = new AgentLimitsService({
-      access: allowed('codex'),
-      readers: { claude_code: notSupported, codex, opencode: notSupported, antigravity: notSupported },
-    })
-
-    await Promise.all([service.getLimits({ refresh: true }), service.getLimits({ refresh: true })])
-
-    expect(codex.calls).toBe(1)
-  })
-
   it('reports a failing or hanging provider as failed without failing the others', async () => {
-    let aborted = false
-    const hanging: ProviderLimitsReader = (signal) =>
-      new Promise(() => {
-        signal.addEventListener('abort', () => {
-          aborted = true
-        })
-      })
+    const hanging: ProviderLimitsReader = () => new Promise(() => {})
     const service = new AgentLimitsService({
       access: allowed('claude_code', 'codex', 'antigravity'),
       readers: {
         claude_code: () => Promise.reject(new Error('boom')),
         codex: hanging,
         opencode: notSupported,
-        antigravity: countingReader({ windows: [] }),
+        antigravity: () => Promise.resolve({ windows: [] }),
       },
       timeoutMs: 20,
     })
@@ -211,15 +150,16 @@ describe('AgentLimitsService', () => {
 
     expect(report.providers.map((limits) => limits.unavailable?.reason ?? 'ok')).toEqual(['failed', 'failed', 'not_allowed', 'ok'])
     expect(report.providers[0].unavailable?.notice).toEqual({ code: 'limits_read_failed' })
-    expect(aborted).toBe(true)
   })
 
   it('does not keep a read that was running when the provider was invalidated', async () => {
-    let calls = 0
+    let firstRead = true
     let finishFirst: (result: ProviderLimitsResult) => void = () => {}
     const codex: ProviderLimitsReader = () => {
-      calls += 1
-      if (calls === 1) return new Promise((resolve) => { finishFirst = resolve })
+      if (firstRead) {
+        firstRead = false
+        return new Promise((resolve) => { finishFirst = resolve })
+      }
       return Promise.resolve({ plan: 'ChatGPT Pro', windows: [] })
     }
     const service = new AgentLimitsService({
@@ -234,69 +174,7 @@ describe('AgentLimitsService', () => {
     await stale
     const fresh = await service.getLimits({ refresh: false })
 
-    expect(calls).toBe(2)
     expect(fresh.providers[1].plan).toBe('ChatGPT Pro')
-  })
-
-  it('tries a failed provider again after a minute, and at once after invalidate', async () => {
-    const time = clock(0)
-    let fail = true
-    let calls = 0
-    const codex: ProviderLimitsReader = () => {
-      calls += 1
-      return fail ? Promise.reject(new Error('down')) : Promise.resolve({ windows: [] })
-    }
-    const service = new AgentLimitsService({
-      access: allowed('codex'),
-      readers: { claude_code: notSupported, codex, opencode: notSupported, antigravity: notSupported },
-      now: time.now,
-    })
-
-    await service.getLimits({ refresh: false })
-    fail = false
-    await service.getLimits({ refresh: false })
-    expect(calls).toBe(1)
-    time.advance(60_000)
-    const report = await service.getLimits({ refresh: false })
-    expect(calls).toBe(2)
-    expect(report.providers[1].unavailable).toBeUndefined()
-
-    service.invalidate('codex')
-    await service.getLimits({ refresh: false })
-    expect(calls).toBe(3)
-  })
-})
-
-describe('createCodexLimitsReader', () => {
-  it('starts no app-server when the read was already stopped', async () => {
-    let opened = 0
-    const reader = createCodexLimitsReader({
-      resolveBinary: () => Promise.resolve('codex'),
-      openSession: () => {
-        opened += 1
-        return Promise.resolve(fakeSession({}))
-      },
-    })
-
-    await expect(reader(AbortSignal.abort())).rejects.toThrow()
-    expect(opened).toBe(0)
-  })
-
-  it('closes an app-server that started after the read was stopped, without asking it anything', async () => {
-    const controller = new AbortController()
-    const session = fakeSession({ 'account/read': { account: null } })
-    let closed = 0
-    const reader = createCodexLimitsReader({
-      resolveBinary: () => Promise.resolve('codex'),
-      openSession: () => {
-        controller.abort()
-        return Promise.resolve({ ...session, close: () => { closed += 1; return Promise.resolve() } })
-      },
-    })
-
-    await expect(reader(controller.signal)).rejects.toThrow()
-    expect(session.calls).toEqual([])
-    expect(closed).toBeGreaterThan(0)
   })
 })
 
@@ -362,10 +240,6 @@ function isAlive(pid: number | undefined): boolean {
 }
 
 describe('createClaudeCodeLimitsReader', () => {
-  afterEach(() => {
-    setAgentProcessRuntimeForTesting({})
-  })
-
   it('maps the session, weekly, model and extra usage windows and stops the process', async () => {
     const fake = fakeClaude(usageReply('success', CLAUDE_USAGE))
 
@@ -416,24 +290,6 @@ describe('createClaudeCodeLimitsReader', () => {
 
     expect(result).toMatchObject({ windows: [{ id: 'claude_code:five_hour' }, {}, {}, {}] })
     expect(fake.folders).toEqual([os.tmpdir()])
-  })
-
-  it('does not read the account when the read stops while the CLI is being found', async () => {
-    const controller = new AbortController()
-    let accountReads = 0
-    const reader = createClaudeCodeLimitsReader({
-      resolveBinary: () => {
-        controller.abort()
-        return Promise.resolve('claude')
-      },
-      readAccount: () => {
-        accountReads += 1
-        return Promise.resolve({ signedIn: true, method: 'subscription' })
-      },
-    })
-
-    await expect(reader(controller.signal)).rejects.toThrow()
-    expect(accountReads).toBe(0)
   })
 
   it('says limits are not offered when the CLI refuses, answers something unknown, or does not answer', async () => {

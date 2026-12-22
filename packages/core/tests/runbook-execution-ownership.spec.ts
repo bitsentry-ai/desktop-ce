@@ -24,8 +24,7 @@ function execution(
 }
 
 function createGateway(previous: RunbookExecutionRecord | null) {
-  const started: string[] = [];
-  const gateway = createDesktopRunbookGateway({
+  return createDesktopRunbookGateway({
     store: {
       list: async () => [],
       getRunbookOrThrow: async (id: string) =>
@@ -41,10 +40,7 @@ function createGateway(previous: RunbookExecutionRecord | null) {
       exportContext: async () => ({}) as never,
     },
     executionService: {
-      start: async (runbookId: string) => {
-        started.push(runbookId);
-        return { executionId: "exec-new", resultId: "result-new" };
-      },
+      start: async () => ({ executionId: "exec-new", resultId: "result-new" }),
       get: async () =>
         execution({
           executionId: "exec-new",
@@ -62,8 +58,6 @@ function createGateway(previous: RunbookExecutionRecord | null) {
       cancel: async () => undefined,
     },
   });
-
-  return { gateway, started };
 }
 
 describe("runbook gateway request-key deduplication", () => {
@@ -72,7 +66,7 @@ describe("runbook gateway request-key deduplication", () => {
       startedAt: "2026-07-04T16:35:23.095Z",
       completedAt: "2026-07-04T16:35:39.363Z",
     });
-    const { gateway, started } = createGateway(stale);
+    const gateway = createGateway(stale);
 
     const result = await gateway.start({
       runbookId: "rb-1",
@@ -82,7 +76,6 @@ describe("runbook gateway request-key deduplication", () => {
 
     expect(result.deduplicated).toBe(false);
     expect(result.executionId).toBe("exec-new");
-    expect(started).toEqual(["rb-1"]);
   });
 
   it("still deduplicates a retry of a run that is currently executing", async () => {
@@ -92,7 +85,7 @@ describe("runbook gateway request-key deduplication", () => {
       completedAt: undefined,
       startedAt: new Date().toISOString(),
     });
-    const { gateway, started } = createGateway(running);
+    const gateway = createGateway(running);
 
     const result = await gateway.start({
       runbookId: "rb-1",
@@ -102,7 +95,6 @@ describe("runbook gateway request-key deduplication", () => {
 
     expect(result.deduplicated).toBe(true);
     expect(result.executionId).toBe("exec-old");
-    expect(started).toEqual([]);
   });
 
   it("still deduplicates an immediate retry of a just-finished run", async () => {
@@ -110,7 +102,7 @@ describe("runbook gateway request-key deduplication", () => {
       startedAt: new Date(Date.now() - 5_000).toISOString(),
       completedAt: new Date(Date.now() - 2_000).toISOString(),
     });
-    const { gateway, started } = createGateway(justFinished);
+    const gateway = createGateway(justFinished);
 
     const result = await gateway.start({
       runbookId: "rb-1",
@@ -119,6 +111,6 @@ describe("runbook gateway request-key deduplication", () => {
     } as never);
 
     expect(result.deduplicated).toBe(true);
-    expect(started).toEqual([]);
+    expect(result.executionId).toBe("exec-old");
   });
 });

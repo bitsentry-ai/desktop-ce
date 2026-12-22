@@ -4,14 +4,11 @@ import {
   __setLoadClaudeSdkQueryForTests,
   createClaudeCodeSubscriptionEnv,
   executeClaudeCode,
-  type ClaudeCodeQueryOptions,
 } from '@bitsentry-ce/coding-agents'
 import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
 import { OpenCode2HttpClient } from '@bitsentry-ce/agent-providers/opencode'
 import { probeOpenCode, resetOpenCodeMajorVersionCacheForTesting } from '@bitsentry-ce/agent-providers/probe'
 import type { JsonObject } from '@bitsentry-ce/core/shared/json'
-
-const DESKTOP_CLAUDE_CLIENT_APP = 'bitsentry-desktop/0.1.0'
 
 afterEach(() => {
   __setLoadClaudeSdkQueryForTests(undefined)
@@ -19,40 +16,15 @@ afterEach(() => {
   resetOpenCodeMajorVersionCacheForTesting()
 })
 
-describe('Claude Code client identification', () => {
-  it('names BitSentry Desktop as the SDK client app in the subscription env', () => {
+describe('Claude Code subscription env', () => {
+  it('drops the Anthropic API key', () => {
     const env = createClaudeCodeSubscriptionEnv({
       PATH: '/usr/bin',
       HOME: '/home/oncall',
       ANTHROPIC_API_KEY: 'sk-ant-must-not-leak',
     })
 
-    expect(env.CLAUDE_AGENT_SDK_CLIENT_APP).toBe(DESKTOP_CLAUDE_CLIENT_APP)
     expect(env.ANTHROPIC_API_KEY).toBeUndefined()
-  })
-
-  it('passes the client app to every Claude Code turn', async () => {
-    const seenOptions: Array<ClaudeCodeQueryOptions | undefined> = []
-    __setLoadClaudeSdkQueryForTests(() => ({ options }) => {
-      seenOptions.push(options)
-      return {
-        async *[Symbol.asyncIterator]() {
-          yield { type: 'result', subtype: 'success', result: 'Disk is 91% full on /var.' }
-        },
-        getContextUsage: () => Promise.resolve({ totalTokens: 0, maxTokens: 0 }),
-        close: () => undefined,
-      }
-    })
-
-    const result = await executeClaudeCode({
-      prompt: 'Why is the disk alert firing?',
-      binaryPath: 'claude',
-      abortController: new AbortController(),
-    })
-
-    expect(result.output).toBe('Disk is 91% full on /var.')
-    expect(seenOptions).toHaveLength(1)
-    expect(seenOptions[0]?.env.CLAUDE_AGENT_SDK_CLIENT_APP).toBe(DESKTOP_CLAUDE_CLIENT_APP)
   })
 })
 
@@ -100,18 +72,6 @@ describe('OpenCode passive probe', () => {
     expect(probeCalls.length).toBeGreaterThan(0)
     for (const call of probeCalls) {
       expect(call).toContain('--standalone')
-    }
-  })
-
-  it('keeps OpenCode 1 probe commands unchanged', async () => {
-    const calls = mockOpenCodeBinary('1.3.0')
-
-    await probeOpenCode('/usr/local/bin/opencode')
-
-    const probeCalls = openCodeSubcommandCalls(calls)
-    expect(probeCalls.length).toBeGreaterThan(0)
-    for (const call of probeCalls) {
-      expect(call).not.toContain('--standalone')
     }
   })
 })

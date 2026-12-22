@@ -10,14 +10,7 @@ import type {
 
 const REFUSAL = /Self-hosted OpenAI-compatible providers run in the Dashboard/;
 
-type Calls = {
-  resultSessions: number;
-  sourceQueries: number;
-  local: string[];
-  remote: number;
-};
-
-// An External Source step stands in for any earlier host action: its executor records whether it ran.
+// An External Source step stands in for any earlier host action: `received` lists what the source and the LLM providers were sent.
 function makeRunbook(providerKey: RunbookActionRecord["llmProviderKey"]): RunbookRecord {
   return {
     id: "self-hosted-provider",
@@ -45,11 +38,10 @@ function makeRunbook(providerKey: RunbookActionRecord["llmProviderKey"]): Runboo
   };
 }
 
-function createResultStore(calls: Calls): RunbookResultPersistence {
+function createResultStore(): RunbookResultPersistence {
   let snapshot: RunbookExecutionRecord | null = null;
   return {
     createRunbookResultSession: async (input) => {
-      calls.resultSessions += 1;
       snapshot = structuredClone(input.snapshot);
     },
     saveExecutionSnapshot: async (_resultId, nextSnapshot) => {
@@ -75,57 +67,58 @@ function createResultStore(calls: Calls): RunbookResultPersistence {
 }
 
 function createService(runbook: RunbookRecord, defaultProviderKey: string | null) {
-  const calls: Calls = { resultSessions: 0, sourceQueries: 0, local: [], remote: 0 };
+  const received: string[] = [];
+  const store = createResultStore();
   const service = new RunbookExecutionService(
     { getRunbookOrThrow: async () => runbook } as never,
     { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
     {
       chatWithTools: async () => {
-        calls.remote += 1;
+        received.push("remote LLM");
         return { content: "Remote result" };
       },
       getDefaultProviderKey: async () => defaultProviderKey,
     },
     {
-      execute: async () => {
-        calls.sourceQueries += 1;
+      execute: async ({ sourceId, query }) => {
+        received.push(`${sourceId}: ${query}`);
         return "3 errors";
       },
     },
-    createResultStore(calls),
+    store,
     () => null,
     { edition: "ce" },
     {
       execute: async (provider) => {
-        calls.local.push(provider);
+        received.push(provider);
         return { output: "Local result", exitCode: 0 };
       },
     },
     {} as never,
   );
-  return { service, calls };
+  return { service, store, received };
 }
 
 describe("self-hosted OpenAI-compatible provider in Desktop", () => {
   it("refuses a pinned step before the execution is recorded or any earlier step runs", async () => {
-    const { service, calls } = createService(makeRunbook("openai_compatible"), "codex");
+    const { service, store, received } = createService(makeRunbook("openai_compatible"), "codex");
 
     await expect(service.start("self-hosted-provider")).rejects.toThrow(REFUSAL);
 
-    expect(calls).toEqual({ resultSessions: 0, sourceQueries: 0, local: [], remote: 0 });
+    expect(received).toEqual([]);
+    await expect(store.getExecutionSnapshotByResultId("any")).resolves.toBeNull();
     await service.destroy();
   });
 
   it("fails the step instead of falling back when the inherited default is the self-hosted provider", async () => {
-    const { service, calls } = createService(makeRunbook(undefined), "openai_compatible");
+    const { service, received } = createService(makeRunbook(undefined), "openai_compatible");
     const started = await service.start("self-hosted-provider");
 
     const finished = await service.waitForCompletion(started.executionId);
 
     expect(finished?.status).toBe("failed");
     expect(finished?.steps[1]?.error).toMatch(REFUSAL);
-    expect(calls.local).toEqual([]);
-    expect(calls.remote).toBe(0);
+    expect(received).toEqual(["source-1: errors last hour"]);
     await service.destroy();
   });
 
@@ -133,15 +126,13 @@ describe("self-hosted OpenAI-compatible provider in Desktop", () => {
     ["an explicit Desktop provider", "codex" as const, null],
     ["an inherited Desktop provider", undefined, "claude_code"],
   ])("still runs every step with %s", async (_label, providerKey, defaultProviderKey) => {
-    const { service, calls } = createService(makeRunbook(providerKey), defaultProviderKey);
+    const { service, received } = createService(makeRunbook(providerKey), defaultProviderKey);
     const started = await service.start("self-hosted-provider");
 
     await expect(service.waitForCompletion(started.executionId)).resolves.toMatchObject({
       status: "completed",
     });
-    expect(calls.resultSessions).toBe(1);
-    expect(calls.sourceQueries).toBe(1);
-    expect(calls.local).toEqual([providerKey ?? defaultProviderKey]);
+    expect(received).toEqual(["source-1: errors last hour", providerKey ?? defaultProviderKey]);
     await service.destroy();
   });
 });

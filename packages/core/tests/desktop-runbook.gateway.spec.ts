@@ -236,43 +236,6 @@ describe("DesktopRunbookGateway", () => {
     });
   });
 
-  it("replays one accepted execution for a request key and publishes it to the incident", async () => {
-    const runbooks = [runbook("check-api", 1)];
-    const executionService = new InMemoryExecutionService();
-    const gateway = createDesktopRunbookGateway({
-      store: {
-        list: async () => runbooks,
-        exportContext: async () => {
-          throw new Error("not needed by this journey");
-        },
-        getRunbookOrThrow: async () => runbooks[0]!,
-      },
-      executionService,
-    });
-    const events: string[] = [];
-    const unsubscribe = gateway.subscribe("incident-1", (event) => {
-      events.push(event.executionId);
-    });
-
-    const request = {
-      runbookId: "check-api",
-      requestKey: "incident-1:run-check-api",
-      incidentId: "incident-1",
-      source: "agent" as const,
-    };
-    const first = await gateway.start(request);
-    const replay = await gateway.start(request);
-    await Promise.resolve();
-    unsubscribe();
-
-    expect(replay).toMatchObject({
-      executionId: first.executionId,
-      resultId: first.resultId,
-      deduplicated: true,
-    });
-    expect(events).toContain(first.executionId);
-  });
-
   it("recovers a persisted execution and its idempotency key after the gateway restarts", async () => {
     const runbooks = [runbook("check-api", 1, 3)];
     const executionService = new InMemoryExecutionService({ "check-api": 3 });

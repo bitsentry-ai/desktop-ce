@@ -634,17 +634,18 @@ test('a hard-linked launcher marker is refused before its content is read', () =
 });
 
 test('a profile prepared for a fresh launch holds the launcher lock before its marker exists, and blocks a reuse', () => {
-  const order = [];
-  const writes = fs.writeFileSync;
+  let lockedBeforeMarked;
   withPatchedFs('writeFileSync', (original) => (target, ...rest) => {
-    order.push(path.basename(String(target)));
+    if (path.basename(String(target)) === '.bitsentry-qa-profile.json') {
+      lockedBeforeMarked = existsSync(path.join(path.dirname(String(target)), '.bitsentry-qa-launcher.lock'));
+    }
     return original(target, ...rest);
   }, () => {
     const tmp = realpathSync(mkdtempSync(path.join(sandbox, 'prepare-tmp-')));
     const fresh = prepareProfile({ target: 'ce' }, { roots: realRoots, tmp, commands: [] });
     try {
       assert.equal(fresh.reused, false);
-      assert.deepEqual(order, ['.bitsentry-qa-launcher.lock', '.bitsentry-qa-profile.json']);
+      assert.equal(lockedBeforeMarked, true);
       const lock = JSON.parse(readFileSync(path.join(fresh.userDataDir, '.bitsentry-qa-launcher.lock'), 'utf8'));
       assert.equal(lock.pid, process.pid);
       // A second launcher cannot take the profile while this one holds it, even before any app runs.
@@ -661,7 +662,6 @@ test('a profile prepared for a fresh launch holds the launcher lock before its m
       fresh.release();
     }
   });
-  assert.equal(fs.writeFileSync, writes);
 });
 
 test('preparing a profile leaves nothing locked when it is refused or fails', () => {

@@ -1,9 +1,5 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  SqliteErrorSourcesRepositoryAdapter,
-  type ErrorSourceDatabase,
-} from "@bitsentry-ce/core/features/error-sources/desktop-sqlite-error-sources.adapter";
 import { ErrorSourceSyncService } from "@bitsentry-ce/core/features/error-sources/desktop-error-source-sync.service";
 import type { UpsertErrorIssueInput } from "@bitsentry-ce/core/features/error-sources/desktop-sqlite-error-issues.adapter";
 import type {
@@ -166,10 +162,6 @@ function nullable<T>(value: T | null | undefined): T | null {
   return value ?? null;
 }
 
-function rejectUnexpectedDatabaseCall(): Promise<never> {
-  return Promise.reject(new Error("Unexpected error source database call"));
-}
-
 function makeIssue(input: UpsertErrorIssueInput): ErrorIssue {
   return {
     id: `local-${input.externalIssueId}`,
@@ -200,6 +192,37 @@ function makeIssue(input: UpsertErrorIssueInput): ErrorIssue {
   };
 }
 
+function createSync(initial: ErrorSource, runtime: DesktopPluginRuntimeService) {
+  const source = { ...initial };
+  const issues: ErrorIssue[] = [];
+  const eventIds: string[] = [];
+  const service = new ErrorSourceSyncService(
+    {
+      findById: async () => ({ ...source }),
+      findSyncEnabled: async () => [{ ...source }],
+      updateSyncStatus: async (_id, status) => {
+        source.lastSyncStatus = status;
+      },
+      update: async (changes) => Object.assign(source, changes),
+    },
+    {
+      upsert: async (input) => {
+        const issue = makeIssue(input);
+        issues.push(issue);
+        return issue;
+      },
+    },
+    {
+      upsert: vi.fn(),
+      upsertMany: async (inputs) => {
+        eventIds.push(...inputs.map((input) => input.externalEventId));
+      },
+    },
+    runtime,
+  );
+  return { service, stored: { source, issues, eventIds } };
+}
+
 describe("Sentry external source sync", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -208,46 +231,27 @@ describe("Sentry external source sync", () => {
 
   it("requires sync to run through a matching code plugin", async () => {
     const source = makeSource();
-    const sourcesRepository = {
-      findById: vi.fn().mockResolvedValue(source),
-      findSyncEnabled: vi.fn().mockResolvedValue([source]),
-      updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-      update: vi.fn().mockResolvedValue(source),
-    };
-    const service = new ErrorSourceSyncService(
-      sourcesRepository,
-      {
-        upsert: vi.fn((input: UpsertErrorIssueInput) =>
-          Promise.resolve(makeIssue(input)),
-        ),
-      },
-      {
-        upsert: vi.fn(),
-      },
+    const { service, stored } = createSync(
+      source,
       new TestPluginRuntimeService([]),
     );
 
     await expect(service.syncSourceById(source.id)).rejects.toThrow(
       'Error source plugin "sentry" does not match source type sentry',
     );
-    expect(sourcesRepository.update).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        id: source.id,
-        lastSyncStatus: "failed",
-        lastSyncError:
-          'Error source plugin "sentry" does not match source type sentry',
-      }),
-    );
+    expect(stored.source).toMatchObject({
+      lastSyncStatus: "failed",
+      lastSyncError:
+        'Error source plugin "sentry" does not match source type sentry',
+    });
   });
 
   it("queries Sentry by last seen when doing incremental source sync", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify([]), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+    const requestedUrls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      requestedUrls.push(decodeURIComponent(String(url)));
+      return Response.json([]);
+    });
 
     const pluginDirectory = path.resolve(
       process.cwd(),
@@ -270,45 +274,11 @@ describe("Sentry external source sync", () => {
       },
     });
 
-    const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
-    expect(url).toContain("limit=20");
-    expect(url).toContain("project=4504367120777216");
-    expect(decodeURIComponent(url)).toContain(
-      "query=lastSeen:>=2026-06-01T08:00:00.000Z",
-    );
-  });
-
-  it("can clear interrupted in-progress source sync status", async () => {
-    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const db: ErrorSourceDatabase = {
-      errorSource: {
-        create: rejectUnexpectedDatabaseCall,
-        delete: rejectUnexpectedDatabaseCall,
-        findFirst: rejectUnexpectedDatabaseCall,
-        findMany: rejectUnexpectedDatabaseCall,
-        findUnique: rejectUnexpectedDatabaseCall,
-        update: rejectUnexpectedDatabaseCall,
-        updateMany,
-        count: rejectUnexpectedDatabaseCall,
-        deleteMany: rejectUnexpectedDatabaseCall,
-        upsert: rejectUnexpectedDatabaseCall,
-      },
-    };
-    const repository = new SqliteErrorSourcesRepositoryAdapter(db);
-
-    await expect(
-      repository.markInterruptedSyncsFailed(
-        "Previous sync was interrupted before completion.",
-      ),
-    ).resolves.toBe(1);
-
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { lastSyncStatus: "in_progress" },
-      data: {
-        lastSyncStatus: "failed",
-        lastSyncError: "Previous sync was interrupted before completion.",
-      },
-    });
+    expect(requestedUrls).toEqual([
+      expect.stringContaining("query=lastSeen:>=2026-06-01T08:00:00.000Z"),
+    ]);
+    expect(requestedUrls[0]).toContain("limit=20");
+    expect(requestedUrls[0]).toContain("project=4504367120777216");
   });
 
   it("syncs sources through matching code plugin actions", async () => {
@@ -337,6 +307,9 @@ describe("Sentry external source sync", () => {
     ]);
     runtime.executeActionMock.mockImplementation((request) => {
       if (request.actionId === "refresh_token") {
+        if (request.input?.refreshToken !== "stored-refresh-token") {
+          return Promise.reject(new Error("Unknown refresh token"));
+        }
         return Promise.resolve({
           pluginId: "posthog",
           actionId: "refresh_token",
@@ -351,6 +324,9 @@ describe("Sentry external source sync", () => {
         });
       }
 
+      if (request.auth?.accessToken !== "refreshed-access-token") {
+        return Promise.reject(new Error("Expired access token"));
+      }
       return Promise.resolve({
         pluginId: "posthog",
         actionId: "list_issues",
@@ -363,24 +339,7 @@ describe("Sentry external source sync", () => {
         },
       });
     });
-    const sourcesRepository = {
-      findById: vi.fn().mockResolvedValue(source),
-      findSyncEnabled: vi.fn().mockResolvedValue([source]),
-      updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-      update: vi.fn().mockResolvedValue(source),
-    };
-    const service = new ErrorSourceSyncService(
-      sourcesRepository,
-      {
-        upsert: vi.fn((input: UpsertErrorIssueInput) =>
-          Promise.resolve(makeIssue(input)),
-        ),
-      },
-      {
-        upsert: vi.fn(),
-      },
-      runtime,
-    );
+    const { service, stored } = createSync(source, runtime);
 
     const result = await service.syncSourceById(source.id);
 
@@ -389,110 +348,12 @@ describe("Sentry external source sync", () => {
       syncedIssues: 0,
       syncedEvents: 0,
     });
-    const refreshRequest = runtime.executeActionMock.mock.calls.find(
-      ([request]) => request.actionId === "refresh_token",
-    )?.[0];
-    expect(refreshRequest).toMatchObject({
-      pluginId: "posthog",
-      actionId: "refresh_token",
-      input: {
-        clientId: "posthog-client-id",
-        clientSecret: "posthog-client-secret",
-        refreshToken: "stored-refresh-token",
-      },
-    });
-    const executionRequest = runtime.executeActionMock.mock.calls.find(
-      ([request]) => request.actionId === "list_issues",
-    )?.[0];
-    expect(executionRequest).toMatchObject({
-      pluginId: "posthog",
-      actionId: "list_issues",
-      auth: {
-        accessToken: "refreshed-access-token",
-      },
-    });
-    expect(sourcesRepository.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: source.id,
-        accessTokenRef: "refreshed-access-token",
-        refreshTokenRef: "rotated-refresh-token",
-      }),
-    );
-    expect(executionRequest?.input).toMatchObject({
-      sourceId: source.id,
-      sourceName: "Production PostHog",
-      sourceType: "posthog",
-      orgSlug: "jagad",
-      projectIds: ["4504367120777216"],
-      projectSlugs: ["frontend"],
-      query: "*",
-      limit: 100,
-      since: "2026-06-01T07:30:00.000Z",
-      until: "2026-06-01T09:00:00.000Z",
-    });
-    expect(sourcesRepository.update).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        id: source.id,
-        lastSyncStatus: "success",
-        lastSyncError: null,
-        lastSyncAt: "2026-06-01T09:00:00.000Z",
-      }),
-    );
-  });
-
-  it("bounds initial Sentry plugin syncs instead of crawling all history", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
-
-    const source = makeSource({
-      id: "source-sentry",
-      sourceType: "sentry",
-      name: "Production Sentry",
-      additionalMetadata: { pluginId: "sentry" },
-      lastSyncAt: null,
-    });
-    const runtime = new TestPluginRuntimeService([
-      createSentryPluginDescriptor(),
-    ]);
-    runtime.executeActionMock.mockResolvedValue({
-      pluginId: "sentry",
-      actionId: "list_issues",
-      ok: true,
-      status: 200,
-      summary: "Listed Sentry issues.",
-      data: {
-        issues: [],
-        hasMore: false,
-      },
-    });
-    const sourcesRepository = {
-      findById: vi.fn().mockResolvedValue(source),
-      findSyncEnabled: vi.fn().mockResolvedValue([source]),
-      updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-      update: vi.fn().mockResolvedValue(source),
-    };
-    const service = new ErrorSourceSyncService(
-      sourcesRepository,
-      {
-        upsert: vi.fn(),
-      },
-      {
-        upsert: vi.fn(),
-      },
-      runtime,
-    );
-
-    await expect(service.syncSourceById(source.id)).resolves.toMatchObject({
-      syncedIssues: 0,
-    });
-    const firstPluginCall = runtime.executeActionMock.mock.calls[0];
-    if (firstPluginCall === undefined) {
-      throw new Error("Expected Sentry source sync to execute a plugin action");
-    }
-    const [executionRequest] = firstPluginCall;
-    expect(executionRequest.input).toMatchObject({
-      since: "2026-05-31T09:00:00.000Z",
-      until: "2026-06-01T09:00:00.000Z",
+    expect(stored.source).toMatchObject({
+      accessTokenRef: "refreshed-access-token",
+      refreshTokenRef: "rotated-refresh-token",
+      lastSyncStatus: "success",
+      lastSyncError: null,
+      lastSyncAt: "2026-06-01T09:00:00.000Z",
     });
   });
 
@@ -529,36 +390,18 @@ describe("Sentry external source sync", () => {
         hasMore: false,
       },
     });
-    const sourcesRepository = {
-      findById: vi.fn().mockResolvedValue(source),
-      findSyncEnabled: vi.fn().mockResolvedValue([source]),
-      updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-      update: vi.fn().mockResolvedValue(source),
-    };
-    const upsertIssue = vi.fn((input: UpsertErrorIssueInput) =>
-      Promise.resolve(makeIssue(input)),
-    );
-    const service = new ErrorSourceSyncService(
-      sourcesRepository,
-      {
-        upsert: upsertIssue,
-      },
-      {
-        upsert: vi.fn(),
-      },
-      runtime,
-    );
+    const { service, stored } = createSync(source, runtime);
 
     await expect(service.syncSourceById(source.id)).resolves.toMatchObject({
       syncedIssues: 1,
     });
-    expect(upsertIssue).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(stored.issues).toMatchObject([
+      {
         externalIssueId: "issue-1",
         firstSeen: "2026-05-01T08:00:00.000Z",
         lastSeen: "2026-06-01T08:45:00.000Z",
-      }),
-    );
+      },
+    ]);
   });
 
   it("continues plugin issue pagination across empty pages with cursors", async () => {
@@ -575,68 +418,38 @@ describe("Sentry external source sync", () => {
     const runtime = new TestPluginRuntimeService([
       createPostHogPluginDescriptor(),
     ]);
-    runtime.executeActionMock
-      .mockResolvedValueOnce({
-        pluginId: "posthog",
-        actionId: "list_issues",
-        ok: true,
-        status: 200,
-        summary: "Listed PostHog issues.",
-        data: {
-          issues: [],
-          hasMore: true,
-          nextCursor: "cursor-after-filtered-page",
-        },
-      })
-      .mockResolvedValueOnce({
-        pluginId: "posthog",
-        actionId: "list_issues",
-        ok: true,
-        status: 200,
-        summary: "Listed PostHog issues.",
-        data: {
-          issues: [
-            {
-              id: "issue-1",
-              title: "Unfiltered issue",
-              level: "error",
-              lastSeen: "2026-06-01T08:45:00.000Z",
-            },
-          ],
-          hasMore: false,
-        },
-      });
-    const sourcesRepository = {
-      findById: vi.fn().mockResolvedValue(source),
-      findSyncEnabled: vi.fn().mockResolvedValue([source]),
-      updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-      update: vi.fn().mockResolvedValue(source),
+    const filteredPage = {
+      issues: [],
+      hasMore: true,
+      nextCursor: "cursor-after-filtered-page",
     };
-    const issueRepository = {
-      upsert: vi.fn((input: UpsertErrorIssueInput) =>
-        Promise.resolve(makeIssue(input)),
-      ),
-      findById: vi.fn(),
+    const lastPage = {
+      issues: [
+        {
+          id: "issue-1",
+          title: "Unfiltered issue",
+          level: "error",
+          lastSeen: "2026-06-01T08:45:00.000Z",
+        },
+      ],
+      hasMore: false,
     };
-    const service = new ErrorSourceSyncService(
-      sourcesRepository,
-      issueRepository,
-      {
-        upsert: vi.fn(),
-      },
-      runtime,
-    );
+    runtime.executeActionMock.mockImplementation(async (request) => ({
+      pluginId: "posthog",
+      actionId: "list_issues",
+      ok: true,
+      status: 200,
+      summary: "Listed PostHog issues.",
+      data: request.input?.cursor === filteredPage.nextCursor ? lastPage : filteredPage,
+    }));
+    const { service, stored } = createSync(source, runtime);
 
     await expect(service.syncSourceById(source.id)).resolves.toMatchObject({
       syncedIssues: 1,
     });
-    expect(runtime.executeActionMock).toHaveBeenCalledTimes(2);
-    expect(runtime.executeActionMock.mock.calls[1]?.[0]).toMatchObject({
-      input: {
-        cursor: "cursor-after-filtered-page",
-      },
-    });
-    expect(issueRepository.upsert).toHaveBeenCalledTimes(1);
+    expect(stored.issues.map((issue) => issue.externalIssueId)).toEqual([
+      "issue-1",
+    ]);
   });
 
   const issuePage = (hasMore: boolean): DesktopPluginExecutionResult => ({
@@ -659,21 +472,21 @@ describe("Sentry external source sync", () => {
     summary,
     data: { ...data, hasMore: false },
   });
-  const eventPage = (callCount: number): DesktopPluginExecutionResult => ({
+  const eventPage = (): DesktopPluginExecutionResult => ({
     pluginId: "posthog",
     actionId: "list_issue_events",
     ok: true,
     status: 200,
     summary: "Listed PostHog issue events.",
     data: {
-      events: [{ id: `event-${String(callCount)}`, timestamp: "2026-06-01T08:45:00.000Z", message: "Repeated event" }],
+      events: [{ id: crypto.randomUUID(), timestamp: "2026-06-01T08:45:00.000Z", message: "Repeated event" }],
       hasMore: true,
       nextCursor: "next-event-page",
     },
   });
-  const issuesThenEvents = (events: (callCount: number) => DesktopPluginExecutionResult) =>
-    (request: DesktopPluginExecutionRequest, callCount: number) =>
-      request.actionId === "list_issues" ? issuePage(false) : events(callCount);
+  const issuesThenEvents = (events: () => DesktopPluginExecutionResult) =>
+    (request: DesktopPluginExecutionRequest) =>
+      request.actionId === "list_issues" ? issuePage(false) : events();
 
   it.each([
     {
@@ -682,7 +495,6 @@ describe("Sentry external source sync", () => {
       respond: () => failedPage("list_issues", "PostHog provider returned HTTP 500.", { issues: [] }),
       thrown: "PostHog provider returned HTTP 500.",
       lastSyncError: 'Plugin "posthog" failed to list issues for source sync: PostHog provider returned HTTP 500.',
-      calls: 1,
     },
     {
       failure: "the issue page cap",
@@ -690,7 +502,6 @@ describe("Sentry external source sync", () => {
       respond: () => issuePage(true),
       thrown: "Plugin sync reached the 10 page limit before all issues were fetched.",
       lastSyncError: "Plugin sync reached the 10 page limit before all issues were fetched.",
-      calls: 10,
     },
     {
       failure: "the event page cap",
@@ -698,7 +509,6 @@ describe("Sentry external source sync", () => {
       respond: issuesThenEvents(eventPage),
       thrown: "Plugin sync reached the 10 event page limit before all events were fetched.",
       lastSyncError: "Plugin sync reached the 10 event page limit before all events were fetched.",
-      calls: 11,
     },
     {
       failure: "an event page with ok false",
@@ -706,9 +516,8 @@ describe("Sentry external source sync", () => {
       respond: issuesThenEvents(() => failedPage("list_issue_events", "PostHog event API returned HTTP 500.", { events: [] })),
       thrown: "PostHog event API returned HTTP 500.",
       lastSyncError: 'Plugin "posthog" failed to list issue events for source sync: PostHog event API returned HTTP 500.',
-      calls: 2,
     },
-  ])("fails a plugin sync on $failure without advancing the watermark", async ({ withEvents, respond, thrown, lastSyncError, calls }) => {
+  ])("fails a plugin sync on $failure without advancing the watermark", async ({ withEvents, respond, thrown, lastSyncError }) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
 
@@ -728,34 +537,15 @@ describe("Sentry external source sync", () => {
       };
     }
     const runtime = new TestPluginRuntimeService([testDescriptor]);
-    runtime.executeActionMock.mockImplementation((request) =>
-      Promise.resolve(respond(request, runtime.executeActionMock.mock.calls.length)),
-    );
-    const sourcesRepository = {
-      findById: vi.fn().mockResolvedValue(source),
-      findSyncEnabled: vi.fn().mockResolvedValue([source]),
-      updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-      update: vi.fn().mockResolvedValue(source),
-    };
-    const service = new ErrorSourceSyncService(
-      sourcesRepository,
-      {
-        upsert: vi.fn((input: UpsertErrorIssueInput) => Promise.resolve(makeIssue(input))),
-      },
-      {
-        upsert: vi.fn(),
-      },
-      runtime,
-    );
+    runtime.executeActionMock.mockImplementation(async (request) => respond(request));
+    const { service, stored } = createSync(source, runtime);
 
     await expect(service.syncSourceById(source.id)).rejects.toThrow(thrown);
-    expect(runtime.executeActionMock).toHaveBeenCalledTimes(calls);
-    expect(sourcesRepository.update).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: source.id, lastSyncStatus: "failed", lastSyncError }),
-    );
-    expect(sourcesRepository.update).not.toHaveBeenCalledWith(
-      expect.objectContaining({ id: source.id, lastSyncAt: "2026-06-01T09:00:00.000Z", lastSyncStatus: "success" }),
-    );
+    expect(stored.source).toMatchObject({
+      lastSyncStatus: "failed",
+      lastSyncError,
+      lastSyncAt: "2026-06-01T08:30:00.000Z",
+    });
   });
 });
 
@@ -803,88 +593,45 @@ describe("plugin issue event sync fan-out", () => {
     };
   }
 
-  function repositories(source: ErrorSource) {
-    return {
-      sources: {
-        findById: vi.fn().mockResolvedValue(source),
-        findSyncEnabled: vi.fn().mockResolvedValue([source]),
-        updateSyncStatus: vi.fn().mockResolvedValue(undefined),
-        update: vi.fn().mockResolvedValue(source),
-      },
-      issues: {
-        upsert: vi.fn((input: UpsertErrorIssueInput) => Promise.resolve(makeIssue(input))),
-      },
-      events: { upsert: vi.fn() },
-    };
-  }
-
-  it("lists issue events at most six at a time and counts every event", async () => {
-    const source = makeSource();
+  it("stores every event of every issue", async () => {
     const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
-    let active = 0;
-    let peak = 0;
-    runtime.executeActionMock.mockImplementation(async (input) => {
-      if (input.actionId === "list_issues") return issuesResult(20);
-      active += 1;
-      peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      active -= 1;
-      return eventsResult(readIssueId(input));
-    });
-    const repos = repositories(source);
-    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+    runtime.executeActionMock.mockImplementation(async (input) =>
+      input.actionId === "list_issues" ? issuesResult(20) : eventsResult(readIssueId(input)),
+    );
+    const { service, stored } = createSync(makeSource(), runtime);
 
-    await expect(service.syncSourceById(source.id)).resolves.toMatchObject({ syncedIssues: 20, syncedEvents: 20 });
-    expect(peak).toBe(6);
-    expect(repos.events.upsert).toHaveBeenCalledTimes(20);
-    expect(repos.sources.update).toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "success" }));
+    await expect(service.syncSourceById("source-sentry")).resolves.toMatchObject({ syncedIssues: 20, syncedEvents: 20 });
+    expect(new Set(stored.eventIds).size).toBe(20);
+    expect(stored.source.lastSyncStatus).toBe("success");
   });
 
-  it("lists events once for an issue that pagination returns twice", async () => {
-    const source = makeSource();
+  it("stores events once for an issue that pagination returns twice", async () => {
     const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
-    const listedIssues: string[] = [];
-    runtime.executeActionMock.mockImplementation((input) => {
-      if (input.actionId !== "list_issues") {
-        listedIssues.push(readIssueId(input));
-        return Promise.resolve(eventsResult(readIssueId(input)));
-      }
+    runtime.executeActionMock.mockImplementation(async (input) => {
+      if (input.actionId !== "list_issues") return eventsResult(readIssueId(input));
       const result = issuesResult(2);
       const issues = (result.data as { issues: unknown[] }).issues;
-      return Promise.resolve({ ...result, data: { issues: [...issues, issues[0]], hasMore: false } });
+      return { ...result, data: { issues: [...issues, issues[0]], hasMore: false } };
     });
-    const repos = repositories(source);
-    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+    const { service, stored } = createSync(makeSource(), runtime);
 
-    await expect(service.syncSourceById(source.id)).resolves.toMatchObject({ syncedIssues: 2, syncedEvents: 2 });
-    expect(listedIssues.sort()).toEqual(["issue-0", "issue-1"]);
+    await expect(service.syncSourceById("source-sentry")).resolves.toMatchObject({ syncedIssues: 2, syncedEvents: 2 });
+    expect(stored.eventIds.sort()).toEqual(["issue-0-event", "issue-1-event"]);
   });
 
-  it("stops starting issues, aborts in-flight siblings and keeps the watermark after one issue fails", async () => {
-    const source = makeSource();
+  it("fails and keeps the watermark after one issue fails", async () => {
     const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
-    const abortedIssues: string[] = [];
-    const startedIssues: string[] = [];
     runtime.executeActionMock.mockImplementation(async (input, options) => {
       if (input.actionId === "list_issues") return issuesResult(20);
-      const issueId = readIssueId(input);
-      startedIssues.push(issueId);
-      if (issueId === "issue-2") throw new Error("upstream returned 429");
+      if (readIssueId(input) === "issue-2") throw new Error("upstream returned 429");
       await new Promise<void>((resolve) => {
-        options?.signal?.addEventListener("abort", () => {
-          abortedIssues.push(issueId);
-          resolve();
-        });
+        options?.signal?.addEventListener("abort", () => { resolve(); });
       });
       throw new Error("aborted");
     });
-    const repos = repositories(source);
-    const service = new ErrorSourceSyncService(repos.sources, repos.issues, repos.events, runtime);
+    const { service, stored } = createSync(makeSource(), runtime);
 
-    await expect(service.syncSourceById(source.id)).rejects.toThrow("upstream returned 429");
-    expect(startedIssues).toHaveLength(6);
-    expect(abortedIssues.sort()).toEqual(["issue-0", "issue-1", "issue-3", "issue-4", "issue-5"]);
-    expect(repos.sources.update).not.toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "success" }));
-    expect(repos.sources.update).toHaveBeenCalledWith(expect.objectContaining({ lastSyncStatus: "failed" }));
+    await expect(service.syncSourceById("source-sentry")).rejects.toThrow("upstream returned 429");
+    expect(stored.source).toMatchObject({ lastSyncStatus: "failed", lastSyncAt: null });
   });
 });

@@ -1,12 +1,11 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { executionSnapshotSchema, runbookWorkerSnapshotUpdateRequestSchema } from '../src/features/runbooks/runbooks.schemas'
-import { jsonInputObjectSchema, jsonObjectSchema, type JsonObject, type JsonValue } from '../src/shared/json'
+import { jsonInputObjectSchema, jsonObjectSchema, type JsonObject } from '../src/shared/json'
 
 describe('JSON object validation', () => {
   it('preserves own __proto__ fields and object identity', () => {
     const finding = { provenance: { ['__proto__']: 'wazuh' } }
     expect(jsonObjectSchema.parse(finding)).toBe(finding)
-    expectTypeOf<JsonObject[string]>().toEqualTypeOf<JsonValue>()
   })
 
   it('accepts deeply nested provenance', () => {

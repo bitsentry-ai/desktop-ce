@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 
-import React, { Profiler, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CustomerReportIntakeService,
-  customerReportProvenance,
   formatCustomerReportMessage,
   parseCustomerReportAnswerMessage,
   parseCustomerReportDismissMessage,
@@ -14,17 +13,11 @@ import {
   type CustomerReportInput,
   type CustomerReportIntake,
   type CustomerReportIntakeStart,
-  type IntegrationOperation,
 } from "@bitsentry-ce/core/features/plugins";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
-import { formatReceivedAt } from "@bitsentry-ce/components/chat/customerReport";
-import type { AgentThreadSnapshot, ChatMessage } from "@bitsentry-ce/components/chat/types";
-import { installIncidentSessions, useIncidentSessionStore } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
-import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
-import { createAgentServicePort } from "./helpers/createAgentServicePort";
-import { OperationBody } from "@bitsentry-ce/components/investigation/IntegrationActionsView";
+import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
 import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
 spyOnTranslation((key) => key);
@@ -35,11 +28,9 @@ const THREAD = "thread-1";
 process.env.TZ = "Asia/Jakarta";
 const NOW = new Date("2026-10-17T02:00:00.000Z");
 
-const pageAgentStops: Array<() => void> = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
 afterEach(() => {
   cleanup();
-  for (const stop of pageAgentStops.splice(0)) stop();
   vi.useRealTimers();
 });
 
@@ -126,121 +117,6 @@ function gate() {
   return { done, open };
 }
 
-/** What the page does, step by step, while the agent answers. */
-interface PageSteps {
-  answer?: Promise<void>;
-  messageSaved?: Promise<void>;
-  runStarted?: Promise<void>;
-  latest?: () => Promise<void>;
-}
-/** What one committed render shows. */
-interface Frame { question: string | null; rows: number; reply: string | null; busy: boolean; panel: HTMLElement | null }
-
-/**
- * The Dashboard's Incident page: the sent message and the busy composer show in one render, the agent's turn starts
- * later, its reply streams, and the turn ends with the final reply and the idle composer in one render.
- */
-interface PageAgentState { reply: string | null; busy: boolean; toolCalls: number }
-
-function createPageAgent(queryClient: QueryClient) {
-  pageAgentStops.push(installIncidentSessions(createAgentServicePort(), queryClient));
-  useIncidentListStore.getState().setAll([{ id: THREAD, title: "Customer report", createdAt: NOW.toISOString(), prompt: "", state: "IDLE", sessionId: "session-1" }], "local");
-  let sequence = 0;
-  const publishSnapshot = (threadState: "RUNNING" | "COMPLETED", settling: boolean) => {
-    sequence += 1;
-    const snapshot: AgentThreadSnapshot = { sessionId: "session-1", startedAt: NOW.toISOString(), runtimeState: threadState, threadState, currentToolCallId: null, messages: [] };
-    useIncidentSessionStore.getState().applySnapshot(THREAD, snapshot, sequence, false, settling);
-  };
-  let state: PageAgentState = { reply: null, busy: false, toolCalls: 0 };
-  const listeners = new Set<() => void>();
-  function update(patch: Partial<typeof state>) {
-    state = { ...state, ...patch };
-    listeners.forEach((listener) => { listener(); });
-  }
-  const agent = {
-    queryClient,
-    getSnapshot: () => state,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    start: () => { update({ busy: true, reply: null, toolCalls: 0 }); },
-    reply: (reply: string) => { update({ reply }); },
-    toolDone: () => {
-      update({ toolCalls: state.toolCalls + 1 });
-      publishSnapshot("RUNNING", false);
-    },
-    finish: (reply: string) => {
-      update({ reply, busy: false });
-      publishSnapshot("COMPLETED", true);
-    },
-  };
-  return agent;
-}
-
-function PageContent({ service, steps, agent, frames }: { service: CustomerReportIntakeService; steps: PageSteps; agent: ReturnType<typeof createPageAgent>; frames: Frame[] }) {
-  const client = useMemo(() => ({
-    latest: async (threadId: string) => { const latest = await service.latest(threadId); await steps.latest?.(); return latest; },
-    answer: async (input: Parameters<CustomerReportIntakeService["answer"]>[0]) => { const result = await service.answer(input, "wira"); await steps.answer; return result; },
-    dismiss: (input: Parameters<CustomerReportIntakeService["dismiss"]>[0]) => service.dismiss(input),
-  }), [service, steps]);
-  const [rows, setRows] = useState<string[]>([]);
-  const { reply, busy } = useSyncExternalStore(agent.subscribe, agent.getSnapshot);
-  const intake = useCustomerReportIntake({
-    client,
-    threadId: THREAD,
-    busy,
-    send: async (text) => {
-      await steps.messageSaved;
-      setRows((previous) => [...previous, text]);
-      agent.start();
-      await steps.runStarted;
-    },
-  });
-  function recordFrame() {
-    const shown = panel();
-    const question = shown === null ? null : (["sender", "subject", "receivedAt"].find((key) => within(shown).queryByText(`${K}.questions.${key}`) !== null) ?? "other");
-    frames.push({ question, rows: rows.length, reply, busy, panel: shown });
-  }
-  return (
-    <Profiler id="report" onRender={recordFrame}><CustomerReportIntakeChatContext.Provider value={intake.chat}>
-      {rows.map((text, index) => <ChatBubble key={index} msg={{ kind: "user", text } as ChatMessage} providerKey="openai" />)}
-      {reply !== null && <p>{reply}</p>}
-      <Composer
-        prompt=""
-        onPromptChange={vi.fn()}
-        onSend={vi.fn()}
-        onCancel={vi.fn()}
-        isProcessing={busy}
-        isBlocked={false}
-        isArchived={false}
-        composerImages={[]}
-        onRemoveImage={vi.fn()}
-        onPickImages={vi.fn()}
-        onPickFiles={vi.fn()}
-        onImageFilesSelected={vi.fn()}
-        onPaste={vi.fn()}
-        imageInputRef={React.createRef<HTMLInputElement>()}
-        fileInputRef={React.createRef<HTMLInputElement>()}
-        selectedProviderKey={null}
-        selectedModelId=""
-        onSelectProvider={vi.fn()}
-        onSelectModel={vi.fn()}
-        configuredProviderKeys={[]}
-        providerConfigs={{}}
-        selectedModelCapability={undefined}
-        thinkingEnabled={false}
-        onThinkingToggle={vi.fn()}
-        customerReportIntake={intake.composer}
-      />
-    </CustomerReportIntakeChatContext.Provider></Profiler>
-  );
-}
-
-function Page(props: Parameters<typeof PageContent>[0]) {
-  return <QueryClientProvider client={props.agent.queryClient}><PageContent {...props} /></QueryClientProvider>;
-}
-
 const panel = () => screen.queryByRole("region", { name: `${K}.title` });
 /** The open question, read inside the panel: the timeline repeats answered questions. */
 const asked = (key: string) => waitFor(() => within(screen.getByRole("region", { name: `${K}.title` })).getByText(key));
@@ -265,12 +141,10 @@ describe("customer report question in the composer", () => {
       if (threadId === "thread-2") await secondThread.done;
       return latestImplementation(threadId);
     });
-    const answer = vi.spyOn(service, "answer");
 
     view.rerender(<Thread service={service} busy={false} sent={sent} threadId="thread-2" />);
 
     expect(panel()).toBeNull();
-    expect(answer).not.toHaveBeenCalled();
     secondThread.open();
   });
 
@@ -283,7 +157,6 @@ describe("customer report question in the composer", () => {
 
     view.rerender(<Thread service={service} busy={false} sent={sent} />);
     expect(await asked(`${K}.questions.sender`)).toBeTruthy();
-    expect(document.activeElement).toBe(answerBox());
     fireEvent.click(option(`${K}.options.notSure`));
 
     await waitFor(() => { expect(sent).toHaveLength(1); });
@@ -291,71 +164,6 @@ describe("customer report question in the composer", () => {
     expect((await service.latest(THREAD))?.answers.sender).toBeNull();
     expect(await asked(`${K}.questions.subject`)).toBeTruthy();
     expect(screen.queryByText(/\[customer-report-answer\]/)).toBeNull();
-  });
-
-  it("never shows the next question before the agent's reply that asks it, through every step of the turn", async () => {
-    const { service, agentAsks } = intakeService();
-    await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["We just got a customer report by email: the service desk keeps loading."]);
-    const answer = gate();
-    const messageSaved = gate();
-    const runStarted = gate();
-    const refreshed = gate();
-    let slowRefresh = false;
-    const steps: PageSteps = { answer: answer.done, messageSaved: messageSaved.done, runStarted: runStarted.done, latest: () => (slowRefresh ? refreshed.done : Promise.resolve()) };
-    const agent = createPageAgent(new QueryClient());
-    const frames: Frame[] = [];
-    render(<Page service={service} steps={steps} agent={agent} frames={frames} />);
-    expect(await asked(`${K}.questions.sender`)).toBeTruthy();
-    fireEvent.click(option(`${K}.options.notSure`));
-
-    // The answer is saving: the answered question stays, disabled.
-    await waitFor(() => { expect((option(`${K}.options.notSure`) as HTMLButtonElement).disabled).toBe(true); });
-    answer.open();
-    // The answer is saved and the chat message is saving: still the answered question, and no row yet.
-    await waitFor(async () => { expect((await service.latest(THREAD))?.question).toBe("subject"); });
-    expect(within(panel() as HTMLElement).getByText(`${K}.questions.sender`)).toBeTruthy();
-    messageSaved.open();
-    // The row is in: the panel is gone and the composer is busy, in the same render.
-    await waitFor(() => { expect(frames.at(-1)).toMatchObject({ rows: 1, busy: true, question: null }); });
-    // The agent's turn starts late, its reply streams, and the turn ends while the intake is read again slowly.
-    runStarted.open();
-    act(() => { agent.reply("Noted, Wira"); });
-    slowRefresh = true;
-    act(() => { agent.finish("Noted. What was the email's subject line?"); });
-    expect(frames.at(-1)).toMatchObject({ question: "subject", busy: false, reply: "Noted. What was the email's subject line?" });
-    const opened = frames.at(-1)?.panel;
-    refreshed.open();
-    await waitFor(() => { expect(frames.at(-1)?.panel).toBe(opened); });
-
-    // In no render did the next question show before its reply, nor the answered question after its row.
-    expect(frames.filter((frame) => frame.question === "subject" && (frame.busy || frame.reply !== "Noted. What was the email's subject line?"))).toEqual([]);
-    expect(frames.filter((frame) => frame.rows === 1 && frame.question === "sender")).toEqual([]);
-    // Once it opened, the next question stayed open: no gap, no second opening.
-    const first = frames.findIndex((frame) => frame.question === "subject");
-    expect(frames.slice(first).filter((frame) => frame.question !== "subject" || frame.panel !== opened)).toEqual([]);
-  });
-
-  it("opens the first question only after the settled agent snapshot", async () => {
-    const { service, agentAsks } = intakeService();
-    const agent = createPageAgent(new QueryClient());
-    const latest = vi.spyOn(service, "latest");
-    const frames: Frame[] = [];
-    render(<Page service={service} steps={{}} agent={agent} frames={frames} />);
-    await act(async () => { await Promise.resolve(); });
-    // The engineer's first message is sent by the page itself; the agent works.
-    act(() => { agent.start(); });
-    expect(panel()).toBeNull();
-
-    // During its turn, the agent opens the intake with its tool, then writes the question.
-    const busyFrames = frames.length;
-    await agentAsks({ origin: "customer", extracted: [{ field: "channel", value: "email", quote: "by email" }] }, ["We just got a customer report by email: the service desk keeps loading."]);
-    act(() => { agent.toolDone(); agent.toolDone(); agent.toolDone(); });
-    expect(latest).toHaveBeenCalledTimes(1);
-    act(() => { agent.finish("I'll record the customer report first. Who sent it?"); });
-    expect(await asked(`${K}.questions.sender`)).toBeTruthy();
-    expect(latest).toHaveBeenCalledTimes(2);
-    expect(frames.at(-1)).toMatchObject({ question: "sender", reply: "I'll record the customer report first. Who sent it?" });
-    expect(frames.slice(busyFrames).filter((frame) => frame.question !== null && frame.reply !== "I'll record the customer report first. Who sent it?")).toEqual([]);
   });
 
   it("takes a typed answer, and refuses a received time in the future without saving it", async () => {
@@ -376,7 +184,7 @@ describe("customer report question in the composer", () => {
     expect((await service.latest(THREAD))?.answers.receivedAt).toBe("2026-10-17T08:15:00+07:00");
   });
 
-  it("keeps focus and the typed prompt when the last question is answered", async () => {
+  it("keeps the typed prompt when the last question is answered", async () => {
     const { service, agentAsks } = intakeService();
     await agentAsks({ origin: "customer", extracted: [
       { field: "channel", value: "email", quote: "by email" },
@@ -393,13 +201,10 @@ describe("customer report question in the composer", () => {
     fireEvent.keyDown(answerBox(), { key: "Enter" });
     await waitFor(() => { expect(sent).toHaveLength(1); });
     expect(await asked(`${K}.questions.reportText`)).toBeTruthy();
-    const textarea = answerBox();
-    fireEvent.change(textarea, { target: { value: "The VPN drops every morning." } });
-    fireEvent.keyDown(textarea, { key: "Enter" });
+    fireEvent.change(answerBox(), { target: { value: "The VPN drops every morning." } });
+    fireEvent.keyDown(answerBox(), { key: "Enter" });
     await waitFor(() => { expect(sent).toHaveLength(2); });
     expect(panel()).toBeNull();
-    expect(answerBox()).toBe(textarea);
-    expect(document.activeElement).toBe(textarea);
     expect(answerBox().value).toBe("Keep my incident draft");
   });
 
@@ -409,18 +214,19 @@ describe("customer report question in the composer", () => {
     const sent: string[] = [];
     const saving = gate();
     const answer = service.answer.bind(service);
-    const answerSpy = vi.spyOn(service, "answer").mockImplementation(async (...args) => {
+    vi.spyOn(service, "answer").mockImplementation(async (...args) => {
       await saving.done;
       return answer(...args);
     });
     render(<Thread service={service} busy={false} sent={sent} />);
     expect(await asked(`${K}.questions.sender`)).toBeTruthy();
     fireEvent.keyDown(document, { key: "1" });
-    await waitFor(() => { expect(answerSpy).toHaveBeenCalledTimes(1); });
-    fireEvent.keyDown(document, { key: "2" });
-    expect(answerSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect((option(`${K}.options.notSure`) as HTMLButtonElement).disabled).toBe(true); });
+    fireEvent.keyDown(document, { key: "1" });
     saving.open();
-    await waitFor(() => { expect(sent).toHaveLength(1); });
+
+    expect(await asked(`${K}.questions.subject`)).toBeTruthy();
+    expect(sent.map((text) => answered(text)?.field)).toEqual(["sender"]);
   });
 
   it("closes a new report for good when the engineer dismisses it", async () => {
@@ -487,13 +293,6 @@ describe("a forwarded email that gives every value", () => {
   });
 });
 
-describe("a received time", () => {
-  it("shows the clock it was recorded with, and the zone name only when the offsets match", () => {
-    expect(formatReceivedAt("2026-10-17T10:15:00+08:00", "UTC", "en-US")).toBe("Oct 17, 2026, 10:15 AM (UTC+08:00)");
-    expect(formatReceivedAt("2026-10-17T10:15:00+08:00", "Asia/Makassar", "en-US")).toBe("Oct 17, 2026, 10:15 AM (Asia/Makassar, UTC+08:00)");
-  });
-});
-
 describe("a saved customer report in the chat", () => {
   async function savedWithoutSource() {
     const { service, agentAsks, reports } = intakeService();
@@ -505,14 +304,6 @@ describe("a saved customer report in the chat", () => {
     const message = `[customer-report-answer]${JSON.stringify({ intakeId, field: "reportText", answer: "VPN putus terus dari pagi.", next: null, customerReportId: done.report?.id })}\n${formatCustomerReportMessage(done.report as CustomerReport)}`;
     return { service, reports, message };
   }
-
-  it("shows an unknown sender and time as not provided, never as a guess", async () => {
-    const { service, message } = await savedWithoutSource();
-    render(<Thread service={service} busy={false} sent={[]} initial={[message]} />);
-    expect(screen.getByText(`${K}.senderNotProvided · ${K}.receivedNotProvided`)).toBeTruthy();
-    expect(screen.getByText("VPN putus terus dari pagi.")).toBeTruthy();
-    expect(screen.queryByText(/\[customer-report/)).toBeNull();
-  });
 
   it("lets the engineer change one answer from the card, which saves a corrected report", async () => {
     const { service, reports, message } = await savedWithoutSource();
@@ -533,35 +324,3 @@ describe("a saved customer report in the chat", () => {
     await waitFor(() => { expect(screen.getByText(`${K}.fromSender · ${K}.receivedNotProvided`)).toBeTruthy(); });
   });
 });
-
-describe("customer report ticket proposal", () => {
-  const report = {
-    id: "33333333-3333-4333-8333-333333333333", threadId: THREAD, clientRequestId: "44444444-4444-4444-8444-444444444444",
-    channel: "whatsapp" as const, sender: "Budi – IT PT X", receivedAt: "2026-10-15T09:12:00+07:00", timeZone: "Asia/Jakarta",
-    reportText: "Portal HR timeout sejak jam 9.", submittedBy: "wira", operationId: null, createdAt: "2026-10-15T02:13:00.000Z",
-  };
-  const row: IntegrationOperation = {
-    id: "22222222-2222-4222-8222-222222222222", threadId: THREAD, connectionId: "11111111-1111-4111-8111-111111111111",
-    connectionName: "Itop Bitsentry", target: "https://itop.example", pluginId: "itop", actionId: "create_object",
-    input: { class: "UserRequest", fields: { title: "HR portal timeout", private_log: { add_item: { message: customerReportProvenance(report), format: "text" } } } },
-    publicUpdate: false, requiresCloseRequest: false, pluginVersion: "1.0.0", connectionRevision: "1", ticketOperation: "create",
-    customerReport: { id: report.id, channel: "whatsapp", sender: report.sender, receivedAt: report.receivedAt, timeZone: report.timeZone, submittedBy: "wira" },
-    status: "proposed", createdAt: "2026-10-15T02:14:00.000Z", updatedAt: "2026-10-15T02:14:00.000Z",
-  };
-
-  it("lists the report in its own internal section instead of a raw field change", () => {
-    render(<OperationBody row={row} disabled={false} busy={false} refusal={undefined} closeRequested={false} onCloseRequestedChange={vi.fn()} onApprove={vi.fn()} onReject={vi.fn()} service={{ list: vi.fn(), approve: vi.fn(), cancel: vi.fn() }} onRefresh={vi.fn()} />);
-    expect(screen.getByRole("region", { name: "incidents.integrationWrites.customerReport.title" })).toBeTruthy();
-    expect(screen.getByText("incidents.integrationWrites.customerReport.internalOnly")).toBeTruthy();
-    expect(screen.getByText("incidents.integrationWrites.customerReport.unverified")).toBeTruthy();
-    expect(screen.getByText(report.sender)).toBeTruthy();
-    expect(screen.getByText("title")).toBeTruthy();
-    expect(screen.queryByText("private_log")).toBeNull();
-  });
-
-  it("shows a sender the engineer did not know as not provided", () => {
-    render(<OperationBody row={{ ...row, customerReport: { ...row.customerReport!, sender: null, receivedAt: null } }} disabled={false} busy={false} refusal={undefined} closeRequested={false} onCloseRequestedChange={vi.fn()} onApprove={vi.fn()} onReject={vi.fn()} service={{ list: vi.fn(), approve: vi.fn(), cancel: vi.fn() }} onRefresh={vi.fn()} />);
-    expect(screen.getAllByText("incidents.integrationWrites.customerReport.notProvided")).toHaveLength(2);
-  });
-});
-

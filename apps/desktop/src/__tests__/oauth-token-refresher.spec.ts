@@ -1,10 +1,9 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import type { SqliteErrorSourcesRepositoryAdapter } from '@bitsentry-ce/core/features/error-sources/desktop-sqlite-error-sources.adapter'
 import {
   refreshSourceAccessToken,
-  type RefreshAccessTokenInput,
+  type DesktopOAuthSource,
 } from '@bitsentry-ce/core/features/error-sources/refresh-source-access-token'
 import {
   DesktopPluginRuntimeService,
@@ -49,17 +48,7 @@ function createOAuthPluginRuntime(input: {
       },
     ],
   }
-  const executeAction = vi.fn(
-    (_request: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> =>
-      Promise.resolve({
-        pluginId: input.pluginId,
-        actionId: 'refresh_token',
-        ok: true,
-        status: 200,
-        summary: 'Refreshed token',
-        data: input.refreshResult ?? {},
-      }),
-  )
+  const received: DesktopPluginExecutionRequest[] = []
   const runtime = new (class TestPluginRuntimeService extends DesktopPluginRuntimeService {
     listPlugins() {
       return [descriptor]
@@ -73,51 +62,56 @@ function createOAuthPluginRuntime(input: {
       return null
     }
 
-    executeAction(request: DesktopPluginExecutionRequest) {
-      return executeAction(request)
+    executeAction(request: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> {
+      received.push(request)
+      return Promise.resolve({
+        pluginId: input.pluginId,
+        actionId: 'refresh_token',
+        ok: true,
+        status: 200,
+        summary: 'Refreshed token',
+        data: input.refreshResult ?? {},
+      })
     }
   })()
 
-  return { runtime, executeAction }
+  return { runtime, received }
 }
 
-function asPluginRuntime(runtime: unknown): DesktopPluginRuntimeService {
-  return runtime as DesktopPluginRuntimeService
+function expiredSource(overrides: Partial<DesktopOAuthSource>): DesktopOAuthSource {
+  return {
+    id: 'source-1',
+    name: 'Production PostHog',
+    sourceType: 'posthog',
+    accessTokenRef: 'stale-access-token',
+    refreshTokenRef: 'stored-refresh-token',
+    expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    grantedScopes: ['project:read'],
+    configuration: {},
+    ...overrides,
+  }
+}
+
+function storeOf(source: DesktopOAuthSource) {
+  return {
+    update: (changes: Partial<DesktopOAuthSource>) => Promise.resolve(Object.assign(source, changes)),
+  }
 }
 
 describe('refreshSourceAccessToken', () => {
   it('uses stored OAuth tokens directly before deciding whether to refresh', async () => {
+    const source = expiredSource({
+      accessTokenRef: 'stored-access-token',
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    })
+
     await expect(
-      refreshSourceAccessToken({
-        source: {
-          id: 'source-1',
-          name: 'Production PostHog',
-          sourceType: 'posthog' as const,
-          accessTokenRef: 'stored-access-token',
-          refreshTokenRef: 'stored-refresh-token',
-          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
-          grantedScopes: [],
-          configuration: {},
-          logLevelThreshold: 'error',
-          additionalMetadata: null,
-          syncEnabled: true,
-          autoDiagnosisEnabled: false,
-          lastSyncAt: null,
-          lastSyncStatus: null,
-          lastSyncError: null,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-        sourcesRepository: {
-          update: vi.fn(),
-        },
-      } satisfies RefreshAccessTokenInput),
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source) }),
     ).resolves.toBe('stored-access-token')
   })
 
   it('refreshes index-installed plugin sources from plugin OAuth metadata', async () => {
-    const update = vi.fn().mockResolvedValue({})
-    const { runtime, executeAction } = createOAuthPluginRuntime({
+    const { runtime, received } = createOAuthPluginRuntime({
       pluginId: 'github',
       sourceType: 'github',
       oauth: {
@@ -132,85 +126,54 @@ describe('refreshSourceAccessToken', () => {
         scope: 'repo read:org',
       },
     })
+    const source = expiredSource({
+      sourceType: 'github',
+      grantedScopes: ['repo'],
+      configuration: {
+        oauthClientId: 'client-id',
+        oauthClientSecret: 'client-secret',
+      },
+      additionalMetadata: { pluginId: 'github' },
+    })
 
     await expect(
-      refreshSourceAccessToken({
-        source: {
-          id: 'source-2',
-          name: 'GitHub',
-          sourceType: 'github' as const,
-          accessTokenRef: 'stale-access-token',
-          refreshTokenRef: 'stored-refresh-token',
-          expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-          grantedScopes: ['repo'],
-          configuration: {
-            oauthClientId: 'client-id',
-            oauthClientSecret: 'client-secret',
-          },
-          additionalMetadata: {
-            pluginId: 'github',
-          },
-        },
-        sourcesRepository: {
-          update,
-        },
-        pluginRuntime: runtime,
-      } satisfies RefreshAccessTokenInput),
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
     ).resolves.toBe('refreshed-github-access-token')
 
-    expect(executeAction).toHaveBeenCalledWith({
-      pluginId: 'github',
-      actionId: 'refresh_token',
-      auth: {},
-      input: {
-        clientId: 'client-id',
-        clientSecret: 'client-secret',
-        refreshToken: 'stored-refresh-token',
+    expect(received).toEqual([
+      {
+        pluginId: 'github',
+        actionId: 'refresh_token',
+        auth: {},
+        input: {
+          clientId: 'client-id',
+          clientSecret: 'client-secret',
+          refreshToken: 'stored-refresh-token',
+        },
       },
+    ])
+    expect(source).toMatchObject({
+      accessTokenRef: 'refreshed-github-access-token',
+      refreshTokenRef: 'refreshed-github-refresh-token',
+      grantedScopes: ['repo', 'read:org'],
     })
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'source-2',
-        accessTokenRef: 'refreshed-github-access-token',
-        refreshTokenRef: 'refreshed-github-refresh-token',
-        grantedScopes: ['repo', 'read:org'],
-      }),
-    )
   })
 
   it('does not fall back to host-owned OAuth refresh config', async () => {
-    const { runtime, executeAction } = createOAuthPluginRuntime({
+    const { runtime, received } = createOAuthPluginRuntime({
       pluginId: 'posthog',
       sourceType: 'posthog',
     })
+    const source = expiredSource({
+      configuration: { oauthClientId: 'client-id' },
+      additionalMetadata: { pluginId: 'posthog' },
+    })
 
     await expect(
-      refreshSourceAccessToken({
-        source: {
-          id: 'source-3',
-          name: 'Production PostHog',
-          sourceType: 'posthog' as const,
-          accessTokenRef: 'stale-access-token',
-          refreshTokenRef: 'stored-refresh-token',
-          expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-          grantedScopes: ['project:read'],
-          configuration: {
-            oauthClientId: 'client-id',
-          },
-          additionalMetadata: {
-            pluginId: 'posthog',
-          },
-        },
-        sourcesRepository: {
-          update: vi.fn(),
-        },
-        pluginRuntime: runtime,
-      } satisfies RefreshAccessTokenInput),
-    ).rejects.toThrow(
-      'OAuth refresh is not configured for source type: posthog',
-    )
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
+    ).rejects.toThrow('OAuth refresh is not configured for source type: posthog')
 
-    expect(executeAction).not.toHaveBeenCalled()
+    expect(received).toEqual([])
   })
 
   it('uses plugin-specific OAuth refresh env names for vendor PostHog sources', async () => {
@@ -220,101 +183,46 @@ describe('refreshSourceAccessToken', () => {
     process.env.VENDOR_POSTHOG_OAUTH_CLIENT_SECRET = 'vendor-client-secret'
 
     try {
-      const sourcesRepository = {
-        update: vi.fn().mockResolvedValue({ id: 'source-2' }),
-      } satisfies Pick<SqliteErrorSourcesRepositoryAdapter, 'update'>
-      const getPlugin = vi.fn((pluginId: string) => {
-        if (pluginId !== 'vendor-posthog') {
-          return null
-        }
-
-        return {
-          id: 'vendor-posthog',
-          name: 'Vendor PostHog',
-          version: '1.0.0',
-          description: 'Vendor-specific PostHog plugin',
-          type: 'data_source' as const,
-          metadata: {
-            dataSource: {
-              sourceType: 'posthog' as const,
-              setupFields: [],
-              oauth: {
-                envClientIdName: 'VENDOR_POSTHOG_OAUTH_CLIENT_ID',
-                envClientSecretName: 'VENDOR_POSTHOG_OAUTH_CLIENT_SECRET',
-                publicClient: false,
-              },
-            },
-          },
-          auth: { fields: [] },
-          actions: [
-            {
-              id: 'refresh_token',
-              title: 'Refresh token',
-              description: 'Refreshes OAuth tokens.',
-              riskLevel: 'write' as const,
-              fields: [],
-            },
-          ],
-        }
-      })
-      const executeAction = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        summary: 'refreshed',
-        data: {
+      const { runtime, received } = createOAuthPluginRuntime({
+        pluginId: 'vendor-posthog',
+        sourceType: 'posthog',
+        oauth: {
+          envClientIdName: 'VENDOR_POSTHOG_OAUTH_CLIENT_ID',
+          envClientSecretName: 'VENDOR_POSTHOG_OAUTH_CLIENT_SECRET',
+          publicClient: false,
+        },
+        refreshResult: {
           accessToken: 'refreshed-access-token',
           refreshToken: 'refreshed-refresh-token',
           expiresIn: 3600,
           scope: 'projects:read vendor:events',
         },
       })
-      const pluginRuntime: Pick<
-        DesktopPluginRuntimeService,
-        'getPlugin' | 'executeAction'
-      > = {
-        getPlugin,
-        executeAction,
-      }
+      const source = expiredSource({
+        accessTokenRef: '',
+        refreshTokenRef: 'refresh-token-1',
+        grantedScopes: ['projects:read'],
+        additionalMetadata: { pluginId: 'vendor-posthog' },
+      })
 
       await expect(
-        refreshSourceAccessToken({
-          source: {
-            id: 'source-2',
-            name: 'Vendor PostHog',
-            sourceType: 'posthog' as const,
-            accessTokenRef: '',
-            refreshTokenRef: 'refresh-token-1',
-            expiresAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-            grantedScopes: ['projects:read'],
-            configuration: {},
-            additionalMetadata: { pluginId: 'vendor-posthog' },
-          },
-          sourcesRepository,
-          pluginRuntime: asPluginRuntime(pluginRuntime),
-        }),
+        refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
       ).resolves.toBe('refreshed-access-token')
 
-      expect(executeAction).toHaveBeenCalledWith(
+      expect(received).toMatchObject([
         {
-          pluginId: 'vendor-posthog',
-          actionId: 'refresh_token',
-          auth: {},
           input: {
             clientId: 'vendor-client-id',
             clientSecret: 'vendor-client-secret',
             refreshToken: 'refresh-token-1',
           },
         },
-        expect.objectContaining({}),
-      )
-      expect(sourcesRepository.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'source-2',
-          accessTokenRef: 'refreshed-access-token',
-          refreshTokenRef: 'refreshed-refresh-token',
-          grantedScopes: ['projects:read', 'vendor:events'],
-        }),
-      )
+      ])
+      expect(source).toMatchObject({
+        accessTokenRef: 'refreshed-access-token',
+        refreshTokenRef: 'refreshed-refresh-token',
+        grantedScopes: ['projects:read', 'vendor:events'],
+      })
     } finally {
       if (originalClientId == null) {
         delete process.env.VENDOR_POSTHOG_OAUTH_CLIENT_ID
