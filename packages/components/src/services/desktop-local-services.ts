@@ -82,11 +82,33 @@ type DesktopLocalBridge = {
     restoreQueue: (incidentThreadId: string) => Promise<{ sessionId: string; snapshot: AgentSnapshotReply } | null>
     getStatus: (sessionId: string) => Promise<AgentSessionStatus | null>
     getSnapshot: (sessionId: string) => Promise<AgentSnapshotReply | null>
-    listRunbookAuthoringProposals: (input: { sessionId?: string; incidentThreadId?: string }) => Promise<RunbookAuthoringProposalReview[]>
-    approveRunbookAuthoringProposal: (input: { sessionId?: string; incidentThreadId?: string; proposalId: string; approvedOperationIds?: string[] }) => Promise<RunbookAuthoringProposalDecisionResult>
-    rejectRunbookAuthoringProposal: (input: { sessionId?: string; incidentThreadId?: string; proposalId: string; reason?: string }) => Promise<RunbookAuthoringProposalDecisionResult>
-    requestRunbookAuthoringRevision: (input: { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }) => Promise<RunbookAuthoringProposalDecisionResult>
-    restoreRunbookAuthoringProposal: (input: { sessionId?: string; incidentThreadId?: string; proposalId: string }) => Promise<RunbookAuthoringProposalDecisionResult>
+    listRunbookAuthoringProposals: (input: {
+      sessionId?: string
+      incidentThreadId?: string
+    }) => Promise<RunbookAuthoringProposalReview[]>
+    approveRunbookAuthoringProposal: (input: {
+      sessionId?: string
+      incidentThreadId?: string
+      proposalId: string
+      approvedOperationIds?: string[]
+    }) => Promise<RunbookAuthoringProposalDecisionResult>
+    rejectRunbookAuthoringProposal: (input: {
+      sessionId?: string
+      incidentThreadId?: string
+      proposalId: string
+      reason?: string
+    }) => Promise<RunbookAuthoringProposalDecisionResult>
+    requestRunbookAuthoringRevision: (input: {
+      sessionId?: string
+      incidentThreadId?: string
+      proposalId: string
+      requestedEdit: string
+    }) => Promise<RunbookAuthoringProposalDecisionResult>
+    restoreRunbookAuthoringProposal: (input: {
+      sessionId?: string
+      incidentThreadId?: string
+      proposalId: string
+    }) => Promise<RunbookAuthoringProposalDecisionResult>
     onEvent: (handler: (data: AgentEventPayload<AgentEvent>) => void) => () => void
   }
 }
@@ -237,7 +259,8 @@ export function createDesktopLocalBitsentryServices({
     globalVariables: {
       list: () => ipcInvoke<GlobalVariable[]>('globals:list', {}),
       create: (input: GlobalVariableInput) => ipcInvoke<GlobalVariable>('globals:create', input),
-      update: (id: string, patch: GlobalVariablePatch) => ipcInvoke<GlobalVariable | null>('globals:update', { id, patch }),
+      update: (id: string, patch: GlobalVariablePatch) =>
+        ipcInvoke<GlobalVariable | null>('globals:update', { id, patch }),
       delete: (id: string) => ipcInvoke<{ deleted: boolean }>('globals:delete', { id }),
     },
 
@@ -246,7 +269,10 @@ export function createDesktopLocalBitsentryServices({
       create: (input: CreateErrorSourceInput) => ipcInvoke<ErrorSourceRow>('errorSources:create', input),
       update: (input: UpdateErrorSourceInput) => voidIpc('errorSources:update', input),
       delete: (id: string) => voidIpc('errorSources:delete', { id }),
-      async sync(id: string, options: { logLevelThreshold: LogLevelThreshold; syncEnabled: boolean }): Promise<ErrorSourceSyncResult> {
+      async sync(
+        id: string,
+        options: { logLevelThreshold: LogLevelThreshold; syncEnabled: boolean },
+      ): Promise<ErrorSourceSyncResult> {
         await ipcInvoke('errorSources:update', { id, ...options })
         return ipcInvoke<ErrorSourceSyncResult>('errorSources:triggerSync', { id })
       },
@@ -256,30 +282,52 @@ export function createDesktopLocalBitsentryServices({
       list: () => ipcInvoke<{ data: PluginDescriptor[] }>('plugins:list', {}).then((response) => response.data),
       get: (pluginId: string) => ipcInvoke<PluginDescriptor | null>('plugins:get', { pluginId }),
       listAvailable: (indexUrl?: string) =>
-        ipcInvoke<{ indexUrl: string; data: AvailablePlugin[] }>('plugins:listAvailable', indexUrl === undefined ? {} : { indexUrl })
-          .then((response) => ({ indexUrl: response.indexUrl, data: response.data })),
+        ipcInvoke<{ indexUrl: string; data: AvailablePlugin[] }>(
+          'plugins:listAvailable',
+          indexUrl === undefined ? {} : { indexUrl },
+        ).then((response) => ({ indexUrl: response.indexUrl, data: response.data })),
       installFromIndex: (name: string, indexUrl?: string) =>
-        ipcInvoke<PluginInstallSummary>('plugins:installFromIndex', indexUrl === undefined ? { name } : { name, indexUrl }),
-      installFromArtifact: (artifactBase64: string) => ipcInvoke<PluginInstallSummary>('plugins:installFromArtifact', { artifactBase64 }),
+        ipcInvoke<PluginInstallSummary>(
+          'plugins:installFromIndex',
+          indexUrl === undefined ? { name } : { name, indexUrl },
+        ),
+      installFromArtifact: (artifactBase64: string) =>
+        ipcInvoke<PluginInstallSummary>('plugins:installFromArtifact', { artifactBase64 }),
       selectResource: (resource: IntegrationResource, selected: boolean) =>
-        voidIpc('plugins:selectResource', { threadId: resource.threadId, connectionId: resource.connectionId, resourceType: resource.resourceType, externalId: resource.externalId, selected }),
+        voidIpc('plugins:selectResource', {
+          threadId: resource.threadId,
+          connectionId: resource.connectionId,
+          resourceType: resource.resourceType,
+          externalId: resource.externalId,
+          selected,
+        }),
       refreshResource: (input: LinkedResourceInput) =>
-        voidIpc('plugins:refreshResource', { threadId: input.threadId, connectionId: input.connectionId, resourceType: input.resourceType, externalId: input.externalId }),
+        voidIpc('plugins:refreshResource', {
+          threadId: input.threadId,
+          connectionId: input.connectionId,
+          resourceType: input.resourceType,
+          externalId: input.externalId,
+        }),
       listResources: (threadId: string) => ipcInvoke<IntegrationResource[]>('plugins:listResources', { threadId }),
       renewOperation: (threadId: string, id: string) => voidIpc('plugins:renewOperation', { threadId, id }),
       reconcileOperation: (threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string) =>
         voidIpc('plugins:reconcileOperation', { threadId, id, applied, confirmed, externalId }),
       listOperations: (threadId: string) => ipcInvoke<IntegrationOperation[]>('plugins:listOperations', { threadId }),
-      approveOperation: (threadId: string, id: string, closeRequested: boolean) => voidIpc('plugins:approveOperation', { threadId, id, closeRequested }),
+      approveOperation: (threadId: string, id: string, closeRequested: boolean) =>
+        voidIpc('plugins:approveOperation', { threadId, id, closeRequested }),
       cancelOperation: (threadId: string, id: string) => voidIpc('plugins:cancelOperation', { threadId, id }),
-      getCustomerReportIntake: (threadId: string) => ipcInvoke<CustomerReportIntake | null>('plugins:getCustomerReportIntake', { threadId }),
-      answerCustomerReportIntake: (input: CustomerReportIntakeAnswerInput) => ipcInvoke<CustomerReportIntakeResult>('plugins:answerCustomerReportIntake', input),
-      dismissCustomerReportIntake: (input: CustomerReportIntakeDismissInput) => ipcInvoke<CustomerReportIntake>('plugins:dismissCustomerReportIntake', input),
+      getCustomerReportIntake: (threadId: string) =>
+        ipcInvoke<CustomerReportIntake | null>('plugins:getCustomerReportIntake', { threadId }),
+      answerCustomerReportIntake: (input: CustomerReportIntakeAnswerInput) =>
+        ipcInvoke<CustomerReportIntakeResult>('plugins:answerCustomerReportIntake', input),
+      dismissCustomerReportIntake: (input: CustomerReportIntakeDismissInput) =>
+        ipcInvoke<CustomerReportIntake>('plugins:dismissCustomerReportIntake', input),
       listConnections: () => ipcInvoke<IntegrationConnection[]>('plugins:listConnections', {}),
       saveConnection: (input: IntegrationConnectionInput) => voidIpc('plugins:saveConnection', input),
       removeConnection: (id: string) => voidIpc('plugins:removeConnection', { id }),
       getStoredAuth: (pluginId: string) => ipcInvoke<JsonObject>('plugins:getStoredAuth', { pluginId }),
-      updateStoredAuth: (pluginId: string, auth: JsonObject) => ipcInvoke<JsonObject>('plugins:updateStoredAuth', { pluginId, auth }),
+      updateStoredAuth: (pluginId: string, auth: JsonObject) =>
+        ipcInvoke<JsonObject>('plugins:updateStoredAuth', { pluginId, auth }),
       clearStoredAuth: (pluginId: string) => voidIpc('plugins:clearStoredAuth', { pluginId }),
       execute: (input: { pluginId: string; actionId: string; auth?: JsonObject; input?: JsonObject }) =>
         ipcInvoke<PluginActionExecutionResult>('plugins:execute', input),
@@ -339,21 +387,34 @@ export function createDesktopLocalBitsentryServices({
       updateMetadata: (id, metadata) => ipcInvoke<RunbookRecord>('runbooks:updateMeta', { id, ...metadata }),
       updateActions: (id, actions) => ipcInvoke<RunbookRecord>('runbooks:updateActions', { runbookId: id, actions }),
       saveAction: (id: string, action: RunbookActionRecord, sortOrder?: number) =>
-        ipcInvoke<RunbookRecord>('runbooks:saveAction', { runbookId: id, action: sortOrder === undefined ? action : { ...action, sortOrder } }),
-      deleteAction: (id: string, actionId: string) => ipcInvoke<RunbookRecord>('runbooks:deleteAction', { runbookId: id, actionId }),
-      reorderActions: (id: string, actionIdsInOrder: string[]) => ipcInvoke<RunbookRecord>('runbooks:reorderActions', { runbookId: id, actionIdsInOrder }),
+        ipcInvoke<RunbookRecord>('runbooks:saveAction', {
+          runbookId: id,
+          action: sortOrder === undefined ? action : { ...action, sortOrder },
+        }),
+      deleteAction: (id: string, actionId: string) =>
+        ipcInvoke<RunbookRecord>('runbooks:deleteAction', { runbookId: id, actionId }),
+      reorderActions: (id: string, actionIdsInOrder: string[]) =>
+        ipcInvoke<RunbookRecord>('runbooks:reorderActions', { runbookId: id, actionIdsInOrder }),
       delete: (id: string) => ipcInvoke('runbooks:delete', { id }).then(() => ({ deleted: true })),
       exportContext: (id: string) => ipcInvoke<RunbookContextV1>('runbooks:exportContext', { id }),
-      exportRunbooks: (input: { ids: string[]; includeGlobals?: boolean }) => ipcInvoke<RunbookExportArtifactV1>('runbooks:export', input),
-      importRunbooks: (input: { artifact: RunbookExportArtifactV1; options?: RunbookImportOptions }) => ipcInvoke<RunbookImportSummary>('runbooks:import', input),
+      exportRunbooks: (input: { ids: string[]; includeGlobals?: boolean }) =>
+        ipcInvoke<RunbookExportArtifactV1>('runbooks:export', input),
+      importRunbooks: (input: { artifact: RunbookExportArtifactV1; options?: RunbookImportOptions }) =>
+        ipcInvoke<RunbookImportSummary>('runbooks:import', input),
       listTelemetryNeeds: () => Promise.resolve([]),
       execute: (input) => ipcInvoke<{ executionId: string; resultId: string }>('runbooks:execute', input),
-      continueDiagnosis: () => Promise.reject(new Error('Continuing diagnosis runbooks is not available in desktop local mode.')),
-      getExecution: (executionId: string) => ipcInvoke<RunbookExecutionRecord | null>('runbooks:getExecution', { executionId }),
+      continueDiagnosis: () =>
+        Promise.reject(new Error('Continuing diagnosis runbooks is not available in desktop local mode.')),
+      getExecution: (executionId: string) =>
+        ipcInvoke<RunbookExecutionRecord | null>('runbooks:getExecution', { executionId }),
       listExecutions(filters = {}) {
         const results = readStoredRunResultRecords() as RunbookResultRecord[]
         const filtered = results
-          .filter((result) => (filters.status === undefined || result.status === filters.status) && (filters.runbookId === undefined || result.runbookId === filters.runbookId))
+          .filter(
+            (result) =>
+              (filters.status === undefined || result.status === filters.status) &&
+              (filters.runbookId === undefined || result.runbookId === filters.runbookId),
+          )
           .sort((left, right) => new Date(right.startedAt).getTime() - new Date(left.startedAt).getTime())
         const offset = filters.offset ?? 0
         const limit = filters.limit ?? 50
@@ -367,7 +428,8 @@ export function createDesktopLocalBitsentryServices({
         return this.listExecutions(filters)
       },
       getLinkedTelemetryExecution: () => Promise.resolve(null),
-      cancelExecution: (executionId: string) => ipcInvoke('runbooks:cancelExecution', { executionId }).then(() => ({ cancelled: true })),
+      cancelExecution: (executionId: string) =>
+        ipcInvoke('runbooks:cancelExecution', { executionId }).then(() => ({ cancelled: true })),
       onExecutionEvent: (handler) => subscribeToFullExecutions(
         (onEvent) => getDesktopBridge().runbooks.onExecutionEvent(onEvent),
         (executionId) => ipcInvoke<RunbookExecutionRecord | null>('runbooks:getExecution', { executionId }),

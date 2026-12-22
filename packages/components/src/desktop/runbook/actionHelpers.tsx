@@ -37,11 +37,46 @@ export const ACTION_TYPES = [
 export type SupportedActionType = (typeof ACTION_TYPES)[number];
 
 export const ACTION_META: Record<SupportedActionType, ActionMeta> = {
-  shell: { labelKey: "runbooks.runbook.actionTypeShell", icon: Terminal, badgeCls: MUTED_BADGE_CLASS, placeholderKey: "runbooks.runbook.exampleRunBackupScript", fieldLabelKey: "runbooks.runbook.command", fieldPlaceholderKey: "runbooks.runbook.fetchLogsPlaceholder" },
-  llm: { labelKey: "runbooks.runbook.actionTypeAi", icon: Bot, badgeCls: MUTED_BADGE_CLASS, placeholderKey: "runbooks.runbook.exampleAnalyzeTheOutput", fieldLabelKey: "runbooks.runbook.prompt", fieldPlaceholderKey: "runbooks.runbook.analyzeErrorsPlaceholder" },
-  http: { labelKey: "runbooks.runbook.actionTypeHttp", icon: Globe, badgeCls: MUTED_BADGE_CLASS, placeholderKey: "runbooks.runbook.exampleFetchApiData", fieldLabelKey: "runbooks.runbook.url", fieldPlaceholderKey: "runbooks.runbook.apiEndpointPlaceholder" },
-  plugin: { labelKey: "runbooks.runbook.actionTypePlugin", icon: Puzzle, badgeCls: MUTED_BADGE_CLASS, placeholderKey: "runbooks.runbook.exampleQueryGitHubIssues", fieldLabelKey: "runbooks.runbook.pluginAction", fieldPlaceholderKey: "runbooks.runbook.selectAPluginAction" },
-  external_source: { labelKey: "runbooks.runbook.actionTypeExternalSource", icon: AlertCircle, badgeCls: MUTED_BADGE_CLASS, placeholderKey: "runbooks.runbook.exampleSearchRecentErrors", fieldLabelKey: "runbooks.runbook.query", fieldPlaceholderKey: "runbooks.runbook.isUnresolvedLevelError" },
+  shell: {
+    labelKey: "runbooks.runbook.actionTypeShell",
+    icon: Terminal,
+    badgeCls: MUTED_BADGE_CLASS,
+    placeholderKey: "runbooks.runbook.exampleRunBackupScript",
+    fieldLabelKey: "runbooks.runbook.command",
+    fieldPlaceholderKey: "runbooks.runbook.fetchLogsPlaceholder",
+  },
+  llm: {
+    labelKey: "runbooks.runbook.actionTypeAi",
+    icon: Bot,
+    badgeCls: MUTED_BADGE_CLASS,
+    placeholderKey: "runbooks.runbook.exampleAnalyzeTheOutput",
+    fieldLabelKey: "runbooks.runbook.prompt",
+    fieldPlaceholderKey: "runbooks.runbook.analyzeErrorsPlaceholder",
+  },
+  http: {
+    labelKey: "runbooks.runbook.actionTypeHttp",
+    icon: Globe,
+    badgeCls: MUTED_BADGE_CLASS,
+    placeholderKey: "runbooks.runbook.exampleFetchApiData",
+    fieldLabelKey: "runbooks.runbook.url",
+    fieldPlaceholderKey: "runbooks.runbook.apiEndpointPlaceholder",
+  },
+  plugin: {
+    labelKey: "runbooks.runbook.actionTypePlugin",
+    icon: Puzzle,
+    badgeCls: MUTED_BADGE_CLASS,
+    placeholderKey: "runbooks.runbook.exampleQueryGitHubIssues",
+    fieldLabelKey: "runbooks.runbook.pluginAction",
+    fieldPlaceholderKey: "runbooks.runbook.selectAPluginAction",
+  },
+  external_source: {
+    labelKey: "runbooks.runbook.actionTypeExternalSource",
+    icon: AlertCircle,
+    badgeCls: MUTED_BADGE_CLASS,
+    placeholderKey: "runbooks.runbook.exampleSearchRecentErrors",
+    fieldLabelKey: "runbooks.runbook.query",
+    fieldPlaceholderKey: "runbooks.runbook.isUnresolvedLevelError",
+  },
 };
 
 const ACTION_TYPE_SET = new Set<SupportedActionType>(ACTION_TYPES);
@@ -113,7 +148,8 @@ function summarizePluginAction(
 ): string {
   const hasPlugin = action.pluginId !== undefined && action.pluginId.length > 0;
   const selectedPlugin = hasPlugin ? pluginDescriptors.find((plugin) => plugin.id === action.pluginId) : undefined;
-  const pluginLabel = hasPlugin ? (selectedPlugin?.name ?? action.pluginId ?? "") : t("runbooks.runbook.noPluginSelected");
+  const pluginLabel =
+    hasPlugin ? (selectedPlugin?.name ?? action.pluginId ?? "") : t("runbooks.runbook.noPluginSelected");
   const selectedAction = selectedPlugin?.actions.find((item) => item.id === action.pluginActionId);
   let actionLabel = t("runbooks.runbook.noPluginActionSelected");
   if (selectedAction !== undefined) actionLabel = selectedAction.title;
@@ -172,7 +208,12 @@ export function TypeBadge({ type }: { type: RunbookActionType }) {
   const { t } = useTranslation();
   const { labelKey, icon: Icon, badgeCls } = getActionMeta(type);
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded border px-1.5 py-px text-xs font-medium leading-4", badgeCls)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded border px-1.5 py-px text-xs font-medium leading-4",
+        badgeCls,
+      )}
+    >
       <Icon size={11} aria-hidden="true" />
       {t(labelKey)}
     </span>
@@ -191,7 +232,12 @@ function hasValidLlmModel(action: RunbookActionRecord, llmModelOptions: Readonly
   if (/^\{\{[^{}]+\}\}$/.test(model)) return true;
   const resolved = action.llmProviderKey === undefined ? resolveCatalogModel(model) : resolveCatalogModelForProvider(action.llmProviderKey, model);
   if (resolved === undefined) {
-    return action.llmProviderKey !== undefined && llmModelOptions.some((option) => option.providerKey === action.llmProviderKey && option.modelId === model);
+    return (
+      action.llmProviderKey !== undefined &&
+      llmModelOptions.some(
+        (option) => option.providerKey === action.llmProviderKey && option.modelId === model,
+      )
+    );
   }
   return action.llmProviderKey === undefined || action.llmProviderKey === resolved.providerKey;
 }
@@ -203,13 +249,20 @@ export function canPersistRunbookAction(
   llmModelOptions: ReadonlyArray<LlmModelOption> = [],
 ): boolean {
   if (action.title.trim().length === 0) return false;
-  if (action.type === "external_source" && ((action.query?.trim() ?? "").length === 0 || !validErrorSourceIds.has(action.sourceId ?? ""))) {
+  if (
+    action.type === "external_source" &&
+    ((action.query?.trim() ?? "").length === 0 || !validErrorSourceIds.has(action.sourceId ?? ""))
+  ) {
     return false;
   }
   if (action.type === "plugin") {
     const pluginId = action.pluginId?.trim() ?? "";
     const pluginActionId = action.pluginActionId?.trim() ?? "";
-    if (pluginId.length === 0 || pluginActionId.length === 0 || validPluginActionIdsByPluginId.get(pluginId)?.has(pluginActionId) !== true) {
+    if (
+      pluginId.length === 0 ||
+      pluginActionId.length === 0 ||
+      validPluginActionIdsByPluginId.get(pluginId)?.has(pluginActionId) !== true
+    ) {
       return false;
     }
   }
@@ -218,8 +271,18 @@ export function canPersistRunbookAction(
     validateRunbookLogFilterConfig(action.logFilter).length === 0;
 }
 
-export function reorderRunbookActions(actions: RunbookActionRecord[], initialIndex: number, index: number): RunbookActionRecord[] | null {
-  if (initialIndex === index || initialIndex < 0 || initialIndex >= actions.length || index < 0 || index >= actions.length) {
+export function reorderRunbookActions(
+  actions: RunbookActionRecord[],
+  initialIndex: number,
+  index: number,
+): RunbookActionRecord[] | null {
+  if (
+    initialIndex === index ||
+    initialIndex < 0 ||
+    initialIndex >= actions.length ||
+    index < 0 ||
+    index >= actions.length
+  ) {
     return null;
   }
   const next = actions.slice();
@@ -233,7 +296,12 @@ export function getRunbookCollapsedActionTitle(action: RunbookActionRecord, t: T
   return <span className="font-normal text-muted-foreground/50">{t("runbooks.runbook.untitledAction")}</span>;
 }
 
-function getSourceHelpText(isMissingErrorSource: boolean, errorSourcesLoading: boolean, errorSourceCount: number, t: TranslationFn): string {
+function getSourceHelpText(
+  isMissingErrorSource: boolean,
+  errorSourcesLoading: boolean,
+  errorSourceCount: number,
+  t: TranslationFn,
+): string {
   if (isMissingErrorSource) return t("runbooks.runbook.thePreviouslySelectedSourceNo");
   if (errorSourcesLoading) return t("runbooks.runbook.loadingExistingConnectionsFromSettings");
   if (errorSourceCount === 0) return t("runbooks.runbook.addAnExternalSourceInSettings");
@@ -248,7 +316,9 @@ function getLlmProviderHint(
 ): string {
   if (selectableLlmProviderCount === 0) return t("runbooks.runbook.noConfiguredAiProvidersAre");
   if (llmProviderKey !== undefined) {
-    return t("runbooks.runbook.thisModelWillRunOn", { provider: llmProviderLabelsByKey[llmProviderKey] ?? llmProviderKey });
+    return t("runbooks.runbook.thisModelWillRunOn", {
+      provider: llmProviderLabelsByKey[llmProviderKey] ?? llmProviderKey,
+    });
   }
   return t("runbooks.runbook.ifThisMatchesAConfigured");
 }
@@ -267,10 +337,19 @@ export function getRunbookActionRenderState(input: {
 }): RunbookActionRenderState {
   const { action, t } = input;
   const hasSelectedErrorSource = typeof action.sourceId === "string" && input.validErrorSourceIds.has(action.sourceId);
-  const isMissingErrorSource = action.type === "external_source" && typeof action.sourceId === "string" && action.sourceId.length > 0 && !hasSelectedErrorSource;
+  const isMissingErrorSource =
+    action.type === "external_source" &&
+    typeof action.sourceId === "string" &&
+    action.sourceId.length > 0 &&
+    !hasSelectedErrorSource;
   const logFilterSample = input.logFilterSamples[action.id] ?? "";
   const isGetHttpMethod = (action.method ?? "GET") === "GET";
-  const llmProviderHint = getLlmProviderHint(input.selectableLlmProviderCount, action.llmProviderKey, input.llmProviderLabelsByKey, t);
+  const llmProviderHint = getLlmProviderHint(
+    input.selectableLlmProviderCount,
+    action.llmProviderKey,
+    input.llmProviderLabelsByKey,
+    t,
+  );
   const sourceHelpText = getSourceHelpText(isMissingErrorSource, input.errorSourcesLoading, input.errorSourceCount, t);
 
   let sourcePlaceholderText = t("runbooks.runbooks.selectAnExternalSource");
@@ -289,14 +368,18 @@ export function getRunbookActionRenderState(input: {
     headers: action.headers ?? [],
     isGetHttpMethod,
     httpBodyValue: isGetHttpMethod ? "" : (action.body ?? ""),
-    httpBodyPlaceholder: t(isGetHttpMethod ? "runbooks.runbook.getRequestsDoNotSend" : "runbooks.runbook.optionalRequestBody"),
+    httpBodyPlaceholder: t(
+      isGetHttpMethod ? "runbooks.runbook.getRequestsDoNotSend" : "runbooks.runbook.optionalRequestBody",
+    ),
     sourceSelectValue: isMissingErrorSource ? MISSING_SOURCE_SELECT_VALUE : (action.sourceId ?? ""),
     sourceSelectClass: isMissingErrorSource ? "border-destructive/40" : "border-border focus:border-primary/50",
     sourceHelpClass: isMissingErrorSource ? "text-destructive" : "text-muted-foreground/60",
     sourceHelpText,
     sourcePlaceholderText,
     parameters: action.parameters ?? [],
-    logFilterToggleText: t(action.logFilter !== undefined ? "runbooks.runbook.removeFilter" : "runbooks.runbook.addFilter"),
+    logFilterToggleText: t(
+      action.logFilter !== undefined ? "runbooks.runbook.removeFilter" : "runbooks.runbook.addFilter",
+    ),
     collapsedActionTitle: getRunbookCollapsedActionTitle(action, t),
   };
 }

@@ -16,9 +16,31 @@ const DEMO_EXECUTION: RunbookExecutionRecord = {
   completedAt: "2026-01-01T09:00:42.000Z",
   parameterValues: { host: "db-prod-03" },
   steps: [
-    { actionId: "step-1", order: 0, type: "shell", title: "Capture active HTTPS sessions", status: "completed", output: 'ESTAB 0 0 10.0.2.15:52412 198.51.100.44:443 users:(("vector",pid=812,fd=18))' },
-    { actionId: "step-2", order: 1, type: "http", title: "Fetch asset inventory metadata", status: "completed", output: '{"asset":"db-prod-03","owner":"platform-observability","environment":"prod"}' },
-    { actionId: "step-3", order: 2, type: "llm", title: "Summarize the findings", status: "completed", output: "The traffic came from `vector-agent`, not the database itself. A recent observability config change pointed the shipper at an external collector. Restore the internal sink, then confirm egress to the external hostname is blocked." },
+    {
+      actionId: "step-1",
+      order: 0,
+      type: "shell",
+      title: "Capture active HTTPS sessions",
+      status: "completed",
+      output: 'ESTAB 0 0 10.0.2.15:52412 198.51.100.44:443 users:(("vector",pid=812,fd=18))',
+    },
+    {
+      actionId: "step-2",
+      order: 1,
+      type: "http",
+      title: "Fetch asset inventory metadata",
+      status: "completed",
+      output: '{"asset":"db-prod-03","owner":"platform-observability","environment":"prod"}',
+    },
+    {
+      actionId: "step-3",
+      order: 2,
+      type: "llm",
+      title: "Summarize the findings",
+      status: "completed",
+      output:
+        "The traffic came from `vector-agent`, not the database itself. A recent observability config change pointed the shipper at an external collector. Restore the internal sink, then confirm egress to the external hostname is blocked.",
+    },
   ],
 };
 
@@ -47,7 +69,15 @@ export default function TourResultsPreview() {
       runbookFilter={null}
       showHistory={false}
       list={{ runs: [DEMO_RUN], isLoading: false, error: null, onRetry: ignore }}
-      execution={{ record: DEMO_EXECUTION, summary: DEMO_RUN, isLoading: false, error: null, onRetry: async () => { await Promise.resolve(); } }}
+      execution={{
+        record: DEMO_EXECUTION,
+        summary: DEMO_RUN,
+        isLoading: false,
+        error: null,
+        onRetry: async () => {
+          await Promise.resolve();
+        },
+      }}
       cancel={{ pending: false, onCancel: ignore }}
       formatDateTime={(iso) => dateTime(iso)}
       onOpenRun={ignore}

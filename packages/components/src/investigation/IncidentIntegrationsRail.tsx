@@ -232,7 +232,9 @@ class PolledRowsStore<T> {
   };
 
   resetBackoff = (refreshIfStale = false): void => {
-    const wasBackedOff = this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED || (this.armedDelayMs !== undefined && this.armedDelayMs > this.intervalMs);
+    const wasBackedOff =
+      this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED ||
+      (this.armedDelayMs !== undefined && this.armedDelayMs > this.intervalMs);
     this.unchangedPolls = 0;
     if (this.listeners.size === 0 || isPageHidden()) return;
     this.rearmIfSlowerThanBase();

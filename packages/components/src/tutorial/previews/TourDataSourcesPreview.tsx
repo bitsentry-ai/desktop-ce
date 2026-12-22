@@ -16,7 +16,12 @@ export default function TourDataSourcesPreview() {
                 <h1 className="text-lg font-semibold text-foreground">Plugins</h1>
                 <p className="text-sm text-muted-foreground">Connect telemetry providers that Runbooks can query.</p>
               </div>
-              <button data-tour="data-sources-add-source" className="rounded-md border border-border px-3 py-1.5 text-xs font-medium">Install Plugin</button>
+              <button
+                data-tour="data-sources-add-source"
+                className="rounded-md border border-border px-3 py-1.5 text-xs font-medium"
+              >
+                Install Plugin
+              </button>
             </div>
 
             <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
@@ -30,7 +35,13 @@ export default function TourDataSourcesPreview() {
                   {PROVIDER_CARDS.map((provider) => {
                     const selected = provider === "GitHub Issues";
                     return (
-                      <button key={provider} className={cn("flex flex-col items-center gap-2 rounded-lg border p-3 text-sm transition-colors", selected ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-border bg-card")}>
+                      <button
+                        key={provider}
+                        className={cn(
+                          "flex flex-col items-center gap-2 rounded-lg border p-3 text-sm transition-colors",
+                          selected ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-border bg-card",
+                        )}
+                      >
                         <DatabaseZap size={26} className={selected ? "text-primary" : "text-muted-foreground"} />
                         <span className="font-medium">{provider}</span>
                       </button>
@@ -46,7 +57,9 @@ export default function TourDataSourcesPreview() {
                   <TourField label="Repositories" value="monorepo, runbooks" />
                 </div>
                 <div className="flex justify-end">
-                  <button className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">Connect Source</button>
+                  <button className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+                    Connect Source
+                  </button>
                 </div>
               </div>
             </div>
@@ -56,9 +69,13 @@ export default function TourDataSourcesPreview() {
             <div className="mb-4 flex items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-semibold text-foreground">Runbook Action</h2>
-                <p className="text-sm text-muted-foreground">Reference the connected source from an External Source action.</p>
+                <p className="text-sm text-muted-foreground">
+                  Reference the connected source from an External Source action.
+                </p>
               </div>
-              <button className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground"><Play size={14} /></button>
+              <button className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                <Play size={14} />
+              </button>
             </div>
 
             <div className="rounded-xl border border-primary/40 bg-card px-4 py-4 shadow-sm">
@@ -78,11 +95,21 @@ export default function TourDataSourcesPreview() {
                   value={"environment:${globals.environment} host:{{host}} level:error"}
                   muted
                   mono
-                  help={<p className="text-[11px] text-muted-foreground">Mix Global Variables with runtime parameters to reuse the same Runbook across environments and hosts.</p>}
+                  help={
+                    <p className="text-[11px] text-muted-foreground">
+                      Mix Global Variables with runtime parameters to reuse the same Runbook across environments and
+                      hosts.
+                    </p>
+                  }
                 />
               </div>
               <div className="mt-4 flex justify-end">
-                <button className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"><Check size={11} />Done</button>
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                >
+                  <Check size={11} />
+                  Done
+                </button>
               </div>
             </div>
           </section>

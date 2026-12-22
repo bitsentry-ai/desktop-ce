@@ -23,7 +23,12 @@ import { PluginsSettingsSection } from "../settings/PluginsSettingsSection";
 import { GlobalVariablesSettingsSection } from "../settings/GlobalVariablesSettingsSection";
 import { TelemetrySection } from "../settings/TelemetrySection";
 import { UpdateSettingsSection } from "../settings/UpdateSettingsSection";
-import { scrollSettingsTarget, settingsDescriptionClass, settingsLabelClass, settingsPageTitleClass } from "../settings/SettingsRow";
+import {
+  scrollSettingsTarget,
+  settingsDescriptionClass,
+  settingsLabelClass,
+  settingsPageTitleClass,
+} from "../settings/SettingsRow";
 import { SettingsSectionNav, type SettingsSectionNavItem } from "../settings/SettingsSectionNav";
 import { HelpSection } from "../tutorial/HelpSection";
 import { useToast } from "../hooks/use-toast";
@@ -114,7 +119,10 @@ async function resetDesktopDatabase({
     }
     await desktopApi.database.reset();
     captureDesktopAnalyticsEvent("desktop_database_reset_confirmed");
-    toast({ title: t("settings.appSettings.databaseReset"), description: t("settings.appSettings.localSqliteDataWasReset") });
+    toast({
+      title: t("settings.appSettings.databaseReset"),
+      description: t("settings.appSettings.localSqliteDataWasReset"),
+    });
     setIsResetDialogOpen(false);
     setResetConfirmationText("");
     window.localStorage.clear();
@@ -168,7 +176,8 @@ export function DesktopAppSettingsScaffold({
   ];
   const sectionIds = sections.map((section) => section.id);
   const targetId = location.hash.length === 0 ? "" : decodeURIComponent(location.hash.slice(1));
-  const activeId = sectionIds.includes(targetId) ? targetId : (NESTED_HASH_SECTIONS.get(targetId) ?? sectionIds[0] ?? "appearance");
+  const activeId =
+    sectionIds.includes(targetId) ? targetId : (NESTED_HASH_SECTIONS.get(targetId) ?? sectionIds[0] ?? "appearance");
 
   const selectSection = (id: string) => {
     void navigate({ pathname: location.pathname, hash: `#${id}` });
@@ -176,8 +185,11 @@ export function DesktopAppSettingsScaffold({
   };
 
   const handleResetDatabaseDialogChange = (open: boolean) => {
-    if (open) captureDesktopAnalyticsEvent("desktop_database_reset_requested");
-    else if (isResetDialogOpen && !isResettingDatabase) captureDesktopAnalyticsEvent("desktop_database_reset_cancelled");
+    if (open) {
+      captureDesktopAnalyticsEvent("desktop_database_reset_requested");
+    } else if (isResetDialogOpen && !isResettingDatabase) {
+      captureDesktopAnalyticsEvent("desktop_database_reset_cancelled");
+    }
     setIsResetDialogOpen(open);
     if (!open && !isResettingDatabase) setResetConfirmationText("");
   };
@@ -189,8 +201,13 @@ export function DesktopAppSettingsScaffold({
     [
       "appearance",
       <section id="appearance" className="scroll-mt-24">
-        <SectionHeader title={t("navigation.navbar.appearance")} description={t("settings.appSettings.themeLanguageAndConnectionStatus")} />
-        <AppearanceSettingsSection extraRows={<UpdateSettingsSection mode="row" scrollOnMount={targetId === "updates"} />} />
+        <SectionHeader
+          title={t("navigation.navbar.appearance")}
+          description={t("settings.appSettings.themeLanguageAndConnectionStatus")}
+        />
+        <AppearanceSettingsSection
+          extraRows={<UpdateSettingsSection mode="row" scrollOnMount={targetId === "updates"} />}
+        />
       </section>,
     ],
     ["plugins", <PluginsSettingsSection id="plugins" />],
@@ -218,7 +235,10 @@ export function DesktopAppSettingsScaffold({
     [
       "help",
       <section id="help" data-tour={helpSectionTourMarker} className="scroll-mt-24">
-        <SectionHeader title={t("settings.appSettings.help")} description={t("settings.appSettings.guidedToursAndOnboardingWalkthroughs")} />
+        <SectionHeader
+          title={t("settings.appSettings.help")}
+          description={t("settings.appSettings.guidedToursAndOnboardingWalkthroughs")}
+        />
         <HelpSection navigate={(path) => { void navigate(path); }} />
       </section>,
     ],
@@ -226,7 +246,10 @@ export function DesktopAppSettingsScaffold({
     [
       "danger-zone",
       <section id="danger-zone" className="scroll-mt-24">
-        <SectionHeader title={t("settings.appSettings.dangerZone")} description={t("settings.appSettings.irreversibleLocalResetActions")} />
+        <SectionHeader
+          title={t("settings.appSettings.dangerZone")}
+          description={t("settings.appSettings.irreversibleLocalResetActions")}
+        />
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
@@ -288,7 +311,9 @@ export function DesktopAppSettingsScaffold({
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">{t("settings.appSettings.thisResetsOnlyTheLocal")}</p>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-foreground">{t("settings.appSettings.confirmationPhrase")}</label>
+              <label className="mb-1.5 block text-sm font-medium text-foreground">
+                {t("settings.appSettings.confirmationPhrase")}
+              </label>
               <input
                 type="text"
                 value={resetConfirmationText}
@@ -301,7 +326,12 @@ export function DesktopAppSettingsScaffold({
             </div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => { handleResetDatabaseDialogChange(false); }} disabled={isResettingDatabase}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => { handleResetDatabaseDialogChange(false); }}
+              disabled={isResettingDatabase}
+            >
               {t("common.actions.cancel")}
             </Button>
             <Button
@@ -310,7 +340,12 @@ export function DesktopAppSettingsScaffold({
               className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => {
                 void resetDesktopDatabase({
-                  captureDesktopAnalyticsEvent, t, toast, setIsResetDialogOpen, setResetConfirmationText, setIsResettingDatabase,
+                  captureDesktopAnalyticsEvent,
+                  t,
+                  toast,
+                  setIsResetDialogOpen,
+                  setResetConfirmationText,
+                  setIsResettingDatabase,
                 });
               }}
               disabled={!isResetConfirmationValid || isResettingDatabase}

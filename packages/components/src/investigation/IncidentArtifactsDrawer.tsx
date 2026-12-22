@@ -11,7 +11,13 @@ import { useSourceActions } from "./IncidentIntegrationsRail";
 import { useOperationDecisions } from "./IntegrationActionsView";
 import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
 import { needsReview, type IntegrationDelivery } from "./IntegrationDeliveriesView";
-import { IntegrationSourcesView, deadlineLevelLabel, deadlineSummary, resourceKey, useExecutionPanelState } from "./IntegrationSourcesView";
+import {
+  IntegrationSourcesView,
+  deadlineLevelLabel,
+  deadlineSummary,
+  resourceKey,
+  useExecutionPanelState,
+} from "./IntegrationSourcesView";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
 import { OverlayDrawer } from "../ui/overlay-drawer";
 
@@ -21,7 +27,17 @@ const ERROR_BOX = "rounded-md border border-destructive/30 bg-destructive/10 px-
 
 const shownCount = (failed: boolean, count: number): number | undefined => (failed && count === 0 ? undefined : count);
 
-function FilterChip({ active, label, count, onSelect }: { active: boolean; label: string; count: number; onSelect: () => void }) {
+function FilterChip({
+  active,
+  label,
+  count,
+  onSelect,
+}: {
+  active: boolean;
+  label: string;
+  count: number;
+  onSelect: () => void;
+}) {
   return (
     <button
       type="button"
@@ -73,7 +89,11 @@ function SavedRunbookFooter({ threadId, disabled, active }: { threadId: string; 
       >
         <BookOpen size={14} aria-hidden="true" />
         <span className="flex-1">{t("incidents.artifactsPanel.runSavedRunbook")}</span>
-        <ChevronDown size={14} aria-hidden="true" className={cn("text-muted-foreground transition-transform", footerOpen && "rotate-180")} />
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className={cn("text-muted-foreground transition-transform", footerOpen && "rotate-180")}
+        />
       </button>
       <div id={footerId} hidden={!footerOpen} className="max-h-[50vh] overflow-y-auto px-5 pb-4 sm:px-6">
         <KnowledgeExecutionPanel threadId={threadId} disabled={disabled} active={active} hideTitle />
@@ -175,12 +195,38 @@ export default function IncidentArtifactsDrawer({
   const operationCard = (row: IntegrationOperation) => {
     if (operations === undefined) return null;
     const cardId = `operation:${row.id}`;
-    return <OperationCard key={row.id} row={row} open={cards.isOpen(cardId)} onToggle={() => { cards.toggle(cardId); }} disabled={disabled} decisions={decisions} service={operations} onRefresh={actions.refresh} />;
+    return (
+      <OperationCard
+        key={row.id}
+        row={row}
+        open={cards.isOpen(cardId)}
+        onToggle={() => {
+          cards.toggle(cardId);
+        }}
+        disabled={disabled}
+        decisions={decisions}
+        service={operations}
+        onRefresh={actions.refresh}
+      />
+    );
   };
   const deliveryCard = (row: IntegrationDelivery) => {
     if (deliveries === undefined) return null;
     const cardId = `delivery:${row.id}`;
-    return <DeliveryItemCard key={row.id} row={row} open={cards.isOpen(cardId)} onToggle={() => { cards.toggle(cardId); }} threadId={threadId} disabled={disabled} service={deliveries} onRefresh={deliveryRows.refresh} />;
+    return (
+      <DeliveryItemCard
+        key={row.id}
+        row={row}
+        open={cards.isOpen(cardId)}
+        onToggle={() => {
+          cards.toggle(cardId);
+        }}
+        threadId={threadId}
+        disabled={disabled}
+        service={deliveries}
+        onRefresh={deliveryRows.refresh}
+      />
+    );
   };
 
   return (
@@ -190,7 +236,14 @@ export default function IncidentArtifactsDrawer({
           <h2 className="text-lg font-semibold leading-7 tracking-[-0.015em]">{title}</h2>
           <p className="truncate text-[13px] text-muted-foreground">
             {t("incidents.artifactsPanel.itemCount", { count: total })}
-            {needYou > 0 && <>{" · "}<span className="font-medium text-primary">{t("incidents.artifactsPanel.needYou", { count: needYou })}</span></>}
+            {needYou > 0 && (
+              <>
+                {" · "}
+                <span className="font-medium text-primary">
+                  {t("incidents.artifactsPanel.needYou", { count: needYou })}
+                </span>
+              </>
+            )}
           </p>
         </div>
         <button
@@ -204,17 +257,41 @@ export default function IncidentArtifactsDrawer({
       </div>
 
       {!runbooksOnly && (
-        <div role="group" aria-label={t("incidents.artifactsPanel.filters")} className="flex flex-wrap gap-1.5 border-b border-border px-5 pb-4 sm:px-6">
-          <FilterChip active={everything} label={t("incidents.artifactsPanel.filterAll")} count={total} onSelect={() => { onFilterChange("all"); }} />
-          {categories.filter((category) => category.count > 0 || category.key === filter).map((category) => (
-            <FilterChip key={category.key} active={filter === category.key} label={category.label} count={category.count} onSelect={() => { onFilterChange(category.key); }} />
-          ))}
+        <div
+          role="group"
+          aria-label={t("incidents.artifactsPanel.filters")}
+          className="flex flex-wrap gap-1.5 border-b border-border px-5 pb-4 sm:px-6"
+        >
+          <FilterChip
+            active={everything}
+            label={t("incidents.artifactsPanel.filterAll")}
+            count={total}
+            onSelect={() => {
+              onFilterChange("all");
+            }}
+          />
+          {categories
+            .filter((category) => category.count > 0 || category.key === filter)
+            .map((category) => (
+              <FilterChip
+                key={category.key}
+                active={filter === category.key}
+                label={category.label}
+                count={category.count}
+                onSelect={() => {
+                  onFilterChange(category.key);
+                }}
+              />
+            ))}
         </div>
       )}
 
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 py-5 sm:px-6">
         {everything && needYou > 0 && (
-          <section aria-label={t("incidents.artifactsPanel.needsYouTitle")} className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3">
+          <section
+            aria-label={t("incidents.artifactsPanel.needsYouTitle")}
+            className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3"
+          >
             <h3 className="flex items-center gap-1.5 px-1 text-sm font-semibold text-primary">
               <AlertTriangle size={14} aria-hidden="true" />
               {t("incidents.artifactsPanel.needsYouTitle")}
@@ -257,41 +334,92 @@ export default function IncidentArtifactsDrawer({
                 title={run.title}
                 actionLabel={t("incidents.artifactsPanel.viewRun")}
                 onAction={() => { runbookResults.selectRun(run.key); scrollToRunbooks(); }}
-                subtitle={t("common.incidentArtifactsRail.stepsComplete", { completed: run.completedSteps, total: run.totalSteps })}
-                badge={<span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive">{t("common.incidentArtifactsRail.status.failed")}</span>}
+                subtitle={t("common.incidentArtifactsRail.stepsComplete", {
+                  completed: run.completedSteps,
+                  total: run.totalSteps,
+                })}
+                badge={
+                  <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive">
+                    {t("common.incidentArtifactsRail.status.failed")}
+                  </span>
+                }
               />
             ))}
           </section>
         )}
 
-        <DrawerSection icon={Link2} label={t("incidents.integrationRail.sources")} count={shownCount(sources.failed, sources.rows.length)} visible={showSources}>
-          <IntegrationSourcesView threadId={threadId} rows={sources.rows} failed={sources.failed} disabled={disabled || sourceActions.busy} onSelect={sourceActions.select} onRefresh={sourceActions.refresh} actionError={sourceActions.error} showExecution={false} />
+        <DrawerSection
+          icon={Link2}
+          label={t("incidents.integrationRail.sources")}
+          count={shownCount(sources.failed, sources.rows.length)}
+          visible={showSources}
+        >
+          <IntegrationSourcesView
+            threadId={threadId}
+            rows={sources.rows}
+            failed={sources.failed}
+            disabled={disabled || sourceActions.busy}
+            onSelect={sourceActions.select}
+            onRefresh={sourceActions.refresh}
+            actionError={sourceActions.error}
+            showExecution={false}
+          />
         </DrawerSection>
 
-        <DrawerSection icon={FileText} label={t("common.incidentArtifactsRail.runbookResults")} count={runbookSummary.count} visible={showRunbooks} sectionRef={runbookSectionRef}>
+        <DrawerSection
+          icon={FileText}
+          label={t("common.incidentArtifactsRail.runbookResults")}
+          count={runbookSummary.count}
+          visible={showRunbooks}
+          sectionRef={runbookSectionRef}
+        >
           <RunbookResultsView results={runbookResults} onRevisionRequested={onRevisionRequested} />
         </DrawerSection>
 
-        <DrawerSection icon={Ticket} label={t("incidents.integrationRail.ticketActions")} count={shownCount(actions.failed, operationRows.length)} visible={showActions}>
+        <DrawerSection
+          icon={Ticket}
+          label={t("incidents.integrationRail.ticketActions")}
+          count={shownCount(actions.failed, operationRows.length)}
+          visible={showActions}
+        >
           <div className="space-y-2">
-            {(actions.failed || decisions.failed) && <p role="alert" className={ERROR_BOX}>{t("incidents.integrationWrites.error")}</p>}
+            {(actions.failed || decisions.failed) && (
+              <p role="alert" className={ERROR_BOX}>
+                {t("incidents.integrationWrites.error")}
+              </p>
+            )}
             {sectionOperations.map(operationCard)}
-            {operationRows.length === 0 && !actions.failed && <p className={EMPTY_NOTE}>{t("incidents.integrationRail.noActions")}</p>}
+            {operationRows.length === 0 && !actions.failed && (
+              <p className={EMPTY_NOTE}>{t("incidents.integrationRail.noActions")}</p>
+            )}
           </div>
         </DrawerSection>
 
-        <DrawerSection icon={Webhook} label={t("incidents.integrationRail.deliveries")} count={shownCount(deliveryRows.failed, deliveryRows.rows.length)} visible={showDeliveries}>
+        <DrawerSection
+          icon={Webhook}
+          label={t("incidents.integrationRail.deliveries")}
+          count={shownCount(deliveryRows.failed, deliveryRows.rows.length)}
+          visible={showDeliveries}
+        >
           <div className="space-y-2">
             {deliveryRows.failed && <p role="alert" className={ERROR_BOX}>{t("incidents.deliveries.error")}</p>}
             {sectionDeliveries.map(deliveryCard)}
-            {deliveryRows.rows.length === 0 && !deliveryRows.failed && <p className={EMPTY_NOTE}>{t("incidents.integrationRail.noDeliveries")}</p>}
+            {deliveryRows.rows.length === 0 && !deliveryRows.failed && (
+              <p className={EMPTY_NOTE}>{t("incidents.integrationRail.noDeliveries")}</p>
+            )}
           </div>
         </DrawerSection>
 
         {nothingToShow && <p className={EMPTY_NOTE}>{t("incidents.artifactsPanel.empty")}</p>}
       </div>
 
-      {execution.visible && <SavedRunbookFooter threadId={threadId} disabled={disabled || sourceActions.busy} active={execution.anySelected} />}
+      {execution.visible && (
+        <SavedRunbookFooter
+          threadId={threadId}
+          disabled={disabled || sourceActions.busy}
+          active={execution.anySelected}
+        />
+      )}
     </OverlayDrawer>
   );
 }

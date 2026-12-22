@@ -63,7 +63,12 @@ import { loadIncidents } from "../investigation/incidents/incidentStorage";
 import type { IncidentThread } from "../investigation/incidents/types";
 import { subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "../desktop/runbook/runbookCatalogUpdates";
-import { loadRunbookNavItems, readLocalRunbookNavItems, writeLocalRunbookNavItems, type RunbookNavItem } from "./runbook-nav";
+import {
+  loadRunbookNavItems,
+  readLocalRunbookNavItems,
+  writeLocalRunbookNavItems,
+  type RunbookNavItem,
+} from "./runbook-nav";
 import {
   clearUnseenIncidentOutcome,
   findIncidentsNeedingInput,
@@ -77,13 +82,30 @@ import {
 
 type NavbarAccordionState = { open: Set<string>; autoOpenedPath: string | null };
 type NavItem = { icon: React.ElementType; labelKey: string; href: string; desktopOnly?: boolean };
-type IncidentNavItem = { id: string; title: string; createdAt: string; archived: boolean; lastMessagePreview: string | null; state: string };
+type IncidentNavItem = {
+  id: string;
+  title: string;
+  createdAt: string;
+  archived: boolean;
+  lastMessagePreview: string | null;
+  state: string;
+};
 type ResultNavItem = { id: string; runbookTitle: string; status: string; startedAt: string; completedAt?: string };
 type NavbarServices = ReturnType<typeof useBitsentryServices>;
 
 export type SettingsSectionLink = { labelKey: string; hash: string };
 
-const ACCORDION_PAGES = ["/app-settings", "/settings", "/diagnosis", "/incidents", "/runbooks", "/results", "/tickets", "/resolution", "/profile"];
+const ACCORDION_PAGES = [
+  "/app-settings",
+  "/settings",
+  "/diagnosis",
+  "/incidents",
+  "/runbooks",
+  "/results",
+  "/tickets",
+  "/resolution",
+  "/profile",
+];
 const SHOWN_INCIDENT_LIMIT = 5;
 const UPDATE_ISLAND_DEBUG_STORAGE_KEY = "bitsentry_debug_update_island";
 const NO_LLM_PROVIDER_CONFIGURED_MESSAGE = "No LLM provider configured. Please configure a provider in Settings.";
@@ -159,7 +181,14 @@ function toIncidentNavItem(incident: IncidentThread): IncidentNavItem {
   ) {
     return cached;
   }
-  const item = { id: incident.id, title: incident.title, createdAt: incident.createdAt, archived, lastMessagePreview, state: incident.state };
+  const item = {
+    id: incident.id,
+    title: incident.title,
+    createdAt: incident.createdAt,
+    archived,
+    lastMessagePreview,
+    state: incident.state,
+  };
   incidentNavItemCache.set(incident.id, item);
   return item;
 }
@@ -204,7 +233,11 @@ function readLocalResultNavItems(): ResultNavItem[] {
   }
 }
 
-async function loadWebIncidentList(services: NavbarServices, currentPath: string, isCancelled: () => boolean): Promise<void> {
+async function loadWebIncidentList(
+  services: NavbarServices,
+  currentPath: string,
+  isCancelled: () => boolean,
+): Promise<void> {
   const { loaded, setAll } = useIncidentListStore.getState();
   if (currentPath.startsWith("/incidents")) {
     if (!loaded) setAll(loadIncidents());
@@ -303,7 +336,11 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
   };
 }
 
-function useNavbarAutoOpenAccordions(currentPath: string, openAccordions: Set<string>, setOpenAccordions: (next: Set<string>) => void): void {
+function useNavbarAutoOpenAccordions(
+  currentPath: string,
+  openAccordions: Set<string>,
+  setOpenAccordions: (next: Set<string>) => void,
+): void {
   const [autoOpenTarget, setAutoOpenTarget] = useState<string | null>(null);
   if (autoOpenTarget !== currentPath) {
     setAutoOpenTarget(currentPath);
@@ -311,7 +348,10 @@ function useNavbarAutoOpenAccordions(currentPath: string, openAccordions: Set<st
   }
 }
 
-function formatIncidentPreview(value: string | null | undefined, t: ReturnType<typeof useTranslation>["t"]): string | undefined {
+function formatIncidentPreview(
+  value: string | null | undefined,
+  t: ReturnType<typeof useTranslation>["t"],
+): string | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = customerReportDisplayText(value).replace(/\s+/g, " ").trim();
   if (normalized.length === 0) return undefined;
@@ -344,7 +384,12 @@ function IncidentSubNavigation({
   const renderRow = (incident: IncidentNavItem) => {
     const status = statuses.get(incident.id) ?? null;
     const state = status === null ? null : INCIDENT_RUN_STATE[status];
-    let trailing: React.ReactNode = shortAge(incident.createdAt, formatters.locale, now, t("navigation.navbar.justNow"));
+    let trailing: React.ReactNode = shortAge(
+      incident.createdAt,
+      formatters.locale,
+      now,
+      t("navigation.navbar.justNow"),
+    );
     if (state !== null && status !== null) {
       trailing = <SidebarRunStatus state={state} label={t(INCIDENT_STATUS_LABEL_KEYS[status])} />;
     }
@@ -357,7 +402,16 @@ function IncidentSubNavigation({
         live={state !== null}
         trailing={trailing}
         meta={formatIncidentPreview(incident.lastMessagePreview, t)}
-        hoverAction={<SidebarHoverButton label={t("common.navbar.archiveIncident")} onClick={() => { onArchive(incident.id, currentId === incident.id).catch(console.error); }}><Archive size={12} /></SidebarHoverButton>}
+        hoverAction={
+          <SidebarHoverButton
+            label={t("common.navbar.archiveIncident")}
+            onClick={() => {
+              onArchive(incident.id, currentId === incident.id).catch(console.error);
+            }}
+          >
+            <Archive size={12} />
+          </SidebarHoverButton>
+        }
       />
     );
   };
@@ -371,7 +425,12 @@ function IncidentSubNavigation({
         </>
       )}
       {rest.map(renderRow)}
-      {overflow > 0 && <SidebarMoreLink to="/incidents?view=history" label={t("navigation.navbar.viewAll", { count: active.length })} />}
+      {overflow > 0 && (
+        <SidebarMoreLink
+          to="/incidents?view=history"
+          label={t("navigation.navbar.viewAll", { count: active.length })}
+        />
+      )}
       {active.length === 0 && <SidebarEmpty>{t("navigation.navbar.noIncidentsYet")}</SidebarEmpty>}
     </SidebarSection>
   );
@@ -406,7 +465,12 @@ function ResultsSubNavigation({
           />
         );
       })}
-      {overflow > 0 && <SidebarMoreLink to="/results?view=history" label={t("navigation.navbar.viewAll", { count: results.length })} />}
+      {overflow > 0 && (
+        <SidebarMoreLink
+          to="/results?view=history"
+          label={t("navigation.navbar.viewAll", { count: results.length })}
+        />
+      )}
       {shown.length === 0 && <SidebarEmpty>{t("navigation.navbar.noResultsYet")}</SidebarEmpty>}
     </SidebarSection>
   );
@@ -434,7 +498,12 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
           hoverAction={canWrite ? <SidebarHoverButton tone="danger" label={t("common.navbar.deleteRunbook")} onClick={() => { onDelete(runbook); }}><Trash2 size={12} /></SidebarHoverButton> : undefined}
         />
       ))}
-      {overflow > 0 && <SidebarMoreLink to="/runbooks" label={t("navigation.navbar.viewAll", { count: runbooks.length })} />}
+      {overflow > 0 && (
+        <SidebarMoreLink
+          to="/runbooks"
+          label={t("navigation.navbar.viewAll", { count: runbooks.length })}
+        />
+      )}
       {runbooks.length === 0 && <SidebarEmpty>{t("navigation.navbar.noRunbooksYet")}</SidebarEmpty>}
     </SidebarSection>
   );
@@ -470,10 +539,19 @@ function UpdateIslandButton() {
 
   let previewState: DesktopUpdaterState | null = null;
   if (debugState !== null && state?.status !== "available" && state?.status !== "downloaded") {
-    previewState = { status: debugState, availableVersion: t("common.navbar.preview"), downloadedVersion: t("common.navbar.preview") };
+    previewState = {
+      status: debugState,
+      availableVersion: t("common.navbar.preview"),
+      downloadedVersion: t("common.navbar.preview"),
+    };
   }
   const effectiveState = previewState ?? state;
-  if (effectiveState === null || (effectiveState.status !== "available" && effectiveState.status !== "downloaded")) return null;
+  if (
+    effectiveState === null ||
+    (effectiveState.status !== "available" && effectiveState.status !== "downloaded")
+  ) {
+    return null;
+  }
 
   const isDownloaded = effectiveState.status === "downloaded";
   const label = t(isDownloaded ? "common.navbar.restartToUpdate" : "common.navbar.updateAvailable");
@@ -549,7 +627,9 @@ async function archiveIncidentNavItem(services: NavbarServices, isDesktop: boole
     await services.incidents.archiveThread(incidentId);
     archiveLocalIncident(incidentId, archivedAt);
   } else if (isDesktop && hasDesktopIncidentsApi()) {
-    if (useIncidentListStore.getState().loadedFrom !== "desktop") await saveDesktopIncidentThread({ id: incidentId, archivedAt });
+    if (useIncidentListStore.getState().loadedFrom !== "desktop") {
+      await saveDesktopIncidentThread({ id: incidentId, archivedAt });
+    }
   } else if (!isDesktop) {
     archiveLocalIncident(incidentId, archivedAt);
   } else {
@@ -620,10 +700,14 @@ const Navbar: React.FC<NavbarProps> = () => {
   };
 
   const investigationIncidents = useIncidentListStore(useShallow(selectIncidentNavItems));
-  const currentIncidentId = currentPath.startsWith("/incidents") ? new URLSearchParams(location.search).get("id") : null;
+  const currentIncidentId =
+    currentPath.startsWith("/incidents") ? new URLSearchParams(location.search).get("id") : null;
   const unseenOutcomes = useUnseenIncidentOutcomes();
   const shownIncidents = shownIncidentNavItems(investigationIncidents);
-  const settledIncidentIds = shownIncidents.filter((incident) => incident.state !== "RUNNING").map((incident) => incident.id).join(",");
+  const settledIncidentIds = shownIncidents
+    .filter((incident) => incident.state !== "RUNNING")
+    .map((incident) => incident.id)
+    .join(",");
   const shownIncidentStates = shownIncidents.map((incident) => incident.state ?? "").join(",");
   const incidentsOpen = openAccordions.has("/incidents");
 
@@ -664,7 +748,11 @@ const Navbar: React.FC<NavbarProps> = () => {
   const navHeaderClass = getNavHeaderClass(isDesktop, isDesktopMac);
 
   return (
-    <nav ref={railExpanded ? navRef : undefined} className="bs-sidebar nav-rail h-screen w-[17rem] shrink-0 flex flex-col" data-expanded={railExpanded ? "true" : undefined}>
+    <nav
+      ref={railExpanded ? navRef : undefined}
+      className="bs-sidebar nav-rail h-screen w-[17rem] shrink-0 flex flex-col"
+      data-expanded={railExpanded ? "true" : undefined}
+    >
       <div className={navHeaderClass}>
         <Link to="/" className="bs-sidebar-brand flex items-center gap-2 text-sm font-semibold text-foreground">
           <BitSentryLogo />
@@ -683,7 +771,11 @@ const Navbar: React.FC<NavbarProps> = () => {
           className="bs-sidebar-railtoggle flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {railExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-          {!railExpanded && <span aria-hidden="true" className="bs-sidebar-railtoggle-label hidden">{t("navigation.navbar.railRecent")}</span>}
+          {!railExpanded && (
+            <span aria-hidden="true" className="bs-sidebar-railtoggle-label hidden">
+              {t("navigation.navbar.railRecent")}
+            </span>
+          )}
         </button>
       </div>
 
@@ -727,8 +819,22 @@ const Navbar: React.FC<NavbarProps> = () => {
                   }}
                 />
               )}
-              {canShowSubNav && isRunbooks && <RunbookSubNavigation runbooks={runbookItems} search={location.search} t={t} onDelete={setRunbookToDelete} />}
-              {canShowSubNav && isResultsNav && <ResultsSubNavigation results={resultItems} search={location.search} formatters={formatters} t={t} />}
+              {canShowSubNav && isRunbooks && (
+                <RunbookSubNavigation
+                  runbooks={runbookItems}
+                  search={location.search}
+                  t={t}
+                  onDelete={setRunbookToDelete}
+                />
+              )}
+              {canShowSubNav && isResultsNav && (
+                <ResultsSubNavigation
+                  results={resultItems}
+                  search={location.search}
+                  formatters={formatters}
+                  t={t}
+                />
+              )}
             </React.Fragment>
           );
         })}
@@ -754,7 +860,15 @@ const Navbar: React.FC<NavbarProps> = () => {
         )}
       </div>
 
-      <AlertDialog open={runbookToDelete !== null} onOpenChange={(open) => { if (!open) { setRunbookToDelete(null); setDeleteConfirmText(""); } }}>
+      <AlertDialog
+        open={runbookToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRunbookToDelete(null);
+            setDeleteConfirmText("");
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("common.navbar.deleteRunbook")}</AlertDialogTitle>

@@ -96,7 +96,9 @@ function toMessage(error: unknown): string {
 function formatStoredSyncErrorMessage(error: unknown, t: Translate): string {
   const message = toMessage(error);
   if (message.trim().length === 0) return t("common.dataSourcesManager.unknownSyncError");
-  if (message === "Worker service endpoint is unavailable.") return t("common.dataSourcesManager.workerEndpointUnavailable");
+  if (message === "Worker service endpoint is unavailable.") {
+    return t("common.dataSourcesManager.workerEndpointUnavailable");
+  }
 
   const apiMarker = message.toLowerCase().indexOf(" api ");
   const detailMarker = apiMarker < 0 ? -1 : message.indexOf(":", apiMarker + 5);
@@ -152,7 +154,10 @@ function readSourcePluginId(source: ErrorSourceRow): string {
   return typeof source.pluginId === "string" && source.pluginId.trim().length > 0 ? source.pluginId.trim() : source.sourceType;
 }
 
-function findPluginDescriptorForSource(plugins: PluginDescriptor[], source: ErrorSourceRow | null): PluginDescriptor | null {
+function findPluginDescriptorForSource(
+  plugins: PluginDescriptor[],
+  source: ErrorSourceRow | null,
+): PluginDescriptor | null {
   if (source === null) return null;
   const pluginId = readSourcePluginId(source);
   return (
@@ -304,7 +309,9 @@ function PluginSetupFields({
         }
         let description = "";
         if (field.description !== undefined) {
-          description = t(`common.dataSourceFields.${sourceType}.${field.key}.description`, { defaultValue: field.description });
+          description = t(`common.dataSourceFields.${sourceType}.${field.key}.description`, {
+            defaultValue: field.description,
+          });
         } else if (field.control === "multiline_list") {
           description = t("common.dataSourcesManager.separateMultipleValues");
         }
@@ -323,7 +330,9 @@ function PluginSetupFields({
                 >
                   {field.options.map((option) => (
                     <option key={option.value} value={option.value}>
-                      {t(`common.dataSourceFields.${sourceType}.${field.key}.option.${option.value}`, { defaultValue: option.label })}
+                      {t(`common.dataSourceFields.${sourceType}.${field.key}.option.${option.value}`, {
+                        defaultValue: option.label,
+                      })}
                     </option>
                   ))}
                 </select>
@@ -398,7 +407,9 @@ function SyncPolicyFields({
       <label className="flex cursor-pointer items-start justify-between gap-3 text-sm text-muted-foreground">
         <span>
           <span className="block">{t("common.dataSourcesManager.autoDiagnosis")}</span>
-          <span className="mt-0.5 block text-xs text-muted-foreground">{t("common.dataSourcesManager.autoDiagnosisHelp")}</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            {t("common.dataSourcesManager.autoDiagnosisHelp")}
+          </span>
         </span>
         <input
           type="checkbox"
@@ -439,7 +450,11 @@ export default function DataSourcesManager({
   const [editSetupFieldValues, setEditSetupFieldValues] = useState<Record<string, string>>({});
   const [editDialogError, setEditDialogError] = useState<string | null>(null);
 
-  const { data: sources = [], isLoading, refetch: refetchSources } = useErrorSources(Object.keys(pendingSyncs).length > 0 ? 2_000 : false);
+  const {
+    data: sources = [],
+    isLoading,
+    refetch: refetchSources,
+  } = useErrorSources(Object.keys(pendingSyncs).length > 0 ? 2_000 : false);
   const { data: plugins = [], isError: pluginsError, isLoading: pluginsLoading } = usePlugins();
   const { data: systemSettings } = useSystemSettings();
   const createMutation = useCreateErrorSource();
@@ -450,13 +465,19 @@ export default function DataSourcesManager({
 
   const lastUsedExternalSourceId = (systemSettings?.lastUsedExternalSourceId ?? "").trim();
   const pendingSyncIds = useMemo(() => new Set(Object.keys(pendingSyncs)), [pendingSyncs]);
-  const actionLoading = createMutation.isPending || deleteMutation.isPending || updateMutation.isPending || updateSystemSettingsMutation.isPending;
+  const actionLoading =
+    createMutation.isPending ||
+    deleteMutation.isPending ||
+    updateMutation.isPending ||
+    updateSystemSettingsMutation.isPending;
 
   const providerCards = useMemo<ProviderCard[]>(() =>
     plugins
       .flatMap((plugin) => {
         const pluginSourceType = readPluginDataSourceType(plugin);
-        return pluginSourceType === null ? [] : [{ pluginId: plugin.id, sourceType: pluginSourceType, label: plugin.name }];
+        return (
+          pluginSourceType === null ? [] : [{ pluginId: plugin.id, sourceType: pluginSourceType, label: plugin.name }]
+        );
       })
       .sort((left, right) => left.label.localeCompare(right.label) || left.pluginId.localeCompare(right.pluginId)),
   [plugins]);
@@ -474,7 +495,14 @@ export default function DataSourcesManager({
   const selectedSetupFields = selectedPlugin?.metadata?.dataSource?.setupFields ?? [];
   const editDialogPlugin = findPluginDescriptorForSource(plugins, editDialogSource);
 
-  syncProviderSelection(providerCards, selectedProviderCard, selectedProviderId, sourceType, setSelectedProviderId, setSourceType);
+  syncProviderSelection(
+    providerCards,
+    selectedProviderCard,
+    selectedProviderId,
+    sourceType,
+    setSelectedProviderId,
+    setSourceType,
+  );
 
   function resetCreateDialog() {
     setCustomSetupFieldValues({});
@@ -538,7 +566,11 @@ export default function DataSourcesManager({
     setEditLogThreshold(source.logLevelThreshold ?? "error");
     setEditSyncEnabled(source.syncEnabled);
     setEditAutoDiagnosisEnabled(source.autoDiagnosisEnabled);
-    setEditSetupFieldValues(Object.fromEntries(setupFields.map((field) => [field.key, readPluginSetupFieldDisplayValue(source, field)])));
+    setEditSetupFieldValues(
+      Object.fromEntries(
+        setupFields.map((field) => [field.key, readPluginSetupFieldDisplayValue(source, field)]),
+      ),
+    );
     setEditDialogError(null);
     setEditDialogSource(source);
   };
@@ -585,7 +617,10 @@ export default function DataSourcesManager({
           clearPendingSync(source.id);
           void refetchSources();
           toast.success(t("common.dataSourcesManager.syncCompleteForSource", { source: source.name }), {
-            description: t("common.dataSourcesManager.syncResultCounts", { issues: result.syncedIssues, events: result.syncedEvents }),
+            description: t("common.dataSourcesManager.syncResultCounts", {
+              issues: result.syncedIssues,
+              events: result.syncedEvents,
+            }),
           });
         },
         onError: (err) => {
@@ -593,7 +628,9 @@ export default function DataSourcesManager({
           void refetchSources();
           const message = formatStoredSyncErrorMessage(err, t);
           setStatus({ kind: "error", message: t("common.dataSourcesManager.syncFailedWithMessage", { message }) });
-          toast.error(t("common.dataSourcesManager.syncFailedForSource", { source: source.name }), { description: message });
+          toast.error(t("common.dataSourcesManager.syncFailedForSource", { source: source.name }), {
+            description: message,
+          });
         },
       },
     );
@@ -604,12 +641,27 @@ export default function DataSourcesManager({
   const actionButtons = (
     <>
       {showInstallPlugin && (
-        <Button size="sm" variant="outline" onClick={() => { setInstallDialogOpen(true); }} data-tour="data-sources-install-plugin">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setInstallDialogOpen(true);
+          }}
+          data-tour="data-sources-install-plugin"
+        >
           <Download className="size-4" />
           {t("common.dataSourcesManager.installPlugin")}
         </Button>
       )}
-      <Button size="sm" variant="outline" onClick={() => { setAddDialogOpen(true); }} disabled={actionLoading} data-tour="data-sources-add-source">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setAddDialogOpen(true);
+        }}
+        disabled={actionLoading}
+        data-tour="data-sources-add-source"
+      >
         {t("common.dataSourcesManager.addExternalSource")}
       </Button>
     </>
@@ -620,8 +672,10 @@ export default function DataSourcesManager({
   else if (status?.kind === "success") statusClassName = "border-primary/40 text-primary";
 
   const visiblePageClass = "space-y-4 transition-all duration-300 ease-out translate-x-0 opacity-100";
-  const hiddenLeftClass = "absolute inset-0 space-y-4 transition-all duration-300 ease-out pointer-events-none -translate-x-full opacity-0";
-  const hiddenRightClass = "absolute inset-0 space-y-4 transition-all duration-300 ease-out pointer-events-none translate-x-full opacity-0";
+  const hiddenLeftClass =
+    "absolute inset-0 space-y-4 transition-all duration-300 ease-out pointer-events-none -translate-x-full opacity-0";
+  const hiddenRightClass =
+    "absolute inset-0 space-y-4 transition-all duration-300 ease-out pointer-events-none translate-x-full opacity-0";
   const credentialsPageClassName = showAdvanced ? hiddenLeftClass : visiblePageClass;
   const advancedPageClassName = showAdvanced ? visiblePageClass : hiddenRightClass;
 
@@ -635,7 +689,9 @@ export default function DataSourcesManager({
         <div className="flex flex-wrap items-start justify-between gap-3 pb-2">
           <div className="min-w-0">
             <h2 className={settingsPageTitleClass}>{t("common.dataSourcesManager.externalSources")}</h2>
-            <p className={`mt-1 ${settingsDescriptionClass}`}>{t("common.dataSourcesManager.connectExternalServicesToFeed")}</p>
+            <p className={`mt-1 ${settingsDescriptionClass}`}>
+              {t("common.dataSourcesManager.connectExternalServicesToFeed")}
+            </p>
           </div>
           <div className="flex items-center gap-2">{actionButtons}</div>
         </div>
@@ -644,16 +700,24 @@ export default function DataSourcesManager({
 
       {status !== null && <div className={`rounded border px-3 py-2 text-sm ${statusClassName}`}>{status.message}</div>}
 
-      {showSourceList && isLoading && <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.loadingExternalSources")}</p>}
+      {showSourceList && isLoading && (
+        <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.loadingExternalSources")}</p>
+      )}
       {showSourceList && !isLoading && sources.length === 0 && (
-        <SettingsEmptyState icon={Puzzle} title={t("common.dataSourcesManager.noExternalSourcesConnected")} description={emptyDescription} />
+        <SettingsEmptyState
+          icon={Puzzle}
+          title={t("common.dataSourcesManager.noExternalSourcesConnected")}
+          description={emptyDescription}
+        />
       )}
       {showSourceList && !isLoading && sources.length > 0 && (
         <div className="rounded-lg border border-border divide-y divide-border">
           {sources.map((source) => {
             const sourcePluginName = pluginsById.get(readSourcePluginId(source))?.name;
             const normalizedPluginName = sourcePluginName?.trim().toLowerCase() ?? "";
-            const showPluginNameBadge = normalizedPluginName.length > 0 && normalizedPluginName !== source.sourceType.trim().toLowerCase();
+            const showPluginNameBadge =
+              normalizedPluginName.length > 0 &&
+              normalizedPluginName !== source.sourceType.trim().toLowerCase();
             const sourceIsSyncing = pendingSyncIds.has(source.id) || source.lastSyncStatus === "in_progress";
             const syncSummary = sourceIsSyncing ? t("common.dataSourcesManager.syncing") : formatSyncSummary(source, t);
 
@@ -665,12 +729,17 @@ export default function DataSourcesManager({
                       <span className="text-sm font-medium text-foreground">{source.name}</span>
                       {showPluginNameBadge && <Badge variant="secondary">{sourcePluginName}</Badge>}
                       <Badge variant="secondary">{source.sourceType}</Badge>
-                      {source.syncEnabled && <Badge variant="secondary">{t("common.dataSourcesManager.autoSyncOn")}</Badge>}
+                      {source.syncEnabled && (
+                        <Badge variant="secondary">{t("common.dataSourcesManager.autoSyncOn")}</Badge>
+                      )}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {syncSummary}
                       {!sourceIsSyncing && source.lastSyncError !== null && source.lastSyncError.length > 0 && (
-                        <span className="text-destructive"> - {formatStoredSyncErrorMessage(source.lastSyncError, t)}</span>
+                        <span className="text-destructive">
+                          {" - "}
+                          {formatStoredSyncErrorMessage(source.lastSyncError, t)}
+                        </span>
                       )}
                     </p>
                   </div>
@@ -693,7 +762,11 @@ export default function DataSourcesManager({
                       title={t("common.dataSourcesManager.syncNow")}
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
                     >
-                      <RefreshCw size={16} aria-hidden="true" className={sourceIsSyncing ? "animate-spin" : undefined} />
+                      <RefreshCw
+                        size={16}
+                        aria-hidden="true"
+                        className={sourceIsSyncing ? "animate-spin" : undefined}
+                      />
                     </button>
                     <button
                       type="button"
@@ -724,9 +797,21 @@ export default function DataSourcesManager({
           <div className="space-y-4 overflow-y-auto">
             <div data-tour="data-sources-provider-picker" className="space-y-2">
               <label className="text-sm text-muted-foreground">{t("common.dataSourcesManager.sourceType")}</label>
-              {pluginsLoading && <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.loadingExternalSources")}</p>}
-              {!pluginsLoading && pluginsError && <p role="alert" className="text-sm text-destructive">{t("common.dataSourcesManager.installIndexError")}</p>}
-              {!pluginsLoading && !pluginsError && providerCards.length === 0 && <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.installNone")}</p>}
+              {pluginsLoading && (
+                <p className="text-sm text-muted-foreground">
+                  {t("common.dataSourcesManager.loadingExternalSources")}
+                </p>
+              )}
+              {!pluginsLoading && pluginsError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t("common.dataSourcesManager.installIndexError")}
+                </p>
+              )}
+              {!pluginsLoading && !pluginsError && providerCards.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {t("common.dataSourcesManager.installNone")}
+                </p>
+              )}
               {!pluginsLoading && !pluginsError && providerCards.length > 0 && (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {providerCards.map((card) => {
@@ -745,7 +830,11 @@ export default function DataSourcesManager({
                         aria-pressed={selected}
                         className={`flex flex-col items-center gap-2 rounded-lg border p-3 text-sm transition-colors ${selected ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-border bg-card hover:border-primary/50"}`}
                       >
-                        <ProviderIcon kind={readProviderIconKind(card.pluginId)} size={32} className={selected ? "transition" : "opacity-40 grayscale transition"} />
+                        <ProviderIcon
+                          kind={readProviderIconKind(card.pluginId)}
+                          size={32}
+                          className={selected ? "transition" : "opacity-40 grayscale transition"}
+                        />
                         <span className="font-medium">{card.label}</span>
                       </button>
                     );
@@ -756,36 +845,78 @@ export default function DataSourcesManager({
 
             <div className="space-y-1">
               <FieldLabel required>{t("common.dataSourcesManager.labelName")}</FieldLabel>
-              <Input placeholder={namePlaceholder} value={sourceName} onChange={(event) => { setSourceName(event.target.value); }} />
+              <Input
+                placeholder={namePlaceholder}
+                value={sourceName}
+                onChange={(event) => {
+                  setSourceName(event.target.value);
+                }}
+              />
             </div>
 
             <div data-tour="data-sources-credentials" className="relative overflow-hidden">
               <div className={credentialsPageClassName} aria-hidden={showAdvanced}>
                 <div className="space-y-3">
                   {selectedPlugin !== null && selectedSetupFields.length === 0 && (
-                    <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.pluginDoesNotRequireConnectionFields")}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {t("common.dataSourcesManager.pluginDoesNotRequireConnectionFields")}
+                    </p>
                   )}
                   <PluginSetupFields
                     sourceType={sourceType}
                     fields={selectedSetupFields}
                     values={customSetupFieldValues}
                     mode="create"
-                    onChange={(key, nextValue) => { setCustomSetupFieldValues((current) => ({ ...current, [key]: nextValue })); }}
+                    onChange={(key, nextValue) => {
+                      setCustomSetupFieldValues((current) => ({ ...current, [key]: nextValue }));
+                    }}
                     t={t}
                   />
                 </div>
-                <button type="button" onClick={() => { setShowAdvanced(true); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAdvanced(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                >
                   <span>{t("common.dataSourcesManager.advancedOptions")}</span>
-                  <svg className="size-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <line x1="1" y1="6" x2="10" y2="6" /><polyline points="6,2 10,6 6,10" />
+                  <svg
+                    className="size-3.5"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="1" y1="6" x2="10" y2="6" />
+                    <polyline points="6,2 10,6 6,10" />
                   </svg>
                 </button>
               </div>
 
               <div className={advancedPageClassName} aria-hidden={!showAdvanced}>
-                <button type="button" onClick={() => { setShowAdvanced(false); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-                  <svg className="size-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <polyline points="6,2 2,6 6,10" /><line x1="2" y1="6" x2="11" y2="6" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAdvanced(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                >
+                  <svg
+                    className="size-3.5"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="6,2 2,6 6,10" />
+                    <line x1="2" y1="6" x2="11" y2="6" />
                   </svg>
                   <span>{t("common.dataSourcesManager.advancedOptions")}</span>
                 </button>
@@ -802,21 +933,46 @@ export default function DataSourcesManager({
             </div>
 
             {dialogError && (
-              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{dialogError}</div>
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                {dialogError}
+              </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setAddDialogOpen(false); resetCreateDialog(); }} disabled={actionLoading}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAddDialogOpen(false);
+                resetCreateDialog();
+              }}
+              disabled={actionLoading}
+            >
               {t("common.actions.cancel")}
             </Button>
-            <Button variant="outline" onClick={() => void createSource()} disabled={actionLoading || readCreateValidationError(sourceName.trim()) !== null}>
+            <Button
+              variant="outline"
+              onClick={() => void createSource()}
+              disabled={actionLoading || readCreateValidationError(sourceName.trim()) !== null}
+            >
               {createMutation.isPending ? t("common.dataSourcesManager.connecting") : t("common.dataSourcesManager.saveSource")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={editDialogSource != null} onOpenChange={(open) => { if (!open) { setEditSetupFieldValues({}); setEditDialogSource(null); setEditDialogError(null); } }}>
+      <Dialog
+        open={editDialogSource != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditSetupFieldValues({});
+            setEditDialogSource(null);
+            setEditDialogError(null);
+          }
+        }}
+      >
         <DialogContent className="max-h-[88vh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("common.dataSourcesManager.editExternalSource")}</DialogTitle>
@@ -826,7 +982,13 @@ export default function DataSourcesManager({
             <div className="space-y-4 overflow-y-auto">
               <div className="space-y-1">
                 <FieldLabel required>{t("common.dataSourcesManager.labelName")}</FieldLabel>
-                <Input value={editName} onChange={(event) => { setEditName(event.target.value); }} disabled={updateMutation.isPending} />
+                <Input
+                  value={editName}
+                  onChange={(event) => {
+                    setEditName(event.target.value);
+                  }}
+                  disabled={updateMutation.isPending}
+                />
               </div>
               {editSetupFields.length === 0 && (
                 <div className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
@@ -840,7 +1002,9 @@ export default function DataSourcesManager({
                   values={editSetupFieldValues}
                   mode="edit"
                   disabled={updateMutation.isPending}
-                  onChange={(key, nextValue) => { setEditSetupFieldValues((current) => ({ ...current, [key]: nextValue })); }}
+                  onChange={(key, nextValue) => {
+                    setEditSetupFieldValues((current) => ({ ...current, [key]: nextValue }));
+                  }}
                   t={t}
                 />
               )}
@@ -855,12 +1019,25 @@ export default function DataSourcesManager({
                 t={t}
               />
               {editDialogError !== null && editDialogError.length > 0 && (
-                <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{editDialogError}</div>
+                <div
+                  role="alert"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
+                  {editDialogError}
+                </div>
               )}
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setEditSetupFieldValues({}); setEditDialogSource(null); setEditDialogError(null); }} disabled={updateMutation.isPending}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditSetupFieldValues({});
+                setEditDialogSource(null);
+                setEditDialogError(null);
+              }}
+              disabled={updateMutation.isPending}
+            >
               {t("common.actions.cancel")}
             </Button>
             <Button variant="outline" onClick={() => void saveEdit()} disabled={updateMutation.isPending}>

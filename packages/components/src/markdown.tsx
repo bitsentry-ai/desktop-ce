@@ -870,7 +870,13 @@ function splitMarkdownBlocks(markdown: string): string[] | null {
   return blocks.filter((block) => block.trim() !== "");
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ source, normalize = false }: { source: string; normalize?: boolean }) {
+const MarkdownBlock = memo(function MarkdownBlock({
+  source,
+  normalize = false,
+}: {
+  source: string;
+  normalize?: boolean;
+}) {
   const rendered = normalize ? normalizeMarkdownContent(source) : source;
   return (
     <ReactMarkdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={MARKDOWN_REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>
@@ -879,7 +885,13 @@ const MarkdownBlock = memo(function MarkdownBlock({ source, normalize = false }:
   );
 });
 
-function MarkdownContentBlocks({ blocks, fallbackContent }: { blocks: readonly string[] | null; fallbackContent: string }) {
+function MarkdownContentBlocks({
+  blocks,
+  fallbackContent,
+}: {
+  blocks: readonly string[] | null;
+  fallbackContent: string;
+}) {
   if (blocks === null) return <MarkdownBlock source={normalizeMarkdownContent(fallbackContent)} />;
   return blocks.map((block, index) => (
     <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} normalize /></Fragment>

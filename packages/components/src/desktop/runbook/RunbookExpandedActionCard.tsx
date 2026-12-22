@@ -158,18 +158,29 @@ function DraftStatus({
   t: (key: string) => string;
 }) {
   if (!draftDirty || onDiscardDraft === undefined) {
-    return <span className="text-xs text-muted-foreground/60 max-sm:hidden">{t("runbooks.runbook.escapeToClose")}</span>;
+    return (
+      <span className="text-xs text-muted-foreground/60 max-sm:hidden">
+        {t("runbooks.runbook.escapeToClose")}
+      </span>
+    );
   }
   return (
     <span
       key={unsavedNudge}
       role="status"
       data-testid="runbook-unsaved-draft"
-      className={cn("flex items-center gap-2 text-xs", unsavedNudge > 0 ? "animate-in fade-in-0 font-medium text-foreground duration-300" : "text-muted-foreground")}
+      className={cn(
+        "flex items-center gap-2 text-xs",
+        unsavedNudge > 0 ? "animate-in fade-in-0 font-medium text-foreground duration-300" : "text-muted-foreground",
+      )}
     >
       {t(unsavedNudge > 0 ? "runbooks.runbook.unsavedChangesNudge" : "runbooks.runbook.unsavedChanges")}
       <span aria-hidden="true">·</span>
-      <button type="button" onClick={onDiscardDraft} className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2">
+      <button
+        type="button"
+        onClick={onDiscardDraft}
+        className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2"
+      >
         {t("runbooks.runbook.discardChanges")}
       </button>
     </span>
@@ -188,7 +199,12 @@ function SaveBlockedHint({
   if (reason === null) return null;
   if (reason === "runbooks.runbook.saveNeedsTitle") {
     return (
-      <button type="button" data-testid="runbook-save-blocked" onClick={onFocusTitle} className="rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2">
+      <button
+        type="button"
+        data-testid="runbook-save-blocked"
+        onClick={onFocusTitle}
+        className="rounded-sm text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 max-sm:py-2"
+      >
         {t(reason)}
       </button>
     );
@@ -229,16 +245,31 @@ function CardFooter({
 }) {
   const reason = saveBlockedReasonKey(action, canSaveAction);
   return (
-    <div className={cn("sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3", className)}>
+    <div
+      className={cn(
+        "sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3",
+        className,
+      )}
+    >
       {canWrite && (
-        <button onClick={onDelete} className="flex items-center gap-1.5 rounded-lg border border-destructive/20 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10">
+        <button
+          onClick={onDelete}
+          className="flex items-center gap-1.5 rounded-lg border border-destructive/20 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
+        >
           <Trash2 size={11} />
           {deleteLabel}
         </button>
       )}
       {!canWrite && <span className="text-xs text-muted-foreground">{writeTitle}</span>}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-        {canWrite && <DraftStatus draftDirty={draftDirty} unsavedNudge={unsavedNudge} onDiscardDraft={onDiscardDraft} t={t} />}
+        {canWrite && (
+          <DraftStatus
+            draftDirty={draftDirty}
+            unsavedNudge={unsavedNudge}
+            onDiscardDraft={onDiscardDraft}
+            t={t}
+          />
+        )}
         {canWrite && <SaveBlockedHint reason={reason} onFocusTitle={onFocusTitle} t={t} />}
         <button
           type="button"
@@ -284,7 +315,9 @@ export function RunbookExpandedActionCardShell({
     >
       <div className="flex items-center gap-3 border-b border-border px-4 py-3">
         <GripVertical size={14} className="shrink-0 cursor-grab text-muted-foreground/40 active:cursor-grabbing" />
-        <span className="w-4 shrink-0 text-center text-xs font-mono text-muted-foreground/40 tabular-nums">{index + 1}</span>
+        <span className="w-4 shrink-0 text-center text-xs font-mono text-muted-foreground/40 tabular-nums">
+          {index + 1}
+        </span>
         <div className="flex-1">
           <input
             ref={titleInputRef}
@@ -300,7 +333,11 @@ export function RunbookExpandedActionCardShell({
         </div>
         {typeBadge}
       </div>
-      <fieldset disabled={!canWrite || saving} title={canWrite ? undefined : writeTitle} className="m-0 min-w-0 space-y-4 border-0 p-4">
+      <fieldset
+        disabled={!canWrite || saving}
+        title={canWrite ? undefined : writeTitle}
+        className="m-0 min-w-0 space-y-4 border-0 p-4"
+      >
         {children}
       </fieldset>
       <CardFooter
@@ -380,9 +417,17 @@ export function RunbookExpandedActionCard({
       className="rounded-xl border border-primary/40 bg-card px-4 py-4 space-y-3 shadow-sm"
     >
       <fieldset disabled={saving} className="m-0 min-w-0 space-y-3 border-0 p-0">
-        <RunbookActionTypeSelector action={action} actionTypes={actionTypes} actionMeta={actionMeta} onActionChange={onActionChange} t={t} />
+        <RunbookActionTypeSelector
+          action={action}
+          actionTypes={actionTypes}
+          actionMeta={actionMeta}
+          onActionChange={onActionChange}
+          t={t}
+        />
         <div>
-          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">{t("runbooks.runbook.title")}</label>
+          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+            {t("runbooks.runbook.title")}
+          </label>
           <input
             ref={titleInputRef}
             autoFocus

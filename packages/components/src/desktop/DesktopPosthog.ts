@@ -95,7 +95,11 @@ function envString(value: string | undefined, fallback = ''): string {
 function getDesktopAnalyticsBridge(): DesktopAnalyticsBridge {
   const bitsentry = (window as { bitsentry?: unknown }).bitsentry
   const analytics = (bitsentry as DesktopAnalyticsBridge | undefined)?.analytics
-  if (analytics === undefined || typeof analytics.getContext !== 'function' || typeof analytics.markFirstRunCaptured !== 'function') {
+  if (
+    analytics === undefined ||
+    typeof analytics.getContext !== 'function' ||
+    typeof analytics.markFirstRunCaptured !== 'function'
+  ) {
     throw new Error('Desktop analytics bridge is unavailable')
   }
   return { analytics }
@@ -179,7 +183,12 @@ function deriveBetaAnalyticsEvents(event: string, properties?: JsonInputObject):
   }
   if (event === 'desktop_action_failed' && typeof action === 'string') {
     if (action === 'runbooks:execute') return [{ event: 'runbook_run_failed', properties }]
-    if (action.startsWith('errorSources:')) return [{ event: 'connection_attempted', properties }, { event: 'connection_failed', properties }]
+    if (action.startsWith('errorSources:')) {
+      return [
+        { event: 'connection_attempted', properties },
+        { event: 'connection_failed', properties },
+      ]
+    }
     if (action === 'agent:start') return [{ event: 'session_failed', properties }]
     return []
   }
@@ -215,7 +224,10 @@ function flushPendingEvents(): void {
 function flushPendingExceptions(): void {
   if (pendingExceptions.length === 0) return
   if (configuredPosthogClient?.captureException === undefined) {
-    warnPostHogFailure('capture queued desktop exception', new Error('Desktop PostHog exception capture is unavailable'))
+    warnPostHogFailure(
+      'capture queued desktop exception',
+      new Error('Desktop PostHog exception capture is unavailable'),
+    )
     pendingExceptions.length = 0
     return
   }
@@ -373,7 +385,10 @@ export function captureDesktopAnalyticsEvent(event: string, properties?: JsonInp
   }
   if (!initialized || analyticsContext === null) {
     pendingEvents.push(...expandDesktopAnalyticsEvents(event, properties))
-    logPostHog('Queued desktop analytics event until initialization completes', { event, queueSize: pendingEvents.length })
+    logPostHog('Queued desktop analytics event until initialization completes', {
+      event,
+      queueSize: pendingEvents.length,
+    })
     void initDesktopAnalytics()
     return
   }
@@ -397,7 +412,9 @@ export function captureDesktopAnalyticsException(error: unknown): void {
   }
   if (!initialized || analyticsContext === null) {
     pendingExceptions.push(error)
-    logPostHog('Queued desktop analytics exception until initialization completes', { queueSize: pendingExceptions.length })
+    logPostHog('Queued desktop analytics exception until initialization completes', {
+      queueSize: pendingExceptions.length,
+    })
     void initDesktopAnalytics()
     return
   }

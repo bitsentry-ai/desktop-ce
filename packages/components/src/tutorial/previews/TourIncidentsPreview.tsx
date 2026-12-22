@@ -27,8 +27,24 @@ const DEMO_AGENT_MSG = `Analysis complete. The outbound HTTPS traffic came from 
 - Verify the egress policy blocks the partner domain`;
 
 const DEMO_ARTIFACTS = [
-  { key: "exec-1", title: "Investigate suspicious egress from db-prod-03", status: "completed" as const, stepsCompleted: 3, stepsTotal: 3, latestStep: "Summarize the findings", latestStepType: "llm" as const },
-  { key: "exec-2", title: "Rotate leaked API credentials", status: "failed" as const, stepsCompleted: 1, stepsTotal: 2, latestStep: "Restart deployment", latestStepType: "shell" as const },
+  {
+    key: "exec-1",
+    title: "Investigate suspicious egress from db-prod-03",
+    status: "completed" as const,
+    stepsCompleted: 3,
+    stepsTotal: 3,
+    latestStep: "Summarize the findings",
+    latestStepType: "llm" as const,
+  },
+  {
+    key: "exec-2",
+    title: "Rotate leaked API credentials",
+    status: "failed" as const,
+    stepsCompleted: 1,
+    stepsTotal: 2,
+    latestStep: "Restart deployment",
+    latestStepType: "shell" as const,
+  },
 ];
 
 const ARTIFACT_BADGE = new Map<string, { label: string; cls: string }>([
@@ -38,7 +54,17 @@ const ARTIFACT_BADGE = new Map<string, { label: string; cls: string }>([
 
 function ArtifactBadge({ status, size = "xs" }: { status: string; size?: "xs" | "sm" }) {
   const { label, cls } = ARTIFACT_BADGE.get(status) ?? { label: status, cls: "bg-muted text-muted-foreground" };
-  return <span className={cn("rounded-full px-2 py-0.5 font-medium", size === "sm" ? "text-xs" : "text-[10px]", cls)}>{label}</span>;
+  return (
+    <span
+      className={cn(
+        "rounded-full px-2 py-0.5 font-medium",
+        size === "sm" ? "text-xs" : "text-[10px]",
+        cls,
+      )}
+    >
+      {label}
+    </span>
+  );
 }
 
 export default function TourIncidentsPreview() {
@@ -51,24 +77,37 @@ export default function TourIncidentsPreview() {
   return (
     <TourPreviewShell>
       <div className="flex flex-1 flex-col overflow-hidden">
-        <div className="bs-page-header flex min-h-[3.25rem] shrink-0 items-center gap-2 border-b border-border px-4 py-2">
+        <div
+          className="bs-page-header flex min-h-[3.25rem] shrink-0 items-center gap-2 border-b border-border px-4 py-2"
+        >
           <div data-tour="incidents-title" className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{DEMO_TITLE}</span>
           </div>
           <div data-tour="incidents-status"><ArtifactBadge status="completed" size="sm" /></div>
           <button
             data-tour="incidents-artifacts-btn"
-            onClick={() => { setArtifactsOpen((open) => !open); }}
-            className={cn("flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs transition-colors", artifactsOpen ? "bg-muted text-foreground" : "hover:bg-muted")}
+            onClick={() => {
+              setArtifactsOpen((open) => !open);
+            }}
+            className={cn(
+              "flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs transition-colors",
+              artifactsOpen ? "bg-muted text-foreground" : "hover:bg-muted",
+            )}
           >
             <Layers size={12} aria-hidden="true" />
             {t("incidents.artifactsPanel.title")}
             <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{DEMO_ARTIFACTS.length}</span>
           </button>
-          <button data-tour="incidents-history-btn" className="flex size-7 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors">
+          <button
+            data-tour="incidents-history-btn"
+            className="flex size-7 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors"
+          >
             <History size={13} />
           </button>
-          <button data-tour="incidents-new-btn" className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted transition-colors">
+          <button
+            data-tour="incidents-new-btn"
+            className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted transition-colors"
+          >
             <SquarePen size={12} />
             {t("common.actions.new")}
           </button>
@@ -79,13 +118,19 @@ export default function TourIncidentsPreview() {
             <div className="relative flex-1 overflow-hidden">
               <div className="absolute inset-0 overflow-y-auto px-6 py-6 space-y-5">
                 <div className="flex justify-end">
-                  <div className="max-w-[75%] rounded-2xl rounded-tr-sm bg-primary/10 px-4 py-3 text-sm">{DEMO_USER_MSG}</div>
+                  <div className="max-w-[75%] rounded-2xl rounded-tr-sm bg-primary/10 px-4 py-3 text-sm">
+                    {DEMO_USER_MSG}
+                  </div>
                 </div>
                 <div className="flex gap-3">
-                  <div className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30">
+                  <div
+                    className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30"
+                  >
                     <ShieldAlert size={13} className="text-muted-foreground" />
                   </div>
-                  <div className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 text-sm">
+                  <div
+                    className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 text-sm"
+                  >
                     <MarkdownContent content={DEMO_AGENT_MSG} />
                   </div>
                 </div>
@@ -93,18 +138,30 @@ export default function TourIncidentsPreview() {
             </div>
 
             <div className="shrink-0 px-4 pb-4">
-              <div data-tour="incidents-composer" className="group rounded-[20px] border bg-card transition-colors duration-200 focus-within:border-ring/45">
+              <div
+                data-tour="incidents-composer"
+                className="group rounded-[20px] border bg-card transition-colors duration-200 focus-within:border-ring/45"
+              >
                 <div className="relative px-3 pb-2 pt-3.5 sm:px-4 sm:pt-4">
-                  <textarea readOnly placeholder={t("common.tourIncidentsPreview.describeTheSecurityIssueTo")} className="w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground" rows={2} />
+                  <textarea
+                    readOnly
+                    placeholder={t("common.tourIncidentsPreview.describeTheSecurityIssueTo")}
+                    className="w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                    rows={2}
+                  />
                 </div>
                 <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 sm:px-3 sm:pb-3">
                   <div data-tour="incidents-model-picker" className="relative shrink-0">
-                    <button className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent sm:px-3">
+                    <button
+                      className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent sm:px-3"
+                    >
                       {t("common.tourIncidentsPreview.groqGptOss120b")}
                     </button>
                   </div>
                   <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
-                    <button className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground cursor-not-allowed opacity-30">
+                    <button
+                      className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground cursor-not-allowed opacity-30"
+                    >
                       <ArrowUp size={14} />
                     </button>
                   </div>
@@ -125,9 +182,16 @@ export default function TourIncidentsPreview() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold">{t("incidents.artifactsPanel.title")}</div>
-                <div className="text-xs text-muted-foreground">{DEMO_ARTIFACTS.length} {t("common.tourIncidentsPreview.runbookExecutions")}</div>
+                <div className="text-xs text-muted-foreground">
+                  {DEMO_ARTIFACTS.length} {t("common.tourIncidentsPreview.runbookExecutions")}
+                </div>
               </div>
-              <button type="button" onClick={closeArtifacts} aria-label={t("common.incidentArtifactsRail.closeArtifacts")} className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <button
+                type="button"
+                onClick={closeArtifacts}
+                aria-label={t("common.incidentArtifactsRail.closeArtifacts")}
+                className="flex size-8 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
                 <X size={14} />
               </button>
             </div>
@@ -138,10 +202,17 @@ export default function TourIncidentsPreview() {
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => { setSelectedArtifact(item.key); }}
-                    className={cn("flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left transition-colors", selectedArtifact === item.key ? "border-primary/30 bg-primary/5" : "border-border hover:border-border/80 hover:bg-muted/30")}
+                    onClick={() => {
+                      setSelectedArtifact(item.key);
+                    }}
+                    className={cn(
+                      "flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left transition-colors",
+                      selectedArtifact === item.key ? "border-primary/30 bg-primary/5" : "border-border hover:border-border/80 hover:bg-muted/30",
+                    )}
                   >
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl border border-border bg-muted/20">
+                    <div
+                      className="flex size-9 shrink-0 items-center justify-center rounded-2xl border border-border bg-muted/20"
+                    >
                       <FileText size={14} className="text-muted-foreground" />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -170,10 +241,14 @@ export default function TourIncidentsPreview() {
                         <span className="font-medium text-foreground">{selected.title}</span>
                         <ArtifactBadge status={selected.status} />
                       </div>
-                      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{t("common.tourIncidentsPreview.latestStep")}</div>
+                      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                        {t("common.tourIncidentsPreview.latestStep")}
+                      </div>
                       <div className="rounded-lg border border-border px-3 py-2 text-xs">
                         <span className="font-medium">{selected.latestStep}</span>
-                        <span className="ml-2 text-muted-foreground">{selected.latestStepType} · {selected.status}</span>
+                        <span className="ml-2 text-muted-foreground">
+                          {selected.latestStepType} · {selected.status}
+                        </span>
                       </div>
                     </div>
                   )}

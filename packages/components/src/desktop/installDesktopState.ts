@@ -131,7 +131,8 @@ function summarizeExecutionForAnalytics(execution: ExecutionSnapshotRecord) {
     has_http_step: stepTypes.has("http"),
     has_plugin_step: stepTypes.has("plugin"),
     has_external_source_step: stepTypes.has("external_source"),
-    runtime_parameter_count: execution.parameterValues === undefined ? 0 : Object.keys(execution.parameterValues).length,
+    runtime_parameter_count:
+      execution.parameterValues === undefined ? 0 : Object.keys(execution.parameterValues).length,
     run_duration_ms: toDurationMs(execution.startedAt, execution.completedAt),
     completion_reason: execution.completionReason,
     status: execution.status,

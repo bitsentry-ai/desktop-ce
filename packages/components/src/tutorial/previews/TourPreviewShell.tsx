@@ -51,7 +51,10 @@ export function TourActionTypeGrid({
         const { label, icon: Icon } = TOUR_ACTION_META[type];
         const active = type === selected;
         let stateClass = "border-border text-muted-foreground";
-        if (active) stateClass = compact ? "border-primary/50 bg-primary/10 text-primary font-medium" : "border-primary bg-primary/5 text-foreground";
+        if (active) {
+          stateClass =
+            compact ? "border-primary/50 bg-primary/10 text-primary font-medium" : "border-primary bg-primary/5 text-foreground";
+        }
         return (
           <button
             key={type}
@@ -89,7 +92,12 @@ export function TourField({
 }) {
   return (
     <label data-tour={dataTour} className="block space-y-1.5">
-      <span className={cn("block", muted ? "text-[10px] font-medium uppercase text-muted-foreground" : "text-sm text-muted-foreground")}>
+      <span
+        className={cn(
+          "block",
+          muted ? "text-[10px] font-medium uppercase text-muted-foreground" : "text-sm text-muted-foreground",
+        )}
+      >
         {label}
       </span>
       <input

@@ -9,7 +9,8 @@ type RunbookPluginActionFieldsProps = Pick<
   "action" | "pluginDescriptors" | "pluginOptions" | "pluginsLoading" | "onActionChange" | "t"
 >;
 
-const FIELD_INPUT_CLASS = "w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50";
+const FIELD_INPUT_CLASS =
+  "w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50";
 const LABEL_CLASS = "block text-xs font-medium uppercase tracking-wide text-muted-foreground/60";
 const DEFAULT_REQUIRED_VALUE = new Map<string, JsonValue>([
   ["number", 0],
@@ -72,7 +73,9 @@ function readStructuredFieldStringValue(record: JsonObject, field: PluginFieldDe
   const raw = record[field.key];
   if (field.type === "number") return typeof raw === "number" && Number.isFinite(raw) ? String(raw) : "";
   if (field.type === "boolean") return raw === true ? "true" : "false";
-  if (field.type === "string_array") return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string").join("\n") : "";
+  if (field.type === "string_array") {
+    return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string").join("\n") : "";
+  }
   if (field.type === "json") return raw === undefined ? "" : JSON.stringify(raw, null, 2);
   return typeof raw === "string" ? raw : "";
 }
@@ -107,7 +110,11 @@ function parseStructuredFieldUpdate(
   return nextValue.length === 0 && !field.required ? { kind: "omit" } : { kind: "set", value: nextValue };
 }
 
-function updateStructuredFieldRecord(record: JsonObject, field: PluginFieldDefinition, nextValue: string | boolean): JsonObject {
+function updateStructuredFieldRecord(
+  record: JsonObject,
+  field: PluginFieldDefinition,
+  nextValue: string | boolean,
+): JsonObject {
   if (field.type === "boolean") return { ...record, [field.key]: nextValue };
   if (typeof nextValue !== "string") return omitRecordField(record, field.key);
   const update = parseStructuredFieldUpdate(field, nextValue);
@@ -154,7 +161,13 @@ function StructuredFieldInput({
 
   if (field.type === "boolean") {
     return (
-      <select id={inputId} value={fieldValue} disabled={disabled} onChange={(event) => { updateField(event.target.value === "true"); }} className={FIELD_INPUT_CLASS}>
+      <select
+        id={inputId}
+        value={fieldValue}
+        disabled={disabled}
+        onChange={(event) => { updateField(event.target.value === "true"); }}
+        className={FIELD_INPUT_CLASS}
+      >
         <option value="false">false</option>
         <option value="true">true</option>
       </select>
@@ -162,7 +175,13 @@ function StructuredFieldInput({
   }
   if (field.type === "string" && field.enumValues !== undefined) {
     return (
-      <select id={inputId} value={fieldValue} disabled={disabled} onChange={(event) => { updateField(event.target.value); }} className={FIELD_INPUT_CLASS}>
+      <select
+        id={inputId}
+        value={fieldValue}
+        disabled={disabled}
+        onChange={(event) => { updateField(event.target.value); }}
+        className={FIELD_INPUT_CLASS}
+      >
         {!field.required && <option value="">{t("runbooks.runbook.usePluginDefault")}</option>}
         {field.enumValues.map((value) => <option key={value} value={value}>{value}</option>)}
       </select>
@@ -241,7 +260,8 @@ function PluginJsonSection({
           )}
           {fields.map((field) => {
             const inputId = `plugin-structured-${fieldsLabel}-${field.key}`;
-            const labelText = pluginId.length === 0 ? field.label : t(`common.dataSourceFields.${pluginId}.${field.key}.label`, { defaultValue: field.label });
+            const labelText =
+              pluginId.length === 0 ? field.label : t(`common.dataSourceFields.${pluginId}.${field.key}.label`, { defaultValue: field.label });
             return (
               <div key={field.key} className="space-y-1.5">
                 <label htmlFor={inputId} className={LABEL_CLASS}>
@@ -288,7 +308,10 @@ function PluginJsonSection({
   );
 }
 
-function resolvePluginActionSelection(actions: PluginActionDefinition[], currentActionId: string | undefined): PluginActionDefinition | null {
+function resolvePluginActionSelection(
+  actions: PluginActionDefinition[],
+  currentActionId: string | undefined,
+): PluginActionDefinition | null {
   if (currentActionId !== undefined && currentActionId.length > 0) {
     const preserved = actions.find((pluginAction) => pluginAction.id === currentActionId);
     if (preserved !== undefined) return preserved;
@@ -328,7 +351,13 @@ export function RunbookPluginActionFields({
           onChange={(event) => {
             const pluginId = event.target.value.trim();
             if (pluginId.length === 0) {
-              onActionChange({ ...action, pluginId: undefined, pluginActionId: undefined, pluginInput: undefined, pluginAuth: undefined });
+              onActionChange({
+                ...action,
+                pluginId: undefined,
+                pluginActionId: undefined,
+                pluginInput: undefined,
+                pluginAuth: undefined,
+              });
               return;
             }
             const nextPlugin = pluginDescriptors.find((plugin) => plugin.id === pluginId);
@@ -346,7 +375,9 @@ export function RunbookPluginActionFields({
           <option value="" disabled>{pluginPlaceholder}</option>
           {pluginOptions.map((plugin) => <option key={plugin.id} value={plugin.id}>{plugin.label}</option>)}
         </select>
-        {selectedPlugin !== undefined && <p className="mt-1.5 text-xs text-muted-foreground/60">{selectedPlugin.description}</p>}
+        {selectedPlugin !== undefined && (
+          <p className="mt-1.5 text-xs text-muted-foreground/60">{selectedPlugin.description}</p>
+        )}
       </div>
 
       <div>
@@ -361,7 +392,11 @@ export function RunbookPluginActionFields({
               return;
             }
             const nextFields = pluginActions.find((item) => item.id === pluginActionId)?.fields ?? [];
-            onActionChange({ ...action, pluginActionId, pluginInput: normalizeJsonForFields(nextFields, action.pluginInput) });
+            onActionChange({
+              ...action,
+              pluginActionId,
+              pluginInput: normalizeJsonForFields(nextFields, action.pluginInput),
+            });
           }}
           className={cn(
             "w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none transition-colors",
@@ -369,13 +404,21 @@ export function RunbookPluginActionFields({
           )}
         >
           <option value="" disabled>{actionPlaceholder}</option>
-          {pluginActions.map((pluginAction) => <option key={pluginAction.id} value={pluginAction.id}>{pluginAction.title}</option>)}
+          {pluginActions.map((pluginAction) => (
+            <option key={pluginAction.id} value={pluginAction.id}>{pluginAction.title}</option>
+          ))}
         </select>
         {selectedAction !== undefined && (
           <div className="mt-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground/80">
             <p>{selectedAction.description}</p>
-            <p className="mt-1">{t("runbooks.runbook.pluginRiskLevel")}: <span className="font-medium uppercase">{selectedAction.riskLevel}</span></p>
-            <p className="mt-1">{t("runbooks.runbook.pluginInputFields")}: {describePluginFields(selectedAction.fields, t)}</p>
+            <p className="mt-1">
+              {t("runbooks.runbook.pluginRiskLevel")}: <span className="font-medium uppercase">
+                {selectedAction.riskLevel}
+              </span>
+            </p>
+            <p className="mt-1">
+              {t("runbooks.runbook.pluginInputFields")}: {describePluginFields(selectedAction.fields, t)}
+            </p>
           </div>
         )}
       </div>
@@ -395,10 +438,16 @@ export function RunbookPluginActionFields({
           <>
             <p className="mt-1.5 text-xs text-muted-foreground/60">
               {t("runbooks.runbook.pluginAuthJsonHelp")}{" "}
-              {selectedPlugin !== undefined && <>{t("runbooks.runbook.pluginAuthFields")}: {describePluginFields(authFields, t)}</>}
+              {selectedPlugin !== undefined && (
+                <>
+                  {t("runbooks.runbook.pluginAuthFields")}: {describePluginFields(authFields, t)}
+                </>
+              )}
             </p>
             {authFields.length > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground/60">{t("runbooks.runbook.savedPluginAuthMergedAtExecution")}</p>
+              <p className="mt-1 text-xs text-muted-foreground/60">
+                {t("runbooks.runbook.savedPluginAuthMergedAtExecution")}
+              </p>
             )}
           </>
         }

@@ -89,8 +89,10 @@ const DISAPPOINTMENT_OPTIONS = [
   { value: "dont_know_yet", labelKey: "common.desktopBetaFeedbackPrompts.disappointmentDontKnowYet" },
 ] as const;
 
-const nonEmptyStr = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
-const finiteNum = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+const nonEmptyStr = (value: unknown): string | undefined =>
+  (typeof value === "string" && value.length > 0 ? value : undefined);
+const finiteNum = (value: unknown): number | undefined =>
+  (typeof value === "number" && Number.isFinite(value) ? value : undefined);
 const boolVal = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
 
 function asRecord(value: unknown): JsonInputObject | undefined {
@@ -140,13 +142,17 @@ function updateStateForExecution(detail: RunbookTerminalAnalyticsDetail): Feedba
   const nextState: FeedbackState = {
     ...state,
     terminalRunCount: state.terminalRunCount + 1,
-    seenExecutionIds: executionId === undefined ? state.seenExecutionIds : [executionId, ...state.seenExecutionIds].slice(0, 50),
+    seenExecutionIds:
+      executionId === undefined ? state.seenExecutionIds : [executionId, ...state.seenExecutionIds].slice(0, 50),
   };
   writeFeedbackState(nextState);
   return nextState;
 }
 
-function sharedPromptProperties(kind: PromptKind, detail: RunbookTerminalAnalyticsDetail | null): FeedbackPromptProperties {
+function sharedPromptProperties(
+  kind: PromptKind,
+  detail: RunbookTerminalAnalyticsDetail | null,
+): FeedbackPromptProperties {
   if (detail === null) return { feedback_prompt: kind };
   return {
     feedback_prompt: kind,
@@ -292,8 +298,18 @@ export function DesktopBetaFeedbackPrompts({
 
   const firstBody = (
     <div className="space-y-4">
-      <FeedbackSelectField labelKey="common.desktopBetaFeedbackPrompts.whatWereYouDiagnosing" value={diagnosisUseCase} onChange={setDiagnosisUseCase} options={DIAGNOSIS_OPTIONS} />
-      <FeedbackSelectField labelKey="common.desktopBetaFeedbackPrompts.didThisHelp" value={outcome} onChange={setOutcome} options={OUTCOME_OPTIONS} />
+      <FeedbackSelectField
+        labelKey="common.desktopBetaFeedbackPrompts.whatWereYouDiagnosing"
+        value={diagnosisUseCase}
+        onChange={setDiagnosisUseCase}
+        options={DIAGNOSIS_OPTIONS}
+      />
+      <FeedbackSelectField
+        labelKey="common.desktopBetaFeedbackPrompts.didThisHelp"
+        value={outcome}
+        onChange={setOutcome}
+        options={OUTCOME_OPTIONS}
+      />
       <div className="space-y-2">
         <Label htmlFor="desktop-beta-feedback-missing">{t("common.desktopBetaFeedbackPrompts.whatWasMissing")}</Label>
         <Textarea
@@ -307,19 +323,34 @@ export function DesktopBetaFeedbackPrompts({
     </div>
   );
   const pmfBody = (
-    <FeedbackSelectField labelKey="common.desktopBetaFeedbackPrompts.disappointedIfGone" value={disappointment} onChange={setDisappointment} options={DISAPPOINTMENT_OPTIONS} />
+    <FeedbackSelectField
+      labelKey="common.desktopBetaFeedbackPrompts.disappointedIfGone"
+      value={disappointment}
+      onChange={setDisappointment}
+      options={DISAPPOINTMENT_OPTIONS}
+    />
   );
 
   return (
     <Dialog open={promptKind !== null} onOpenChange={(open) => { if (!open) closePrompt(false); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t(isFirst ? "common.desktopBetaFeedbackPrompts.quickCheck" : "common.desktopBetaFeedbackPrompts.oneMoreSignal")}</DialogTitle>
-          <DialogDescription>{t(isFirst ? "common.desktopBetaFeedbackPrompts.realDebuggingOrTrialRun" : "common.desktopBetaFeedbackPrompts.repeatableValue")}</DialogDescription>
+          <DialogTitle>
+            {t(
+              isFirst ? "common.desktopBetaFeedbackPrompts.quickCheck" : "common.desktopBetaFeedbackPrompts.oneMoreSignal",
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {t(
+              isFirst ? "common.desktopBetaFeedbackPrompts.realDebuggingOrTrialRun" : "common.desktopBetaFeedbackPrompts.repeatableValue",
+            )}
+          </DialogDescription>
         </DialogHeader>
         {isFirst ? firstBody : pmfBody}
         <DialogFooter>
-          <Button variant="ghost" onClick={() => { closePrompt(false); }}>{t("common.desktopBetaFeedbackPrompts.skip")}</Button>
+          <Button variant="ghost" onClick={() => { closePrompt(false); }}>
+            {t("common.desktopBetaFeedbackPrompts.skip")}
+          </Button>
           <Button onClick={submitPrompt} disabled={!canSubmit}>{t("common.desktopBetaFeedbackPrompts.submit")}</Button>
         </DialogFooter>
       </DialogContent>

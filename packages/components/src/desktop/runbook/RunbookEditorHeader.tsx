@@ -1,9 +1,26 @@
 import { useActionPermissions, useRunbookPermissions } from "../../services/context";
 import { useCallback, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
-import { AlertTriangle, Check, ChevronDown, History, Hourglass, MoreHorizontal, Play, SquarePen, Trash2, Upload } from "../../icons";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  History,
+  Hourglass,
+  MoreHorizontal,
+  Play,
+  SquarePen,
+  Trash2,
+  Upload,
+} from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
 import type { RunbookRecord } from "../../services";
 import { RUNBOOK_ICON_BUTTON_CLASS } from "./runbookButtonStyles";
@@ -55,7 +72,13 @@ function AutoGrowTextarea({ className, mirrorClassName, value, ...props }: Compo
   return (
     <span className="grid min-w-0">
       <textarea {...props} value={value} className={cn("col-start-1 row-start-1 min-w-0 resize-none", className)} />
-      <span aria-hidden className={cn("pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words", mirrorClassName ?? className)}>
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none invisible col-start-1 row-start-1 min-w-0 overflow-hidden whitespace-pre-wrap break-words",
+          mirrorClassName ?? className,
+        )}
+      >
         {`${String(value ?? "")}\n`}
       </span>
     </span>
@@ -103,7 +126,10 @@ function IdleTimeoutPicker({
   onIdleTimeoutChange,
   t,
   disabledTitle,
-}: Pick<RunbookEditorHeaderProps, "currentTimeoutMinutes" | "currentTimeoutLabel" | "idleTimeoutPresets" | "onIdleTimeoutChange" | "t"> & {
+}: Pick<
+  RunbookEditorHeaderProps,
+  "currentTimeoutMinutes" | "currentTimeoutLabel" | "idleTimeoutPresets" | "onIdleTimeoutChange" | "t"
+> & {
   disabledTitle?: string;
 }) {
   return (
@@ -134,7 +160,11 @@ function IdleTimeoutPicker({
           {t("runbooks.runbook.idleTimeout")}
         </div>
         {idleTimeoutPresets.map((preset) => (
-          <DropdownMenuItem key={preset.value} onSelect={() => { onIdleTimeoutChange(preset.value); }} className="flex items-center justify-between">
+          <DropdownMenuItem
+            key={preset.value}
+            onSelect={() => { onIdleTimeoutChange(preset.value); }}
+            className="flex items-center justify-between"
+          >
             <span>{preset.label}</span>
             {currentTimeoutMinutes === preset.value && <Check size={12} />}
           </DropdownMenuItem>
@@ -174,7 +204,12 @@ function RunbookOverflowMenu({
           <History size={14} aria-hidden="true" />
           {t("runbooks.runbook.viewRunbookResultHistory")}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onCreateRunbook} disabled={writeDisabledTitle !== undefined} title={writeDisabledTitle} className={cn(MENU_ITEM_CLASS, "sm:hidden")}>
+        <DropdownMenuItem
+          onSelect={onCreateRunbook}
+          disabled={writeDisabledTitle !== undefined}
+          title={writeDisabledTitle}
+          className={cn(MENU_ITEM_CLASS, "sm:hidden")}
+        >
           <SquarePen size={14} aria-hidden="true" />
           {t("runbooks.runbook.newRunbook")}
         </DropdownMenuItem>
@@ -246,20 +281,33 @@ function DescriptionField({
             aria-hidden="true"
             title={expanded ? undefined : value}
             onClick={() => { ref.current?.focus(); }}
-            className={cn("max-w-[48rem] cursor-text break-words text-sm leading-5 text-muted-foreground", !expanded && "line-clamp-2 max-sm:line-clamp-1")}
+            className={cn(
+              "max-w-[48rem] cursor-text break-words text-sm leading-5 text-muted-foreground",
+              !expanded && "line-clamp-2 max-sm:line-clamp-1",
+            )}
           >
             {value}
           </p>
           <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{value}</span>
           {!expanded && clamped && (
-            <button type="button" aria-expanded={false} onClick={() => { setExpanded(true); }} className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}>
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => { setExpanded(true); }}
+              className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}
+            >
               {t("runbooks.runbook.showFullDescription")}
             </button>
           )}
         </div>
       )}
       {showPreview && expanded && (
-        <button type="button" aria-expanded onClick={() => { setExpanded(false); }} className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}>
+        <button
+          type="button"
+          aria-expanded
+          onClick={() => { setExpanded(false); }}
+          className={cn(DESCRIPTION_TOGGLE_CLASS, "mt-0.5 max-sm:py-2")}
+        >
           {t("runbooks.runbook.showShortDescription")}
         </button>
       )}
@@ -273,7 +321,10 @@ function DescriptionField({
         onFocus={() => { setEditing(true); }}
         onBlur={() => { setEditing(false); onBlur(); }}
         aria-label={t("runbooks.runbook.addADescription")}
-        className={cn("block max-h-10 w-full max-w-[48rem] overflow-hidden bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto", showPreview && "sr-only")}
+        className={cn(
+          "block max-h-10 w-full max-w-[48rem] overflow-hidden bg-transparent text-sm leading-5 text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:overflow-y-auto",
+          showPreview && "sr-only",
+        )}
         mirrorClassName={cn("max-h-10 max-w-[48rem] text-sm leading-5", showPreview && "hidden")}
         placeholder={t("runbooks.runbook.addADescription")}
       />
@@ -308,7 +359,10 @@ export function RunbookEditorHeader({
   const hasMetaIssue = metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
 
   return (
-    <div data-tour="runbooks-editor-header" className="bs-page-header shrink-0 border-b border-border px-4 py-3 [container-type:inline-size]">
+    <div
+      data-tour="runbooks-editor-header"
+      className="bs-page-header shrink-0 border-b border-border px-4 py-3 [container-type:inline-size]"
+    >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5">
         <div className="col-start-1 row-start-1 flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
@@ -325,12 +379,22 @@ export function RunbookEditorHeader({
               mirrorClassName="max-h-[48px] text-lg font-semibold leading-6 tracking-[-0.015em]"
               placeholder={t("runbooks.runbook.runbookTitle")}
             />
-            <DescriptionField value={runbook.description} onChange={onDescriptionChange} onBlur={onDescriptionBlur} readOnly={readOnly} t={t} />
+            <DescriptionField
+              value={runbook.description}
+              onChange={onDescriptionChange}
+              onBlur={onDescriptionBlur}
+              readOnly={readOnly}
+              t={t}
+            />
           </div>
           {hasMetaIssue && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span role="img" aria-label={t("runbooks.runbook.runbookMetadataWarning")} className="mt-0.5 flex size-5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground">
+                <span
+                  role="img"
+                  aria-label={t("runbooks.runbook.runbookMetadataWarning")}
+                  className="mt-0.5 flex size-5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
+                >
                   <AlertTriangle size={16} aria-hidden="true" />
                 </span>
               </TooltipTrigger>
@@ -385,7 +449,12 @@ export function RunbookEditorHeader({
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <span className="contents max-sm:hidden">
-              <HeaderIconButton label={t("runbooks.runbook.viewRunbookResultHistory")} onClick={onOpenResults} icon={<History size={14} aria-hidden="true" />} dataTour="runbooks-history-btn" />
+              <HeaderIconButton
+                label={t("runbooks.runbook.viewRunbookResultHistory")}
+                onClick={onOpenResults}
+                icon={<History size={14} aria-hidden="true" />}
+                dataTour="runbooks-history-btn"
+              />
               <HeaderIconButton
                 label={t("runbooks.runbook.newRunbook")}
                 tooltip={writeDisabledTitle}
