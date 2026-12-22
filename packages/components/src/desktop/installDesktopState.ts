@@ -238,7 +238,7 @@ export function installDesktopState({
     let refreshSequence = 0;
 
     const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates((update) => {
-      if (update.runbooks !== undefined) return;
+      if (update.runbooks !== undefined || update.runbook !== undefined) return;
       scheduleDesktopStateSync(runbookTimerRef, syncRunbooks);
     });
     const stopResultsUpdates = subscribeToRunbookResultsUpdated((update) => {

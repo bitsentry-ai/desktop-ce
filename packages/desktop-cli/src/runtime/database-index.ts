@@ -91,19 +91,6 @@ async function openDatabase(databasePath: string): Promise<DbClient> {
   }
 }
 
-async function applyConnectionPragmas(client: DbClient): Promise<void> {
-  // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
-  // syncs at checkpoints; it cannot corrupt the database and an app crash loses nothing.
-  // Checkpoints are now the only sync; F_FULLFSYNC makes them reach disk on macOS.
-  // PASSIVE checkpoints never shrink the -wal file; cap it at 32 MiB.
-  await client.$executeRawUnsafe(`
-    PRAGMA synchronous = NORMAL;
-    PRAGMA checkpoint_fullfsync = ON;
-    PRAGMA journal_size_limit = 33554432;
-    PRAGMA busy_timeout = 5000;
-  `)
-}
-
 export async function initializeDatabase(): Promise<DbClient> {
   if (db !== null) return db
 
@@ -117,7 +104,16 @@ export async function initializeDatabase(): Promise<DbClient> {
     db = await openDatabase(databasePath)
     log.info('[database] Connected to SQLite')
 
-    await applyConnectionPragmas(db)
+    // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
+    // syncs at checkpoints; it cannot corrupt the database and an app crash loses nothing.
+    // Checkpoints are now the only sync; F_FULLFSYNC makes them reach disk on macOS.
+    // PASSIVE checkpoints never shrink the -wal file; cap it at 32 MiB.
+    await db.$executeRawUnsafe(`
+      PRAGMA synchronous = NORMAL;
+      PRAGMA checkpoint_fullfsync = ON;
+      PRAGMA journal_size_limit = 33554432;
+      PRAGMA busy_timeout = 5000;
+    `)
 
     const backupPath = backupWanted ? await createDatabaseSnapshot(db) : null
     try {

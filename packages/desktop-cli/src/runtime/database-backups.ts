@@ -18,11 +18,12 @@ function getTimestampSuffix(): string {
   return `${new Date().toISOString().replace(/[:.]/g, '-')}-${String(process.pid)}`
 }
 
-async function pruneBackupSnapshots(backupDir: string): Promise<void> {
+async function pruneBackupSnapshots(backupDir: string, newest: string): Promise<void> {
   // The time is in the name. An unfinished copy goes once it is older than the snapshots that are kept.
   const names = (await readdir(backupDir)).filter((name) => /^bitsentry-.*\.sqlite(\.partial)?$/.test(name)).sort()
   const oldestKept = names.filter((name) => name.endsWith('.sqlite')).at(-BACKUP_RETENTION_COUNT) ?? ''
-  const stale = names.filter((name) => name < oldestKept)
+  // After the clock went back, the newest one can have the oldest name.
+  const stale = names.filter((name) => name < oldestKept && name !== path.basename(newest))
   // Another process may remove the same ones.
   await Promise.all(stale.map((name) => rm(path.join(backupDir, name), { force: true })))
 }
@@ -49,7 +50,7 @@ export async function createDatabaseSnapshot(client: DbClient): Promise<string> 
     `bitsentry-${getTimestampSuffix()}.sqlite`,
   )
   await copyOpenDatabase(client, backupPath)
-  await pruneBackupSnapshots(backupDir)
+  await pruneBackupSnapshots(backupDir, backupPath)
   log.info(`[database] Created backup snapshot: ${backupPath}`)
   return backupPath
 }
