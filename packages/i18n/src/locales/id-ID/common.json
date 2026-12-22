@@ -300,6 +300,8 @@
   "common.globalVariablesSettingsSection.addVariable": "+ Tambah variabel",
   "common.globalVariablesSettingsSection.autoSaved": "Tersimpan otomatis",
   "common.globalVariablesSettingsSection.create": "Buat",
+  "common.globalVariablesSettingsSection.deleteDescription": "Runbook yang memakainya tidak akan menemukan nilainya lagi. Anda tidak dapat membatalkannya.",
+  "common.globalVariablesSettingsSection.deleteTitle": "Hapus {{key}}?",
   "common.globalVariablesSettingsSection.deletedVariable": "{{key}} dihapus",
   "common.globalVariablesSettingsSection.description": "Deskripsi",
   "common.globalVariablesSettingsSection.enterReplacementValue": "Masukkan nilai pengganti sebelum mengubah mode aman.",

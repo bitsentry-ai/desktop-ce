@@ -300,6 +300,8 @@
   "common.globalVariablesSettingsSection.addVariable": "+ Add variable",
   "common.globalVariablesSettingsSection.autoSaved": "Auto-saved",
   "common.globalVariablesSettingsSection.create": "Create",
+  "common.globalVariablesSettingsSection.deleteDescription": "Runbooks that use it will no longer find its value. You cannot undo this.",
+  "common.globalVariablesSettingsSection.deleteTitle": "Delete {{key}}?",
   "common.globalVariablesSettingsSection.deletedVariable": "Deleted {{key}}",
   "common.globalVariablesSettingsSection.description": "Description",
   "common.globalVariablesSettingsSection.enterReplacementValue": "Enter a replacement value before changing secure mode.",
