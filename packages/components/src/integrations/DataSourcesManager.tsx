@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { Download, Pencil, Puzzle, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -71,14 +72,8 @@ const SYNC_STATUS_KEYS = new Map<string, string>([
   ["failed", "common.dataSourcesManager.lastSyncFailed"],
 ]);
 
-function toMessage(error: unknown): string {
-  if (typeof error === "string") return error.trim();
-  if (typeof error !== "object" || error === null) return "";
-  return "message" in error && typeof error.message === "string" ? error.message.trim() : "";
-}
-
 function formatStoredSyncErrorMessage(error: unknown, t: Translate): string {
-  const message = toMessage(error);
+  const message = getErrorMessage(error, "");
   if (message.length === 0) return t("common.dataSourcesManager.unknownSyncError");
   if (/worker api error:\s*not found/i.test(message)) {
     return t("common.dataSourcesManager.workerEndpointUnavailable");
