@@ -70,10 +70,6 @@ function syncRunbooksCache(runbooks: RunbookRecord[]) {
   }
 }
 
-function notifyRunbooksUpdated(runbook?: RunbookRecord) {
-  publishRunbookCatalogUpdate({ source: "catalog", ...(runbook === undefined ? {} : { runbook }) });
-}
-
 let runbookCatalogUpdatesInstalled = false;
 
 export function installRunbookCatalogUpdates(client: QueryClient, onUpdate: (rows: RunbookRecord[]) => void) {
@@ -149,6 +145,7 @@ export function useRunbookCatalogFlow({
   const commitRunbooks = useCallback((rows: RunbookRecord[]) => {
     client.setQueryData(catalogKey, rows);
     syncRunbooksCache(rows);
+    publishRunbookCatalogUpdate({ source: "catalog", runbooks: rows });
   }, [client]);
 
   const refreshRunbooks = useCallback(async () => {
@@ -183,9 +180,6 @@ export function useRunbookCatalogFlow({
         }
         return { ...current, draft };
       });
-      // Carries the runbook so listeners reconcile in memory instead of
-      // re-reading and re-writing the whole library from localStorage.
-      notifyRunbooksUpdated(updated);
     },
     [client, commitRunbooks],
   );
@@ -198,7 +192,6 @@ export function useRunbookCatalogFlow({
       } else {
         setEditingRunbook(cloneRunbook(nextRunbook));
       }
-      notifyRunbooksUpdated();
 
       if (nextRunbook !== null) {
         navigateToRunbook(nextRunbook.id);
@@ -239,7 +232,6 @@ export function useRunbookCatalogFlow({
       });
       commitRunbooks([created, ...(client.getQueryData<RunbookRecord[]>(catalogKey) ?? emptyCatalog)]);
       setEditingRunbook(cloneRunbook(created));
-      notifyRunbooksUpdated(created);
       captureDesktopAnalyticsEvent("desktop_runbook_created", {
         ...summarizeRunbookForTelemetry(created),
         creation_source: "manual",

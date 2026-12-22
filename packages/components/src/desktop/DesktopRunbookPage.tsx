@@ -228,7 +228,6 @@ export default function DesktopRunbookPage({
     summarizeRunbookForTelemetry,
     navigateToResult: openResult,
     t,
-    toast,
   });
 
   const {

@@ -674,7 +674,7 @@ const Navbar: React.FC<NavbarProps> = () => {
       writeLocalRunbookNavItems(nextRunbooks);
       client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, nextRunbooks);
       if (new URLSearchParams(location.search).get("id") === runbookToDelete.id) void navigate("/runbooks");
-      publishRunbookCatalogUpdate({});
+      publishRunbookCatalogUpdate({ runbooks: nextRunbooks });
       setRunbookToDelete(null);
       setDeleteConfirmText("");
     } catch (error) {

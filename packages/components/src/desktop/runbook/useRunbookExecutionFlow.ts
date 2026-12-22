@@ -11,7 +11,7 @@ import { toErrorMessage } from "./runbookRecordHelpers";
 import type { TranslationFn } from "./types";
 import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type { RunbookRecord } from "../../services/contracts";
-import type { toast as showToast } from "../../hooks/use-toast";
+import { toast } from "../../hooks/use-toast";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,
@@ -30,7 +30,6 @@ type UseRunbookExecutionFlowOptions = {
   summarizeRunbookForTelemetry: (runbook: RunbookRecord) => JsonInputObject;
   navigateToResult: (resultId: string) => void;
   t: TranslationFn;
-  toast: typeof showToast;
 };
 
 export function useRunbookExecutionFlow({
@@ -40,7 +39,6 @@ export function useRunbookExecutionFlow({
   summarizeRunbookForTelemetry,
   navigateToResult,
   t,
-  toast,
 }: UseRunbookExecutionFlowOptions) {
   const [runDialogOpen, setRunDialogOpen] = useState(false);
   const [runtimeParameterValues, setRuntimeParameterValues] = useState<

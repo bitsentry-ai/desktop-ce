@@ -605,15 +605,7 @@ async function migrateInvestigationSessionSchema(): Promise<void> {
     const investigationSessionColumns = await getTableColumns('InvestigationSession')
     await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookRevisionNumber', '"runbookRevisionNumber" INTEGER')
     await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookContextJson', '"runbookContextJson" TEXT')
-    if (!investigationSessionColumns.has('runbookRequestKey')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "runbookRequestKey" TEXT
-        `)
-      } catch (error) {
-        log.warn('[database] Failed to add InvestigationSession.runbookRequestKey:', error)
-      }
-    }
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookRequestKey', '"runbookRequestKey" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE UNIQUE INDEX IF NOT EXISTS "InvestigationSession_runbook_request_key"
       ON "InvestigationSession"("runbookId", "runbookRequestKey")

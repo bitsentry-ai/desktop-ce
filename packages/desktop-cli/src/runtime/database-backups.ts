@@ -1,5 +1,5 @@
 import path from 'path'
-import { chmod, mkdir, readdir, rename, rm, stat, unlink } from 'fs/promises'
+import { chmod, mkdir, readdir, rename, rm } from 'fs/promises'
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import log from './cli-log.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
@@ -20,20 +20,12 @@ function getTimestampSuffix(): string {
 
 async function pruneBackupSnapshots(backupDir: string): Promise<void> {
   const names = await readdir(backupDir)
-  const snapshots = (
-    await Promise.all(
-      names
-        .filter((name) => /\.sqlite(\.partial)?$/.test(name))
-        .map(async (name) => {
-          const fullPath = path.join(backupDir, name)
-          const fileStat = await stat(fullPath)
-          return { fullPath, mtimeMs: fileStat.mtimeMs }
-        }),
-    )
-  ).sort((left, right) => right.mtimeMs - left.mtimeMs)
-
-  const stale = snapshots.slice(BACKUP_RETENTION_COUNT)
-  await Promise.all(stale.map((snapshot) => unlink(snapshot.fullPath)))
+  // The time is in the name, so the oldest come first. Another process may remove the same ones.
+  const stale = names
+    .filter((name) => /^bitsentry-.*\.sqlite(\.partial)?$/.test(name))
+    .sort()
+    .slice(0, -BACKUP_RETENTION_COUNT)
+  await Promise.all(stale.map((name) => rm(path.join(backupDir, name), { force: true })))
 }
 
 /** Copies the open database, and gives the copy its real name only once it is complete. */
@@ -51,7 +43,7 @@ async function copyOpenDatabase(client: DbClient, destination: string): Promise<
 
 export async function createDatabaseSnapshot(client: DbClient): Promise<string> {
   const backupDir = getBackupDirectory()
-  await mkdir(backupDir, { recursive: true })
+  await mkdir(backupDir, { recursive: true, mode: 0o700 })
 
   const backupPath = path.join(
     backupDir,
