@@ -193,7 +193,7 @@ function finish(code: number, message: string): void {
   stopChild(signal);
   setTimeout(() => {
     stopChild("SIGKILL");
-    rmSync(temporaryUserDataDir, { recursive: true, force: true });
+    rmSync(temporaryUserDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     process.exit(code);
   }, 100);
 }
