@@ -1,7 +1,5 @@
 import type { JsonInputObject, JsonObject } from '../json.types'
 import { desktopUpdaterStatusSchema, type DesktopLocalLlmSettings } from "./desktop-api";
-import type { AgentThreadSnapshot } from "../chat/types";
-import type { AgentEvent } from "./contracts";
 import { z } from "zod";
 import type { AgentAccountsApi, AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 
@@ -185,7 +183,6 @@ export interface DesktopIncidentListItem {
   /** When main last saved the thread's messages or preview. */
   updatedAt: string;
 }
-
 
 export interface DesktopBitsentryBridge<
   TUpdaterState extends DesktopUpdaterStateBase = DesktopUpdaterStateBase,
@@ -423,11 +420,3 @@ export interface DesktopBitsentryBridge<
     onState: (callback: (state: TUpdaterState) => void) => () => void;
   };
 }
-
-export type DesktopStrictBitsentryBridge = DesktopBitsentryBridge<
-  DesktopUpdaterStateBase,
-  string,
-  import("../chat/types").AgentSessionState,
-  AgentThreadSnapshot,
-  AgentEvent
->;

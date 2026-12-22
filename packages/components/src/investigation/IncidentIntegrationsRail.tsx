@@ -171,13 +171,27 @@ export function IntegrationsRailTriggers({ state }: { state: Pick<IntegrationsRa
 
 interface PolledRowsSnapshot<T> { rows: T[]; failed: boolean }
 const emptyPolledRows: PolledRowsSnapshot<never> = { rows: [], failed: false };
+const IDLE_BACKOFF_AFTER_UNCHANGED = 4;
+
+function isPageHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+function isWindowFocused(): boolean {
+  return typeof document === "undefined" || typeof document.hasFocus !== "function" ? true : document.hasFocus();
+}
 
 class PolledRowsStore<T> {
   private snapshot: PolledRowsSnapshot<T> = emptyPolledRows;
   private listeners = new Set<() => void>();
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private armedDelayMs: number | undefined;
   private issued = 0;
   private shown = 0;
+  private hasFirstResponse = false;
+  private unchangedPolls = 0;
+  private windowFocused = isWindowFocused();
+  private lastRefreshAt = 0;
   private readonly port: { list(threadId: string): Promise<T[]> };
   private readonly threadId: string;
   private readonly intervalMs: number;
@@ -192,23 +206,45 @@ class PolledRowsStore<T> {
 
   listenersEmpty = () => this.listeners.size === 0;
 
-  /** Starts the first fetch and one polling interval when the first listener subscribes. */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
-      this.timer = setInterval(this.tick, this.intervalMs);
+      this.windowFocused = isWindowFocused();
+      if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibilityChange);
+      if (typeof window !== "undefined") {
+        window.addEventListener("focus", this.onWindowFocus);
+        window.addEventListener("blur", this.onWindowBlur);
+      }
+      this.scheduleNext();
       void this.refresh();
     }
     return () => {
       this.listeners.delete(listener);
       if (this.listeners.size === 0) {
-        clearInterval(this.timer);
-        this.timer = undefined;
+        if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibilityChange);
+        if (typeof window !== "undefined") {
+          window.removeEventListener("focus", this.onWindowFocus);
+          window.removeEventListener("blur", this.onWindowBlur);
+        }
+        this.stopTimer();
       }
     };
   };
 
+  resetBackoff = (refreshIfStale = false): void => {
+    const wasBackedOff =
+      this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED ||
+      (this.armedDelayMs !== undefined && this.armedDelayMs > this.intervalMs);
+    this.unchangedPolls = 0;
+    if (this.listeners.size === 0 || isPageHidden()) return;
+    this.rearmIfSlowerThanBase();
+    if (wasBackedOff && refreshIfStale && Date.now() - this.lastRefreshAt >= this.intervalMs) {
+      void this.refresh();
+    }
+  };
+
   refresh = async (): Promise<void> => {
+    this.lastRefreshAt = Date.now();
     const request = ++this.issued;
     const show = () => {
       if (request <= this.shown) return false;
@@ -218,15 +254,91 @@ class PolledRowsStore<T> {
     try {
       const rows = await this.port.list(this.threadId);
       if (!Array.isArray(rows)) throw new TypeError("The list answer was not a list");
-      if (show()) this.publish({ rows, failed: false });
+      if (show()) this.recordSuccess(rows);
     } catch {
-      if (show()) this.publish({ ...this.snapshot, failed: true });
+      if (show()) {
+        this.unchangedPolls = 0;
+        this.rearmIfSlowerThanBase();
+        this.publish({ ...this.snapshot, failed: true });
+      }
     }
   };
 
+  private currentDelayMs(): number {
+    if (this.unchangedPolls < IDLE_BACKOFF_AFTER_UNCHANGED) return this.intervalMs;
+    const focusedCap = this.intervalMs <= 3000 ? 15_000 : 30_000;
+    const cap = this.windowFocused ? focusedCap : focusedCap * 2;
+    const shift = Math.min(4, this.unchangedPolls - IDLE_BACKOFF_AFTER_UNCHANGED + 1);
+    return Math.min(cap, this.intervalMs * (2 ** shift));
+  }
+
   private tick = () => {
+    this.timer = undefined;
+    this.armedDelayMs = undefined;
+    if (this.listeners.size === 0 || isPageHidden()) return;
+    this.scheduleNext();
     void this.refresh();
   };
+
+  private scheduleNext() {
+    if (this.timer !== undefined || isPageHidden()) return;
+    const delay = this.currentDelayMs();
+    this.armedDelayMs = delay;
+    this.timer = setTimeout(this.tick, delay);
+  }
+
+  private rearmIfSlowerThanBase() {
+    if (this.timer === undefined || this.armedDelayMs === undefined || this.armedDelayMs <= this.intervalMs) return;
+    this.stopTimer();
+    this.scheduleNext();
+  }
+
+  private stopTimer() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.armedDelayMs = undefined;
+  }
+
+  private onWindowBlur = () => {
+    this.windowFocused = false;
+  };
+
+  private onWindowFocus = () => {
+    this.windowFocused = true;
+    this.resetBackoff(true);
+  };
+
+  private onVisibilityChange = () => {
+    if (isPageHidden()) {
+      this.stopTimer();
+      return;
+    }
+    this.unchangedPolls = 0;
+    if (this.timer !== undefined) {
+      this.rearmIfSlowerThanBase();
+      return;
+    }
+    this.scheduleNext();
+    void this.refresh();
+  };
+
+  private recordSuccess(nextRows: T[]) {
+    const rows = replaceEqualDeep(this.snapshot.rows, nextRows);
+    const changed = rows !== this.snapshot.rows || this.snapshot.failed;
+    if (!this.hasFirstResponse) {
+      this.hasFirstResponse = true;
+      this.unchangedPolls = 0;
+      this.rearmIfSlowerThanBase();
+    } else if (changed) {
+      this.unchangedPolls = 0;
+      this.rearmIfSlowerThanBase();
+    } else {
+      this.unchangedPolls += 1;
+    }
+    if (!changed) return;
+    this.snapshot = { rows, failed: false };
+    this.listeners.forEach((listener) => { listener(); });
+  }
 
   private publish(snapshot: PolledRowsSnapshot<T>) {
     const rows = replaceEqualDeep(this.snapshot.rows, snapshot.rows);
@@ -239,6 +351,12 @@ class PolledRowsStore<T> {
 const sourceRowStores = new Map<string, PolledRowsStore<IntegrationResource>>();
 const actionRowStores = new Map<string, PolledRowsStore<IntegrationOperation>>();
 const deliveryRowStores = new Map<string, PolledRowsStore<IntegrationDelivery>>();
+
+export function notifyIncidentPollingActivity(threadId: string, refreshIfStale = false): void {
+  sourceRowStores.get(threadId)?.resetBackoff(refreshIfStale);
+  actionRowStores.get(threadId)?.resetBackoff(refreshIfStale);
+  deliveryRowStores.get(threadId)?.resetBackoff(refreshIfStale);
+}
 
 function useRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string, port: { list(threadId: string): Promise<T[]> } | undefined, intervalMs: number) {
   const enabled = port !== undefined && threadId.trim().length > 0;
@@ -260,7 +378,10 @@ function useRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string, p
 }
 
 function refreshRows<T>(stores: Map<string, PolledRowsStore<T>>, threadId: string): Promise<void> {
-  return stores.get(threadId)?.refresh() ?? Promise.resolve();
+  const store = stores.get(threadId);
+  if (store === undefined) return Promise.resolve();
+  store.resetBackoff(false);
+  return store.refresh();
 }
 
 export function usePolledResourceRows(threadId: string, port: IntegrationResourcesPort | undefined, intervalMs: number) {

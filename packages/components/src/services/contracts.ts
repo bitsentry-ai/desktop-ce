@@ -22,9 +22,7 @@ import type {
   MagicLinkVerifyRequest,
   MagicLinkVerifyResponse,
   SecurityPolicyDto,
-  ThreatIntelligenceDto,
   User,
-  VulnerabilityTimeline,
 } from "../types/api.types";
 import type { TotpSetupData } from "../types/auth.types";
 import { z } from "zod";
@@ -93,56 +91,6 @@ export interface DiagnosisFilterOptions {
   date_to?: string;
   sort_by: "id" | "status" | "created_at";
   sort_order: "asc" | "desc";
-}
-
-export interface ActivityTimelineQuery {
-  limit?: number;
-  type?: string;
-}
-
-export interface ActivityTimelineItem {
-  id: string;
-  type: string;
-  description: string;
-  severity?: string;
-  timestamp: string;
-}
-
-export interface SecurityDomainTrend {
-  value: number;
-  date?: string;
-}
-
-export interface SecurityDomainMetric {
-  domain: string;
-  totalItems: number;
-  resolved: number;
-  trends?: SecurityDomainTrend[];
-}
-
-export interface ThreatAttackVector {
-  name: string;
-  count: number;
-}
-
-export interface ThreatSourceMetric {
-  country: string;
-  count: number;
-  lat: number;
-  lng: number;
-}
-
-export interface ThreatSeverityBreakdown {
-  critical: number;
-  high: number;
-  medium: number;
-  low: number;
-}
-
-export interface ThreatIntelligenceMetrics {
-  attackVectors: ThreatAttackVector[];
-  threatSources: ThreatSourceMetric[];
-  severityBreakdown?: ThreatSeverityBreakdown;
 }
 
 export interface UsersQuery {
@@ -291,19 +239,6 @@ export interface DiagnosisServicePort {
   getDiagnosisResults(
     params?: DiagnosisQuery,
   ): Promise<DiagnosisResultsResponse>;
-}
-
-export interface AnalyticsServicePort {
-  getActivityTimeline(
-    params?: ActivityTimelineQuery,
-  ): Promise<ActivityTimelineItem[]>;
-  getSecurityDomains(): Promise<SecurityDomainMetric[]>;
-  getThreatIntelligence(): Promise<ThreatIntelligenceMetrics>;
-  getRecentThreats(hours?: number): Promise<ThreatIntelligenceDto[]>;
-}
-
-export interface VulnerabilitiesServicePort {
-  getVulnerabilityTimeline(id: string): Promise<VulnerabilityTimeline[]>;
 }
 
 export interface SettingsServicePort {
@@ -1565,18 +1500,11 @@ export const incidentMessageStatusSchema = z.enum([
   "complete",
   "error",
 ]);
-export const incidentAttachmentTypeSchema = z.enum([
-  "image",
-  "csv",
-  "text",
-]);
 
 export type IncidentMessageKind = z.infer<typeof incidentMessageKindSchema>;
 
 export type IncidentMessageStatus =
   z.infer<typeof incidentMessageStatusSchema>;
-
-export type IncidentAttachmentType = z.infer<typeof incidentAttachmentTypeSchema>;
 
 export interface IncidentImageAttachment {
   id: string;
@@ -1726,8 +1654,6 @@ export interface IncidentsServicePort {
 
 export interface BitsentryServicePorts {
   diagnosis?: DiagnosisServicePort;
-  analytics?: AnalyticsServicePort;
-  vulnerabilities?: VulnerabilitiesServicePort;
   settings?: SettingsServicePort;
   globalVariables?: GlobalVariablesServicePort;
   users?: UsersServicePort;

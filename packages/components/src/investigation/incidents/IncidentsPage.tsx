@@ -144,6 +144,11 @@ type IncidentLlmSelection = {
   thinkingEnabled?: boolean;
 };
 
+function IncidentCreatedAgo({ createdAt }: { createdAt: string }) {
+  const now = useNow();
+  return relativeTime(createdAt, now);
+}
+
 export default function IncidentsPage({
   MessageListComponent = IncidentMessageList,
 }: {
@@ -151,7 +156,6 @@ export default function IncidentsPage({
 }) {
   requireIncidentSessions();
   const { t } = useTranslation();
-  const now = useNow();
   const agent = useAgentService();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -583,7 +587,6 @@ export default function IncidentsPage({
   };
   const providerNotice = useProviderNotice(providerConfigsLoaded, handleNavigateToSettings);
 
-
   const isBlocked =
     activeIncident !== null &&
     !hasConfiguredProvider;
@@ -799,7 +802,7 @@ export default function IncidentsPage({
                             </div>
                           )}
                           <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                            {relativeTime(inc.createdAt, now)}
+                            <IncidentCreatedAgo createdAt={inc.createdAt} />
                           </div>
                         </div>
                         <StatusPill state={inc.state} quiet />

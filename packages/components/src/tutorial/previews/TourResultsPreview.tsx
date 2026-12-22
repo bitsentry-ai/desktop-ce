@@ -1,11 +1,9 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
-import type { ReactNode } from "react";
 import { useFormatters } from "@bitsentry-ce/i18n";
-import Navbar from "../../layout/Navbar";
-import TopBar from "../../layout/TopBar";
 import type { RunbookExecutionRecord } from "../../services/contracts";
 import { ResultsView } from "../../runbook/results/ResultsView";
 import type { ResultsRunSummary } from "../../runbook/results/results-run-summary";
+import { TourPreviewShell } from "./TourPreviewShell";
 
 const DEMO_RUN_ID = "__tour_demo__res-1";
 
@@ -24,8 +22,7 @@ const DEMO_EXECUTION: RunbookExecutionRecord = {
       type: "shell",
       title: "Capture active HTTPS sessions",
       status: "completed",
-      output:
-        'ESTAB 0 0 10.0.2.15:52412 198.51.100.44:443 users:(("vector",pid=812,fd=18))',
+      output: 'ESTAB 0 0 10.0.2.15:52412 198.51.100.44:443 users:(("vector",pid=812,fd=18))',
     },
     {
       actionId: "step-2",
@@ -33,8 +30,7 @@ const DEMO_EXECUTION: RunbookExecutionRecord = {
       type: "http",
       title: "Fetch asset inventory metadata",
       status: "completed",
-      output:
-        '{"asset":"db-prod-03","owner":"platform-observability","environment":"prod"}',
+      output: '{"asset":"db-prod-03","owner":"platform-observability","environment":"prod"}',
     },
     {
       actionId: "step-3",
@@ -60,29 +56,15 @@ const DEMO_RUN: ResultsRunSummary = {
   completedStepCount: DEMO_EXECUTION.steps.length,
 };
 
-function TourResultsShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex h-screen overflow-hidden">
-      <Navbar />
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <TopBar />
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function ignore() {
   return undefined;
 }
 
-/** The Results page as the guided tour shows it: the shared Results view with one finished demo run, no stored data. */
 export default function TourResultsPreview() {
   const { dateTime } = useFormatters();
-
   return (
     <ResultsView
-      Shell={TourResultsShell}
+      Shell={TourPreviewShell}
       activeRunId={DEMO_RUN_ID}
       runbookFilter={null}
       showHistory={false}

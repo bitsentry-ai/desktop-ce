@@ -1,21 +1,14 @@
 import type { JsonInputObject } from '../json.types'
+import { captureDesktopAnalyticsException } from './DesktopPosthogRenderer'
+
 type DesktopSentryClient = ReturnType<typeof import('@sentry/react').getClient>
 type DesktopSentryTracingIntegration = ReturnType<typeof import('@sentry/react').browserTracingIntegration>
 type DesktopSentryProfilingIntegration = ReturnType<typeof import('@sentry/react').browserProfilingIntegration>
-import { captureDesktopAnalyticsException } from './DesktopPosthogRenderer'
-
-let initialized = false
-const TRACES_SAMPLE_RATE = 0.2
-const PROFILE_SESSION_SAMPLE_RATE = 0.1
-let PRODUCT_NAME = 'bitsentry-desktop'
+type DesktopReactInit = (options: unknown) => void
 
 type DesktopSentryRuntime = {
   init: (
-    options: {
-      integrations: unknown[]
-      tracesSampleRate: number
-      profileSessionSampleRate: number
-    },
+    options: { integrations: unknown[]; tracesSampleRate: number; profileSessionSampleRate: number },
     reactInit: DesktopReactInit,
   ) => void
   browserTracingIntegration: () => DesktopSentryTracingIntegration
@@ -23,14 +16,8 @@ type DesktopSentryRuntime = {
   setTag: (key: string, value: string) => void
   setContext: (name: string, context: JsonInputObject) => void
   setUser: (user: { id: string; email?: string } | null) => void
-  captureException: (
-    error: unknown,
-    options?: { extra: JsonInputObject },
-  ) => void
-  captureMessage: (
-    message: string,
-    options: { level: 'info' | 'warning' | 'error'; extra?: JsonInputObject },
-  ) => void
+  captureException: (error: unknown, options?: { extra: JsonInputObject }) => void
+  captureMessage: (message: string, options: { level: 'info' | 'warning' | 'error'; extra?: JsonInputObject }) => void
   getClient: () => DesktopSentryClient
   startBrowserTracingNavigationSpan: (
     client: unknown,
@@ -39,20 +26,11 @@ type DesktopSentryRuntime = {
   ) => void
 }
 
-type DesktopReactInit = (options: unknown) => void
-
 export type DesktopSentryApi = {
   initSentryRenderer: () => Promise<void>
   syncSentryUser: (user: { id: number; email: string | null } | null) => void
-  captureRendererException: (
-    error: unknown,
-    context?: JsonInputObject,
-  ) => void
-  captureRendererMessage: (
-    message: string,
-    level?: 'info' | 'warning' | 'error',
-    context?: JsonInputObject,
-  ) => void
+  captureRendererException: (error: unknown, context?: JsonInputObject) => void
+  captureRendererMessage: (message: string, level?: 'info' | 'warning' | 'error', context?: JsonInputObject) => void
   traceDesktopNavigation: (routeName: string) => void
 }
 
@@ -61,29 +39,29 @@ export type DesktopSentryRuntimeModule = {
   reactInit: DesktopReactInit
 }
 
-type ConfigureDesktopSentryRuntimeInput = {
-  // Loaded only once telemetry is on, so the SDK stays out of the startup bundle.
-  loadSentryRuntime: () => Promise<DesktopSentryRuntimeModule>
-  productName?: string
+type DesktopSentryBridge = {
+  analytics: { getContext: () => Promise<{ appVersion: string; releaseChannel: string; platform: string | number }> }
+  sentry: { rendererShouldInit: () => Promise<boolean> }
 }
 
+const TRACES_SAMPLE_RATE = 0.2
+const PROFILE_SESSION_SAMPLE_RATE = 0.1
+
+let initialized = false
+let PRODUCT_NAME = 'bitsentry-desktop'
 let loadConfiguredSentryRuntime: (() => Promise<DesktopSentryRuntimeModule>) | null = null
 let configuredSentryRuntime: DesktopSentryRuntime | null = null
-
-function getSentryRuntime(): DesktopSentryRuntime | null {
-  return configuredSentryRuntime
-}
 
 export function configureDesktopSentryRuntime({
   loadSentryRuntime,
   productName,
-}: ConfigureDesktopSentryRuntimeInput): DesktopSentryApi {
+}: {
+  loadSentryRuntime: () => Promise<DesktopSentryRuntimeModule>
+  productName?: string
+}): DesktopSentryApi {
   loadConfiguredSentryRuntime = loadSentryRuntime
   configuredSentryRuntime = null
-  if (typeof productName === 'string' && productName.trim().length > 0) {
-    PRODUCT_NAME = productName.trim()
-  }
-
+  if (typeof productName === 'string' && productName.trim().length > 0) PRODUCT_NAME = productName.trim()
   return {
     initSentryRenderer,
     syncSentryUser,
@@ -93,41 +71,17 @@ export function configureDesktopSentryRuntime({
   }
 }
 
-type AnalyticsContext = {
-  appVersion: string
-  releaseChannel: string
-  platform: string
-}
-
-type DesktopSentryBridge = {
-  analytics: {
-    getContext: () => Promise<{
-      appVersion: string
-      releaseChannel: string
-      platform: string | number
-    }>
-  }
-  sentry: {
-    rendererShouldInit: () => Promise<boolean>
-  }
-}
-
 function warnSentryFailure(action: string, error: unknown): void {
   console.warn(`[sentry] Failed to ${action}`, error)
 }
 
 function logSentry(message: string, details?: JsonInputObject): void {
-  if (details !== undefined) {
-    console.info('[sentry]', message, JSON.stringify(details))
-    return
-  }
-
-  console.info('[sentry]', message)
+  if (details !== undefined) console.info('[sentry]', message, JSON.stringify(details))
+  else console.info('[sentry]', message)
 }
 
 function getDesktopSentryBridge(): DesktopSentryBridge {
-  const bitsentry = (window as { bitsentry?: unknown }).bitsentry
-  const bridge = bitsentry as DesktopSentryBridge | undefined
+  const bridge = (window as { bitsentry?: unknown }).bitsentry as DesktopSentryBridge | undefined
   if (
     bridge?.analytics === undefined ||
     bridge?.sentry === undefined ||
@@ -136,92 +90,57 @@ function getDesktopSentryBridge(): DesktopSentryBridge {
   ) {
     throw new Error('Desktop Sentry bridge is unavailable')
   }
-
   return bridge
 }
 
-async function shouldInitializeRendererTelemetry(): Promise<boolean> {
+async function initSentryRenderer(): Promise<void> {
+  if (initialized) return
+  if (loadConfiguredSentryRuntime === null) {
+    warnSentryFailure('initialize renderer telemetry', new Error('Desktop Sentry runtime is unavailable'))
+    return
+  }
+
   try {
     const shouldInit = await getDesktopSentryBridge().sentry.rendererShouldInit()
     if (!shouldInit) {
-      logSentry(
-        'Renderer telemetry skipped because consent is disabled or the main-process DSN is unavailable',
-      )
+      logSentry('Renderer telemetry skipped because consent is disabled or the main-process DSN is unavailable')
+      return
     }
-
-    return shouldInit
   } catch {
-    // Preload not ready or IPC failed; skip initialization.
     logSentry('Renderer telemetry skipped because the preload bridge is not ready')
-    return false
+    return
   }
-}
 
-async function loadAnalyticsContext(): Promise<AnalyticsContext | undefined> {
+  let analyticsContext: { appVersion: string; releaseChannel: string; platform: string } | undefined
   try {
     const context = await getDesktopSentryBridge().analytics.getContext()
-    return {
+    analyticsContext = {
       appVersion: context.appVersion,
       releaseChannel: context.releaseChannel,
       platform: String(context.platform),
     }
   } catch (error: unknown) {
     warnSentryFailure('load renderer telemetry context', error)
-    return undefined
-  }
-}
-
-async function initSentryRenderer(): Promise<void> {
-  if (initialized) return
-
-  if (loadConfiguredSentryRuntime === null) {
-    warnSentryFailure(
-      'initialize renderer telemetry',
-      new Error('Desktop Sentry runtime is unavailable'),
-    )
-    return
   }
 
-  // Initialize only when BOTH the user has opted in AND the main process has
-  // a DSN configured. Without a DSN the main client never inits, so any
-  // renderer init below would spam IPC errors trying to reach a main-side
-  // client that doesn't exist.
-  const shouldInit = await shouldInitializeRendererTelemetry()
-  if (!shouldInit) {
-    return
-  }
-
-  const analyticsContext = await loadAnalyticsContext()
-
-  // The renderer SDK forwards events through the main process Sentry client,
-  // so no separate DSN is needed here.
   try {
     const { sentryRuntime, reactInit } = await loadConfiguredSentryRuntime()
     configuredSentryRuntime = sentryRuntime
     sentryRuntime.init(
       {
-        integrations: [
-          sentryRuntime.browserTracingIntegration(),
-          sentryRuntime.browserProfilingIntegration(),
-        ],
+        integrations: [sentryRuntime.browserTracingIntegration(), sentryRuntime.browserProfilingIntegration()],
         tracesSampleRate: TRACES_SAMPLE_RATE,
         profileSessionSampleRate: PROFILE_SESSION_SAMPLE_RATE,
       },
       reactInit,
     )
-
     sentryRuntime.setTag('product', PRODUCT_NAME)
     sentryRuntime.setTag('runtime', 'renderer')
     if (analyticsContext !== undefined) {
       sentryRuntime.setTag('release_channel', analyticsContext.releaseChannel)
       sentryRuntime.setTag('platform', analyticsContext.platform)
-      sentryRuntime.setContext('desktop_app', {
-        appVersion: analyticsContext.appVersion,
-        releaseChannel: analyticsContext.releaseChannel,
-        platform: analyticsContext.platform,
-      })
+      sentryRuntime.setContext('desktop_app', analyticsContext)
     }
-
     initialized = true
     logSentry('Initialized renderer telemetry', {
       tracesSampleRate: TRACES_SAMPLE_RATE,
@@ -236,56 +155,24 @@ async function initSentryRenderer(): Promise<void> {
 }
 
 function syncSentryUser(user: { id: number; email: string | null } | null): void {
-  if (!initialized) {
-    return
-  }
-
-  const sentryRuntime = getSentryRuntime()
-  if (sentryRuntime === null) {
-    return
-  }
-
+  if (!initialized || configuredSentryRuntime === null) return
   try {
-    if (user === null) {
-      sentryRuntime.setUser(null)
-      return
-    }
-
-    sentryRuntime.setUser({
-      id: String(user.id),
-      email: user.email ?? undefined,
-    })
+    configuredSentryRuntime.setUser(user === null ? null : { id: String(user.id), email: user.email ?? undefined })
   } catch (error: unknown) {
     warnSentryFailure('sync user context', error)
   }
 }
 
-export function captureRendererException(
-  error: unknown,
-  context?: JsonInputObject,
-): void {
+export function captureRendererException(error: unknown, context?: JsonInputObject): void {
   try {
     captureDesktopAnalyticsException(error)
   } catch (captureError: unknown) {
     console.warn('[posthog] Failed to forward desktop exception', captureError)
   }
-
-  if (!initialized) {
-    return
-  }
-
-  const sentryRuntime = getSentryRuntime()
-  if (sentryRuntime === null) {
-    return
-  }
-
+  if (!initialized || configuredSentryRuntime === null) return
   try {
-    if (context === undefined) {
-      sentryRuntime.captureException(error)
-      return
-    }
-
-    sentryRuntime.captureException(error, { extra: context })
+    if (context === undefined) configuredSentryRuntime.captureException(error)
+    else configuredSentryRuntime.captureException(error, { extra: context })
   } catch (captureError: unknown) {
     warnSentryFailure('capture renderer exception', captureError)
   }
@@ -296,47 +183,25 @@ function captureRendererMessage(
   level: 'info' | 'warning' | 'error' = 'info',
   context?: JsonInputObject,
 ): void {
-  if (!initialized) {
-    return
-  }
-
-  const sentryRuntime = getSentryRuntime()
-  if (sentryRuntime === null) {
-    return
-  }
-
+  if (!initialized || configuredSentryRuntime === null) return
   try {
-    sentryRuntime.captureMessage(message, {
-      level,
-      extra: context,
-    })
+    configuredSentryRuntime.captureMessage(message, { level, extra: context })
   } catch (captureError: unknown) {
     warnSentryFailure('capture renderer message', captureError)
   }
 }
 
 function traceDesktopNavigation(routeName: string): void {
-  if (!initialized) return
-  const sentryRuntime = getSentryRuntime()
-  if (sentryRuntime === null) {
-    return
-  }
-
-  const client = sentryRuntime.getClient()
-  if (client !== undefined && typeof window !== 'undefined') {
-    try {
-      sentryRuntime.startBrowserTracingNavigationSpan(
-        client,
-        {
-          name: routeName,
-          op: 'navigation',
-        },
-        {
-          url: window.location.origin + routeName,
-        },
-      )
-    } catch (error: unknown) {
-      warnSentryFailure('record route navigation span', error)
-    }
+  if (!initialized || configuredSentryRuntime === null) return
+  const client = configuredSentryRuntime.getClient()
+  if (client === undefined || typeof window === 'undefined') return
+  try {
+    configuredSentryRuntime.startBrowserTracingNavigationSpan(
+      client,
+      { name: routeName, op: 'navigation' },
+      { url: window.location.origin + routeName },
+    )
+  } catch (error: unknown) {
+    warnSentryFailure('record route navigation span', error)
   }
 }

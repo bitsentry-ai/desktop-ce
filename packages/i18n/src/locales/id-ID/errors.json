@@ -16,9 +16,6 @@
   "errors.offlineSync.failedToSync": "Gagal menyinkronkan data",
   "errors.passkey.failedToDelete": "Gagal menghapus passkey. Silakan coba lagi.",
   "errors.passkey.failedToLoad": "Gagal memuat passkey",
-  "errors.passkeyLogin.operationTimedOut": "Operasi habis waktu. Silakan coba lagi.",
-  "errors.passkeyRegister.deviceUnsupportedOptions": "Perangkat tidak mendukung opsi yang diminta.",
-  "errors.passkeyRegister.operationTimedOut": "Operasi habis waktu. Silakan coba lagi.",
   "errors.profile.failedToRegenerate": "Gagal membuat ulang kode cadangan",
   "errors.profile.failedToUpdate": "Gagal memperbarui profil",
   "errors.profile.invalidTotpCode": "Kode TOTP harus tepat 6 digit",
@@ -27,6 +24,5 @@
   "errors.totpLogin.invalidTotpCode": "Harap masukkan kode TOTP 6 digit yang valid",
   "errors.totpSetup.failedToCopyBackupCodes": "Gagal menyalin kode cadangan",
   "errors.totpSetup.failedToCopyToClipboard": "Gagal menyalin ke clipboard",
-  "errors.userManagement.failedToLoad": "Gagal memuat pengguna. Silakan coba lagi nanti.",
-  "errors.validation.fillAllFields": "Silakan isi semua kolom"
+  "errors.userManagement.failedToLoad": "Gagal memuat pengguna. Silakan coba lagi nanti."
 }

@@ -9,10 +9,7 @@ import { useDebouncedAutoSave } from '@bitsentry-ce/components/hooks/useDebounce
 import { agentProviderKeySchema, type AgentAccount, type AgentSignInState, type AgentUsageAccess } from '@bitsentry-ce/core/features/agent-usage'
 import { useNow } from '../hooks/useNow'
 import { refreshDesktopProviderConfigs } from '../desktop/useDesktopProviderConfigs'
-import {
-  filterSelectableModelIds,
-  getModelDisplayName,
-} from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { filterSelectableModelIds, getModelDisplayName } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { useTranslation } from '@bitsentry-ce/i18n'
 import { resolveSyncedDefaultModel } from './resolveSyncedDefaultModel'
 import { settingsDescriptionClass, settingsPageTitleClass } from './SettingsRow'
@@ -39,11 +36,7 @@ import {
   useAgentSignInStates,
 } from './codingAgentAccounts'
 import { CodingAgentAccountRow, CodingAgentUsageAccessRow } from './CodingAgentAccountRows'
-import {
-  mergeDiscoveredModelIds,
-  publishDiscoveredModels,
-  useDiscoveredModels,
-} from '../llm/modelDiscovery'
+import { mergeDiscoveredModelIds, publishDiscoveredModels, useDiscoveredModels } from '../llm/modelDiscovery'
 import {
   getDesktopApi,
   type DesktopBitsentryApi,
@@ -51,74 +44,16 @@ import {
   type DesktopLocalLlmSettings,
 } from '../services/desktop-api'
 
-type CaptureDesktopAnalyticsEvent = (
-  event: string,
-  properties?: JsonInputObject,
-) => void
-
-type CaptureRendererException = (
-  error: unknown,
-  context?: JsonInputObject,
-) => void
-
+type CaptureDesktopAnalyticsEvent = (event: string, properties?: JsonInputObject) => void
+type CaptureRendererException = (error: unknown, context?: JsonInputObject) => void
 type DesktopLlmApi = NonNullable<DesktopBitsentryApi['llm']> & {
   local: NonNullable<NonNullable<DesktopBitsentryApi['llm']>['local']>
   saveProvider: NonNullable<NonNullable<DesktopBitsentryApi['llm']>['saveProvider']>
 }
-
 type ProviderSettingsRecord = Record<string, { model?: string }>
 type TranslationFunction = ReturnType<typeof useTranslation>['t']
 
-/** A coding agent id. */
 export type ProviderId = CodingAgentId
-
-function ignoreAnalyticsEvent(): void {}
-
-function ignoreRendererException(): void {}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message
-  }
-
-  if (typeof error === 'string' && error.trim().length > 0) {
-    return error
-  }
-
-  return fallback
-}
-
-function getDesktopLlmApi(): DesktopLlmApi {
-  const desktopApi = getDesktopApi()
-  if (
-    desktopApi?.llm?.local === undefined ||
-    typeof desktopApi.llm.getProviders !== 'function' ||
-    typeof desktopApi.llm.saveProvider !== 'function'
-  ) {
-    throw new Error('Desktop LLM API is unavailable.')
-  }
-
-  return desktopApi.llm as DesktopLlmApi
-}
-
-function isDesktopCliProbeResult(value: unknown): value is DesktopCliProbeResult {
-  if (typeof value !== 'object' || value === null) return false
-  return 'status' in value && (value.status === 'ready' || value.status === 'warning' || value.status === 'error') &&
-    'installed' in value && typeof value.installed === 'boolean' &&
-    'auth' in value && typeof value.auth === 'object' && value.auth !== null
-}
-
-function optionalProbe(value: unknown): DesktopCliProbeResult | undefined {
-  return isDesktopCliProbeResult(value) ? value : undefined
-}
-
-function isProviderSettingsRecord(value: unknown): value is ProviderSettingsRecord {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  return Object.values(value).every((config) => {
-    if (typeof config !== 'object' || config === null) return false
-    return !('model' in config) || typeof config.model === 'string'
-  })
-}
 
 interface CodingAgentProviderState {
   enabled: boolean
@@ -132,24 +67,72 @@ interface CodingAgentProviderState {
 
 type ProviderStates = Record<ProviderId, CodingAgentProviderState>
 type ProviderStateSetter = React.Dispatch<React.SetStateAction<CodingAgentProviderState>>
+type SyncState = 'idle' | 'syncing' | 'synced' | 'error'
 
-function initialState(id: ProviderId): CodingAgentProviderState {
-  const agent = getCodingAgent(id)
-  return {
-    enabled: agent.enabledByDefault,
-    binaryPath: agent.binaryName,
-    model: '',
-    availableModels: agent.defaultModels,
-    probing: false,
+const PROBE_STATUS_CLASSES: Record<DesktopCliProbeResult['status'], string> = {
+  ready: 'text-[hsl(var(--primary))]',
+  warning: 'text-foreground',
+  error: 'text-[hsl(var(--destructive-text))]',
+}
+
+const fieldControlClass = 'w-full flex-nowrap sm:w-auto sm:min-w-[18rem] sm:flex-1'
+const inputClass = 'w-full min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors'
+const accountsQueryKey = [CE_QUERY_KEY_PREFIX, 'coding-agent-accounts'] as const
+
+function ignoreAnalyticsEvent(): void {}
+function ignoreRendererException(): void {}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim().length > 0) return error.message
+  if (typeof error === 'string' && error.trim().length > 0) return error
+  return fallback
+}
+
+function getDesktopLlmApi(): DesktopLlmApi {
+  const desktopApi = getDesktopApi()
+  if (
+    desktopApi?.llm?.local === undefined ||
+    typeof desktopApi.llm.getProviders !== 'function' ||
+    typeof desktopApi.llm.saveProvider !== 'function'
+  ) {
+    throw new Error('Desktop LLM API is unavailable.')
   }
+  return desktopApi.llm as DesktopLlmApi
+}
+
+function isDesktopCliProbeResult(value: unknown): value is DesktopCliProbeResult {
+  if (typeof value !== 'object' || value === null) return false
+  return 'status' in value && (value.status === 'ready' || value.status === 'warning' || value.status === 'error') &&
+    'installed' in value && typeof value.installed === 'boolean' &&
+    'auth' in value && typeof value.auth === 'object' && value.auth !== null
+}
+
+function isProviderSettingsRecord(value: unknown): value is ProviderSettingsRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Object.values(value).every(
+    (config) =>
+      typeof config === 'object' &&
+      config !== null &&
+      (!('model' in config) || typeof config.model === 'string'),
+  )
 }
 
 function createInitialStates(): ProviderStates {
+  const initial = (id: ProviderId): CodingAgentProviderState => {
+    const agent = getCodingAgent(id)
+    return {
+      enabled: agent.enabledByDefault,
+      binaryPath: agent.binaryName,
+      model: '',
+      availableModels: agent.defaultModels,
+      probing: false,
+    }
+  }
   return {
-    codex: initialState('codex'),
-    claude_code: initialState('claude_code'),
-    opencode: initialState('opencode'),
-    antigravity: initialState('antigravity'),
+    codex: initial('codex'),
+    claude_code: initial('claude_code'),
+    opencode: initial('opencode'),
+    antigravity: initial('antigravity'),
   }
 }
 
@@ -160,137 +143,64 @@ interface CliArgParserState {
   escaping: boolean
 }
 
-function pushCurrentCliArg(state: CliArgParserState): void {
-  if (state.current.length === 0) {
-    return
-  }
-
-  state.args.push(state.current)
-  state.current = ''
-}
-
-function consumeQuotedCliArgChar(state: CliArgParserState, char: string): void {
-  if (char === state.quote) {
-    state.quote = null
-    return
-  }
-
-  state.current += char
-}
-
-function consumeCliArgChar(state: CliArgParserState, char: string): void {
-  if (state.escaping) {
-    state.current += char
-    state.escaping = false
-    return
-  }
-
-  if (char === '\\' && state.quote !== "'") {
-    state.escaping = true
-    return
-  }
-
+function advanceCliArgParser(state: CliArgParserState, char: string): void {
+  if (state.escaping) { state.current += char; state.escaping = false; return }
+  if (char === '\\' && state.quote !== "'") { state.escaping = true; return }
   if (state.quote !== null) {
-    consumeQuotedCliArgChar(state, char)
+    if (char === state.quote) state.quote = null
+    else state.current += char
     return
   }
-
-  if (char === '"' || char === "'") {
-    state.quote = char
-    return
-  }
-
+  if (char === '"' || char === "'") { state.quote = char; return }
   if (/\s/.test(char)) {
-    pushCurrentCliArg(state)
+    if (state.current.length > 0) { state.args.push(state.current); state.current = '' }
     return
   }
-
   state.current += char
 }
 
 function parseCliArgsLine(input: string): string[] {
-  const state: CliArgParserState = {
-    args: [],
-    current: '',
-    quote: null,
-    escaping: false,
-  }
-
-  for (const char of input) {
-    consumeCliArgChar(state, char)
-  }
-
-  if (state.escaping) {
-    state.current += '\\'
-  }
-  pushCurrentCliArg(state)
+  const state: CliArgParserState = { args: [], current: '', quote: null, escaping: false }
+  for (const char of input) advanceCliArgParser(state, char)
+  if (state.escaping) state.current += '\\'
+  if (state.current.length > 0) state.args.push(state.current)
   return state.args
 }
 
 function parseCodexArgsInput(value: string): string[] {
-  const args: string[] = []
-
-  for (const line of value.split('\n')) {
-    const input = line.trim()
-    if (input.length === 0) continue
-
-    args.push(...parseCliArgsLine(input))
-  }
-
-  return args
-}
-
-function getProbeStatusClass(status: DesktopCliProbeResult['status'] | undefined): string {
-  if (status === 'ready') {
-    return 'text-[hsl(var(--primary))]'
-  }
-  if (status === 'warning') {
-    return 'text-foreground'
-  }
-  if (status === 'error') {
-    return 'text-[hsl(var(--destructive-text))]'
-  }
-
-  return 'text-muted-foreground'
-}
-
-function mergeModelOption(
-  availableModels: string[],
-  model: string,
-): string[] {
-  if (availableModels.includes(model)) {
-    return availableModels
-  }
-
-  return [model, ...availableModels]
+  return value.split('\n').flatMap((line) => (line.trim().length > 0 ? parseCliArgsLine(line.trim()) : []))
 }
 
 function areStringArraysEqual(left: string[] | undefined, right: string[] | undefined): boolean {
-  if (left === right) {
-    return true
-  }
-  if (left === undefined || right === undefined || left.length !== right.length) {
-    return false
-  }
-
-  return left.every((value, index) => value === right[index])
+  if (left === right) return true
+  return (
+    left !== undefined &&
+    right !== undefined &&
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  )
 }
 
-function applySavedModel(
-  state: CodingAgentProviderState,
-  provider: ProviderId,
-  model: string,
+function applyAgentLoadedSettings(
+  agent: (typeof CODING_AGENTS)[number],
+  initial: CodingAgentProviderState,
+  savedSettings: DesktopLocalLlmSettings | null,
+  providerSettings: ProviderSettingsRecord | null,
 ): CodingAgentProviderState {
-  const selectableModel = filterSelectableModelIds(provider, [model])[0]
-  if (selectableModel === undefined) {
-    return state
+  let state = initial
+  if (savedSettings !== null) {
+    const saved = agent.readSettings(savedSettings)
+    const probe = isDesktopCliProbeResult(saved.lastProbe) ? saved.lastProbe : undefined
+    state = { ...state, enabled: saved.enabled, binaryPath: saved.binaryPath, extraArgs: saved.extraArgs, probe }
   }
-
-  return {
-    ...state,
-    model: selectableModel,
-    availableModels: mergeModelOption(state.availableModels, selectableModel),
+  if (providerSettings !== null) {
+    const selectableModel = filterSelectableModelIds(agent.id, [providerSettings[agent.id]?.model ?? ''])[0]
+    if (selectableModel !== undefined) {
+      const availableModels = state.availableModels.includes(selectableModel) ? state.availableModels : [selectableModel, ...state.availableModels]
+      state = { ...state, model: selectableModel, availableModels }
+    }
   }
+  return state
 }
 
 function applyLoadedSettings(
@@ -299,34 +209,15 @@ function applyLoadedSettings(
   providersResult: PromiseSettledResult<unknown>,
 ): ProviderStates {
   const next = { ...states }
-  let providerSettings: ProviderSettingsRecord = {}
-  if (providersResult.status === 'fulfilled' && isProviderSettingsRecord(providersResult.value)) {
-    providerSettings = providersResult.value
+  const savedSettings = settingsResult.status === 'fulfilled' ? settingsResult.value : null
+  let providerSettings: ProviderSettingsRecord | null = null
+  if (providersResult.status === 'fulfilled') {
+    providerSettings = isProviderSettingsRecord(providersResult.value) ? providersResult.value : {}
   }
   for (const agent of CODING_AGENTS) {
-    let state = next[agent.id]
-    if (settingsResult.status === 'fulfilled') {
-      const saved = agent.readSettings(settingsResult.value)
-      state = {
-        ...state,
-        enabled: saved.enabled,
-        binaryPath: saved.binaryPath,
-        extraArgs: saved.extraArgs,
-        probe: optionalProbe(saved.lastProbe),
-      }
-    }
-    if (providersResult.status === 'fulfilled') {
-      state = applySavedModel(state, agent.id, providerSettings[agent.id]?.model ?? '')
-    }
-    next[agent.id] = state
+    next[agent.id] = applyAgentLoadedSettings(agent, next[agent.id], savedSettings, providerSettings)
   }
   return next
-}
-
-type SyncState = 'idle' | 'syncing' | 'synced' | 'error'
-
-function isSignInProblemOnly(probe: DesktopCliProbeResult): boolean {
-  return probe.installed && (probe.status === 'warning' || probe.errorKind === 'unauthenticated')
 }
 
 function getProbeStatusText(
@@ -335,46 +226,21 @@ function getProbeStatusText(
   accountRowShown: boolean,
 ): string | null {
   if (probe === undefined) return null
-  if (accountRowShown && isSignInProblemOnly(probe)) return null
+  if (
+    accountRowShown &&
+    probe.installed &&
+    (probe.status === 'warning' || probe.errorKind === 'unauthenticated')
+  ) {
+    return null
+  }
   if (probe.status === 'ready') {
-    if (probe.version !== null && probe.version.length > 0) {
-      return t('settings.localCliProviders.readyWithVersion', {
-        version: probe.version,
-      })
-    }
-
-    return t('settings.localCliProviders.ready')
+    const hasVersion = probe.version !== null && probe.version.length > 0
+    return hasVersion ? t('settings.localCliProviders.readyWithVersion', { version: probe.version }) : t('settings.localCliProviders.ready')
   }
-  if (probe.status === 'warning') {
-    return probe.message ?? t('settings.localCliProviders.warning')
-  }
-
+  if (probe.status === 'warning') return probe.message ?? t('settings.localCliProviders.warning')
   return probe.message ?? t('settings.localCliProviders.error')
 }
 
-function getSyncButtonText(
-  t: TranslationFunction,
-  syncState: SyncState,
-): string {
-  if (syncState === 'syncing') {
-    return t('common.lLMProviderSettingsPanel.syncing')
-  }
-
-  return t('settings.codingAgents.refreshModels')
-}
-
-function getDetectButtonText(
-  t: TranslationFunction,
-  probing: boolean,
-): string {
-  if (probing) {
-    return t('settings.localCliProviders.testing')
-  }
-
-  return t('settings.localCliProviders.detectAndTest')
-}
-
-/** What the list says about one agent, in words. */
 export interface CodingAgentListStatus {
   installed: boolean | null
   enabled: boolean
@@ -383,10 +249,8 @@ export interface CodingAgentListStatus {
   probe: DesktopCliProbeResult | undefined
 }
 
-/** Turns a translation key and its values into text. */
 export type CodingAgentListMetaTranslate = (key: string, options?: { count?: number; plan?: string }) => string
 
-/** The one-line state under an agent's name in the list. */
 export function getCodingAgentListMeta(
   t: CodingAgentListMetaTranslate,
   agent: CodingAgentDefinition,
@@ -400,13 +264,9 @@ export function getCodingAgentListMeta(
     return t('settings.codingAgents.notice.providersConnected', { count: providerCount })
   }
   let signedIn: boolean | null = null
-  if (status.account !== undefined) {
-    signedIn = status.account.signedIn
-  } else if (status.probe?.auth.status === 'authenticated') {
-    signedIn = true
-  } else if (status.probe?.auth.status === 'unauthenticated') {
-    signedIn = false
-  }
+  if (status.account !== undefined) signedIn = status.account.signedIn
+  else if (status.probe?.auth.status === 'authenticated') signedIn = true
+  else if (status.probe?.auth.status === 'unauthenticated') signedIn = false
   if (signedIn === true && status.account?.plan !== undefined && status.account.plan !== '') {
     return t('settings.codingAgents.signedInWithPlan', { plan: status.account.plan })
   }
@@ -420,30 +280,22 @@ function CheckedLabel({ checkedAt }: { checkedAt: number }) {
   const now = useNow(60_000)
   if (checkedAt === 0) return null
   const minutes = Math.max(0, Math.floor((now - checkedAt) / 60_000))
-  let text = t('settings.codingAgents.checkedJustNow')
-  if (minutes > 0) text = t('settings.codingAgents.checkedMinutesAgo', { count: minutes })
+  const text = minutes > 0 ? t('settings.codingAgents.checkedMinutesAgo', { count: minutes }) : t('settings.codingAgents.checkedJustNow')
   return <span className="text-xs text-muted-foreground">{text}</span>
 }
 
-interface ProviderBinaryRowProps {
+function ProviderBinaryRow({
+  agent, state, accountRowShown, setState, onDetectAndProbe,
+}: {
   agent: CodingAgentDefinition
   state: CodingAgentProviderState
   accountRowShown: boolean
   setState: ProviderStateSetter
   onDetectAndProbe: () => Promise<void>
-}
-
-function ProviderBinaryRow({
-  agent,
-  state,
-  accountRowShown,
-  setState,
-  onDetectAndProbe,
-}: ProviderBinaryRowProps) {
+}) {
   const { t } = useTranslation()
   const probeStatusText = getProbeStatusText(t, state.probe, accountRowShown)
   const inputId = `coding-agent-${agent.id}-binary`
-
   return (
     <SettingsDetailRow
       title={t('settings.localCliProviders.binaryPath')}
@@ -451,7 +303,11 @@ function ProviderBinaryRow({
       description={
         <>
           {probeStatusText !== null && (
-            <p className={getProbeStatusClass(state.probe?.status)}>{probeStatusText}</p>
+            <p
+              className={state.probe === undefined ? 'text-muted-foreground' : PROBE_STATUS_CLASSES[state.probe.status]}
+            >
+              {probeStatusText}
+            </p>
           )}
           <a
             href={agent.providerSiteUrl}
@@ -484,16 +340,15 @@ function ProviderBinaryRow({
           void onDetectAndProbe()
         }}
       >
-        {getDetectButtonText(t, state.probing)}
+        {t(state.probing ? 'settings.localCliProviders.testing' : 'settings.localCliProviders.detectAndTest')}
       </Button>
     </SettingsDetailRow>
   )
 }
 
-const fieldControlClass = 'w-full flex-nowrap sm:w-auto sm:min-w-[18rem] sm:flex-1'
-const inputClass = 'w-full min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors'
-
-interface ProviderModelRowProps {
+function ProviderModelRow({
+  agent, state, syncState, syncMessage, onSyncClick, onModelChange, setState,
+}: {
   agent: CodingAgentDefinition
   state: CodingAgentProviderState
   syncState: SyncState
@@ -501,17 +356,7 @@ interface ProviderModelRowProps {
   onSyncClick: () => Promise<void>
   onModelChange: (model: string) => Promise<void> | void
   setState: ProviderStateSetter
-}
-
-function ProviderModelRow({
-  agent,
-  state,
-  syncState,
-  syncMessage,
-  onSyncClick,
-  onModelChange,
-  setState,
-}: ProviderModelRowProps) {
+}) {
   const { t } = useTranslation()
   const selectId = `coding-agent-${agent.id}-model`
   let description: ReactNode = t('settings.codingAgents.modelsFound', { count: state.availableModels.length })
@@ -538,13 +383,9 @@ function ProviderModelRow({
         }}
         className={`${inputClass} appearance-none`}
       >
-        <option value="">
-          {t('common.lLMProviderSettingsPanel.providerDefault')}
-        </option>
+        <option value="">{t('common.lLMProviderSettingsPanel.providerDefault')}</option>
         {state.availableModels.map((model) => (
-          <option key={model} value={model}>
-            {getModelDisplayName(agent.id, model)}
-          </option>
+          <option key={model} value={model}>{getModelDisplayName(agent.id, model)}</option>
         ))}
       </select>
       <Button
@@ -556,79 +397,8 @@ function ProviderModelRow({
         }}
         disabled={syncState === 'syncing'}
       >
-        {getSyncButtonText(t, syncState)}
+        {t(syncState === 'syncing' ? 'common.lLMProviderSettingsPanel.syncing' : 'settings.codingAgents.refreshModels')}
       </Button>
-    </SettingsDetailRow>
-  )
-}
-
-function ProviderExtraArgsRow({
-  agent,
-  args,
-  placeholder,
-  onChange,
-}: {
-  agent: CodingAgentDefinition
-  args: string[]
-  placeholder: string
-  onChange: (value: string) => void
-}) {
-  const { t } = useTranslation()
-  const inputId = `coding-agent-${agent.id}-extra-args`
-
-  return (
-    <SettingsDetailRow
-      title={t('settings.localCliProviders.extraArgs')}
-      htmlFor={inputId}
-      description={t('settings.codingAgents.extraArgsDescription')}
-      controlClassName={fieldControlClass}
-    >
-      <textarea
-        id={inputId}
-        value={args.join('\n')}
-        onChange={(event) => {
-          onChange(event.target.value)
-        }}
-        placeholder={placeholder}
-        rows={2}
-        className={`${inputClass} resize-none font-mono`}
-      />
-    </SettingsDetailRow>
-  )
-}
-
-function DefaultAgentRow({
-  isPrimary,
-  isPrimarySelectionPending,
-  onSetPrimary,
-}: {
-  isPrimary: boolean
-  isPrimarySelectionPending: boolean
-  onSetPrimary: () => void
-}) {
-  const { t } = useTranslation()
-  let control: ReactNode = <Badge variant="accent">{t('settings.codingAgents.default')}</Badge>
-  if (!isPrimary) {
-    control = (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={onSetPrimary}
-        disabled={isPrimarySelectionPending}
-        data-tour="settings-coding-agent-primary"
-      >
-        {t('settings.codingAgents.makeDefault')}
-      </Button>
-    )
-  }
-
-  return (
-    <SettingsDetailRow
-      title={t('settings.codingAgents.defaultAgent')}
-      description={t('settings.codingAgents.defaultAgentDescription')}
-    >
-      {control}
     </SettingsDetailRow>
   )
 }
@@ -652,7 +422,10 @@ interface UsageAccessSlotProps {
   onChange: (allowed: boolean) => void
 }
 
-interface ProviderDetailProps {
+function ProviderDetail({
+  agent, state, setState, isPrimary, isPrimarySelectionPending, accountSlot, usageAccessSlot,
+  onSetPrimary, onSave, onDetect, onProbe, onSyncModels, onModelChange,
+}: {
   agent: CodingAgentDefinition
   state: CodingAgentProviderState
   setState: ProviderStateSetter
@@ -666,44 +439,14 @@ interface ProviderDetailProps {
   onProbe: (state: CodingAgentProviderState) => Promise<void> | void
   onSyncModels: () => Promise<number>
   onModelChange: (model: string) => Promise<void> | void
-}
-
-function headerSubtitle(state: CodingAgentProviderState): string {
-  const version = state.probe?.version
-  if (version !== undefined && version !== null && version.length > 0) {
-    return `v${version} · ${state.binaryPath}`
-  }
-  return state.binaryPath
-}
-
-function ProviderDetail({
-  agent,
-  state,
-  setState,
-  isPrimary,
-  isPrimarySelectionPending,
-  accountSlot,
-  usageAccessSlot,
-  onSetPrimary,
-  onSave,
-  onDetect,
-  onProbe,
-  onSyncModels,
-  onModelChange,
-}: ProviderDetailProps) {
+}) {
   const { t } = useTranslation()
   const [syncState, setSyncState] = useState<SyncState>('idle')
   const [syncMessage, setSyncMessage] = useState('')
   const { binaryPath, enabled, extraArgs } = state
 
-  const persistable = useMemo(
-    () => ({ enabled, binaryPath, extraArgs }),
-    [binaryPath, enabled, extraArgs],
-  )
-  const { schedule } = useDebouncedAutoSave({
-    value: persistable,
-    onSave: (next) => onSave({ ...state, ...next }),
-  })
+  const persistable = useMemo(() => ({ enabled, binaryPath, extraArgs }), [binaryPath, enabled, extraArgs])
+  const { schedule } = useDebouncedAutoSave({ value: persistable, onSave: (next) => onSave({ ...state, ...next }) })
   const editProvider: ProviderStateSetter = (action) => {
     const next = typeof action === 'function' ? action(state) : action
     setState(action)
@@ -729,44 +472,33 @@ function ProviderDetail({
     try {
       const count = await onSyncModels()
       setSyncState('synced')
-      setSyncMessage(
-        t('settings.localCliProviders.loadedModels', { count }),
-      )
+      setSyncMessage(t('settings.localCliProviders.loadedModels', { count }))
     } catch (error) {
       setSyncState('error')
       setSyncMessage(getErrorMessage(error, t('settings.localCliProviders.syncFailed')))
     }
   }
 
-  function handleExtraArgsChange(value: string): void {
-    const parsedArgs = parseCodexArgsInput(value)
-    editProvider((prev) => {
-      if (areStringArraysEqual(prev.extraArgs, parsedArgs)) {
-        return prev
-      }
-
-      return { ...prev, extraArgs: parsedArgs }
-    })
-  }
-
-  const enabledLabel = state.enabled ? t('settings.codingAgents.on') : t('settings.codingAgents.off')
+  const version = state.probe?.version
+  const subtitle = version !== undefined && version !== null && version.length > 0 ? `v${version} · ${state.binaryPath}` : state.binaryPath
+  const extraArgsId = `coding-agent-${agent.id}-extra-args`
 
   return (
     <div>
       <SettingsDetailHeader
         logo={<agent.Logo size={16} />}
         title={agent.displayName}
-        subtitle={headerSubtitle(state)}
+        subtitle={subtitle}
         subtitleClassName="font-mono"
         actions={
           <>
-            <span className="text-xs text-muted-foreground" aria-hidden="true">{enabledLabel}</span>
+            <span className="text-xs text-muted-foreground" aria-hidden="true">
+              {t(state.enabled ? 'settings.codingAgents.on' : 'settings.codingAgents.off')}
+            </span>
             <SettingsSwitch
               checked={state.enabled}
               label={t('settings.codingAgents.useAgent', { provider: agent.displayName })}
-              onCheckedChange={(checked) => {
-                editProvider((prev) => ({ ...prev, enabled: checked }))
-              }}
+              onCheckedChange={(checked) => { editProvider((prev) => ({ ...prev, enabled: checked })) }}
             />
           </>
         }
@@ -793,11 +525,24 @@ function ProviderDetail({
             onChange={usageAccessSlot.onChange}
           />
         )}
-        <DefaultAgentRow
-          isPrimary={isPrimary}
-          isPrimarySelectionPending={isPrimarySelectionPending}
-          onSetPrimary={onSetPrimary}
-        />
+        <SettingsDetailRow
+          title={t('settings.codingAgents.defaultAgent')}
+          description={t('settings.codingAgents.defaultAgentDescription')}
+        >
+          {isPrimary && <Badge variant="accent">{t('settings.codingAgents.default')}</Badge>}
+          {!isPrimary && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onSetPrimary}
+              disabled={isPrimarySelectionPending}
+              data-tour="settings-coding-agent-primary"
+            >
+              {t('settings.codingAgents.makeDefault')}
+            </Button>
+          )}
+        </SettingsDetailRow>
       </SettingsDetailGroup>
       <SettingsDetailGroup title={t('settings.codingAgents.runtime')}>
         <ProviderBinaryRow
@@ -805,15 +550,31 @@ function ProviderDetail({
           state={state}
           accountRowShown={accountSlot.available}
           setState={editProvider}
-          onDetectAndProbe={async () => { await detection.mutateAsync() }}
+          onDetectAndProbe={async () => {
+            await detection.mutateAsync()
+          }}
         />
         {agent.extraArgsPlaceholder !== undefined && (
-          <ProviderExtraArgsRow
-            agent={agent}
-            args={state.extraArgs ?? []}
-            placeholder={agent.extraArgsPlaceholder}
-            onChange={handleExtraArgsChange}
-          />
+          <SettingsDetailRow
+            title={t('settings.localCliProviders.extraArgs')}
+            htmlFor={extraArgsId}
+            description={t('settings.codingAgents.extraArgsDescription')}
+            controlClassName={fieldControlClass}
+          >
+            <textarea
+              id={extraArgsId}
+              value={(state.extraArgs ?? []).join('\n')}
+              onChange={(event) => {
+                const parsedArgs = parseCodexArgsInput(event.target.value)
+                editProvider((prev) =>
+                  areStringArraysEqual(prev.extraArgs, parsedArgs) ? prev : { ...prev, extraArgs: parsedArgs },
+                )
+              }}
+              placeholder={agent.extraArgsPlaceholder}
+              rows={2}
+              className={`${inputClass} resize-none font-mono`}
+            />
+          </SettingsDetailRow>
         )}
         <ProviderModelRow
           agent={agent}
@@ -829,14 +590,8 @@ function ProviderDetail({
   )
 }
 
-interface AccountEntry {
-  account?: AgentAccount
-  error?: string
-}
-
+interface AccountEntry { account?: AgentAccount; error?: string }
 type AccountEntries = Partial<Record<ProviderId, AccountEntry>>
-
-const accountsQueryKey = [CE_QUERY_KEY_PREFIX, 'coding-agent-accounts'] as const
 
 async function loadAccounts(fallbackError: string): Promise<AccountEntries> {
   const api = getAgentAccountsApi()
@@ -846,11 +601,7 @@ async function loadAccounts(fallbackError: string): Promise<AccountEntries> {
   CODING_AGENTS.forEach((agent, index) => {
     const result = results[index]
     if (result === undefined) return
-    if (result.status === 'fulfilled') {
-      entries[agent.id] = { account: result.value }
-    } else {
-      entries[agent.id] = { error: getErrorMessage(result.reason, fallbackError) }
-    }
+    entries[agent.id] = result.status === 'fulfilled' ? { account: result.value } : { error: getErrorMessage(result.reason, fallbackError) }
   })
   return entries
 }
@@ -881,11 +632,7 @@ export function CodingAgentProvidersSection({
   const usageApiAvailable = getAgentUsageApi() !== null
 
   const getProviderSetter = useCallback((provider: ProviderId): ProviderStateSetter => (action) => {
-    setStates((prev) => {
-      const current = prev[provider]
-      const next = typeof action === 'function' ? action(current) : action
-      return { ...prev, [provider]: next }
-    })
+    setStates((prev) => ({ ...prev, [provider]: typeof action === 'function' ? action(prev[provider]) : action }))
   }, [])
 
   const queryClient = useQueryClient()
@@ -916,11 +663,7 @@ export function CodingAgentProvidersSection({
   })
   const accessQuery = useQuery({
     queryKey: AGENT_USAGE_ACCESS_QUERY_KEY,
-    queryFn: async (): Promise<Partial<AgentUsageAccess>> => {
-      const api = getAgentUsageApi()
-      if (api === null) return {}
-      return api.getAccess()
-    },
+    queryFn: async (): Promise<Partial<AgentUsageAccess>> => getAgentUsageApi()?.getAccess() ?? {},
     enabled: usageApiAvailable,
     networkMode: 'always',
     retry: false,
@@ -937,10 +680,7 @@ export function CodingAgentProvidersSection({
   }, [captureRendererException, getProviderSetter])
 
   const handleSignInState = useCallback((state: AgentSignInState) => {
-    if (state.phase === 'cancelled') {
-      clearAgentSignInState(state.provider)
-      return
-    }
+    if (state.phase === 'cancelled') { clearAgentSignInState(state.provider); return }
     if (state.phase !== 'succeeded') return
     clearAgentSignInState(state.provider)
     toast({ title: t('settings.codingAgents.signedInTo', { provider: getCodingAgent(state.provider).displayName }) })
@@ -949,10 +689,7 @@ export function CodingAgentProvidersSection({
     void refreshProbe(state.provider)
   }, [captureDesktopAnalyticsEvent, queryClient, refreshProbe, t, toast])
 
-  const subscribeToSignIn = useMemo(
-    () => createAgentSignInSubscription(handleSignInState),
-    [handleSignInState],
-  )
+  const subscribeToSignIn = useMemo(() => createAgentSignInSubscription(handleSignInState), [handleSignInState])
   const signInStates = useAgentSignInStates(subscribeToSignIn)
 
   const startSignIn = useCallback(async (provider: ProviderId) => {
@@ -969,10 +706,7 @@ export function CodingAgentProvidersSection({
 
   const cancelSignIn = useCallback(async (provider: ProviderId, flowId: string) => {
     const api = getAgentAccountsApi()
-    if (api === null || flowId === '') {
-      clearAgentSignInState(provider)
-      return
-    }
+    if (api === null || flowId === '') { clearAgentSignInState(provider); return }
     try {
       const state = await api.cancelSignIn(provider, flowId)
       if (publishAgentSignInState(state)) handleSignInState(state)
@@ -1033,187 +767,92 @@ export function CodingAgentProvidersSection({
     },
   })
 
-  const handleSave = useCallback(
-    async (provider: ProviderId, state: CodingAgentProviderState) => {
-      const llmApi = getDesktopLlmApi()
-      await llmApi.local.saveSettings(getCodingAgent(provider).toSettingsPatch(state))
-      void refreshDesktopProviderConfigs(queryClient)
-    },
-    [queryClient],
-  )
+  const handleSave = useCallback(async (provider: ProviderId, state: CodingAgentProviderState) => {
+    await getDesktopLlmApi().local.saveSettings(getCodingAgent(provider).toSettingsPatch(state))
+    void refreshDesktopProviderConfigs(queryClient)
+  }, [queryClient])
 
-  const handleDetect = useCallback(
-    async (provider: ProviderId, preferredBinaryPath?: string) => {
-      const llmApi = getDesktopLlmApi()
-      const result = await llmApi.local.detectBinary(
-        provider,
-        preferredBinaryPath,
-      )
-      if (result !== null && result.length > 0) {
-        captureDesktopAnalyticsEvent('desktop_coding_agent_detected', {
-          provider,
-          binary_path_present: true,
-        })
-        toast({
-          title: t('settings.localCliProviders.detected'),
-          description: t('settings.localCliProviders.binaryPathDetected'),
-        })
-        return result
-      }
-
-      captureDesktopAnalyticsEvent('desktop_coding_agent_detection_failed', {
-        provider,
-      })
-      captureRendererException(
-        new Error(`Failed to detect ${provider} binary`),
-        {
-          provider,
-          operation: 'detect',
-          preferredBinaryPath: preferredBinaryPath ?? null,
-        },
-      )
+  const handleDetect = useCallback(async (provider: ProviderId, preferredBinaryPath?: string) => {
+    const result = await getDesktopLlmApi().local.detectBinary(provider, preferredBinaryPath)
+    if (result !== null && result.length > 0) {
+      captureDesktopAnalyticsEvent('desktop_coding_agent_detected', { provider, binary_path_present: true })
       toast({
-        title: t('settings.localCliProviders.notFound'),
-        description: t('settings.localCliProviders.binaryNotFoundOnPath', {
-          binary: getCodingAgent(provider).binaryName,
-        }),
-        variant: 'destructive',
+        title: t('settings.localCliProviders.detected'),
+        description: t('settings.localCliProviders.binaryPathDetected'),
       })
-      return null
-    },
-    [
-      captureDesktopAnalyticsEvent,
-      captureRendererException,
-      t,
-      toast,
-    ],
-  )
+      return result
+    }
+    captureDesktopAnalyticsEvent('desktop_coding_agent_detection_failed', { provider })
+    captureRendererException(new Error(`Failed to detect ${provider} binary`), {
+      provider,
+      operation: 'detect',
+      preferredBinaryPath: preferredBinaryPath ?? null,
+    })
+    toast({
+      title: t('settings.localCliProviders.notFound'),
+      description: t('settings.localCliProviders.binaryNotFoundOnPath', {
+        binary: getCodingAgent(provider).binaryName,
+      }),
+      variant: 'destructive',
+    })
+    return null
+  }, [captureDesktopAnalyticsEvent, captureRendererException, t, toast])
 
-  const handleProbe = useCallback(
-    async (provider: ProviderId, state: CodingAgentProviderState) => {
-      const setter = getProviderSetter(provider)
-      setter((prev) => ({ ...prev, probing: true }))
-      try {
-        await handleSave(provider, state)
-        const llmApi = getDesktopLlmApi()
-        const result = await llmApi.local.probe(provider)
-        setter((prev) => ({ ...prev, probe: result, probing: false }))
-        captureDesktopAnalyticsEvent('desktop_coding_agent_probed', {
-          provider,
-          status: result.status,
-          auth_status: result.auth.status,
-          installed: result.installed,
-        })
-        if (result.status === 'error') {
-          captureRendererException(
-            new Error(result.message ?? `Probe failed for ${provider}`),
-            {
-              provider,
-              operation: 'probe',
-              binaryPath: state.binaryPath,
-              errorKind: result.errorKind,
-              authStatus: result.auth.status,
-            },
-          )
-          toast({
-            title: t('settings.localCliProviders.testFailed'),
-            description:
-              result.message ?? t('settings.localCliProviders.probeFailed'),
-            variant: 'destructive',
-          })
-        }
-      } catch (error) {
-        setter((prev) => ({ ...prev, probing: false }))
-        captureDesktopAnalyticsEvent('desktop_coding_agent_probe_failed', {
-          provider,
-        })
-        captureRendererException(error, {
-          provider,
-          operation: 'probe',
-          binaryPath: state.binaryPath,
-        })
-        toast({
-          title: t('settings.localCliProviders.error'),
-          description: getErrorMessage(error, t('settings.localCliProviders.probeFailed')),
-          variant: 'destructive',
-        })
+  const handleProbe = useCallback(async (provider: ProviderId, state: CodingAgentProviderState) => {
+    const setter = getProviderSetter(provider)
+    setter((prev) => ({ ...prev, probing: true }))
+    try {
+      await handleSave(provider, state)
+      const result = await getDesktopLlmApi().local.probe(provider)
+      setter((prev) => ({ ...prev, probe: result, probing: false }))
+      captureDesktopAnalyticsEvent('desktop_coding_agent_probed', { provider, status: result.status, auth_status: result.auth.status, installed: result.installed })
+      if (result.status === 'error') {
+        captureRendererException(new Error(result.message ?? `Probe failed for ${provider}`), { provider, operation: 'probe', binaryPath: state.binaryPath, errorKind: result.errorKind, authStatus: result.auth.status })
+        toast({ title: t('settings.localCliProviders.testFailed'), description: result.message ?? t('settings.localCliProviders.probeFailed'), variant: 'destructive' })
       }
-    },
-    [
-      captureDesktopAnalyticsEvent,
-      captureRendererException,
-      getProviderSetter,
-      handleSave,
-      t,
-      toast,
-    ],
-  )
+    } catch (error) {
+      setter((prev) => ({ ...prev, probing: false }))
+      captureDesktopAnalyticsEvent('desktop_coding_agent_probe_failed', { provider })
+      captureRendererException(error, { provider, operation: 'probe', binaryPath: state.binaryPath })
+      toast({ title: t('settings.localCliProviders.error'), description: getErrorMessage(error, t('settings.localCliProviders.probeFailed')), variant: 'destructive' })
+    }
+  }, [captureDesktopAnalyticsEvent, captureRendererException, getProviderSetter, handleSave, t, toast])
 
-  const handleSaveModel = useCallback(
-    async (provider: ProviderId, model: string) => {
-      const llmApi = getDesktopLlmApi()
-      await llmApi.saveProvider(provider, { model })
-      void refreshDesktopProviderConfigs(queryClient)
-      captureDesktopAnalyticsEvent('desktop_coding_agent_model_selected', {
-        provider,
-        has_model: model.length > 0,
-      })
-    },
-    [captureDesktopAnalyticsEvent, queryClient],
-  )
+  const handleSaveModel = useCallback(async (provider: ProviderId, model: string) => {
+    await getDesktopLlmApi().saveProvider(provider, { model })
+    void refreshDesktopProviderConfigs(queryClient)
+    captureDesktopAnalyticsEvent('desktop_coding_agent_model_selected', { provider, has_model: model.length > 0 })
+  }, [captureDesktopAnalyticsEvent, queryClient])
 
-  const handleSyncModels = useCallback(
-    async (provider: ProviderId): Promise<number> => {
-      const setter = getProviderSetter(provider)
-      const llmApi = getDesktopLlmApi()
-      let detectedModels: string[] = []
-      let modelSyncFailed = false
-      let modelSyncError: unknown
-      try {
-        detectedModels = await llmApi.local.listModels(provider)
-      } catch (error) {
-        modelSyncFailed = true
-        modelSyncError = error
-        captureRendererException(error, {
-          provider,
-          operation: 'listModels',
-        })
-      }
-      const currentModel = states[provider].model
-      let candidateModels = [...getCodingAgent(provider).defaultModels, currentModel]
-      if (detectedModels.length > 0) candidateModels = detectedModels
-      const models = filterSelectableModelIds(provider, candidateModels)
-      if (detectedModels.length > 0) {
-        publishDiscoveredModels(provider, models)
-      }
-      const nextModel = resolveSyncedDefaultModel(currentModel, models)
-      setter((prev) => ({
-        ...prev,
-        model: nextModel,
-        availableModels: models,
-      }))
-      await llmApi.saveProvider(provider, {
-        availableModels: models,
-        ...(nextModel !== currentModel ? { model: nextModel } : {}),
-      })
-      void refreshDesktopProviderConfigs(queryClient)
-      captureDesktopAnalyticsEvent('desktop_coding_agent_models_synced', {
-        provider,
-        model_count: models.length,
-      })
-      if (modelSyncFailed) {
-        throw modelSyncError
-      }
-      return models.length
-    },
-    [
-      captureDesktopAnalyticsEvent,
-      captureRendererException,
-      getProviderSetter,
-      queryClient,
-      states,
-    ],
-  )
+  const handleSyncModels = useCallback(async (provider: ProviderId): Promise<number> => {
+    const setter = getProviderSetter(provider)
+    const llmApi = getDesktopLlmApi()
+    let detectedModels: string[] = []
+    let modelSyncFailed = false
+    let modelSyncError: unknown
+    try {
+      detectedModels = await llmApi.local.listModels(provider)
+    } catch (error) {
+      modelSyncFailed = true
+      modelSyncError = error
+      captureRendererException(error, { provider, operation: 'listModels' })
+    }
+    const currentModel = states[provider].model
+    const candidateModels =
+      detectedModels.length > 0 ? detectedModels : [...getCodingAgent(provider).defaultModels, currentModel]
+    const models = filterSelectableModelIds(provider, candidateModels)
+    if (detectedModels.length > 0) publishDiscoveredModels(provider, models)
+    const nextModel = resolveSyncedDefaultModel(currentModel, models)
+    setter((prev) => ({ ...prev, model: nextModel, availableModels: models }))
+    await llmApi.saveProvider(provider, {
+      availableModels: models,
+      ...(nextModel !== currentModel ? { model: nextModel } : {}),
+    })
+    void refreshDesktopProviderConfigs(queryClient)
+    captureDesktopAnalyticsEvent('desktop_coding_agent_models_synced', { provider, model_count: models.length })
+    if (modelSyncFailed) throw modelSyncError
+    return models.length
+  }, [captureDesktopAnalyticsEvent, captureRendererException, getProviderSetter, queryClient, states])
 
   async function handleCheckAll(): Promise<void> {
     setCheckingAll(true)
@@ -1233,18 +872,13 @@ export function CodingAgentProvidersSection({
   const items: SettingsMasterDetailItem[] = CODING_AGENTS.map((agent) => {
     const state = states[agent.id]
     const account = accounts[agent.id]?.account
-    let installed: boolean | null = null
-    if (account !== undefined) installed = account.installed
-    else if (state.probe !== undefined) installed = state.probe.installed
-    let badge: ReactNode
-    if (primaryAgent === agent.id) {
-      badge = <Badge variant="accent">{t('settings.codingAgents.default')}</Badge>
-    }
+    const installed = account === undefined ? (state.probe?.installed ?? null) : account.installed
     return {
       id: agent.id,
       title: agent.displayName,
       logo: <agent.Logo size={16} />,
-      badge,
+      badge:
+        primaryAgent === agent.id ? <Badge variant="accent">{t('settings.codingAgents.default')}</Badge> : undefined,
       muted: installed === false || !state.enabled,
       meta: getCodingAgentListMeta(t, agent, {
         installed,
@@ -1301,16 +935,10 @@ export function CodingAgentProvidersSection({
   }
 
   return (
-    <section
-      id="coding-agents"
-      data-tour="settings-coding-agents"
-      className="scroll-mt-24"
-    >
+    <section id="coding-agents" data-tour="settings-coding-agents" className="scroll-mt-24">
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className={settingsPageTitleClass}>
-            {t('navigation.navbar.codingAgents')}
-          </h2>
+          <h2 className={settingsPageTitleClass}>{t('navigation.navbar.codingAgents')}</h2>
           <p className={`mt-1 ${settingsDescriptionClass}`}>
             {t('settings.localCliProviders.connectLocalCodingAgents')}
           </p>
@@ -1322,7 +950,9 @@ export function CodingAgentProvidersSection({
           size="sm"
           disabled={checkingAll || !loaded}
           aria-busy={checkingAll}
-          onClick={() => { void handleCheckAll() }}
+          onClick={() => {
+            void handleCheckAll()
+          }}
         >
           {t('settings.codingAgents.checkAgain')}
         </Button>

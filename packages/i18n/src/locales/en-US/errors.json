@@ -16,9 +16,6 @@
   "errors.offlineSync.failedToSync": "Failed to sync data",
   "errors.passkey.failedToDelete": "Failed to delete passkey. Please try again.",
   "errors.passkey.failedToLoad": "Failed to load passkeys",
-  "errors.passkeyLogin.operationTimedOut": "The operation timed out. Please try again.",
-  "errors.passkeyRegister.deviceUnsupportedOptions": "The device does not support the requested options.",
-  "errors.passkeyRegister.operationTimedOut": "The operation timed out. Please try again.",
   "errors.profile.failedToRegenerate": "Failed to regenerate backup codes",
   "errors.profile.failedToUpdate": "Failed to update profile",
   "errors.profile.invalidTotpCode": "TOTP code must be exactly 6 digits",
@@ -27,6 +24,5 @@
   "errors.totpLogin.invalidTotpCode": "Please enter a valid 6-digit TOTP code",
   "errors.totpSetup.failedToCopyBackupCodes": "Failed to copy backup codes",
   "errors.totpSetup.failedToCopyToClipboard": "Failed to copy to clipboard",
-  "errors.userManagement.failedToLoad": "Failed to load users. Please try again later.",
-  "errors.validation.fillAllFields": "Please fill in all fields"
+  "errors.userManagement.failedToLoad": "Failed to load users. Please try again later."
 }
