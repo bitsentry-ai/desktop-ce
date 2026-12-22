@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -192,7 +192,10 @@ async function removeStaleUnixSocket(endpoint: string): Promise<void> {
   if (await endpointIsListening(endpoint)) {
     throw new LocalRunbookExecutionHostAlreadyRunningError()
   }
-  await rm(endpoint, { force: true })
+  // rm() would look at the socket first, and Node then fails to follow the link to better-sqlite3.
+  await unlink(endpoint).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  })
 }
 
 async function readMetadata(userDataPath: string): Promise<HostMetadata | null> {
