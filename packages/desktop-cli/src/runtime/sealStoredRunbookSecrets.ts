@@ -26,6 +26,11 @@ async function hasColumn(client: DbClient, table: string, column: string): Promi
   return (await client.$queryRaw(`SELECT 1 FROM pragma_table_info(?) WHERE "name" = ?`, table, column)).length > 0
 }
 
+async function textColumns(client: DbClient, table: string): Promise<string[]> {
+  const columns = await client.$queryRaw<{ name: string }>(`SELECT "name" FROM pragma_table_info(?) WHERE "type" = 'TEXT' AND "name" NOT LIKE '%id'`, table)
+  return columns.map(({ name }) => name)
+}
+
 /** Changes a text column of the rows that match. A backup can be older than the column. */
 async function rewriteText(
   client: DbClient,
@@ -58,12 +63,16 @@ async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise
   await rewriteText(client, { table: 'GlobalVariable', column: 'value', where: `"secure" = 1 AND trim("value") <> ''` },
     (value) => sealSecret(vault, value))
 
-  // A run, an old revision or a proposal can hold a login that its step no longer has.
+  // An old revision, a proposal, a run or a message can hold a login that its step no longer has.
   const withLogin = (table: string, column: string) => ({ table, column, where: `instr("${column}", 'pluginAuth') > 0` })
   const seal = (json: string) => sealLoginsIn(loginVault, json, sealed)
   await rewriteText(client, withLogin('RunbookVersion', 'actionsJson'), seal)
   await rewriteText(client, withLogin('RunbookAuthoringProposal', 'proposalJson'), seal)
-  await rewriteText(client, withLogin('InvestigationSession', 'runbookContextJson'), async (json) => withoutLogins(await seal(json)))
+  for (const table of HISTORY_TABLES) {
+    for (const column of await textColumns(client, table)) {
+      await rewriteText(client, withLogin(table, column), async (json) => withoutLogins(await seal(json)))
+    }
+  }
   return secrets
 }
 
@@ -78,8 +87,7 @@ async function redactHistory(client: DbClient, secrets: Set<string>): Promise<vo
   const redactor = createSecureRedactor(forms)
   const needles = [JSON.stringify(forms.flatMap((form) => [...form.derivedValues, ...form.derivedValues.map(inJson)]))]
   for (const table of HISTORY_TABLES) {
-    const columns = await client.$queryRaw<{ name: string }>(`SELECT "name" FROM pragma_table_info('${table}') WHERE "type" = 'TEXT' AND "name" NOT LIKE '%id'`)
-    for (const { name: column } of columns) {
+    for (const column of await textColumns(client, table)) {
       const where = `EXISTS (SELECT 1 FROM json_each(?) WHERE instr("${table}"."${column}", "value") > 0)`
       await rewriteText(client, { table, column, where, needles }, (text) => {
         const parsed = safeJsonParse<unknown>(text, null)

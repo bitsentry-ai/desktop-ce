@@ -294,6 +294,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     const login = '{"host":"db.example.test","password":"fake-login-1"}'
     const proposalLogin = JSON.stringify({ privateKey: 'fake-login-2\nsecond "line"' })
     const proposal = JSON.stringify({ targetRevisionHash: JSON.stringify({ actions: [{ pluginAuth: login }] }), proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
+    const onlyInMessage = JSON.stringify({ actions: [{ pluginAuth: '{"password":"fake-login-3"}' }] })
     const sqlite = newDatabase(databasePath)
     sqlite.exec(`
       DROP TRIGGER IF EXISTS "refuse_older_versions";
@@ -303,7 +304,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
       INSERT INTO "InvestigationSession" ("id", "runbookId", "runbookTitle", "runbookContextJson", "executionSnapshotJson", "status", "startedAt", "prompt", "createdAt", "updatedAt")
         VALUES ('s1', 'r1', 'Runbook', '${JSON.stringify({ actions: [{ title: 'Query', pluginAuth: login }] })}', '{"output":"connected with fake-login-1"}', 'completed', '2026-08-01', '', '2026-08-01', '2026-08-01');
       INSERT INTO "RunbookAuthoringProposal" ("id", "incidentThreadId", "artifactId", "artifactVersion", "proposalJson", "createdAt", "updatedAt") VALUES ('p1', 'i1', 'p1', 1, '${proposal}', '2026-08-01', '2026-08-01');
-      INSERT INTO "AgentQueuedMessage" ("id", "incidentThreadId", "position", "inputJson", "queuedAt") VALUES ('q1', 'i1', 0, '${JSON.stringify({ message: proposal })}', '2026-08-01');
+      INSERT INTO "AgentQueuedMessage" ("id", "incidentThreadId", "position", "inputJson", "queuedAt") VALUES ('q1', 'i1', 0, '${JSON.stringify({ message: proposal, output: onlyInMessage })}', '2026-08-01');
       DELETE FROM "_MigrationLedger" WHERE "version" > 21;
     `)
     await mkdir(path.join(directory, 'db-backups'))
