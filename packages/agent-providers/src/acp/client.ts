@@ -253,7 +253,7 @@ export class AcpClient extends EventEmitter {
     try {
       rawParsed = JSON.parse(line) as unknown
     } catch (error) {
-      this.log.warn('[acp-client] Invalid JSON from stdout:', line.slice(0, 200))
+      this.log.warn('[acp-client] Invalid JSON from stdout:', redactStderrSecrets(line).slice(0, 200))
       this.emit('parseError', { error: String(error), raw: line.slice(0, 500) })
       return
     }

@@ -12,7 +12,7 @@ import {
   writeNdjsonLine,
 } from '../process/ndjson-stdio.js'
 import { createCodingAgentsProcessEnv } from '../process/process-env.js'
-import { sanitizeStderrTail } from '../process/stderr.js'
+import { redactStderrSecrets, sanitizeStderrTail } from '../process/stderr.js'
 import { asRecord, asString, type JsonObject, type JsonValue } from '../types.js'
 
 const DEFAULT_ORIGINATOR = 'bitsentry_desktop'
@@ -212,9 +212,9 @@ export class CodexAppServerClient extends EventEmitter {
       const parsed = asRecord(JSON.parse(line) as unknown)
       if (parsed !== undefined) return parsed
       this.emit('parseError', { error: 'Expected JSON object', raw: line.slice(0, 500) })
-      this.log.warn('[codex-app-server] Non-object JSON from stdout:', line.slice(0, 200))
+      this.log.warn('[codex-app-server] Non-object JSON from stdout:', redactStderrSecrets(line).slice(0, 200))
     } catch (error) {
-      this.log.warn('[codex-app-server] Invalid JSON from stdout:', line.slice(0, 200))
+      this.log.warn('[codex-app-server] Invalid JSON from stdout:', redactStderrSecrets(line).slice(0, 200))
       this.emit('parseError', { error: String(error), raw: line.slice(0, 500) })
     }
     return undefined

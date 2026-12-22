@@ -258,6 +258,8 @@ const INCIDENT_TIMESTAMP_PATTERN =
 const RUNBOOK_EXECUTION_INTENT_PATTERN = /\b(run|start|execute|trigger|launch)\b/
 const RUNBOOK_RESULT_REQUEST_PATTERN =
   /\b(what|summarize|summary|result|results|output|said|says|showed|shows|found|finds|reported|reports|returned|returns|figure out|inspect|check)\b/
+const RUNBOOK_IMPERATIVE_TITLE_PATTERN =
+  /^(?:run|start|execute|trigger|launch|check|inspect|summarize)\b/
 
 function readUnknownRecord(value: unknown): JsonObject | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null
@@ -859,10 +861,34 @@ function asksForNamedRunbookOutput(
   normalizedText: string,
   normalizedRunbookTitle: string,
 ): boolean {
-  return normalizedRunbookTitle.length > 0 &&
-    !hasRunbookExecutionBlocker(rawText, normalizedText) &&
-    normalizedText.includes(normalizedRunbookTitle) &&
-    RUNBOOK_RESULT_REQUEST_PATTERN.test(normalizedText)
+  if (normalizedRunbookTitle.length === 0 || hasRunbookExecutionBlocker(rawText, normalizedText)) return false
+  if (!normalizedText.includes(normalizedRunbookTitle)) return false
+  return RUNBOOK_RESULT_REQUEST_PATTERN.test(normalizedText.replaceAll(normalizedRunbookTitle, ' '))
+}
+
+const BARE_RUNBOOK_PREFIXES = ['please ', 'can you ', 'could you ']
+const BARE_RUNBOOK_SUFFIXES = [' now', ' please']
+
+function isBareRunbookTitleCommand(normalizedText: string, normalizedTitle: string): boolean {
+  if (!RUNBOOK_IMPERATIVE_TITLE_PATTERN.test(normalizedTitle)) return false
+  let trimmed = normalizedText
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const prefix of BARE_RUNBOOK_PREFIXES) {
+      if (trimmed.startsWith(prefix)) {
+        trimmed = trimmed.slice(prefix.length)
+        changed = true
+      }
+    }
+    for (const suffix of BARE_RUNBOOK_SUFFIXES) {
+      if (trimmed.endsWith(suffix)) {
+        trimmed = trimmed.slice(0, -suffix.length)
+        changed = true
+      }
+    }
+  }
+  return trimmed === normalizedTitle
 }
 
 function escapeRegExp(value: string): string {
@@ -3309,9 +3335,18 @@ export class AgentRuntimeService {
     if (matches.length !== 1) return null
 
     const { runbook, normalizedTitle } = matches[0]
+    const hasTitleExternalExecutionIntent = RUNBOOK_EXECUTION_INTENT_PATTERN.test(
+      normalizedUserText.replaceAll(normalizedTitle, ' '),
+    )
+    if (
+      !hasTitleExternalExecutionIntent &&
+      !isBareRunbookTitleCommand(normalizedUserText, normalizedTitle) &&
+      !asksForNamedRunbookOutput(userText, normalizedUserText, normalizedTitle)
+    ) {
+      return null
+    }
     const parameterValues = resolveDirectRunbookParameterValues(runbook, userText)
     if (parameterValues === null) return null
-    if (!hasExecutionIntent && !asksForNamedRunbookOutput(userText, normalizedUserText, normalizedTitle)) return null
 
     log.info(`[agent-runtime:${session.id}] Running explicitly mentioned runbook through the app runtime: ${runbook.title}`)
 

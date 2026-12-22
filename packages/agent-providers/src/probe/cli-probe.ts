@@ -11,7 +11,7 @@ import {
   createCodingAgentsProcessEnv,
   withAgentHomeEnv,
 } from '../process/process-env.js'
-import { sanitizeStderrTail } from '../process/stderr.js'
+import { redactStderrSecrets, sanitizeStderrTail } from '../process/stderr.js'
 import {
   buildWindowsCmdCommandLine,
   getEnvValue,
@@ -161,7 +161,7 @@ function describeProbeError(error: unknown): ProbeErrorDetails {
     code: probeError.code,
     message: probeError.message,
     exitCode: probeError.exitCode,
-    stderr: probeError.stderr.slice(0, 1_000),
+    stderr: redactStderrSecrets(probeError.stderr).slice(0, 1_000),
   }
 }
 
@@ -1044,6 +1044,9 @@ function runJsonRpcProbe<T>(options: JsonRpcProbeOptions<T>): Promise<T> {
     output.on('line', (line) => {
       const parsed = parseProbeLine(line)
       if (parsed !== undefined) options.onMessage(parsed, control)
+    })
+    child.stdin.on('error', (err) => {
+      if (!completed) control.fail(err)
     })
     child.once('error', (err) => {
       if (!completed) control.fail(err)
