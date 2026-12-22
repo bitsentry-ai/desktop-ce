@@ -15,10 +15,10 @@ function openAppResources() {
     'error source sync',
     'database',
   ])
+  let databaseUsable = true
   const release = (resource: string) => async () => {
     await new Promise(setImmediate)
-    const canStillSave = open.has('database')
-    if (canStillSave) open.delete(resource)
+    if (databaseUsable) open.delete(resource)
   }
   const actions: DesktopShutdownActions = {
     stopUpdater: release('updater'),
@@ -27,7 +27,11 @@ function openAppResources() {
     closeSentry: release('sentry'),
     destroyRunbookExecution: release('runbook execution'),
     stopErrorSourceSync: release('error source sync'),
-    closeDatabase: () => { open.delete('database') },
+    closeDatabase: async () => {
+      databaseUsable = false
+      await new Promise(setImmediate)
+      open.delete('database')
+    },
   }
   return { open, actions }
 }
