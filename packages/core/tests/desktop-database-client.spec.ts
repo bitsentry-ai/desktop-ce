@@ -272,32 +272,43 @@ describe("DbClient model delegates", () => {
   });
 
   it("keeps $batchSync behind queued transactions in FIFO order", async () => {
-    let releaseFirst!: () => void;
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    const order: string[] = [];
+    const runFifoAtOffset = async (client: DbClient, tickOffset: number): Promise<string[]> => {
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const order: string[] = [];
 
-    const first = db.$transaction(async () => {
-      order.push("tx1");
-      await firstGate;
-    });
-    await Promise.resolve();
+      const first = client.$transaction(async () => {
+        order.push("tx1");
+        await firstGate;
+      });
+      await Promise.resolve();
 
-    const second = db.$transaction(async () => {
-      order.push("tx2");
-      await db.globalVariable.create({ data: { id: "fifo-2", key: "fifo-2", value: "2", secure: false } });
-    });
+      const second = client.$transaction(async () => {
+        order.push("tx2");
+        const id = `fifo-${String(tickOffset)}`;
+        await client.globalVariable.create({ data: { id, key: id, value: "2", secure: false } });
+      });
 
-    releaseFirst();
-    const third = Promise.resolve().then(() =>
-      db.$batchSync(() => {
-        order.push("batch3");
-      }),
-    );
+      releaseFirst();
+      let delayed: Promise<void> = Promise.resolve();
+      for (let tick = 0; tick < tickOffset; tick += 1) {
+        delayed = delayed.then(() => undefined);
+      }
+      const third = delayed.then(() =>
+        client.$batchSync(() => {
+          order.push("batch3");
+        }),
+      );
 
-    await Promise.all([first, second, third]);
-    expect(order).toEqual(["tx1", "tx2", "batch3"]);
+      await Promise.all([first, second, third]);
+      return order;
+    };
+
+    for (let tickOffset = 0; tickOffset < 5; tickOffset += 1) {
+      expect(await runFifoAtOffset(db, tickOffset)).toEqual(["tx1", "tx2", "batch3"]);
+    }
   });
 
   it("does not leak active transaction context into detached work running after commit", async () => {

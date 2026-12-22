@@ -80,7 +80,7 @@ function isCacheEntryFresh(
 }
 
 function freezeValue(value: unknown): void {
-  if (typeof value !== "object" || value === null || Object.isFrozen(value)) return;
+  if (typeof value !== "object" || value === null || ArrayBuffer.isView(value) || Object.isFrozen(value)) return;
   Object.freeze(value);
   if (Array.isArray(value)) {
     for (const item of value) freezeValue(item);
