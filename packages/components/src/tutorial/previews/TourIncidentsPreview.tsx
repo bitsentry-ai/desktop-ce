@@ -7,6 +7,7 @@ import { useState } from "react";
 import {
   ArrowUp,
   FileText,
+  Layers,
   History,
   ShieldAlert,
   SquarePen,
@@ -135,8 +136,8 @@ export default function TourIncidentsPreview() {
                 artifactsButtonClassName,
               )}
             >
-              <FileText size={12} />
-              {t("common.tourIncidentsPreview.runbookResults")}
+              <Layers size={12} aria-hidden="true" />
+              {t("incidents.artifactsPanel.title")}
               <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">
                 {DEMO_ARTIFACTS.length}
               </span>
@@ -241,7 +242,7 @@ export default function TourIncidentsPreview() {
             <OverlayDrawer
               open={artifactsOpen}
               onClose={closeArtifacts}
-              label={t("common.tourIncidentsPreview.runbookResults_2")}
+              label={t("incidents.artifactsPanel.title")}
               data-tour="incidents-artifacts-rail"
             >
               <div className="flex items-center gap-3 border-b border-border px-4 py-3">
@@ -250,7 +251,7 @@ export default function TourIncidentsPreview() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold">
-                    {t("common.tourIncidentsPreview.runbookResults_2")}
+                    {t("incidents.artifactsPanel.title")}
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {DEMO_ARTIFACTS.length}{" "}

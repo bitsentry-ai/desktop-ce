@@ -25,7 +25,7 @@ import {
   X,
   History,
   Archive,
-  FileText,
+  Layers,
   Upload,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -598,9 +598,9 @@ export default function IncidentsPage({
   if (artifactsOpen) {
     artifactsButtonClassName = "bg-muted text-foreground";
   }
-  let artifactsTooltipLabel = t("common.incidents.showRunbookResults");
+  let artifactsTooltipLabel = t("common.incidents.showArtifacts");
   if (artifactsOpen) {
-    artifactsTooltipLabel = t("common.incidents.hideRunbookResults");
+    artifactsTooltipLabel = t("common.incidents.hideArtifacts");
   }
 
   // ── Top-bar action buttons (shared) ──────────────────────────────────────
@@ -623,8 +623,8 @@ export default function IncidentsPage({
                 artifactsButtonClassName,
               )}
             >
-              <FileText size={14} />
-              {t("common.incidents.runbookResults")}
+              <Layers size={14} aria-hidden="true" />
+              {t("incidents.artifactsPanel.title")}
               {artifactCount > 0 && (
                 <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs">
                   {artifactCount}

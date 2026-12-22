@@ -9,6 +9,7 @@ import type {
 } from "../services/contracts";
 import { notifyIncidentAttentionChanged } from "../layout/incident-nav-status";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
+import { savedRunbookNoteKey } from "./saved-runbook-note-key";
 import { StructuredValue } from "../runbook/StructuredValue";
 import { readableKey } from "../runbook/recordTable";
 import {
@@ -126,6 +127,7 @@ export function RunbookProposalListItem({
   onSelect: () => void;
 }) {
   const { t } = useTranslation();
+  const savedNoteKey = savedRunbookNoteKey(proposal);
 
   let selectionClass = "border-border bg-background hover:bg-muted/40";
   if (isSelected) selectionClass = SELECTED_ARTIFACT_CARD_CLASS;
@@ -147,6 +149,9 @@ export function RunbookProposalListItem({
             })}
             {proposal.isLatest && t("common.incidentArtifactsRail.proposal.latestSuffix")}
           </div>
+          {savedNoteKey !== null && (
+            <div className="mt-1 text-xs text-muted-foreground">{t(savedNoteKey)}</div>
+          )}
         </div>
         <span className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-center text-xs capitalize text-muted-foreground">
           {statusLabel(proposal.status)}
@@ -214,6 +219,7 @@ export default function RunbookProposalArtifact({
   const runDecision = (operation: () => Promise<void>) =>
     runProposalDecision(operation, onRefresh, setBusy, setError);
 
+  const selectedNoteKey = savedRunbookNoteKey(selectedProposal);
   const canDecide =
     selectedProposal.isLatest &&
     selectedProposal.status === "pending_approval";
@@ -293,6 +299,9 @@ export default function RunbookProposalArtifact({
             {selectedProposal.proposedRunbook.description ||
               t("common.incidentArtifactsRail.proposal.noDescription")}
           </p>
+          {selectedNoteKey !== null && (
+            <p className="mt-2 text-sm text-muted-foreground">{t(selectedNoteKey)}</p>
+          )}
         </div>
 
         <div>

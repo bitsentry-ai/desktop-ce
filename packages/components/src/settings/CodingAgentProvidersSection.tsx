@@ -490,7 +490,7 @@ function ProviderBinaryRow({
   )
 }
 
-const fieldControlClass = 'w-full flex-nowrap sm:w-[46%]'
+const fieldControlClass = 'w-full flex-nowrap sm:w-auto sm:min-w-[18rem] sm:flex-1'
 const inputClass = 'w-full min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-colors'
 
 interface ProviderModelRowProps {

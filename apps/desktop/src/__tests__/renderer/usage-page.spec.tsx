@@ -412,7 +412,8 @@ describe('Usage page, Limits', () => {
     expect(within(codex).getByText('ChatGPT Plus')).toBeTruthy()
     const [session, weekly] = within(codex).getAllByTestId('usage-limit-window')
     expect(session?.textContent).toContain('Session · 5 hours')
-    expect(session?.textContent).toContain('96% used')
+    expect(session?.textContent).toContain('4% left')
+    expect(within(session as HTMLElement).getByRole('meter').getAttribute('aria-valuenow')).toBe('4')
     expect(session?.textContent).toContain('Almost used up')
     expect(session?.textContent).toContain('Resets in 4h 10m')
     expect(session?.getAttribute('data-near-cap')).toBe('true')
@@ -488,7 +489,7 @@ describe('Usage page, Limits', () => {
     await waitFor(() => expect(apis.usage.getLimits).toHaveBeenCalledWith({ refresh: true }))
   })
 
-  it('warns when a limit reads 90% used, even at 89.6%', async () => {
+  it('warns when a limit reads 10% left, even at 89.6% used', async () => {
     const nearly = limitsReport([
       {
         provider: 'codex',
@@ -498,7 +499,7 @@ describe('Usage page, Limits', () => {
     ])
     renderPage(fakeApis({ limits: () => Promise.resolve(nearly) }), '/usage?view=limits')
     const [window] = within(await screen.findByTestId('usage-limits-codex')).getAllByTestId('usage-limit-window')
-    expect(window?.textContent).toContain('90% used')
+    expect(window?.textContent).toContain('10% left')
     expect(window?.textContent).toContain('Almost used up')
   })
 
