@@ -9,6 +9,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationConnection, IntegrationConnectionInput, DesktopPluginFieldDefinition } from "@bitsentry-ce/core/features/plugins";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -113,7 +114,7 @@ interface ConnectionListProps {
   loaded: boolean;
   busy: boolean;
   onEdit: (row: IntegrationConnection) => void;
-  onRemove: (id: string) => void;
+  onRemove: (row: IntegrationConnection) => void;
   /** Opens the form for a new connection. */
   onAdd: () => void;
   /** Hides Add connection while the form is already open. */
@@ -179,7 +180,7 @@ function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <ConnectionStatus row={row} />
         <Button size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy || !plugins.some((item) => item.id === row.pluginId)} onClick={() => { onEdit(row); }}>{t("settings.integrationConnections.edit")}</Button>
-        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(row.id); }} />
+        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(row); }} />
       </div>
     </li>)}</ul>}
   </section>;
@@ -205,7 +206,7 @@ function useConnectionForm(rowCount: number, loaded: boolean, editing: boolean, 
   const [addOpen, setAddOpen] = useState(false);
   const formVisible = editing || addOpen || startNew || (loaded && rowCount === 0);
   const showCancel = editing || (addOpen && rowCount > 0);
-  return { addOpen, setAddOpen, formVisible, showCancel };
+  return { setAddOpen, formVisible, showCancel };
 }
 
 function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBusy, showCancel, focusName, initialPluginId, onPluginChange, onFinish, onSaved }: {
@@ -248,7 +249,6 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
   });
   const configFields = contract?.configFields ?? [];
   const advancedFields = configFields.filter(isAdvancedField);
-  const errorAlert = error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>;
 
   function resetFields() {
     setName("");
@@ -354,7 +354,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
         <input type="checkbox" className="h-4 w-4 accent-primary" checked={connectionEnabled} disabled={busy} onChange={(event) => { setConnectionEnabled(event.target.checked); }} />
       </label>
       {connection !== undefined && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.targetImmutable")}</p>}
-      {errorAlert}
+      {error !== null && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
         {showCancel && <Button type="button" variant="outline" disabled={busy} onClick={onFinish}>{t("settings.integrationConnections.cancel")}</Button>}
         <Button type="submit" disabled={busy}>{t("settings.integrationConnections.save")}</Button>
@@ -375,6 +375,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const listLoaded = connections.data !== undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<IntegrationConnection | null>(null);
   const [draftPluginId, setDraftPluginId] = useState("");
   const [draft, setDraft] = useState<{ id: number; connectionId: string | null; focusName: boolean }>({ id: 0, connectionId: null, focusName: false });
   const editingId = draft.connectionId;
@@ -442,7 +443,6 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
 
   const loadFailed = connections.isError || catalog.isError;
   const noPlugins = catalog.isSuccess && plugins.length === 0;
-  const errorAlert = error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>;
   const editing = rows.find((row) => row.id === editingId);
 
   return <div className="space-y-6">
@@ -450,7 +450,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       <span>{t("settings.integrationConnections.loadFailed")}</span>
       <Button type="button" size="sm" variant="outline" onClick={retry}>{t("settings.integrationConnections.retry")}</Button>
     </div>}
-    {errorAlert}
+    {error !== null && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {(rows.length > 0 || (listLoaded && plugins.length > 0)) && <ConnectionList
       titleId={`${formId}-connections`}
       rows={rows}
@@ -458,9 +458,16 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       loaded={listLoaded}
       busy={busy}
       onEdit={editRow}
-      onRemove={remove}
+      onRemove={setRemoving}
       onAdd={openAdd}
       formOpen={formVisible && editingId === null}
+    />}
+    {removing !== null && <ConfirmDialog
+      title={t("settings.integrationConnections.removeTitle", { name: removing.name })}
+      description={t("settings.integrationConnections.removeDescription")}
+      action={t("settings.integrationConnections.remove")}
+      onConfirm={() => { remove(removing.id); }}
+      onClose={() => { setRemoving(null); }}
     />}
     {catalog.isPending && <p role="status" className="text-sm text-muted-foreground">{t("settings.integrationConnections.loading")}</p>}
     {noPlugins && <div className={cardClass}>
