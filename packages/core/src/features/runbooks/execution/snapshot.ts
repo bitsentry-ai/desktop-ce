@@ -79,6 +79,16 @@ function isCacheEntryFresh(
   );
 }
 
+function freezeValue(value: unknown): void {
+  if (typeof value !== "object" || value === null || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (const item of value) freezeValue(item);
+    return;
+  }
+  for (const nested of Object.values(value)) freezeValue(nested);
+}
+
 function redactStepWithCache(
   step: RunbookExecutionSnapshotStep,
   index: number,
@@ -91,6 +101,7 @@ function redactStepWithCache(
       return cached.redacted;
     }
     const redacted = redactor.redact(step);
+    freezeValue(redacted);
     cache.set(index, {
       source: step,
       status: step.status,

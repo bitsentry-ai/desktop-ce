@@ -385,6 +385,7 @@ it("reuses cached redacted terminal steps and invalidates on in-place or identit
   const first = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
   expect(first.steps[0].output).toBe("bearer [secure:token]");
   expect(first.steps[1].output).toBe("chunk [secure:token]");
+  expect(Object.isFrozen(first.steps[0])).toBe(true);
   expect(redactSpy).toHaveBeenCalledTimes(3);
 
   runningStep.output = "chunk 2 s3cr3t";
@@ -392,6 +393,11 @@ it("reuses cached redacted terminal steps and invalidates on in-place or identit
   expect(second.steps[0]).toBe(first.steps[0]);
   expect(second.steps[1].output).toBe("chunk 2 [secure:token]");
   expect(redactSpy).toHaveBeenCalledTimes(5);
+
+  snapshot.steps[0] = { ...completedStep, output: "replaced s3cr3t" };
+  const afterReplace = createExecutionBoundarySnapshot(snapshot, {}, redactor, cache);
+  expect(afterReplace.steps[0]).not.toBe(first.steps[0]);
+  expect(afterReplace.steps[0].output).toBe("replaced [secure:token]");
 
   const cancelledStep: RunbookExecutionRecord["steps"][number] = {
     actionId: "a3",
@@ -412,4 +418,5 @@ it("reuses cached redacted terminal steps and invalidates on in-place or identit
   expect(afterTail.steps[0]).not.toBe(beforeTail.steps[0]);
   expect(afterTail.steps[0].output).toBe("partial [secure:token] + tail [secure:token]");
   expect(afterTail.steps[0].metadata).toEqual({ outputTruncated: true });
+  expect(Object.isFrozen(afterTail.steps[0].metadata)).toBe(true);
 });

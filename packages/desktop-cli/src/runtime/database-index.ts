@@ -42,10 +42,10 @@ function getDb(): DbClient {
 }
 
 /**
- * Earlier authoring approvals soft-deleted a shell after persistence failed.
- * Those shells were never visible to an operator, but their global action ids
- * remained allocated. The matching timestamps are the legacy rollback marker;
- * user-initiated deletes update only deletedAt and are deliberately preserved.
+ * Earlier authoring approvals soft-deleted a shell after persistence failed,
+ * leaving matching deletedAt and updatedAt timestamps. Run this cleanup once
+ * during the v21 migration instead of on every startup; later user deletes
+ * stay tombstoned even when deletedAt and updatedAt land in the same millisecond.
  */
 async function purgeFailedRunbookAuthoringAttempts(): Promise<void> {
   await getDb().$executeRawUnsafe(`
@@ -780,7 +780,7 @@ async function runMigrations(): Promise<void> {
     await markMigrationApplied(20, 'incident_messages_and_agent_queue')
     if (!appliedVersions.has(21)) {
       await purgeFailedRunbookAuthoringAttempts()
-      await markMigrationApplied(21, 'retire_job_runtime_and_purge_failed_authoring')
+      await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 

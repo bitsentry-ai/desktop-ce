@@ -561,8 +561,9 @@ export class DbClient {
   private worker: SqliteWorker | null = null
   private readonly statements = new Map<string, BetterSqlite3.Statement>()
   private transactionQueue: Promise<void> = Promise.resolve()
+  private transactionWaiters = 0
   private asyncTransactionDepth = 0
-  private readonly inAsyncTransaction = new AsyncLocalStorage<boolean>()
+  private readonly inAsyncTransaction = new AsyncLocalStorage<{ active: boolean }>()
 
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')
@@ -657,51 +658,55 @@ export class DbClient {
     })
   }
 
-  async $batchSync<T>(operation: () => T): Promise<T> {
-    if (this.inAsyncTransaction.getStore() === true) {
-      return this.sqlite.transaction(operation)()
-    }
-    if (this.asyncTransactionDepth === 0 && !this.sqlite.inTransaction) {
-      return this.sqlite.transaction(operation).immediate()
-    }
+  private async runSerialized<T>(operation: () => Promise<T> | T): Promise<T> {
+    this.transactionWaiters += 1
     const previous = this.transactionQueue
     let release!: () => void
     this.transactionQueue = new Promise<void>((resolve) => {
       release = resolve
     })
-    await previous
     try {
-      return this.sqlite.transaction(operation).immediate()
+      await previous
+      return await operation()
     } finally {
+      this.transactionWaiters -= 1
       release()
     }
   }
 
+  async $batchSync<T>(operation: () => T): Promise<T> {
+    if (this.inAsyncTransaction.getStore()?.active === true) {
+      return this.sqlite.transaction(operation)()
+    }
+    if (this.asyncTransactionDepth === 0 && this.transactionWaiters === 0 && !this.sqlite.inTransaction) {
+      return this.sqlite.transaction(operation).immediate()
+    }
+    return this.runSerialized(() => this.sqlite.transaction(operation).immediate())
+  }
+
   async $transaction<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.inAsyncTransaction.getStore() === true) {
+    if (this.inAsyncTransaction.getStore()?.active === true) {
       throw new Error('Cannot start a nested DbClient.$transaction')
     }
-    const previous = this.transactionQueue
-    let release!: () => void
-    this.transactionQueue = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await previous
-    this.asyncTransactionDepth += 1
-    try {
-      this.sqlite.exec('BEGIN IMMEDIATE')
+    return this.runSerialized(async () => {
+      this.asyncTransactionDepth += 1
+      const context = { active: true }
       try {
-        const result = await this.inAsyncTransaction.run(true, operation)
-        this.sqlite.exec('COMMIT')
-        return result
-      } catch (error) {
-        if (this.sqlite.inTransaction) this.sqlite.exec('ROLLBACK')
-        throw error
+        this.sqlite.exec('BEGIN IMMEDIATE')
+        try {
+          const result = await this.inAsyncTransaction.run(context, operation)
+          this.sqlite.exec('COMMIT')
+          return result
+        } catch (error) {
+          if (this.sqlite.inTransaction) this.sqlite.exec('ROLLBACK')
+          throw error
+        } finally {
+          context.active = false
+        }
+      } finally {
+        this.asyncTransactionDepth -= 1
       }
-    } finally {
-      this.asyncTransactionDepth -= 1
-      release()
-    }
+    })
   }
 
   private prepare(sqlText: string, cacheable = true): BetterSqlite3.Statement {

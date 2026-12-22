@@ -221,7 +221,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     )).toEqual([{ id: 'same-millisecond-delete' }, { id: 'user-tombstone' }])
   })
 
-  it('drops the retired job and runbook version tables on upgrade and leaves telemetry rows alone', async () => {
+  it('keeps legacy job, runbook version, and telemetry tables intact on upgrade so older builds can still open the database', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
     configureNoopSeeders()
     setRuntimeUserDataPath(directory)
@@ -235,6 +235,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
       CREATE TABLE "RunbookVersion" ("id" TEXT NOT NULL PRIMARY KEY, "runbookId" TEXT NOT NULL, "actionsJson" TEXT NOT NULL);
       CREATE TABLE "TelemetryEntry" ("id" TEXT NOT NULL PRIMARY KEY, "message" TEXT NOT NULL);
       CREATE TABLE "DiagnosisEntry" ("id" TEXT NOT NULL PRIMARY KEY, "summary" TEXT NOT NULL);
+      INSERT INTO "JobRun" ("id", "status") VALUES ('job-1', 'completed');
       INSERT INTO "TelemetryEntry" ("id", "message") VALUES ('telemetry-1', 'kept');
       INSERT INTO "DiagnosisEntry" ("id", "summary") VALUES ('diagnosis-1', 'kept');
       DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
@@ -247,7 +248,15 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
       `SELECT "name" FROM sqlite_master WHERE type = 'table' AND "name" IN ('JobRun', 'JobSchedule', 'RunbookVersion', 'TelemetryEntry', 'DiagnosisEntry') ORDER BY "name" ASC`,
     )
 
-    expect(tables).toEqual([{ name: 'DiagnosisEntry' }, { name: 'TelemetryEntry' }])
+    expect(tables).toEqual([
+      { name: 'DiagnosisEntry' },
+      { name: 'JobRun' },
+      { name: 'JobSchedule' },
+      { name: 'RunbookVersion' },
+      { name: 'TelemetryEntry' },
+    ])
+    expect(await getDatabase().$queryRawUnsafe<{ id: string }>('SELECT "id" FROM "JobRun"'))
+      .toEqual([{ id: 'job-1' }])
     expect(await getDatabase().$queryRawUnsafe<{ id: string }>('SELECT "id" FROM "TelemetryEntry"'))
       .toEqual([{ id: 'telemetry-1' }])
     expect(await getDatabase().$queryRawUnsafe<{ id: string }>('SELECT "id" FROM "DiagnosisEntry"'))
