@@ -177,7 +177,7 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
       {
         element: tourEl("incidents-artifacts-btn"),
         popover: {
-          title: t("common.tours.incidents.title.runbookResults"),
+          title: t("incidents.artifactsPanel.title"),
           description: t(
             "common.tours.incidents.description.whenTheAITriggersRunbooksDuringAnInvestigationThei",
           ),

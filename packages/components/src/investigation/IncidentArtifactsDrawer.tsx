@@ -232,8 +232,7 @@ function SavedRunbookFooter({
  * width. What waits for the engineer is on top, and the filters narrow the rest to one kind. It closes with its close
  * button, Escape, or a click on the dimmed chat behind it. Its data, polling and approvals are the ones the CE
  * artifacts panel uses; sections stay mounted while closed or filtered out, so a half-filled review survives. A host
- * with no integrations, like Desktop, holds only runbook results and drafts: the drawer is then titled after them and
- * shows no filters.
+ * with no integrations, like Desktop, holds only runbook results and drafts: the drawer then shows no filters.
  */
 export default function IncidentArtifactsDrawer({
   isOpen,
@@ -330,8 +329,7 @@ export default function IncidentArtifactsDrawer({
     resources === undefined &&
     operations === undefined &&
     deliveries === undefined;
-  let title = t("incidents.artifactsPanel.title");
-  if (runbooksOnly) title = t("common.incidents.runbookResults");
+  const title = t("incidents.artifactsPanel.title");
   const nothingToShow =
     everything &&
     total === 0 &&

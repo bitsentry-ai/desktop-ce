@@ -102,9 +102,9 @@ const isOpen = (label: string) => {
   expect(mounted.getAttribute("aria-hidden")).toBe(reachable ? "false" : "true");
   return reachable;
 };
-const ARTIFACTS = "common.incidents.runbookResults";
+const ARTIFACTS = "incidents.artifactsPanel.title";
 const INTEGRATIONS = "incidents.integrationRail.title";
-const runbookResultsButton = () => screen.findByRole("button", { name: /common\.incidents\.runbookResults/ });
+const artifactsButton = () => screen.findByRole("button", { name: /incidents\.artifactsPanel\.title/ });
 const sourcesButton = () => screen.findByRole("button", { name: /incidents\.integrationRail\.sources/ });
 
 beforeEach(() => {
@@ -132,9 +132,9 @@ afterEach(() => {
 });
 
 describe("the side panels of a Desktop incident", () => {
-  it("float over the chat, so opening Runbook results leaves the chat its full width and makes it inert", async () => {
+  it("float over the chat, so opening Artifacts leaves the chat its full width and makes it inert", async () => {
     renderIncident();
-    const button = await runbookResultsButton();
+    const button = await artifactsButton();
     const closedWidth = chatColumn().className;
     expect(isOpen(ARTIFACTS)).toBe(false);
 
@@ -149,9 +149,9 @@ describe("the side panels of a Desktop incident", () => {
     expect(chatColumn().closest("[inert]")).toBeNull();
   });
 
-  it("name the Runbook results panel after its button, with no filters for its one kind of item", async () => {
+  it("name the panel Artifacts after its button, as on the Dashboard, with no filters for its one kind of item", async () => {
     renderIncident();
-    const button = await runbookResultsButton();
+    const button = await artifactsButton();
     expect(button.getAttribute("type")).toBe("button");
     expect(button.getAttribute("aria-pressed")).toBe("false");
 
@@ -159,13 +159,12 @@ describe("the side panels of a Desktop incident", () => {
 
     expect(button.getAttribute("aria-pressed")).toBe("true");
     expect(isOpen(ARTIFACTS)).toBe(true);
-    expect(screen.queryByText("incidents.artifactsPanel.title")).toBeNull();
     expect(screen.queryByRole("group", { name: "incidents.artifactsPanel.filters" })).toBeNull();
   });
 
   it("close the open panel on Escape after focus left it", async () => {
     renderIncident();
-    fireEvent.click(await runbookResultsButton());
+    fireEvent.click(await artifactsButton());
     expect(isOpen(ARTIFACTS)).toBe(true);
 
     panel(ARTIFACTS).blur();
@@ -177,7 +176,7 @@ describe("the side panels of a Desktop incident", () => {
   it("show one panel at a time: opening one closes the other", async () => {
     renderIncident();
     const sources = await sourcesButton();
-    const results = await runbookResultsButton();
+    const results = await artifactsButton();
 
     fireEvent.click(sources);
     expect(isOpen(INTEGRATIONS)).toBe(true);
