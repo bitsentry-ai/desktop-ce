@@ -23,7 +23,7 @@ async function pruneBackupSnapshots(backupDir: string): Promise<void> {
   const snapshots = (
     await Promise.all(
       names
-        .filter((name) => name.includes('.sqlite'))
+        .filter((name) => /\.sqlite(\.partial)?$/.test(name))
         .map(async (name) => {
           const fullPath = path.join(backupDir, name)
           const fileStat = await stat(fullPath)
