@@ -35,6 +35,7 @@ import type {
 import { SettingsEmptyState } from "../settings/SettingsEmptyState";
 import { settingsDescriptionClass, settingsPageTitleClass } from "../settings/SettingsRow";
 import { ProviderIcon, type ProviderIconKind } from "./icons";
+import { DamagedPlugins } from "./DamagedPlugins";
 import InstallPluginDialog from "./InstallPluginDialog";
 
 type StatusKind = "info" | "success" | "error";
@@ -699,6 +700,8 @@ export default function DataSourcesManager({
       {!showHeader && <div className="flex justify-end gap-2">{actionButtons}</div>}
 
       {status !== null && <div className={`rounded border px-3 py-2 text-sm ${statusClassName}`}>{status.message}</div>}
+
+      <DamagedPlugins />
 
       {showSourceList && isLoading && (
         <p className="text-sm text-muted-foreground">{t("common.dataSourcesManager.loadingExternalSources")}</p>

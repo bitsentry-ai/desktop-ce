@@ -29,6 +29,8 @@ import {
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { redactError } from '@bitsentry-ce/agent-providers/process'
+import { SecureRedactor } from '@bitsentry-ce/core/features/runbooks/shared'
 import { z } from 'zod'
 
 export const llmProviderKeySchema = z.enum([
@@ -835,7 +837,7 @@ export class AgentLlmAdapterService {
 
   private async getApiKey(providerKey: LlmProviderKey): Promise<string | undefined> {
     if (isLocalAiProviderKey(providerKey)) return undefined
-    return (await this.llmProviderCredentialsStore.getApiKey(providerKey)) ?? undefined
+    return (await this.llmProviderCredentialsStore.getApiKey(providerKey))?.trim()
   }
 
   private async getBaseUrl(providerKey: LlmProviderKey): Promise<string | undefined> {
@@ -906,26 +908,33 @@ export class AgentLlmAdapterService {
       throw new Error(`No API key configured for provider: ${providerKey}. Please configure in Settings.`)
     }
 
-    if (providerKey === 'gemini') {
-      const model = await this.getModel(providerKey, input.llm?.model)
+    try {
+      if (providerKey === 'gemini') {
+        const model = await this.getModel(providerKey, input.llm?.model)
+        log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
+        return await this.chatGemini({ ...input, apiKey, model })
+      }
+
+      const [baseUrl, model] = await Promise.all([
+        this.getBaseUrl(providerKey),
+        this.getModel(providerKey, input.llm?.model),
+      ])
       log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-      return await this.chatGemini({ ...input, apiKey, model })
-    }
+      const resolvedBaseUrl = baseUrl ?? DEFAULT_BASE_URLS[providerKey]
 
-    const [baseUrl, model] = await Promise.all([
-      this.getBaseUrl(providerKey),
-      this.getModel(providerKey, input.llm?.model),
-    ])
-    log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-    const resolvedBaseUrl = baseUrl ?? DEFAULT_BASE_URLS[providerKey]
-
-    if (providerKey === 'anthropic') {
-      return await this.chatAnthropic({ ...input, apiKey, baseUrl: resolvedBaseUrl, model })
+      if (providerKey === 'anthropic') {
+        return await this.chatAnthropic({ ...input, apiKey, baseUrl: resolvedBaseUrl, model })
+      }
+      if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
+        return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl: resolvedBaseUrl, model })
+      }
+      throw new Error('Unsupported provider')
+    } catch (error) {
+      // A provider can repeat the key that it refused.
+      const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
+      redactError(error, (text) => redactor.redactString(text))
+      throw error
     }
-    if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
-      return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl: resolvedBaseUrl, model })
-    }
-    throw new Error('Unsupported provider')
   }
 
   private async chatWithLocalAiProvider(

@@ -28,6 +28,7 @@ function skipOscSequence(input: string, start: number): number {
  * in a single linear pass without control-character regexes.
  */
 function stripAnsiEscapes(input: string): string {
+  if (!input.includes('\u001B')) return input
   let out = ''
   let i = 0
   while (i < input.length) {
@@ -80,9 +81,14 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
     pattern: /(\bhttps?:\/\/[^/\s:@]+:)[^@\s/]+@/gi,
     replacement: '$1[REDACTED]@',
   },
-  // Well-known API key prefixes (Anthropic, OpenAI, Google).
+  // A key that a provider refused and repeats, for example "Incorrect API key provided: abc123".
   {
-    pattern: /\b(?:sk-ant-[\w-]{12,}|sk-[\w-]{16,}|AIza[\w-]{20,})\b/g,
+    pattern: /(?<![a-z])(api[ _-]?key(?: provided)?\s*[=:]\s*["']?)(?=[^\s'",;&]*\d)[^\s'",;&]{7,}[^\s'",;&.]/gi,
+    replacement: '$1[REDACTED]',
+  },
+  // Well-known API key prefixes (Anthropic, OpenAI, Google, Groq, xAI).
+  {
+    pattern: /\b(?:sk-ant-[\w-]{12,}|sk-[\w-]{16,}|AIza[\w-]{20,}|gsk_\w{16,}|xai-[\w-]{16,})\b/g,
     replacement: '[REDACTED_KEY]',
   },
   // Well-known token prefixes (GitHub, Slack).
@@ -104,6 +110,16 @@ export function redactStderrSecrets(raw: string): string {
     sanitized = sanitized.replace(pattern, replacement)
   }
   return sanitized
+}
+
+/** Redacts an error and its causes in place, so their types stay. The stack repeats the message. */
+export function redactError(error: unknown, redact = redactStderrSecrets): void {
+  if (!(error instanceof Error)) return
+  const { message, stack } = error
+  // Some errors, such as DOMException, refuse an assignment.
+  Object.defineProperty(error, 'message', { value: redact(message), configurable: true, writable: true })
+  if (stack !== undefined) Object.defineProperty(error, 'stack', { value: redact(stack), configurable: true, writable: true })
+  redactError(error.cause, redact)
 }
 
 /**

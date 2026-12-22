@@ -6,7 +6,6 @@ import type { AcpPermissionRequestInfo } from '../acp/policy.js'
 import { AcpSessionRuntime } from '../acp/runtime.js'
 import type { AcpClientInfo } from '../acp/types.js'
 import { agentProvidersLogger as log } from '../logger.js'
-import { sanitizeStderrTail } from '../process/stderr.js'
 import {
   asString,
   getErrorMessage,
@@ -108,9 +107,8 @@ function hostMcpServers(endpoint: ProviderMcpEndpoint | undefined, hostMcpServer
 function describeFailure(error: unknown, stderrTail: string): string {
   if (isAcpAuthRequiredError(error)) return ANTIGRAVITY_NOT_SIGNED_IN_MESSAGE
   const message = getErrorMessage(error)
-  const sanitized = sanitizeStderrTail(stderrTail)
-  if (sanitized === '' || message.includes('Antigravity ACP stderr:')) return message
-  return `${message}\nAntigravity stderr:\n${sanitized}`
+  if (stderrTail === '' || message.includes('Antigravity ACP stderr:')) return message
+  return `${message}\nAntigravity stderr:\n${stderrTail}`
 }
 
 function finalizePromptResult(params: {
@@ -270,7 +268,7 @@ export async function executeAntigravity(
     throw new Error(describeFailure(err, client.getStderrTail()), { cause: err })
   } finally {
     options.abortController.signal.removeEventListener('abort', onSetupAbort)
-    const stderrTail = client.getSanitizedStderrTail()
+    const stderrTail = client.getStderrTail()
     if (stderrTail.length > 0) {
       log.warn('[antigravity-provider] subprocess stderr tail', {
         agentSessionId: options.mcpEndpoint?.agentSessionId ?? 'unknown',

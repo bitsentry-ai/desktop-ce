@@ -180,7 +180,8 @@ describe('agent safety regressions', () => {
       [
         'process.on("SIGTERM", () => {})',
         'const leaked = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "DATABASE_URL"].filter((k) => Boolean(process.env[k]))',
-        'process.stderr.write("x".repeat(8180) + " sk-ant-api03-SECRETTOKENVALUE999999 \\n")',
+        'process.stderr.write("x".repeat(8180) + " sk-ant-api03-SECRETTO")',
+        'setTimeout(() => process.stderr.write("KENVALUE999999 end\\n"), 100)',
         'process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "ready", params: { pid: process.pid, leaked } }) + "\\n")',
         'setInterval(() => {}, 10_000)',
       ].join('\n'),
@@ -208,9 +209,9 @@ describe('agent safety regressions', () => {
       const ready = await readyPromise
       expect(ready.leaked).toEqual([])
       await vi.waitFor(() => {
-        expect(client.getStderrTail()).toContain('[REDACTED_KEY]')
+        expect(client.getStderrTail()).toContain('[REDACTED_KEY] end')
       })
-      expect(client.getStderrTail()).not.toContain('SECRETTOKENVALUE999999')
+      expect(client.getStderrTail()).not.toContain('KENVALUE999999')
 
       const pendingError = client
         .sendRequest('session/prompt', {}, { timeoutMs: 30_000 })

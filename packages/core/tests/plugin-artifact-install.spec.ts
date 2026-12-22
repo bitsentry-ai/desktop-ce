@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
 
-import { createDesktopNodePluginRuntimeService } from '../src/features/plugins/node'
+import { createDesktopNodePluginRuntimeService, createDesktopPluginHandlers } from '../src/features/plugins/node'
 import { afterEach, describe, expect, it } from 'vitest'
 
 describe('code plugin artifact installation', () => {
@@ -249,6 +249,34 @@ ${patch}
       })).rejects.toThrow('Unknown plugin')
     },
   )
+
+  it('lists damaged plugins and removes only their own files', async () => {
+    const pluginsRoot = path.join(await createTempRoot(), 'plugins')
+    const files = {
+      'cut-off': 'exports.plugin = {',
+      'no-name': 'exports.plugin = { id: "no-name" }',
+      healthy: pluginArtifactSource({ pluginId: 'healthy', summary: 'pong' }),
+    }
+    for (const [id, source] of Object.entries(files)) {
+      await mkdir(path.join(pluginsRoot, id), { recursive: true })
+      await writeFile(path.join(pluginsRoot, id, 'plugin.js'), source)
+    }
+    await mkdir(path.join(pluginsRoot, 'empty'))
+    await mkdir(path.join(pluginsRoot, 'my-notes', 'drafts'), { recursive: true })
+    await mkdir(path.join(pluginsRoot, 'locked'), { mode: 0 })
+    const handlers = createDesktopPluginHandlers(createDesktopNodePluginRuntimeService([path.dirname(pluginsRoot), pluginsRoot]))
+
+    const damagedIds = async () => (await handlers['plugins:list']()).damaged.map((plugin) => plugin.id)
+    expect(await damagedIds()).toEqual(['cut-off', 'empty', 'no-name'])
+
+    await writeFile(path.join(pluginsRoot, 'no-name', 'plugin.js'), pluginArtifactSource({ pluginId: 'no-name', summary: 'repaired' }))
+    for (const id of ['healthy', 'no-name', 'my-notes', '..', '.']) {
+      await expect(handlers['plugins:removeDamaged']({ pluginId: id })).rejects.toThrow()
+    }
+    for (const id of ['cut-off', 'empty']) await handlers['plugins:removeDamaged']({ pluginId: id })
+    expect(await damagedIds()).toEqual([])
+    await expect(readdir(pluginsRoot)).resolves.toEqual(['healthy', 'locked', 'my-notes', 'no-name'])
+  })
 
   it('rejects artifacts declaring an unsupported contract version during installation', async () => {
     const tempRoot = await createTempRoot()

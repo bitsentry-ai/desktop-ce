@@ -367,6 +367,7 @@ describe('posthog error source support', () => {
           },
         }),
       ], executeAction),
+      { spawnProcess: childProcessMocks.spawnMock },
     )
 
     const initiated = await manager.initiateOAuth('github', {
@@ -420,6 +421,7 @@ describe('posthog error source support', () => {
           oauth: posthogOauthConfig,
         }),
       ], executeAction),
+      { spawnProcess: childProcessMocks.spawnMock },
     )
 
     const initiated = await manager.initiateOAuth('posthog', {
