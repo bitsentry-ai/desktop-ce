@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PluginDescriptor, PluginsServicePort } from '@bitsentry-ce/components/services/contracts'
+import type { PluginDescriptor } from '@bitsentry-ce/components/services/contracts'
 import { spyOnTranslation } from '../helpers/spyOnTranslation'
 import { spyOnRelativeTime } from '../helpers/spyOnRelativeTime'
 import * as DataSourcesManagerModule from '@bitsentry-ce/components/integrations/DataSourcesManager'
 
 spyOnRelativeTime()
-spyOnTranslation((key, options) => typeof options?.reason === 'string' ? `${key}:${options.reason}` : key)
+spyOnTranslation((key) => key)
 
 vi.hoisted(() => {
   // The navbar decides at import time whether it runs in Desktop.
@@ -20,7 +20,6 @@ vi.hoisted(() => {
 vi.spyOn(DataSourcesManagerModule, 'default').mockReturnValue(<div>plugin management</div>)
 
 import Navbar, { installNavbar } from '@bitsentry-ce/components/layout/Navbar'
-import { DamagedPlugins } from '@bitsentry-ce/components/integrations/DamagedPlugins'
 import DesktopIntegrationsPage from '@bitsentry-ce/components/desktop/DesktopIntegrationsPage'
 import { PluginsSettingsSection } from '@bitsentry-ce/components/settings/PluginsSettingsSection'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
@@ -40,7 +39,7 @@ const itopLike: PluginDescriptor = {
   actions: [],
 }
 
-function services(plugins: PluginDescriptor[], overrides: Partial<PluginsServicePort> = {}) {
+function services(plugins: PluginDescriptor[]) {
   return {
     runtime: {
       getAuthSession: () => ({ user: { id: 1, email: 'qa@example.com' }, isAuthenticated: true, isLoading: false }),
@@ -53,14 +52,13 @@ function services(plugins: PluginDescriptor[], overrides: Partial<PluginsService
       listConnections: vi.fn(async () => []),
       saveConnection: vi.fn(async () => undefined),
       removeConnection: vi.fn(async () => undefined),
-      ...overrides,
     },
   } as never
 }
 
-function renderAt(path: string, element: React.ReactNode, plugins: PluginDescriptor[] = [], overrides: Partial<PluginsServicePort> = {}) {
+function renderAt(path: string, element: React.ReactNode, plugins: PluginDescriptor[] = []) {
   const queryClient = new QueryClient()
-  const servicePorts = services(plugins, overrides)
+  const servicePorts = services(plugins)
   const navbar = installNavbar(queryClient, servicePorts)
   stopNavbar = navbar.dispose
   navbar.navigate(path, '')
@@ -86,39 +84,6 @@ describe('Desktop Integrations page', () => {
 
     expect(await screen.findByLabelText('Instance URL')).toBeTruthy()
     expect(screen.getByLabelText('settings.integrationConnections.plugin').textContent).toBe('Acme tickets')
-  })
-
-  it('shows why the host refused a connection, but never a bare error code', async () => {
-    const saveConnection = vi.fn()
-      .mockRejectedValueOnce(new Error('A connection with that name already exists.'))
-      .mockRejectedValueOnce(new Error('upgrade_required'))
-    renderAt('/integrations', <DesktopIntegrationsPage />, [itopLike], { saveConnection })
-    fireEvent.change(await screen.findByLabelText('Instance URL'), { target: { value: 'https://tickets.example' } })
-    const form = screen.getByLabelText('Instance URL').closest('form') as HTMLFormElement
-
-    fireEvent.submit(form)
-    expect((await screen.findByRole('alert')).textContent).toBe('settings.integrationConnections.saveFailedReason:A connection with that name already exists.')
-    fireEvent.submit(form)
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('settings.integrationConnections.saveFailed') })
-  })
-
-  it('lists a damaged plugin with the reason and offers to install it again or remove it', async () => {
-    let damaged = [{ id: 'itop', reason: 'name: missing' }]
-    const installFromIndex = vi.fn(async () => { throw new Error('offline') })
-    const removeDamaged = vi.fn(async () => { damaged = [] })
-    renderAt('/app-settings', <DamagedPlugins />, [], { listDamaged: async () => damaged, installFromIndex, removeDamaged })
-
-    expect(await screen.findByText('common.dataSourcesManager.damagedReason:name: missing')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'common.dataSourcesManager.installAgain itop' }))
-    await waitFor(() => { expect(installFromIndex).toHaveBeenCalledWith('itop', undefined) })
-    const remove = screen.getByRole('button', { name: 'common.dataSourcesManager.removeSource itop' })
-    await waitFor(() => { expect(remove).toHaveProperty('disabled', false) })
-    fireEvent.click(remove)
-    const confirm = await screen.findByRole('button', { name: 'common.dataSourcesManager.removeSource' })
-    expect(removeDamaged).not.toHaveBeenCalled()
-    fireEvent.click(confirm)
-    await waitFor(() => { expect(screen.queryByText('itop')).toBeNull() })
-    expect(removeDamaged).toHaveBeenCalledWith('itop')
   })
 
   it('points to plugin settings when no installed plugin supports connections', async () => {

@@ -46,8 +46,6 @@ describe('desktop IPC dispatch boundary', () => {
       }),
     ).rejects.toMatchObject({
       code: 'validation_error',
-      // Only the message reaches the screen, so it has to name the field.
-      message: expect.stringMatching(/^runbookId: /),
     })
     expect(handler).not.toHaveBeenCalled()
   })

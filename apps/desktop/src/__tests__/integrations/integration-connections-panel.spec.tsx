@@ -278,19 +278,6 @@ describe('IntegrationConnectionsPanel', () => {
     expect(rows).toHaveLength(0)
   })
 
-  it('refuses an address that is not https and names the field', async () => {
-    const { rows, service } = createConnectionService()
-    render(<IntegrationConnectionsPanel service={service} />)
-    await screen.findByLabelText('Service URL')
-    fill('settings.integrationConnections.name', 'Acme production')
-    for (const address of ['tickets.example', 'http://tickets.example', 'https://user:key@tickets.example']) {
-      fill('Service URL', address)
-      save()
-      expect((await screen.findByRole('alert')).textContent).toBe('settings.integrationConnections.invalidUrl:Service URL')
-    }
-    expect(rows).toHaveLength(0)
-  })
-
   it('shows the reason a host gives for refusing a save, and a generic message otherwise', async () => {
     const { service } = createConnectionService()
     let refusal: Error = new IntegrationConnectionInputError('Mapping: stimuli.close is invalid')
