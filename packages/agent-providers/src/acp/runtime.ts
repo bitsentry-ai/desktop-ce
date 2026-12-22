@@ -24,6 +24,7 @@ import {
   acpSessionEventToStreamDeltas,
   normalizeAcpSessionUpdate,
 } from './normalizer.js'
+import { redactStderrSecrets } from '../process/stderr.js'
 import { decideAcpPermission, type AcpPermissionPolicyOptions } from './policy.js'
 import type {
   AcpAgentCapabilities,
@@ -422,7 +423,7 @@ export class AcpSessionRuntime {
       const stopReason = asString(record.stopReason) ?? 'end_turn'
       const usage = parsePromptUsage(record.usage)
       const errorDetail = asString(record.error) ?? asString(asRecord(record.error)?.message)
-      const error = describeAcpFailureStopReason(stopReason, errorDetail)
+      const error = describeAcpFailureStopReason(stopReason, errorDetail && redactStderrSecrets(errorDetail))
 
       if (usage !== undefined && this.options.onStreamDelta !== undefined) {
         this.options.onStreamDelta({

@@ -111,6 +111,15 @@ export function redactStderrSecrets(raw: string): string {
   return sanitized
 }
 
+/** Redacts an error in place, so its type and its cause stay. The stack repeats the message. */
+export function redactError(error: unknown, redact = redactStderrSecrets): void {
+  if (!(error instanceof Error)) return
+  const { message, stack } = error
+  // Some errors, such as DOMException, refuse an assignment.
+  Object.defineProperty(error, 'message', { value: redact(message) })
+  if (stack !== undefined) Object.defineProperty(error, 'stack', { value: redact(stack) })
+}
+
 /**
  * Strips ANSI control codes, redacts credentials/tokens, and bounds the tail
  * length before subprocess stderr is surfaced in error messages.

@@ -1482,7 +1482,7 @@ export class RunbookExecutionService {
       liveOutput = liveOutput.slice(-MAX_STEP_OUTPUT_LENGTH);
       if (outputTruncated) return;
       outputTruncated = true;
-      step.metadata = mergeSharedStepMetadata(redactor, initialMetadata, {
+      step.metadata = mergeSharedStepMetadata(redactor, step.metadata, {
         outputTruncated: true,
         maxOutputBytes: MAX_STEP_OUTPUT_LENGTH,
       });
@@ -1525,7 +1525,7 @@ export class RunbookExecutionService {
     // Kept output can start in the middle of a secret, so the piece that can hold its end is dropped.
     const cutSecretLength = Math.max(0, redactor.maxSecretLength - 1);
     const redactResult = (text: string, startIsCut: boolean): string =>
-      redactor.redactString(text).slice(startIsCut ? cutSecretLength : 0);
+      redactor.redactString(text).slice(startIsCut ? redactor.redactString(text.slice(0, cutSecretLength)).length : 0);
 
     let finalOutput = liveOutput;
     if (result.output !== undefined && result.output.length > 0) {

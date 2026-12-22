@@ -29,6 +29,7 @@ import {
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { redactError } from '@bitsentry-ce/agent-providers/process'
 import { SecureRedactor } from '@bitsentry-ce/core/features/runbooks/shared'
 import { z } from 'zod'
 
@@ -629,7 +630,6 @@ async function postProviderJson(request: {
   url: string
   headers: HeadersInit
   requestBody: unknown
-  apiKey: string
   signal: AbortSignal
   providerLabel: string
   provider: string
@@ -645,8 +645,7 @@ async function postProviderJson(request: {
   })
   if (!response.ok) {
     const body = await response.text().catch(() => '')
-    // A provider can repeat the key that it refused.
-    const suffix = body.length > 0 ? ` - ${new SecureRedactor([{ key: 'api-key', value: request.apiKey }]).redactString(body)}` : ''
+    const suffix = body.length > 0 ? ` - ${body}` : ''
     throw new Error(`${request.providerLabel} request failed: ${String(response.status)} ${response.statusText}${suffix}`)
   }
   return response
@@ -909,6 +908,21 @@ export class AgentLlmAdapterService {
       throw new Error(`No API key configured for provider: ${providerKey}. Please configure in Settings.`)
     }
 
+    try {
+      return await this.chatWithApiProvider(input, providerKey, apiKey)
+    } catch (error) {
+      // A provider can repeat the key that it refused.
+      const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
+      redactError(error, (text) => redactor.redactString(text))
+      throw error
+    }
+  }
+
+  private async chatWithApiProvider(
+    input: ChatWithToolsInput,
+    providerKey: LlmProviderKey,
+    apiKey: string,
+  ): Promise<ChatResponse> {
     if (providerKey === 'gemini') {
       const model = await this.getModel(providerKey, input.llm?.model)
       log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
@@ -1048,7 +1062,6 @@ export class AgentLlmAdapterService {
       url,
       headers,
       requestBody,
-      apiKey,
       signal,
       providerLabel: 'LLM',
       provider: input.providerKey,
@@ -1094,7 +1107,6 @@ export class AgentLlmAdapterService {
         'Content-Type': 'application/json',
       },
       requestBody,
-      apiKey,
       signal,
       providerLabel: 'LLM',
       provider: input.providerKey,
@@ -1331,7 +1343,6 @@ export class AgentLlmAdapterService {
         'anthropic-version': '2023-06-01',
       },
       requestBody,
-      apiKey,
       signal,
       providerLabel: 'Anthropic',
       provider: 'anthropic',
@@ -1455,7 +1466,6 @@ export class AgentLlmAdapterService {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       headers: { 'Content-Type': 'application/json' },
       requestBody,
-      apiKey,
       signal,
       providerLabel: 'Gemini',
       provider: 'gemini',

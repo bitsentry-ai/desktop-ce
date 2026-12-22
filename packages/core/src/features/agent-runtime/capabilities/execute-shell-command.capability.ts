@@ -463,7 +463,7 @@ function thisCommandOutput(
   }
   const notes: string[] = []
 
-  if (timedOut && typeof timeoutMs === 'number') {
+  if (timedOut && includeOutputLimitNote && typeof timeoutMs === 'number') {
     notes.push(`[BitSentry stopped this command after ${String(timeoutMs)}ms to avoid a hung runbook.]`)
   }
 

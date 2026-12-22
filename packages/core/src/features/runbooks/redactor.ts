@@ -18,7 +18,7 @@ export interface SecureValueDescriptor {
 }
 
 // A shorter piece of a secret also ends ordinary output by chance.
-const MIN_CUT_SECRET_LENGTH = 4;
+const MIN_CUT_SECRET_LENGTH = 6;
 
 interface SecureReplacement {
   value: string;

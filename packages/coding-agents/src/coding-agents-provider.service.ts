@@ -1,6 +1,6 @@
 import type { JsonObject } from "./json.types.js";
 import { setTimeout as delay } from "node:timers/promises";
-import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime, redactStderrSecrets } from "@bitsentry-ce/agent-providers/process";
+import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime, redactError, redactStderrSecrets } from "@bitsentry-ce/agent-providers/process";
 import { BinaryProbeCache, createCommandInvocation, resolveOpenCodeWindowsBinary } from "@bitsentry-ce/agent-providers/probe";
 import { asRecord } from "@bitsentry-ce/agent-providers";
 import { CodexAppServerClient, listCodexModels as fetchCodexModels } from "@bitsentry-ce/agent-providers/codex";
@@ -640,7 +640,7 @@ export class CodingAgentsProviderService {
       });
     } catch (error) {
       // The person and the run history see this text, and a CLI can repeat a key that was refused.
-      if (error instanceof Error) error.message = redactStderrSecrets(error.message);
+      redactError(error);
       throw error;
     } finally {
       if (mcpEndpoint !== undefined) {

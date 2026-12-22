@@ -319,7 +319,7 @@ describe("CodingAgentsProviderService", () => {
     ['antigravity', 'antigravity', cli.executeAntigravity, cli.probeAntigravity],
   ] as const)('hides a key that %s repeats in its error', async (provider, settingsKey, execute, probe) => {
     probe.mockResolvedValue({ installed: true, version: '1.0.0', auth: { status: 'authenticated' }, status: 'ready' })
-    execute.mockRejectedValue(new Error('401 Incorrect API key provided: refused-key-0123456789'))
+    execute.mockRejectedValue(new DOMException('401 Incorrect API key provided: refused-key-0123456789'))
     const service = createService(createDbMock())
     await service.saveSettings({ [settingsKey]: { enabled: true, binaryPath: 'agent' } })
 
