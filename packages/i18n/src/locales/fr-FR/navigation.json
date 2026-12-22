@@ -54,5 +54,6 @@
   "navigation.navbar.justNow": "maintenant",
   "navigation.navbar.expandSidebar": "Déplier la barre latérale",
   "navigation.navbar.railRecent": "Récents",
+  "navigation.navbar.loadFailed": "Impossible de charger cette liste.",
   "navigation.navbar.collapseSidebar": "Replier la barre latérale"
 }

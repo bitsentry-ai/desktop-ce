@@ -111,7 +111,9 @@ export async function loadRunbookNavItems(
     const latestRunbooks = await runbooks.list();
     writeLocalRunbookNavItems(latestRunbooks, storage);
     return normalizeRunbookNavItems(latestRunbooks);
-  } catch {
-    return readLocalRunbookNavItems(storage);
+  } catch (error) {
+    const cached = readLocalRunbookNavItems(storage);
+    if (cached.length === 0) throw error;
+    return cached;
   }
 }

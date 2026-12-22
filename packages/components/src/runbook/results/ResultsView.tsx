@@ -290,7 +290,7 @@ function ExecutionErrorBanner({
         className="flex shrink-0 items-center gap-1.5 rounded-md border border-destructive/30 px-2 py-1 text-xs text-destructive transition-colors hover:bg-destructive/10"
       >
         <RefreshCw size={14} />
-        {t("errors.retry.tryAgain")}
+        {t("common.actions.tryAgain")}
       </button>
     </div>
   );
@@ -389,16 +389,19 @@ function ExecutionDetailView({
   props: ResultsViewProps;
 }) {
   const execution = props.execution.record;
-  const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
+  const [openedActionId, setOpenedActionId] = useState<string | null>(null);
+  const [pickedActionId, setPickedActionId] = useState<string | null>(null);
   let activeSelectedActionId: string | null = null;
   if (execution !== null) {
+    // The view stays on the step it opened with, but a failed run shows what failed unless the user picked a step.
+    const automaticActionId = execution.status === "failed" ? null : openedActionId;
     activeSelectedActionId = getSelectedActionId(
-      selectedActionId,
+      pickedActionId ?? automaticActionId,
       execution.steps,
     );
   }
-  if (activeSelectedActionId !== selectedActionId)
-    setSelectedActionId(activeSelectedActionId);
+  if (openedActionId === null && activeSelectedActionId !== null)
+    setOpenedActionId(activeSelectedActionId);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -413,7 +416,7 @@ function ExecutionDetailView({
         activeStep={getActiveStep(execution, activeSelectedActionId)}
         execution={execution}
         host={props}
-        onSelect={setSelectedActionId}
+        onSelect={setPickedActionId}
         selectedActionId={activeSelectedActionId}
       />
     </div>
