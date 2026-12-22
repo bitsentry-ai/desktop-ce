@@ -370,6 +370,7 @@ describe('IntegrationConnectionsPanel', () => {
     // Remove sits in the row's ⋯ menu.
     fireEvent.keyDown(screen.getByRole('button', { name: 'settings.integrationConnections.moreActions' }), { key: 'Enter' })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'settings.integrationConnections.remove' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.remove' }))
     await waitFor(() => expect(rows).toHaveLength(0))
 
     fill('settings.integrationConnections.name', 'Replacement')

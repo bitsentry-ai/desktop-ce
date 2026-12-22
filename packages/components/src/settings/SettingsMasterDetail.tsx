@@ -214,7 +214,7 @@ export function SettingsDetailHeader({
     <div className="border-b border-border">
       <div className="flex flex-wrap items-center gap-3 px-4 py-3.5">
         {logo !== undefined && <SettingsLogoTile>{logo}</SettingsLogoTile>}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[10rem] flex-1">
           <h3 className="truncate text-sm font-semibold text-foreground">{title}</h3>
           {subtitle !== undefined && (
             <p className={cn("truncate text-xs text-muted-foreground", subtitleClassName)}>{subtitle}</p>
