@@ -47,7 +47,7 @@ function resolvePluginInstallPath(
   const installedPath = path.resolve(resolvedInstallRoot, pluginId);
   const relativePath = path.relative(resolvedInstallRoot, installedPath);
   if (
-    relativePath.length === 0 ||
+    relativePath.trim().length === 0 ||
     relativePath.startsWith("..") ||
     path.isAbsolute(relativePath)
   ) {
@@ -264,29 +264,6 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     this.reloadRegistry();
   }
 
-  private resolveInstallRoot(installRoot: string | undefined): string {
-    if (installRoot !== undefined) {
-      return installRoot;
-    }
-
-    const localPluginDirectory = this.localPluginDirectories[0];
-    if (localPluginDirectory !== undefined) {
-      return localPluginDirectory;
-    }
-
-    return path.join(process.cwd(), ".bitsentry", "plugins");
-  }
-
-  private installArtifactBytes(input: {
-    artifact: Uint8Array;
-    installRoot?: string;
-  }): Promise<DesktopPluginInstallResult> {
-    return installPluginFromArtifact({
-      artifact: Buffer.from(input.artifact),
-      installRoot: this.resolveInstallRoot(input.installRoot),
-    });
-  }
-
   private reloadRegistry(): void {
     const loadErrors: DesktopPluginLoadError[] = [];
     const loadedPlugins = loadDesktopLocalPlugins(this.localPluginDirectories, {
@@ -346,9 +323,9 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
       throw new Error("Plugin artifact payload is empty.");
     }
 
-    const installResult = await this.installArtifactBytes({
+    const installResult = await installPluginFromArtifact({
       artifact,
-      installRoot: request.installRoot,
+      installRoot: request.installRoot ?? this.localPluginDirectories[0] ?? path.join(process.cwd(), ".bitsentry", "plugins"),
     });
     this.reloadRegistry();
 

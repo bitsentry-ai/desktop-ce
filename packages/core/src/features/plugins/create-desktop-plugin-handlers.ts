@@ -1,4 +1,4 @@
-import { asRecord } from "../../shared/values";
+import { asRecord, asString } from "../../shared/values";
 import { userInfo } from "node:os";
 import { linkedResourceInputSchema } from "./integration-resources";
 import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema } from "./customer-report-intake";
@@ -29,17 +29,9 @@ function readStoredAuthPluginId(payload: unknown): string {
 }
 
 function readRequiredPluginId(payload: unknown): string {
-  const pluginId = asRecord(payload).pluginId;
-  if (typeof pluginId !== "string") {
-    throw new Error("pluginId is required");
-  }
-
-  const normalized = pluginId.trim();
-  if (normalized.length === 0) {
-    throw new Error("pluginId is required");
-  }
-
-  return normalized;
+  const pluginId = asString(asRecord(payload).pluginId).trim();
+  if (pluginId.length === 0) throw new Error("pluginId is required");
+  return pluginId;
 }
 
 function publicStoredAuth(
@@ -143,8 +135,9 @@ export function createDesktopPluginHandlers(
       for (const field of plugin.auth.fields) {
         const value = auth[field.key] ?? "";
         if (typeof value !== "string" || value.trim() !== "") {
-          parseStoredFieldValue(field, value);
-          next[field.key] = value;
+          const parsed = parseStoredFieldValue(field, value);
+          // JSON stays as it was typed, because reading it parses it again.
+          next[field.key] = field.type === "json" ? value : parsed;
         } else if (field.secret === true && existing[field.key] !== undefined) {
           next[field.key] = existing[field.key];
         }

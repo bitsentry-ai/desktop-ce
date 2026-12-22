@@ -72,16 +72,9 @@ export default function InstallPluginDialog({
     }
 
     try {
-      const artifactBase64 = await readFileAsBase64(selectedFile);
-      installFromArtifact.mutate(artifactBase64, {
-        onSuccess: () => {
-          toast.success(t("common.dataSourcesManager.installSuccess"));
-          setSelectedFile(null);
-        },
-        onError: (error: unknown) => {
-          toast.error(t("common.dataSourcesManager.installFileFailed", { reason: getErrorMessage(error) }));
-        },
-      });
+      await installFromArtifact.mutateAsync(await readFileAsBase64(selectedFile));
+      toast.success(t("common.dataSourcesManager.installSuccess"));
+      setSelectedFile(null);
     } catch (error) {
       toast.error(t("common.dataSourcesManager.installFileFailed", { reason: getErrorMessage(error) }));
     }
