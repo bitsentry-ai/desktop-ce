@@ -18,6 +18,7 @@
   "common.actions.saving": "Saving...",
   "common.actions.starting": "Starting...",
   "common.actions.verifying": "Verifying...",
+  "common.actions.tryAgain": "Try again",
   "common.agentModal.deleteConfirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
   "common.chat.citations.addComment": "Add comment to citation",
   "common.chat.citations.cite": "Cite",
@@ -330,6 +331,7 @@
   "common.globalVariablesSettingsSection.useAs": "Use as",
   "common.globalVariablesSettingsSection.value": "Value",
   "common.globalVariablesSettingsSection.variableAlreadyExists": "Global variable \"{{key}}\" already exists.",
+  "common.globalVariablesSettingsSection.loadFailed": "Could not load global variables",
   "common.helpSection.automate": "Automate",
   "common.helpSection.done": "Done",
   "common.helpSection.gettingStarted": "Getting started",
@@ -896,6 +898,7 @@
   "common.dataSourcesManager.installSuccess": "Plugin installed.",
   "common.dataSourcesManager.installLoading": "Loading",
   "common.dataSourcesManager.installNoFileChosen": "No file chosen",
+  "common.dataSourcesManager.sourcesLoadFailed": "Could not load plugins",
   "common.systemSettings.appearanceSubtitle": "Theme, language, and display options.",
   "common.incidents.customerReport.title": "Customer report",
   "common.incidents.customerReport.internalOnly": "Internal only",
@@ -964,6 +967,7 @@
   "common.shortcuts.description": "Move around BitSentry from the keyboard. Press ? anywhere to see this list.",
   "common.incidents.emptyTitle": "No incidents yet",
   "common.incidents.emptyDescription": "Start an incident and an agent investigates it with your runbooks and log sources.",
+  "common.incidents.loadFailed": "Could not load incidents",
   "common.structured.empty": "Empty",
   "common.structured.yes": "Yes",
   "common.structured.no": "No",
@@ -987,5 +991,7 @@
   "common.structured.data": "Data",
   "common.results.statusAwaitingApproval": "Awaiting approval",
   "common.results.statusAwaitingReview": "Awaiting review",
-  "common.results.statusSkipped": "Skipped"
+  "common.results.statusSkipped": "Skipped",
+  "common.localDatabase.busy": "The local database did not answer in time because another BitSentry window or command is using it. Wait a moment, then try again.",
+  "common.localDatabase.full": "The local database could not be saved because the disk is full. Free some disk space, then try again."
 }

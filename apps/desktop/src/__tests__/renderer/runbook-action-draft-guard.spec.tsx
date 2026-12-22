@@ -34,8 +34,6 @@ function Harness({ onRender, onAnalytics }: { onRender?: () => void; onAnalytics
     setEditingRunbook: setEditing,
     ipcInvoke: async <T,>() => saved as T,
     captureDesktopAnalyticsEvent: onAnalytics ?? (() => undefined),
-    summarizeRunbookForTelemetry: () => ({}),
-    summarizeRunbookActionForTelemetry: () => ({}),
     replaceRunbook: () => undefined,
     validErrorSourceIds: new Set(),
     validPluginActionIdsByPluginId: new Map(),

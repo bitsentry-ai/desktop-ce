@@ -18,6 +18,7 @@
   "common.actions.saving": "Enregistrement en cours...",
   "common.actions.starting": "Démarrage…",
   "common.actions.verifying": "Vérification en cours…",
+  "common.actions.tryAgain": "Réessayer",
   "common.agentModal.deleteConfirm": "Êtes-vous sûr de vouloir supprimer «\\u00a0{{name}}\\u00a0» ? Cette action est irréversible.",
   "common.chat.citations.addComment": "Ajouter un commentaire à la citation",
   "common.chat.citations.cite": "Citer",
@@ -330,6 +331,7 @@
   "common.globalVariablesSettingsSection.useAs": "Utiliser comme",
   "common.globalVariablesSettingsSection.value": "Valeur",
   "common.globalVariablesSettingsSection.variableAlreadyExists": "La variable globale « {{key}} » existe déjà.",
+  "common.globalVariablesSettingsSection.loadFailed": "Impossible de charger les variables globales",
   "common.helpSection.automate": "Automatiser",
   "common.helpSection.done": "Terminé",
   "common.helpSection.gettingStarted": "Premiers pas",
@@ -896,6 +898,7 @@
   "common.dataSourcesManager.installSuccess": "Plugin installed.",
   "common.dataSourcesManager.installLoading": "Loading",
   "common.dataSourcesManager.installNoFileChosen": "No file chosen",
+  "common.dataSourcesManager.sourcesLoadFailed": "Impossible de charger les plugins",
   "common.systemSettings.appearanceSubtitle": "Theme, langue et options d'affichage.",
   "common.incidents.customerReport.title": "Signalement client",
   "common.incidents.customerReport.internalOnly": "Interne uniquement",
@@ -964,6 +967,7 @@
   "common.shortcuts.description": "Naviguez dans BitSentry au clavier. Appuyez sur ? n’importe où pour afficher cette liste.",
   "common.incidents.emptyTitle": "Aucun incident pour l’instant",
   "common.incidents.emptyDescription": "Ouvrez un incident : un agent l’analyse avec vos runbooks et vos sources de journaux.",
+  "common.incidents.loadFailed": "Impossible de charger les incidents",
   "common.structured.empty": "Vide",
   "common.structured.yes": "Oui",
   "common.structured.no": "Non",
@@ -987,5 +991,7 @@
   "common.structured.data": "Données",
   "common.results.statusAwaitingApproval": "En attente d’approbation",
   "common.results.statusAwaitingReview": "En attente de vérification",
-  "common.results.statusSkipped": "Ignorée"
+  "common.results.statusSkipped": "Ignorée",
+  "common.localDatabase.busy": "La base de données locale n'a pas répondu à temps, car une autre fenêtre ou commande BitSentry l'utilise. Attendez un instant, puis réessayez.",
+  "common.localDatabase.full": "La base de données locale n'a pas pu être enregistrée, car le disque est plein. Libérez de l'espace disque, puis réessayez."
 }

@@ -413,9 +413,14 @@
   "runbooks.runbook.saveNeedsTitle": "添加标题后即可保存",
   "runbooks.runbook.saveNeedsFixes": "请先修正上方字段再保存",
   "runbooks.runbook.saveStepFailed": "无法保存此步骤。你的更改仍然保留。",
+  "runbooks.runbook.deleteStepFailed": "无法删除此步骤。请重试。",
+  "runbooks.runbook.failedToLoadRunbooks": "无法加载运行手册",
+  "runbooks.runbook.failedToLoadPluginsAndSources": "无法加载插件和外部数据源，因此下面的列表可能不完整。",
+  "runbooks.runbook.headerRepeated": "每个请求头名称只能使用一次。请删除多余的请求头。",
   "runbooks.results.finishedAt": "完成于 {{time}}",
   "runbooks.results.startedAt": "开始于 {{time}}",
   "runbooks.triggers.startedBy": "由触发器 {{name}} 启动",
   "runbooks.results.cancelNoExecutionId": "无法取消此次运行，因为缺少执行 ID。没有停止任何内容。",
-  "runbooks.results.cancelFailed": "无法取消此次运行。它可能仍在运行。"
+  "runbooks.results.cancelFailed": "无法取消此次运行。它可能仍在运行。",
+  "runbooks.runbook.runNotStarted": "运行手册未启动"
 }

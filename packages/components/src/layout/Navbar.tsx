@@ -1,7 +1,7 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
-import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
-import type { JsonObject, JsonValue } from '../json.types'
+import type { JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useCallback, useState, useSyncExternalStore } from "react";
@@ -61,10 +61,11 @@ import { normalizeIncidents } from "../investigation/incidents/incidentNormalize
 import { useNow } from "../hooks/useNow";
 import { loadIncidents } from "../investigation/incidents/incidentStorage";
 import type { IncidentThread } from "../investigation/incidents/types";
-import { subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
-import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "../desktop/runbook/runbookCatalogUpdates";
+import { getRunbookResultHistory, subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
+import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates, type RunbookCatalogUpdate } from "../desktop/runbook/runbookCatalogUpdates";
 import {
   loadRunbookNavItems,
+  normalizeRunbookNavItems,
   readLocalRunbookNavItems,
   writeLocalRunbookNavItems,
   type RunbookNavItem,
@@ -205,32 +206,12 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function normalizeResultNavItems(items: unknown[]): ResultNavItem[] {
-  return items.flatMap((item) => {
-    if (typeof item !== "object" || item === null) return [];
-    const record = item as JsonObject;
-    const id = nonEmptyString(record.id) ?? nonEmptyString(record.executionId);
-    if (id === undefined) return [];
-    const rawTitle = typeof record.runbookTitle === "string" ? record.runbookTitle.trim() : "";
-    return [{
-      id,
-      runbookTitle: rawTitle.length > 0 ? rawTitle : "Runbook Result",
-      status: nonEmptyString(record.status) ?? "failed",
-      startedAt: nonEmptyString(record.startedAt) ?? new Date().toISOString(),
-      completedAt: nonEmptyString(record.completedAt),
-    }];
-  });
+function toResultNavItem({ id, runbookTitle, status, startedAt, completedAt }: ResultNavItem): ResultNavItem {
+  return { id, runbookTitle: nonEmptyString(runbookTitle.trim()) ?? "Runbook Result", status, startedAt, completedAt };
 }
 
 function readLocalResultNavItems(): ResultNavItem[] {
-  try {
-    const raw = localStorage.getItem("bitsentry_results") ?? localStorage.getItem("bitsentry_investigations");
-    if (raw === null) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? normalizeResultNavItems(parsed) : [];
-  } catch {
-    return [];
-  }
+  return getRunbookResultHistory().results.map(toResultNavItem);
 }
 
 async function loadWebIncidentList(
@@ -292,7 +273,10 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     if (update.summaryChanged === false) return;
     client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-results"] }, readLocalResultNavItems());
   };
-  const runbooksChanged = () => { client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, readLocalRunbookNavItems()); };
+  const runbooksChanged = ({ runbooks }: RunbookCatalogUpdate) => {
+    const items = runbooks === undefined ? readLocalRunbookNavItems() : normalizeRunbookNavItems(runbooks);
+    client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, items);
+  };
   const attentionChanged = () => { void client.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-attention"] }); };
   let loadGeneration = 0;
   const loadIncidents = (pathname: string) => {
@@ -361,8 +345,20 @@ function formatIncidentPreview(
   return normalized;
 }
 
+/** What a sidebar list says when it has no rows: nothing yet, or that it could not be loaded. */
+function SidebarNoRows({ empty, onRetry }: { empty: string; onRetry: (() => void) | undefined }) {
+  const { t } = useTranslation();
+  if (onRetry === undefined) return <SidebarEmpty>{empty}</SidebarEmpty>;
+  return (
+    <SidebarEmpty>
+      {t("navigation.navbar.loadFailed")}{" "}
+      <button type="button" className="underline" onClick={onRetry}>{t("common.actions.tryAgain")}</button>
+    </SidebarEmpty>
+  );
+}
+
 function IncidentSubNavigation({
-  incidents, statuses, search, formatters, t, onArchive,
+  incidents, statuses, search, formatters, t, onArchive, onRetry,
 }: {
   incidents: IncidentNavItem[];
   statuses: ReadonlyMap<string, IncidentNavStatus>;
@@ -370,6 +366,7 @@ function IncidentSubNavigation({
   formatters: ReturnType<typeof useFormatters>;
   t: ReturnType<typeof useTranslation>["t"];
   onArchive: (incidentId: string, shouldNavigate: boolean) => Promise<void>;
+  onRetry: (() => void) | undefined;
 }) {
   const now = useNow();
   const currentId = new URLSearchParams(search).get("id");
@@ -431,7 +428,7 @@ function IncidentSubNavigation({
           label={t("navigation.navbar.viewAll", { count: active.length })}
         />
       )}
-      {active.length === 0 && <SidebarEmpty>{t("navigation.navbar.noIncidentsYet")}</SidebarEmpty>}
+      {active.length === 0 && <SidebarNoRows empty={t("navigation.navbar.noIncidentsYet")} onRetry={onRetry} />}
     </SidebarSection>
   );
 }
@@ -476,11 +473,12 @@ function ResultsSubNavigation({
   );
 }
 
-function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
+function RunbookSubNavigation({ runbooks, search, t, onDelete, onRetry }: {
   runbooks: RunbookNavItem[];
   search: string;
   t: ReturnType<typeof useTranslation>["t"];
   onDelete: (runbook: Pick<RunbookNavItem, "id" | "title">) => void;
+  onRetry: (() => void) | undefined;
 }) {
   const { canWrite } = useRunbookPermissions();
   const currentId = new URLSearchParams(search).get("id");
@@ -504,7 +502,7 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
           label={t("navigation.navbar.viewAll", { count: runbooks.length })}
         />
       )}
-      {runbooks.length === 0 && <SidebarEmpty>{t("navigation.navbar.noRunbooksYet")}</SidebarEmpty>}
+      {runbooks.length === 0 && <SidebarNoRows empty={t("navigation.navbar.noRunbooksYet")} onRetry={onRetry} />}
     </SidebarSection>
   );
 }
@@ -668,10 +666,9 @@ const Navbar: React.FC<NavbarProps> = () => {
   const [runbookToDelete, setRunbookToDelete] = useState<{ id: string; title: string } | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [isDeletingRunbook, setIsDeletingRunbook] = useState(false);
-  const client = useQueryClient();
   const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
 
-  const { data: runbookItems = [] } = useQuery({
+  const { data: runbookItems = [], isLoadingError: runbooksFailed, refetch: refetchRunbooks } = useQuery({
     ...queryOptions,
     queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks", currentPath, user?.id, user?.email],
     queryFn: () => loadRunbookNavItems(runbooks).catch((error: unknown) => {
@@ -688,9 +685,8 @@ const Navbar: React.FC<NavbarProps> = () => {
       await runbooks.delete(runbookToDelete.id);
       const nextRunbooks = await runbooks.list();
       writeLocalRunbookNavItems(nextRunbooks);
-      client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, nextRunbooks);
       if (new URLSearchParams(location.search).get("id") === runbookToDelete.id) void navigate("/runbooks");
-      publishRunbookCatalogUpdate({});
+      publishRunbookCatalogUpdate({ runbooks: nextRunbooks });
       setRunbookToDelete(null);
       setDeleteConfirmText("");
     } catch (error) {
@@ -700,6 +696,7 @@ const Navbar: React.FC<NavbarProps> = () => {
   };
 
   const investigationIncidents = useIncidentListStore(useShallow(selectIncidentNavItems));
+  const incidentsFailed = useIncidentListStore((state) => state.loadError !== null);
   const currentIncidentId =
     currentPath.startsWith("/incidents") ? new URLSearchParams(location.search).get("id") : null;
   const unseenOutcomes = useUnseenIncidentOutcomes();
@@ -727,15 +724,10 @@ const Navbar: React.FC<NavbarProps> = () => {
     enabled: openAccordions.has("/results"),
     queryFn: () => {
       if (isDesktop || currentPath.startsWith("/results")) return readLocalResultNavItems();
-      return runbooks.listExecutions({ limit: 100 }).then((response) => normalizeResultNavItems(
-        response.executions.map((execution) => ({
-          id: execution.executionId,
-          runbookTitle: execution.runbookTitle,
-          status: execution.status,
-          startedAt: execution.startedAt,
-          completedAt: execution.completedAt,
-        })),
-      ), readLocalResultNavItems);
+      return runbooks.listExecutions({ limit: 100 }).then(
+        (response) => response.executions.map((execution) => toResultNavItem({ ...execution, id: execution.executionId })),
+        readLocalResultNavItems,
+      );
     },
   });
 
@@ -817,6 +809,7 @@ const Navbar: React.FC<NavbarProps> = () => {
                     await handleArchiveIncidentNavItem(incidentId);
                     if (shouldNavigate) navigate("/incidents");
                   }}
+                  onRetry={incidentsFailed ? () => { loadNavbarIncidents?.(currentPath); } : undefined}
                 />
               )}
               {canShowSubNav && isRunbooks && (
@@ -825,6 +818,7 @@ const Navbar: React.FC<NavbarProps> = () => {
                   search={location.search}
                   t={t}
                   onDelete={setRunbookToDelete}
+                  onRetry={runbooksFailed ? () => { void refetchRunbooks(); } : undefined}
                 />
               )}
               {canShowSubNav && isResultsNav && (

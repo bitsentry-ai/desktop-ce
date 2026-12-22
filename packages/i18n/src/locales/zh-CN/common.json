@@ -18,6 +18,7 @@
   "common.actions.saving": "保存中...",
   "common.actions.starting": "启动中...",
   "common.actions.verifying": "验证中……",
+  "common.actions.tryAgain": "重试",
   "common.agentModal.deleteConfirm": "您确定要删除\"{{name}}\"吗？此操作无法撤销。",
   "common.chat.citations.addComment": "为引用添加备注",
   "common.chat.citations.cite": "引用",
@@ -330,6 +331,7 @@
   "common.globalVariablesSettingsSection.useAs": "用作",
   "common.globalVariablesSettingsSection.value": "值",
   "common.globalVariablesSettingsSection.variableAlreadyExists": "全局变量「{{key}}」已存在。",
+  "common.globalVariablesSettingsSection.loadFailed": "无法加载全局变量",
   "common.helpSection.automate": "自动化",
   "common.helpSection.done": "已完成",
   "common.helpSection.gettingStarted": "入门",
@@ -896,6 +898,7 @@
   "common.dataSourcesManager.installSuccess": "Plugin installed.",
   "common.dataSourcesManager.installLoading": "Loading",
   "common.dataSourcesManager.installNoFileChosen": "No file chosen",
+  "common.dataSourcesManager.sourcesLoadFailed": "无法加载插件",
   "common.systemSettings.appearanceSubtitle": "主题、语言和显示选项。",
   "common.incidents.customerReport.title": "客户报告",
   "common.incidents.customerReport.internalOnly": "仅内部",
@@ -964,6 +967,7 @@
   "common.shortcuts.description": "使用键盘浏览 BitSentry。在任意位置按 ? 查看此列表。",
   "common.incidents.emptyTitle": "暂无事件",
   "common.incidents.emptyDescription": "新建事件后，代理会使用您的运行手册和日志源进行调查。",
+  "common.incidents.loadFailed": "无法加载事件",
   "common.structured.empty": "空",
   "common.structured.yes": "是",
   "common.structured.no": "否",
@@ -987,5 +991,7 @@
   "common.structured.data": "数据",
   "common.results.statusAwaitingApproval": "等待批准",
   "common.results.statusAwaitingReview": "等待审核",
-  "common.results.statusSkipped": "已跳过"
+  "common.results.statusSkipped": "已跳过",
+  "common.localDatabase.busy": "本地数据库未及时响应，因为另一个 BitSentry 窗口或命令正在使用它。请稍等片刻，然后重试。",
+  "common.localDatabase.full": "磁盘已满，无法保存本地数据库。请释放一些磁盘空间，然后重试。"
 }

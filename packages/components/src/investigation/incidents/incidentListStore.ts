@@ -7,6 +7,8 @@ interface IncidentListStore {
   loaded: boolean;
   /** Where the list came from; a local fallback does not count as desktop hydration. */
   loadedFrom: "desktop" | "local" | null;
+  /** Why the saved desktop incidents could not be loaded; an empty list then says nothing about them. */
+  loadError: Error | null;
   setAll: (list: IncidentThread[], source?: "desktop" | "local") => void;
   /** Replaces the row with the same id, or adds the thread at the top. */
   upsert: (thread: IncidentThread) => void;
@@ -61,6 +63,7 @@ export const useIncidentListStore = create<IncidentListStore>()((set) => {
     incidents: [],
     loaded: false,
     loadedFrom: null,
+    loadError: null,
     setAll: (list, source = "local") => {
       set((state) => {
         const previous = new Map(state.incidents.map((row) => [row.id, row]));
@@ -70,7 +73,7 @@ export const useIncidentListStore = create<IncidentListStore>()((set) => {
         });
         const same = incidents.length === state.incidents.length && incidents.every((row, index) => row === state.incidents[index]);
         if (same && state.loaded && state.loadedFrom === source) return state;
-        return { incidents: same ? state.incidents : incidents, loaded: true, loadedFrom: source };
+        return { incidents: same ? state.incidents : incidents, loaded: true, loadedFrom: source, loadError: null };
       });
     },
     upsert: (thread) => {

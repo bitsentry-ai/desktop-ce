@@ -108,13 +108,17 @@ export function loadDesktopIncidentList(): Promise<IncidentThread[]> {
   desktopLoad = loadDesktopIncidents()
     .then((list) => {
       const fromMain = new Set(list.map((row) => row.id));
-      const kept = useIncidentListStore.getState().incidents.filter((row) => added.has(row.id) && !fromMain.has(row.id));
+      const kept = useIncidentListStore.getState().incidents.filter((row) => (store.loadedFrom === null || added.has(row.id)) && !fromMain.has(row.id));
       persisted = new Map(list.map((row) => [row.id, row]));
       useIncidentListStore.getState().setAll([...kept, ...list], "desktop");
       startDesktopIncidentPersistence();
       const incidents = useIncidentListStore.getState().incidents;
       incidentListReconciler?.(incidents);
       return incidents;
+    })
+    .catch((error: unknown) => {
+      useIncidentListStore.setState({ loadError: error instanceof Error ? error : new Error(String(error)) });
+      throw error;
     })
     .finally(() => {
       stopTrackingAddedIncidents();
