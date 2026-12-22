@@ -5,8 +5,6 @@ import {
   asString,
   getErrorMessage,
   type JsonInputValue,
-  type JsonObject,
-  type JsonValue,
   type McpServerConfig,
   type ProviderStreamDelta,
   type ProviderTokenUsage,
@@ -107,31 +105,11 @@ function parseAuthMethods(raw: unknown): AcpAuthMethod[] {
 function parseAgentCapabilities(raw: unknown): AcpAgentCapabilities {
   const record = asRecord(raw)
   if (record === undefined) return {}
+  const mcpCaps = asRecord(record.mcpCapabilities)
   const sessionCaps = asRecord(record.sessionCapabilities)
-  return {
-    mcpCapabilities: parseMcpCapabilities(record.mcpCapabilities),
-    sessionCapabilities: sessionCaps === undefined ? undefined : { resume: Boolean(sessionCaps.resume) },
-  }
-}
-
-function parseMcpCapabilities(raw: JsonValue | undefined): AcpAgentCapabilities['mcpCapabilities'] {
-  const mcpCaps = asRecord(raw)
-  if (mcpCaps === undefined) return undefined
-  return {
-    acp: mcpCaps.acp === true,
-    http: mcpCaps.http === true,
-    sse: mcpCaps.sse === true,
-    stdio: mcpCaps.stdio !== false,
-  }
-}
-
-function parseAgentInfo(raw: JsonObject | undefined): AcpInitializeResult['agentInfo'] {
-  if (raw === undefined) return undefined
-  return {
-    name: asString(raw.name),
-    title: asString(raw.title),
-    version: asString(raw.version),
-  }
+  const mcpCapabilities = mcpCaps === undefined ? undefined : { acp: mcpCaps.acp === true, http: mcpCaps.http === true, sse: mcpCaps.sse === true, stdio: mcpCaps.stdio !== false }
+  const sessionCapabilities = sessionCaps === undefined ? undefined : { resume: Boolean(sessionCaps.resume) }
+  return { mcpCapabilities, sessionCapabilities }
 }
 
 function parsePromptUsage(raw: unknown): AcpPromptUsage | undefined {
@@ -148,7 +126,6 @@ function parsePromptUsage(raw: unknown): AcpPromptUsage | undefined {
     asFiniteNumber(record.reasoningTokens) ??
     asFiniteNumber(record.thought_tokens)
   const totalTokens = asFiniteNumber(record.totalTokens) ?? asFiniteNumber(record.total_tokens)
-
   if (
     inputTokens === undefined &&
     outputTokens === undefined &&
@@ -161,26 +138,17 @@ function parsePromptUsage(raw: unknown): AcpPromptUsage | undefined {
   return { inputTokens, outputTokens, cachedInputTokens, reasoningTokens, totalTokens }
 }
 
-function toContentBlocks(prompt: string | readonly AcpContentBlock[]): readonly AcpContentBlock[] {
-  if (typeof prompt === 'string') return [{ type: 'text', text: prompt }]
-  return prompt
-}
+const ACP_FAILURE_REASONS = new Map<string, string>([
+  ['refusal', 'ACP agent refused the request'],
+  ['max_tokens', 'ACP agent stopped after reaching its token limit'],
+  ['max_turn_requests', 'ACP agent stopped after reaching its maximum turn request limit'],
+  ['error', 'ACP agent reported an execution error'],
+])
 
 export function describeAcpFailureStopReason(stopReason: AcpStopReason, detail?: string): string | undefined {
-  if (stopReason === 'end_turn' || stopReason === 'cancelled') return undefined
-  const suffix = detail !== undefined && detail.length > 0 ? `: ${detail}` : ''
-  switch (stopReason) {
-    case 'refusal':
-      return `ACP agent refused the request${suffix}`
-    case 'max_tokens':
-      return `ACP agent stopped after reaching its token limit${suffix}`
-    case 'max_turn_requests':
-      return `ACP agent stopped after reaching its maximum turn request limit${suffix}`
-    case 'error':
-      return `ACP agent reported an execution error${suffix}`
-    default:
-      return undefined
-  }
+  const base = ACP_FAILURE_REASONS.get(stopReason)
+  if (base === undefined) return undefined
+  return detail ? `${base}: ${detail}` : base
 }
 
 /**
@@ -292,9 +260,17 @@ export class AcpSessionRuntime {
 
     const record = asRecord(rawResult) ?? {}
     const agentInfoRecord = asRecord(record.agentInfo) ?? asRecord(record.info)
+    let agentInfo: AcpInitializeResult['agentInfo']
+    if (agentInfoRecord !== undefined) {
+      agentInfo = {
+        name: asString(agentInfoRecord.name),
+        title: asString(agentInfoRecord.title),
+        version: asString(agentInfoRecord.version),
+      }
+    }
     const parsed: AcpInitializeResult = {
       protocolVersion: asFiniteNumber(record.protocolVersion) ?? SUPPORTED_PROTOCOL_VERSION,
-      agentInfo: parseAgentInfo(agentInfoRecord),
+      agentInfo,
       agentCapabilities: parseAgentCapabilities(record.agentCapabilities ?? record.capabilities),
       authMethods: parseAuthMethods(record.authMethods),
       raw: record,
@@ -416,7 +392,8 @@ export class AcpSessionRuntime {
   }
 
   async prompt(promptOptions: AcpPromptOptions): Promise<AcpPromptResult> {
-    const blocks = toContentBlocks(promptOptions.prompt)
+    const blocks: readonly AcpContentBlock[] =
+      typeof promptOptions.prompt === 'string' ? [{ type: 'text', text: promptOptions.prompt }] : promptOptions.prompt
 
     let cancelGraceTimer: ReturnType<typeof setTimeout> | undefined
     const onAbort = (): void => {

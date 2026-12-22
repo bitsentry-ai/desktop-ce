@@ -70,69 +70,45 @@ export function createSafeCodingAgentEnvironment(
   return env
 }
 
-function parseVersionPart(part: string): number {
-  const parsed = Number.parseInt(part, 10)
-  return Number.isNaN(parsed) ? 0 : parsed
-}
-
 function parseNodeMajor(version: string): number | null {
   const match = /^v?(\d+)\./.exec(version.trim())
-  if (match === null) return null
-  return Number.parseInt(match[1], 10)
+  return match === null ? null : Number.parseInt(match[1], 10)
 }
 
 function compareNodeVersions(left: string, right: string): number {
-  const leftParts = left.replace(/^v/, '').split('.').map(parseVersionPart)
-  const rightParts = right.replace(/^v/, '').split('.').map(parseVersionPart)
+  const parse = (v: string) => v.replace(/^v/, '').split('.').map((p) => Number.parseInt(p, 10) || 0)
+  const leftParts = parse(left)
+  const rightParts = parse(right)
   const maxLength = Math.max(leftParts.length, rightParts.length)
-
   for (let index = 0; index < maxLength; index += 1) {
-    const leftNumber = leftParts[index] ?? 0
-    const rightNumber = rightParts[index] ?? 0
-    const diff = leftNumber - rightNumber
+    const diff = (leftParts[index] ?? 0) - (rightParts[index] ?? 0)
     if (diff !== 0) return diff
   }
-
   return 0
 }
 
 function resolveNvmDir(baseEnv: NodeJS.ProcessEnv): string | undefined {
-  let nvmDir = baseEnv.NVM_DIR?.trim()
-  if ((nvmDir === undefined || nvmDir === '') && baseEnv.HOME !== undefined && baseEnv.HOME !== '') {
-    nvmDir = path.join(baseEnv.HOME, '.nvm')
-  }
-
-  if (nvmDir === undefined || nvmDir === '') {
-    return undefined
-  }
-
-  return nvmDir
+  const configured = baseEnv.NVM_DIR?.trim()
+  if (configured) return configured
+  return baseEnv.HOME ? path.join(baseEnv.HOME, '.nvm') : undefined
 }
 
 function resolveAliasNode22BinDir(nvmDir: string, versionsDir: string): string | undefined {
   const aliasDefaultPath = path.join(nvmDir, 'alias', 'default')
-  if (!existsSync(aliasDefaultPath)) {
-    return undefined
-  }
-
+  if (!existsSync(aliasDefaultPath)) return undefined
   const aliasVersion = readFileSync(aliasDefaultPath, 'utf8').trim()
-  if (parseNodeMajor(aliasVersion) !== PREFERRED_NODE_MAJOR) {
-    return undefined
-  }
-
+  if (parseNodeMajor(aliasVersion) !== PREFERRED_NODE_MAJOR) return undefined
   const versionDir = aliasVersion.startsWith('v') ? aliasVersion : `v${aliasVersion}`
   const aliasBinDir = path.join(versionsDir, versionDir, 'bin')
   return existsSync(aliasBinDir) ? aliasBinDir : undefined
 }
 
 function resolveLatestNode22BinDir(versionsDir: string): string | undefined {
-  const candidates = readdirSync(versionsDir)
+  const latest = readdirSync(versionsDir)
     .filter((entry) => parseNodeMajor(entry) === PREFERRED_NODE_MAJOR)
     .sort(compareNodeVersions)
-
-  const latest = candidates.at(-1)
+    .at(-1)
   if (latest === undefined) return undefined
-
   const binDir = path.join(versionsDir, latest, 'bin')
   return existsSync(binDir) ? binDir : undefined
 }
@@ -140,15 +116,9 @@ function resolveLatestNode22BinDir(versionsDir: string): string | undefined {
 function resolvePreferredNode22BinDir(baseEnv: NodeJS.ProcessEnv): string | undefined {
   const nvmDir = resolveNvmDir(baseEnv)
   if (nvmDir === undefined) return undefined
-
   const versionsDir = path.join(nvmDir, 'versions', 'node')
   if (!existsSync(versionsDir)) return undefined
-
   return resolveAliasNode22BinDir(nvmDir, versionsDir) ?? resolveLatestNode22BinDir(versionsDir)
-}
-
-function getPathVariableKeys(baseEnv: NodeJS.ProcessEnv): string[] {
-  return Object.keys(baseEnv).filter((key) => key.toLowerCase() === 'path')
 }
 
 export function createCodingAgentsProcessEnv(
@@ -156,30 +126,22 @@ export function createCodingAgentsProcessEnv(
 ): NodeJS.ProcessEnv {
   const env = createSafeCodingAgentEnvironment(baseEnv)
   const preferredNode22BinDir = resolvePreferredNode22BinDir(baseEnv)
-  if (preferredNode22BinDir === undefined || preferredNode22BinDir === '') {
-    return env
-  }
+  if (!preferredNode22BinDir) return env
 
-  const pathVariableKeys = getPathVariableKeys(baseEnv)
+  const pathVariableKeys = Object.keys(baseEnv).filter((key) => key.toLowerCase() === 'path')
   const currentPathValue = pathVariableKeys
     .map((key) => baseEnv[key])
     .find((value): value is string => typeof value === 'string' && value.length > 0)
-
   const pathEntries = (currentPathValue ?? '')
     .split(path.delimiter)
     .filter((entry) => entry !== '' && entry !== preferredNode22BinDir)
-
   const nextPathValue = [preferredNode22BinDir, ...pathEntries].join(path.delimiter)
 
   if (pathVariableKeys.length === 0) {
     env.PATH = nextPathValue
     return env
   }
-
-  for (const key of pathVariableKeys) {
-    env[key] = nextPathValue
-  }
-
+  for (const key of pathVariableKeys) env[key] = nextPathValue
   return env
 }
 

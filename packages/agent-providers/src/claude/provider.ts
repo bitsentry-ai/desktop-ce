@@ -273,10 +273,6 @@ async function loadClaudeSdkQuery(
   return adaptClaudeAgentSdkQuery(sdk.query)
 }
 
-function isTruthyEnvFlag(value: string | undefined): boolean {
-  return value !== undefined && ['1', 'true', 'yes', 'on'].includes(value.toLowerCase().trim())
-}
-
 function attachSubprocessTermination(child: ChildProcess, signal: AbortSignal | undefined): void {
   if (signal === undefined) return
   const abort = (): void => {
@@ -312,7 +308,8 @@ function createClaudeCodeSpawner(
 ): (options: ClaudeCodeSpawnOptions) => ChildProcess {
   return (options: ClaudeCodeSpawnOptions): ChildProcess => {
     const env = options.env ?? process.env
-    const debugStderr = isTruthyEnvFlag(env.DEBUG_CLAUDE_AGENT_SDK)
+    const debugFlag = env.DEBUG_CLAUDE_AGENT_SDK?.toLowerCase().trim()
+    const debugStderr = debugFlag !== undefined && ['1', 'true', 'yes', 'on'].includes(debugFlag)
     const spawnOptions = {
       cwd: options.cwd,
       env,
@@ -342,18 +339,7 @@ function createClaudeCodeSpawner(
 export function resolveDefaultClaudeAllowedTools(
   accessLevel: ClaudeCodeAccessLevel,
 ): string[] | undefined {
-  if (accessLevel === 'auto-accept-edits') {
-    return ['Read', 'Glob', 'Grep', 'LS', 'Edit', 'Write']
-  }
-  return undefined
-}
-
-function resolveClaudePermissionMode(
-  accessLevel: ClaudeCodeAccessLevel,
-): ClaudeCodeQueryOptions['permissionMode'] {
-  if (accessLevel === 'auto-accept-edits') return 'acceptEdits'
-  if (accessLevel === 'full-access') return 'bypassPermissions'
-  return undefined
+  return accessLevel === 'auto-accept-edits' ? ['Read', 'Glob', 'Grep', 'LS', 'Edit', 'Write'] : undefined
 }
 
 function recordClaudeTextDelta(
@@ -673,6 +659,13 @@ function handleClaudeSessionMessage(
   }
 }
 
+function resolveClaudePermissionMode(
+  accessLevel: ClaudeCodeAccessLevel,
+): ClaudeCodeQueryOptions['permissionMode'] {
+  if (accessLevel === 'auto-accept-edits') return 'acceptEdits'
+  return accessLevel === 'full-access' ? 'bypassPermissions' : undefined
+}
+
 function buildClaudeCodeQueryOptions(
   options: ClaudeCodeExecutionOptions,
   effectiveAccessLevel: ClaudeCodeAccessLevel,
@@ -734,11 +727,6 @@ function buildClaudeCodeQueryOptions(
   return queryOptions
 }
 
-function contextLimit(maxTokens: number, fallback: number | undefined): number | undefined {
-  if (maxTokens > 0) return maxTokens
-  return fallback
-}
-
 function applyContextUsage(
   state: ClaudeCodeSessionState,
   contextUsage: { totalTokens: number; maxTokens: number } | undefined,
@@ -751,7 +739,7 @@ function applyContextUsage(
     inputTokens: lastIterationTokenUsage?.inputTokens ?? 0,
     outputTokens: lastIterationTokenUsage?.outputTokens ?? 0,
     contextTokens: lastIterationTokenUsage?.contextTokens ?? contextUsage.totalTokens,
-    contextLimit: contextLimit(contextUsage.maxTokens, lastIterationTokenUsage?.contextLimit),
+    contextLimit: contextUsage.maxTokens > 0 ? contextUsage.maxTokens : lastIterationTokenUsage?.contextLimit,
   }
   restoreLastAssistantTokenUsage(state)
 }

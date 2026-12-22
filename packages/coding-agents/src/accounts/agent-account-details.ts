@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { AgentAccountMethod, AgentNotice } from '@bitsentry-ce/core/features/agent-usage'
+import { parseJsonWithSchema } from '../limits/agent-limits.service.js'
 import { claudeCliEnv } from './agent-cli-env.js'
 import { codexAccountReadSchema, codexPlanLabel, type CodexAccountSession } from './codex-account-session.js'
 import type { runAgentCliCommand } from './runAgentCliCommand.js'
@@ -41,15 +42,6 @@ const openCodeAuthListSchema = z.array(
   z.object({ id: z.string(), connections: z.array(z.object({ id: z.string() })) }),
 )
 
-function parseJsonOutput<T>(stdout: string, schema: z.ZodType<T>): T | undefined {
-  try {
-    const parsed = schema.safeParse(JSON.parse(stdout))
-    return parsed.success ? parsed.data : undefined
-  } catch {
-    return undefined
-  }
-}
-
 function claudeMethod(authMethod: string | null | undefined): AgentAccountMethod | undefined {
   if (authMethod === null || authMethod === undefined) return undefined
   if (authMethod === 'claude.ai') return 'subscription'
@@ -78,7 +70,7 @@ export async function readClaudeAccount(run: RunAgentCliCommand, binaryPath: str
     timeoutMs: STATUS_TIMEOUT_MS,
     env: claudeCliEnv(),
   })
-  const status = parseJsonOutput(result.stdout, claudeAuthStatusSchema)
+  const status = parseJsonWithSchema(result.stdout, claudeAuthStatusSchema)
   if (status === undefined) return { signedIn: null, notice: { code: 'account_status_unknown' } }
   if (!status.loggedIn) return { signedIn: false }
   return withOptional(
@@ -101,7 +93,7 @@ export async function readCodexAccount(session: CodexAccountSession): Promise<Ag
 /** OpenCode signs in per model provider, so the account is the number of providers with a connection. */
 export async function readOpenCodeAccount(run: RunAgentCliCommand, binaryPath: string): Promise<AgentAccountDetails> {
   const result = await run(binaryPath, ['auth', 'list', '--format', 'json'], { timeoutMs: STATUS_TIMEOUT_MS })
-  const integrations = parseJsonOutput(result.stdout, openCodeAuthListSchema)
+  const integrations = parseJsonWithSchema(result.stdout, openCodeAuthListSchema)
   if (integrations === undefined) return { signedIn: null, notice: { code: 'account_status_unknown' } }
   const connected = integrations.filter((integration) => integration.connections.length > 0).length
   return {

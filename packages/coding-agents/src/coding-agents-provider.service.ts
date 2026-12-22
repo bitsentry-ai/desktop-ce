@@ -1,6 +1,8 @@
 import type { JsonObject } from "./json.types.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime } from "@bitsentry-ce/agent-providers/process";
 import { BinaryProbeCache, createCommandInvocation, resolveOpenCodeWindowsBinary } from "@bitsentry-ce/agent-providers/probe";
+import { asRecord } from "@bitsentry-ce/agent-providers";
 import { CodexAppServerClient, listCodexModels as fetchCodexModels } from "@bitsentry-ce/agent-providers/codex";
 import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { HostToolContext } from "@bitsentry-ce/core/features/agent-runtime";
@@ -21,6 +23,7 @@ import {
   detectBinary,
   doctor,
   parseOpenCodeModelIds,
+  resolveAndProbeProvider,
   type DoctorResult,
 } from "./cli-probe.service.js";
 import {
@@ -110,43 +113,40 @@ export interface CodingAgentsProviderDependencies {
 }
 
 type ProviderSettingsKey = keyof LocalAiSettings;
+type ProviderProbe = (binaryPath: string, args: string[] | undefined) => Promise<CLIProbeResult>;
 type ProviderConfig = {
   provider: LocalAiProviderKey;
   settingsKey: ProviderSettingsKey;
   argsKey?: "codexArgs" | "opencodeArgs";
-  probe(
-    dependencies: CodingAgentsProviderDependencies,
-    binaryPath: string,
-    args: string[] | undefined,
-  ): Promise<CLIProbeResult>;
+  probeOverride(dependencies: CodingAgentsProviderDependencies): ProviderProbe | undefined;
 };
 
 const PROVIDER_CONFIGS: readonly ProviderConfig[] = [
   {
     provider: "claude_code",
     settingsKey: "claudeCode",
-    probe: (dependencies, binaryPath) =>
-      (dependencies.probeClaudeCode ?? probeClaudeCode)(binaryPath),
+    probeOverride: ({ probeClaudeCode: probe }) =>
+      probe === undefined ? undefined : (binaryPath) => probe(binaryPath),
   },
   {
     provider: "codex",
     settingsKey: "codex",
     argsKey: "codexArgs",
-    probe: (dependencies, binaryPath, args) =>
-      (dependencies.probeCodex ?? probeCodex)(binaryPath, args),
+    probeOverride: ({ probeCodex: probe }) =>
+      probe === undefined ? undefined : (binaryPath, args) => probe(binaryPath, args),
   },
   {
     provider: "opencode",
     settingsKey: "opencode",
     argsKey: "opencodeArgs",
-    probe: (dependencies, binaryPath, args) =>
-      (dependencies.probeOpenCode ?? probeOpenCode)(binaryPath, args),
+    probeOverride: ({ probeOpenCode: probe }) =>
+      probe === undefined ? undefined : (binaryPath, args) => probe(binaryPath, args),
   },
   {
     provider: "antigravity",
     settingsKey: "antigravity",
-    probe: (dependencies, binaryPath) =>
-      (dependencies.probeAntigravity ?? probeAntigravity)(binaryPath),
+    probeOverride: ({ probeAntigravity: probe }) =>
+      probe === undefined ? undefined : (binaryPath) => probe(binaryPath),
   },
 ];
 
@@ -177,13 +177,6 @@ function createDefaultLocalAiSettings(): LocalAiSettings {
   return structuredClone(DEFAULT_LOCAL_AI_SETTINGS);
 }
 
-function toRecord(value: unknown): JsonObject | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value as JsonObject;
-}
-
 function getProviderConfig(provider: LocalAiProviderKey): ProviderConfig {
   return PROVIDER_CONFIGS.find((config) => config.provider === provider) ?? PROVIDER_CONFIGS[0];
 }
@@ -199,23 +192,10 @@ function getProviderArgs(
   settings: LocalAiSettings,
   provider: LocalAiProviderKey,
 ): string[] | undefined {
-  if (provider === "codex") return argsArrayOrUndefined(settings.codex.codexArgs);
-  if (provider === "opencode") {
-    return argsArrayOrUndefined(settings.opencode.opencodeArgs);
-  }
-  return undefined;
-}
-
-function argsArrayOrUndefined(args: unknown): string[] | undefined {
-  if (!Array.isArray(args)) return undefined;
-  return args as string[];
-}
-
-function openCodeModelsArgs(args: string[], openCodeMajorVersion: number | undefined): string[] {
-  if (openCodeMajorVersion !== undefined && openCodeMajorVersion >= 2) {
-    return [...args, "models", "--standalone"];
-  }
-  return [...args, "models"];
+  let raw: unknown
+  if (provider === "codex") raw = settings.codex.codexArgs
+  else if (provider === "opencode") raw = settings.opencode.opencodeArgs
+  return Array.isArray(raw) ? (raw as string[]) : undefined
 }
 
 function runOpenCodeModelsCommand(
@@ -223,23 +203,22 @@ function runOpenCodeModelsCommand(
   args: string[],
   openCodeMajorVersion: number | undefined,
 ): Promise<{ stdout: string; stderr: string }> {
+  const commandArgs = [...args, "models"];
+  if (openCodeMajorVersion !== undefined && openCodeMajorVersion >= 2) {
+    commandArgs.push("--standalone");
+  }
   return new Promise((resolve, reject) => {
-    const invocation = createCommandInvocation(
-      resolveOpenCodeWindowsBinary(binaryPath),
-      openCodeModelsArgs(args, openCodeMajorVersion),
-    );
+    const invocation = createCommandInvocation(resolveOpenCodeWindowsBinary(binaryPath), commandArgs);
     getAgentProcessRuntime().execFile(
       invocation.command,
       invocation.args,
-      {
-        timeout: 10_000,
-        env: createCodingAgentsProcessEnv(process.env),
-      },
+      { timeout: 10_000, env: createCodingAgentsProcessEnv(process.env) },
       (error, stdout, stderr) => {
         if (error !== null) {
           let message = error instanceof Error ? error.message : "OpenCode models command failed";
-          if (stderr.trim().length > 0 && !message.includes(stderr.trim())) {
-            message = `${message}\n${stderr.trim()}`;
+          const trimmedStderr = stderr.trim();
+          if (trimmedStderr.length > 0 && !message.includes(trimmedStderr)) {
+            message = `${message}\n${trimmedStderr}`;
           }
           reject(new Error(message));
           return;
@@ -247,16 +226,6 @@ function runOpenCodeModelsCommand(
         resolve({ stdout, stderr });
       },
     );
-  });
-}
-
-function isOpenCodeDatabaseLockedError(error: unknown): boolean {
-  return error instanceof Error && /\bdatabase is locked\b/i.test(error.message);
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
   });
 }
 
@@ -292,21 +261,21 @@ export class CodingAgentsProviderService {
       });
       if (row !== null && typeof row.value === "string") {
         const parsed: unknown = JSON.parse(row.value);
-        const parsedRecord = toRecord(parsed);
+        const parsedRecord = asRecord(parsed);
         const defaults = createDefaultLocalAiSettings();
         this.settings = {
           claudeCode: {
             ...defaults.claudeCode,
-            ...toRecord(parsedRecord?.claudeCode),
+            ...asRecord(parsedRecord?.claudeCode),
           },
-          codex: { ...defaults.codex, ...toRecord(parsedRecord?.codex) },
+          codex: { ...defaults.codex, ...asRecord(parsedRecord?.codex) },
           opencode: {
             ...defaults.opencode,
-            ...toRecord(parsedRecord?.opencode),
+            ...asRecord(parsedRecord?.opencode),
           },
           antigravity: {
             ...defaults.antigravity,
-            ...toRecord(parsedRecord?.antigravity),
+            ...asRecord(parsedRecord?.antigravity),
           },
         };
       }
@@ -389,13 +358,8 @@ export class CodingAgentsProviderService {
       extraArgs: args,
       forceRefresh: true,
       compute: async () => {
-        const resolved = await (this.dependencies.detectBinary ?? detectBinary)(
-          provider,
-          settings.binaryPath,
-        );
-        const executionBinaryPath = resolved ?? settings.binaryPath;
-        const result = await this.runProbe(provider, executionBinaryPath);
-        return { resolvedBinaryPath: executionBinaryPath, probe: result };
+        const { resolvedPath, probe } = await this.detectAndProbe(provider, settings.binaryPath);
+        return { resolvedBinaryPath: resolvedPath ?? settings.binaryPath, probe };
       },
     });
     await this.updateProbeState(provider, entry.probe, true);
@@ -418,6 +382,19 @@ export class CodingAgentsProviderService {
     return entry.probe;
   }
 
+  async getCachedResolvedBinary(provider: LocalAiProviderKey): Promise<string | null> {
+    const settings = getProviderSettings(this.settings, provider);
+    const entry = this.binaryProbeCache.getCached(
+      provider,
+      settings.binaryPath,
+      getProviderArgs(this.settings, provider),
+    );
+    if (entry === undefined || !entry.probe.installed || entry.probe.status === "error" || entry.resolvedBinaryPath === null) {
+      return null;
+    }
+    return (await this.binaryProbeCache.isFresh(entry)) ? entry.resolvedBinaryPath : null;
+  }
+
   async detect(
     provider: LocalAiProviderKey,
     preferredBinaryPath?: string,
@@ -426,17 +403,41 @@ export class CodingAgentsProviderService {
       provider,
       preferredBinaryPath,
     );
-    if (resolved === null) {
-      this.dependencies.reportError(
-        new Error(`Local AI binary detection failed for ${provider}`),
-        {
-          provider,
-          operation: "detect",
-          preferredBinaryPath: preferredBinaryPath ?? null,
-        },
-      );
-    }
+    if (resolved === null) this.reportDetectionFailure(provider, preferredBinaryPath);
     return resolved;
+  }
+
+  private reportDetectionFailure(
+    provider: LocalAiProviderKey,
+    preferredBinaryPath: string | undefined,
+  ): void {
+    this.dependencies.reportError(
+      new Error(`Local AI binary detection failed for ${provider}`),
+      {
+        provider,
+        operation: "detect",
+        preferredBinaryPath: preferredBinaryPath ?? null,
+      },
+    );
+  }
+
+  private async detectAndProbe(
+    provider: LocalAiProviderKey,
+    binaryPath: string,
+  ): Promise<{ resolvedPath: string | null; probe: CLIProbeResult }> {
+    const args = getProviderArgs(this.settings, provider);
+    const override = getProviderConfig(provider).probeOverride(this.dependencies);
+    const detect = this.dependencies.detectBinary;
+    if (detect === undefined && override === undefined) {
+      return resolveAndProbeProvider(provider, binaryPath, args);
+    }
+    const resolvedPath = await (detect ?? detectBinary)(provider, binaryPath);
+    const executionBinaryPath = resolvedPath ?? binaryPath;
+    if (override !== undefined) {
+      return { resolvedPath, probe: await override(executionBinaryPath, args) };
+    }
+    const { probe } = await resolveAndProbeProvider(provider, executionBinaryPath, args);
+    return { resolvedPath, probe };
   }
 
   async runDoctor(provider: LocalAiProviderKey): Promise<DoctorResult> {
@@ -507,18 +508,6 @@ export class CodingAgentsProviderService {
     }
   }
 
-  private async runProbe(
-    provider: LocalAiProviderKey,
-    binaryPath: string,
-  ): Promise<CLIProbeResult> {
-    const config = getProviderConfig(provider);
-    return config.probe(
-      this.dependencies,
-      binaryPath,
-      getProviderArgs(this.settings, provider),
-    );
-  }
-
   private async prepareProviderForExecution(
     provider: LocalAiProviderKey,
   ): Promise<{ binaryPath: string; probe: CLIProbeResult }> {
@@ -531,10 +520,9 @@ export class CodingAgentsProviderService {
       // Always re-probe after an error so login recovery takes effect immediately.
       retryOnError: true,
       compute: async () => {
-        const resolvedBinaryPath = await this.detect(provider, settings.binaryPath);
-        const executionBinaryPath = resolvedBinaryPath ?? settings.binaryPath;
-        const probe = await this.runProbe(provider, executionBinaryPath);
-        return { resolvedBinaryPath: executionBinaryPath, probe };
+        const { resolvedPath, probe } = await this.detectAndProbe(provider, settings.binaryPath);
+        if (resolvedPath === null) this.reportDetectionFailure(provider, settings.binaryPath);
+        return { resolvedBinaryPath: resolvedPath ?? settings.binaryPath, probe };
       },
     });
 
@@ -743,9 +731,27 @@ export class CodingAgentsProviderService {
     );
   }
 
+  private resolveBinaryForModelList(provider: "opencode" | "codex", configuredPath: string): Promise<string | null> {
+    if (this.dependencies.detectBinary === undefined) {
+      const settings = getProviderSettings(this.settings, provider);
+      const entry = this.binaryProbeCache.getCached(
+        provider,
+        settings.binaryPath,
+        getProviderArgs(this.settings, provider),
+      );
+      if (entry !== undefined && entry.probe.installed && entry.probe.status !== "error" && entry.resolvedBinaryPath !== null) {
+        const resolved = entry.resolvedBinaryPath;
+        return this.binaryProbeCache.isFresh(entry).then((fresh) =>
+          fresh ? resolved : detectBinary(provider, configuredPath),
+        );
+      }
+    }
+    return (this.dependencies.detectBinary ?? detectBinary)(provider, configuredPath);
+  }
+
   private async loadOpenCodeModels(): Promise<string[]> {
     try {
-      const detected = await (this.dependencies.detectBinary ?? detectBinary)(
+      const detected = await this.resolveBinaryForModelList(
         "opencode",
         this.settings.opencode.binaryPath,
       );
@@ -779,13 +785,13 @@ export class CodingAgentsProviderService {
   ): Promise<{ stdout: string; stderr: string }> {
     let lastError: unknown;
     for (const delayMs of [0, ...OPEN_CODE_MODELS_LOCK_RETRY_DELAYS_MS]) {
-      if (delayMs > 0) await wait(delayMs);
+      if (delayMs > 0) await delay(delayMs);
 
       try {
         return await runOpenCodeModelsCommand(binaryPath, args, this.probedOpenCodeMajorVersion());
       } catch (err) {
         lastError = err;
-        if (!isOpenCodeDatabaseLockedError(err)) throw err;
+        if (!(err instanceof Error && /\bdatabase is locked\b/i.test(err.message))) throw err;
       }
     }
 
@@ -809,7 +815,7 @@ export class CodingAgentsProviderService {
     let client: CodexAppServerClient | undefined;
     try {
       const os = await import("os");
-      const detected = await (this.dependencies.detectBinary ?? detectBinary)(
+      const detected = await this.resolveBinaryForModelList(
         "codex",
         this.settings.codex.binaryPath,
       );
@@ -824,10 +830,10 @@ export class CodingAgentsProviderService {
       if (models.length > 0) {
         return models.map((model) => model.id);
       }
-      const fallback = toRecord(await client.sendRequest("model/list", {}));
+      const fallback = asRecord(await client.sendRequest("model/list", {}));
       const legacyModels = Array.isArray(fallback?.models) ? fallback.models : [];
       return legacyModels
-        .map((entry) => readModelId(toRecord(entry)))
+        .map((entry) => readModelId(asRecord(entry)))
         .filter((id): id is string => id !== null);
     } catch (err) {
       log.warn("[local-ai] Failed to list Codex models:", err);
@@ -853,8 +859,8 @@ export class CodingAgentsProviderService {
   }
 }
 
-function readModelId(model: JsonObject | null): string | null {
-  if (model === null) return null;
+function readModelId(model: JsonObject | undefined): string | null {
+  if (model === undefined) return null;
   if (typeof model.model === "string") return model.model;
   if (typeof model.slug === "string") return model.slug;
   if (typeof model.id === "string") return model.id;

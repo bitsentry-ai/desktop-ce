@@ -134,39 +134,23 @@ function chooseUserInputResponse(
   }
 }
 
-function chooseFileChangeApproval(accessLevel: AccessLevel): CodexApprovalDecision {
-  if (accessLevel === 'full-access') {
-    return { choice: 'allow-file-change', result: { decision: 'acceptForSession' } }
-  }
-  if (accessLevel === 'auto-accept-edits') {
-    return { choice: 'allow-file-change', result: { decision: 'accept' } }
-  }
-  return { choice: 'deny', result: { decision: 'decline' } }
+function choosePatchApproval(
+  accessLevel: AccessLevel,
+  decisions: { session: string; once: string; deny: string },
+): CodexApprovalDecision {
+  if (accessLevel === 'full-access') return { choice: 'allow-file-change', result: { decision: decisions.session } }
+  if (accessLevel === 'auto-accept-edits') return { choice: 'allow-file-change', result: { decision: decisions.once } }
+  return { choice: 'deny', result: { decision: decisions.deny } }
 }
 
-function chooseCommandApproval(accessLevel: AccessLevel): CodexApprovalDecision {
+function chooseCommandApproval(
+  accessLevel: AccessLevel,
+  decisions: { allow: string; deny: string },
+): CodexApprovalDecision {
   const fullAccess = accessLevel === 'full-access'
   return {
     choice: fullAccess ? 'allow-full-access' : 'deny',
-    result: { decision: fullAccess ? 'acceptForSession' : 'decline' },
-  }
-}
-
-function chooseLegacyPatchApproval(accessLevel: AccessLevel): CodexApprovalDecision {
-  if (accessLevel === 'full-access') {
-    return { choice: 'allow-file-change', result: { decision: 'approved_for_session' } }
-  }
-  if (accessLevel === 'auto-accept-edits') {
-    return { choice: 'allow-file-change', result: { decision: 'approved' } }
-  }
-  return { choice: 'deny', result: { decision: 'denied' } }
-}
-
-function chooseLegacyCommandApproval(accessLevel: AccessLevel): CodexApprovalDecision {
-  const fullAccess = accessLevel === 'full-access'
-  return {
-    choice: fullAccess ? 'allow-full-access' : 'deny',
-    result: { decision: fullAccess ? 'approved_for_session' : 'denied' },
+    result: { decision: fullAccess ? decisions.allow : decisions.deny },
   }
 }
 
@@ -202,15 +186,15 @@ export function chooseCodexApprovalResponse(
     case 'item/tool/requestUserInput':
       return chooseUserInputResponse(params, isAllowedHostToolCall)
     case 'item/fileChange/requestApproval':
-      return chooseFileChangeApproval(accessLevel)
+      return choosePatchApproval(accessLevel, { session: 'acceptForSession', once: 'accept', deny: 'decline' })
     case 'item/commandExecution/requestApproval':
-      return chooseCommandApproval(accessLevel)
+      return chooseCommandApproval(accessLevel, { allow: 'acceptForSession', deny: 'decline' })
     case 'item/permissions/requestApproval':
       return choosePermissionsApproval(params, accessLevel)
     case 'execCommandApproval':
-      return chooseLegacyCommandApproval(accessLevel)
+      return chooseCommandApproval(accessLevel, { allow: 'approved_for_session', deny: 'denied' })
     case 'applyPatchApproval':
-      return chooseLegacyPatchApproval(accessLevel)
+      return choosePatchApproval(accessLevel, { session: 'approved_for_session', once: 'approved', deny: 'denied' })
     default:
       return undefined
   }

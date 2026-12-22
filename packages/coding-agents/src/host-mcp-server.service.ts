@@ -273,7 +273,10 @@ export class HostMcpServerService {
   closeSession(token: string): void { this.sessions.delete(token) }
 
   private findSession(receivedToken: string | undefined): HostMcpSession | undefined {
-    return [...this.sessions.entries()].find(([token]) => hasMatchingToken(receivedToken, token))?.[1]
+    for (const [token, session] of this.sessions) {
+      if (hasMatchingToken(receivedToken, token)) return session
+    }
+    return undefined
   }
 
   private pruneExpiredSessions(): void {
