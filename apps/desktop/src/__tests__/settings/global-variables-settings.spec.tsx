@@ -106,6 +106,8 @@ describe("GlobalVariablesSettingsSection", () => {
     fireEvent.click(await screen.findByRole("button", { name: "alpha" }));
     fireEvent.change(screen.getByDisplayValue("alpha"), { target: { value: "edited" } });
     fireEvent.click(screen.getByRole("button", { name: "common.actions.delete" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "common.actions.delete" }));
     await act(async () => { await Promise.resolve(); });
     expect(remove).toHaveBeenCalledWith("a");
     await advance(600);

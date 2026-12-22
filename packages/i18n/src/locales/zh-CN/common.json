@@ -300,6 +300,8 @@
   "common.globalVariablesSettingsSection.addVariable": "+ 添加变量",
   "common.globalVariablesSettingsSection.autoSaved": "已自动保存",
   "common.globalVariablesSettingsSection.create": "创建",
+  "common.globalVariablesSettingsSection.deleteDescription": "使用它的运行手册将无法再找到它的值。此操作无法撤销。",
+  "common.globalVariablesSettingsSection.deleteTitle": "删除 {{key}}？",
   "common.globalVariablesSettingsSection.deletedVariable": "已删除 {{key}}",
   "common.globalVariablesSettingsSection.description": "描述",
   "common.globalVariablesSettingsSection.enterReplacementValue": "在更改加密模式之前请输入替换值。",
