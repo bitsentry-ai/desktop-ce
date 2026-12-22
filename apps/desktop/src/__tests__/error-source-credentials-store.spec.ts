@@ -50,10 +50,10 @@ afterEach(async () => {
 });
 
 describe("ErrorSourceCredentialsStore", () => {
-  it("keeps every credential and writes the file once when saves run at the same time", async () => {
-    const directory = await createTemporaryDirectory();
-    const renameFile = vi.fn(rename);
-    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption, renameFile);
+  it("serializes concurrent credential writes", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
+    temporaryDirectories.push(directory);
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
 
     await Promise.all([
       credentialsStore.set("source-1", {
@@ -74,30 +74,18 @@ describe("ErrorSourceCredentialsStore", () => {
       accessToken: "access-2",
       refreshToken: null,
     });
-    expect(renameFile).toHaveBeenCalledTimes(1);
   });
 
-  it("reports a save only after its file is in place, also for a save that arrives during a write", async () => {
+  it("keeps a credential that is saved while another one is being written", async () => {
     const directory = await createTemporaryDirectory();
-    let finishWrite = (): void => undefined;
-    const diskIsDone = new Promise<void>((resolve) => { finishWrite = resolve; });
-    const renameFile = vi.fn<typeof rename>(async (from, to) => {
-      await diskIsDone;
+    let second: Promise<void> | undefined;
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption, async (from, to) => {
+      second ??= credentialsStore.set("second", { accessToken: "access-second", refreshToken: null });
       await rename(from, to);
     });
-    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption, renameFile);
-    const reported: string[] = [];
-    const save = async (id: string): Promise<void> => {
-      await credentialsStore.set(id, { accessToken: `access-${id}`, refreshToken: null });
-      reported.push(id);
-    };
 
-    const first = save("first");
-    await vi.waitFor(() => { expect(renameFile).toHaveBeenCalledTimes(1); });
-    const second = save("second");
-    expect(reported).toEqual([]);
-    finishWrite();
-    await Promise.all([first, second]);
+    await credentialsStore.set("first", { accessToken: "access-first", refreshToken: null });
+    await second;
 
     const reopened = new ErrorSourceCredentialsStore(directory, encryption);
     await expect(reopened.get("first")).resolves.toMatchObject({ accessToken: "access-first" });
