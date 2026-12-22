@@ -41,7 +41,7 @@ function executionOutput(execution: RunbookExecutionRecord): string {
     .join("\n\n");
 }
 
-function StepList({ actions, revision }: { actions: RunbookAction[]; revision: number | undefined }) {
+export function StepList({ actions, revision }: { actions: RunbookAction[]; revision: number | undefined }) {
   const { t } = useTranslation();
   return <div className="space-y-1.5">
     <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -53,7 +53,7 @@ function StepList({ actions, revision }: { actions: RunbookAction[]; revision: n
         <span className="w-5 shrink-0 text-right text-xs text-muted-foreground">{index + 1}.</span>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2"><span className="min-w-0 truncate font-medium">{action.title}</span><Badge variant="secondary" className="shrink-0">{action.type}</Badge></div>
-          {describeAction(action) !== "" && <code className="block break-all rounded bg-muted px-1.5 py-1 font-mono text-xs">{describeAction(action)}</code>}
+          {describeAction(action) !== "" && <code className="block whitespace-pre-wrap break-all rounded bg-muted px-1.5 py-1 font-mono text-xs">{describeAction(action)}</code>}
         </div>
       </li>)}
     </ol>

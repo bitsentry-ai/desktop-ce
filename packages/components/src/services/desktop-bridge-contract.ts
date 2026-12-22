@@ -372,6 +372,7 @@ export interface DesktopBitsentryBridge<
       incidentThreadId?: string;
       proposalId: string;
     }) => Promise<import("./contracts").RunbookAuthoringProposalDecisionResult>;
+    decideRunbookRun: (input: { approvalId: string; approved: boolean }) => Promise<void>;
     onEvent: (
       callback: (
         event: DesktopAgentEventEnvelope<TAgentEvent, TAgentSnapshot>,

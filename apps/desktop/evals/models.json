@@ -1,11 +1,5 @@
 [
   {
-    "label": "GPT-6.2 Sol",
-    "providerKey": "openrouter",
-    "model": "openai/gpt-6.2-sol",
-    "apiKeyEnv": "OPENROUTER_API_KEY"
-  },
-  {
     "label": "GPT-6.1 Terra",
     "providerKey": "openrouter",
     "model": "openai/gpt-6.1-terra",
@@ -20,13 +14,13 @@
   {
     "label": "DeepSeek V4.1 Flash",
     "providerKey": "openrouter",
-    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
     "apiKeyEnv": "OPENROUTER_API_KEY"
   },
   {
-    "label": "GLM 5.4",
+    "label": "GLM 5.3 Flash",
     "providerKey": "openrouter",
-    "model": "z-ai/glm-5.4",
+    "model": "z-ai/glm-5.3-flash",
     "apiKeyEnv": "OPENROUTER_API_KEY"
   },
   {

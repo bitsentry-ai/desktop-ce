@@ -213,6 +213,8 @@
   "settings.integrationConnections.cancel": "Cancel",
   "settings.integrationConnections.loadFailed": "Could not load connections. Reload to try again.",
   "settings.integrationConnections.saveFailed": "Could not save the connection. Check the URL, credentials, and unique name.",
+  "settings.integrationConnections.removeTitle": "Remove {{name}}?",
+  "settings.integrationConnections.removeDescription": "Everything that uses this connection will stop working. You cannot undo this.",
   "settings.integrationConnections.removeFailed": "Could not remove the connection. Try again.",
   "settings.integrationConnections.outline": "Outline",
   "settings.integrationConnections.ticketMapping": "Ticket field and lifecycle mappings (optional JSON)",

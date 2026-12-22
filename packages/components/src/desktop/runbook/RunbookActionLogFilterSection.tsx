@@ -28,8 +28,8 @@ export function RunbookActionLogFilterSection({
 
   return (
     <div className="space-y-3 rounded-xl border border-border/70 bg-muted/10 p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div>
+      <div className="flex items-center justify-between gap-3 max-sm:flex-wrap">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
           <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
             {t("runbooks.runbook.logFilter")}
           </label>
@@ -54,7 +54,7 @@ export function RunbookActionLogFilterSection({
               logFilter: nextLogFilter,
             });
           }}
-          className="text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+          className="shrink-0 text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
         >
           {logFilterToggleText}
         </button>

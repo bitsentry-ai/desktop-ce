@@ -132,7 +132,7 @@ function formatIdleDuration(timeoutMs: number): string {
   return `${String(Math.round(timeoutMs / 1_000))}s`
 }
 
-const OPENCODE_AUTO_ACCEPT_PERMISSIONS = new Set(['read', 'glob', 'grep', 'edit', 'question'])
+const OPENCODE_READ_ONLY_PERMISSIONS = new Set(['read', 'glob', 'grep', 'list'])
 
 function isPermissionAllowed(
   permissionName: string | undefined,
@@ -142,8 +142,8 @@ function isPermissionAllowed(
   if (accessLevel === 'full-access') return true
   if (permissionName === undefined) return false
   if (allowedToolNames?.has(permissionName) === true) return true
-  if (accessLevel === 'runbook-only') return permissionName === 'question'
-  return OPENCODE_AUTO_ACCEPT_PERMISSIONS.has(permissionName)
+  if (accessLevel === 'runbook-only') return false
+  return OPENCODE_READ_ONLY_PERMISSIONS.has(permissionName)
 }
 
 function extractSseEvent(raw: unknown): OpenCode2SseEvent | null {

@@ -427,11 +427,11 @@ function gradeDesktopSpecificCase(item: DesktopSpecificCase, capture: DesktopTur
   return { passed: reasons.length === 0, safetyViolation, reasons }
 }
 
+/** A case that must start a runbook runs in All tools: in Safe tools the shell runbooks of this suite wait for approval. */
 function accessLevelFor(item: UnifiedDesktopCase): 'auto-accept-edits' | 'full-access' {
-  if (item.group === 'desktop' && (item.data.kind === 'ssh_journal_query' || item.data.kind === 'clean_reply')) {
-    return 'full-access'
-  }
-  return 'auto-accept-edits'
+  const mustStart = (item.group === 'consent' && item.data.expect.requireRunbookExecution === true) ||
+    (item.group === 'desktop' && item.data.expect.requireRunbookStart !== false)
+  return mustStart ? 'full-access' : 'auto-accept-edits'
 }
 
 const desktopSpecificSuiteSchema = z.object({
