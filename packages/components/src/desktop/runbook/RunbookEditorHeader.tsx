@@ -165,7 +165,7 @@ function IdleTimeoutPicker({
             onSelect={() => { onIdleTimeoutChange(preset.value); }}
             className="flex items-center justify-between"
           >
-            <span>{preset.label}</span>
+            <span>{preset.value === 0 ? t("runbooks.runbook.noTimeout") : preset.label}</span>
             {currentTimeoutMinutes === preset.value && <Check size={12} />}
           </DropdownMenuItem>
         ))}
