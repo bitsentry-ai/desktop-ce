@@ -973,5 +973,7 @@
   "common.structured.data": "Data",
   "common.results.statusAwaitingApproval": "Awaiting approval",
   "common.results.statusAwaitingReview": "Awaiting review",
-  "common.results.statusSkipped": "Skipped"
+  "common.results.statusSkipped": "Skipped",
+  "common.localDatabase.busy": "The local database did not answer in time because another BitSentry window or command is using it. Wait a moment, then try again.",
+  "common.localDatabase.full": "The local database could not be saved because the disk is full. Free some disk space, then try again."
 }

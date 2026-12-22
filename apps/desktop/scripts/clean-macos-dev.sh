@@ -20,7 +20,7 @@ for db_dir in "${DB_DIRS[@]}"; do
     continue
   fi
 
-  rm -f "${db_dir}/bitsentry.db" "${db_dir}/bitsentry.db-wal" "${db_dir}/bitsentry.db-shm"
+  rm -f "${db_dir}/bitsentry.db" "${db_dir}/bitsentry.db-wal" "${db_dir}/bitsentry.db-shm" "${db_dir}"/bitsentry.db.before-restore-*
   rm -rf "${db_dir}/db-backups"
   echo "Cleaned DB leftovers in: ${db_dir}"
 done

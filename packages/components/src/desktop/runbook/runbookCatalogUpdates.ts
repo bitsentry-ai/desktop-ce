@@ -3,6 +3,8 @@ import type { RunbookRecord } from "../../services";
 export interface RunbookCatalogUpdate {
   source?: string;
   runbook?: RunbookRecord;
+  /** The whole list, for a reader that must not depend on window storage having kept it. */
+  runbooks?: RunbookRecord[];
 }
 
 const listeners = new Set<(update: RunbookCatalogUpdate) => void>();

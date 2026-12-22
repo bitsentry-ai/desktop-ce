@@ -417,5 +417,6 @@
   "runbooks.results.startedAt": "Démarré le {{time}}",
   "runbooks.triggers.startedBy": "Lancé par le déclencheur {{name}}",
   "runbooks.results.cancelNoExecutionId": "Impossible d'annuler cette exécution, car son identifiant d'exécution est manquant. Rien n'a été arrêté.",
-  "runbooks.results.cancelFailed": "Impossible d'annuler cette exécution. Elle est peut-être toujours en cours."
+  "runbooks.results.cancelFailed": "Impossible d'annuler cette exécution. Elle est peut-être toujours en cours.",
+  "runbooks.runbook.runNotStarted": "Le runbook n'a pas démarré"
 }

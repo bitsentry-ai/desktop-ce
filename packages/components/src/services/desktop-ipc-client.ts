@@ -1,4 +1,5 @@
 import type { JsonInputObject } from '../json.types'
+import { getSharedI18nInstance } from "@bitsentry-ce/i18n";
 import {
   DESKTOP_RPC_CHANNEL_SET,
   type DesktopRpcChannel,
@@ -81,7 +82,7 @@ export function configureDesktopIpcClientRuntime(
       if (error instanceof Error) {
         const ipcError = new DesktopIpcClientError({
           code: "ipc_error",
-          message: error.message,
+          message: localDatabaseErrorText(error) ?? error.message,
         });
         captureDesktopIpcFailure(channel, payload, ipcError);
         throw ipcError;
@@ -136,6 +137,13 @@ export function configureDesktopIpcClientRuntime(
   return {
     ipcInvoke,
   };
+}
+
+function localDatabaseErrorText(error: Error): string | undefined {
+  const ipcCode = "data" in error ? (error.data as { ipcCode?: string } | undefined)?.ipcCode : undefined;
+  if (ipcCode === "database_busy") return getSharedI18nInstance().t("common.localDatabase.busy");
+  if (ipcCode === "database_full") return getSharedI18nInstance().t("common.localDatabase.full");
+  return undefined;
 }
 
 function isIpcErrorLike(error: unknown): error is DesktopIpcClientErrorShape {

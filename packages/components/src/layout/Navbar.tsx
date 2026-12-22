@@ -1,7 +1,7 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
-import type { JsonObject, JsonValue } from '../json.types'
+import type { JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
 import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useCallback, useState, useSyncExternalStore } from "react";
@@ -61,10 +61,11 @@ import { normalizeIncidents } from "../investigation/incidents/incidentNormalize
 import { useNow } from "../hooks/useNow";
 import { loadIncidents } from "../investigation/incidents/incidentStorage";
 import type { IncidentThread } from "../investigation/incidents/types";
-import { subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
-import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "../desktop/runbook/runbookCatalogUpdates";
+import { getRunbookResultHistory, subscribeToRunbookResultsUpdated } from "../runbook/executionEvents";
+import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates, type RunbookCatalogUpdate } from "../desktop/runbook/runbookCatalogUpdates";
 import {
   loadRunbookNavItems,
+  normalizeRunbookNavItems,
   readLocalRunbookNavItems,
   writeLocalRunbookNavItems,
   type RunbookNavItem,
@@ -205,32 +206,12 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function normalizeResultNavItems(items: unknown[]): ResultNavItem[] {
-  return items.flatMap((item) => {
-    if (typeof item !== "object" || item === null) return [];
-    const record = item as JsonObject;
-    const id = nonEmptyString(record.id) ?? nonEmptyString(record.executionId);
-    if (id === undefined) return [];
-    const rawTitle = typeof record.runbookTitle === "string" ? record.runbookTitle.trim() : "";
-    return [{
-      id,
-      runbookTitle: rawTitle.length > 0 ? rawTitle : "Runbook Result",
-      status: nonEmptyString(record.status) ?? "failed",
-      startedAt: nonEmptyString(record.startedAt) ?? new Date().toISOString(),
-      completedAt: nonEmptyString(record.completedAt),
-    }];
-  });
+function toResultNavItem({ id, runbookTitle, status, startedAt, completedAt }: ResultNavItem): ResultNavItem {
+  return { id, runbookTitle: nonEmptyString(runbookTitle.trim()) ?? "Runbook Result", status, startedAt, completedAt };
 }
 
 function readLocalResultNavItems(): ResultNavItem[] {
-  try {
-    const raw = localStorage.getItem("bitsentry_results") ?? localStorage.getItem("bitsentry_investigations");
-    if (raw === null) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? normalizeResultNavItems(parsed) : [];
-  } catch {
-    return [];
-  }
+  return getRunbookResultHistory().results.map(toResultNavItem);
 }
 
 async function loadWebIncidentList(
@@ -292,7 +273,10 @@ export function installNavbar(client: QueryClient, services: NavbarServices, onI
     if (update.summaryChanged === false) return;
     client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-results"] }, readLocalResultNavItems());
   };
-  const runbooksChanged = () => { client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, readLocalRunbookNavItems()); };
+  const runbooksChanged = ({ runbooks }: RunbookCatalogUpdate) => {
+    const items = runbooks === undefined ? readLocalRunbookNavItems() : normalizeRunbookNavItems(runbooks);
+    client.setQueriesData({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks"] }, items);
+  };
   const attentionChanged = () => { void client.invalidateQueries({ queryKey: [CE_QUERY_KEY_PREFIX, "navbar-attention"] }); };
   let loadGeneration = 0;
   const loadIncidents = (pathname: string) => {
@@ -727,15 +711,10 @@ const Navbar: React.FC<NavbarProps> = () => {
     enabled: openAccordions.has("/results"),
     queryFn: () => {
       if (isDesktop || currentPath.startsWith("/results")) return readLocalResultNavItems();
-      return runbooks.listExecutions({ limit: 100 }).then((response) => normalizeResultNavItems(
-        response.executions.map((execution) => ({
-          id: execution.executionId,
-          runbookTitle: execution.runbookTitle,
-          status: execution.status,
-          startedAt: execution.startedAt,
-          completedAt: execution.completedAt,
-        })),
-      ), readLocalResultNavItems);
+      return runbooks.listExecutions({ limit: 100 }).then(
+        (response) => response.executions.map((execution) => toResultNavItem({ ...execution, id: execution.executionId })),
+        readLocalResultNavItems,
+      );
     },
   });
 

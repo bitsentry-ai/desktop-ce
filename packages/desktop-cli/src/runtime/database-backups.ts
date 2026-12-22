@@ -1,5 +1,6 @@
 import path from 'path'
-import { access, copyFile, mkdir, readdir, stat, unlink } from 'fs/promises'
+import { chmod, mkdir, readdir, rename, rm, stat, unlink } from 'fs/promises'
+import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import log from './cli-log.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
 
@@ -17,21 +18,12 @@ function getTimestampSuffix(): string {
   return new Date().toISOString().replace(/[:.]/g, '-')
 }
 
-async function pathExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath)
-    return true
-  } catch {
-    return false
-  }
-}
-
 async function pruneBackupSnapshots(backupDir: string): Promise<void> {
   const names = await readdir(backupDir)
   const snapshots = (
     await Promise.all(
       names
-        .filter((name) => name.endsWith('.sqlite'))
+        .filter((name) => name.includes('.sqlite'))
         .map(async (name) => {
           const fullPath = path.join(backupDir, name)
           const fileStat = await stat(fullPath)
@@ -44,11 +36,20 @@ async function pruneBackupSnapshots(backupDir: string): Promise<void> {
   await Promise.all(stale.map((snapshot) => unlink(snapshot.fullPath)))
 }
 
-export async function createDatabaseSnapshot(databasePath: string): Promise<string | null> {
-  if (!(await pathExists(databasePath))) {
-    return null
+/** Copies the open database, and gives the copy its real name only once it is complete. */
+async function copyOpenDatabase(client: DbClient, destination: string): Promise<void> {
+  const partialPath = `${destination}.partial`
+  try {
+    await client.$backup(partialPath)
+    await chmod(partialPath, 0o600)
+    await rename(partialPath, destination)
+  } catch (error) {
+    await rm(partialPath, { force: true })
+    throw error
   }
+}
 
+export async function createDatabaseSnapshot(client: DbClient): Promise<string> {
   const backupDir = getBackupDirectory()
   await mkdir(backupDir, { recursive: true })
 
@@ -56,16 +57,29 @@ export async function createDatabaseSnapshot(databasePath: string): Promise<stri
     backupDir,
     `bitsentry-${getTimestampSuffix()}.sqlite`,
   )
-  await copyFile(databasePath, backupPath)
+  await copyOpenDatabase(client, backupPath)
   await pruneBackupSnapshots(backupDir)
   log.info(`[database] Created backup snapshot: ${backupPath}`)
   return backupPath
 }
 
+/**
+ * Moves a snapshot to `databasePath` and closes `client`. Returns where the replaced
+ * database is kept. A complete database is at `databasePath` at every moment.
+ */
 export async function restoreDatabaseSnapshot(
+  client: DbClient,
   backupPath: string,
   databasePath: string,
-): Promise<void> {
-  await copyFile(backupPath, databasePath)
-  log.warn(`[database] Restored database from snapshot: ${backupPath}`)
+): Promise<string> {
+  // Fails while another process has the database open, and folds the write-ahead log into the one file.
+  await client.$executeRawUnsafe('PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE; COMMIT')
+  const keptPath = `${databasePath}.before-restore-${getTimestampSuffix()}`
+  await copyOpenDatabase(client, keptPath)
+  // Windows cannot replace an open file. Elsewhere the lock keeps other processes out until the swap is done.
+  if (process.platform === 'win32') await client.$disconnect()
+  await rename(backupPath, databasePath)
+  await client.$disconnect()
+  log.warn(`[database] Restored database from snapshot: ${backupPath}. Kept the replaced database: ${keptPath}`)
+  return keptPath
 }

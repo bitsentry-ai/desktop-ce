@@ -1,9 +1,10 @@
 import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
 import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
+import { existsSync } from 'node:fs'
 import { mkdir } from 'fs/promises'
 import path from 'path'
-import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import { DatabaseUnavailableError, DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import {
   createDatabaseSnapshot,
   isDatabaseBackupEnabled,
@@ -14,6 +15,8 @@ import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
 const DATABASE_SCHEMA_VERSION = 21
+const DATABASE_LOCK_WAIT_MS = 30_000
+const DATABASE_LOCK_RETRY_DELAY_MS = 100
 
 export type DesktopDatabaseRuntimeSeeders = {
   seedDefaults(client: DbClient): Promise<void>
@@ -61,8 +64,27 @@ async function purgeFailedRunbookAuthoringAttempts(): Promise<void> {
   `)
 }
 
+/**
+ * The last process to close the database locks everyone else out until its
+ * checkpoint is on disk. On a slow disk that outlasts SQLite's own 5 second
+ * wait, so keep trying. Nothing has been read or written yet, so it is safe.
+ */
+async function openWriteAheadLog(client: DbClient): Promise<void> {
+  const deadline = Date.now() + DATABASE_LOCK_WAIT_MS
+  for (;;) {
+    try {
+      // The short wait keeps the window responsive: SQLite blocks this thread while it waits.
+      await client.$executeRawUnsafe('PRAGMA busy_timeout = 100; PRAGMA journal_mode = WAL')
+      return
+    } catch (error) {
+      if (!(error instanceof DatabaseUnavailableError) || error.code !== 'database_busy' || Date.now() >= deadline) throw error
+    }
+    await new Promise((resolve) => setTimeout(resolve, DATABASE_LOCK_RETRY_DELAY_MS))
+  }
+}
+
 async function applyConnectionPragmas(client: DbClient): Promise<void> {
-  await client.$executeRawUnsafe('PRAGMA journal_mode = WAL')
+  await openWriteAheadLog(client)
   // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
   // syncs at checkpoints; it cannot corrupt the database and an app crash loses nothing.
   await client.$executeRawUnsafe('PRAGMA synchronous = NORMAL')
@@ -81,10 +103,7 @@ export async function initializeDatabase(): Promise<DbClient> {
   const databasePath = getDatabasePath()
   const databaseUrl = getDatabaseUrl()
   await mkdir(path.dirname(databasePath), { recursive: true })
-  let backupPath: string | null = null
-  if (isDatabaseBackupEnabled()) {
-    backupPath = await createDatabaseSnapshot(databasePath)
-  }
+  const backupWanted = isDatabaseBackupEnabled() && existsSync(databasePath)
   log.info('[database] Initializing SQLite', { databasePath })
 
   db = new DbClient({
@@ -97,40 +116,53 @@ export async function initializeDatabase(): Promise<DbClient> {
 
     await applyConnectionPragmas(db)
 
-    await runMigrations()
+    const backupPath = backupWanted ? await createDatabaseSnapshot(db) : null
+    try {
+      await runMigrations()
+    } catch (error) {
+      if (backupPath === null || !isMigrationFailure(error)) throw error
+      throw await restoreAfterFailedMigration(db, error, backupPath, databasePath)
+    }
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
   } catch (error) {
     log.error('[database] Initialization failed:', error)
-    if (backupPath !== null) {
-      try {
-        await getDb().$disconnect()
-        await restoreDatabaseSnapshot(backupPath, databasePath)
-        db = new DbClient({
-          datasources: { db: { url: databaseUrl } },
-        })
-        await getDb().$connect()
-        await applyConnectionPragmas(getDb())
-        await assertDatabaseIntegrity()
-        log.warn('[database] Recovery path executed after failed migration')
-      } catch (restoreError) {
-        log.error('[database] Failed to restore snapshot:', restoreError)
-      }
-    }
-    if (db !== null) {
-      try {
-        await db.$disconnect()
-      } catch (disconnectError) {
-        log.warn('[database] Failed to close SQLite after initialization failure:', disconnectError)
-      } finally {
-        db = null
-      }
+    try {
+      await db.$disconnect()
+    } catch (disconnectError) {
+      log.warn('[database] Failed to close SQLite after initialization failure:', disconnectError)
+    } finally {
+      db = null
     }
     throw error
   }
 
   return db
+}
+
+/**
+ * Only a migration whose own SQL went wrong. An older copy does not help against
+ * a lock, a full or broken disk, a missing permission or a locked keychain.
+ */
+function isMigrationFailure(error: unknown): error is Error {
+  return error instanceof Error && 'code' in error && /^SQLITE_(ERROR|CONSTRAINT|MISMATCH)/.test(String(error.code))
+}
+
+async function restoreAfterFailedMigration(
+  client: DbClient,
+  cause: Error,
+  backupPath: string,
+  databasePath: string,
+): Promise<Error> {
+  const failed = 'The local database could not be updated for this version.'
+  try {
+    const keptPath = await restoreDatabaseSnapshot(client, backupPath, databasePath)
+    return new Error(`${failed} The copy from before this start was put back. The database it replaced is kept at ${keptPath}. Go back to the BitSentry version you used before.`, { cause })
+  } catch (restoreError) {
+    log.error('[database] Failed to restore snapshot:', restoreError)
+    return new Error(`${failed} It was left as it is. A copy from before this start is at ${backupPath}. Go back to the BitSentry version you used before.`, { cause })
+  }
 }
 
 async function startDatabaseWorker(client: DbClient): Promise<void> {
@@ -139,16 +171,6 @@ async function startDatabaseWorker(client: DbClient): Promise<void> {
   } catch (error) {
     // Checkpoints and thread reads then stay on the main connection.
     log.warn('[database] SQLite worker unavailable:', error)
-  }
-}
-
-async function assertDatabaseIntegrity(): Promise<void> {
-  const rows = await getDb().$queryRawUnsafe<{ integrity_check?: string }>(
-    'PRAGMA integrity_check(1)',
-  )
-  const result = rows[0]?.integrity_check
-  if (result !== 'ok') {
-    throw new Error(`SQLite integrity check failed: ${result ?? 'unknown result'}`)
   }
 }
 
@@ -238,8 +260,9 @@ async function migrateCoreSchema(): Promise<void> {
     for (const col of settingAlterColumns) {
       try {
         await getDb().$executeRawUnsafe(col.sql)
-      } catch {
+      } catch (error) {
         // Column already exists — ignore duplicate column errors
+        if (error instanceof DatabaseUnavailableError) throw error
       }
     }
 
@@ -679,26 +702,30 @@ async function migrateInvestigationRecordSchema(): Promise<void> {
 }
 
 async function migrateCompactExternalSourcePayloads(appliedVersions: Set<number>): Promise<void> {
-    if (!appliedVersions.has(15)) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "ErrorIssue"
-        SET
-          "metadata" = CASE
-            WHEN "metadata" IS NULL OR trim("metadata") = '' THEN NULL
-            WHEN json_valid("metadata") AND json_type("metadata", '$.metadata') = 'object'
-              THEN json_extract("metadata", '$.metadata')
-            ELSE NULL
-          END,
-          "additionalMetadata" = NULL
-      `)
-      await getDb().$executeRawUnsafe(`
-        UPDATE "ErrorEvent"
-        SET "additionalMetadata" = NULL
-        WHERE "additionalMetadata" IS NOT NULL
-      `)
-      await markMigrationApplied(15, 'compact_external_source_payloads')
-    }
+  if (appliedVersions.has(15)) return
+  // Running this twice would clear the metadata, so it must commit together with its ledger entry.
+  await getDb().$transaction(async () => {
+    if ((await getAppliedMigrationVersions()).has(15)) return
+    await getDb().$executeRawUnsafe(`
+      UPDATE "ErrorIssue"
+      SET
+        "metadata" = CASE
+          WHEN "metadata" IS NULL OR trim("metadata") = '' THEN NULL
+          WHEN json_valid("metadata") AND json_type("metadata", '$.metadata') = 'object'
+            THEN json_extract("metadata", '$.metadata')
+          ELSE NULL
+        END,
+        "additionalMetadata" = NULL
+    `)
+    await getDb().$executeRawUnsafe(`
+      UPDATE "ErrorEvent"
+      SET "additionalMetadata" = NULL
+      WHERE "additionalMetadata" IS NOT NULL
+    `)
+    await markMigrationApplied(15, 'compact_external_source_payloads')
+  })
 }
+
 const BASE_MIGRATIONS = [
   [1, 'baseline_core_schema'],
   [2, 'telemetry_diagnosis_cve_schema'],

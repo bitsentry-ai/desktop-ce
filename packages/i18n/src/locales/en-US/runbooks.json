@@ -417,5 +417,6 @@
   "runbooks.results.startedAt": "Started {{time}}",
   "runbooks.triggers.startedBy": "Started by trigger {{name}}",
   "runbooks.results.cancelNoExecutionId": "This run cannot be cancelled because its execution ID is missing. Nothing was stopped.",
-  "runbooks.results.cancelFailed": "Could not cancel this run. It may still be running."
+  "runbooks.results.cancelFailed": "Could not cancel this run. It may still be running.",
+  "runbooks.runbook.runNotStarted": "The runbook did not start"
 }

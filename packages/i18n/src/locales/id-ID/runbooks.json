@@ -417,5 +417,6 @@
   "runbooks.results.startedAt": "Dimulai {{time}}",
   "runbooks.triggers.startedBy": "Dimulai oleh pemicu {{name}}",
   "runbooks.results.cancelNoExecutionId": "Proses ini tidak dapat dibatalkan karena ID eksekusinya tidak ada. Tidak ada yang dihentikan.",
-  "runbooks.results.cancelFailed": "Tidak dapat membatalkan proses ini. Mungkin masih berjalan."
+  "runbooks.results.cancelFailed": "Tidak dapat membatalkan proses ini. Mungkin masih berjalan.",
+  "runbooks.runbook.runNotStarted": "Runbook tidak dimulai"
 }

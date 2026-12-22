@@ -417,5 +417,6 @@
   "runbooks.results.startedAt": "开始于 {{time}}",
   "runbooks.triggers.startedBy": "由触发器 {{name}} 启动",
   "runbooks.results.cancelNoExecutionId": "无法取消此次运行，因为缺少执行 ID。没有停止任何内容。",
-  "runbooks.results.cancelFailed": "无法取消此次运行。它可能仍在运行。"
+  "runbooks.results.cancelFailed": "无法取消此次运行。它可能仍在运行。",
+  "runbooks.runbook.runNotStarted": "运行手册未启动"
 }
