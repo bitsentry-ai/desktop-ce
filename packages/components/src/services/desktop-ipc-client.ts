@@ -167,6 +167,7 @@ const TRACKED_IPC_ACTIONS: readonly DesktopRpcChannel[] = [
   "agent:rejectRunbookAuthoringProposal",
   "agent:requestRunbookAuthoringRevision",
   "agent:restoreRunbookAuthoringProposal",
+  "agent:decideRunbookRun",
   "errorSources:triggerSync",
   "settings:updateGeneral",
   "settings:updateSecurity",

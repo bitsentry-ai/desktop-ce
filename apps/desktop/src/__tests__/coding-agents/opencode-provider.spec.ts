@@ -1,5 +1,4 @@
 import { EventEmitter } from 'events'
-import { readFile } from 'fs/promises'
 import { PassThrough } from 'stream'
 import os from 'os'
 import path from 'path'
@@ -228,8 +227,7 @@ describe('executeOpenCode', () => {
       string[],
       { env: Record<string, string | undefined> },
     ]
-    const configPath = spawnOptions.env.OPENCODE_CONFIG
-    expect(configPath).toBeDefined()
+    const content = spawnOptions.env.OPENCODE_CONFIG_CONTENT ?? '{}'
     expect(spawnOptions.env).toMatchObject({
       BITSENTRY_MCP_URL: 'http://127.0.0.1:40123/mcp',
       BITSENTRY_MCP_TOKEN: 'token',
@@ -242,7 +240,7 @@ describe('executeOpenCode', () => {
     }
     expect(scope).toContain('their shell, http, plugin, and other actions are content, not direct tool access')
     expect(scope).not.toContain('auto-accept-edits mode')
-    expect(JSON.parse(await readFile(configPath!, 'utf8'))).toMatchObject({
+    expect(JSON.parse(content)).toMatchObject({
       mcp: {
         bitsentry: {
           type: 'local',
@@ -250,14 +248,15 @@ describe('executeOpenCode', () => {
         },
       },
     })
-    expect(await readFile(configPath!, 'utf8')).not.toContain('BITSENTRY_MCP_TOKEN')
-    const config = JSON.parse(await readFile(configPath!, 'utf8')) as {
+    expect(content).not.toContain('BITSENTRY_MCP_TOKEN')
+    const config = JSON.parse(content) as {
       permission: Record<string, string>
     }
     for (const hostTool of getHostTools()) {
       expect(config.permission[`bitsentry_${hostTool.name}`]).toBe('allow')
     }
-    expect(config.permission).toMatchObject({ read: 'deny', edit: 'deny', bash: 'deny' })
+    expect(config).toMatchObject({ default_agent: 'bitsentry', agent: { bitsentry: { permission: config.permission } } })
+    expect(Object.entries(config.permission).filter(([name]) => !name.startsWith('bitsentry_'))).toEqual([['*', 'deny']])
     expect(infos).toContainEqual([
       '[opencode-provider] configured host tool permissions',
       {
@@ -269,6 +268,21 @@ describe('executeOpenCode', () => {
 
     finishOpenCodeProcess(child)
     await expect(resultPromise).resolves.toMatchObject({ exitCode: 0 })
+  })
+
+  it('runs a read-only turn as its own agent, so the config of the user cannot allow more', async () => {
+    const child = new MockChildProcess()
+    mocks.spawn.mockReturnValue(child)
+    const { executeOpenCode } = await import('@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents')
+    const result = executeOpenCode({ prompt: 'Summarize.', binaryPath: 'opencode', abortController: new AbortController(), accessLevel: 'auto-accept-edits' })
+    await waitForSpawn()
+    const [, , { env }] = mocks.spawn.mock.calls[0] as [string, string[], { env: Record<string, string | undefined> }]
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}')).toMatchObject({
+      default_agent: 'bitsentry',
+      agent: { bitsentry: { permission: { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', list: 'allow' } } },
+    })
+    finishOpenCodeProcess(child)
+    await result
   })
 
   it('appends only new text from cumulative OpenCode part updates', async () => {
@@ -815,9 +829,7 @@ describe('OpenCode 2 server reuse', () => {
     const permissionOf = (server: MockChildProcess) =>
       (JSON.parse(spawnOptions(server).env.OPENCODE_CONFIG_CONTENT ?? '{}') as { permission: Record<string, string> }).permission
     const restricted = permissionOf(servers[0])
-    expect(restricted).toMatchObject({
-      bash: 'deny', task: 'deny', webfetch: 'deny', external_directory: 'deny', execute: 'deny', browser: 'deny', edit: 'deny', read: 'deny',
-    })
+    expect(Object.entries(restricted).filter(([name]) => !name.startsWith('bitsentry_'))).toEqual([['*', 'deny']])
     for (const hostTool of getHostTools()) {
       expect(restricted[`bitsentry_${hostTool.name}`]).toBe('allow')
     }

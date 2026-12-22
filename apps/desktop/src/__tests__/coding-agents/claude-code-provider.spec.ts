@@ -560,7 +560,7 @@ describe('executeClaudeCode', () => {
     const { executeClaudeCode } = await loadClaudeCodeProvider()
 
     await executeClaudeCode({
-      prompt: 'Edit safely',
+      prompt: 'Read only',
       binaryPath: 'claude',
       abortController: new AbortController(),
       accessLevel: 'auto-accept-edits',
@@ -577,9 +577,11 @@ describe('executeClaudeCode', () => {
     const fullAccessOptions = getQueryOptions(1)
 
     expect(autoAcceptOptions).toMatchObject({
-      permissionMode: 'acceptEdits',
+      tools: ['Read', 'Glob', 'Grep', 'LS'],
+      allowedTools: ['Read', 'Glob', 'Grep', 'LS'],
       includePartialMessages: true,
     })
+    expect(autoAcceptOptions.permissionMode).toBeUndefined()
     expect(autoAcceptOptions.allowDangerouslySkipPermissions).toBeUndefined()
 
     expect(fullAccessOptions).toMatchObject({
