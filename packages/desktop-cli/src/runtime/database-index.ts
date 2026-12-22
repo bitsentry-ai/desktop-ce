@@ -2,19 +2,25 @@ import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
 import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
 import { existsSync, statSync } from 'node:fs'
-import { mkdir } from 'fs/promises'
+import { mkdir, unlink } from 'fs/promises'
 import path from 'path'
 import { DatabaseUnavailableError, DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import type { RunbookSecretVault } from '@bitsentry-ce/core/features/runbooks'
 import {
   createDatabaseSnapshot,
   isDatabaseBackupEnabled,
+  listDatabaseCopies,
   restoreDatabaseSnapshot,
 } from './database-backups.js'
 import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
+import { clearWindowStorage } from './electron-app.js'
+import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
+import { getRuntimeUserDataPath } from './runtime-paths.js'
+import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSecrets.js'
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 21
+const DATABASE_SCHEMA_VERSION = 23
 const DATABASE_LOCK_WAIT_MS = 30_000
 const DATABASE_LOCK_RETRY_DELAY_MS = 100
 
@@ -102,6 +108,7 @@ export async function initializeDatabase(): Promise<DbClient> {
 
   try {
     db = await openDatabase(databasePath)
+    db.secretVault = new LocalPluginCredentialsStore(getRuntimeUserDataPath())
     log.info('[database] Connected to SQLite')
 
     // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
@@ -117,11 +124,12 @@ export async function initializeDatabase(): Promise<DbClient> {
 
     const backupPath = backupWanted ? await createDatabaseSnapshot(db) : null
     try {
-      await runMigrations()
+      await runMigrations(db, db.secretVault)
     } catch (error) {
       if (backupPath === null || !isMigrationFailure(error)) throw error
       throw await restoreAfterFailedMigration(db, error, backupPath, databasePath)
     }
+    if ((await getAppliedMigrationVersions()).has(22)) db.clearWindowStorage = clearWindowStorage
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
@@ -713,7 +721,36 @@ async function addColumnIfMissing(
   }
 }
 
-async function runMigrations(): Promise<void> {
+async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
+  try {
+    await sealStoredRunbookSecrets(client, vault)
+    await eraseFreePages(client)
+    for (const copy of await listDatabaseCopies(getDatabasePath())) {
+      const backup = new DbClient({ datasources: { db: { url: copy } } })
+      let damaged = false
+      try {
+        await sealStoredRunbookSecrets(backup, vault)
+        await eraseFreePages(backup)
+      } catch (error) {
+        if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
+        damaged = true
+      } finally {
+        await backup.$disconnect()
+      }
+      if (damaged) {
+        await unlink(copy)
+        log.warn('[database] Removed a damaged copy, because nobody can restore it:', copy)
+      }
+    }
+    await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
+  } catch (error) {
+    // Without a key store, or while another process reads the database, the old data stays as it is and the next start
+    // tries again. Until then a run that needs one of these secrets stops and says why.
+    log.warn('[database] Runbook secrets are not sealed yet:', error)
+  }
+}
+
+async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await ensureMigrationLedger()
   const appliedVersions = await getAppliedMigrationVersions()
   if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
@@ -757,6 +794,7 @@ async function runMigrations(): Promise<void> {
       await purgeFailedRunbookAuthoringAttempts()
       await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
+    await sealRunbookSecrets(client, vault)
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')

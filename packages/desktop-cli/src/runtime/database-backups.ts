@@ -1,4 +1,5 @@
 import path from 'path'
+import { existsSync } from 'node:fs'
 import { chmod, mkdir, readdir, rename, rm } from 'fs/promises'
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import log from './cli-log.js'
@@ -16,6 +17,16 @@ export function isDatabaseBackupEnabled(): boolean {
 
 function getTimestampSuffix(): string {
   return `${new Date().toISOString().replace(/[:.]/g, '-')}-${String(process.pid)}`
+}
+
+/** Every copy that this app made of the database: its backups, and the databases that a backup replaced. */
+export async function listDatabaseCopies(databasePath: string): Promise<string[]> {
+  const listFiles = async (directory: string, name: RegExp) =>
+    (existsSync(directory) ? await readdir(directory) : []).filter((file) => name.test(file)).map((file) => path.join(directory, file))
+  return [
+    ...await listFiles(getBackupDirectory(), /\.sqlite(\.partial)?$/),
+    ...await listFiles(path.dirname(databasePath), /\.before-restore-[\dTZ-]+(\.partial)?$/),
+  ]
 }
 
 async function pruneBackupSnapshots(backupDir: string, newest: string): Promise<void> {

@@ -229,6 +229,7 @@ describe("DesktopStateBootstrap", () => {
       runbooks: [{ id: "local-runbook" }],
       results: [{ id: "existing-result", runbookTitle: "Old" }],
       resultTraces: { "existing-result": { execution: null } },
+      windowStorage: {},
     });
     expect(JSON.parse(localStorage.getItem("bitsentry_runbooks") ?? "[]")).toEqual(
       [{ id: "server-runbook" }],

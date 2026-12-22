@@ -38,6 +38,12 @@ export function tryGetElectronApp(): ElectronAppLike | null {
   return null
 }
 
+export async function clearWindowStorage(): Promise<void> {
+  const runtimeRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
+  const { session } = runtimeRequire('electron') as typeof import('electron')
+  await session.defaultSession.clearStorageData({ storages: ['localstorage'] })
+}
+
 export function getRuntimeAppVersion(fallback = '0.0.0'): string {
   const electronApp = tryGetElectronApp()
   if (electronApp !== null) {

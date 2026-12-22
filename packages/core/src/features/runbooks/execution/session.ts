@@ -37,6 +37,7 @@ export interface CreateExecutionSessionStateInput {
   parameterDefinitions: Iterable<Pick<RunbookActionParameter, "key" | "secure">>;
   globals: Record<string, string>;
   globalDefinitions: Iterable<SecureValueDefinitionLike>;
+  loginSecrets?: readonly string[];
 }
 
 export interface ExecutionSessionStateLike {
@@ -63,8 +64,11 @@ function collectSecureValueKeysFromDefinitions(
   return secureKeys;
 }
 
-function buildDerivedSecureValues(value: string): string[] {
-  const derived = new Set<string>();
+/** The other forms in which a secret can stand in output: in a URL, a shell command or JSON. */
+export function buildDerivedSecureValues(value: string): string[] {
+  const inJson = JSON.stringify(value).slice(1, -1);
+  // A result can hold JSON as text inside other JSON.
+  const derived = new Set([inJson, JSON.stringify(inJson).slice(1, -1)]);
 
   for (const encode of [encodeURIComponent, encodeURI]) {
     try {
@@ -81,47 +85,18 @@ function buildDerivedSecureValues(value: string): string[] {
     derived.add(value.replace(/'/g, "'\"'\"'"));
   }
 
+  derived.delete(value);
   return [...derived];
 }
 
 function buildSecureValueDescriptors(
-  secureParameterKeys: Set<string>,
-  parameterValues: ExecutionParameterValues,
-  secureGlobalKeys: Set<string>,
-  globals: Record<string, string>,
+  namespace: SecureValueDescriptor["namespace"],
+  entries: Iterable<readonly [key: string, value: string | undefined]>,
 ): SecureValueDescriptor[] {
-  return [
-    ...[...secureParameterKeys].flatMap((key) => {
-      const value = parameterValues[key];
-      if (typeof value !== "string" || value.length === 0) {
-        return [];
-      }
-
-      return [
-        {
-          key,
-          namespace: "params",
-          value,
-          derivedValues: buildDerivedSecureValues(value),
-        } satisfies SecureValueDescriptor,
-      ];
-    }),
-    ...[...secureGlobalKeys].flatMap((key) => {
-      const value = globals[key];
-      if (typeof value !== "string" || value.length === 0) {
-        return [];
-      }
-
-      return [
-        {
-          key,
-          namespace: "globals",
-          value,
-          derivedValues: buildDerivedSecureValues(value),
-        } satisfies SecureValueDescriptor,
-      ];
-    }),
-  ];
+  return [...entries].flatMap(([key, value]) => {
+    if (value === undefined || value.length === 0) return [];
+    return [{ key, namespace, value, derivedValues: buildDerivedSecureValues(value) }];
+  });
 }
 
 function redactParameterValues(
@@ -225,14 +200,11 @@ export function createExecutionSessionState(
   const secureGlobalKeys = collectSecureValueKeysFromDefinitions(
     input.globalDefinitions,
   );
-  const redactor = new SecureRedactor(
-    buildSecureValueDescriptors(
-      secureParameterKeys,
-      input.parameterValues,
-      secureGlobalKeys,
-      input.globals,
-    ),
-  );
+  const redactor = new SecureRedactor([
+    ...buildSecureValueDescriptors("params", [...secureParameterKeys].map((key) => [key, input.parameterValues[key]])),
+    ...buildSecureValueDescriptors("globals", [...secureGlobalKeys].map((key) => [key, input.globals[key]])),
+    ...buildSecureValueDescriptors("custom", (input.loginSecrets ?? []).map((value) => ["login", value])),
+  ]);
   const redactedParameterValues = redactParameterValues(
     input.parameterValues,
     secureParameterKeys,

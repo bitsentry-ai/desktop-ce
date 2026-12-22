@@ -10,10 +10,11 @@ export type DesktopDatabaseSeedingOptions = {
   }
 }
 
+// Must not try to add a setting that exists: the database takes that as an older version and refuses it.
 const SEED_DEFAULT_SETTING_SQL = `
   INSERT INTO "Setting" ("key", "value", "type", "createdAt", "updatedAt")
-  VALUES (?, ?, 'string', ?, ?)
-  ON CONFLICT ("key") DO NOTHING
+  SELECT ?, ?, 'string', ?, ?
+  WHERE NOT EXISTS (SELECT 1 FROM "Setting" WHERE "key" = ?)
 `
 
 export function createDesktopDatabaseSeeders(options: DesktopDatabaseSeedingOptions){
@@ -22,7 +23,7 @@ export function createDesktopDatabaseSeeders(options: DesktopDatabaseSeedingOpti
   async function seedDefaults(client: DesktopDatabaseSeedClient): Promise<void> {
     try {
       const now = new Date().toISOString()
-      await client.$executeRaw(SEED_DEFAULT_SETTING_SQL, 'llm.provider', options.defaultLlmProvider, now, now)
+      await client.$executeRaw(SEED_DEFAULT_SETTING_SQL, 'llm.provider', options.defaultLlmProvider, now, now, 'llm.provider')
       logger.info('[database] Default seed data ensured')
     } catch (error) {
       logger.error('[database] Failed to seed defaults:', error)

@@ -8,6 +8,7 @@ import {
   mirrorRunbookExecutionEvent,
   readStoredRunHistory,
   replaceRunbookResultHistory,
+  RESULT_STORAGE_KEYS,
   subscribeToRunbookResultsUpdated,
   type StoredRunHistory,
 } from "../runbook/executionEvents";
@@ -22,6 +23,8 @@ type ExecutionSnapshotRecord = RunbookExecutionRecord;
 
 interface DesktopProductStateSnapshot extends StoredRunHistory {
   runbooks: unknown[];
+  /** The window's other settings. The app sends them back when it emptied the storage files. */
+  windowStorage?: Record<string, string>;
 }
 
 interface RunbookExecutionEvent {
@@ -78,6 +81,13 @@ function scheduleDesktopStateSync(timerRef: RefObject<number | null>, action: ()
       console.error("[desktop-state] sync failed:", error);
     });
   }, 150);
+}
+
+/** The database has all of these. Desktop never reads the chats here, and old ones can hold a login. */
+const NOT_SETTINGS = new Set([RUNBOOKS_KEY, ...RESULT_STORAGE_KEYS, "bitsentry_incidents", "bitsentry_incident_messages"]);
+
+function readWindowSettings(): Record<string, string> {
+  return Object.fromEntries(Object.entries(localStorage as Record<string, string>).filter(([key]) => !NOT_SETTINGS.has(key)));
 }
 
 function recordRunbookExecutionForAnalytics(runbookId: string) {
@@ -220,8 +230,10 @@ export function installDesktopState({
       const snapshot = await ipcInvoke<DesktopProductStateSnapshot>("desktopState:bootstrap", {
         runbooks: loadJson(RUNBOOKS_KEY, []),
         ...readStoredRunHistory(),
+        windowStorage: readWindowSettings(),
       });
       if (active) {
+        for (const [key, value] of Object.entries(snapshot.windowStorage ?? {})) localStorage.setItem(key, value);
         saveJson(RUNBOOKS_KEY, snapshot.runbooks);
         replaceRunbookResultHistory(snapshot);
       }

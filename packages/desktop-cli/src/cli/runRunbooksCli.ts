@@ -583,6 +583,7 @@ async function handleExportCommand({
     throw new Error('At least one --runbook-id is required for export')
   }
 
+  process.stderr.write('Logins and secret values are not in the export. Type them again after you import it.\n')
   const includeGlobals = parseBooleanFlag(args, 'include-globals')
   const outputPath = getFlag(args, 'output')
   if (outputPath !== undefined && outputPath !== '') {

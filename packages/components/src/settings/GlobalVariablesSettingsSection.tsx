@@ -82,6 +82,9 @@ function validateDraft(
     return t("common.globalVariablesSettingsSection.variableAlreadyExists", { key });
   }
   const current = currentId === undefined ? undefined : globals.find((item) => item.id === currentId);
+  if (draft.secure && current?.secure !== true && draft.value?.trim() === "") {
+    return t("common.globalVariablesSettingsSection.secretIsRequired");
+  }
   if (current !== undefined && (current.secure === true) !== draft.secure && draft.value === undefined) {
     return t("common.globalVariablesSettingsSection.enterReplacementValue");
   }
