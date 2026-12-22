@@ -94,11 +94,11 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
 }
 
 /** Replaces every step login in a text, also in JSON that stands as text inside other JSON. An AI can write one as an object. */
-function replaceLogins(text: string, replace: (login: unknown) => unknown): string {
+function replaceLogins(text: string, replace: (login: JsonValue) => JsonValue | undefined): string {
   if (!text.includes("pluginAuth")) return text;
-  const parsed = safeJsonParse<unknown>(text, null);
+  const parsed = safeJsonParse<JsonValue>(text, null);
   if (parsed === null) return text;
-  return JSON.stringify(parsed, (key, value: unknown) => {
+  return JSON.stringify(parsed, (key, value: JsonValue) => {
     if (key === "pluginAuth") return replace(value);
     return typeof value === "string" ? replaceLogins(value, replace) : value;
   });
@@ -118,7 +118,10 @@ export async function sealLoginsIn(
   sealed = new Map<string, string | undefined>(),
 ): Promise<string> {
   const logins = new Set<string>();
-  replaceLogins(json, (login) => { if (typeof login === "string") logins.add(login); return login; });
+  replaceLogins(json, (login) => {
+    if (typeof login === "string") logins.add(login);
+    return login;
+  });
   for (const login of logins) {
     if (!sealed.has(login)) sealed.set(login, await sealLogin(vault, login));
   }

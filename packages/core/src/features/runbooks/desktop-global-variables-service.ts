@@ -229,7 +229,7 @@ export class DesktopGlobalVariablesService {
   }
 
   /** The values for one run. A secret that cannot be opened stops only the runbooks that use it. */
-  async loadResolvedGlobals(runbook?: unknown): Promise<{
+  async loadResolvedGlobals(runbook: unknown = ''): Promise<{
     values: Record<string, string>
     definitions: ResolvedGlobalDefinition[]
     secureKeys: Set<string>
@@ -245,13 +245,17 @@ export class DesktopGlobalVariablesService {
       const secure = row.secure === true
       const value = rowString(row.value)
       definitions.push(toResolvedGlobalDefinition(key, row, secure))
-      if (secure) secureKeys.add(key)
+      if (!secure) {
+        if (value !== undefined) values[key] = value
+        continue
+      }
+      secureKeys.add(key)
       try {
-        if (secure && !hasText(value)) throw new Error(EMPTY_SECRET)
-        if (value !== undefined) values[key] = secure ? await openSecret(this.db.secretVault, value) : value
+        if (!hasText(value)) throw new Error(EMPTY_SECRET)
+        values[key] = await openSecret(this.db.secretVault, value)
       } catch (cause) {
         const reference = new RegExp(`globals\\.${key.replaceAll('.', '\\.')}(?![\\w.-])`)
-        if (reference.test(JSON.stringify(runbook ?? ''))) throw new Error(`Global variable "${key}": ${(cause as Error).message}`, { cause })
+        if (reference.test(JSON.stringify(runbook))) throw new Error(`Global variable "${key}": ${(cause as Error).message}`, { cause })
       }
     }
     return { values, definitions, secureKeys }
