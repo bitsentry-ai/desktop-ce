@@ -1,5 +1,6 @@
+import { getSharedI18nInstance } from "@bitsentry-ce/i18n";
 import { getActionMeta } from "./actionHelpers";
-import type { RuntimeParameterDefinition } from "./types";
+import type { RuntimeParameterDefinition, TranslationFn } from "./types";
 import type {
   RunbookActionParameter,
   RunbookActionRecord,
@@ -16,25 +17,24 @@ const DEFAULT_IDLE_TIMEOUT_MINUTES = 30;
 const MIN_DESCRIPTION_LENGTH = 20;
 const MIN_TITLE_LENGTH = 5;
 
-export function getRunbookMetadataIssues(runbook: RunbookRecord){
+export function getRunbookMetadataIssues(runbook: RunbookRecord, t: TranslationFn = getSharedI18nInstance().t) {
   const title = runbook.title.trim();
   const description = runbook.description.trim();
 
   let titleIssue: string | null = null;
   if (title.length === 0) {
-    titleIssue = "Title is empty.";
+    titleIssue = t("runbooks.runbook.titleIsEmpty");
   } else if (DEFAULT_RUNBOOK_TITLES.has(title)) {
-    titleIssue =
-      "Title is still the default. Give the runbook a descriptive name.";
+    titleIssue = t("runbooks.runbook.titleIsDefault");
   } else if (title.length < MIN_TITLE_LENGTH) {
-    titleIssue = "Title is too short to identify the runbook clearly.";
+    titleIssue = t("runbooks.runbook.titleTooShort");
   }
 
   let descriptionIssue: string | null = null;
   if (description.length === 0) {
-    descriptionIssue = "Description is empty.";
+    descriptionIssue = t("runbooks.runbook.descriptionIsEmpty");
   } else if (description.length < MIN_DESCRIPTION_LENGTH) {
-    descriptionIssue = `Description is too short (less than ${String(MIN_DESCRIPTION_LENGTH)} characters). The bot may not match it correctly.`;
+    descriptionIssue = t("runbooks.runbook.descriptionTooShort", { count: MIN_DESCRIPTION_LENGTH });
   }
 
   return { titleIssue, descriptionIssue };

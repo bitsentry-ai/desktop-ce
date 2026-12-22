@@ -68,8 +68,7 @@ export function RunbookExternalSourceActionFields({
           </option>
           {isMissingErrorSource && (
             <option value={MISSING_SOURCE_SELECT_VALUE}>
-              {t("runbooks.runbook.missingSource")}
-              {action.sourceId?.slice(0, 8)})
+              {t("runbooks.runbook.missingSource", { id: (action.sourceId ?? "").slice(0, 8) })}
             </option>
           )}
           {errorSourceOptions.map((source) => (

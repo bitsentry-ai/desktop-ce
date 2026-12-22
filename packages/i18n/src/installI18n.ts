@@ -87,9 +87,10 @@ export function installI18n({ locale, detectLocale = true, loadResources }: Loca
     ready = true;
     listeners.forEach((notify) => { notify(); });
   }
-  void load();
+  const loaded = load();
   return {
     instance,
+    loaded,
     getSnapshot: () => ready,
     subscribe: (notify: () => void) => {
       listeners.add(notify);

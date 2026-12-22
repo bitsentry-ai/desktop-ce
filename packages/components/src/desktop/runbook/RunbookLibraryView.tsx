@@ -1,5 +1,6 @@
 import { BookOpen, Download, History, SquarePen, Upload } from "../../icons";
 import DashboardLayout from "../../layout/DashboardLayout";
+import { shortRelativeTime } from "../../page/short-relative-time";
 import type { RunbookRecord } from "../../services";
 import { Button } from "../../ui/button";
 import {
@@ -18,16 +19,6 @@ import { cn } from "../../lib/utils";
  */
 const ROW_ACTION_QUIET_CLASS =
   "border-border bg-transparent text-foreground/70 hover:bg-muted hover:text-foreground focus-visible:text-foreground";
-
-function formatRelativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const minutes = Math.floor(diff / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${String(minutes)}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${String(hours)}h ago`;
-  return `${String(Math.floor(hours / 24))}d ago`;
-}
 
 type RunbookLibraryViewProps = {
   loading: boolean;
@@ -92,7 +83,7 @@ export function RunbookLibraryView({
                   </span>
                   <span>
                     {t("runbooks.runbook.updated")}{" "}
-                    {formatRelativeTime(runbook.updatedAt)}
+                    {shortRelativeTime(runbook.updatedAt, t)}
                   </span>
                 </div>
               </div>

@@ -66,8 +66,6 @@ const TourRow: React.FC<TourRowProps> = ({ tour, completed, navigate }) => {
 interface HelpSectionProps {
   /** Router navigate function — needed for page-specific tours. */
   navigate?: (path: string) => void;
-  /** Desktop tours to leave out of the default groups. Ignored when `groups` is given. */
-  excludedTourIds?: TourId[];
   /** The tours to list, grouped. Defaults to the Desktop tours. */
   groups?: readonly HelpTourGroup[];
 }
@@ -79,11 +77,10 @@ const GETTING_STARTED: readonly TourId[] = [tourIdSchema.enum.main, tourIdSchema
 const INVESTIGATE_TOURS: readonly TourId[] = ["incidents", "results"];
 const AUTOMATE_TOURS: readonly TourId[] = ["runbooks", "runbookCreation", "dataSources"];
 
-function useDesktopTourGroups(excludedTourIds: readonly TourId[]): HelpTourGroup[] {
+function useDesktopTourGroups(): HelpTourGroup[] {
   const { t } = useTranslation();
   const tours = getTours(t);
-  const excluded = new Set(excludedTourIds);
-  const pick = (ids: readonly TourId[]) => ids.filter((id) => !excluded.has(id)).map((id) => tours[id]);
+  const pick = (ids: readonly TourId[]) => ids.map((id) => tours[id]);
   return [
     { id: "getting-started", title: t("common.helpSection.gettingStarted"), tours: pick(GETTING_STARTED) },
     { id: "investigate", title: t("common.helpSection.investigate"), tours: pick(INVESTIGATE_TOURS) },
@@ -91,18 +88,12 @@ function useDesktopTourGroups(excludedTourIds: readonly TourId[]): HelpTourGroup
   ];
 }
 
-const NO_EXCLUDED_TOURS: TourId[] = [];
-
-export const HelpSection: React.FC<HelpSectionProps> = ({
-  navigate,
-  excludedTourIds = NO_EXCLUDED_TOURS,
-  groups,
-}) => {
+export const HelpSection: React.FC<HelpSectionProps> = ({ navigate, groups }) => {
   // Completion is read from the progress snapshot, so the rows update when a tour finishes or is reset, here or in
   // another tab.
   const progress = useSyncExternalStore(subscribeToTourProgress, getTourProgressSnapshot, () => "");
   const completedIds = completedTourIds(progress);
-  const desktopGroups = useDesktopTourGroups(excludedTourIds);
+  const desktopGroups = useDesktopTourGroups();
   const visibleGroups = (groups ?? desktopGroups).filter((group) => group.tours.length > 0);
 
   return (

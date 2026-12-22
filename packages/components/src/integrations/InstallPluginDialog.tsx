@@ -33,7 +33,7 @@ async function readFileAsBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-function toMessage(error: unknown): string {
+function toMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
@@ -42,7 +42,7 @@ function toMessage(error: unknown): string {
     return error;
   }
 
-  return "Install failed.";
+  return fallback;
 }
 
 export default function InstallPluginDialog({
@@ -68,7 +68,7 @@ export default function InstallPluginDialog({
           toast.success(t("common.dataSourcesManager.installSuccess"));
         },
         onError: (error: unknown) => {
-          toast.error(toMessage(error));
+          toast.error(toMessage(error, t("common.dataSourcesManager.installFailed")));
         },
         onSettled: () => {
           setPendingName(null);
@@ -90,11 +90,11 @@ export default function InstallPluginDialog({
           setSelectedFile(null);
         },
         onError: (error: unknown) => {
-          toast.error(toMessage(error));
+          toast.error(toMessage(error, t("common.dataSourcesManager.installFailed")));
         },
       });
     } catch (error) {
-      toast.error(toMessage(error));
+      toast.error(toMessage(error, t("common.dataSourcesManager.installFailed")));
     }
   }
 

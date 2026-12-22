@@ -59,32 +59,18 @@ function toDraft(globalVariable?: GlobalVariable): GlobalVariableDraft {
 function validateDraft(
   draft: GlobalVariableDraft,
   globals: GlobalVariable[],
-  currentId?: string,
-  t?: (key: string, options?: JsonObject) => string,
+  currentId: string | undefined,
+  t: (key: string, options?: JsonObject) => string,
 ): string | null {
-  const translate = (key: string, defaultValue: string, options?: JsonObject) =>
-    t?.(key, { defaultValue, ...options }) ?? defaultValue;
   const key = draft.key.trim();
-  if (key.length === 0) return translate("common.globalVariablesSettingsSection.keyIsRequired", "Key is required.");
-  if (!GLOBAL_KEY_PATTERN.test(key)) {
-    return translate(
-      "common.globalVariablesSettingsSection.keyFormatHelp",
-      "Keys must start with a letter or underscore and use only letters, numbers, underscores, dots, and hyphens.",
-    );
-  }
+  if (key.length === 0) return t("common.globalVariablesSettingsSection.keyIsRequired");
+  if (!GLOBAL_KEY_PATTERN.test(key)) return t("common.globalVariablesSettingsSection.keyFormatHelp");
   if (globals.some((item) => item.id !== currentId && item.key === key)) {
-    return translate(
-      "common.globalVariablesSettingsSection.variableAlreadyExists",
-      'Global variable "{{key}}" already exists.',
-      { key },
-    );
+    return t("common.globalVariablesSettingsSection.variableAlreadyExists", { key });
   }
   const current = currentId === undefined ? undefined : globals.find((item) => item.id === currentId);
   if (current !== undefined && (current.secure === true) !== draft.secure && draft.value === undefined) {
-    return translate(
-      "common.globalVariablesSettingsSection.enterReplacementValue",
-      "Enter a replacement value before changing secure mode.",
-    );
+    return t("common.globalVariablesSettingsSection.enterReplacementValue");
   }
   return null;
 }
@@ -225,10 +211,7 @@ function VariablePanel({
         <div className="border-t border-border px-4 py-4 space-y-4">
           <GlobalVariableFields
             draft={draft}
-            securePlaceholder={t(
-              "common.globalVariablesSettingsSection.leaveBlankToKeepThe",
-              "Leave blank to keep the saved value",
-            )}
+            securePlaceholder={t("common.globalVariablesSettingsSection.leaveBlankToKeepThe")}
             onKeyChange={(key) => { editDraft((current) => ({ ...current, key })); }}
             onValueChange={(value) => { editDraft((current) => ({ ...current, value })); }}
             onValueFocus={() => {
@@ -475,14 +458,14 @@ export function GlobalVariablesSettingsSection({
   if (isLoading) {
     globalsContent = (
       <div className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
-        {t("common.globalVariablesSettingsSection.loadingGlobalVariables", "Loading global variables…")}
+        {t("common.globalVariablesSettingsSection.loadingGlobalVariables")}
       </div>
     );
   } else if (sortedGlobals.length === 0 && !creating) {
     globalsContent = (
       <SettingsEmptyState
         icon={Braces}
-        title={t("common.globalVariablesSettingsSection.noGlobalVariablesSavedYet", "No global variables saved yet.")}
+        title={t("common.globalVariablesSettingsSection.noGlobalVariablesSavedYet")}
         description={t("settings.globalVariables.emptyDescription")}
       />
     );

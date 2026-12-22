@@ -18,7 +18,7 @@
   "settings.appSettings.dataHandlingControlsManagedByPolicy": "Kontrol penanganan dan penyuntingan data pada halaman ini dikelola oleh kebijakan platform dan tidak dapat diubah dari pengaturan desktop.",
   "settings.appSettings.dataPolicy": "Kebijakan Data",
   "settings.appSettings.deleteAndRecreateDatabase": "Hapus dan buat ulang database",
-  "settings.appSettings.deleteTheAppAposS": "Hapus database SQLite lokal aplikasi&apos;s dan buat ulang yang baru. Ini akan menghapus secara permanen insiden, runbook, hasil runbook, dan catatan lain yang tersimpan secara lokal.",
+  "settings.appSettings.deleteTheAppAposS": "Hapus database SQLite lokal aplikasi dan buat ulang yang baru. Ini akan menghapus secara permanen insiden, runbook, hasil runbook, dan catatan lain yang tersimpan secara lokal.",
   "settings.appSettings.failedToClearLlmCredentials": "Gagal menghapus kredensial LLM yang tersimpan.",
   "settings.appSettings.failedToResetLocalSqliteDatabase": "Gagal mereset database SQLite lokal.",
   "settings.appSettings.failedToSaveProviderSettings": "Gagal menyimpan pengaturan penyedia. Periksa konfigurasi penyedia dan coba lagi.",

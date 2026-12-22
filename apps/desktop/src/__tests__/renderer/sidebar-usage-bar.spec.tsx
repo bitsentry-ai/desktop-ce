@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { getSharedI18nInstance } from '@bitsentry-ce/i18n'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -88,6 +89,7 @@ describe('Sidebar usage bar', () => {
     const link = await screen.findByRole('link', { name: 'Usage: 29% of the Codex limit left (Session · 5 hours)' })
     expect(link.textContent).toContain('29%')
     expect(link.getAttribute('title')).toBe('Usage: 29% of the Codex limit left (Session · 5 hours)')
+    expect(getSharedI18nInstance().exists('usage.sidebar.limit')).toBe(true)
     expect(link.getAttribute('data-near-cap')).toBe('false')
     expect(screen.getByTestId('sidebar-usage-fill').style.width).toBe('29%')
     expect(usage.getLimits).toHaveBeenCalledWith({ refresh: false })

@@ -63,10 +63,10 @@ import {
 import {
   EditableTitle,
   PageShell,
-  relativeTime,
   StatusPill,
   translateIncidentPreview,
 } from "./IncidentChrome";
+import { shortRelativeTime } from "../../page/short-relative-time";
 import {
   captureIncidentException,
   errorMessage,
@@ -145,8 +145,9 @@ type IncidentLlmSelection = {
 };
 
 function IncidentCreatedAgo({ createdAt }: { createdAt: string }) {
+  const { t } = useTranslation();
   const now = useNow();
-  return relativeTime(createdAt, now);
+  return shortRelativeTime(createdAt, t, now);
 }
 
 export default function IncidentsPage({
@@ -271,13 +272,13 @@ export default function IncidentsPage({
         iterations: [],
         activeIterationId: null,
         toolCalls: [],
-        finalText: "Session data is no longer available for this incident.",
+        finalText: t("common.incidents.sessionDataUnavailable"),
         status: "done",
       });
       return result;
     }
     return rawMessages;
-  }, [activeIncident, activeMessagesLoaded, rawMessages]);
+  }, [activeIncident, activeMessagesLoaded, rawMessages, t]);
 
   // ── actions ──────────────────────────────────────────────────────────────
 

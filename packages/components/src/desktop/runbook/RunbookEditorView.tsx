@@ -184,7 +184,7 @@ export function RunbookEditorView({
     <div ref={actionEditorRootRef} onMouseDownCapture={onActionEditorMouseDown} className="flex flex-1 flex-col overflow-hidden">
       <RunbookEditorHeader
         runbook={runbook}
-        metaIssues={getRunbookMetadataIssues(runbook)}
+        metaIssues={getRunbookMetadataIssues(runbook, t)}
         currentTimeoutMinutes={currentTimeoutMinutes}
         currentTimeoutLabel={currentTimeoutLabel}
         idleTimeoutPresets={idleTimeoutPresets}

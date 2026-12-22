@@ -1,6 +1,5 @@
-import { useCallback } from "react";
 import type { Config, DriveStep, Driver } from "driver.js";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getSharedI18nInstance } from "@bitsentry-ce/i18n";
 import type { TourDefinition, TourId } from "./tour-definitions";
 
 const STORAGE_KEY = "bitsentry_completed_tours";
@@ -56,9 +55,12 @@ function writeCompletedTours(completed: Set<string>) {
 }
 
 function markTourCompleted(tourId: string) {
-  const completed = getCompletedTours();
-  completed.add(tourId);
-  writeCompletedTours(completed);
+  writeCompletedTours(getCompletedTours().add(tourId));
+}
+
+/** A tour closed before its end is stored next to the finished ones, so it stays closed but Help does not call it done. */
+function closedTourId(tourId: string): string {
+  return `${tourId}-closed`;
 }
 
 export function resetTourProgress(tourId?: string) {
@@ -215,14 +217,20 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
   const aborted = () => signal?.aborted === true;
   if (aborted()) return;
   // An automatic start never interrupts a tour that is running or that the person just opened from Help.
-  if (opts?.force !== true && (isTourCompleted(tourDef.id) || activeTourDriver !== null || startingTour)) return;
+  // Nor does it bring back a tour the person finished or closed.
+  const seen = isTourCompleted(tourDef.id) || isTourCompleted(closedTourId(tourDef.id));
+  if (opts?.force !== true && (seen || activeTourDriver !== null || startingTour)) return;
   let instance: Driver | null = null;
   let notifyDestroyed: (() => void) | undefined;
-  const abort = () => {
-    if (activeTourDriver === null) startingTour = false;
+  // driver.js reports the end of a tour only after its first highlight animation, so a tour closed sooner is ended here.
+  const close = () => {
     const current = instance;
     current?.destroy();
     if (current !== null && activeTourDriver === current) notifyDestroyed?.();
+  };
+  const abort = () => {
+    if (activeTourDriver === null) startingTour = false;
+    close();
   };
   signal?.addEventListener("abort", abort, { once: true });
   startingTour = true;
@@ -257,7 +265,7 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
     let finished = false;
     notifyDestroyed = () => {
       signal?.removeEventListener("abort", abort);
-      if (finished) markTourCompleted(tourId);
+      if (!aborted()) markTourCompleted(finished ? tourId : closedTourId(tourId));
       if (activeTourNavigate !== null && activeTourRoute !== null) {
         if (activeTourReturnRoute !== null) {
           activeTourNavigate(activeTourReturnRoute);
@@ -270,9 +278,16 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
       activeTourRoute = null;
       activeTourReturnRoute = null;
     };
+    const { t } = getSharedI18nInstance();
     // 3. Create driver and start the tour
     const config: Config = {
       showProgress: true,
+      // driver.js fills in {{current}} and {{total}} itself.
+      progressText: t("common.tours.controls.progress", { current: "{{current}}", total: "{{total}}" }),
+      nextBtnText: t("common.tours.controls.next"),
+      prevBtnText: t("common.tours.controls.previous"),
+      doneBtnText: t("common.tours.controls.done"),
+      onPopoverRender: ({ closeButton }) => { closeButton.setAttribute("aria-label", t("common.actions.close")); },
       animate: true,
       // A neutral dark scrim in both themes: it dims the page around the step without washing it out.
       overlayColor: "rgb(15 23 42)",
@@ -285,6 +300,7 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
         if (!instance.hasNextStep()) finished = true;
         instance.moveNext();
       },
+      onDestroyStarted: close,
       onDestroyed: () => { notifyDestroyed?.(); },
     };
 
@@ -302,27 +318,14 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
   }
 }
 
-type Translate = ReturnType<typeof useTranslation>["t"];
-
-// Kept outside the hook so the React Compiler can compile useTour: it cannot lower the dynamic import() calls.
-export async function startTour(tourId: TourId, t: Translate, opts?: StartTourOpts) {
+export async function startTour(tourId: TourId, opts?: StartTourOpts) {
   try {
     // Loaded on start, like driver.js, to keep tours out of the startup bundle.
     const { getTours } = await import("./tour-definitions");
-    const tourDef = getTours(t)[tourId];
+    const tourDef = getTours(getSharedI18nInstance().t)[tourId];
     if (tourDef === undefined) return;
     await startTourDefinition(tourDef, opts);
   } catch (err) {
     console.error(`[tour:${tourId}] start() failed:`, err);
   }
-}
-
-export function useTour(tourId: TourId = "main") {
-  const { t } = useTranslation();
-  const start = useCallback(
-    (opts?: StartTourOpts) => startTour(tourId, t, opts),
-    [t, tourId],
-  );
-
-  return { start };
 }
