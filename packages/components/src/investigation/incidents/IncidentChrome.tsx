@@ -6,23 +6,6 @@ import TopBar from "../../layout/TopBar";
 import { cn } from "../../lib/utils";
 import type { AgentSessionState } from "../../chat/types";
 
-export function relativeTime(iso: string, nowMs: number = Date.now()): string {
-  if (iso.length === 0) return "unknown time";
-
-  const timestamp = new Date(iso).getTime();
-  if (Number.isNaN(timestamp)) return "unknown time";
-
-  const diff = nowMs - timestamp;
-  if (diff < 0) return "just now"; // Future dates
-
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${String(mins)}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${String(hrs)}h ago`;
-  return `${String(Math.floor(hrs / 24))}d ago`;
-}
-
 const NO_LLM_PROVIDER_CONFIGURED_MESSAGE =
   "No LLM provider configured. Please configure a provider in Settings.";
 

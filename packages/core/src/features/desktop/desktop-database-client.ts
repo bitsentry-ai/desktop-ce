@@ -3,6 +3,7 @@ import { SqliteWorker } from './desktop-database-worker'
 import BetterSqlite3 from 'better-sqlite3'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'crypto'
+import type { RunbookSecretVault } from '../runbooks/runbook-secrets'
 
 type SqliteParameter = string | number | bigint | Buffer | null
 type RawSqlStatement = string | TemplateStringsArray
@@ -313,11 +314,41 @@ const COMPARISON_OPS: readonly (readonly [keyof Pick<DbColumnFilter, 'gte' | 'lt
   ['lt', '<'],
 ]
 
+const DATABASE_UNAVAILABLE_TEXT = {
+  database_busy: 'The local database did not answer in time because another BitSentry window or command is using it. Wait a moment, then try again.',
+  database_full: 'The local database could not be saved because the disk is full. Free some disk space, then try again.',
+}
+
+/** SQLite's own text for these ("database is locked") tells a person nothing they can act on. */
+export class DatabaseUnavailableError extends Error {
+  constructor(readonly code: keyof typeof DATABASE_UNAVAILABLE_TEXT, cause: unknown) {
+    super(DATABASE_UNAVAILABLE_TEXT[code], { cause })
+    this.name = 'DatabaseUnavailableError'
+  }
+}
+
+function toDatabaseError(error: unknown): Error {
+  if (!(error instanceof Error)) return new Error(String(error))
+  if (!(error instanceof BetterSqlite3.SqliteError)) return error
+  if (/^SQLITE_(BUSY|LOCKED)/.test(error.code)) return new DatabaseUnavailableError('database_busy', error)
+  if (error.code === 'SQLITE_FULL') return new DatabaseUnavailableError('database_full', error)
+  return error
+}
+
+// Throws synchronously, so a failed statement still rolls back the synchronous transaction it runs in.
+function runSql<T>(run: () => T): T {
+  try {
+    return run()
+  } catch (error) {
+    throw toDatabaseError(error)
+  }
+}
+
 function settle<T>(run: () => T): Promise<T> {
   try {
     return Promise.resolve(run())
   } catch (error) {
-    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+    return Promise.reject(toDatabaseError(error))
   }
 }
 
@@ -565,6 +596,11 @@ export class DbClient {
   private asyncTransactionDepth = 0
   private readonly inAsyncTransaction = new AsyncLocalStorage<{ active: boolean }>()
 
+  /** Seals the secrets that runbooks and global variables save here. Set by whoever opens the profile's database. */
+  secretVault?: RunbookSecretVault
+  /** Empties the storage files of the app's windows. Not set while they can still hold logins that are not sealed. */
+  clearWindowStorage?: () => Promise<void>
+
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')
   readonly errorSource = this.createDelegate('errorSource')
@@ -583,7 +619,7 @@ export class DbClient {
   readonly legacyImportLedger = this.createDelegate('legacyImportLedger')
 
   async retireLegacyTables(archiveAndVerify: (payload: string) => Promise<void>): Promise<void> {
-    await retireDesktopTables(this.sqlite, archiveAndVerify)
+    await retireDesktopTables(this.sqlite, archiveAndVerify).catch((error: unknown) => { throw toDatabaseError(error) })
   }
 
   constructor(options?: DbClientOptions) {
@@ -627,13 +663,19 @@ export class DbClient {
     }
   }
 
+  /** Copies the whole database, including what is still in the write-ahead log, into a new file. */
+  async $backup(destination: string): Promise<void> {
+    // All pages in one step: a write by another process restarts a copy that is made in smaller steps.
+    await this.sqlite.backup(destination, { progress: () => 0x7fffffff }).catch((error: unknown) => { throw toDatabaseError(error) })
+  }
+
   $executeRawUnsafe(statement: string): Promise<null> {
-    this.sqlite.exec(statement)
+    runSql(() => this.sqlite.exec(statement))
     return Promise.resolve(null)
   }
 
   $queryRawUnsafe<T = DbRow>(statement: string): Promise<T[]> {
-    return Promise.resolve(this.sqlite.prepare(statement).all() as T[])
+    return Promise.resolve(runSql(() => this.sqlite.prepare(statement).all() as T[]))
   }
 
   $queryRaw<T = DbRow>(
@@ -641,7 +683,7 @@ export class DbClient {
     ...parameters: SqliteParameter[]
   ): Promise<T[]> {
     const sqlText = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(this.prepareCached(sqlText).all(...parameters) as T[])
+    return Promise.resolve(runSql(() => this.prepareCached(sqlText).all(...parameters) as T[]))
   }
 
   $executeRaw(
@@ -649,7 +691,7 @@ export class DbClient {
     ...parameters: SqliteParameter[]
   ): Promise<number> {
     const sqlText = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(this.prepareCached(sqlText).run(...parameters).changes)
+    return Promise.resolve(runSql(() => this.prepareCached(sqlText).run(...parameters).changes))
   }
 
   async $executeBatch(statements: { sql: string; parameters: (string | number | null)[] }[]): Promise<void> {
@@ -676,12 +718,12 @@ export class DbClient {
 
   async $batchSync<T>(operation: () => T): Promise<T> {
     if (this.inAsyncTransaction.getStore()?.active === true) {
-      return this.sqlite.transaction(operation)()
+      return runSql(() => this.sqlite.transaction(operation)())
     }
     if (this.asyncTransactionDepth === 0 && this.transactionWaiters === 0 && !this.sqlite.inTransaction) {
-      return this.sqlite.transaction(operation).immediate()
+      return runSql(() => this.sqlite.transaction(operation).immediate())
     }
-    return this.runSerialized(() => this.sqlite.transaction(operation).immediate())
+    return this.runSerialized(() => runSql(() => this.sqlite.transaction(operation).immediate()))
   }
 
   async $transaction<T>(operation: () => Promise<T>): Promise<T> {
@@ -692,10 +734,10 @@ export class DbClient {
       this.asyncTransactionDepth += 1
       const context = { active: true }
       try {
-        this.sqlite.exec('BEGIN IMMEDIATE')
+        runSql(() => this.sqlite.exec('BEGIN IMMEDIATE'))
         try {
           const result = await this.inAsyncTransaction.run(context, operation)
-          this.sqlite.exec('COMMIT')
+          runSql(() => this.sqlite.exec('COMMIT'))
           return result
         } catch (error) {
           if (this.sqlite.inTransaction) this.sqlite.exec('ROLLBACK')

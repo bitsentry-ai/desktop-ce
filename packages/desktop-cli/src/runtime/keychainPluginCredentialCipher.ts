@@ -40,10 +40,12 @@ export function keychainPluginCredentialCipher(
   createEntry: (account: string) => KeyEntry = createSystemEntry,
 ): PluginCredentialCipher {
   const account = createHash('sha256').update(realpathSync(userDataPath)).digest('hex')
-  let entry: KeyEntry | undefined
+  // One cipher serves one store operation, so the key stays in memory no longer than that.
+  let known: Buffer | undefined
   function key(create: boolean): Buffer {
+    if (known !== undefined) return known
     try {
-      entry ??= createEntry(account)
+      const entry = createEntry(account)
       let value = entry.getPassword()
       if (value === null) {
         if (!create) throw new Error('Missing profile key')
@@ -52,7 +54,8 @@ export function keychainPluginCredentialCipher(
         if (entry.getPassword() !== value) throw new Error('Key verification failed')
       }
       if (!/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid profile key')
-      return Buffer.from(value, 'hex')
+      known = Buffer.from(value, 'hex')
+      return known
     } catch {
       throw new Error('The system keychain is unavailable, locked, or missing this profile key. Unlock the original keychain; Linux requires a persistent Secret Service. No plaintext fallback is available.')
     }
@@ -73,7 +76,11 @@ export function keychainPluginCredentialCipher(
       const decoder = createDecipheriv('aes-256-gcm', key(false), data.subarray(0, 12))
       decoder.setAAD(Buffer.from(JSON.stringify({ account, recordId })))
       decoder.setAuthTag(data.subarray(12, 28))
-      return Buffer.concat([decoder.update(data.subarray(28)), decoder.final()]).toString('utf8')
+      try {
+        return Buffer.concat([decoder.update(data.subarray(28)), decoder.final()]).toString('utf8')
+      } catch {
+        throw new Error('It was saved with a key that this keychain no longer has.')
+      }
     },
   }
 }

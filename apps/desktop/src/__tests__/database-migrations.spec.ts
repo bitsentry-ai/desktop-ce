@@ -1,7 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   closeDatabase,
@@ -9,13 +9,14 @@ import {
   getDatabase,
   initializeDatabase,
 } from '@bitsentry-ce/desktop-cli/runtime/database-index'
+import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
 import { setRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
 import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
 type BetterSqlite3Constructor = typeof import('better-sqlite3')
 
-const CURRENT_SCHEMA_VERSION = 21
+const CURRENT_SCHEMA_VERSION = 23
 const tempDirectories: string[] = []
 let Database: BetterSqlite3Constructor | undefined
 let nativeModuleWarning: string | undefined
@@ -74,6 +75,30 @@ function newDatabase(databasePath: string): InstanceType<BetterSqlite3Constructo
   return new Database(databasePath)
 }
 
+/** A database whose first migration step fails ("Setting" has no "key"), with its rows still in the write-ahead log. */
+function openUnmigratable(databasePath: string): InstanceType<BetterSqlite3Constructor> {
+  const sqlite = newDatabase(databasePath)
+  sqlite.pragma('journal_mode = WAL')
+  sqlite.exec(`
+    CREATE TABLE "Setting" ("id" INTEGER PRIMARY KEY);
+    CREATE TABLE "Kept" ("value" TEXT);
+    INSERT INTO "Kept" VALUES ('newest');
+  `)
+  return sqlite
+}
+
+function readDatabase(databasePath: string) {
+  const sqlite = newDatabase(databasePath)
+  const kept = sqlite.prepare('SELECT "value" FROM "Kept"').pluck().all()
+  const migrated = sqlite.prepare(`SELECT count(*) FROM sqlite_master WHERE "name" = '_MigrationLedger'`).pluck().get()
+  sqlite.close()
+  return { kept, migrated }
+}
+
+async function replacedDatabases(directory: string): Promise<string[]> {
+  return (await readdir(directory)).filter((name) => name.includes('before-restore'))
+}
+
 async function migrationLedgerVersions(): Promise<number[]> {
   const rows = await getDatabase().$queryRawUnsafe<{ version: number }>(
     'SELECT "version" FROM "_MigrationLedger" ORDER BY "version" ASC',
@@ -82,6 +107,7 @@ async function migrationLedgerVersions(): Promise<number[]> {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await closeDatabase()
   setRuntimeUserDataPath(null)
   await Promise.all(tempDirectories.splice(0).map((directory) => rm(directory, {
@@ -193,7 +219,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
         ('user-tombstone', 'User deleted runbook', '', 1, '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:02.000Z');
       INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "createdAt", "updatedAt") VALUES
         ('failed-authoring-action', 'failed-authoring-shell', 0, 'shell', 'Leftover action', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:01.000Z');
-      DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
+      DELETE FROM "_MigrationLedger" WHERE "version" >= 21;
       PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
     `)
     sqlite.close()
@@ -284,6 +310,62 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     expect(await readProvider()).toEqual([{ value: 'codex' }])
   })
 
+  it('seals stored runbook secrets, also after a crash, and leaves none in any file', async () => {
+    const { directory, databasePath } = await makeDatabaseDirectory()
+    configureNoopSeeders()
+    setRuntimeUserDataPath(directory)
+    await initializeDatabase()
+    await closeDatabase()
+    const login = '{"host":"db.example.test","password":"fake-login-1"}'
+    const proposalLogin = JSON.stringify({ privateKey: 'fake-login-2\nsecond "line"' })
+    const proposal = JSON.stringify({ targetRevisionHash: JSON.stringify({ actions: [{ pluginAuth: login }] }), proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
+    const onlyInMessage = JSON.stringify({ actions: [{ pluginAuth: '{"password":"fake-login-3"}' }] })
+    const sqlite = newDatabase(databasePath)
+    sqlite.exec(`
+      DROP TRIGGER IF EXISTS "refuse_older_versions";
+      INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt") VALUES ('r1', 'Runbook', '', 1, '2026-08-01', '2026-08-01');
+      INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "url", "createdAt", "updatedAt") VALUES ('a1', 'r1', 0, 'plugin', 'Query', '${login}', '2026-08-01', '2026-08-01');
+      INSERT INTO "GlobalVariable" ("id", "key", "value", "secure", "createdAt", "updatedAt") VALUES ('g1', 'TOKEN', 'fake-global-1', 1, '2026-08-01', '2026-08-01');
+      INSERT INTO "InvestigationSession" ("id", "runbookId", "runbookTitle", "runbookContextJson", "executionSnapshotJson", "status", "startedAt", "prompt", "createdAt", "updatedAt")
+        VALUES ('s1', 'r1', 'Runbook', '${JSON.stringify({ actions: [{ title: 'Query', pluginAuth: login }] })}', '{"output":"connected with fake-login-1"}', 'completed', '2026-08-01', '', '2026-08-01', '2026-08-01');
+      INSERT INTO "RunbookAuthoringProposal" ("id", "incidentThreadId", "artifactId", "artifactVersion", "proposalJson", "createdAt", "updatedAt") VALUES ('p1', 'i1', 'p1', 1, '${proposal}', '2026-08-01', '2026-08-01');
+      INSERT INTO "AgentQueuedMessage" ("id", "incidentThreadId", "position", "inputJson", "queuedAt") VALUES ('q1', 'i1', 0, '${JSON.stringify({ message: proposal, output: onlyInMessage })}', '2026-08-01');
+      DELETE FROM "_MigrationLedger" WHERE "version" > 21;
+    `)
+    await mkdir(path.join(directory, 'db-backups'))
+    sqlite.exec(`VACUUM INTO '${path.join(directory, 'db-backups', 'bitsentry-2026.sqlite')}'`)
+    sqlite.exec(`VACUUM INTO '${databasePath}.before-restore-2026Z'`)
+    sqlite.close()
+    const copy = await readFile(path.join(directory, 'db-backups', 'bitsentry-2026.sqlite'))
+    await writeFile(path.join(directory, 'db-backups', 'bitsentry-2027.sqlite'), copy.subarray(0, copy.length - 5000))
+    const filesWith = async (text: string) => {
+      const files = (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+      const contents = await Promise.all(files.map((file) => readFile(path.join(file.parentPath, file.name), 'latin1')))
+      return contents.filter((content) => content.includes(text)).length
+    }
+    const seal = vi.spyOn(LocalPluginCredentialsStore.prototype, 'sealPayload')
+      .mockResolvedValueOnce('keyring:v1:Zmlyc3Q=').mockRejectedValueOnce(new Error('The app stopped here'))
+    const readLogin = () => getDatabase().$queryRawUnsafe<{ url: string }>('SELECT "url" FROM "RunbookAction"')
+
+    await initializeDatabase()
+    expect(await readLogin()).toEqual([{ url: login }])
+    await closeDatabase()
+
+    seal.mockResolvedValue('keyring:v1:c2VhbGVk')
+    await initializeDatabase()
+    const [{ url }] = await readLogin()
+    expect(JSON.parse(url)).toEqual({ host: 'db.example.test', password: 'keyring:v1:c2VhbGVk' })
+    const [saved] = await getDatabase().$queryRawUnsafe<{ proposalJson: string }>('SELECT "proposalJson" FROM "RunbookAuthoringProposal"')
+    expect((JSON.parse(saved.proposalJson) as { targetRevisionHash: string }).targetRevisionHash).toBe(JSON.stringify({ actions: [{ pluginAuth: url }] }))
+    expect(() => getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
+      .toThrow()
+    await closeDatabase()
+    seal.mockRestore()
+
+    expect(await filesWith('fake-login-') + await filesWith('fake-global-1')).toBe(0)
+    expect(await filesWith('keyring:v1:c2VhbGVk')).toBe(3)
+  })
+
   it('fails closed and releases the database client when migration initialization fails', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
     const sqlite = newDatabase(databasePath)
@@ -294,5 +376,84 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
 
     await expect(initializeDatabase()).rejects.toThrow()
     expect(() => getDatabase()).toThrow('Database not initialized')
+  })
+
+  it('keeps issue metadata when the compaction step was cut off after its update', async () => {
+    const { directory, databasePath } = await makeDatabaseDirectory()
+    configureNoopSeeders()
+    setRuntimeUserDataPath(directory)
+    await initializeDatabase()
+    await getDatabase().$executeRawUnsafe(`
+      INSERT INTO "ErrorSource" ("id", "sourceType", "name", "updatedAt") VALUES ('source-1', 'sentry', 'Source', '2026-08-01');
+      INSERT INTO "ErrorIssue" ("id", "sourceId", "externalIssueId", "title", "level", "firstSeen", "lastSeen", "updatedAt", "metadata")
+        VALUES ('issue-1', 'source-1', 'external-1', 'Issue', 'error', '2026-08-01', '2026-08-01', '2026-08-01', '{"metadata":{"file":"app.ts"}}');
+      DELETE FROM "_MigrationLedger" WHERE "version" IN (15, ${String(CURRENT_SCHEMA_VERSION)});
+      CREATE TRIGGER "CutOff" BEFORE INSERT ON "_MigrationLedger" WHEN NEW."version" = 15 BEGIN SELECT RAISE(ABORT, 'cut off'); END;
+    `)
+    await closeDatabase()
+    await expect(initializeDatabase()).rejects.toThrow()
+    const sqlite = newDatabase(databasePath)
+    sqlite.exec('DROP TRIGGER "CutOff"')
+    sqlite.close()
+
+    await initializeDatabase()
+
+    expect(await getDatabase().$queryRawUnsafe('SELECT "metadata" FROM "ErrorIssue"')).toEqual([{ metadata: '{"file":"app.ts"}' }])
+  })
+
+  describe('with database backups on', () => {
+    beforeEach(() => { vi.stubEnv('BITSENTRY_ENABLE_DB_BACKUPS', 'true') })
+
+    it('puts the copy of this start back after a failed migration and keeps the replaced database', async () => {
+      const { directory, databasePath } = await makeDatabaseDirectory()
+      const crashed = openUnmigratable(`${databasePath}.crashed`)
+      await copyFile(`${databasePath}.crashed`, databasePath)
+      await copyFile(`${databasePath}.crashed-wal`, `${databasePath}-wal`)
+      crashed.close()
+      configureNoopSeeders()
+      setRuntimeUserDataPath(directory)
+
+      const failure = await initializeDatabase().then(() => '', (error: unknown) => String(error))
+
+      const [replaced = ''] = await replacedDatabases(directory)
+      expect(failure).toContain(path.join(directory, replaced))
+      expect(readDatabase(databasePath)).toEqual({ kept: ['newest'], migrated: 0 })
+      expect(readDatabase(path.join(directory, replaced))).toEqual({ kept: ['newest'], migrated: 1 })
+    })
+
+    it('restores nothing when the start fails after the migrations', async () => {
+      const { directory, databasePath } = await makeDatabaseDirectory()
+      setRuntimeUserDataPath(directory)
+      configureNoopSeeders()
+      await initializeDatabase()
+      await closeDatabase()
+      configureDesktopDatabaseRuntime({
+        seedDefaults: async (client) => {
+          await client.$executeRawUnsafe('CREATE TABLE "Kept" ("value" TEXT); INSERT INTO "Kept" VALUES (\'newest\')')
+          throw new Error('unrelated')
+        },
+      })
+
+      await expect(initializeDatabase()).rejects.toThrow()
+
+      expect(readDatabase(databasePath).kept).toEqual(['newest'])
+      expect(await replacedDatabases(directory)).toEqual([])
+    })
+
+    it('restores nothing while another process writes to the database or has it open', async () => {
+      const { directory, databasePath } = await makeDatabaseDirectory()
+      const other = openUnmigratable(databasePath)
+      configureNoopSeeders()
+      setRuntimeUserDataPath(directory)
+
+      other.exec('BEGIN IMMEDIATE; INSERT INTO "Kept" VALUES (\'later\')')
+      await expect(initializeDatabase()).rejects.toThrow()
+      other.exec('COMMIT')
+      await expect(initializeDatabase()).rejects.toThrow()
+      other.close()
+
+      expect(readDatabase(databasePath).kept).toEqual(['newest', 'later'])
+      expect(await replacedDatabases(directory)).toEqual([])
+    })
   })
 })

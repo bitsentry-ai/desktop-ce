@@ -201,6 +201,9 @@ function StructuredFieldInput({
       />
     );
   }
+  // A saved secret shows as an empty field with dots, so that typing replaces it and never adds to it.
+  const savedSecret = fieldValue.startsWith("keyring:v1:");
+  const example = field.placeholder ?? (field.type === "number" ? "0" : undefined);
   let inputType = "text";
   if (field.secret === true) inputType = "password";
   else if (field.type === "number") inputType = "number";
@@ -208,10 +211,11 @@ function StructuredFieldInput({
     <input
       id={inputId}
       type={inputType}
-      value={fieldValue}
+      value={savedSecret ? "" : fieldValue}
       disabled={disabled}
       onChange={(event) => { updateField(event.target.value); }}
-      placeholder={field.placeholder ?? (field.type === "number" ? "0" : undefined)}
+      onKeyDown={(event) => { if (savedSecret && (event.key === "Backspace" || event.key === "Delete")) updateField(""); }}
+      placeholder={savedSecret ? "••••••••" : example}
       className={FIELD_INPUT_CLASS}
     />
   );

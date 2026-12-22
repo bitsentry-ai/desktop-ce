@@ -1,15 +1,16 @@
 import type { JsonInputObject, JsonObject } from '../json.types'
 import type { RefObject } from "react";
-import type { RunbookExecutionRecord } from "../services/contracts";
+import type { RunbookExecutionRecord, RunbookRecord } from "../services/contracts";
 import { publishRunbookTerminalAnalytics } from "./DesktopBetaFeedbackPrompts";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbook/runbookCatalogUpdates";
 import {
+  getRunbookResultHistory,
   mirrorRunbookExecutionEvent,
-  readStoredResultTracesRaw,
-  readStoredRunResultRecords,
+  readStoredRunHistory,
+  replaceRunbookResultHistory,
+  RESULT_STORAGE_KEYS,
   subscribeToRunbookResultsUpdated,
-  writeStoredRunResultsSnapshot,
-  type StoredResultTraces,
+  type StoredRunHistory,
 } from "../runbook/executionEvents";
 
 const RUNBOOKS_KEY = "bitsentry_runbooks";
@@ -20,10 +21,10 @@ type CaptureDesktopAnalyticsEvent = (event: string, properties?: JsonInputObject
 
 type ExecutionSnapshotRecord = RunbookExecutionRecord;
 
-interface DesktopProductStateSnapshot {
+interface DesktopProductStateSnapshot extends StoredRunHistory {
   runbooks: unknown[];
-  results: unknown[];
-  resultTraces: StoredResultTraces;
+  /** The window's other settings. The app sends them back when it emptied the storage files. */
+  windowStorage?: Record<string, string>;
 }
 
 interface RunbookExecutionEvent {
@@ -82,17 +83,11 @@ function scheduleDesktopStateSync(timerRef: RefObject<number | null>, action: ()
   }, 150);
 }
 
-function readLocalSnapshot(): DesktopProductStateSnapshot {
-  return {
-    runbooks: loadJson(RUNBOOKS_KEY, []),
-    results: readStoredRunResultRecords(),
-    resultTraces: readStoredResultTracesRaw(),
-  };
-}
+/** The database has all of these. Desktop never reads the chats here, and old ones can hold a login. */
+const NOT_SETTINGS = new Set([RUNBOOKS_KEY, ...RESULT_STORAGE_KEYS, "bitsentry_incidents", "bitsentry_incident_messages"]);
 
-function writeLocalSnapshot(snapshot: DesktopProductStateSnapshot): void {
-  saveJson(RUNBOOKS_KEY, snapshot.runbooks);
-  writeStoredRunResultsSnapshot(snapshot.results, snapshot.resultTraces);
+function readWindowSettings(): Record<string, string> {
+  return Object.fromEntries(Object.entries(localStorage as Record<string, string>).filter(([key]) => !NOT_SETTINGS.has(key)));
 }
 
 function recordRunbookExecutionForAnalytics(runbookId: string) {
@@ -226,16 +221,22 @@ export function installDesktopState({
     await ipcInvoke("desktopState:syncRunbooks", { runbooks: loadJson(RUNBOOKS_KEY, []) });
   };
   const syncResults = async () => {
-    await ipcInvoke("desktopState:syncResults", {
-      results: readStoredRunResultRecords(),
-      resultTraces: readStoredResultTracesRaw(),
-    });
+    const { results, traceMap } = getRunbookResultHistory();
+    await ipcInvoke("desktopState:syncResults", { results, resultTraces: traceMap });
   };
 
   async function bootstrap() {
     try {
-      const snapshot = await ipcInvoke<DesktopProductStateSnapshot>("desktopState:bootstrap", readLocalSnapshot());
-      if (active) writeLocalSnapshot(snapshot);
+      const snapshot = await ipcInvoke<DesktopProductStateSnapshot>("desktopState:bootstrap", {
+        runbooks: loadJson(RUNBOOKS_KEY, []),
+        ...readStoredRunHistory(),
+        windowStorage: readWindowSettings(),
+      });
+      if (active) {
+        for (const [key, value] of Object.entries(snapshot.windowStorage ?? {})) localStorage.setItem(key, value);
+        saveJson(RUNBOOKS_KEY, snapshot.runbooks);
+        replaceRunbookResultHistory(snapshot);
+      }
     } catch (error) {
       console.error("[desktop-state] bootstrap failed:", error);
     }
@@ -249,7 +250,7 @@ export function installDesktopState({
     let refreshSequence = 0;
 
     const stopRunbookCatalogUpdates = subscribeToRunbookCatalogUpdates((update) => {
-      if (update.source === "main-refresh") return;
+      if (update.runbooks !== undefined || update.runbook !== undefined) return;
       scheduleDesktopStateSync(runbookTimerRef, syncRunbooks);
     });
     const stopResultsUpdates = subscribeToRunbookResultsUpdated((update) => {
@@ -267,10 +268,10 @@ export function installDesktopState({
       const sequence = ++refreshSequence;
       void (async () => {
         try {
-          const runbooks = await ipcInvoke<unknown[]>("runbooks:list", {});
+          const runbooks = await ipcInvoke<RunbookRecord[]>("runbooks:list", {});
           if (!active || sequence !== refreshSequence) return;
           saveJson(RUNBOOKS_KEY, runbooks);
-          publishRunbookCatalogUpdate({ source: "main-refresh" });
+          publishRunbookCatalogUpdate({ runbooks });
         } catch (error) {
           console.error("[desktop-state] runbook refresh failed:", error);
         }

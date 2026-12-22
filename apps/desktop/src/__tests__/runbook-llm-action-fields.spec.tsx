@@ -68,7 +68,7 @@ describe('RunbookLlmActionFields model binding', () => {
     })
 
     expect(onActionChange).not.toHaveBeenCalled()
-    expect(screen.getByText(/Unknown model/)).toBeTruthy()
+    expect(screen.getByText('runbooks.runbook.unknownModel')).toBeTruthy()
   })
 
   it('stores the canonical ID when a friendly model name is typed', () => {

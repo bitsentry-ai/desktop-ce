@@ -7,7 +7,8 @@ import type { RunbookMetaPatch } from "./runbookRecordHelpers";
 
 type UseRunbookMetadataFlowOptions = {
   activeEditingRunbook: RunbookRecord | null;
-  globalVariables: GlobalVariable[];
+  /** Undefined until the variables are loaded: only then can one be reported as missing. */
+  globalVariables: GlobalVariable[] | undefined;
   setEditingRunbook: Dispatch<SetStateAction<RunbookRecord | null>>;
   commitMeta: (patch: RunbookMetaPatch) => Promise<void>;
 };
@@ -18,9 +19,9 @@ export function useRunbookMetadataFlow({
   setEditingRunbook,
   commitMeta,
 }: UseRunbookMetadataFlowOptions) {
-  const availableKeys = new Set(globalVariables.map((globalVariable) => globalVariable.key));
   let unresolvedGlobalKeys: string[] = [];
-  if (activeEditingRunbook !== null) {
+  if (activeEditingRunbook !== null && globalVariables !== undefined) {
+    const availableKeys = new Set(globalVariables.map((globalVariable) => globalVariable.key));
     unresolvedGlobalKeys = collectRunbookGlobalReferences(activeEditingRunbook).filter(
       (key) => !availableKeys.has(key),
     );

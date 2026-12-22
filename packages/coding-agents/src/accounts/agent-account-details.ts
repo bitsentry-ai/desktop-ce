@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { stripAnsiEscapes } from '@bitsentry-ce/agent-providers/process'
 import type { AgentAccountMethod, AgentNotice } from '@bitsentry-ce/core/features/agent-usage'
 import { parseJsonWithSchema } from '../limits/agent-limits.service.js'
 import { claudeCliEnv } from './agent-cli-env.js'
@@ -39,7 +40,7 @@ const CLAUDE_SUBSCRIPTION_LABELS = new Map<string, string>([
 ])
 
 const openCodeAuthListSchema = z.array(
-  z.object({ id: z.string(), connections: z.array(z.object({ id: z.string() })) }),
+  z.object({ id: z.string(), connections: z.array(z.unknown()) }),
 )
 
 function claudeMethod(authMethod: string | null | undefined): AgentAccountMethod | undefined {
@@ -90,12 +91,26 @@ export async function readCodexAccount(session: CodexAccountSession): Promise<Ag
   return withOptional({ signedIn: true }, { method, email: account.email, plan: codexPlanLabel(account.planType) })
 }
 
+/** OpenCode 1 has no JSON output. It prints a line such as `●  OpenAI api` for each credential and key variable. */
+function countOpenCode1Providers(output: string): number | undefined {
+  const text = stripAnsiEscapes(output)
+  const lines = text.split('\n').filter((line) => /^[●•] /.test(line))
+  const providers = new Set(lines.map((line) => line.trim().split(/\s+/).slice(1, -1).join(' ')).filter(Boolean))
+  if (providers.size === 0 && !/\b0 credentials/.test(text)) return undefined
+  return providers.size
+}
+
+function countOpenCode2Providers(output: string): number | undefined {
+  return parseJsonWithSchema(output, openCodeAuthListSchema)?.filter(({ connections }) => connections.length > 0).length
+}
+
 /** OpenCode signs in per model provider, so the account is the number of providers with a connection. */
-export async function readOpenCodeAccount(run: RunAgentCliCommand, binaryPath: string): Promise<AgentAccountDetails> {
-  const result = await run(binaryPath, ['auth', 'list', '--format', 'json'], { timeoutMs: STATUS_TIMEOUT_MS })
-  const integrations = parseJsonWithSchema(result.stdout, openCodeAuthListSchema)
-  if (integrations === undefined) return { signedIn: null, notice: { code: 'account_status_unknown' } }
-  const connected = integrations.filter((integration) => integration.connections.length > 0).length
+export async function readOpenCodeAccount(run: RunAgentCliCommand, binaryPath: string, version: string | null = null): Promise<AgentAccountDetails> {
+  const hasJson = Number.parseInt(version ?? '', 10) >= 2
+  const args = hasJson ? ['auth', 'list', '--format', 'json', '--standalone'] : ['auth', 'list']
+  const { stdout, stderr } = await run(binaryPath, args, { timeoutMs: STATUS_TIMEOUT_MS })
+  const connected = hasJson ? countOpenCode2Providers(stdout) : countOpenCode1Providers(`${stdout}\n${stderr}`)
+  if (connected === undefined) return { signedIn: null, notice: { code: 'account_status_unknown' } }
   return {
     signedIn: connected > 0,
     method: 'other',

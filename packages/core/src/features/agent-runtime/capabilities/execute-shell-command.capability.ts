@@ -1,6 +1,7 @@
 import { spawn } from 'child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
+import { getErrorMessage } from '../../../shared/errors'
 import type { ToolContext, ToolDefinition, ToolResult } from '../types'
 import {
   OrchestrationError,
@@ -59,6 +60,7 @@ interface ShellExecutionState {
   outputLimitReached: boolean
   stdoutTrimmed: boolean
   stderrTrimmed: boolean
+  errorTruncated: boolean
   forcedTermination: boolean
   childExited: boolean
   termination: Promise<unknown> | null
@@ -170,7 +172,7 @@ function createOutputListener(input: {
   terminateOnMaxOutput: boolean
   sessionId: string
   toolCallId: string
-  onChunk: (chunk: string) => void
+  onChunk: ToolContext['onChunk']
   terminateChild: () => void
 }): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -187,7 +189,7 @@ function createOutputListener(input: {
         state: input.state,
         maxOutputBytes: input.maxOutputBytes,
       })
-      input.onChunk(chunk)
+      input.onChunk(chunk, input.stream)
       if (input.terminateOnMaxOutput && input.state.outputLimitReached) {
         log.warn(`[agent-runtime:${input.sessionId}] Shell command output limit reached`, {
           toolCallId: input.toolCallId,
@@ -206,9 +208,10 @@ function createOutputListener(input: {
   })
 }
 
-function errorOutputForExit(stderrBuffer: string, code: number | null): string {
-  const trimmed = stderrBuffer.trim()
+function errorOutputForExit(state: ShellExecutionState, code: number | null): string {
+  const trimmed = state.stderrBuffer.trim()
   if (trimmed.length > 0) {
+    state.errorTruncated = state.stderrTrimmed
     return trimmed
   }
 
@@ -238,7 +241,7 @@ function waitForShellChildExit(
     child.on('exit', (code) => {
       state.exitCode = code
       if (code !== 0 && !state.forcedTermination) {
-        reject(new Error(errorOutputForExit(state.stderrBuffer, code)))
+        reject(new Error(errorOutputForExit(state, code)))
         return
       }
       if (state.outputLimitReached) {
@@ -253,7 +256,7 @@ function waitForShellChildExit(
         resolve()
         return
       }
-      reject(new Error(errorOutputForExit(state.stderrBuffer, code)))
+      reject(new Error(errorOutputForExit(state, code)))
     })
 
     child.on('error', (error) => {
@@ -311,6 +314,7 @@ async function executeShellCommand(
     outputLimitReached: false,
     stdoutTrimmed: false,
     stderrTrimmed: false,
+    errorTruncated: false,
     forcedTermination: false,
     childExited: false,
     termination: null,
@@ -419,15 +423,12 @@ async function executeShellCommand(
       terminateOnMaxOutput,
       includeOutputLimitNote,
     )
-    let errorMessage = 'Unknown shell execution error'
-    if (error instanceof Error) {
-      errorMessage = error.message
-    }
-
     const exitCode = state.exitCode ?? undefined
     return {
-      error: errorMessage,
+      error: getErrorMessage(error, 'Unknown shell execution error'),
       output: optionalOutput(output),
+      // A command that was stopped has its own message.
+      ...(state.errorTruncated && error instanceof OrchestrationError && error.kind === 'operation' ? { errorTruncated: true } : {}),
       ...(exitCode === undefined ? {} : { exitCode }),
       ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
     }
@@ -459,7 +460,7 @@ function thisCommandOutput(
   const notes: string[] = []
 
   if (timedOut && typeof timeoutMs === 'number') {
-    notes.push(`[BitSentry stopped this command after ${String(timeoutMs)}ms to avoid a hung runbook.]`)
+    notes.push(shellTimeoutNote(timeoutMs))
   }
 
   if (outputLimitReached && includeOutputLimitNote) {
@@ -471,6 +472,10 @@ function thisCommandOutput(
   }
 
   return [base, ...notes].filter((part) => part.length > 0).join('\n')
+}
+
+export function shellTimeoutNote(timeoutMs: number): string {
+  return `[BitSentry stopped this command after ${String(timeoutMs)}ms to avoid a hung runbook.]`
 }
 
 function outputLimitNote(

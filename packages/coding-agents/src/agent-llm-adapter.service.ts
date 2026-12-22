@@ -25,10 +25,11 @@ import { codingAgentsLogger as log } from './logger.js'
 import {
   getCatalogModel,
   getCatalogModelIds,
-  getComposerDefaultTraitValues,
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
+import { redactError } from '@bitsentry-ce/agent-providers/process'
+import { SecureRedactor } from '@bitsentry-ce/core/features/runbooks/shared'
 import { z } from 'zod'
 
 export const llmProviderKeySchema = z.enum([
@@ -248,11 +249,22 @@ const DEFAULT_BASE_URLS: Record<LlmProviderKey, string> = {
   antigravity: '',
 }
 
+/** Where requests to a provider start: no slash at the end, and no version for the providers whose paths add it. */
+export function resolveProviderBaseUrl(providerKey: LlmProviderKey, configuredUrl: string | undefined): string {
+  let url = configuredUrl?.trim() || DEFAULT_BASE_URLS[providerKey]
+  while (url.endsWith('/')) url = url.slice(0, -1)
+  if (providerKey === 'anthropic' || providerKey === 'gemini') return url.replace(/\/v1(?:beta)?$/i, '')
+  return url
+}
+
 const OPENAI_COMPATIBLE_PROVIDERS = new Set<LlmProviderKey>(['openai', 'groq', 'kilocode', 'openrouter'])
 const OPENAI_GPT5_PATTERN = /^gpt-5(?:[.-]|$)/i
 const OPENAI_GPT51_PATTERN = /^gpt-5\.1(?:[.-]|$)/i
-const OPENAI_GPT56_PATTERN = /^gpt-5\.6(?:[.-]|$)/i
+/** GPT-5.6 and each later GPT, so that the next model number needs no change here. */
+const OPENAI_GPT56_OR_LATER_PATTERN = /^gpt-(?:5\.(?:[6-9]|\d\d)|[6-9]|1\d)/i
 const OPENAI_O_FAMILY_PATTERN = /^o[134](?:[.-]|$)/i
+/** OpenAI counts the reasoning in this limit and advises 25,000, or a high effort can end without an answer. */
+const OPENAI_REASONING_OUTPUT_LIMIT = 25_000
 
 const OPENAI_EFFORT_MAP = new Map<string, string>([
   ['none', 'none'], ['minimal', 'minimal'], ['low', 'low'], ['medium', 'medium'],
@@ -294,25 +306,25 @@ function getOpenAiReasoningParams(
   if (providerKey !== 'openai') {
     return effortLevel ? getRoutedEffortParam(providerKey, model, effortLevel) : {}
   }
+  const trimmed = model.trim()
+  if (OPENAI_GPT56_OR_LATER_PATTERN.test(trimmed)) return { reasoning_effort: getCatalogEffort(trimmed, effortLevel) }
   if (effortLevel) {
     const mapped = OPENAI_EFFORT_MAP.get(effortLevel)
     if (mapped !== undefined) return { reasoning_effort: mapped }
   }
   if (thinkingEnabled === undefined) return {}
-  const trimmed = model.trim()
   if (OPENAI_O_FAMILY_PATTERN.test(trimmed)) return {}
   if (thinkingEnabled) return { reasoning_effort: 'medium' }
   const useNone = !OPENAI_GPT5_PATTERN.test(trimmed) || OPENAI_GPT51_PATTERN.test(trimmed)
   return { reasoning_effort: useNone ? 'none' : 'minimal' }
 }
 
-function getOpenAiResponsesReasoningEffort(
-  model: string,
-  reasoningParams: OpenAiReasoningParams,
-): string {
-  if (reasoningParams.reasoning_effort !== undefined) return reasoningParams.reasoning_effort
-  const defaultEffort = getComposerDefaultTraitValues(getCatalogModel('openai', model)).effort
-  return typeof defaultEffort === 'string' ? defaultEffort : 'medium'
+/** The chosen effort if the catalog offers it for this model, otherwise the default of the model. */
+function getCatalogEffort(model: string, effortLevel: string | undefined): string {
+  const option = getCatalogModel('openai', model)?.composerOptions?.find((candidate) => candidate.id === 'effort')
+  const choices = option?.type === 'select' ? option.options : []
+  const choice = choices.find(({ value }) => value === effortLevel) ?? choices.find(({ isDefault }) => isDefault === true)
+  return choice?.value ?? 'medium'
 }
 
 function parseDataUrl(dataUrl: string) {
@@ -835,12 +847,12 @@ export class AgentLlmAdapterService {
 
   private async getApiKey(providerKey: LlmProviderKey): Promise<string | undefined> {
     if (isLocalAiProviderKey(providerKey)) return undefined
-    return (await this.llmProviderCredentialsStore.getApiKey(providerKey)) ?? undefined
+    return (await this.llmProviderCredentialsStore.getApiKey(providerKey))?.trim()
   }
 
-  private async getBaseUrl(providerKey: LlmProviderKey): Promise<string | undefined> {
+  private async getBaseUrl(providerKey: LlmProviderKey): Promise<string> {
     const setting = await this.db.setting.findUnique({ where: { key: `llm.${providerKey}.baseUrl` } })
-    return setting?.value?.trim() ?? undefined
+    return resolveProviderBaseUrl(providerKey, setting?.value ?? undefined)
   }
 
   private async getModel(providerKey: LlmProviderKey, overrideModel?: string): Promise<string> {
@@ -906,26 +918,29 @@ export class AgentLlmAdapterService {
       throw new Error(`No API key configured for provider: ${providerKey}. Please configure in Settings.`)
     }
 
-    if (providerKey === 'gemini') {
-      const model = await this.getModel(providerKey, input.llm?.model)
+    try {
+      const [baseUrl, model] = await Promise.all([
+        this.getBaseUrl(providerKey),
+        this.getModel(providerKey, input.llm?.model),
+      ])
       log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-      return await this.chatGemini({ ...input, apiKey, model })
-    }
 
-    const [baseUrl, model] = await Promise.all([
-      this.getBaseUrl(providerKey),
-      this.getModel(providerKey, input.llm?.model),
-    ])
-    log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-    const resolvedBaseUrl = baseUrl ?? DEFAULT_BASE_URLS[providerKey]
-
-    if (providerKey === 'anthropic') {
-      return await this.chatAnthropic({ ...input, apiKey, baseUrl: resolvedBaseUrl, model })
+      if (providerKey === 'gemini') {
+        return await this.chatGemini({ ...input, apiKey, baseUrl, model })
+      }
+      if (providerKey === 'anthropic') {
+        return await this.chatAnthropic({ ...input, apiKey, baseUrl, model })
+      }
+      if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
+        return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl, model })
+      }
+      throw new Error('Unsupported provider')
+    } catch (error) {
+      // A provider can repeat the key that it refused.
+      const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
+      redactError(error, (text) => redactor.redactString(text))
+      throw error
     }
-    if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
-      return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl: resolvedBaseUrl, model })
-    }
-    throw new Error('Unsupported provider')
   }
 
   private async chatWithLocalAiProvider(
@@ -997,16 +1012,12 @@ export class AgentLlmAdapterService {
   }): Promise<ChatResponse> {
     const { messages, tools, signal, onDelta, apiKey, baseUrl, model } = input
     const effort = typeof input.traitValues?.effort === 'string' ? input.traitValues.effort : undefined
-    const reasoningParams = getOpenAiReasoningParams(input.providerKey, model, input.llm?.thinkingEnabled, effort)
-    if (input.providerKey === 'openai' && OPENAI_GPT56_PATTERN.test(model.trim()) && (tools?.length ?? 0) > 0) {
-      return await this.chatOpenAiResponses({
-        ...input,
-        apiKey,
-        baseUrl,
-        model,
-        reasoningEffort: getOpenAiResponsesReasoningEffort(model, reasoningParams),
-      })
+    const isOpenAi = input.providerKey === 'openai'
+    const isGpt56OrLater = isOpenAi && OPENAI_GPT56_OR_LATER_PATTERN.test(model.trim())
+    if (isGpt56OrLater && (tools?.length ?? 0) > 0) {
+      return await this.chatOpenAiResponses({ ...input, reasoningEffort: getCatalogEffort(model, effort) })
     }
+    const reasoningParams = getOpenAiReasoningParams(input.providerKey, model, input.llm?.thinkingEnabled, effort)
     const headers = new Headers({
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
@@ -1016,8 +1027,7 @@ export class AgentLlmAdapterService {
       headers.set('X-Title', 'BitSentry Desktop')
     }
 
-    const isOpenAi = input.providerKey === 'openai'
-    const isReasoningModel = OPENAI_GPT5_PATTERN.test(model.trim()) || OPENAI_O_FAMILY_PATTERN.test(model.trim())
+    const isReasoningModel = isGpt56OrLater || OPENAI_GPT5_PATTERN.test(model.trim()) || OPENAI_O_FAMILY_PATTERN.test(model.trim())
     const requestBody = {
       model,
       stream: true,
@@ -1037,7 +1047,7 @@ export class AgentLlmAdapterService {
         function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
       })),
       ...(isOpenAi && isReasoningModel ? {} : { temperature: 0.2 }),
-      ...(isOpenAi ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }),
+      ...(isOpenAi ? { max_completion_tokens: isGpt56OrLater ? OPENAI_REASONING_OUTPUT_LIMIT : 4096 } : { max_tokens: 4096 }),
       ...reasoningParams,
     }
     const url = `${baseUrl}/chat/completions`
@@ -1081,7 +1091,7 @@ export class AgentLlmAdapterService {
         strict: false,
       })),
       reasoning: { effort: reasoningEffort },
-      max_output_tokens: 4096,
+      max_output_tokens: OPENAI_REASONING_OUTPUT_LIMIT,
     }
     const response = await postProviderJson({
       url: `${baseUrl}/responses`,
@@ -1382,9 +1392,10 @@ export class AgentLlmAdapterService {
 
   private async chatGemini(input: ChatWithToolsInput & {
     apiKey: string
+    baseUrl: string
     model: string
   }): Promise<ChatResponse> {
-    const { messages, tools, signal, apiKey, model } = input
+    const { messages, tools, signal, apiKey, baseUrl, model } = input
 
     // Convert messages to Gemini format
     const systemInstruction = normalizeTextContent(messages.find(m => m.role === 'system')?.content ?? '')
@@ -1446,8 +1457,8 @@ export class AgentLlmAdapterService {
       ),
     }
     const response = await postProviderJson({
-      url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      headers: { 'Content-Type': 'application/json' },
+      url: `${baseUrl}${endpoint}`,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       requestBody,
       signal,
       providerLabel: 'Gemini',

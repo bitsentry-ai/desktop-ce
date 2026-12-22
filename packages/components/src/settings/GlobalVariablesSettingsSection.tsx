@@ -13,6 +13,7 @@ import { Badge } from "../ui/badge";
 import { useToast } from "../hooks/use-toast";
 import { useDebouncedAutoSave, type AutoSaveStatus } from "../hooks/useDebouncedAutoSave";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { FetchErrorState } from "../runbook/results/ResultsStates";
 import { SettingsEmptyState } from "./SettingsEmptyState";
 import {
   settingsDescriptionClass,
@@ -81,6 +82,9 @@ function validateDraft(
     return t("common.globalVariablesSettingsSection.variableAlreadyExists", { key });
   }
   const current = currentId === undefined ? undefined : globals.find((item) => item.id === currentId);
+  if (draft.secure && current?.secure !== true && draft.value?.trim() === "") {
+    return t("common.globalVariablesSettingsSection.secretIsRequired");
+  }
   if (current !== undefined && (current.secure === true) !== draft.secure && draft.value === undefined) {
     return t("common.globalVariablesSettingsSection.enterReplacementValue");
   }
@@ -334,6 +338,8 @@ function CreatePanel({
   );
 }
 
+const noGlobals: GlobalVariable[] = [];
+
 export function GlobalVariablesSettingsSection({
   id = "global-variables",
   className,
@@ -343,7 +349,7 @@ export function GlobalVariablesSettingsSection({
 }: GlobalVariablesSettingsSectionProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { data: globals = [], isLoading, refetch } = useGlobalVariables();
+  const { data: globals = noGlobals, isLoading, isLoadingError, error: loadError, refetch } = useGlobalVariables();
   const createMutation = useCreateGlobalVariable();
   const updateMutation = useUpdateGlobalVariable();
   const deleteMutation = useDeleteGlobalVariable();
@@ -430,6 +436,14 @@ export function GlobalVariablesSettingsSection({
       <div className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
         {t("common.globalVariablesSettingsSection.loadingGlobalVariables")}
       </div>
+    );
+  } else if (isLoadingError) {
+    globalsContent = (
+      <FetchErrorState
+        title={t("common.globalVariablesSettingsSection.loadFailed")}
+        error={loadError}
+        onRetry={() => { void refetch(); }}
+      />
     );
   } else if (sortedGlobals.length === 0 && !creating) {
     globalsContent = (

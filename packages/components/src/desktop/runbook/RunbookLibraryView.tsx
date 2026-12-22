@@ -1,5 +1,6 @@
 import { BookOpen, Download, History, SquarePen, Upload } from "../../icons";
 import DashboardLayout from "../../layout/DashboardLayout";
+import { shortRelativeTime } from "../../page/short-relative-time";
 import type { RunbookRecord } from "../../services";
 import { Button } from "../../ui/button";
 import {
@@ -10,6 +11,7 @@ import {
 import { RunbookEmptyState } from "./RunbookEmptyState";
 import { RUNBOOK_ICON_BUTTON_CLASS } from "./runbookButtonStyles";
 import type { TranslationFn } from "./types";
+import { FetchErrorState } from "../../runbook/results/ResultsStates";
 import { cn } from "../../lib/utils";
 
 /**
@@ -19,18 +21,10 @@ import { cn } from "../../lib/utils";
 const ROW_ACTION_QUIET_CLASS =
   "border-border bg-transparent text-foreground/70 hover:bg-muted hover:text-foreground focus-visible:text-foreground";
 
-function formatRelativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const minutes = Math.floor(diff / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${String(minutes)}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${String(hours)}h ago`;
-  return `${String(Math.floor(hours / 24))}d ago`;
-}
-
 type RunbookLibraryViewProps = {
   loading: boolean;
+  loadError: Error | null;
+  onRetryLoad: () => void;
   runbooks: RunbookRecord[];
   onOpenImportDialog: () => void;
   onCreateRunbook: () => void;
@@ -42,6 +36,8 @@ type RunbookLibraryViewProps = {
 
 export function RunbookLibraryView({
   loading,
+  loadError,
+  onRetryLoad,
   runbooks,
   onOpenImportDialog,
   onCreateRunbook,
@@ -92,7 +88,7 @@ export function RunbookLibraryView({
                   </span>
                   <span>
                     {t("runbooks.runbook.updated")}{" "}
-                    {formatRelativeTime(runbook.updatedAt)}
+                    {shortRelativeTime(runbook.updatedAt, t)}
                   </span>
                 </div>
               </div>
@@ -169,6 +165,12 @@ export function RunbookLibraryView({
     );
   }
 
+  if (loadError !== null) {
+    runbookListContent = (
+      <FetchErrorState title={t("runbooks.runbook.failedToLoadRunbooks")} error={loadError} onRetry={onRetryLoad} />
+    );
+  }
+
   if (loading) {
     runbookListContent = (
       <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -183,9 +185,11 @@ export function RunbookLibraryView({
         <span className="flex-1 truncate text-lg font-semibold tracking-[-0.015em] text-foreground">
           {t("runbooks.runbook.allRunbooks")}
         </span>
-        <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
-          {t("runbooks.runbooks.runbookCount", { count: runbooks.length })}
-        </span>
+        {loadError === null && (
+          <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+            {t("runbooks.runbooks.runbookCount", { count: runbooks.length })}
+          </span>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

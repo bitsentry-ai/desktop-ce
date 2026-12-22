@@ -22,7 +22,7 @@
   "navigation.navbar.incidentStatus.failed": "失败",
   "navigation.navbar.incidentStatus.needsInput": "需要你的输入",
   "navigation.navbar.incidentStatus.working": "运行中",
-  "navigation.navbar.inTheBoxBelow": "在下方输入框中。",
+  "navigation.navbar.inTheBoxBelow": "。",
   "navigation.navbar.llmProviders": "LLM 提供商",
   "navigation.navbar.logOut": "退出登录",
   "navigation.navbar.more": "更多 →",
@@ -37,7 +37,7 @@
   "navigation.navbar.settings": "设置",
   "navigation.navbar.systemSettings": "系统设置",
   "navigation.navbar.thisActionCannotBeUndone": "此操作无法撤销。请输入运行手册名称以确认。",
-  "navigation.navbar.toDeleteThisRunbookType": "要删除此运行手册，请输入",
+  "navigation.navbar.toDeleteThisRunbookType": "要删除此运行手册，请在下方输入框中输入",
   "navigation.navbar.userManagement": "用户管理",
   "navigation.topBar.connected": "已连接",
   "navigation.topBar.offline": "离线",
@@ -54,5 +54,6 @@
   "navigation.navbar.justNow": "刚刚",
   "navigation.navbar.expandSidebar": "展开侧边栏",
   "navigation.navbar.railRecent": "最近",
+  "navigation.navbar.loadFailed": "无法加载此列表。",
   "navigation.navbar.collapseSidebar": "收起侧边栏"
 }

@@ -1,4 +1,5 @@
 import type { RunbookAuthoringProposal } from './authoring'
+import { sealLoginsIn, type RunbookSecretVault } from './runbook-secrets'
 import type { DbRow, FindManyArgs, UpsertArgs } from '../desktop/desktop-database-client'
 
 interface ProposalDelegate {
@@ -25,7 +26,7 @@ function parseProposal(row: DbRow): RunbookAuthoringProposal {
 
 export class SqliteRunbookAuthoringProposalStore
 implements RunbookAuthoringProposalPersistence {
-  constructor(private readonly db: { runbookAuthoringProposal: ProposalDelegate }) {}
+  constructor(private readonly db: { runbookAuthoringProposal: ProposalDelegate; secretVault?: RunbookSecretVault }) {}
 
   async list(incidentThreadId: string): Promise<RunbookAuthoringProposal[]> {
     const rows = await this.db.runbookAuthoringProposal.findMany({
@@ -41,7 +42,7 @@ implements RunbookAuthoringProposalPersistence {
     }
     const artifactId = proposal.artifactId ?? proposal.id
     const artifactVersion = proposal.artifactVersion ?? 1
-    const proposalJson = JSON.stringify({ ...proposal, artifactId, artifactVersion })
+    const proposalJson = await sealLoginsIn(this.db.secretVault, JSON.stringify({ ...proposal, artifactId, artifactVersion }))
     await this.db.runbookAuthoringProposal.upsert({
       where: { id: proposal.id },
       create: {

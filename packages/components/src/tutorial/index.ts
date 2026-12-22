@@ -1,5 +1,4 @@
 export {
-  useTour,
   resetTourProgress,
   isTourCompleted,
   completedTourIds,

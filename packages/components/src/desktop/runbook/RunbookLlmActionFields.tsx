@@ -121,7 +121,7 @@ export function RunbookLlmActionFields({
                 } else {
                   const matchedOption = findSelectableModel(nextModel);
                   if (matchedOption === undefined) {
-                    setModelError("Unknown model. Choose a model from the list; the saved value must be its canonical ID.");
+                    setModelError(t("runbooks.runbook.unknownModel"));
                   } else {
                     setModelError(null);
                     onActionChange({

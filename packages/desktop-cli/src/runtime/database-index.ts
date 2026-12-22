@@ -1,19 +1,28 @@
 import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
 import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
-import { mkdir } from 'fs/promises'
+import { existsSync, statSync } from 'node:fs'
+import { mkdir, unlink } from 'fs/promises'
 import path from 'path'
-import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import { DatabaseUnavailableError, DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
+import type { RunbookSecretVault } from '@bitsentry-ce/core/features/runbooks'
 import {
   createDatabaseSnapshot,
   isDatabaseBackupEnabled,
+  listDatabaseCopies,
   restoreDatabaseSnapshot,
 } from './database-backups.js'
 import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
+import { clearWindowStorage } from './electron-app.js'
+import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
+import { getRuntimeUserDataPath } from './runtime-paths.js'
+import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSecrets.js'
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 21
+const DATABASE_SCHEMA_VERSION = 23
+const DATABASE_LOCK_WAIT_MS = 30_000
+const DATABASE_LOCK_RETRY_DELAY_MS = 100
 
 export type DesktopDatabaseRuntimeSeeders = {
   seedDefaults(client: DbClient): Promise<void>
@@ -61,17 +70,31 @@ async function purgeFailedRunbookAuthoringAttempts(): Promise<void> {
   `)
 }
 
-async function applyConnectionPragmas(client: DbClient): Promise<void> {
-  await client.$executeRawUnsafe('PRAGMA journal_mode = WAL')
-  // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
-  // syncs at checkpoints; it cannot corrupt the database and an app crash loses nothing.
-  await client.$executeRawUnsafe('PRAGMA synchronous = NORMAL')
-  // Checkpoints are now the only sync; F_FULLFSYNC makes them reach disk on macOS.
-  await client.$executeRawUnsafe('PRAGMA checkpoint_fullfsync = ON')
-  // PASSIVE checkpoints never shrink the -wal file; cap it at 32 MiB.
-  await client.$executeRawUnsafe('PRAGMA journal_size_limit = 33554432')
-  await client.$executeRawUnsafe('PRAGMA foreign_keys = ON')
-  await client.$executeRawUnsafe('PRAGMA busy_timeout = 5000')
+/**
+ * The last process to close the database locks everyone else out until its
+ * checkpoint is on disk. On a slow disk that outlasts SQLite's own 5 second
+ * wait, so keep trying. Nothing has been read or written yet, so it is safe.
+ */
+async function openDatabase(databasePath: string): Promise<DbClient> {
+  const deadline = Date.now() + DATABASE_LOCK_WAIT_MS
+  for (;;) {
+    const file = statSync(databasePath, { throwIfNoEntry: false })
+    const client = new DbClient({ datasources: { db: { url: getDatabaseUrl() } } })
+    let failure: unknown
+    try {
+      // The short wait keeps the window responsive: SQLite blocks this thread while it waits.
+      await client.$executeRawUnsafe('PRAGMA busy_timeout = 100; PRAGMA journal_mode = WAL')
+    } catch (error) {
+      failure = error
+    }
+    // A restore in another process puts a new file in place. This client then still has the old one.
+    const replaced = file !== undefined && file.ino !== statSync(databasePath).ino
+    if (failure === undefined && !replaced) return client
+    await client.$disconnect()
+    const busy = failure instanceof DatabaseUnavailableError && failure.code === 'database_busy'
+    if (!replaced && (!busy || Date.now() >= deadline)) throw failure
+    await new Promise((resolve) => setTimeout(resolve, DATABASE_LOCK_RETRY_DELAY_MS))
+  }
 }
 
 export async function initializeDatabase(): Promise<DbClient> {
@@ -79,58 +102,74 @@ export async function initializeDatabase(): Promise<DbClient> {
 
   const seeders = getConfiguredSeeders()
   const databasePath = getDatabasePath()
-  const databaseUrl = getDatabaseUrl()
   await mkdir(path.dirname(databasePath), { recursive: true })
-  let backupPath: string | null = null
-  if (isDatabaseBackupEnabled()) {
-    backupPath = await createDatabaseSnapshot(databasePath)
-  }
+  const backupWanted = isDatabaseBackupEnabled() && existsSync(databasePath)
   log.info('[database] Initializing SQLite', { databasePath })
 
-  db = new DbClient({
-    datasources: { db: { url: databaseUrl } },
-  })
-
   try {
-    await db.$connect()
+    db = await openDatabase(databasePath)
+    db.secretVault = new LocalPluginCredentialsStore(getRuntimeUserDataPath())
     log.info('[database] Connected to SQLite')
 
-    await applyConnectionPragmas(db)
+    // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
+    // syncs at checkpoints; it cannot corrupt the database and an app crash loses nothing.
+    // Checkpoints are now the only sync; F_FULLFSYNC makes them reach disk on macOS.
+    // PASSIVE checkpoints never shrink the -wal file; cap it at 32 MiB.
+    await db.$executeRawUnsafe(`
+      PRAGMA synchronous = NORMAL;
+      PRAGMA checkpoint_fullfsync = ON;
+      PRAGMA journal_size_limit = 33554432;
+      PRAGMA busy_timeout = 5000;
+    `)
 
-    await runMigrations()
+    const backupPath = backupWanted ? await createDatabaseSnapshot(db) : null
+    try {
+      await runMigrations(db, db.secretVault)
+    } catch (error) {
+      if (backupPath === null || !isMigrationFailure(error)) throw error
+      throw await restoreAfterFailedMigration(db, error, backupPath, databasePath)
+    }
+    if ((await getAppliedMigrationVersions()).has(22)) db.clearWindowStorage = clearWindowStorage
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
   } catch (error) {
     log.error('[database] Initialization failed:', error)
-    if (backupPath !== null) {
-      try {
-        await getDb().$disconnect()
-        await restoreDatabaseSnapshot(backupPath, databasePath)
-        db = new DbClient({
-          datasources: { db: { url: databaseUrl } },
-        })
-        await getDb().$connect()
-        await applyConnectionPragmas(getDb())
-        await assertDatabaseIntegrity()
-        log.warn('[database] Recovery path executed after failed migration')
-      } catch (restoreError) {
-        log.error('[database] Failed to restore snapshot:', restoreError)
-      }
-    }
-    if (db !== null) {
-      try {
-        await db.$disconnect()
-      } catch (disconnectError) {
-        log.warn('[database] Failed to close SQLite after initialization failure:', disconnectError)
-      } finally {
-        db = null
-      }
+    try {
+      await db?.$disconnect()
+    } catch (disconnectError) {
+      log.warn('[database] Failed to close SQLite after initialization failure:', disconnectError)
+    } finally {
+      db = null
     }
     throw error
   }
 
   return db
+}
+
+/**
+ * Only a migration whose own SQL went wrong. An older copy does not help against
+ * a lock, a full or broken disk, a missing permission or a locked keychain.
+ */
+function isMigrationFailure(error: unknown): error is Error {
+  return error instanceof Error && 'code' in error && /^SQLITE_(ERROR|CONSTRAINT|MISMATCH)/.test(String(error.code))
+}
+
+async function restoreAfterFailedMigration(
+  client: DbClient,
+  cause: Error,
+  backupPath: string,
+  databasePath: string,
+): Promise<Error> {
+  const failed = 'The local database could not be updated for this version.'
+  try {
+    const keptPath = await restoreDatabaseSnapshot(client, backupPath, databasePath)
+    return new Error(`${failed} The copy from before this start was put back. The database it replaced is kept at ${keptPath}. Go back to the BitSentry version you used before.`, { cause })
+  } catch (restoreError) {
+    log.error('[database] Failed to restore snapshot:', restoreError)
+    return new Error(`${failed} It was left as it is. A copy from before this start is at ${backupPath}. Go back to the BitSentry version you used before.`, { cause })
+  }
 }
 
 async function startDatabaseWorker(client: DbClient): Promise<void> {
@@ -139,16 +178,6 @@ async function startDatabaseWorker(client: DbClient): Promise<void> {
   } catch (error) {
     // Checkpoints and thread reads then stay on the main connection.
     log.warn('[database] SQLite worker unavailable:', error)
-  }
-}
-
-async function assertDatabaseIntegrity(): Promise<void> {
-  const rows = await getDb().$queryRawUnsafe<{ integrity_check?: string }>(
-    'PRAGMA integrity_check(1)',
-  )
-  const result = rows[0]?.integrity_check
-  if (result !== 'ok') {
-    throw new Error(`SQLite integrity check failed: ${result ?? 'unknown result'}`)
   }
 }
 
@@ -238,8 +267,9 @@ async function migrateCoreSchema(): Promise<void> {
     for (const col of settingAlterColumns) {
       try {
         await getDb().$executeRawUnsafe(col.sql)
-      } catch {
+      } catch (error) {
         // Column already exists — ignore duplicate column errors
+        if (error instanceof DatabaseUnavailableError) throw error
       }
     }
 
@@ -274,16 +304,8 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "ErrorSource_syncEnabled_idx" ON "ErrorSource"("syncEnabled")
     `)
     const errorSourceColumns = await getTableColumns('ErrorSource')
-    if (!errorSourceColumns.has('logLevelThreshold')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorSource" ADD COLUMN "logLevelThreshold" TEXT NOT NULL DEFAULT 'error'
-      `)
-    }
-    if (!errorSourceColumns.has('additionalMetadata')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorSource" ADD COLUMN "additionalMetadata" TEXT
-      `)
-    }
+    await addColumnIfMissing(errorSourceColumns, 'ErrorSource', 'logLevelThreshold', `"logLevelThreshold" TEXT NOT NULL DEFAULT 'error'`)
+    await addColumnIfMissing(errorSourceColumns, 'ErrorSource', 'additionalMetadata', '"additionalMetadata" TEXT')
     await getDb().$executeRawUnsafe(`
       UPDATE "ErrorSource"
       SET "logLevelThreshold" = 'error'
@@ -332,11 +354,7 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "ErrorIssue_lastSeen_idx" ON "ErrorIssue"("lastSeen")
     `)
     const errorIssueColumns = await getTableColumns('ErrorIssue')
-    if (!errorIssueColumns.has('additionalMetadata')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorIssue" ADD COLUMN "additionalMetadata" TEXT
-      `)
-    }
+    await addColumnIfMissing(errorIssueColumns, 'ErrorIssue', 'additionalMetadata', '"additionalMetadata" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "ErrorEvent" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -380,11 +398,7 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "ErrorEvent_requestId_idx" ON "ErrorEvent"("requestId")
     `)
     const errorEventColumns = await getTableColumns('ErrorEvent')
-    if (!errorEventColumns.has('additionalMetadata')) {
-      await getDb().$executeRawUnsafe(`
-        ALTER TABLE "ErrorEvent" ADD COLUMN "additionalMetadata" TEXT
-      `)
-    }
+    await addColumnIfMissing(errorEventColumns, 'ErrorEvent', 'additionalMetadata', '"additionalMetadata" TEXT')
 
 }
 
@@ -405,14 +419,7 @@ async function migrateIncidentSchema(): Promise<void> {
     `)
     const incidentThreadColumns = await getTableColumns('IncidentThread')
     for (const column of ['sessionId', 'lastMessagePreview']) {
-      if (incidentThreadColumns.has(column)) continue
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "IncidentThread" ADD COLUMN "${column}" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
+      await addColumnIfMissing(incidentThreadColumns, 'IncidentThread', column, `"${column}" TEXT`)
     }
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "IncidentMessage" (
@@ -433,15 +440,7 @@ async function migrateIncidentSchema(): Promise<void> {
       )
     `)
     const incidentMessageColumns = await getTableColumns('IncidentMessage')
-    if (!incidentMessageColumns.has('messageJson')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "IncidentMessage" ADD COLUMN "messageJson" TEXT
-        `)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
-    }
+    await addColumnIfMissing(incidentMessageColumns, 'IncidentMessage', 'messageJson', '"messageJson" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "IncidentMessage_threadId_sortOrder_idx" ON "IncidentMessage"("threadId", "sortOrder")
     `)
@@ -537,21 +536,9 @@ async function migrateRunbookSchema(): Promise<void> {
         CONSTRAINT "RunbookAction_runbookId_fkey" FOREIGN KEY ("runbookId") REFERENCES "Runbook" ("id") ON DELETE CASCADE ON UPDATE CASCADE
       )
     `)
-    const runbookActionAlterColumns = [
-      { name: 'llmProviderKey', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "llmProviderKey" TEXT' },
-      { name: 'llmModel', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "llmModel" TEXT' },
-      { name: 'headersJson', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "headersJson" TEXT' },
-      { name: 'body', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "body" TEXT' },
-      { name: 'sourceId', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "sourceId" TEXT' },
-      { name: 'parametersJson', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "parametersJson" TEXT' },
-      { name: 'logFilterJson', sql: 'ALTER TABLE "RunbookAction" ADD COLUMN "logFilterJson" TEXT' },
-    ]
-    for (const column of runbookActionAlterColumns) {
-      try {
-        await getDb().$executeRawUnsafe(column.sql)
-      } catch (error) {
-        if (!isDuplicateColumnError(error)) throw error
-      }
+    const runbookActionColumns = await getTableColumns('RunbookAction')
+    for (const column of ['llmProviderKey', 'llmModel', 'headersJson', 'body', 'sourceId', 'parametersJson', 'logFilterJson']) {
+      await addColumnIfMissing(runbookActionColumns, 'RunbookAction', column, `"${column}" TEXT`)
     }
     await getDb().$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "RunbookAction_runbookId_sortOrder_idx" ON "RunbookAction"("runbookId", "sortOrder")
@@ -582,15 +569,7 @@ async function migrateInvestigationSessionSchema(): Promise<void> {
     const investigationSessionColumns = await getTableColumns('InvestigationSession')
     await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookRevisionNumber', '"runbookRevisionNumber" INTEGER')
     await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookContextJson', '"runbookContextJson" TEXT')
-    if (!investigationSessionColumns.has('runbookRequestKey')) {
-      try {
-        await getDb().$executeRawUnsafe(`
-          ALTER TABLE "InvestigationSession" ADD COLUMN "runbookRequestKey" TEXT
-        `)
-      } catch (error) {
-        log.warn('[database] Failed to add InvestigationSession.runbookRequestKey:', error)
-      }
-    }
+    await addColumnIfMissing(investigationSessionColumns, 'InvestigationSession', 'runbookRequestKey', '"runbookRequestKey" TEXT')
     await getDb().$executeRawUnsafe(`
       CREATE UNIQUE INDEX IF NOT EXISTS "InvestigationSession_runbook_request_key"
       ON "InvestigationSession"("runbookId", "runbookRequestKey")
@@ -679,26 +658,30 @@ async function migrateInvestigationRecordSchema(): Promise<void> {
 }
 
 async function migrateCompactExternalSourcePayloads(appliedVersions: Set<number>): Promise<void> {
-    if (!appliedVersions.has(15)) {
-      await getDb().$executeRawUnsafe(`
-        UPDATE "ErrorIssue"
-        SET
-          "metadata" = CASE
-            WHEN "metadata" IS NULL OR trim("metadata") = '' THEN NULL
-            WHEN json_valid("metadata") AND json_type("metadata", '$.metadata') = 'object'
-              THEN json_extract("metadata", '$.metadata')
-            ELSE NULL
-          END,
-          "additionalMetadata" = NULL
-      `)
-      await getDb().$executeRawUnsafe(`
-        UPDATE "ErrorEvent"
-        SET "additionalMetadata" = NULL
-        WHERE "additionalMetadata" IS NOT NULL
-      `)
-      await markMigrationApplied(15, 'compact_external_source_payloads')
-    }
+  if (appliedVersions.has(15)) return
+  // Running this twice would clear the metadata, so it must commit together with its ledger entry.
+  await getDb().$transaction(async () => {
+    if ((await getAppliedMigrationVersions()).has(15)) return
+    await getDb().$executeRawUnsafe(`
+      UPDATE "ErrorIssue"
+      SET
+        "metadata" = CASE
+          WHEN "metadata" IS NULL OR trim("metadata") = '' THEN NULL
+          WHEN json_valid("metadata") AND json_type("metadata", '$.metadata') = 'object'
+            THEN json_extract("metadata", '$.metadata')
+          ELSE NULL
+        END,
+        "additionalMetadata" = NULL
+    `)
+    await getDb().$executeRawUnsafe(`
+      UPDATE "ErrorEvent"
+      SET "additionalMetadata" = NULL
+      WHERE "additionalMetadata" IS NOT NULL
+    `)
+    await markMigrationApplied(15, 'compact_external_source_payloads')
+  })
 }
+
 const BASE_MIGRATIONS = [
   [1, 'baseline_core_schema'],
   [2, 'telemetry_diagnosis_cve_schema'],
@@ -738,7 +721,36 @@ async function addColumnIfMissing(
   }
 }
 
-async function runMigrations(): Promise<void> {
+async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
+  try {
+    await sealStoredRunbookSecrets(client, vault)
+    await eraseFreePages(client)
+    for (const copy of await listDatabaseCopies(getDatabasePath())) {
+      const backup = new DbClient({ datasources: { db: { url: copy } } })
+      let damaged = false
+      try {
+        await sealStoredRunbookSecrets(backup, vault)
+        await eraseFreePages(backup)
+      } catch (error) {
+        if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
+        damaged = true
+      } finally {
+        await backup.$disconnect()
+      }
+      if (damaged) {
+        await unlink(copy)
+        log.warn('[database] Removed a damaged copy, because nobody can restore it:', copy)
+      }
+    }
+    await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
+  } catch (error) {
+    // Without a key store, or while another process reads the database, the old data stays as it is and the next start
+    // tries again. Until then a run that needs one of these secrets stops and says why.
+    log.warn('[database] Runbook secrets are not sealed yet:', error)
+  }
+}
+
+async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await ensureMigrationLedger()
   const appliedVersions = await getAppliedMigrationVersions()
   if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
@@ -782,6 +794,7 @@ async function runMigrations(): Promise<void> {
       await purgeFailedRunbookAuthoringAttempts()
       await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
+    await sealRunbookSecrets(client, vault)
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')

@@ -51,6 +51,12 @@ describe("runbook catalog save races", () => {
     await waitFor(() => expect(result.current.editingRunbook?.title).toBe("Loaded update"));
   });
 
+  it("keeps the other runbooks when a save finishes before the list has loaded", async () => {
+    const { result } = renderHook(() => useRunbookCatalogFlow({ ...options, activeId: "a" }), { wrapper: Wrapper });
+    act(() => { result.current.replaceRunbook({ ...first, revisionNumber: 2 }); });
+    await waitFor(() => expect(result.current.runbooks.map((runbook) => runbook.id)).toEqual(["a", "b"]));
+  });
+
   it("does not replace the newly selected draft with a previous runbook save", async () => {
     const { result, rerender } = renderHook(
       ({ activeId }) => useRunbookCatalogFlow({ ...options, activeId }),

@@ -6,9 +6,6 @@ import type { RunbookExecutionRecord, RunbooksServicePort } from "../services/co
 
 type RunResultStatus = RunbookExecutionRecord["status"] | "awaiting_approval";
 
-type StoredResultTraceEntry = JsonValue | { execution: RunbookExecutionRecord | null };
-export type StoredResultTraces = Record<string, StoredResultTraceEntry>;
-
 export interface StoredRunResult {
   id: string;
   executionId?: string;
@@ -32,6 +29,12 @@ interface ResultHistorySnapshot {
   traceMap: Record<string, ResultTraceMemory>;
 }
 
+/** The history as the database hands it over at startup, and as window storage keeps it for a start without one. */
+export interface StoredRunHistory {
+  results: unknown[];
+  resultTraces: JsonObject;
+}
+
 export interface RunbookResultsUpdate {
   source?: string;
   summaryChanged?: boolean;
@@ -41,22 +44,15 @@ const RESULTS_KEY = "bitsentry_results";
 const LEGACY_RESULTS_KEY = "bitsentry_investigations";
 const RESULT_TRACES_KEY = "bitsentry_result_traces";
 const LEGACY_RESULT_TRACES_KEY = "bitsentry_investigation_traces";
+export const RESULT_STORAGE_KEYS = new Set([RESULTS_KEY, LEGACY_RESULTS_KEY, RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY]);
 const RUN_RESULT_STATUSES = new Set<string>([
   "awaiting_approval", "awaiting_review", "queued", "pending",
   "running", "claim_expired", "completed", "failed", "cancelled",
 ]);
 
 const listeners = new Set<(update: RunbookResultsUpdate) => void>();
-let snapshot: ResultHistorySnapshot | null = null;
+let history: ResultHistorySnapshot | null = null;
 let installed = false;
-let resultsRaw: string | null | undefined;
-let tracesRaw: string | null | undefined;
-let rawStoredResults: StoredRunResult[] | null = null;
-let rawStoredResultsRaw: string | null | undefined;
-let rawStoredTraces: StoredResultTraces | null = null;
-let rawStoredTracesRaw: string | null | undefined;
-let traceFragments = new Map<string, string>();
-let traceFragmentsRaw: string | null | undefined;
 
 function isRunResultStatus(value: unknown): value is RunResultStatus {
   return typeof value === "string" && RUN_RESULT_STATUSES.has(value);
@@ -114,129 +110,46 @@ function isExecutionRecord(value: unknown): value is RunbookExecutionRecord {
     Array.isArray(record.steps);
 }
 
-function storedValue(key: string, legacy: string): string | null {
+function readStoredJson(key: string, legacyKey: string): JsonValue {
   try {
-    return localStorage.getItem(key) ?? localStorage.getItem(legacy);
+    return JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(legacyKey) ?? "null") as JsonValue;
   } catch {
     return null;
   }
 }
 
-function writeAndReadBack(key: string, raw: string): string {
-  try {
-    localStorage.setItem(key, raw);
-    return localStorage.getItem(key) ?? raw;
-  } catch {
-    return raw;
-  }
+export function readStoredRunHistory(): StoredRunHistory {
+  const results = readStoredJson(RESULTS_KEY, LEGACY_RESULTS_KEY);
+  return {
+    results: Array.isArray(results) ? results : [],
+    resultTraces: asObjectRecord(readStoredJson(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY)) ?? {},
+  };
 }
 
-function parseJsonArray(raw: string | null): unknown[] {
-  if (raw === null || raw.length === 0) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadResults(raw: string | null): StoredRunResult[] {
-  return parseJsonArray(raw).flatMap((value) => {
-    const result = normalizeStoredResult(value);
-    return result === null ? [] : [result];
-  });
-}
-
-function loadRawResultRecords(raw: string | null): StoredRunResult[] {
-  return parseJsonArray(raw).filter((item): item is StoredRunResult => {
-    const record = asObjectRecord(item);
-    return record !== null && typeof record.id === "string";
-  });
-}
-
-function parseRawTracesObject(raw: string | null): StoredResultTraces {
-  if (raw === null || raw.length === 0) return {};
-  try {
-    return asObjectRecord(JSON.parse(raw)) ?? {};
-  } catch {
-    return {};
-  }
-}
-
-function normalizeResultTraces(rawTraces: StoredResultTraces): Record<string, ResultTraceMemory> {
-  return Object.fromEntries(Object.entries(rawTraces).map(([key, value]) => {
-    const entry = asObjectRecord(value);
-    return [key, { execution: entry !== null && isExecutionRecord(entry.execution) ? entry.execution : null }];
-  }));
-}
-
-function rebuildTraceFragments(rawTraces: StoredResultTraces): Map<string, string> {
-  const next = new Map<string, string>();
-  for (const [key, value] of Object.entries(rawTraces)) {
-    next.set(key, `${JSON.stringify(key)}:${JSON.stringify(value)}`);
-  }
-  return next;
-}
-
-function syncCacheFromStorage(): ResultHistorySnapshot {
-  const nextResultsRaw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
-  const nextTracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
-  if (snapshot !== null && resultsRaw === nextResultsRaw && tracesRaw === nextTracesRaw) {
-    return snapshot;
-  }
-  const results = resultsRaw === nextResultsRaw && snapshot !== null ? snapshot.results : loadResults(nextResultsRaw);
-  let traceMap: Record<string, ResultTraceMemory>;
-  if (tracesRaw === nextTracesRaw && snapshot !== null) {
-    traceMap = snapshot.traceMap;
-  } else {
-    const parsedRawTraces = parseRawTracesObject(nextTracesRaw);
-    rawStoredTraces = parsedRawTraces;
-    rawStoredTracesRaw = nextTracesRaw;
-    traceMap = normalizeResultTraces(parsedRawTraces);
-  }
-  if (resultsRaw !== nextResultsRaw) {
-    rawStoredResults = null;
-    rawStoredResultsRaw = undefined;
-  }
-  resultsRaw = nextResultsRaw;
-  tracesRaw = nextTracesRaw;
-  snapshot = { results, traceMap };
-  return snapshot;
+function toHistorySnapshot({ results, resultTraces }: StoredRunHistory): ResultHistorySnapshot {
+  return {
+    results: results.flatMap((value) => normalizeStoredResult(value) ?? []),
+    traceMap: Object.fromEntries(Object.entries(resultTraces).map(([key, value]) => {
+      const execution = asObjectRecord(value)?.execution;
+      return [key, { execution: isExecutionRecord(execution) ? execution : null }];
+    })),
+  };
 }
 
 export function getRunbookResultHistory(): ResultHistorySnapshot {
-  return syncCacheFromStorage();
+  history ??= toHistorySnapshot(readStoredRunHistory());
+  return history;
 }
 
-export function readStoredRunResultRecords(): StoredRunResult[] {
-  const nextResultsRaw = storedValue(RESULTS_KEY, LEGACY_RESULTS_KEY);
-  if (rawStoredResults !== null && rawStoredResultsRaw === nextResultsRaw) return rawStoredResults;
-  rawStoredResults = loadRawResultRecords(nextResultsRaw);
-  rawStoredResultsRaw = nextResultsRaw;
-  return rawStoredResults;
-}
-
-export function readStoredResultTracesRaw(): StoredResultTraces {
-  const nextTracesRaw = storedValue(RESULT_TRACES_KEY, LEGACY_RESULT_TRACES_KEY);
-  if (rawStoredTraces !== null && rawStoredTracesRaw === nextTracesRaw) return rawStoredTraces;
-  rawStoredTraces = parseRawTracesObject(nextTracesRaw);
-  rawStoredTracesRaw = nextTracesRaw;
-  return rawStoredTraces;
-}
-
-export function writeStoredRunResultsSnapshot(results: unknown[], traces: StoredResultTraces): void {
-  const nextResultsRaw = writeAndReadBack(RESULTS_KEY, JSON.stringify(results));
-  const nextTracesRaw = writeAndReadBack(RESULT_TRACES_KEY, JSON.stringify(traces));
-  resultsRaw = nextResultsRaw;
-  tracesRaw = nextTracesRaw;
-  rawStoredResults = loadRawResultRecords(nextResultsRaw);
-  rawStoredResultsRaw = nextResultsRaw;
-  rawStoredTraces = traces;
-  rawStoredTracesRaw = nextTracesRaw;
-  traceFragments = rebuildTraceFragments(traces);
-  traceFragmentsRaw = nextTracesRaw;
-  snapshot = { results: loadResults(nextResultsRaw), traceMap: normalizeResultTraces(traces) };
+/** Later runs stay in memory: the main process saves each one in the database before this window hears of it. */
+export function replaceRunbookResultHistory(stored: StoredRunHistory): void {
+  history = toHistorySnapshot(stored);
+  try {
+    localStorage.setItem(RESULTS_KEY, JSON.stringify(stored.results));
+    localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify(stored.resultTraces));
+  } catch (error) {
+    console.warn("[desktop-state] run history not kept in window storage:", error);
+  }
 }
 
 function sameStoredSummary(existing: StoredRunResult | undefined, next: StoredRunResult): boolean {
@@ -261,8 +174,6 @@ function buildMirroredResult(
     executionId: input.executionId,
     runbookId: input.execution.runbookId,
     runbookTitle: input.execution.runbookTitle,
-    runbookRevisionNumber: existing?.runbookRevisionNumber,
-    runbookContextJson: existing?.runbookContextJson,
     status: input.execution.status,
     startedAt: existing?.startedAt ?? input.execution.startedAt,
     completedAt: input.execution.completedAt,
@@ -280,54 +191,22 @@ export function mirrorRunbookExecutionEvent(input: {
   incidentThreadId?: string | null;
   execution: RunbookExecutionRecord;
 }): void {
-  const current = syncCacheFromStorage();
-  const baseResults = readStoredRunResultRecords();
-  const existingIndex = baseResults.findIndex((item) => item.id === input.resultId);
-  const existing = existingIndex >= 0 ? baseResults[existingIndex] : undefined;
-  const nextRecord = buildMirroredResult(input, existing);
-  const summaryChanged = !sameStoredSummary(existing, nextRecord);
-
-  let nextResults = current.results;
-  if (summaryChanged) {
-    let nextRawResults: StoredRunResult[];
-    if (existingIndex >= 0) {
-      nextRawResults = baseResults.map((item, index) => (index === existingIndex ? nextRecord : item));
-    } else {
-      nextRawResults = [nextRecord, ...baseResults];
-    }
-    const serializedResults = writeAndReadBack(RESULTS_KEY, JSON.stringify(nextRawResults));
-    resultsRaw = serializedResults;
-    rawStoredResults = nextRawResults;
-    rawStoredResultsRaw = serializedResults;
-    nextResults = loadResults(serializedResults);
-  }
-
-  const baseRawTraces = readStoredResultTracesRaw();
-  if (traceFragmentsRaw !== tracesRaw) {
-    traceFragments = rebuildTraceFragments(baseRawTraces);
-  }
-  const existingRawEntry = asObjectRecord(baseRawTraces[input.resultId]);
-  const nextRawEntry: StoredResultTraceEntry = existingRawEntry === null ? { execution: input.execution } : { ...existingRawEntry, execution: input.execution };
-  traceFragments.set(input.resultId, `${JSON.stringify(input.resultId)}:${JSON.stringify(nextRawEntry)}`);
-  const serializedTraces = writeAndReadBack(RESULT_TRACES_KEY, `{${Array.from(traceFragments.values()).join(",")}}`);
-  tracesRaw = serializedTraces;
-  traceFragmentsRaw = serializedTraces;
-  rawStoredTraces = { ...baseRawTraces, [input.resultId]: nextRawEntry };
-  rawStoredTracesRaw = serializedTraces;
-
-  snapshot = {
+  const { results, traceMap } = getRunbookResultHistory();
+  const existing = results.find((item) => item.id === input.resultId);
+  const record = buildMirroredResult(input, existing);
+  const summaryChanged = !sameStoredSummary(existing, record);
+  let nextResults = results;
+  if (existing === undefined) nextResults = [record, ...results];
+  else if (summaryChanged) nextResults = results.map((item) => (item === existing ? record : item));
+  history = {
     results: nextResults,
-    traceMap: { ...current.traceMap, [input.resultId]: { execution: input.execution } },
+    traceMap: { ...traceMap, [input.resultId]: { execution: input.execution } },
   };
   listeners.forEach((notify) => { notify({ source: "execution-mirror", summaryChanged }); });
 }
 
 export function publishRunbookResultsUpdated(update: RunbookResultsUpdate = {}): void {
-  snapshot = null;
-  rawStoredResults = null;
-  rawStoredResultsRaw = undefined;
-  rawStoredTraces = null;
-  rawStoredTracesRaw = undefined;
+  history = null;
   listeners.forEach((notify) => { notify(update); });
 }
 
@@ -344,18 +223,15 @@ export function installRunbookExecutionEvents(runbooks: RunbooksServicePort, cli
   installed = true;
   const stop = runbooks.onExecutionEvent((event) => {
     client.setQueryData([CE_QUERY_KEY_PREFIX, "rail-runbook-execution", event.executionId], event.execution);
-    const current = syncCacheFromStorage();
-    const existing = current.traceMap[event.resultId]?.execution;
-    if (existing === event.execution) return;
-    snapshot = {
-      results: current.results,
-      traceMap: { ...current.traceMap, [event.resultId]: { execution: event.execution } },
-    };
+    const { results, traceMap } = getRunbookResultHistory();
+    if (traceMap[event.resultId]?.execution === event.execution) return;
+    history = { results, traceMap: { ...traceMap, [event.resultId]: { execution: event.execution } } };
     listeners.forEach((notify) => { notify({ source: "execution", summaryChanged: false }); });
   });
   return () => {
     stop();
     installed = false;
+    history = null;
   };
 }
 

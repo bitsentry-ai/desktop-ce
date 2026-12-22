@@ -76,6 +76,36 @@ describe("ErrorSourceCredentialsStore", () => {
     });
   });
 
+  it("keeps a credential that is saved while another one is being written", async () => {
+    const directory = await createTemporaryDirectory();
+    let second: Promise<void> | undefined;
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption, async (from, to) => {
+      second ??= credentialsStore.set("second", { accessToken: "access-second", refreshToken: null });
+      await rename(from, to);
+    });
+
+    await credentialsStore.set("first", { accessToken: "access-first", refreshToken: null });
+    await second;
+
+    const reopened = new ErrorSourceCredentialsStore(directory, encryption);
+    await expect(reopened.get("first")).resolves.toMatchObject({ accessToken: "access-first" });
+    await expect(reopened.get("second")).resolves.toMatchObject({ accessToken: "access-second" });
+  });
+
+  it("tells every caller when their shared write fails, and saves again afterwards", async () => {
+    const directory = await createTemporaryDirectory();
+    const renameFile = vi.fn(rename).mockRejectedValueOnce(new Error("disk full"));
+    const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption, renameFile);
+    const save = (id: string) => credentialsStore.set(id, { accessToken: "access", refreshToken: null });
+
+    const results = await Promise.allSettled([save("source-1"), save("source-2")]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+
+    await save("source-2");
+    await expect(credentialsStore.get("source-2")).resolves.toMatchObject({ accessToken: "access" });
+    await expect(credentialsStore.get("source-1")).resolves.toMatchObject({ accessToken: null });
+  });
+
   it("maps only ENOENT to an empty store and rethrows corrupt or non-ENOENT read errors", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
     temporaryDirectories.push(directory);

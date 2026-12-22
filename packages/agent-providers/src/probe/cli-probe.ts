@@ -83,6 +83,8 @@ const DEFAULT_PROBE_CLIENT_INFO: ProbeClientInfo = {
 export interface ResolvedProviderBinary {
   resolvedPath: string
   version: string | null
+  /** The configured path does not work, and this program was found in its place. */
+  replacesConfiguredPath?: boolean
 }
 
 class CLIProbeError extends Error {
@@ -488,6 +490,7 @@ export function parseVersion(output: string): string | null {
 async function tryCandidateBatch(
   provider: ProbeProvider,
   candidates: readonly string[],
+  configuredPath: string,
 ): Promise<ResolvedProviderBinary | null> {
   for (const candidate of candidates) {
     for (const resolved of await resolveBinaryCandidates(candidate)) {
@@ -501,7 +504,9 @@ async function tryCandidateBatch(
           resolvedCommand: executablePath,
           args: ['--version'],
         })
-        return { resolvedPath: executablePath, version }
+        const replacesConfiguredPath =
+          candidate !== configuredPath && configuredPath !== PROVIDER_BINARY_NAMES[provider]
+        return { resolvedPath: executablePath, version, replacesConfiguredPath }
       } catch (error) {
         log.warn('[local-ai] coding agent detection candidate failed', {
           provider,
@@ -518,11 +523,13 @@ async function tryCandidateBatch(
 
 /**
  * Resolves a provider binary AND captures its `--version` string in a single
- * subprocess spawn (avoiding the redundant double `--version` check).
+ * subprocess spawn (avoiding the redundant double `--version` check). Without
+ * `allowFallback`, a preferred path that does not work is not replaced.
  */
 export async function resolveProviderBinaryWithVersion(
   provider: ProbeProvider,
   preferredBinaryPath?: string,
+  allowFallback = true,
 ): Promise<ResolvedProviderBinary | null> {
   const binaryName = PROVIDER_BINARY_NAMES[provider]
   log.info('[local-ai] coding agent detection started', {
@@ -530,18 +537,17 @@ export async function resolveProviderBinaryWithVersion(
     preferredBinaryPathPresent: preferredBinaryPath !== undefined && preferredBinaryPath !== '',
   })
 
-  const primaryCandidates = uniqueValues([
-    preferredBinaryPath,
-    ...getFallbackBinaryCandidates(binaryName),
-  ])
-  const primaryMatch = await tryCandidateBatch(provider, primaryCandidates)
+  const configuredPath = preferredBinaryPath?.trim() || binaryName
+  if (!allowFallback && configuredPath !== binaryName) return tryCandidateBatch(provider, [configuredPath], configuredPath)
+  const primaryCandidates = uniqueValues([configuredPath, ...getFallbackBinaryCandidates(binaryName)])
+  const primaryMatch = await tryCandidateBatch(provider, primaryCandidates, configuredPath)
   if (primaryMatch !== null) return primaryMatch
 
   const primarySet = new Set(primaryCandidates)
   const windowsCandidates = (await getProviderKnownWindowsCandidates(provider)).filter(
     (candidate) => !primarySet.has(candidate),
   )
-  const windowsMatch = await tryCandidateBatch(provider, windowsCandidates)
+  const windowsMatch = await tryCandidateBatch(provider, windowsCandidates, configuredPath)
   if (windowsMatch !== null) return windowsMatch
 
   log.warn('[local-ai] coding agent detection failed', {
@@ -1241,6 +1247,7 @@ export async function resolveAndProbeProvider(
   const resolved = await resolveProviderBinaryWithVersion(provider, binaryPath)
   if (resolved === null) return { resolvedPath: null, probe: notInstalledResult(binaryPath) }
   const probe = await RESOLVED_PROVIDER_PROBES[provider](resolved, args, clientInfo)
+  if (resolved.replacesConfiguredPath === true) probe.replacementPath = resolved.resolvedPath
   return { resolvedPath: resolved.resolvedPath, probe }
 }
 

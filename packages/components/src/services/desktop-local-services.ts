@@ -12,7 +12,7 @@ import type {
 } from "@bitsentry-ce/core/features/plugins";
 import type { AgentEventPayload, AgentSnapshotReply } from '../chat/types'
 import { subscribeToFullExecutions } from './subscribeToFullExecutions'
-import { readStoredRunResultRecords } from '../runbook/executionEvents'
+import { getRunbookResultHistory } from '../runbook/executionEvents'
 import type {
   AgentEvent,
   AgentQueueUpdateRequest,
@@ -294,6 +294,8 @@ export function createDesktopLocalBitsentryServices({
         ),
       installFromArtifact: (artifactBase64: string) =>
         ipcInvoke<PluginInstallSummary>('plugins:installFromArtifact', { artifactBase64 }),
+      listDamaged: () => ipcInvoke<{ damaged: { id: string; reason: string }[] }>('plugins:list', {}).then((response) => response.damaged),
+      removeDamaged: (pluginId: string) => voidIpc('plugins:removeDamaged', { pluginId }),
       selectResource: (resource: IntegrationResource, selected: boolean) =>
         voidIpc('plugins:selectResource', {
           threadId: resource.threadId,
@@ -409,7 +411,7 @@ export function createDesktopLocalBitsentryServices({
       getExecution: (executionId: string) =>
         ipcInvoke<RunbookExecutionRecord | null>('runbooks:getExecution', { executionId }),
       listExecutions(filters = {}) {
-        const results = readStoredRunResultRecords() as RunbookResultRecord[]
+        const results = getRunbookResultHistory().results as RunbookResultRecord[]
         const filtered = results
           .filter(
             (result) =>

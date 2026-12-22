@@ -26,6 +26,7 @@ import {
   type RunbookLlmProviderKey,
   type RunbookRecord,
 } from "./desktop-runbook.types";
+import { buildRunbookContext } from "./build-runbook-context";
 import {
   collectRunbookGlobalReferences,
   createImportedRunbookTitle,
@@ -44,6 +45,7 @@ import {
   type TelemetryActionConfigWithCli as TelemetryActionConfig,
   type LogFilterConfig,
 } from "./runbooks.schemas";
+import { sealLogin, type RunbookSecretVault } from "./runbook-secrets";
 import { errorSourceTypeSchema } from "../error-sources/error-sources.schemas";
 import type { ErrorSourceCredentialsStore } from "../error-sources/resolve-error-source-credentials";
 import type {
@@ -83,6 +85,7 @@ type RunbookImportLoopContext = {
 export interface DesktopRunbookStoreDatabase extends ErrorSourceDatabase {
   runbook: DbClient['runbook'];
   runbookAction: DbClient['runbookAction'];
+  secretVault?: RunbookSecretVault;
   $executeRawUnsafe(query: string): Promise<null>;
 }
 
@@ -98,11 +101,7 @@ function hasDatabaseTransaction(
 
 export interface DesktopRunbookStoreGlobalVariablesService {
   list(): Promise<GlobalVariable[]>;
-  create(input: GlobalVariableInput): Promise<GlobalVariable>;
-}
-
-function serializeOptionalJson(value: unknown): string | null {
-  return value === undefined ? null : JSON.stringify(value);
+  create(input: GlobalVariableInput, imported?: boolean): Promise<GlobalVariable>;
 }
 
 function warningsForResult(warnings: Set<string>): string[] | undefined {
@@ -671,7 +670,7 @@ function parseTelemetryConfig(
   }
 }
 
-function serializeActionBody(action: DesktopRunbookActionRecord): string | null {
+function serializeActionBody(action: Omit<DesktopRunbookActionRecord, "id">): string | null {
   if (action.type === "plugin") return action.pluginInput ?? null;
   if (isTelemetryActionType(action.type) && action.telemetryConfig !== undefined) {
     return JSON.stringify(action.telemetryConfig);
@@ -679,8 +678,9 @@ function serializeActionBody(action: DesktopRunbookActionRecord): string | null 
   return action.body ?? null;
 }
 
-function toStoredRunbookActionData(
-  action: DesktopRunbookActionRecord,
+/** The database row of a step. A plugin step keeps its login in "url", its input in "body" and its action in "query". */
+export function toStoredRunbookActionData(
+  action: Omit<DesktopRunbookActionRecord, "id">,
   now: string,
 ): DbRow {
   const isPlugin = action.type === "plugin";
@@ -698,22 +698,8 @@ function toStoredRunbookActionData(
     query: isPlugin ? (action.pluginActionId ?? null) : (action.query ?? null),
     sourceId: isPlugin ? (action.pluginId ?? null) : (action.sourceId ?? null),
     parametersJson: action.parameters !== undefined && action.parameters.length > 0 ? JSON.stringify(action.parameters) : null,
-    logFilterJson: serializeOptionalJson(action.logFilter),
+    logFilterJson: action.logFilter === undefined ? null : JSON.stringify(action.logFilter),
     updatedAt: now,
-  };
-}
-
-function createEmptyActionTypeCounts(): DesktopRunbookContext["summary"]["actionTypeCounts"] {
-  return {
-    shell: 0,
-    llm: 0,
-    http: 0,
-    plugin: 0,
-    external_source: 0,
-    telemetry_existing_entry: 0,
-    data_source_query: 0,
-    telemetry_ingest: 0,
-    diagnosis: 0,
   };
 }
 
@@ -903,52 +889,6 @@ function toRunbookRecord(
     createdAt: asIsoString(rawRunbook.createdAt),
     updatedAt: asIsoString(rawRunbook.updatedAt),
   };
-}
-
-type RunbookActionPayload = DesktopRunbookContext["actions"][number]["payload"];
-
-const CONTEXT_ACTION_PAYLOAD_COPIERS: Partial<
-  Record<RunbookActionType, (action: DesktopRunbookActionRecord, payload: RunbookActionPayload) => void>
-> = {
-  shell: (action, payload) => {
-    if (action.command !== undefined && action.command.length > 0) payload.command = action.command;
-  },
-  llm: (action, payload) => {
-    if (action.prompt !== undefined && action.prompt.length > 0) payload.prompt = action.prompt;
-    if (action.llmProviderKey !== undefined) payload.llmProviderKey = action.llmProviderKey;
-    if (action.llmModel !== undefined && action.llmModel.length > 0) payload.llmModel = action.llmModel;
-  },
-  http: (action, payload) => {
-    if (action.url !== undefined && action.url.length > 0) payload.url = action.url;
-    if (action.method !== undefined) payload.method = action.method;
-    if (action.headers !== undefined && action.headers.length > 0) payload.headers = action.headers;
-    if (typeof action.body === "string") payload.body = action.body;
-  },
-  plugin: (action, payload) => {
-    if (action.pluginId !== undefined && action.pluginId.length > 0) payload.pluginId = action.pluginId;
-    if (action.pluginActionId !== undefined && action.pluginActionId.length > 0) payload.pluginActionId = action.pluginActionId;
-    if (typeof action.pluginInput === "string") payload.pluginInput = action.pluginInput;
-  },
-  external_source: (action, payload) => {
-    if (action.query !== undefined && action.query.length > 0) payload.query = action.query;
-    if (action.sourceId !== undefined && action.sourceId.length > 0) payload.sourceId = action.sourceId;
-  },
-};
-
-function actionPayload(action: DesktopRunbookActionRecord): RunbookActionPayload {
-  const payload: RunbookActionPayload = {};
-  if (action.parameters !== undefined && action.parameters.length > 0) payload.parameters = action.parameters;
-  if (action.logFilter !== undefined) payload.logFilter = action.logFilter;
-  const copier = CONTEXT_ACTION_PAYLOAD_COPIERS[action.type];
-  if (copier !== undefined) {
-    copier(action, payload);
-    return payload;
-  }
-  if (isTelemetryActionType(action.type)) {
-    if (action.telemetryConfig !== undefined) payload.telemetryConfig = action.telemetryConfig;
-    return payload;
-  }
-  throw new Error(`Unsupported runbook action type: ${String(action.type)}`);
 }
 
 function describeAction(action: DesktopRunbookActionRecord, order: number): string {
@@ -1177,13 +1117,17 @@ export class DesktopRunbookStore {
     return toRunbookRecord(updated, current.actions);
   }
 
+  private async withSealedLogin(action: JsonInputObject): Promise<JsonInputObject> {
+    return { ...action, pluginAuth: await sealLogin(this.db.secretVault, asOptionalString(action.pluginAuth)) };
+  }
+
   async updateActions(
     payload: JsonInputObject | DesktopRunbookActionsUpdate,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
     let actionInputs: JsonInputObject[] = [];
     if (Array.isArray(payload.actions)) {
-      actionInputs = payload.actions.map((action) => asObject(action));
+      actionInputs = await Promise.all(payload.actions.map((action) => this.withSealedLogin(asObject(action))));
     }
 
     return this.withTransaction(async () => {
@@ -1219,7 +1163,7 @@ export class DesktopRunbookStore {
     payload: JsonInputObject,
   ): Promise<DesktopRunbookRecord> {
     const runbookId = asString(payload.runbookId);
-    const action = asObject(payload.action);
+    const action = await this.withSealedLogin(asObject(payload.action));
     const actionId = asString(action.id);
 
     return this.withTransaction(async () => {
@@ -1443,6 +1387,8 @@ export class DesktopRunbookStore {
             pluginId: action.pluginId,
             pluginActionId: action.pluginActionId,
             pluginInput: action.pluginInput,
+            // An empty login tells the import that this step had one. The login itself never leaves this computer.
+            pluginAuth: action.pluginAuth === undefined ? undefined : "",
             query: action.query,
             sourceRef,
             sourceName,
@@ -1545,6 +1491,9 @@ export class DesktopRunbookStore {
     if (isTelemetryActionType(action.type)) {
       warnings.add(`Action "${action.title}" uses ${action.type} and will need review in BitSentry Desktop before execution.`);
     }
+    if (action.pluginAuth === "") {
+      warnings.add(`Action "${action.title}" had its own login, which is not in the file. Type it again in the step before you run it.`);
+    }
     const sourceRef = action.sourceRef?.trim();
     if (sourceRef === undefined || sourceRef.length === 0) return;
     let sourceLabel = sourceRef;
@@ -1620,46 +1569,18 @@ export class DesktopRunbookStore {
   ): Promise<void> {
     for (let index = 0; index < exportedRunbook.actions.length; index += 1) {
       const action = exportedRunbook.actions[index];
-      const normalizedParameters = normalizeRunbookParameters(action.parameters);
-      let body = action.body ?? null;
-      let url = action.url ?? null;
-      let query = action.query ?? null;
-      if (isTelemetryActionType(action.type) && action.telemetryConfig !== undefined) {
-        body = JSON.stringify(action.telemetryConfig);
-      }
-      let sourceId: string | null = null;
-      if (action.type === "plugin") {
-        body = action.pluginInput ?? null;
-        url = null;
-        if (typeof action.pluginAuth === "string" && action.pluginAuth.trim().length > 0) {
-          url = action.pluginAuth;
-        }
-        query = action.pluginActionId ?? null;
-        sourceId = action.pluginId ?? null;
-      } else if (action.sourceRef !== undefined && action.sourceRef.length > 0) {
-        sourceId = importedExternalSources.sourceIdByRef.get(action.sourceRef) ?? null;
-      }
       await this.db.runbookAction.create({
         data: {
+          ...toStoredRunbookActionData({
+            ...action,
+            pluginAuth: await sealLogin(this.db.secretVault, action.pluginAuth),
+            sourceId: sourceIdFromArtifactRef(action.sourceRef, importedExternalSources.sourceIdByRef),
+            parameters: normalizeRunbookParameters(action.parameters),
+          }, now),
           id: randomUUID(),
           runbookId,
           sortOrder: index,
-          type: action.type,
-          title: action.title,
-          command: action.command ?? null,
-          prompt: action.prompt ?? null,
-          llmProviderKey: action.llmProviderKey ?? null,
-          llmModel: action.llmModel ?? null,
-          url,
-          method: action.method ?? null,
-          headersJson: serializeOptionalJson(action.headers),
-          body,
-          query,
-          sourceId,
-          parametersJson: serializeOptionalJson(normalizedParameters),
-          logFilterJson: serializeOptionalJson(action.logFilter),
           createdAt: now,
-          updatedAt: now,
         },
       });
     }
@@ -1939,55 +1860,8 @@ export class DesktopRunbookStore {
   ): Promise<DesktopRunbookContext> {
     const id = asString(payload.id);
     const runbook = await this.getRunbookOrThrow(id);
-    const counts = createEmptyActionTypeCounts();
-
-    for (const action of runbook.actions) {
-      counts[action.type] += 1;
-    }
-
-    const globalReferences = await this.buildGlobalReferencesFromActions(
-      runbook.actions.map((action) => ({
-        type: action.type,
-        title: action.title,
-        command: action.command,
-        prompt: action.prompt,
-        url: action.url,
-        body: action.body,
-        query: action.query,
-        headers: action.headers,
-      })),
-    );
-
-    const context: DesktopRunbookContext = {
-      format: "bitsentry.runbook.context",
-      version: 1,
-      runbook: {
-        id: runbook.id,
-        title: runbook.title,
-        description: runbook.description,
-        revisionNumber: runbook.revisionNumber,
-        updatedAt: runbook.updatedAt,
-        actionCount: runbook.actions.length,
-      },
-      summary: {
-        purposeText: buildPurposeText(runbook),
-        actionTypeCounts: counts,
-        orderedActionTitles: runbook.actions.map((action) => action.title),
-      },
-      actions: runbook.actions.map((action, index) => ({
-        id: action.id,
-        order: index + 1,
-        type: action.type,
-        title: action.title,
-        payload: actionPayload(action),
-      })),
-    };
-
-    if (globalReferences.length > 0) {
-      context.globalReferences = globalReferences;
-    }
-
-    return context;
+    const globals = collectRunbookGlobalReferences(runbook).length === 0 ? [] : await this.globalVariablesService.list();
+    return buildRunbookContext(runbook, globals, buildPurposeText(runbook));
   }
 
   private buildExportExternalSources(
@@ -2214,48 +2088,6 @@ export class DesktopRunbookStore {
     };
   }
 
-  private async buildGlobalReferencesFromActions(
-    actions: Array<{
-      command?: string;
-      prompt?: string;
-      url?: string;
-      body?: string;
-      query?: string;
-      headers?: RunbookHttpHeader[];
-      title: string;
-      type: RunbookActionType;
-    }>,
-  ): Promise<NonNullable<DesktopRunbookContext["globalReferences"]>> {
-    const references = collectRunbookGlobalReferences({ actions });
-    if (references.length === 0) {
-      return [];
-    }
-
-    const globals = await this.globalVariablesService.list();
-    const globalsByKey = new Map(
-      globals.map((globalVariable) => [globalVariable.key, globalVariable]),
-    );
-
-    return references.map((key) => {
-      const globalVariable = globalsByKey.get(key);
-      const reference: NonNullable<
-        DesktopRunbookContext["globalReferences"]
-      >[number] = {
-        key,
-      };
-      if (globalVariable?.secure === true) {
-        reference.secure = true;
-      }
-      if (
-        globalVariable?.description !== undefined &&
-        globalVariable.description.length > 0
-      ) {
-        reference.description = globalVariable.description;
-      }
-      return reference;
-    });
-  }
-
   private async buildExportGlobals(
     runbooks: Array<{
       actions: Array<{
@@ -2345,9 +2177,7 @@ export class DesktopRunbookStore {
         createPayload.value = globalVariable.value;
       }
 
-      await this.globalVariablesService.create({
-        ...createPayload,
-      });
+      await this.globalVariablesService.create(createPayload, true);
       existingKeys.add(globalVariable.key);
 
       if (globalVariable.secure === true && globalVariable.redacted === true) {

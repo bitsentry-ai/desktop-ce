@@ -13,7 +13,7 @@ import OfflineIndicator from './OfflineIndicator'
 import UpdateBanner from './UpdateBanner'
 
 const RunbookResultsPage = lazy(() =>
-  Promise.all([import('../runbook/ResultsPage'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+  Promise.all([import('../runbook/ResultsPage'), loadNamespaces(['runbooks', 'errors'])]).then(([page]) => page),
 )
 const UsagePage = lazy(() =>
   Promise.all([import('../usage/UsagePage'), loadNamespaces(['usage'])]).then(([page]) => page),
@@ -23,7 +23,9 @@ const DesktopIntegrationsPage = lazy(() =>
 )
 const TourIncidentsPreview = lazy(() => import('../tutorial/previews/TourIncidentsPreview'))
 const TourRunbooksPreview = lazy(() => import('../tutorial/previews/TourRunbooksPreview'))
-const TourResultsPreview = lazy(() => import('../tutorial/previews/TourResultsPreview'))
+const TourResultsPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourResultsPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
 const TourSettingsPreview = lazy(() => import('../tutorial/previews/TourSettingsPreview'))
 const TourRunbookCreationPreview = lazy(() => import('../tutorial/previews/TourRunbookCreationPreview'))
 const TourDataSourcesPreview = lazy(() => import('../tutorial/previews/TourDataSourcesPreview'))

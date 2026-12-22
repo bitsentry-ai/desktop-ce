@@ -10,7 +10,7 @@
   "navigation.navbar.adminSettings": "Pengaturan Admin",
   "navigation.navbar.appearance": "Tampilan",
   "navigation.navbar.bitsentry": "BitSentry",
-  "navigation.navbar.codingAgents": "Agen Coding",
+  "navigation.navbar.codingAgents": "Agen pengodean",
   "navigation.navbar.dataPolicy": "Kebijakan Data",
   "navigation.navbar.deleting": "Menghapus...",
   "navigation.navbar.diagnosis": "Diagnosis",
@@ -54,5 +54,6 @@
   "navigation.navbar.justNow": "baru saja",
   "navigation.navbar.expandSidebar": "Bentangkan bilah sisi",
   "navigation.navbar.railRecent": "Terbaru",
+  "navigation.navbar.loadFailed": "Tidak dapat memuat daftar ini.",
   "navigation.navbar.collapseSidebar": "Ciutkan bilah sisi"
 }

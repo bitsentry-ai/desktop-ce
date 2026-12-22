@@ -7,13 +7,11 @@ import {
   initialRuntimeParameterValues,
   isRuntimeParameterMissing,
 } from "./editorStateHelpers";
-import { persistRunningRunResult } from "./storageHelpers";
+import { toErrorMessage } from "./runbookRecordHelpers";
 import type { TranslationFn } from "./types";
 import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
-import type {
-  RunbookContextV1,
-  RunbookRecord,
-} from "../../services/contracts";
+import type { RunbookRecord } from "../../services/contracts";
+import { toast } from "../../hooks/use-toast";
 
 type DesktopIpcInvoke = <T>(
   channel: DesktopRpcChannel,
@@ -62,56 +60,37 @@ export function useRunbookExecutionFlow({
     }
 
     try {
-      const context = await ipcInvoke<RunbookContextV1>(
-        "runbooks:exportContext",
-        {
-          id: editingRunbook.id,
-        },
-      );
-      const execution = await ipcInvoke<{
-        executionId: string;
-        resultId: string;
-        execution?: {
-          status?: string;
-          startedAt?: string;
-          completedAt?: string;
-        };
-      }>("runbooks:execute", {
+      const { resultId } = await ipcInvoke<{ resultId: string }>("runbooks:execute", {
         runbookId: editingRunbook.id,
         parameterValues,
         triggerContext: {
           entrypoint: "runbooks",
         },
       });
-
-      persistRunningRunResult({
-        executionId: execution.executionId,
-        resultId: execution.resultId,
-        runbook: editingRunbook,
-        context,
-        execution: execution.execution,
-      });
-
-      navigateToResult(execution.resultId);
+      navigateToResult(resultId);
     } catch (error) {
       console.error("Failed to launch runbook result:", error);
+      toast({
+        variant: "destructive",
+        title: t("runbooks.runbook.runNotStarted"),
+        description: toErrorMessage(error),
+      });
     }
   };
 
   const handleRun = () => {
     if (editingRunbook === null || editingRunbook.actions.length === 0) return;
 
-    const parameters = collectRuntimeParameters(editingRunbook, t);
     captureDesktopAnalyticsEvent("desktop_runbook_run_dialog_opened", {
       ...summarizeRunbookForTelemetry(editingRunbook),
-      runtime_parameter_count: parameters.length,
+      runtime_parameter_count: runtimeParameters.length,
     });
-    if (parameters.length === 0) {
+    if (runtimeParameters.length === 0) {
       void launchRunbook();
       return;
     }
 
-    setRuntimeParameterValues(initialRuntimeParameterValues(parameters));
+    setRuntimeParameterValues(initialRuntimeParameterValues(runtimeParameters));
     setVisibleSecureParameters(new Set());
     setRunDialogOpen(true);
   };
@@ -126,7 +105,6 @@ export function useRunbookExecutionFlow({
     );
     setRunDialogOpen(false);
     setRuntimeParameterValues({});
-    setVisibleSecureParameters(new Set());
     void launchRunbook(parameterValues);
   };
 
@@ -157,6 +135,7 @@ export function useRunbookExecutionFlow({
       });
     }
     setRunDialogOpen(false);
+    setRuntimeParameterValues({});
   };
 
   return {

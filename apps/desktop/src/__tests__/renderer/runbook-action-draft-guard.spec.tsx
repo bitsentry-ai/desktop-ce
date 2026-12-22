@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRunbookActionEditorFlow } from "@bitsentry-ce/components/desktop/runbook/useRunbookActionEditorFlow";
 import { saveBlockedReasonKey } from "@bitsentry-ce/components/desktop/runbook/actionDraftGuard";
-import { writeStoredStepDraft } from "@bitsentry-ce/components/desktop/runbook/stepDraftStore";
+import { readStoredStepDraft, writeStoredStepDraft } from "@bitsentry-ce/components/desktop/runbook/stepDraftStore";
 import type { JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import type {
   RunbookActionRecord,
@@ -34,8 +34,6 @@ function Harness({ onRender, onAnalytics }: { onRender?: () => void; onAnalytics
     setEditingRunbook: setEditing,
     ipcInvoke: async <T,>() => saved as T,
     captureDesktopAnalyticsEvent: onAnalytics ?? (() => undefined),
-    summarizeRunbookForTelemetry: () => ({}),
-    summarizeRunbookActionForTelemetry: () => ({}),
     replaceRunbook: () => undefined,
     validErrorSourceIds: new Set(),
     validPluginActionIdsByPluginId: new Map(),
@@ -92,6 +90,14 @@ afterEach(() => {
 });
 
 describe("open runbook step drafts on desktop", () => {
+  it("keeps a typed login out of the browser storage", () => {
+    const action = { ...saved.actions[0], pluginAuth: '{"token":"fake-secret-1"}' };
+    writeStoredStepDraft(saved.id, { action, baseline: JSON.stringify(action), isNew: false, index: 0 });
+
+    expect(JSON.stringify(Object.values(sessionStorage))).not.toContain("fake-secret-1");
+    expect(readStoredStepDraft(saved.id)?.action).toEqual(action);
+  });
+
   it("does not rerender for a mousedown inside the open step", () => {
     let renders = 0;
     render(<Harness onRender={() => { renders += 1; }} />);

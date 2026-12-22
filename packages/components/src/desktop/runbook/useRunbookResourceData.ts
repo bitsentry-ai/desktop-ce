@@ -99,21 +99,15 @@ export function useRunbookResourceData({
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
-  const { data: errorSources = [], isPending: errorSourcesLoading } = useQuery({
+  const { data: errorSources = [], isPending: errorSourcesLoading, isLoadingError: errorSourcesFailed, refetch: refetchErrorSources } = useQuery({
     ...resourceOptions,
     queryKey: [CE_QUERY_KEY_PREFIX, "runbook-error-sources"],
-    queryFn: () => ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {}).then(
-      (result) => result.data,
-      (error: unknown) => { console.error("Failed to load external sources:", error); return []; },
-    ),
+    queryFn: async () => (await ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {})).data,
   });
-  const { data: pluginDescriptors = [], isPending: pluginsLoading } = useQuery({
+  const { data: pluginDescriptors = [], isPending: pluginsLoading, isLoadingError: pluginsFailed, refetch: refetchPlugins } = useQuery({
     ...resourceOptions,
     queryKey: [CE_QUERY_KEY_PREFIX, "runbook-plugins"],
-    queryFn: () => ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {}).then(
-      (result) => result.data,
-      (error: unknown) => { console.error("Failed to load plugins:", error); return []; },
-    ),
+    queryFn: async () => (await ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {})).data,
   });
   const { providers } = useDesktopProviderConfigs();
   const llmProviders = useMemo(() => toLlmProviders(providers), [providers]);
@@ -214,6 +208,11 @@ export function useRunbookResourceData({
   );
 
   return {
+    resourcesFailed: errorSourcesFailed || pluginsFailed,
+    retryResources() {
+      if (errorSourcesFailed) void refetchErrorSources();
+      if (pluginsFailed) void refetchPlugins();
+    },
     errorSourceOptions,
     errorSourceLabelsById,
     errorSourcesLoading,

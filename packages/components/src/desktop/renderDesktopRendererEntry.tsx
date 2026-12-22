@@ -71,7 +71,7 @@ export async function renderDesktopRendererEntry(options: {
       captureRendererException(error, { componentStack: errorInfo.componentStack ?? null })
     },
   })
-  const queryClient = new QueryClient()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { networkMode: 'always' }, mutations: { networkMode: 'always' } } })
   const stopExecutionEvents = installRunbookExecutionEvents(services.runbooks, queryClient)
   const stopSessions = services.agent === undefined ? undefined : installIncidentSessions(services.agent, queryClient)
 
@@ -83,7 +83,10 @@ export async function renderDesktopRendererEntry(options: {
     element: <DesktopStateBootstrap workspace={workspace}><App /></DesktopStateBootstrap>,
   }], { initialEntries: [readInitialRoute()] })
   const stopShortcuts = installDesktopShortcuts((path) => { void router.navigate(path) })
-  const navbar = installNavbar(queryClient, services, (signal) => startTour('main', localeState.instance.t, { signal }))
+  const navbar = installNavbar(queryClient, services, async (signal) => {
+    await localeState.loaded
+    await startTour('main', { signal })
+  })
   const trackRoute = createDesktopRouteAnalytics()
   const routeChanged = () => {
     const { pathname, search, hash } = router.state.location

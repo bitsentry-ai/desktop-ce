@@ -40,6 +40,9 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
     // An edit that sends no credential keeps the stored ones, as long as the destination stays the same.
     const existing = old && old.deletedAt === null ? await this.toInput(old) : undefined
     const connection = validateIntegrationConnection(keepStoredCredentials(input, existing, plugin), plugin)
+    const nameKey = connection.name.toLowerCase()
+    const sameName = await this.db.$queryRaw<Row>('SELECT id FROM "IntegrationConnection" WHERE "nameKey"=? AND id<>? AND "deletedAt" IS NULL', nameKey, connection.id)
+    if (sameName.length > 0) throw new Error('A connection with that name already exists.')
     const target = describeIntegrationConnection(connection, plugin).target
     if (old && (old.deletedAt !== null || old.pluginId !== connection.pluginId || old.target !== target)) throw new Error('Create a new connection to change its identity.')
     const reference = `bitsentry.connection:${connection.id}:${randomUUID()}`
@@ -49,7 +52,7 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
     const config = await this.secrets.sealPayload(`connection:${connection.id}`, JSON.stringify({ config: connection.config, configVersion: connection.configVersion, ticketMapping: connection.ticketMapping }))
     await this.db.$executeBatch([{ sql: `INSERT INTO "IntegrationConnection" (id,"pluginId",name,"nameKey",target,"configCiphertext","configVersion","credentialRef",status,"createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,"nameKey"=excluded."nameKey","configCiphertext"=excluded."configCiphertext","configVersion"=excluded."configVersion","credentialRef"=excluded."credentialRef",status=excluded.status,"updatedAt"=excluded."updatedAt"
-      WHERE "IntegrationConnection"."deletedAt" IS NULL AND "IntegrationConnection"."pluginId"=excluded."pluginId" AND "IntegrationConnection".target=excluded.target`, parameters: [connection.id, connection.pluginId, connection.name, connection.name.toLowerCase(), target, config, connection.configVersion ?? 1, reference, connection.enabled ? 'active' : 'disabled', now(), now()] }])
+      WHERE "IntegrationConnection"."deletedAt" IS NULL AND "IntegrationConnection"."pluginId"=excluded."pluginId" AND "IntegrationConnection".target=excluded.target`, parameters: [connection.id, connection.pluginId, connection.name, nameKey, target, config, connection.configVersion ?? 1, reference, connection.enabled ? 'active' : 'disabled', now(), now()] }])
     const saved = (await this.db.$queryRaw<Row>('SELECT "credentialRef",target,"pluginId" FROM "IntegrationConnection" WHERE id=? AND "deletedAt" IS NULL', connection.id))[0]
     if (!saved || saved.target !== target || saved.pluginId !== connection.pluginId) throw new Error('Connection was removed or its identity changed during save.')
   }

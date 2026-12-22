@@ -2,6 +2,7 @@
 
 import React from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -12,6 +13,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { createRunbookServices } from "../helpers/createRunbookServices";
@@ -32,7 +34,7 @@ const incident = {
   title: "Test incident",
   createdAt: "2026-09-28T00:00:00.000Z",
   prompt: "",
-  state: "IDLE",
+  state: "IDLE" as const,
   archived: false,
 };
 
@@ -196,5 +198,18 @@ describe("incident chat availability", () => {
         "common.incidents.describeTheSecurityIssueTo",
       ),
     ).toBeNull();
+  });
+
+  it("keeps an incident that was added while the list could not load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    useIncidentListStore.setState(useIncidentListStore.getInitialState());
+    const list = vi.fn().mockRejectedValueOnce(new Error("database is locked")).mockResolvedValue([{ ...incident, updatedAt: incident.createdAt }]);
+    Object.assign(window.bitsentry ?? {}, { incidents: { list, saveThread: vi.fn() } });
+    renderIncidents("/incidents");
+    const retry = await screen.findByRole("button", { name: "common.actions.tryAgain" });
+    act(() => { useIncidentListStore.getState().upsert({ ...incident, id: "new", title: "Opened meanwhile" }); });
+    fireEvent.click(retry);
+    expect(await screen.findByText("Test incident")).toBeTruthy();
+    expect(screen.getByText("Opened meanwhile")).toBeTruthy();
   });
 });
