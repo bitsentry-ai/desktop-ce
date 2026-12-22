@@ -247,7 +247,7 @@ function CardFooter({
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3",
+        "flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-border bg-card px-4 py-3 sm:sticky sm:bottom-0 sm:z-10",
         className,
       )}
     >
