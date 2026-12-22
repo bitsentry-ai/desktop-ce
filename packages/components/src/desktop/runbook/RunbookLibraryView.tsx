@@ -10,6 +10,7 @@ import {
 import { RunbookEmptyState } from "./RunbookEmptyState";
 import { RUNBOOK_ICON_BUTTON_CLASS } from "./runbookButtonStyles";
 import type { TranslationFn } from "./types";
+import { FetchErrorState } from "../../runbook/results/ResultsStates";
 import { cn } from "../../lib/utils";
 
 /**
@@ -31,6 +32,8 @@ function formatRelativeTime(iso: string): string {
 
 type RunbookLibraryViewProps = {
   loading: boolean;
+  loadError: Error | null;
+  onRetryLoad: () => void;
   runbooks: RunbookRecord[];
   onOpenImportDialog: () => void;
   onCreateRunbook: () => void;
@@ -42,6 +45,8 @@ type RunbookLibraryViewProps = {
 
 export function RunbookLibraryView({
   loading,
+  loadError,
+  onRetryLoad,
   runbooks,
   onOpenImportDialog,
   onCreateRunbook,
@@ -169,6 +174,12 @@ export function RunbookLibraryView({
     );
   }
 
+  if (loadError !== null) {
+    runbookListContent = (
+      <FetchErrorState title={t("runbooks.runbook.failedToLoadRunbooks")} error={loadError} onRetry={onRetryLoad} />
+    );
+  }
+
   if (loading) {
     runbookListContent = (
       <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -183,9 +194,11 @@ export function RunbookLibraryView({
         <span className="flex-1 truncate text-lg font-semibold tracking-[-0.015em] text-foreground">
           {t("runbooks.runbook.allRunbooks")}
         </span>
-        <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
-          {t("runbooks.runbooks.runbookCount", { count: runbooks.length })}
-        </span>
+        {loadError === null && (
+          <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+            {t("runbooks.runbooks.runbookCount", { count: runbooks.length })}
+          </span>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

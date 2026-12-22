@@ -54,5 +54,6 @@
   "navigation.navbar.justNow": "now",
   "navigation.navbar.expandSidebar": "Expand sidebar",
   "navigation.navbar.railRecent": "Recent",
+  "navigation.navbar.loadFailed": "Could not load this list.",
   "navigation.navbar.collapseSidebar": "Collapse sidebar"
 }

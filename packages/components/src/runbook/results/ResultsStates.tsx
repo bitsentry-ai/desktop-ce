@@ -22,21 +22,20 @@ export function FetchErrorState({
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  const message = error?.message ?? t("errors.generic.unknownErrorOccurred");
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-24 text-center text-muted-foreground">
+    <div role="alert" className="flex flex-col items-center justify-center gap-3 py-24 text-center text-muted-foreground">
       <AlertCircle size={34} className="text-destructive opacity-80" />
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">{title}</p>
-        <p className="max-w-md text-xs">{message}</p>
+        {error !== null && <p className="max-w-md text-xs">{error.message}</p>}
       </div>
       <button
         onClick={onRetry}
         className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-muted"
       >
         <RefreshCw size={14} />
-        {t("errors.retry.tryAgain")}
+        {t("common.actions.tryAgain")}
       </button>
     </div>
   );

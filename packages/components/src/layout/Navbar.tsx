@@ -361,8 +361,20 @@ function formatIncidentPreview(
   return normalized;
 }
 
+/** What a sidebar list says when it has no rows: nothing yet, or that it could not be loaded. */
+function SidebarNoRows({ empty, onRetry }: { empty: string; onRetry: (() => void) | undefined }) {
+  const { t } = useTranslation();
+  if (onRetry === undefined) return <SidebarEmpty>{empty}</SidebarEmpty>;
+  return (
+    <SidebarEmpty>
+      {t("navigation.navbar.loadFailed")}{" "}
+      <button type="button" className="underline" onClick={onRetry}>{t("common.actions.tryAgain")}</button>
+    </SidebarEmpty>
+  );
+}
+
 function IncidentSubNavigation({
-  incidents, statuses, search, formatters, t, onArchive,
+  incidents, statuses, search, formatters, t, onArchive, onRetry,
 }: {
   incidents: IncidentNavItem[];
   statuses: ReadonlyMap<string, IncidentNavStatus>;
@@ -370,6 +382,7 @@ function IncidentSubNavigation({
   formatters: ReturnType<typeof useFormatters>;
   t: ReturnType<typeof useTranslation>["t"];
   onArchive: (incidentId: string, shouldNavigate: boolean) => Promise<void>;
+  onRetry: (() => void) | undefined;
 }) {
   const now = useNow();
   const currentId = new URLSearchParams(search).get("id");
@@ -431,7 +444,7 @@ function IncidentSubNavigation({
           label={t("navigation.navbar.viewAll", { count: active.length })}
         />
       )}
-      {active.length === 0 && <SidebarEmpty>{t("navigation.navbar.noIncidentsYet")}</SidebarEmpty>}
+      {active.length === 0 && <SidebarNoRows empty={t("navigation.navbar.noIncidentsYet")} onRetry={onRetry} />}
     </SidebarSection>
   );
 }
@@ -476,11 +489,12 @@ function ResultsSubNavigation({
   );
 }
 
-function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
+function RunbookSubNavigation({ runbooks, search, t, onDelete, onRetry }: {
   runbooks: RunbookNavItem[];
   search: string;
   t: ReturnType<typeof useTranslation>["t"];
   onDelete: (runbook: Pick<RunbookNavItem, "id" | "title">) => void;
+  onRetry: (() => void) | undefined;
 }) {
   const { canWrite } = useRunbookPermissions();
   const currentId = new URLSearchParams(search).get("id");
@@ -504,7 +518,7 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete }: {
           label={t("navigation.navbar.viewAll", { count: runbooks.length })}
         />
       )}
-      {runbooks.length === 0 && <SidebarEmpty>{t("navigation.navbar.noRunbooksYet")}</SidebarEmpty>}
+      {runbooks.length === 0 && <SidebarNoRows empty={t("navigation.navbar.noRunbooksYet")} onRetry={onRetry} />}
     </SidebarSection>
   );
 }
@@ -671,7 +685,7 @@ const Navbar: React.FC<NavbarProps> = () => {
   const client = useQueryClient();
   const queryOptions = { retry: false, placeholderData: keepPreviousData, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false } as const;
 
-  const { data: runbookItems = [] } = useQuery({
+  const { data: runbookItems = [], isLoadingError: runbooksFailed, refetch: refetchRunbooks } = useQuery({
     ...queryOptions,
     queryKey: [CE_QUERY_KEY_PREFIX, "navbar-runbooks", currentPath, user?.id, user?.email],
     queryFn: () => loadRunbookNavItems(runbooks).catch((error: unknown) => {
@@ -700,6 +714,7 @@ const Navbar: React.FC<NavbarProps> = () => {
   };
 
   const investigationIncidents = useIncidentListStore(useShallow(selectIncidentNavItems));
+  const incidentsFailed = useIncidentListStore((state) => state.loadError !== null);
   const currentIncidentId =
     currentPath.startsWith("/incidents") ? new URLSearchParams(location.search).get("id") : null;
   const unseenOutcomes = useUnseenIncidentOutcomes();
@@ -817,6 +832,7 @@ const Navbar: React.FC<NavbarProps> = () => {
                     await handleArchiveIncidentNavItem(incidentId);
                     if (shouldNavigate) navigate("/incidents");
                   }}
+                  onRetry={incidentsFailed ? () => { loadNavbarIncidents?.(currentPath); } : undefined}
                 />
               )}
               {canShowSubNav && isRunbooks && (
@@ -825,6 +841,7 @@ const Navbar: React.FC<NavbarProps> = () => {
                   search={location.search}
                   t={t}
                   onDelete={setRunbookToDelete}
+                  onRetry={runbooksFailed ? () => { void refetchRunbooks(); } : undefined}
                 />
               )}
               {canShowSubNav && isResultsNav && (

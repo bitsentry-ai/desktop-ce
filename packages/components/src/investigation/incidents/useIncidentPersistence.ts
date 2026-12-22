@@ -36,13 +36,12 @@ async function hydrateIncidentMessages(activeId: string | null): Promise<Hydrate
  */
 export function useIncidentPersistence(activeId: string | null) {
   const client = useQueryClient();
-  const storedIncidents = useIncidentListStore((state) => state.incidents);
+  const incidents = useIncidentListStore((state) => state.incidents);
   const loadedFrom = useIncidentListStore((state) => state.loadedFrom);
   const local = useIncidentSessionStore((state) => state.local);
   const storedMessagesMap = useIncidentSessionStore((state) => state.messagesMap);
   const isDesktopIncidents = !local && hasDesktopIncidentsApi();
   const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop";
-  const incidents = storedIncidents;
   const [olderPages, setOlderPages] = useState(() => new Map<string, { before: number; firstId: string | undefined }>());
   const loadingOlderRef = useRef(new Set<string>());
   const messagesQuery = useQuery({
@@ -122,7 +121,6 @@ export function useIncidentPersistence(activeId: string | null) {
     loadOlderMessages,
     messagesMap,
     appendThreadMessages,
-    desktopHydrated,
     isDesktopIncidents,
   };
 }

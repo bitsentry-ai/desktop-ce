@@ -54,5 +54,6 @@
   "navigation.navbar.justNow": "baru saja",
   "navigation.navbar.expandSidebar": "Bentangkan bilah sisi",
   "navigation.navbar.railRecent": "Terbaru",
+  "navigation.navbar.loadFailed": "Tidak dapat memuat daftar ini.",
   "navigation.navbar.collapseSidebar": "Ciutkan bilah sisi"
 }
