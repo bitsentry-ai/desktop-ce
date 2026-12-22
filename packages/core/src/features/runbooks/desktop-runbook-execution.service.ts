@@ -1477,7 +1477,8 @@ export class RunbookExecutionService {
     let outputTruncated = false;
 
     const redactPending = (): void => {
-      liveOutput += redactChunk[pendingStream](pending);
+      // Joins no more than can be kept, plus one character so that the check below sees the cut.
+      liveOutput += redactChunk[pendingStream](pending).slice(-MAX_STEP_OUTPUT_LENGTH - 1);
       pending = "";
       if (liveOutput.length <= MAX_STEP_OUTPUT_LENGTH) return;
       liveOutput = liveOutput.slice(-MAX_STEP_OUTPUT_LENGTH);
@@ -1541,21 +1542,15 @@ export class RunbookExecutionService {
       // The timeout note stands behind the output, so the end of the output is checked without it.
       const note = `\n${shellTimeoutNote(RUNBOOK_SHELL_STEP_TIMEOUT_MS)}`;
       if (finalOutput.endsWith(note)) finalOutput = redactor.redactOutput(finalOutput.slice(0, -note.length)) + note;
-      const errorIsCut = result.error.length > MAX_STEP_OUTPUT_LENGTH - cutSecretLength;
-      throw new ShellStepExecutionError(redactResult(result.error, errorIsCut), {
+      throw new ShellStepExecutionError(redactResult(result.error, result.errorTruncated === true), {
         exitCode: result.exitCode,
         output: finalOutput,
         ...(finalOutputTruncated ? { outputTruncated: true, maxOutputBytes: result.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH } : {}),
       });
     }
 
-    let output = finalOutput;
-    if (output.length === 0) {
-      output = "Command completed with no output.";
-    }
-
     return {
-      output,
+      output: redactor.redactOutput(finalOutput) || "Command completed with no output.",
       metadata: {
         exitCode: result.exitCode ?? 0,
         ...(finalOutputTruncated ? { outputTruncated: true, maxOutputBytes: result.maxOutputBytes ?? MAX_STEP_OUTPUT_LENGTH } : {}),
@@ -2364,7 +2359,7 @@ export class RunbookExecutionService {
     );
 
     const completeOutput = output.trim().length === 0 ? result.output : output;
-    const finalOutput = redactor.redactString(completeOutput).slice(0, MAX_STEP_OUTPUT_LENGTH);
+    const finalOutput = redactor.redactOutput(redactor.redactString(completeOutput).slice(0, MAX_STEP_OUTPUT_LENGTH));
     this.assertLocalAiStepSucceeded(providerKey, result, finalOutput);
 
     return {

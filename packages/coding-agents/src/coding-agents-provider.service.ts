@@ -840,6 +840,7 @@ export class CodingAgentsProviderService {
         .map((entry) => readModelId(asRecord(entry)))
         .filter((id): id is string => id !== null);
     } catch (err) {
+      redactError(err);
       log.warn("[local-ai] Failed to list Codex models:", err);
       this.dependencies.reportError(err, {
         provider: "codex",

@@ -1,3 +1,4 @@
+import { inspect } from 'node:util'
 import defaultLog from 'electron-log'
 import { asRecord } from '@bitsentry-ce/agent-providers'
 import { setAgentProvidersLogger } from '@bitsentry-ce/agent-providers/logger'
@@ -29,7 +30,7 @@ function getLogger(): CodingAgentsLogger {
 function writeRedacted(level: keyof CodingAgentsLogger, args: unknown[]): void {
   const redactText = <T>(value: T): T | string => (typeof value === 'string' ? redactStderrSecrets(value) : value)
   getLogger()[level](...args.map((arg) => {
-    if (arg instanceof Error) return redactText(arg.stack ?? arg.message)
+    if (arg instanceof Error) return redactText(inspect(arg))
     const details = asRecord(arg)
     if (details === undefined) return redactText(arg)
     return Object.fromEntries(Object.entries(details).map(([key, value]) => [key, redactText(value)]))

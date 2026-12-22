@@ -466,6 +466,7 @@ export interface ToolResult {
   error?: string
   exitCode?: number
   outputTruncated?: boolean
+  errorTruncated?: boolean
   maxOutputBytes?: number
 }
 /**

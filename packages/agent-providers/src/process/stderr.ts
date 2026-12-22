@@ -82,7 +82,7 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
   },
   // A key that a provider refused and repeats, for example "Incorrect API key provided: abc123".
   {
-    pattern: /\b(api[ _-]?key(?: provided)?\s*[=:]\s*)(?=[^\s'",;&]*\d)[^\s'",;&]{7,}[^\s'",;&.]/gi,
+    pattern: /(?<![a-z])(api[ _-]?key(?: provided)?\s*[=:]\s*["']?)(?=[^\s'",;&]*\d)[^\s'",;&]{7,}[^\s'",;&.]/gi,
     replacement: '$1[REDACTED]',
   },
   // Well-known API key prefixes (Anthropic, OpenAI, Google, Groq, xAI).
@@ -111,13 +111,14 @@ export function redactStderrSecrets(raw: string): string {
   return sanitized
 }
 
-/** Redacts an error in place, so its type and its cause stay. The stack repeats the message. */
+/** Redacts an error and its causes in place, so their types stay. The stack repeats the message. */
 export function redactError(error: unknown, redact = redactStderrSecrets): void {
   if (!(error instanceof Error)) return
   const { message, stack } = error
   // Some errors, such as DOMException, refuse an assignment.
-  Object.defineProperty(error, 'message', { value: redact(message) })
-  if (stack !== undefined) Object.defineProperty(error, 'stack', { value: redact(stack) })
+  Object.defineProperty(error, 'message', { value: redact(message), configurable: true, writable: true })
+  if (stack !== undefined) Object.defineProperty(error, 'stack', { value: redact(stack), configurable: true, writable: true })
+  redactError(error.cause, redact)
 }
 
 /**

@@ -193,7 +193,7 @@ async function listDesktopManagedModels(
     await loadProviderModels(providerKey, trimTrailingSlash(baseUrl.length > 0 ? baseUrl : root), apiKey)
       .catch((error: unknown) => {
         // A provider can repeat the key that it refused.
-        const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey }])
+        const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
         throw new Error(redactor.redactString(error instanceof Error ? error.message : String(error)))
       }),
   )

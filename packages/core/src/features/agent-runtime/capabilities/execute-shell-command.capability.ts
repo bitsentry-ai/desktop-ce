@@ -428,6 +428,8 @@ async function executeShellCommand(
     return {
       error: errorMessage,
       output: optionalOutput(output),
+      // A stopped command has its own message. In other cases the error is the kept error output.
+      ...(state.stderrTrimmed && error instanceof OrchestrationError && error.kind === 'operation' ? { errorTruncated: true } : {}),
       ...(exitCode === undefined ? {} : { exitCode }),
       ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
     }

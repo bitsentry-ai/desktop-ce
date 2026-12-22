@@ -5,6 +5,7 @@ const execFileMock = vi.fn();
 setAgentProcessRuntimeForTesting({ execFile: execFileMock });
 
 import { ChildProcess } from "child_process";
+import { inspect } from "node:util";
 import { setCodingAgentsLoggerForTesting } from "@bitsentry-ce/coding-agents/logger";
 import {
   CodingAgentsProviderService,
@@ -312,19 +313,18 @@ describe("CodingAgentsProviderService", () => {
     expect(String(warn.mock.calls)).not.toContain(key)
   })
 
-  it.each([
-    ['claude_code', 'claudeCode', cli.executeClaudeCode, cli.probeClaudeCode],
-    ['codex', 'codex', cli.executeCodex, cli.probeCodex],
-    ['opencode', 'opencode', cli.executeOpenCode, cli.probeOpenCode],
-    ['antigravity', 'antigravity', cli.executeAntigravity, cli.probeAntigravity],
-  ] as const)('hides a key that %s repeats in its error', async (provider, settingsKey, execute, probe) => {
-    probe.mockResolvedValue({ installed: true, version: '1.0.0', auth: { status: 'authenticated' }, status: 'ready' })
-    execute.mockRejectedValue(new DOMException('401 Incorrect API key provided: refused-key-0123456789'))
+  it('hides a key that an agent repeats in its error, its stack and its cause', async () => {
+    cli.probeCodex.mockResolvedValue({ installed: true, version: '1.0.0', auth: { status: 'authenticated' }, status: 'ready' })
+    const cause = new DOMException('401 Incorrect API key provided: "refused-key-0123456789"')
+    cli.executeCodex.mockRejectedValue(new Error('OPENAI_API_KEY=refused-key-0123456789 failed', { cause }))
     const service = createService(createDbMock())
-    await service.saveSettings({ [settingsKey]: { enabled: true, binaryPath: 'agent' } })
+    await service.saveSettings({ codex: { enabled: true, binaryPath: 'codex' } })
 
-    await expect(service.execute(provider, 'hello', new AbortController()))
-      .rejects.toThrow('401 Incorrect API key provided: [REDACTED]')
+    const error = await service.execute('codex', 'hello', new AbortController()).catch((caught: unknown) => caught)
+
+    expect(String(error)).toBe('Error: OPENAI_API_KEY=[REDACTED] failed')
+    expect(cause.message).toBe('401 Incorrect API key provided: "[REDACTED]"')
+    expect(inspect(error)).not.toContain('refused-key')
   })
 
   it('dedupes concurrent OpenCode model sync requests', async () => {

@@ -909,40 +909,32 @@ export class AgentLlmAdapterService {
     }
 
     try {
-      return await this.chatWithApiProvider(input, providerKey, apiKey)
+      if (providerKey === 'gemini') {
+        const model = await this.getModel(providerKey, input.llm?.model)
+        log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
+        return await this.chatGemini({ ...input, apiKey, model })
+      }
+
+      const [baseUrl, model] = await Promise.all([
+        this.getBaseUrl(providerKey),
+        this.getModel(providerKey, input.llm?.model),
+      ])
+      log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
+      const resolvedBaseUrl = baseUrl ?? DEFAULT_BASE_URLS[providerKey]
+
+      if (providerKey === 'anthropic') {
+        return await this.chatAnthropic({ ...input, apiKey, baseUrl: resolvedBaseUrl, model })
+      }
+      if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
+        return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl: resolvedBaseUrl, model })
+      }
+      throw new Error('Unsupported provider')
     } catch (error) {
       // A provider can repeat the key that it refused.
       const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
       redactError(error, (text) => redactor.redactString(text))
       throw error
     }
-  }
-
-  private async chatWithApiProvider(
-    input: ChatWithToolsInput,
-    providerKey: LlmProviderKey,
-    apiKey: string,
-  ): Promise<ChatResponse> {
-    if (providerKey === 'gemini') {
-      const model = await this.getModel(providerKey, input.llm?.model)
-      log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-      return await this.chatGemini({ ...input, apiKey, model })
-    }
-
-    const [baseUrl, model] = await Promise.all([
-      this.getBaseUrl(providerKey),
-      this.getModel(providerKey, input.llm?.model),
-    ])
-    log.info(`[agent-llm] Using provider: ${providerKey}, model: ${model}`)
-    const resolvedBaseUrl = baseUrl ?? DEFAULT_BASE_URLS[providerKey]
-
-    if (providerKey === 'anthropic') {
-      return await this.chatAnthropic({ ...input, apiKey, baseUrl: resolvedBaseUrl, model })
-    }
-    if (OPENAI_COMPATIBLE_PROVIDERS.has(providerKey)) {
-      return await this.chatOpenAiCompatible({ ...input, providerKey, apiKey, baseUrl: resolvedBaseUrl, model })
-    }
-    throw new Error('Unsupported provider')
   }
 
   private async chatWithLocalAiProvider(
