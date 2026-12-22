@@ -27,6 +27,7 @@ type SnapshotWrite = {
 
 class FakeResultStore implements RunbookResultPersistence {
   snapshot: RunbookExecutionRecord | null = null;
+  context: unknown;
   writes: SnapshotWrite[] = [];
   completedControls: string[] = [];
   private journal = new Set<string>();
@@ -48,7 +49,9 @@ class FakeResultStore implements RunbookResultPersistence {
 
   async createRunbookResultSession(input: {
     snapshot: RunbookExecutionRecord;
+    context: unknown;
   }): Promise<void> {
+    this.context = input.context;
     this.snapshot = structuredClone(input.snapshot);
   }
 
@@ -339,22 +342,22 @@ describe("completion subscription races", () => {
 });
 
 it("opens a sealed step login for the plugin and keeps it out of the run history", async () => {
-  const executeAction = vi.fn(async ({ auth }: { auth: unknown }) => ({
-    ok: true, status: 200, data: { echo: auth }, summary: JSON.stringify(auth),
-  }));
+  let received: unknown;
+  const executeAction = async ({ auth }: { auth: unknown }) => {
+    received = auth;
+    return { ok: true, status: 200, data: { echo: auth }, summary: JSON.stringify(auth) };
+  };
   const { service, store, runbook } = createHarness({ pluginRuntime: { executeAction } });
   runbook.actions = [{
     id: "query", type: "plugin", title: "Query", pluginId: "postgres", pluginActionId: "query", pluginInput: "{}",
     parameters: [{ id: "port", key: "port", defaultValue: "5432" }],
     pluginAuth: '{"host":"db.example.test","port":${params.port},"password":"keyring:v1:c2VjcmV0"}',
   }];
-  const createSession = vi.spyOn(store as RunbookResultPersistence, "createRunbookResultSession");
   const { executionId } = await service.start(runbook.id);
   await expect(service.waitForCompletion(executionId)).resolves.toMatchObject({ status: "completed" });
 
-  expect(executeAction.mock.calls[0][0].auth).toEqual({ host: "db.example.test", port: 5432, password: "opened-c2VjcmV0" });
-  expect(JSON.stringify([store.snapshot, createSession.mock.calls])).not.toContain("opened-c2VjcmV0");
-  expect(JSON.stringify(createSession.mock.calls[0][0].context)).not.toContain("pluginAuth");
+  expect(received).toEqual({ host: "db.example.test", port: 5432, password: "opened-c2VjcmV0" });
+  expect(JSON.stringify([store.snapshot, store.context])).not.toMatch(/c2VjcmV0/);
   await service.destroy();
 });
 

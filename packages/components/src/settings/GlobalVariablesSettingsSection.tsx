@@ -82,7 +82,7 @@ function validateDraft(
   }
   const current = currentId === undefined ? undefined : globals.find((item) => item.id === currentId);
   if (draft.secure && current?.secure !== true && draft.value?.trim() === "") {
-    return translate("common.globalVariablesSettingsSection.secretIsRequired", "Type the secret value. A secret variable cannot be empty.");
+    return t("common.globalVariablesSettingsSection.secretIsRequired");
   }
   if (current !== undefined && (current.secure === true) !== draft.secure && draft.value === undefined) {
     return t("common.globalVariablesSettingsSection.enterReplacementValue");

@@ -11,8 +11,8 @@ export interface RunbookSecretVault {
 type SecretSealer = Pick<RunbookSecretVault, "sealPayload">;
 
 const RECORD_ID = "runbook-secret";
-const SEALED = /^keyring:v1:[a-z\d+/]+={0,2}$/i;
-const TEMPLATE = /\$\{[^{}]*\}|\{\{[^{}]*\}\}/g;
+const SEALED = /^keyring:v1:(?:[a-z\d+/]{4})*(?:[a-z\d+/]{2}==|[a-z\d+/]{3}=)?$/i;
+const TEMPLATE = /(?:<bare>)?(?:\$\{[^{}]*\}|\{\{[^{}]*\}\})/g;
 const BARE_TEMPLATE = /([:[,]\s*)(\$\{[^{}"]*\}|\{\{[^{}"]*\}\})(?=\s*[,}\]])/g;
 const AUTH_SCHEME = /^(?:Bearer|Basic|Token)\s+/i;
 /** Login fields that say as whom and where to connect. Text in any other field is a secret. */
@@ -21,6 +21,9 @@ const ADDRESS_FIELDS = new Set([
   "url", "baseurl", "apiurl", "indexurl", "apibase", "host", "hostname", "port", "orgslug", "hostkeysha256", "cacertpath", "cacertpem",
 ]);
 const SECRET_IN_ADDRESS = /[@?#]|PRIVATE KEY/;
+
+/** Shorter parts are only hidden where they stand as a login: replacing them everywhere would damage ordinary text. */
+export const MIN_REDACTED_LENGTH = 6;
 
 type ChangeSecret = (secret: string) => Promise<string>;
 
@@ -83,7 +86,7 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
   const secrets: string[] = [];
   const open = async (saved: string) => {
     const secret = await openSecret(vault, saved);
-    secrets.push(...secretParts(secret));
+    secrets.push(...secretParts(secret).filter((part) => part === secret || part.length >= MIN_REDACTED_LENGTH));
     return secret;
   };
   const actions = await Promise.all(runbook.actions.map(async (action) =>
@@ -91,14 +94,22 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
   return { runbook: { ...runbook, actions }, secrets };
 }
 
-function replaceLogins(json: string, replace: (login: string) => string | undefined): string {
-  return JSON.stringify(safeJsonParse<unknown>(json, null), (key, value: unknown) =>
-    key === "pluginAuth" && typeof value === "string" ? replace(value) : value);
+/** Replaces every step login in a text, also in JSON that stands as text inside other JSON. */
+function replaceLogins(text: string, replace: (login: string) => string | undefined): string {
+  if (!text.includes("pluginAuth")) return text;
+  const parsed = safeJsonParse<unknown>(text, null);
+  if (parsed === null) return text;
+  return JSON.stringify(parsed, (key, value: unknown) => {
+    if (typeof value !== "string") return value;
+    return key === "pluginAuth" ? replace(value) : replaceLogins(value, replace);
+  });
 }
 
-/** Stored JSON, such as the history of a run, without the step logins that older versions put in it. */
+/** Stored JSON, such as the history of a run or a chat message, without the step logins in it. */
+export function withoutLogins(json: string): string;
+export function withoutLogins(json: string | undefined): string | undefined;
 export function withoutLogins(json: string | undefined): string | undefined {
-  return json?.includes('"pluginAuth"') === true ? replaceLogins(json, () => undefined) : json;
+  return json === undefined ? undefined : replaceLogins(json, () => undefined);
 }
 
 /** Seals the step logins anywhere in stored JSON. `sealed` remembers them, because a history repeats the same few. */
@@ -112,5 +123,5 @@ export async function sealLoginsIn(
   for (const login of logins) {
     if (!sealed.has(login)) sealed.set(login, await sealLogin(vault, login));
   }
-  return logins.size === 0 ? json : replaceLogins(json, (login) => sealed.get(login));
+  return replaceLogins(json, (login) => sealed.get(login));
 }

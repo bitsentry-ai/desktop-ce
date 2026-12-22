@@ -2,6 +2,7 @@ import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-datab
 import {
   buildDerivedSecureValues,
   createSecureRedactor,
+  MIN_REDACTED_LENGTH,
   sealLogin,
   sealLoginsIn,
   sealSecret,
@@ -16,24 +17,22 @@ const HISTORY_TABLES = [
   'InvestigationSession', 'InvestigationTraceEntry', 'InvestigationToolRun', 'InvestigationReport',
   'IncidentThread', 'IncidentMessage', 'AgentQueuedMessage',
 ]
-/** Shorter logins are only removed where they stand as a login: replacing them everywhere would damage ordinary words. */
-const MIN_REDACTED_LENGTH = 6
 const NEWER_VERSION =
   'This BitSentry profile was updated by a newer version. Nothing was changed. Install the latest BitSentry to open it.'
 
 type StoredText = { id: number | string; text: string }
 
-async function hasTable(client: DbClient, table: string): Promise<boolean> {
-  return (await client.$queryRaw(`SELECT 1 FROM sqlite_master WHERE "type" = 'table' AND "name" = ?`, table)).length > 0
+async function hasColumn(client: DbClient, table: string, column: string): Promise<boolean> {
+  return (await client.$queryRaw(`SELECT 1 FROM pragma_table_info(?) WHERE "name" = ?`, table, column)).length > 0
 }
 
-/** Changes a text column of the rows that match. A backup can be older than the table. */
+/** Changes a text column of the rows that match. A backup can be older than the column. */
 async function rewriteText(
   client: DbClient,
   { table, column, where, needles = [] }: { table: string; column: string; where: string; needles?: string[] },
   rewrite: (text: string) => Promise<string | undefined> | string | undefined,
 ): Promise<void> {
-  if (!(await hasTable(client, table))) return
+  if (!(await hasColumn(client, table, column))) return
   const rows = await client.$queryRaw<StoredText>(`SELECT rowid AS "id", "${column}" AS "text" FROM "${table}" WHERE ${where}`, ...needles)
   for (const row of rows) {
     const text = await rewrite(row.text)
@@ -50,14 +49,17 @@ async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise
       return vault.sealPayload(id, value)
     },
   }
-  await rewriteText(client, { table: 'RunbookAction', column: 'url', where: `"type" = 'plugin' AND "url" IS NOT NULL` },
-    (login) => sealLogin(loginVault, login))
+  // A proposal is compared with its runbook, so the same login must get the same sealed text in both.
+  const sealed = new Map<string, string | undefined>()
+  await rewriteText(client, { table: 'RunbookAction', column: 'url', where: `"type" = 'plugin' AND "url" IS NOT NULL` }, async (login) => {
+    if (!sealed.has(login)) sealed.set(login, await sealLogin(loginVault, login))
+    return sealed.get(login)
+  })
   await rewriteText(client, { table: 'GlobalVariable', column: 'value', where: `"secure" = 1 AND trim("value") <> ''` },
     (value) => sealSecret(vault, value))
 
   // A run, an old revision or a proposal can hold a login that its step no longer has.
-  const sealed = new Map<string, string | undefined>()
-  const withLogin = (table: string, column: string) => ({ table, column, where: `instr("${column}", '"pluginAuth"') > 0` })
+  const withLogin = (table: string, column: string) => ({ table, column, where: `instr("${column}", 'pluginAuth') > 0` })
   const seal = (json: string) => sealLoginsIn(loginVault, json, sealed)
   await rewriteText(client, withLogin('RunbookVersion', 'actionsJson'), seal)
   await rewriteText(client, withLogin('RunbookAuthoringProposal', 'proposalJson'), seal)
@@ -107,17 +109,13 @@ async function refuseOlderVersions(client: DbClient): Promise<void> {
 export async function sealStoredRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await client.$transaction(async () => {
     await redactHistory(client, await sealSecrets(client, vault))
-    if (await hasTable(client, '_MigrationLedger')) await refuseOlderVersions(client)
+    if (await hasColumn(client, '_MigrationLedger', 'version')) await refuseOlderVersions(client)
   })
 }
 
 /** Rewrites the database file, because deleted and changed text stays in its free pages and in the write-ahead log. */
 export async function eraseFreePages(client: DbClient): Promise<void> {
-  const emptyLog = async () => {
-    const [result] = await client.$queryRawUnsafe<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)')
-    if (result.busy === 1) throw new Error('Another process is using the database')
-  }
-  await emptyLog()
   await client.$executeRawUnsafe('VACUUM')
-  await emptyLog()
+  const [result] = await client.$queryRawUnsafe<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)')
+  if (result.busy === 1) throw new Error('Another process is using the database')
 }

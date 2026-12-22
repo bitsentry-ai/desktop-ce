@@ -293,7 +293,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await closeDatabase()
     const login = '{"host":"db.example.test","password":"fake-login-1"}'
     const proposalLogin = JSON.stringify({ privateKey: 'fake-login-2\nsecond "line"' })
-    const proposal = JSON.stringify({ proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
+    const proposal = JSON.stringify({ targetRevisionHash: JSON.stringify({ actions: [{ pluginAuth: login }] }), proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
     const sqlite = newDatabase(databasePath)
     sqlite.exec(`
       DROP TRIGGER IF EXISTS "refuse_older_versions";
@@ -327,6 +327,8 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await initializeDatabase()
     const [{ url }] = await readLogin()
     expect(JSON.parse(url)).toEqual({ host: 'db.example.test', password: 'keyring:v1:c2VhbGVk' })
+    const [saved] = await getDatabase().$queryRawUnsafe<{ proposalJson: string }>('SELECT "proposalJson" FROM "RunbookAuthoringProposal"')
+    expect((JSON.parse(saved.proposalJson) as { targetRevisionHash: string }).targetRevisionHash).toBe(JSON.stringify({ actions: [{ pluginAuth: url }] }))
     expect(() => getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
       .toThrow('Install the latest BitSentry')
     await closeDatabase()

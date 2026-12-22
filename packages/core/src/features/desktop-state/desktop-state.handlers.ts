@@ -416,7 +416,7 @@ function getIncidentPreviewFromMessages(messages: IncidentChatMessage[]): string
 }
 
 function serializeIncidentMessage(message: IncidentChatMessage): string {
-  return JSON.stringify(message)
+  return withoutLogins(JSON.stringify(message))
 }
 
 function normalizeRevisionNumber(value: unknown): number {

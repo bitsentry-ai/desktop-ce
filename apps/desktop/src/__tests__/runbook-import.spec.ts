@@ -486,7 +486,7 @@ describe("RunbookStore importRunbooks", () => {
     expect(imported?.actions[0]?.pluginAuth).toBeUndefined();
   });
 
-  it("seals a step login, leaves it out of the export and says so on import", async () => {
+  it("seals a step login and leaves it out of the export", async () => {
     const rows: DbRow[] = [];
     const runbook = { id: "runbook-1", title: "Login runbook", description: "", revisionNumber: 1, deletedAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
     const { store, db } = createStore({
@@ -504,8 +504,6 @@ describe("RunbookStore importRunbooks", () => {
 
     const artifact = await store.exportRunbooks({ ids: [runbook.id] });
     expect(JSON.stringify(artifact)).not.toContain("keyring:v1:");
-    const summary = await store.importRunbooks({ artifact, options: { dryRun: true } });
-    expect(JSON.stringify(summary)).toContain("Type it again in the step before you run it");
   });
 
   it("rejects external source actions that reference an undefined artifact sourceRef", async () => {

@@ -754,15 +754,19 @@ async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): 
     await eraseFreePages(client)
     for (const snapshot of await listDatabaseSnapshots()) {
       const backup = new DbClient({ datasources: { db: { url: snapshot } } })
+      let damaged = false
       try {
         await sealStoredRunbookSecrets(backup, vault)
         await eraseFreePages(backup)
       } catch (error) {
         if (!['SQLITE_CORRUPT', 'SQLITE_NOTADB'].includes((error as { code?: string }).code ?? '')) throw error
-        log.warn('[database] Removed a damaged backup, because nobody can restore it:', snapshot)
-        await unlink(snapshot)
+        damaged = true
       } finally {
         await backup.$disconnect()
+      }
+      if (damaged) {
+        await unlink(snapshot)
+        log.warn('[database] Removed a damaged backup, because nobody can restore it:', snapshot)
       }
     }
     await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
