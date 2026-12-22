@@ -1,6 +1,5 @@
 import type { ChildProcess } from 'child_process'
 import { randomBytes } from 'crypto'
-import { mkdtemp, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import readline from 'readline'
@@ -22,6 +21,7 @@ import {
   resolveAccessLevel,
   type AccessLevel,
   type JsonObject,
+  type JsonInputObject,
   type ProviderDebugRecorder,
   type ProviderExecutionResult,
   type ProviderMcpEndpoint,
@@ -101,45 +101,15 @@ const CONTEXT_TOKEN_FIELDS = ['contextTokens', 'context_tokens', 'totalTokens', 
 const CONTEXT_LIMIT_FIELDS = ['contextLimit', 'context_limit', 'modelContextWindow', 'model_context_window'] as const
 const ERROR_MESSAGE_FIELDS = ['message', 'description', 'reason'] as const
 
-const OPENCODE_RESTRICTED_PERMISSION = {
-  read: 'allow',
-  glob: 'allow',
-  grep: 'allow',
-  edit: 'allow',
-  bash: 'deny',
-  webfetch: 'deny',
-  websearch: 'deny',
-  codesearch: 'deny',
-  external_directory: 'deny',
-  task: 'deny',
-  question: 'allow',
-} as const
-
-// OpenCode 2 adds Code Mode (`execute`) and browser automation.
-const OPENCODE_2_RESTRICTED_PERMISSION = {
-  ...OPENCODE_RESTRICTED_PERMISSION,
-  execute: 'deny',
-  browser: 'deny',
-} as const
-
-const OPENCODE_RUNBOOK_ONLY_PERMISSION = {
-  '*': 'deny',
-  ...Object.fromEntries(Object.keys(OPENCODE_2_RESTRICTED_PERMISSION).map((name) => [name, 'deny'])),
-  list: 'deny',
-  lsp: 'deny',
-  write: 'deny',
-  patch: 'deny',
-  todowrite: 'deny',
-  skill: 'deny',
-  question: 'allow',
-}
+const OPENCODE_RUNBOOK_ONLY_PERMISSION = { '*': 'deny' }
+const OPENCODE_READ_ONLY_PERMISSION = { '*': 'deny', read: 'allow', glob: 'allow', grep: 'allow', list: 'allow' }
 
 export function createOpenCodePermissionEnv(
   accessLevel: AccessLevel,
   hostToolPermissions: Record<string, 'allow'> = {},
 ): OpenCodePermissionEnv {
   if (accessLevel === 'full-access') return {}
-  const builtIn = accessLevel === 'runbook-only' ? OPENCODE_RUNBOOK_ONLY_PERMISSION : OPENCODE_RESTRICTED_PERMISSION
+  const builtIn = accessLevel === 'runbook-only' ? OPENCODE_RUNBOOK_ONLY_PERMISSION : OPENCODE_READ_ONLY_PERMISSION
   return { OPENCODE_PERMISSION: JSON.stringify({ ...builtIn, ...hostToolPermissions }) }
 }
 
@@ -190,9 +160,8 @@ function buildEffectivePrompt(options: OpenCodeExecutionOptions, accessLevel: Ac
   }
   if (accessLevel === 'full-access') return options.prompt
   return [
-    'You are executing inside auto-accept-edits mode.',
-    'Do not run shell commands, browse the web, or access external directories.',
-    'Use only safe local read/edit style capabilities if the provider permits them.',
+    'You are executing in read-only mode.',
+    'Do not change files, run shell commands, browse the web, or access external directories.',
     '',
     options.prompt,
   ].join('\n')
@@ -380,24 +349,16 @@ function buildHostMcpConfigPayload(
   })
   return JSON.stringify({
     mcp: { [serverName]: { type: 'local', command: [endpoint.command, ...endpoint.args] } },
-    permission: { ...OPENCODE_RUNBOOK_ONLY_PERMISSION, ...hostToolPermissions },
+    ...lockPermissions({ ...OPENCODE_RUNBOOK_ONLY_PERMISSION, ...hostToolPermissions }),
   })
 }
 
-async function createOpenCodeMcpConfig(
-  endpoint: ProviderMcpEndpoint | undefined,
-  accessLevel: AccessLevel,
-  serverName: string,
-  hostToolNames: readonly string[],
-): Promise<{ directory: string; path: string } | undefined> {
-  if (endpoint === undefined) return undefined
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'bitsentry-opencode-mcp-'))
-  const configPath = path.join(directory, 'opencode.json')
-  await writeFile(configPath, buildHostMcpConfigPayload(endpoint, accessLevel, serverName, hostToolNames), 'utf8')
-  return { directory, path: configPath }
+/** Runs the turn as our own agent: its rules come last, so an agent or tool allowed in the user's config stays denied. */
+function lockPermissions(permission: Record<string, string>): JsonInputObject {
+  return { permission, default_agent: 'bitsentry', agent: { bitsentry: { mode: 'primary', permission } } }
 }
 
-function createOpenCode2Env(
+function createOpenCodeConfigEnv(
   endpoint: ProviderMcpEndpoint | undefined,
   accessLevel: AccessLevel,
   serverName: string,
@@ -405,7 +366,7 @@ function createOpenCode2Env(
 ): OpenCodeEnvOverrides {
   if (endpoint === undefined) {
     if (accessLevel === 'full-access') return {}
-    return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: OPENCODE_2_RESTRICTED_PERMISSION }) }
+    return { OPENCODE_CONFIG_CONTENT: JSON.stringify(lockPermissions(OPENCODE_READ_ONLY_PERMISSION)) }
   }
   return {
     ...endpoint.env,
@@ -791,7 +752,7 @@ async function executeOpenCode2(
   const endpoint = options.mcpEndpoint
   const serverName = options.hostMcpServerName ?? 'bitsentry'
   const hostToolNames = options.hostToolNames ?? []
-  const env = createOpenCode2Env(endpoint, accessLevel, serverName, hostToolNames)
+  const env = createOpenCodeConfigEnv(endpoint, accessLevel, serverName, hostToolNames)
   delete env.BITSENTRY_MCP_TOKEN
   delete env.BITSENTRY_MCP_CONTEXT_ID
 
@@ -902,32 +863,21 @@ export async function executeOpenCode(
 
   const serverName = options.hostMcpServerName ?? 'bitsentry'
   const hostToolNames = options.hostToolNames ?? []
-  const config = await createOpenCodeMcpConfig(
-    options.mcpEndpoint,
-    accessLevel,
-    serverName,
-    hostToolNames,
-  )
   const env = {
     ...createOpenCodePermissionEnv(
       accessLevel,
       options.mcpEndpoint === undefined ? {} : buildOpenCodeHostToolPermissions(serverName, hostToolNames),
     ),
-    ...options.mcpEndpoint?.env,
-    ...(config === undefined ? {} : { OPENCODE_CONFIG: config.path }),
+    ...createOpenCodeConfigEnv(options.mcpEndpoint, accessLevel, serverName, hostToolNames),
   }
   options.onDelta?.({ type: 'status', status: 'started' })
-  try {
-    const run = await runOpenCodeProcess(
-      binaryPath,
-      buildOpenCode1Args(options, cwd, accessLevel),
-      cwd,
-      env,
-      options,
-      accessLevel,
-    )
-    return finalizeOpenCodeResult(run.state, run.exitCode, options, accessLevel)
-  } finally {
-    if (config !== undefined) await rm(config.directory, { recursive: true, force: true })
-  }
+  const run = await runOpenCodeProcess(
+    binaryPath,
+    buildOpenCode1Args(options, cwd, accessLevel),
+    cwd,
+    env,
+    options,
+    accessLevel,
+  )
+  return finalizeOpenCodeResult(run.state, run.exitCode, options, accessLevel)
 }

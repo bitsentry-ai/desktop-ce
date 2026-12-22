@@ -1,6 +1,7 @@
 import type { RunbookExecutionRecord, RunbookExecutionSnapshot } from './runbooks.schemas'
 import { z } from 'zod'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
+import { isProcessOwnerGone } from '../../shared/process-owner'
 import { asString, isRecord } from '../../shared/values'
 import {
   createInterruptedExecutionSnapshot,
@@ -212,6 +213,7 @@ export const executionSnapshotEventOutcomeSchema = z.enum([
 export type ExecutionSnapshotEventOutcome = z.infer<typeof executionSnapshotEventOutcomeSchema>
 
 type ExecutionControlRow = DesktopRunbookResultRow & {
+  ownerId?: string
   heartbeatAt?: string | null
   cancelRequestedAt?: string | null
   completedAt?: string | null
@@ -633,7 +635,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     executionId: string,
   ): Promise<ExecutionControlRow | null> {
     const rows = await this.db.$queryRaw<ExecutionControlRow>`
-      SELECT "heartbeatAt", "cancelRequestedAt", "completedAt"
+      SELECT "ownerId", "heartbeatAt", "cancelRequestedAt", "completedAt"
       FROM "RunbookExecutionControl"
       WHERE "executionId" = ${executionId}
       LIMIT 1
@@ -653,7 +655,9 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     const control = await this.findExecutionControlRow(executionId)
     if (
       control === null ||
-      (control.completedAt !== null && control.completedAt !== undefined)
+      (control.completedAt !== null && control.completedAt !== undefined) ||
+      // A killed app leaves a fresh heartbeat behind.
+      isProcessOwnerGone(asString(control.ownerId).split(':')[0])
     ) {
       return false
     }

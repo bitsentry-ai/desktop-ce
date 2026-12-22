@@ -87,8 +87,6 @@ export interface AntigravityExecutionOptions {
   isAllowedHostToolCall?: (request: AcpPermissionRequestInfo) => boolean
   /** Optional prompt transformer for adding host scope/guardrails. */
   formatPrompt?: (prompt: string) => string
-  /** Optional workspace roots; when set, edits outside roots are rejected at `auto-accept-edits`. */
-  workspaceRoots?: readonly string[]
   clientInfo?: AcpClientInfo
   onDelta?: (delta: ProviderStreamDelta) => void
   debug?: ProviderDebugRecorder
@@ -167,7 +165,7 @@ export async function executeAntigravity(
   const cwd = path.resolve(options.cwd ?? os.tmpdir())
   const accessLevel = resolveAccessLevel(options.accessLevel, options.mcpEndpoint !== undefined)
   const hostMcpServerName = options.hostMcpServerName ?? 'bitsentry'
-  const isolatedHome = await createIsolatedAntigravityHome()
+  const isolatedHome = await createIsolatedAntigravityHome(accessLevel)
   const client = new AntigravityAcpClient(options.binaryPath, cwd, { geminiDir: isolatedHome.geminiDir })
 
   let output = ''
@@ -204,7 +202,6 @@ export async function executeAntigravity(
     permissionPolicy: {
       accessLevel,
       isAllowedToolCall: options.isAllowedHostToolCall,
-      workspaceRoots: options.workspaceRoots,
       customDecider: () =>
         options.abortController.signal.aborted ? { outcome: { outcome: 'cancelled' } } : undefined,
     },

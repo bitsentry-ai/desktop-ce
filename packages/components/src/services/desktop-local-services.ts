@@ -109,6 +109,7 @@ type DesktopLocalBridge = {
       incidentThreadId?: string
       proposalId: string
     }) => Promise<RunbookAuthoringProposalDecisionResult>
+    decideRunbookRun: (input: { approvalId: string; approved: boolean }) => Promise<void>
     onEvent: (handler: (data: AgentEventPayload<AgentEvent>) => void) => () => void
   }
 }
@@ -451,6 +452,7 @@ export function createDesktopLocalBitsentryServices({
       rejectRunbookAuthoringProposal: (input) => bridgeAgent().rejectRunbookAuthoringProposal(input),
       requestRunbookAuthoringRevision: (input) => bridgeAgent().requestRunbookAuthoringRevision(input),
       restoreRunbookAuthoringProposal: (input) => bridgeAgent().restoreRunbookAuthoringProposal(input),
+      decideRunbookRun: (input) => bridgeAgent().decideRunbookRun(input),
       onEvent: (handler) => bridgeAgent().onEvent(handler),
     },
 

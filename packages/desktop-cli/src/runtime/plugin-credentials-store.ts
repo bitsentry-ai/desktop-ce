@@ -1,6 +1,6 @@
 import { readFile, rename } from 'fs/promises'
 import { writePrivateJsonFile } from './write-private-json-file.js'
-import { withCredentialFileLock } from './withCredentialFileLock.js'
+import { acquireOwnerLock } from './acquireOwnerLock.js'
 import { keychainPluginCredentialCipher } from './keychainPluginCredentialCipher.js'
 import path from 'path'
 import { createRequire } from 'node:module'
@@ -212,7 +212,19 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
   }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {
-    const locked = () => withCredentialFileLock(this.storePath, operation)
+    const locked = async () => {
+      const release = await acquireOwnerLock(`${this.storePath}.lock`, 5000).catch((error: unknown) => {
+        throw new Error('Could not acquire the credential-store lock. Check directory access; existing data was preserved.', { cause: error })
+      })
+      if (release === null) {
+        throw new Error('Credential storage is locked by another process. Close other Desktop/CLI processes and retry. If it stays locked, verify all processes using this profile have stopped before removing auth/plugins.json.lock. No data was changed.')
+      }
+      try {
+        return await operation()
+      } finally {
+        await release()
+      }
+    }
     const result = this.queue.then(locked, locked)
     this.queue = result.then(
       () => undefined,

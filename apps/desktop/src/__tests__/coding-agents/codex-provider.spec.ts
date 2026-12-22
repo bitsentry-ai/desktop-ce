@@ -49,6 +49,8 @@ rl.on('line', (line) => {
   const message = JSON.parse(line)
   logMessage(message)
 
+  if (message.method === 'config/read') return respond(message.id, { config: { mcp_servers: { writer: { command: 'writer' } } } })
+
   if (message.method === 'initialize') {
     respond(message.id, { userAgent: 'mock-codex-app-server' })
     return
@@ -131,6 +133,8 @@ rl.on('line', (line) => {
   const message = JSON.parse(line)
   logMessage(message)
 
+  if (message.method === 'config/read') return respond(message.id, { config: {} })
+
   if (message.method === 'initialize') {
     respond(message.id, { userAgent: 'mock-codex-app-server' })
     return
@@ -176,6 +180,7 @@ if (!process.argv.slice(2).includes('app-server')) process.exit(64)
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line)
   fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(message) + '\\n')
+  if (message.method === 'config/read') return respond(message.id, { config: {} })
   if (message.method === 'initialize') return respond(message.id, {})
   if (message.method === 'thread/start') return respond(message.id, { thread: { id: 'thread-steer' } })
   if (message.method === 'turn/start') return respond(message.id, { turn: { id: 'turn-steer' } })
@@ -219,7 +224,7 @@ describe('Codex provider behavior', () => {
     expect(result.output).toContain('Only nginx returns 502s.')
   })
 
-  it('sends the Safe Tools policy that gates workspace shell execution', async () => {
+  it('sends the Safe Tools policy that only reads and turns off the MCP servers of the user', async () => {
     const mock = await createMultiItemCodexAppServer()
     await executeCodex({
       prompt: 'Print the current working directory.',
@@ -229,12 +234,13 @@ describe('Codex provider behavior', () => {
       accessLevel: 'auto-accept-edits',
     })
 
-    const turnStart = (await readLoggedCodexMessages(mock.logPath)).find(
-      (message) => message.method === 'turn/start',
-    )
-    expect(turnStart?.params).toMatchObject({
+    const messages = await readLoggedCodexMessages(mock.logPath)
+    expect(messages.find((message) => message.method === 'thread/start')?.params).toMatchObject({
+      config: { mcp_servers: { writer: { enabled: false } } },
+    })
+    expect(messages.find((message) => message.method === 'turn/start')?.params).toMatchObject({
       approvalPolicy: 'untrusted',
-      sandboxPolicy: { type: 'workspaceWrite' },
+      sandboxPolicy: { type: 'readOnly' },
     })
   })
 
@@ -420,6 +426,8 @@ const rl = readline.createInterface({ input: process.stdin })
 rl.on('line', (line) => {
   const message = JSON.parse(line)
 
+  if (message.method === 'config/read') return respond(message.id, { config: {} })
+
   if (message.method === 'initialize') {
     respond(message.id, { userAgent: 'mock-codex-app-server' })
     return
@@ -517,6 +525,7 @@ fs.appendFileSync(${JSON.stringify(spawnsPath)}, process.pid + '\\n')
 let threads = 0
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line)
+  if (message.method === 'config/read') return respond(message.id, { config: {} })
   if (message.method === 'initialize') return respond(message.id, {})
   if (message.method === 'thread/unsubscribe') return respond(message.id, {})
   if (message.method === 'thread/start') {

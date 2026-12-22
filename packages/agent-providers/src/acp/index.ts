@@ -32,7 +32,6 @@ export {
 export {
   canAllowAcpTool,
   decideAcpPermission,
-  isPathWithinRoots,
   parseAcpPermissionRequest,
   selectPermissionOption,
   type AcpPermissionPolicyOptions,

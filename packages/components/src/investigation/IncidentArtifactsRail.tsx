@@ -604,7 +604,7 @@ function artifactReferenceKey(
   identity: ReturnType<typeof readArtifactToolCallIdentity>,
 ): string | null {
   const hasIdentity = identity.resultId !== null || identity.identityExecutionId !== null || identity.snapshot !== null;
-  if (!hasIdentity && (toolCall.toolName === "get_runbook_execution" || toolCall.state === "failed")) return null;
+  if (!hasIdentity && (toolCall.toolName === "get_runbook_execution" || toolCall.state !== "running")) return null;
   if (identity.resultId !== null) return `result:${identity.resultId}`;
   if (identity.identityExecutionId !== null) return `execution:${identity.identityExecutionId}`;
   return `tool:${toolCall.toolCallId}`;
