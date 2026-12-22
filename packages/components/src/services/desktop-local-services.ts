@@ -294,6 +294,8 @@ export function createDesktopLocalBitsentryServices({
         ),
       installFromArtifact: (artifactBase64: string) =>
         ipcInvoke<PluginInstallSummary>('plugins:installFromArtifact', { artifactBase64 }),
+      listDamaged: () => ipcInvoke<{ damaged: { id: string; reason: string }[] }>('plugins:list', {}).then((response) => response.damaged),
+      removeDamaged: (pluginId: string) => voidIpc('plugins:removeDamaged', { pluginId }),
       selectResource: (resource: IntegrationResource, selected: boolean) =>
         voidIpc('plugins:selectResource', {
           threadId: resource.threadId,

@@ -38,6 +38,9 @@ export type DesktopPluginLoadError = {
   message: string;
 };
 
+/** An installed plugin that could not be loaded. The id is the name of its folder. */
+export type DamagedDesktopPlugin = { id: string; reason: string; installedPath: string };
+
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type PluginActionRuntime = {
@@ -488,6 +491,14 @@ export class DesktopPluginRuntimeService {
 
   getPluginLoadErrors(): DesktopPluginLoadError[] {
     return [];
+  }
+
+  getDamagedPlugins(): DamagedDesktopPlugin[] {
+    return [];
+  }
+
+  async removeDamagedPlugin(id: string): Promise<void> {
+    throw new Error(`Plugin "${id}" is not damaged.`);
   }
 
   getPlugin(pluginId: string): DesktopPluginDescriptor | null {

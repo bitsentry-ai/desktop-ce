@@ -196,14 +196,33 @@ export function useAvailablePlugins(enabled = true) {
   });
 }
 
+export function useDamagedPlugins() {
+  const { plugins } = useBitsentryServices();
+
+  return useQuery({
+    queryKey: [...queryKeys.pluginsRoot, 'damaged'],
+    queryFn: () => plugins?.listDamaged?.() ?? [],
+    staleTime: 1000 * 30,
+    networkMode: 'always',
+  });
+}
+
+export function useRemoveDamagedPlugin() {
+  const { plugins } = useBitsentryServices();
+  const invalidate = useInvalidatePluginsAfterInstall();
+
+  return useMutation({
+    mutationFn: async (pluginId: string) => plugins?.removeDamaged?.(pluginId),
+    networkMode: 'always',
+    onSettled: invalidate,
+  });
+}
+
 function useInvalidatePluginsAfterInstall() {
   const queryClient = useQueryClient();
 
   return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginsList() });
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.pluginsAvailable(),
-    });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginsRoot });
     void queryClient.invalidateQueries({
       queryKey: queryKeys.errorSourcesList(),
     });
@@ -218,7 +237,7 @@ export function useInstallPluginFromIndex() {
   return useMutation({
     mutationFn: (input: { name: string; indexUrl?: string }) =>
       port.installFromIndex(input.name, input.indexUrl),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
@@ -230,7 +249,7 @@ export function useInstallPluginFromArtifact() {
   return useMutation({
     mutationFn: (artifactBase64: string) =>
       port.installFromArtifact(artifactBase64),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 

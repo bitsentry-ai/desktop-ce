@@ -252,6 +252,8 @@
   "settings.integrationConnections.active": "Active",
   "settings.integrationConnections.inactive": "Inactive",
   "settings.integrationConnections.activeHint": "An inactive connection stays saved but is not offered to chat.",
+  "settings.integrationConnections.saveFailedReason": "The connection was not saved. Reason: {{reason}}",
+  "settings.integrationConnections.invalidUrl": "{{field}} must be a full address that starts with https://, without a username, password, ? or #.",
   "settings.integrationConnections.invalidJson": "{{field}} must be valid JSON.",
   "settings.integrationConnections.emptyTitle": "Add your first integration",
   "settings.integrationConnections.emptyDescription": "Install a plugin such as iTop or Outline to connect it to chat.",

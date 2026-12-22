@@ -521,6 +521,9 @@ export interface PluginsServicePort {
     indexUrl?: string,
   ): Promise<PluginInstallSummary>;
   installFromArtifact(artifactBase64: string): Promise<PluginInstallSummary>;
+  /** Installed plugins that could not be loaded, and why. Hosts without local plugin files leave these two out. */
+  listDamaged?(): Promise<{ id: string; reason: string }[]>;
+  removeDamaged?(pluginId: string): Promise<void>;
   getStoredAuth(pluginId: string): Promise<PluginStoredAuthRecord>;
   updateStoredAuth(
     pluginId: string,
