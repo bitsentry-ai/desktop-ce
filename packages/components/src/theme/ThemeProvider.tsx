@@ -11,7 +11,6 @@ function readTheme(): Theme {
 }
 
 function applyTheme(next: Theme) {
-  window.localStorage.setItem("theme", next);
   document.documentElement.classList.toggle("dark", next === "dark");
 }
 
@@ -40,6 +39,7 @@ function subscribeTheme(notify: () => void) {
 
 export function toggleTheme() {
   publish(theme === "light" ? "dark" : "light");
+  window.localStorage.setItem("theme", theme);
 }
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
