@@ -2,7 +2,6 @@ import { jsonInputObjectSchema, jsonObjectSchema } from "../../shared/json";
 import { z } from "zod";
 import { errorSourceTypeSchema } from "../error-sources/error-sources.schemas";
 import { globalVariableKeySchema } from "./globals.schemas";
-import { runbookActionUrlSchema } from "./http-url";
 
 // Action type enums
 export const runbookActionTypeSchema = z.enum([
@@ -251,7 +250,7 @@ export const runbookActionInputSchema = z.object({
   prompt: z.string().optional(),
   llmProviderKey: runbookLlmProviderKeySchema.optional(),
   llmModel: z.string().optional(),
-  url: runbookActionUrlSchema.optional(),
+  url: z.string().optional(),
   method: runbookHttpMethodSchema.optional(),
   headers: z.array(runbookHttpHeaderSchema).optional(),
   body: z.string().optional(),
@@ -386,7 +385,6 @@ export const updateRunbookActionsOutputSchema = runbookRecordSchema.nullable();
 export const saveRunbookActionInputSchema = z.object({
   runbookId: z.string(),
   action: runbookActionRecordSchema.extend({
-    url: runbookActionUrlSchema.optional(),
     sortOrder: z.number().int().min(0).optional(),
   }),
 });

@@ -12,13 +12,12 @@ import {
   runOrchestratedOperation,
 } from '../shared/effect-orchestration'
 import { readBoundedResponseText } from '../../../shared/read-bounded-response-text'
-import { fetchValidatedRunbookHttp, runbookHttpUrlSchema } from '../../runbooks/http-url'
 
 const HTTP_TIMEOUT_MS = 30_000
 const MAX_RESPONSE_LENGTH = 50_000
 
 const executeHttpRequestSchema = z.object({
-  url: runbookHttpUrlSchema,
+  url: z.url(),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).default('GET'),
   headers: z.record(z.string(), z.string()).optional(),
   body: z.string().optional(),
@@ -106,7 +105,7 @@ async function executeHttpRequest(
       signal: context.signal,
       timeoutMs: HTTP_TIMEOUT_MS,
       execute: async (signal) => {
-        const response = await fetchValidatedRunbookHttp(input.url, {
+        const response = await fetch(input.url, {
           method: input.method,
           headers: input.headers,
           body: getRequestBody(input),

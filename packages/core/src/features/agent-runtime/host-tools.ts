@@ -2,7 +2,6 @@ import { searchKnowledge, knowledgeSearchSchema, selectedKnowledge, knowledgeRef
 import { ticketOperation, ticketOperationToolSchema, type TicketOperationInput } from "./ticket-tools";
 import { integrationActionToolSchema, runIntegrationTool, type IntegrationToolsPort, type IntegrationActionInput } from "./integration-tools";
 import { telemetryActionConfigWithCliSchema } from "../runbooks/runbooks.schemas";
-import { runbookActionUrlSchema } from "../runbooks/http-url";
 import { z } from 'zod'
 import { ticketDeadlineStatus } from '../plugins/ticket-deadlines'
 import type { CustomerReportIntakeStart } from '../plugins/customer-report-intake'
@@ -102,7 +101,7 @@ const runbookActionProposalBaseSchema = z.object({
   type: z.enum(['shell', 'llm', 'http', 'plugin', 'external_source', 'telemetry_existing_entry', 'data_source_query', 'telemetry_ingest', 'diagnosis']),
   title: z.string().min(1), command: z.string().optional(), prompt: z.string().optional(),
   llmProviderKey: z.enum(['groq', 'kilocode', 'openai', 'anthropic', 'gemini', 'openrouter', 'claude_code', 'codex', 'opencode', 'antigravity']).optional(),
-  llmModel: z.string().optional(), url: runbookActionUrlSchema.optional(), method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
+  llmModel: z.string().optional(), url: z.string().optional(), method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   headers: z.array(z.object({ key: z.string().min(1), value: z.string() }).strict()).optional(), body: z.string().optional(),
   pluginId: z.string().optional(), pluginActionId: z.string().optional(), pluginInput: z.string().optional(), pluginAuth: z.string().optional(),
   query: z.string().optional(), sourceId: z.string().optional(),

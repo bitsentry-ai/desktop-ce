@@ -5,7 +5,6 @@ import {
   logLevelThresholdSchema,
 } from "../error-sources/error-sources.schemas";
 import { globalVariableKeySchema } from "./globals.schemas";
-import { runbookActionUrlSchema } from "./http-url";
 import {
   logFilterConfigSchema,
   runbookIdleTimeoutSchema,
@@ -146,22 +145,8 @@ export const runbookImportOptionsSchema = z.object({
   dryRun: z.boolean().optional(),
 });
 
-const importedRunbookArtifactSchema = runbookExportArtifactV1Schema.superRefine((artifact, ctx) => {
-  for (const [runbookIndex, runbook] of artifact.runbooks.entries()) {
-    for (const [actionIndex, action] of runbook.actions.entries()) {
-      const url = runbookActionUrlSchema.safeParse(action.url ?? "");
-      if (url.success) continue;
-      ctx.addIssue({
-        code: "custom",
-        message: `Runbook "${runbook.title}" action "${action.title}": ${url.error.issues[0].message}`,
-        path: ["runbooks", runbookIndex, "actions", actionIndex, "url"],
-      });
-    }
-  }
-});
-
 export const importRunbooksInputSchema = z.object({
-  artifact: importedRunbookArtifactSchema,
+  artifact: runbookExportArtifactV1Schema,
   options: runbookImportOptionsSchema.optional(),
 });
 

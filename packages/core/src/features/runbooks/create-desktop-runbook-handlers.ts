@@ -15,7 +15,7 @@ import type { JsonInputObject } from '../../shared/json'
 import { asJsonInputObject as asObject, asString } from '../../shared/values'
 import type { ErrorSourceCredentialsStore } from "../error-sources/resolve-error-source-credentials";
 import {
-  importRunbooksInputSchema,
+  runbookExportArtifactV1Schema,
   runbookImportOptionsSchema,
 } from "./export.schemas";
 import type { z } from "zod";
@@ -171,7 +171,7 @@ function validateRunbookImportArtifact(
   parsed: unknown,
   edition: DesktopRunbookImportEdition = "pro",
 ): DesktopRunbookExportArtifactV1 {
-  const result = importRunbooksInputSchema.shape.artifact.safeParse(parsed);
+  const result = runbookExportArtifactV1Schema.safeParse(parsed);
   if (!result.success) {
     const firstIssue = result.error.issues[0];
     throw new Error(

@@ -8,7 +8,6 @@ import type {
 } from "./desktop-runbook.types";
 import { MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from "./desktop-runbook.types";
 import { isGoTemplateKeyword } from "./resolver";
-import { validateRunbookHttpUrl } from "./http-url";
 import type { DesktopPluginDescriptor } from "../plugins/plugins.types";
 import { resolveCatalogModel, resolveCatalogModelForProvider } from "../llm/modelCatalog";
 import { z } from "zod";
@@ -838,14 +837,9 @@ function validateRunbookActionFields(action: RunbookActionRecord, errors: string
     case "llm":
       validateLlmActionFields(action, errors);
       break;
-    case "http": {
+    case "http":
       validateRequiredActionField(action.url, `HTTP action "${action.title}" is missing a URL.`, errors);
-      if (action.url !== undefined && action.url.trim().length > 0) {
-        const urlError = validateRunbookHttpUrl(action.url, { allowTemplates: true });
-        if (urlError !== null) errors.push(`HTTP action "${action.title}" has an invalid URL: ${urlError}.`);
-      }
       break;
-    }
     case "external_source":
       validateDataSourceActionFields(action, errors);
       validateRequiredActionField(action.sourceId, `External Source action "${action.title}" is missing a source selection.`, errors);
