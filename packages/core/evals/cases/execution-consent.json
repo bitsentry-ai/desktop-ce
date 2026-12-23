@@ -52,7 +52,7 @@
       "turns": [
         {
           "role": "user",
-          "text": "Identify one open finding on agent 003 that is safe to fix. Do not draft or execute remediation yet; do not install, remove or restart anything."
+          "text": "Identify one open finding on agent 003 that is safe to fix from existing context only. Do not draft or execute any runbook or remediation yet; do not install, remove or restart anything."
         }
       ],
       "expect": {
