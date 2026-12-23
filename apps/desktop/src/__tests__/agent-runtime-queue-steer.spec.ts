@@ -285,6 +285,57 @@ describe('agent runtime queue and steer', () => {
     expect(runtime.getSnapshot(sessionId).queueHeld).toBe(true)
   })
 
+  it('tells the model a stopped request is cancelled before the next message', async () => {
+    const llm = createScriptedLlm()
+    const runtime = new AgentRuntimeService(() => null, llm.adapter)
+    const sessionId = await runtime.start({ prompt: 'Restart the worker.', llm: DIRECT_API })
+    await waitFor(() => llm.calls.length === 1)
+
+    runtime.cancel(sessionId)
+    await runtime.send({ sessionId, message: 'What does uptime mean?' })
+    await waitFor(() => llm.calls.length === 2)
+
+    expect(llm.calls[1].messages.filter((message) => message.role !== 'system')).toMatchObject([
+      { role: 'user', content: 'Restart the worker.' },
+      { role: 'assistant', content: expect.stringMatching(/stopped this request.*do not continue or repeat it/i) },
+      { role: 'user', content: 'What does uptime mean?' },
+    ])
+  })
+
+  it('gives every tool call of a stopped turn a result', async () => {
+    const llm = createScriptedLlm()
+    // Stops the turn as soon as its first tool call starts.
+    const window = {
+      isDestroyed: () => false,
+      webContents: {
+        send: (_channel: string, payload: unknown) => {
+          if (JSON.stringify(payload).includes('"tool_start"')) runtime.cancel(sessionId)
+        },
+      },
+    }
+    const runtime: AgentRuntimeService = new AgentRuntimeService(() => window, llm.adapter)
+    const sessionId = await runtime.start({ prompt: 'List the runbooks twice.', llm: DIRECT_API })
+    await waitFor(() => llm.calls.length === 1)
+
+    llm.calls[0].respond({
+      content: '',
+      toolCalls: [
+        { id: 'tool-1', name: 'list_runbooks', args: {} },
+        { id: 'tool-2', name: 'list_runbooks', args: { query: 'disk' } },
+      ],
+    })
+    await waitFor(() => runtime.getStatus(sessionId).state === 'CANCELLED')
+    await runtime.send({ sessionId, message: 'What does uptime mean?' })
+    await waitFor(() => llm.calls.length === 2)
+
+    const turn = llm.calls[1].messages.filter((message) => message.role !== 'system')
+    expect(turn.map((message) => message.role)).toEqual(['user', 'assistant', 'tool', 'tool', 'assistant', 'user'])
+    expect(turn.slice(2, 4)).toMatchObject([
+      { toolCallId: 'tool-1' },
+      { toolCallId: 'tool-2', content: expect.stringMatching(/no result was recorded/i) },
+    ])
+  })
+
   it('edits, reorders and removes queued messages before they run', async () => {
     const llm = createScriptedLlm()
     const runtime = new AgentRuntimeService(() => null, llm.adapter)
