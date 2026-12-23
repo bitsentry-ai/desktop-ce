@@ -280,6 +280,7 @@ export function RunbookEditorView({
                   modelDropdownOpen,
                   validErrorSourceIds,
                   validPluginActionIdsByPluginId,
+                  llmModelOptions,
                   selectableLlmProviderCount,
                   llmProviderLabelsByKey,
                   errorSourcesLoading,

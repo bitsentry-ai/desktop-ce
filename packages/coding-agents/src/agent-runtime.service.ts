@@ -22,6 +22,7 @@ import {
   findLastAgentMessageIndex,
   reduceAgentThreadSnapshot,
   setAgentThreadRuntimeState,
+  isInterruptedAgentTurn,
   settleInterruptedAgentTurn,
 } from '@bitsentry-ce/components/chat/runtimeProjection'
 import { expandCitationsForModel } from '@bitsentry-ce/core/features/chat/citations'
@@ -241,6 +242,13 @@ const INTEGRATION_READ_TIMEOUT_MS = 30_000
 const AGENT_LOOP_SHUTDOWN_WAIT_MS = 5_000
 const MAX_TOOL_ITERATIONS = 10
 const MAX_MESSAGE_HISTORY = 50
+/**
+ * Closes a stopped turn in the history. Every turn replays the history, so without it the model sees an unanswered
+ * request and carries it out on the next message.
+ */
+const STOPPED_TURN_NOTE =
+  '[The engineer stopped this request before it finished. It is cancelled: do not continue or repeat it unless the engineer asks for it again. Some of its steps may already have run.]'
+const STOPPED_TOOL_CALL_NOTE = 'This turn was stopped. No result was recorded, and the call may have run.'
 // Payload sequences are process-wide and clock-seeded, so a session recreated
 // under the same id (restore, runtime restart) always continues above the old one.
 let lastPayloadSequence = Date.now() * 1000
@@ -788,10 +796,27 @@ function threadMessageToLlmMessage(message: ThreadChatMessage): ChatMessage | nu
     return { role: 'user', content: createUserMessageContent(message.text, attachments) }
   }
 
-  const text = [summarizeRestoredToolCalls(message.toolCalls), message.finalText ?? message.iterations.at(-1)?.text ?? '']
+  const wasStopped = message.status === 'cancelled' && !isInterruptedAgentTurn(message)
+  const text = [
+    summarizeRestoredToolCalls(message.toolCalls),
+    message.finalText ?? message.iterations.at(-1)?.text ?? '',
+    wasStopped ? STOPPED_TURN_NOTE : '',
+  ]
     .filter((part) => part.trim().length > 0)
     .join('\n\n')
   return text.length > 0 ? { role: 'assistant', content: text } : null
+}
+
+/** Answers the tool calls a stopped turn left open, which providers require, then marks the turn as stopped. */
+function closeStoppedTurn(messages: ChatMessage[]): void {
+  const lastAssistantIndex = findLastMessageIndexByRole(messages, 'assistant')
+  const answeredIds = new Set(messages.slice(lastAssistantIndex + 1).map((message) => message.toolCallId))
+  for (const toolCall of messages[lastAssistantIndex]?.toolCalls ?? []) {
+    if (!answeredIds.has(toolCall.id)) {
+      messages.push({ role: 'tool', content: STOPPED_TOOL_CALL_NOTE, toolCallId: toolCall.id })
+    }
+  }
+  messages.push({ role: 'assistant', content: STOPPED_TURN_NOTE })
 }
 
 /** Keeps the system prompt and the most recent MAX_MESSAGE_HISTORY messages. */
@@ -2548,11 +2573,6 @@ export class AgentRuntimeService {
         state.awaitingRunbookSummary = true
       }
     }
-    if (session.abortController.signal.aborted) {
-      session.state = 'CANCELLED'
-      return true
-    }
-    state.lastToolResult = executedToolResults[executedToolResults.length - 1]?.result
     for (const { toolCall, result, modelContext } of executedToolResults) {
       session.messages.push({
         role: 'tool',
@@ -2561,6 +2581,11 @@ export class AgentRuntimeService {
         toolResult: createAgentToolResultEnvelope(toolCall, result),
       })
     }
+    if (session.abortController.signal.aborted) {
+      session.state = 'CANCELLED'
+      return true
+    }
+    state.lastToolResult = executedToolResults[executedToolResults.length - 1]?.result
     const deferredRunbookResponse = this.buildDeferredRunbookResponse(executedToolResults)
     if (deferredRunbookResponse !== null) {
       session.currentToolCallId = null
@@ -2691,6 +2716,7 @@ export class AgentRuntimeService {
       session.currentTurnHostToolCalls = undefined
       session.currentTurnVisibleRunbookExecutionIds = undefined
       session.currentTurnId = undefined
+      if (session.abortController.signal.aborted) closeStoppedTurn(session.messages)
       this.settleQueueAfterTurn(session)
       session.completedAt = Date.now()
       this.evictCompletedSessions()

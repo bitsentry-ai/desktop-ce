@@ -79,6 +79,36 @@ describe('AgentRuntimeService incident restore', () => {
     ])
   })
 
+  it('tells the model a request the engineer stopped before the restart is cancelled', async () => {
+    const received: LlmChatRequest['messages'][] = []
+    const adapter: AgentRuntimeLlmAdapter = {
+      chatWithTools: async (request) => {
+        received.push([...request.messages])
+        return { content: 'Time since boot.', toolCalls: [], toolProtocol: 'native_function_calling' }
+      },
+    }
+    const stoppedThread = [
+      { id: 'm-0', kind: 'user', text: 'Restart the worker.' },
+      {
+        id: 'm-1', kind: 'agent', iterations: [], activeIterationId: null, toolCalls: [], finalText: null,
+        status: 'cancelled', errorMsg: 'Session cancelled by user or timeout',
+      },
+    ]
+    const service = new AgentRuntimeService(
+      () => null, adapter, undefined, undefined, undefined, undefined, undefined, undefined,
+      async () => stoppedThread,
+    )
+
+    const sessionId = await service.send({ sessionId: 'session-before-restart', incidentThreadId: 'thread-1', message: 'What does uptime mean?' })
+    await waitForCondition(() => service.getStatus(sessionId).state === 'COMPLETED')
+
+    expect(received[0].filter(({ role }) => role !== 'system')).toMatchObject([
+      { role: 'user', content: 'Restart the worker.' },
+      { role: 'assistant', content: expect.stringMatching(/stopped this request.*do not continue or repeat it/i) },
+      { role: 'user', content: 'What does uptime mean?' },
+    ])
+  })
+
   it('keeps the saved history when the renderer starts a new turn for an incident after a restart', async () => {
     const adapter: AgentRuntimeLlmAdapter = {
       chatWithTools: async () => ({ content: 'Rotate the logs', toolCalls: [], toolProtocol: 'native_function_calling' }),

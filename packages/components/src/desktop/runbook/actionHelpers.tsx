@@ -255,7 +255,7 @@ export function canPersistRunbookAction(
   action: RunbookActionRecord,
   validErrorSourceIds: Set<string>,
   validPluginActionIdsByPluginId: Map<string, Set<string>>,
-  llmModelOptions: ReadonlyArray<LlmModelOption> = [],
+  llmModelOptions: ReadonlyArray<LlmModelOption>,
 ): boolean {
   if (action.title.trim().length === 0) return false;
   if (action.type === "http" && hasRepeatedHeader(action.headers)) return false;
@@ -338,6 +338,7 @@ export function getRunbookActionRenderState(input: {
   modelDropdownOpen: boolean;
   validErrorSourceIds: Set<string>;
   validPluginActionIdsByPluginId: Map<string, Set<string>>;
+  llmModelOptions: ReadonlyArray<LlmModelOption>;
   selectableLlmProviderCount: number;
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
   errorSourcesLoading: boolean;
@@ -373,7 +374,12 @@ export function getRunbookActionRenderState(input: {
     logFilterErrors: validateRunbookLogFilterConfig(action.logFilter),
     logFilterPreview: previewRunbookLogFilter(logFilterSample, action.logFilter),
     logFilterSample,
-    canSaveAction: canPersistRunbookAction(action, input.validErrorSourceIds, input.validPluginActionIdsByPluginId),
+    canSaveAction: canPersistRunbookAction(
+      action,
+      input.validErrorSourceIds,
+      input.validPluginActionIdsByPluginId,
+      input.llmModelOptions,
+    ),
     llmProviderHint,
     headers: action.headers ?? [],
     isGetHttpMethod,
