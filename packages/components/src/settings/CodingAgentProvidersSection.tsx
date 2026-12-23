@@ -50,7 +50,7 @@ type DesktopLlmApi = NonNullable<DesktopBitsentryApi['llm']> & {
   local: NonNullable<NonNullable<DesktopBitsentryApi['llm']>['local']>
   saveProvider: NonNullable<NonNullable<DesktopBitsentryApi['llm']>['saveProvider']>
 }
-type ProviderSettingsRecord = Record<string, { model?: string }>
+type ProviderSettingsRecord = Record<string, { model?: string; availableModels?: string[] }>
 type TranslationFunction = ReturnType<typeof useTranslation>['t']
 
 export type ProviderId = CodingAgentId
@@ -114,7 +114,8 @@ function isProviderSettingsRecord(value: unknown): value is ProviderSettingsReco
     (config) =>
       typeof config === 'object' &&
       config !== null &&
-      (!('model' in config) || typeof config.model === 'string'),
+      (!('model' in config) || typeof config.model === 'string') &&
+      (!('availableModels' in config) || Array.isArray(config.availableModels)),
   )
 }
 
@@ -196,7 +197,10 @@ function applyAgentLoadedSettings(
   }
   if (providerSettings !== null) {
     const selectableModel = filterSelectableModelIds(agent.id, [providerSettings[agent.id]?.model ?? ''])[0]
-    if (selectableModel !== undefined) {
+    const listedModels = agent.id === 'opencode' ? (providerSettings[agent.id]?.availableModels ?? []) : []
+    if (listedModels.length > 0) {
+      state = { ...state, model: selectableModel ?? '', availableModels: listedModels }
+    } else if (selectableModel !== undefined) {
       const availableModels = state.availableModels.includes(selectableModel) ? state.availableModels : [selectableModel, ...state.availableModels]
       state = { ...state, model: selectableModel, availableModels }
     }
@@ -416,6 +420,9 @@ function ProviderModelRow({
         className={`${inputClass} appearance-none`}
       >
         <option value="">{t('common.lLMProviderSettingsPanel.providerDefault')}</option>
+        {state.model !== '' && !state.availableModels.includes(state.model) && (
+          <option value={state.model} disabled>{getModelDisplayName(agent.id, state.model)}</option>
+        )}
         {state.availableModels.map((model) => (
           <option key={model} value={model}>{getModelDisplayName(agent.id, model)}</option>
         ))}

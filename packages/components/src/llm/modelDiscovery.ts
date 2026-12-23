@@ -84,10 +84,10 @@ export function mergeDiscoveredModelIds(
   modelIds: readonly string[],
   discoveredModels: DiscoveredModelCache = snapshot,
 ): string[] {
-  return filterSelectableModelIds(providerKey, [
-    ...modelIds,
-    ...(discoveredModels[providerKey] ?? []),
-  ]);
+  const discovered = discoveredModels[providerKey] ?? [];
+  // OpenCode lists every model it can run, so a saved model it left out is retired.
+  if (providerKey === "opencode" && discovered.length > 0) return [...discovered];
+  return filterSelectableModelIds(providerKey, [...modelIds, ...discovered]);
 }
 
 export function getProviderModelOptionsWithDiscovery(

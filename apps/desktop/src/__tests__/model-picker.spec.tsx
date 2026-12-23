@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useMemo, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelPicker } from '@bitsentry-ce/components/chat/ModelPicker'
 import type { SavedProviderConfig } from '@bitsentry-ce/components/chat/types'
+import { getProviderModelOptions } from '@bitsentry-ce/components/chat/utils'
+import { useRunbookResourceData } from '@bitsentry-ce/components/desktop/runbook/useRunbookResourceData'
 import {
   clearDiscoveredModels,
   getProviderModelOptionsWithDiscovery,
@@ -97,6 +99,7 @@ describe('ModelPicker live API models', () => {
     cleanup()
     uninstallDesktopApi()
     clearDiscoveredModels('anthropic')
+    clearDiscoveredModels('opencode')
     listModels.mockReset()
   })
 
@@ -152,6 +155,41 @@ describe('ModelPicker live API models', () => {
     renderPicker()
 
     expect(await screen.findByText('Unable to load models')).toBeTruthy()
+  })
+
+  it('offers only the models OpenCode lists, not a saved one it retired', async () => {
+    const retired = 'opencode/deepseek-v4-flash-free'
+    const config = createProviderConfig({ model: retired, availableModels: [retired, 'openai/gpt-5.5'] })
+    ;(window as BitsentryWindow).bitsentry = {
+      llm: { getProviders: async () => [], local: { listModels: async () => ['opencode/big-pickle'] } },
+    }
+    render(withQueryClient(
+      <ModelPicker
+        selectedProviderKey="opencode"
+        selectedModelId=""
+        onSelectProvider={vi.fn()}
+        onSelectModel={vi.fn()}
+        configuredProviderKeys={["opencode"]}
+        providerConfigs={{ opencode: config }}
+      />,
+    ))
+    fireEvent.click(screen.getByRole('button'))
+
+    expect(await screen.findByText('Big Pickle')).toBeTruthy()
+    expect(screen.queryByText('Deepseek V4 Flash Free')).toBeNull()
+  })
+
+  it('leaves a retired OpenCode default out of the chat and runbook models', async () => {
+    const opencode = createProviderConfig({ model: 'opencode/deepseek-v4-flash-free', availableModels: ['opencode/big-pickle'] })
+    ;(window as BitsentryWindow).bitsentry = { llm: { getProviders: async () => ({ opencode }) } }
+    expect(getProviderModelOptions('opencode', { opencode })).toEqual(['opencode/big-pickle'])
+
+    const ipcInvoke = async <T,>() => ({ data: [] }) as T
+    const { result } = renderHook(() => useRunbookResourceData({ ipcInvoke }), { wrapper: ({ children }) => withQueryClient(children) })
+
+    await waitFor(() => {
+      expect(result.current.llmModelOptions.map((option) => option.modelId)).toEqual(['opencode/big-pickle'])
+    })
   })
 
   it('resets the open panel and search and refocuses when the selected provider changes', async () => {
