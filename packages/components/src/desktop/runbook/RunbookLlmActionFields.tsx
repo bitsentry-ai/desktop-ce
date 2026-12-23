@@ -6,6 +6,7 @@ import {
   getModelDisplayName,
   resolveCatalogModel,
 } from "@bitsentry-ce/core/features/llm/modelCatalog";
+import { hasValidLlmModel } from "./actionHelpers";
 import type { LlmModelOption, RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
 
 type RunbookLlmActionFieldsProps = Pick<
@@ -45,7 +46,6 @@ export function RunbookLlmActionFields({
     );
   }
   const [modelQuery, setModelQuery] = useState(currentDisplayName);
-  const [modelError, setModelError] = useState<string | null>(null);
   const modelContextKey = JSON.stringify([
     action.id,
     action.llmModel,
@@ -56,8 +56,11 @@ export function RunbookLlmActionFields({
   if (previousModelContextKey !== modelContextKey) {
     setPreviousModelContextKey(modelContextKey);
     setModelQuery(currentDisplayName);
-    setModelError(null);
   }
+  // An empty list can mean the provider's models are still loading, so a model saved with a provider is not called unknown.
+  const isUnknownModel =
+    !hasValidLlmModel(action, llmModelOptions) &&
+    (action.llmProviderKey === undefined || llmModelOptions.length > 0);
 
   const findSelectableModel = (value: string) => {
     const resolved = resolveCatalogModel(value);
@@ -112,25 +115,18 @@ export function RunbookLlmActionFields({
             <input
               type="text"
               value={modelQuery}
+              aria-invalid={isUnknownModel}
               onChange={(event) => {
                 const nextModel = event.target.value;
                 setModelQuery(nextModel);
-                if (nextModel.trim().length === 0) {
-                  setModelError(null);
-                  onActionChange({ ...action, llmModel: undefined, llmProviderKey: undefined });
-                } else {
-                  const matchedOption = findSelectableModel(nextModel);
-                  if (matchedOption === undefined) {
-                    setModelError(t("runbooks.runbook.unknownModel"));
-                  } else {
-                    setModelError(null);
-                    onActionChange({
-                      ...action,
-                      llmModel: matchedOption.modelId,
-                      llmProviderKey: matchedOption.providerKey,
-                    });
-                  }
-                }
+                // Unmatched text stays in the draft, so the step cannot be saved and the edit is not lost silently.
+                const matchedOption = findSelectableModel(nextModel);
+                const typedModel = nextModel.trim().length === 0 ? undefined : nextModel;
+                onActionChange({
+                  ...action,
+                  llmModel: matchedOption?.modelId ?? typedModel,
+                  llmProviderKey: matchedOption?.providerKey,
+                });
                 if (!modelDropdownOpen) {
                   onModelDropdownOpenChange(true);
                 }
@@ -203,7 +199,6 @@ export function RunbookLlmActionFields({
                           llmProviderKey: option.providerKey,
                         });
                         setModelQuery(option.label);
-                        setModelError(null);
                         onModelDropdownOpenChange(false);
                       }}
                       className={cn(
@@ -228,8 +223,8 @@ export function RunbookLlmActionFields({
         <p className="mt-1.5 text-xs text-muted-foreground/60">
           {llmProviderHint}
         </p>
-        {modelError !== null && (
-          <p className="mt-1 text-xs text-destructive">{modelError}</p>
+        {isUnknownModel && (
+          <p className="mt-1 text-xs text-destructive">{t("runbooks.runbook.unknownModel")}</p>
         )}
         <p className="mt-1 text-xs text-muted-foreground/60">
           {t("runbooks.runbook.youCanAlsoUsePlaceholders")}{" "}

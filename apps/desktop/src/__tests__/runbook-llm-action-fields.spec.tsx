@@ -55,19 +55,15 @@ describe('RunbookLlmActionFields model binding', () => {
     expect(screen.getAllByRole('textbox')[1]).toHaveProperty('value', 'GPT-5.6 Terra')
   })
 
-  it('does not send an unknown typed model to the save draft', () => {
-    const { onActionChange } = renderFields({
+  it('says why a model cannot be saved', () => {
+    renderFields({
       id: 'step-1',
       type: 'llm',
       title: 'Summarize',
       prompt: 'Summarize the evidence.',
+      llmModel: 'GPT 5.6 Terra (invalid)',
     })
 
-    fireEvent.change(screen.getAllByRole('textbox')[1]!, {
-      target: { value: 'GPT 5.6 Terra (invalid)' },
-    })
-
-    expect(onActionChange).not.toHaveBeenCalled()
     expect(screen.getByText('runbooks.runbook.unknownModel')).toBeTruthy()
   })
 
