@@ -25,6 +25,7 @@ import {
   redactExecutionString as redactSharedExecutionString,
 } from "./execution";
 import { applyRunbookLogFilter, RunbookLogFilterError } from "./log-filter";
+import { fetchValidatedRunbookHttp, validateRunbookHttpUrl } from "./http-url";
 import { SecureRedactor } from "./redactor";
 import {
   TemplateResolver,
@@ -1540,10 +1541,14 @@ export class RunbookExecutionService {
   }
 
   private parseHttpUrl(rawUrl: string): URL {
+    const validationError = validateRunbookHttpUrl(rawUrl);
+    if (validationError !== null) {
+      throw new Error(validationError);
+    }
     try {
       return new URL(rawUrl);
     } catch {
-      throw new Error(`HTTP action URL is invalid: ${rawUrl}`);
+      throw new Error("HTTP action URL is invalid");
     }
   }
 
@@ -1602,7 +1607,7 @@ export class RunbookExecutionService {
         signal: session.abortController.signal,
         timeoutMs: this.httpTimeoutMs,
         execute: async (signal) => {
-          const response = await fetch(request.url.toString(), {
+          const response = await fetchValidatedRunbookHttp(request.url.toString(), {
             method: request.method,
             headers: request.headers.requestHeaders,
             body: this.getHttpRequestBody(request),

@@ -3,6 +3,7 @@ import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInput
 import { z } from "zod";
 import { DESKTOP_RPC_CHANNELS, type DesktopRpcChannel } from "./desktop-ipc-contract";
 import { CHAT_MESSAGE_MAX_LENGTH } from "../chat/citations";
+import { runbookActionUrlSchema } from "../runbooks/http-url";
 
 type DesktopIpcEnumValues = readonly [string, ...string[]];
 
@@ -161,7 +162,7 @@ export function createDesktopIpcPayloadValidator(
       z.object({
         ...sharedActionFields,
         type: z.literal("http"),
-        url: z.string().optional(),
+        url: runbookActionUrlSchema.optional(),
         method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional(),
         headers: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
         body: z.string().optional(),
