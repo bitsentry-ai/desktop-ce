@@ -236,9 +236,9 @@ class PolledRowsStore<T> {
       this.unchangedPolls >= IDLE_BACKOFF_AFTER_UNCHANGED ||
       (this.armedDelayMs !== undefined && this.armedDelayMs > this.intervalMs);
     this.unchangedPolls = 0;
-    if (this.listeners.size === 0 || isPageHidden()) return;
+    if (this.listeners.size === 0) return;
     this.rearmIfSlowerThanBase();
-    if (wasBackedOff && refreshIfStale && Date.now() - this.lastRefreshAt >= this.intervalMs) {
+    if (refreshIfStale && (isPageHidden() || (wasBackedOff && Date.now() - this.lastRefreshAt >= this.intervalMs))) {
       void this.refresh();
     }
   };
