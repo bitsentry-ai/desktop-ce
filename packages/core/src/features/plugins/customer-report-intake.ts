@@ -140,10 +140,40 @@ export function nextIntakeQuestion(intake: Pick<CustomerReportIntake, "needsOrig
 const normalize = (value: string) =>
   value
     .normalize("NFKC")
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-")
     .replace(/^[ \t]*(?:>[ \t]*)+/gm, "")
     .replace(/\s+/g, " ")
     .trim()
     .toLocaleLowerCase();
+
+const BLOCKQUOTE_LINE = /^[ \t]*>/m;
+const SENTENCE_END_CHARS = new Set([".", "!", "?"]);
+
+function trimTrailingPunct(value: string): string {
+  let end = value.length;
+  while (end > 0 && SENTENCE_END_CHARS.has(value[end - 1])) end -= 1;
+  return value.slice(0, end).trim();
+}
+
+function unquoteSpan(value: string): string {
+  const trimmed = trimTrailingPunct(value);
+  if (trimmed.length >= 4 && ((trimmed[0] === '"' && trimmed.at(-1) === '"') || (trimmed[0] === "'" && trimmed.at(-1) === "'"))) {
+    return trimTrailingPunct(trimmed.slice(1, -1).trim());
+  }
+  return trimmed;
+}
+
+function normalizedCandidates(raw: string, hasBlockquotes: boolean): string[] {
+  const direct = normalize(raw);
+  if (!hasBlockquotes || !direct.includes(">")) return [direct];
+  return [direct, direct.replace(/(^|\s)>[ \t>]*/g, " ").replace(/\s+/g, " ").trim()];
+}
+
+function hasVerbatimSpan(haystack: string, raw: string, hasBlockquotes: boolean): boolean {
+  return normalizedCandidates(raw, hasBlockquotes).some((c) => c.length > 0 && (haystack.includes(c) || (trimTrailingPunct(c).length >= 2 && haystack.includes(trimTrailingPunct(c)))));
+}
 
 /** A received time may be a few minutes ahead of the server's clock, but not later than that. */
 const FUTURE_TOLERANCE_MS = 5 * 60_000;
@@ -154,30 +184,46 @@ const SUBJECT_LINE = /(^|\s)(subject|subjek|perihal|re|fwd?)\s*:/i;
 
 /**
  * The extracted values that are grounded in the conversation. A value is kept only if its quote appears in what the
- * engineer wrote; a sender, subject or report text must also appear inside its quote, and a subject quote must be the
- * email's subject line. Anything else is dropped, so it is asked.
+ * engineer wrote; a sender or subject must appear inside its quote (and a subject quote must be the email's subject
+ * line), and report text must appear verbatim in its quote or the conversation. Anything else is dropped, so it is asked.
  */
-/** The value this extraction stands for, or undefined when it is not grounded in its own quote. */
-function groundedValue(item: IntakeExtraction, quote: string, now: Date): string | undefined {
+function groundedValue(item: IntakeExtraction, quote: string, text: string, hasBlockquotes: boolean, now: Date): string | undefined {
   const value = item.value.trim();
   switch (item.field) {
-    case "channel": return (customerReportChannels as readonly string[]).includes(value) ? value : undefined;
+    case "channel": {
+      const lower = value.toLowerCase();
+      return (customerReportChannels as readonly string[]).includes(lower) ? lower : undefined;
+    }
     case "receivedAt": return isoWithOffsetSchema.safeParse(value).success && !inFuture(value, now) ? value : undefined;
     case "subject": if (!SUBJECT_LINE.test(item.quote)) return undefined; break;
     default: break;
   }
-  if (value.length === 0 || !quote.includes(normalize(value))) return undefined;
-  // The customer's words keep their own line breaks; other values are one line.
-  return item.field === "reportText" ? item.value : value;
+  if (value.length === 0) return undefined;
+  if (item.field === "reportText") {
+    return hasVerbatimSpan(text, value, hasBlockquotes) ? item.value : undefined;
+  }
+  return hasVerbatimSpan(quote, value, hasBlockquotes) ? value : undefined;
+}
+
+function findQuoteInText(rawQuote: string, text: string, hasBlockquotes: boolean): string | undefined {
+  for (const base of normalizedCandidates(rawQuote, hasBlockquotes)) {
+    for (const candidate of [base, unquoteSpan(base)]) {
+      if (candidate.length >= 2 && text.includes(candidate)) return candidate;
+    }
+  }
+  return undefined;
 }
 
 export function groundedExtractions(extracted: readonly IntakeExtraction[], conversation: readonly string[], now: Date = new Date()): Partial<Record<ExtractableIntakeField, string>> {
-  const text = normalize(conversation.join("\n"));
+  const joined = conversation.join("\n");
+  const hasBlockquotes = BLOCKQUOTE_LINE.test(joined);
+  const text = normalize(joined);
   const kept: Partial<Record<ExtractableIntakeField, string>> = {};
   for (const item of extracted) {
-    const quote = normalize(item.quote);
-    if (quote.length < 2 || !text.includes(quote) || kept[item.field] !== undefined) continue;
-    const value = groundedValue(item, quote, now);
+    if (kept[item.field] !== undefined) continue;
+    const quote = findQuoteInText(item.quote, text, hasBlockquotes);
+    if (quote === undefined) continue;
+    const value = groundedValue(item, quote, text, hasBlockquotes, now);
     if (value !== undefined) kept[item.field] = value;
   }
   return kept;

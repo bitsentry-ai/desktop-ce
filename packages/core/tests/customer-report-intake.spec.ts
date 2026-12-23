@@ -207,6 +207,52 @@ describe('a forwarded customer email in chat', () => {
     })
   })
 
+  it('grounds verbatim reportText across punctuation, outer quotes, curly apostrophes, and flattened blockquotes', async () => {
+    const relayed = 'We just got a customer report by email: the service desk keeps loading and times out for them.'
+    const s1 = await conversation([relayed]).tool({ origin: 'customer', extracted: [
+      { field: 'channel', value: 'Email', quote: 'by email' },
+      { field: 'reportText', value: 'The service desk keeps loading and times out.', quote: '"the service desk keeps loading and times out".' },
+    ] })
+    expect(s1.known).toMatchObject({ channel: 'email', reportText: 'The service desk keeps loading and times out.' })
+
+    const forwarded = 'Forwarded from the client:\n> Hi team, our portal has been down since 08:00. Please check urgently.\n> Regards, Andi (PT Sinar)'
+    const body = 'Hi team, our portal has been down since 08:00. Please check urgently.\nRegards, Andi (PT Sinar)'
+    const s2 = await conversation([forwarded]).tool({ origin: 'customer', extracted: [
+      { field: 'reportText', value: body, quote: '> Hi team, our portal has been down since 08:00. Please check urgently. > Regards, Andi (PT Sinar)' },
+    ] })
+    expect(s2.known).toMatchObject({ reportText: body })
+
+    const s3 = await conversation(["Rina from Acme called, she can't log in to the portal since 9."]).tool({ origin: 'customer', extracted: [
+      { field: 'reportText', value: 'she can’t log in to the portal since 9.', quote: 'she can’t log in to the portal since 9.' },
+    ] })
+    expect(s3.known).toMatchObject({ reportText: 'she can’t log in to the portal since 9.' })
+
+    const s4 = await conversation(['Forwarded from the client:\n> Latency > 500ms on checkout since 08:00.']).tool({ origin: 'customer', extracted: [
+      { field: 'reportText', value: 'Latency > 500ms on checkout since 08:00.', quote: 'Latency > 500ms on checkout since 08:00.' },
+    ] })
+    expect(s4.known).toMatchObject({ reportText: 'Latency > 500ms on checkout since 08:00.' })
+  })
+
+  it('rejects paraphrased reportText, marker-only values, fabricated quotes, and offset-less receivedAt', async () => {
+    const relayed = 'We just got a customer report by email: the service desk keeps loading and times out for them.'
+    const s1 = await conversation([relayed]).tool({ origin: 'customer', extracted: [
+      { field: 'reportText', value: 'The service desk keeps loading and times out for us.', quote: 'the service desk keeps loading and times out for them.' },
+    ] })
+    expect(s1.known).not.toHaveProperty('reportText')
+
+    const s2 = await conversation(['Forwarded from the client:\n> Hi team, portal is down.']).tool({ origin: 'customer', extracted: [
+      { field: 'reportText', value: '>', quote: 'Forwarded from the client:' },
+    ] })
+    expect(s2.known).not.toHaveProperty('reportText')
+
+    const s3 = await conversation(['[10:42, 17/10/2026] Pak Joko: mas, aplikasi kasir error terus dari tadi pagi']).tool({ origin: 'customer', extracted: [
+      { field: 'receivedAt', value: '2026-10-17T10:42:00', quote: '10:42, 17/10/2026' },
+      { field: 'sender', value: 'Pak Joko', quote: 'Pak Joko' },
+    ] })
+    expect(s3.known).toMatchObject({ sender: 'Pak Joko' })
+    expect(s3.known).not.toHaveProperty('receivedAt')
+  })
+
   it('never takes a subject from the complaint itself', async () => {
     const chat = conversation(['We just got a customer report by email: the service desk keeps loading and times out for them.'])
     const started = await chat.tool({ origin: 'customer', extracted: [
