@@ -127,7 +127,7 @@ async function resetDesktopDatabase({
     setResetConfirmationText("");
     window.localStorage.clear();
     window.sessionStorage.clear();
-    window.setTimeout(() => { window.location.assign("/"); }, 150);
+    window.setTimeout(() => { window.location.reload(); }, 150);
   } catch (error) {
     const fallback = t("settings.appSettings.failedToResetLocalSqliteDatabase");
     toast({

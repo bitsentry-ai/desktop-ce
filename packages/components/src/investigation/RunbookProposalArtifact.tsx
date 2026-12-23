@@ -81,7 +81,7 @@ function RunbookProposalOperation({
         </span>
       </label>
       {hasChange && (
-        <details className="mt-2 min-w-0 pl-6">
+        <details open className="mt-2 min-w-0 pl-6">
           <summary className="cursor-pointer text-xs font-medium text-foreground/80 hover:text-foreground">
             {t("common.structured.showChange")}
           </summary>
@@ -107,11 +107,12 @@ function hasValue(value: unknown): boolean {
 }
 
 function ChangeSide({ label, value }: { label: string; value: unknown }) {
+  const { actions = [], ...rest } = value as { actions?: unknown[] };
   return (
     <div className="min-w-0 space-y-1">
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-      <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
-        <StructuredValue value={value} />
+      <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 px-3 py-2">
+        {[rest, ...actions].map((part, index) => <StructuredValue key={index} value={part} />)}
       </div>
     </div>
   );

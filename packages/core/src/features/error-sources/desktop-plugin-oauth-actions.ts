@@ -11,7 +11,7 @@ import type {
 import { resolveErrorSourceProviderActionId } from "./desktop-plugin-error-source-actions";
 
 const oauthAuthorizeUrlResponseSchema = z.object({
-  authUrl: z.string().min(1),
+  authUrl: z.url({ protocol: /^https$/ }),
 });
 
 const oauthTokenResponseSchema = z.object({

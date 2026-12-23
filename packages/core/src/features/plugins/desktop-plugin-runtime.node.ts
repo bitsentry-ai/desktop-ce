@@ -39,7 +39,7 @@ import {
   type DesktopPluginLoadError,
 } from "./desktop-plugin-registry";
 
-function resolvePluginInstallPath(
+export function resolvePluginInstallPath(
   installRoot: string,
   pluginId: string,
 ): string {

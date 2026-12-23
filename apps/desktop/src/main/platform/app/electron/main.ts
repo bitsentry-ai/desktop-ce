@@ -241,7 +241,6 @@ function handleDeepLink(rawUrl: string, source: string): void {
   log.info("[oauth] Received deep link", {
     source,
     valid: payload.valid,
-    url: payload.url,
   })
   if (!payload.valid) {
     log.warn("[oauth] Deep link rejected", { error: payload.error ?? "unknown reason" })

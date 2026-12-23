@@ -9,6 +9,7 @@ export interface DesktopShellWindowPort {
     on(...args: unknown[]): void
     loadFile(...args: unknown[]): Promise<void>
     loadURL(...args: unknown[]): Promise<void>
+    getURL(): string
     setBackgroundThrottling?: (enabled: boolean) => void
     setWindowOpenHandler(...args: unknown[]): void
   }
@@ -82,7 +83,25 @@ export interface CreateDesktopMainWindowOptions {
   quitApp: () => void
 }
 
+const WEB_URL = /^https?:\/\//i
+
 const CLIPBOARD_SANITIZED_WRITE_PERMISSION = 'clipboard-sanitized-write'
+
+/** Any page in this window gets the preload bridge, so it may only reload the page it already shows. */
+export function keepWindowOnItsPage(
+  webContents: Pick<DesktopShellWindowPort['webContents'], 'getURL' | 'on' | 'setWindowOpenHandler'>,
+  openExternal: (url: string) => void,
+): void {
+  webContents.setWindowOpenHandler(({ url }: { url: string }) => {
+    if (WEB_URL.test(url)) openExternal(url)
+    return { action: 'deny' }
+  })
+  webContents.on('will-navigate', (event: { preventDefault: () => void }, url: string) => {
+    if (url === webContents.getURL()) return
+    event.preventDefault()
+    if (WEB_URL.test(url)) openExternal(url)
+  })
+}
 
 export function createDesktopPermissionRequestHandler(): (...args: unknown[]) => void {
   return (...args: unknown[]): void => {
@@ -318,30 +337,7 @@ export async function createDesktopMainWindow(
 
   options.createMenu(options.desktopShell.mainWindow)
 
-  options.desktopShell.mainWindow.webContents.setWindowOpenHandler((event: { url: string }) => {
-    const allowed = /^https?:\/\//i.test(event.url)
-    if (allowed) {
-      options.openExternal(event.url)
-    }
-    return { action: 'deny' }
-  })
-
-  options.desktopShell.mainWindow.webContents.on('will-navigate', (...args: unknown[]) => {
-    const event = args[0] as { preventDefault: () => void }
-    let url = ''
-    if (typeof args[1] === 'string') {
-      url = args[1]
-    }
-    let allowedDev = false
-    if (rendererUrl !== undefined && rendererUrl.length > 0) {
-      allowedDev = url.startsWith(rendererUrl)
-    }
-    const allowedFile = url.startsWith('file://')
-    if (!allowedDev && !allowedFile) {
-      event.preventDefault()
-      options.openExternal(url)
-    }
-  })
+  keepWindowOnItsPage(options.desktopShell.mainWindow.webContents, options.openExternal)
 }
 
 export function createDesktopElectronShell(

@@ -475,6 +475,12 @@ function createAuthoringId(): string {
   throw new Error("Secure random values are required to create an authoring proposal id");
 }
 
+const HIDDEN_CHARACTERS = /(?![\uFE0F\u200C\u200D])\p{Default_Ignorable_Code_Point}/gu;
+
+function withoutHiddenCharacters<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value).replace(HIDDEN_CHARACTERS, "")) as T;
+}
+
 function cloneRunbook(runbook: RunbookRecord): MutableRunbook {
   return {
     ...runbook,
@@ -1170,7 +1176,7 @@ export function createRunbookEditProposal(
   input: CreateRunbookEditProposalInput,
 ): RunbookEditAuthoringProposal {
   const createdAt = nowIso(input.now);
-  const normalizedOperations = normalizeEditOperations(input.targetRunbook, input.operations);
+  const normalizedOperations = normalizeEditOperations(input.targetRunbook, withoutHiddenCharacters(input.operations));
   const proposedRunbook = applyOperations(input.targetRunbook, normalizedOperations);
   proposedRunbook.actions = normalizeStepOutputPlaceholders(proposedRunbook.actions);
   const unresolvedOutputPlaceholder = proposedRunbook.actions.flatMap((action) =>
@@ -1263,6 +1269,7 @@ export function createRunbookCreationRevisionProposal(
 export function createRunbookCreationProposal(
   input: CreateRunbookCreationProposalInput,
 ): RunbookCreateAuthoringProposal {
+  input = { ...input, draftRunbook: withoutHiddenCharacters(input.draftRunbook) };
   const createdAt = nowIso(input.now);
   const proposedRunbook: RunbookRecord = {
     id: input.draftRunbook.id ?? createAuthoringId(),
