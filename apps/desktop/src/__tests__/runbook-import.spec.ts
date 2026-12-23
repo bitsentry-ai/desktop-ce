@@ -119,19 +119,21 @@ describe("RunbookStore list", () => {
   it("returns every runbook, newest first, with its own actions in sortOrder", async () => {
     const actionRow = (id: string, sortOrder: number) => ({ id, sortOrder, type: "shell", title: id, command: "true" });
     const { store, db } = await createStore();
-    await storeRunbook(db, runbookRow("runbook-c", { createdAt: "2026-05-29T00:00:00.000Z" }));
-    await storeRunbook(db, runbookRow("runbook-a", { createdAt: "2026-05-31T00:00:00.000Z" }), [
-      actionRow("a-second", 1),
-      actionRow("a-first", 0),
+    // Dates and sort orders disagree with the ids and with the order the rows are stored in.
+    await storeRunbook(db, runbookRow("runbook-a", { createdAt: "2026-05-29T00:00:00.000Z" }));
+    await storeRunbook(db, runbookRow("runbook-b", { createdAt: "2026-05-31T00:00:00.000Z" }), [
+      actionRow("step-a", 1),
+      actionRow("step-b", 2),
+      actionRow("step-c", 0),
     ]);
-    await storeRunbook(db, runbookRow("runbook-b", { createdAt: "2026-05-30T00:00:00.000Z" }), [actionRow("b-only", 0)]);
+    await storeRunbook(db, runbookRow("runbook-c", { createdAt: "2026-05-30T00:00:00.000Z" }), [actionRow("only", 0)]);
 
     const runbooks = await store.list();
 
     expect(runbooks.map((runbook) => [runbook.id, runbook.actions.map((action) => action.id)])).toEqual([
-      ["runbook-a", ["a-first", "a-second"]],
-      ["runbook-b", ["b-only"]],
-      ["runbook-c", []],
+      ["runbook-b", ["step-c", "step-a", "step-b"]],
+      ["runbook-c", ["only"]],
+      ["runbook-a", []],
     ]);
   });
 });
@@ -817,7 +819,7 @@ describe("Runbook import handlers", () => {
   });
 });
 
-it("rejects stage-less canonical diagnosis in both store write paths before writes", async () => {
+it("rejects stage-less canonical diagnosis in both store write paths and leaves the stored rows unchanged", async () => {
   const { store, db } = await createStore();
   await storeRunbook(db, runbookRow("runbook"), [{ id: "kept", sortOrder: 0, type: "shell", title: "Kept", command: "true" }]);
   const before = [await db.runbook.findMany(), await db.runbookAction.findMany()];
