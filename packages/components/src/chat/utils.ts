@@ -36,6 +36,7 @@ export function getProviderModelOptions(
   const hasCapabilitySnapshot =
     (providerKey === "codex" ||
       providerKey === "claude_code" ||
+      providerKey === "opencode" ||
       providerKey === "openrouter") &&
     discoveredModels.length > 0;
   let merged = discoveredModels;

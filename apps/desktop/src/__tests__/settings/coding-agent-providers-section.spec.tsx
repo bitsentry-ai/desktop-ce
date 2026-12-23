@@ -105,6 +105,19 @@ describe('CodingAgentProvidersSection', () => {
     }
   })
 
+  it('shows a saved OpenCode model that was retired, but does not offer it', async () => {
+    mocks.getProviders.mockResolvedValue({
+      opencode: { model: 'opencode/deepseek-v4-flash-free', availableModels: ['opencode/big-pickle'] },
+    })
+    render(withQueryClient(<CodingAgentProvidersSection primaryAgent={null} isPrimarySelectionPending={false} onSetPrimaryAgent={vi.fn()} />))
+    fireEvent.click(await screen.findByRole('button', { name: /OpenCode/ }))
+
+    const select = await screen.findByRole<HTMLSelectElement>('combobox')
+    expect(select.value).toBe('opencode/deepseek-v4-flash-free')
+    const offered = Array.from(select.options).filter((option) => !option.disabled).map((option) => option.value)
+    expect(offered).toEqual(['', 'opencode/big-pickle'])
+  })
+
   it('falls back to the current OpenCode model when discovery fails', async () => {
     const captureRendererException = vi.fn()
     mocks.listModels.mockRejectedValue(new Error('OpenCode model probe failed'))

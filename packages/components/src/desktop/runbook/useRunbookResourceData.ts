@@ -236,6 +236,8 @@ function mergeProviderModels(
   const discoveredModels = availableModels
     .map((modelId) => modelId.trim())
     .filter((modelId) => modelId.length > 0);
+  // OpenCode lists every model it can run, so a saved model it left out is retired.
+  if (providerKey === "opencode" && discoveredModels.length > 0) return discoveredModels;
   let baseModels = discoveredModels;
   if (baseModels.length === 0) {
     baseModels = getCatalogModelIds(providerKey);
