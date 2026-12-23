@@ -1,5 +1,5 @@
-import type { CreateArgs, DbRow, FindManyArgs, FindUniqueArgs } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
-import { afterEach, describe, expect, it, vi, type MockedFunction } from "vitest";
+import type { DbClient, DbRow } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DesktopRunbookExportArtifactV1 } from "@bitsentry-ce/core/features/runbooks/desktop-runbook-ce.types";
 import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from "@bitsentry-ce/core/features/runbooks/create-desktop-yaml-runbook-handlers";
@@ -7,77 +7,30 @@ import {
   DesktopRunbookStore as RunbookStore,
   type DesktopRunbookStoreGlobalVariablesService,
 } from "@bitsentry-ce/core/features/runbooks/desktop-runbook.store";
-import type { DesktopRunbookHandlersDatabase } from "@bitsentry-ce/core/features/runbooks/create-desktop-runbook-handlers";
+import { createMemoryDatabase } from "./helpers/createMemoryDatabase";
 
-type MockedDesktopRunbookDatabase = {
-  [K in Exclude<keyof DesktopRunbookHandlersDatabase, "secretVault">]: DesktopRunbookHandlersDatabase[K] extends (
-    ...args: never[]
-  ) => Promise<infer _Result>
-    ? MockedFunction<DesktopRunbookHandlersDatabase[K]>
-    : {
-        [M in keyof DesktopRunbookHandlersDatabase[K]]: DesktopRunbookHandlersDatabase[K][M] extends (
-          ...args: never[]
-        ) => Promise<infer _Result>
-          ? MockedFunction<DesktopRunbookHandlersDatabase[K][M]>
-          : DesktopRunbookHandlersDatabase[K][M];
-      };
-};
+type Credentials = { accessToken: string | null; refreshToken: string | null };
 
-type DesktopRunbookDbOverrides = {
-  [K in "runbook" | "runbookAction" | "errorSource" | "auditLog"]?: Partial<
-    MockedDesktopRunbookDatabase[K]
-  >;
-};
+const databases: DbClient[] = [];
 
-function createDb(
-  overrides: DesktopRunbookDbOverrides = {},
-): MockedDesktopRunbookDatabase {
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((db) => db.$disconnect()));
+});
+
+async function createDb(): Promise<DbClient> {
+  const db = await createMemoryDatabase();
+  databases.push(db);
+  return db;
+}
+
+function createCredentialsStore() {
+  const saved = new Map<string, Credentials>();
   return {
-    runbook: {
-      findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => null),
-      findMany: vi.fn(async () => []),
-      count: vi.fn(async () => 0),
-      create: vi.fn(async ({ data }) => data),
-      update: vi.fn(async ({ data }) => data),
-      updateMany: vi.fn(async () => ({ count: 0 })),
-      delete: vi.fn(async () => ({})),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
-      upsert: vi.fn(async ({ create }) => create),
-      ...overrides.runbook,
-    },
-    runbookAction: {
-      findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => null),
-      findMany: vi.fn(async () => []),
-      count: vi.fn(async () => 0),
-      create: vi.fn(async ({ data }) => data),
-      update: vi.fn(async ({ data }) => data),
-      updateMany: vi.fn(async () => ({ count: 0 })),
-      delete: vi.fn(async () => ({})),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
-      upsert: vi.fn(async ({ create }) => create),
-      ...overrides.runbookAction,
-    },
-    errorSource: {
-      findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => null),
-      findMany: vi.fn(async () => []),
-      count: vi.fn(async () => 0),
-      create: vi.fn(async ({ data }) => data),
-      update: vi.fn(async ({ data }) => data),
-      updateMany: vi.fn(async () => ({ count: 0 })),
-      delete: vi.fn(async () => ({})),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
-      upsert: vi.fn(async ({ create }) => create),
-      ...overrides.errorSource,
-    },
-    auditLog: {
-      create: vi.fn(async () => ({})),
-      ...overrides.auditLog,
-    },
-    $executeRawUnsafe: vi.fn(async () => null),
-  } satisfies DesktopRunbookHandlersDatabase;
+    saved,
+    get: async (sourceId: string) => saved.get(sourceId) ?? { accessToken: null, refreshToken: null },
+    set: async (sourceId: string, credentials: Credentials) => { saved.set(sourceId, credentials); },
+    clear: async (sourceId: string) => { saved.delete(sourceId); },
+  };
 }
 
 function createGlobalVariablesService(): DesktopRunbookStoreGlobalVariablesService {
@@ -93,87 +46,58 @@ function createGlobalVariablesService(): DesktopRunbookStoreGlobalVariablesServi
   };
 }
 
-function createStore(
-  dbOverrides?: DesktopRunbookDbOverrides,
-  errorSourceCredentialsStore?: {
-    get: (sourceId: string) => Promise<{ accessToken: string | null; refreshToken: string | null }>;
-    set: (sourceId: string, credentials: { accessToken: string | null; refreshToken: string | null }) => Promise<void>;
-    clear: (sourceId: string) => Promise<void>;
-  },
-) {
-  const db = createDb(dbOverrides);
-  const globalVariablesService = createGlobalVariablesService();
+async function createStore(credentialsStore?: ReturnType<typeof createCredentialsStore>) {
+  const db = await createDb();
+  return { db, store: new RunbookStore(db, createGlobalVariablesService(), credentialsStore) };
+}
 
+function runbookRow(id: string, row: DbRow = {}): DbRow {
   return {
-    db,
-    store: new RunbookStore(
-      db,
-      globalVariablesService,
-      errorSourceCredentialsStore,
-    ),
+    id,
+    title: id,
+    description: "",
+    revisionNumber: 1,
+    createdAt: "2026-05-31T00:00:00.000Z",
+    updatedAt: "2026-05-31T00:00:00.000Z",
+    ...row,
   };
+}
+
+async function storeRunbook(db: DbClient, runbook: DbRow, actions: DbRow[] = []): Promise<void> {
+  await db.runbook.create({ data: runbook });
+  for (const action of actions) {
+    await db.runbookAction.create({ data: { runbookId: runbook.id, ...action } });
+  }
 }
 
 describe("RunbookStore exportRunbooks", () => {
   it("exports redacted credential metadata from encrypted storage", async () => {
-    const credentialsStore = {
-      get: vi.fn().mockResolvedValue({
-        accessToken: "stored-access-token",
-        refreshToken: "stored-refresh-token",
-      }),
-      set: vi.fn().mockResolvedValue(undefined),
-      clear: vi.fn().mockResolvedValue(undefined),
-    };
-    const source = {
-      id: "source-1",
-      sourceType: "sentry",
-      name: "Sentry",
-      accessTokenRef: null,
-      refreshTokenRef: null,
-      expiresAt: null,
-      grantedScopes: JSON.stringify([]),
-      configuration: JSON.stringify({ organization: "bitsentry" }),
-      logLevelThreshold: "error",
-      additionalMetadata: JSON.stringify({ pluginId: "sentry" }),
-      syncEnabled: true,
-      autoDiagnosisEnabled: false,
-      lastSyncAt: null,
-      lastSyncStatus: null,
-      lastSyncError: null,
-      createdAt: "2026-05-31T00:00:00.000Z",
-      updatedAt: "2026-05-31T00:00:00.000Z",
-    };
-    const { store } = createStore(
-      {
-        runbook: {
-          findUnique: vi.fn(async () => ({
-            id: "runbook-1",
-            title: "Sentry triage",
-            description: "",
-            revisionNumber: 1,
-            createdAt: "2026-05-31T00:00:00.000Z",
-            updatedAt: "2026-05-31T00:00:00.000Z",
-          })),
-        },
-        runbookAction: {
-          findMany: vi.fn(async () => [
-            {
-              id: "action-1",
-              runbookId: "runbook-1",
-              sortOrder: 0,
-              type: "external_source",
-              title: "Query Sentry",
-              query: "is:unresolved",
-              sourceId: "source-1",
-            },
-          ]),
-        },
-        errorSource: {
-          findUnique: vi.fn(async () => source),
-        },
+    const credentialsStore = createCredentialsStore();
+    await credentialsStore.set("source-1", {
+      accessToken: "stored-access-token",
+      refreshToken: "stored-refresh-token",
+    });
+    const { store, db } = await createStore(credentialsStore);
+    await db.errorSource.create({
+      data: {
+        id: "source-1",
+        sourceType: "sentry",
+        name: "Sentry",
+        configuration: JSON.stringify({ organization: "bitsentry" }),
+        additionalMetadata: JSON.stringify({ pluginId: "sentry" }),
+        logLevelThreshold: "error",
       },
-      credentialsStore,
-    );
+    });
+    await storeRunbook(db, runbookRow("runbook-1", { title: "Sentry triage" }), [
+      {
+        id: "action-1",
+        sortOrder: 0,
+        type: "external_source",
+        title: "Query Sentry",
+        query: "is:unresolved",
+        sourceId: "source-1",
+      },
+    ]);
 
     const artifact = await store.exportRunbooks({ ids: ["runbook-1"] });
     const exportedSource = artifact.externalSources?.[0];
@@ -192,31 +116,15 @@ describe("RunbookStore exportRunbooks", () => {
 });
 
 describe("RunbookStore list", () => {
-  it("returns every runbook with its own actions in sortOrder from one action query", async () => {
-    const runbookRow = (id: string) => ({
-      id,
-      title: id,
-      revisionNumber: 1,
-      createdAt: "2026-05-31T00:00:00.000Z",
-      updatedAt: "2026-05-31T00:00:00.000Z",
-    });
-    const actionRow = (id: string, runbookId: string, sortOrder: number) => ({
-      id,
-      runbookId,
-      sortOrder,
-      type: "shell",
-      title: id,
-      command: "true",
-    });
-    const actionFindMany = vi.fn(async () => [
-      actionRow("a-first", "runbook-a", 0),
-      actionRow("b-only", "runbook-b", 0),
-      actionRow("a-second", "runbook-a", 1),
+  it("returns every runbook, newest first, with its own actions in sortOrder", async () => {
+    const actionRow = (id: string, sortOrder: number) => ({ id, sortOrder, type: "shell", title: id, command: "true" });
+    const { store, db } = await createStore();
+    await storeRunbook(db, runbookRow("runbook-c", { createdAt: "2026-05-29T00:00:00.000Z" }));
+    await storeRunbook(db, runbookRow("runbook-a", { createdAt: "2026-05-31T00:00:00.000Z" }), [
+      actionRow("a-second", 1),
+      actionRow("a-first", 0),
     ]);
-    const { store } = createStore({
-      runbook: { findMany: vi.fn(async () => [runbookRow("runbook-a"), runbookRow("runbook-b"), runbookRow("runbook-c")]) },
-      runbookAction: { findMany: actionFindMany },
-    });
+    await storeRunbook(db, runbookRow("runbook-b", { createdAt: "2026-05-30T00:00:00.000Z" }), [actionRow("b-only", 0)]);
 
     const runbooks = await store.list();
 
@@ -230,36 +138,10 @@ describe("RunbookStore list", () => {
 
 describe("RunbookStore importRunbooks", () => {
   it("imports a duplicate copy when actions match an existing runbook by fingerprint", async () => {
-    const existingRunbookId = "runbook-existing";
-    const action = {
-      id: "action-existing",
-      runbookId: existingRunbookId,
-      sortOrder: 0,
-      type: "shell",
-      title: "Check disk",
-      command: "df -h",
-    };
-    const { store } = createStore({
-      runbook: {
-        findMany: vi.fn(async () => [
-          {
-            id: existingRunbookId,
-            title: "Server health",
-            description: "",
-            revisionNumber: 1,
-            createdAt: "2026-05-31T00:00:00.000Z",
-            updatedAt: "2026-05-31T00:00:00.000Z",
-          },
-        ]),
-      },
-      runbookAction: {
-        findMany: vi.fn(async (args?: FindManyArgs) => {
-          const filter = args?.where?.runbookId;
-          if (filter === null || typeof filter !== "object" || filter instanceof Date || Array.isArray(filter) || !("in" in filter) || !Array.isArray(filter.in)) return [];
-          return filter.in.includes(existingRunbookId) ? [action] : [];
-        }),
-      },
-    });
+    const { store, db } = await createStore();
+    await storeRunbook(db, runbookRow("runbook-existing", { title: "Server health" }), [
+      { id: "action-existing", sortOrder: 0, type: "shell", title: "Check disk", command: "df -h" },
+    ]);
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -295,36 +177,10 @@ describe("RunbookStore importRunbooks", () => {
   });
 
   it("skips matching runbook fingerprints when conflictPolicy is skip", async () => {
-    const existingRunbookId = "runbook-existing";
-    const action = {
-      id: "action-existing",
-      runbookId: existingRunbookId,
-      sortOrder: 0,
-      type: "shell",
-      title: "Check disk",
-      command: "df -h",
-    };
-    const { store } = createStore({
-      runbook: {
-        findMany: vi.fn(async () => [
-          {
-            id: existingRunbookId,
-            title: "Server health",
-            description: "",
-            revisionNumber: 1,
-            createdAt: "2026-05-31T00:00:00.000Z",
-            updatedAt: "2026-05-31T00:00:00.000Z",
-          },
-        ]),
-      },
-      runbookAction: {
-        findMany: vi.fn(async (args?: FindManyArgs) => {
-          const filter = args?.where?.runbookId;
-          if (filter === null || typeof filter !== "object" || filter instanceof Date || Array.isArray(filter) || !("in" in filter) || !Array.isArray(filter.in)) return [];
-          return filter.in.includes(existingRunbookId) ? [action] : [];
-        }),
-      },
-    });
+    const { store, db } = await createStore();
+    await storeRunbook(db, runbookRow("runbook-existing", { title: "Server health" }), [
+      { id: "action-existing", sortOrder: 0, type: "shell", title: "Check disk", command: "df -h" },
+    ]);
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -355,45 +211,25 @@ describe("RunbookStore importRunbooks", () => {
     });
     expect(summary.results[0]).toMatchObject({
       status: "skipped",
-      runbookId: existingRunbookId,
+      runbookId: "runbook-existing",
       reason: 'same runbook actions already exist in "Server health"',
     });
   });
 
   it("includes plugin action fields in skip-conflict fingerprints", async () => {
-    const existingRunbookId = "runbook-existing-plugin";
-    const action = {
-      id: "action-existing-plugin",
-      runbookId: existingRunbookId,
-      sortOrder: 0,
-      type: "plugin",
-      title: "Query GitHub issues",
-      sourceId: "github",
-      query: "list_issues",
-      body: '{"owner":"bitsentry-ai","repo":"desktop"}',
-      url: '{"token":"${globals.github_token}"}',
-    };
-    const { store } = createStore({
-      runbook: {
-        findMany: vi.fn(async () => [
-          {
-            id: existingRunbookId,
-            title: "Existing plugin runbook",
-            description: "",
-            revisionNumber: 1,
-            createdAt: "2026-05-31T00:00:00.000Z",
-            updatedAt: "2026-05-31T00:00:00.000Z",
-          },
-        ]),
+    const { store, db } = await createStore();
+    await storeRunbook(db, runbookRow("runbook-existing-plugin", { title: "Existing plugin runbook" }), [
+      {
+        id: "action-existing-plugin",
+        sortOrder: 0,
+        type: "plugin",
+        title: "Query GitHub issues",
+        sourceId: "github",
+        query: "list_issues",
+        body: '{"owner":"bitsentry-ai","repo":"desktop"}',
+        url: '{"token":"${globals.github_token}"}',
       },
-      runbookAction: {
-        findMany: vi.fn(async (args?: FindManyArgs) => {
-          const filter = args?.where?.runbookId;
-          if (filter === null || typeof filter !== "object" || filter instanceof Date || Array.isArray(filter) || !("in" in filter) || !Array.isArray(filter.in)) return [];
-          return filter.in.includes(existingRunbookId) ? [action] : [];
-        }),
-      },
-    });
+    ]);
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -432,28 +268,7 @@ describe("RunbookStore importRunbooks", () => {
   });
 
   it("omits empty plugin auth after import round-trip", async () => {
-    const storedRunbooks: Array<DbRow> = [];
-    const storedActions: Array<DbRow> = [];
-    const { store } = createStore({
-      runbook: {
-        findMany: vi.fn(async () => storedRunbooks),
-        findUnique: vi.fn(async ({ where }: FindUniqueArgs) =>
-          storedRunbooks.find((runbook) => runbook.id === where.id) ?? null),
-        create: vi.fn(async ({ data }: CreateArgs) => {
-          const row = { deletedAt: null, ...data };
-          storedRunbooks.push(row);
-          return row;
-        }),
-      },
-      runbookAction: {
-        findMany: vi.fn(async (args?: FindManyArgs) =>
-          storedActions.filter((action) => action.runbookId === args?.where?.runbookId)),
-        create: vi.fn(async ({ data }: CreateArgs) => {
-          storedActions.push(data);
-          return data;
-        }),
-      },
-    });
+    const { store, db } = await createStore();
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -481,33 +296,30 @@ describe("RunbookStore importRunbooks", () => {
     });
 
     expect(summary).toMatchObject({ imported: 1, skipped: 0, failed: 0 });
-    expect(storedActions[0]).toMatchObject({ url: null });
-    const imported = await store.get(String(storedRunbooks[0].id));
+    const [storedAction] = await db.runbookAction.findMany();
+    expect(storedAction).toMatchObject({ url: null });
+    const imported = await store.get(String(storedAction.runbookId));
     expect(imported?.actions[0]?.pluginAuth).toBeUndefined();
   });
 
   it("seals a step login and leaves it out of the export", async () => {
-    const rows: DbRow[] = [];
-    const runbook = { id: "runbook-1", title: "Login runbook", description: "", revisionNumber: 1, deletedAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
-    const { store, db } = createStore({
-      runbook: { findUnique: vi.fn(async () => runbook), findMany: vi.fn(async () => [runbook]) },
-      runbookAction: {
-        findMany: vi.fn(async () => rows),
-        create: vi.fn(async ({ data }: CreateArgs) => { rows.push(data); return data; }),
-      },
-    });
-    Object.assign(db, { secretVault: { sealPayload: async () => "keyring:v1:c2VhbGVk", openPayload: vi.fn() } });
+    const { store, db } = await createStore();
+    db.secretVault = { sealPayload: async () => "keyring:v1:c2VhbGVk", openPayload: vi.fn() };
+    await storeRunbook(db, runbookRow("runbook-1", { title: "Login runbook" }));
 
     const action = { id: "action-1", type: "plugin" as const, title: "Query", pluginId: "github", pluginActionId: "list_issues", pluginInput: "{}", pluginAuth: '{"baseUrl":"https://example.test","token":"fake-secret-1"}' };
-    await store.updateActions({ runbookId: runbook.id, actions: [action] });
-    expect(JSON.parse(String(rows[0].url))).toEqual({ baseUrl: "https://example.test", token: "keyring:v1:c2VhbGVk" });
+    await store.updateActions({ runbookId: "runbook-1", actions: [action] });
+    const storedActions = await db.runbookAction.findMany();
+    expect(JSON.parse(String(storedActions[0].url))).toEqual({ baseUrl: "https://example.test", token: "keyring:v1:c2VhbGVk" });
+    expect(JSON.stringify(storedActions)).not.toContain("fake-secret-1");
 
-    const artifact = await store.exportRunbooks({ ids: [runbook.id] });
+    const artifact = await store.exportRunbooks({ ids: ["runbook-1"] });
     expect(JSON.stringify(artifact)).not.toContain("keyring:v1:");
+    expect(JSON.stringify(artifact)).not.toContain("fake-secret-1");
   });
 
   it("rejects external source actions that reference an undefined artifact sourceRef", async () => {
-    const { store } = createStore();
+    const { store } = await createStore();
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -549,33 +361,16 @@ describe("RunbookStore importRunbooks", () => {
   });
 
   it("reuses an existing matching external source even when YAML credentials are blank", async () => {
-    const existingSourceId = "source-existing";
-    const { store, db } = createStore({
-      errorSource: {
-        findMany: vi.fn(async () => [
-          {
-            id: existingSourceId,
-            sourceType: "github",
-            name: "Jagad GitHub",
-            accessTokenRef: "stored-token",
-            refreshTokenRef: null,
-            expiresAt: null,
-            grantedScopes: "[]",
-            configuration: JSON.stringify({
-              owner: "jagad",
-              repo: "api",
-            }),
-            logLevelThreshold: "error",
-            additionalMetadata: null,
-            syncEnabled: false,
-            autoDiagnosisEnabled: false,
-            lastSyncAt: null,
-            lastSyncStatus: null,
-            lastSyncError: null,
-            createdAt: "2026-05-31T00:00:00.000Z",
-            updatedAt: "2026-05-31T00:00:00.000Z",
-          },
-        ]),
+    const { store, db } = await createStore();
+    await db.errorSource.create({
+      data: {
+        id: "source-existing",
+        sourceType: "github",
+        name: "Jagad GitHub",
+        accessTokenRef: "stored-token",
+        configuration: JSON.stringify({ owner: "jagad", repo: "api" }),
+        syncEnabled: false,
+        logLevelThreshold: "error",
       },
     });
 
@@ -625,19 +420,12 @@ describe("RunbookStore importRunbooks", () => {
       skipped: 0,
       failed: 0,
     });
-    expect(
-      db.errorSource.create as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    const [createRunbookActionCall] = db.runbookAction.create.mock.calls;
-    expect(createRunbookActionCall[0]).toMatchObject({
-      data: {
-        sourceId: existingSourceId,
-      },
-    });
+    expect((await db.errorSource.findMany()).map((source) => source.id)).toEqual(["source-existing"]);
+    expect((await db.runbookAction.findMany()).map((action) => action.sourceId)).toEqual(["source-existing"]);
   });
 
   it("imports external sources without plugin-specific auth enforcement", async () => {
-    const { store, db } = createStore();
+    const { store, db } = await createStore();
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -680,28 +468,16 @@ describe("RunbookStore importRunbooks", () => {
       skipped: 0,
       failed: 0,
     });
-    const [createSourceCall] = db.errorSource.create.mock.calls;
-    expect(createSourceCall[0].data).toMatchObject({
-      sourceType: "github",
-      name: "Jagad GitHub",
-      accessTokenRef: null,
-      refreshTokenRef: null,
-    });
-    const [createRunbookActionCall] = db.runbookAction.create.mock.calls;
-    expect(createRunbookActionCall[0]).toMatchObject({
-      data: {
-        sourceId: createSourceCall[0].data.id,
-      },
-    });
+    const sources = await db.errorSource.findMany();
+    expect(sources).toMatchObject([
+      { sourceType: "github", name: "Jagad GitHub", accessTokenRef: null, refreshTokenRef: null },
+    ]);
+    expect((await db.runbookAction.findMany()).map((action) => action.sourceId)).toEqual([sources[0].id]);
   });
 
   it("stores imported external-source credentials outside the SQLite row", async () => {
-    const credentialsStore = {
-      get: vi.fn(),
-      set: vi.fn().mockResolvedValue(undefined),
-      clear: vi.fn().mockResolvedValue(undefined),
-    };
-    const { store, db } = createStore(undefined, credentialsStore);
+    const credentialsStore = createCredentialsStore();
+    const { store, db } = await createStore(credentialsStore);
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -725,26 +501,24 @@ describe("RunbookStore importRunbooks", () => {
           sourceType: "sentry",
           name: "Jagad Sentry",
           configuration: {},
-          credentials: { authToken: "import-token" },
+          credentials: { authToken: "import-token", refreshToken: "import-refresh-token" },
         },
       ],
     };
 
     await store.importRunbooks({ artifact, options: { dryRun: false } });
 
-    expect(credentialsStore.set).toHaveBeenCalledWith(expect.any(String), {
-      accessToken: "import-token",
-      refreshToken: null,
-    });
-    const [createSourceCall] = db.errorSource.create.mock.calls;
-    expect(createSourceCall[0].data).toMatchObject({
-      accessTokenRef: null,
-      refreshTokenRef: null,
-    });
+    const sources = await db.errorSource.findMany();
+    expect(sources).toMatchObject([{ accessTokenRef: null, refreshTokenRef: null }]);
+    expect(JSON.stringify(sources)).not.toContain("import-token");
+    expect(JSON.stringify(sources)).not.toContain("import-refresh-token");
+    expect([...credentialsStore.saved]).toEqual([
+      [sources[0].id, { accessToken: "import-token", refreshToken: "import-refresh-token" }],
+    ]);
   });
 
   it("rejects external source actions that omit sourceRef", async () => {
-    const { store } = createStore();
+    const { store } = await createStore();
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
       version: 1,
@@ -790,14 +564,10 @@ describe("RunbookStore importRunbooks", () => {
 
 describe("Runbook import handlers", () => {
   it("passes encrypted credential storage to the IPC import store", async () => {
-    const db = createDb();
-    const credentialsStore = {
-      get: vi.fn(),
-      set: vi.fn().mockResolvedValue(undefined),
-      clear: vi.fn().mockResolvedValue(undefined),
-    };
+    const db = await createDb();
+    const credentialsStore = createCredentialsStore();
     const handlers = createRunbookHandlers(
-      db as never,
+      db,
       {
         executionService: {} as never,
         globalVariablesService: { list: vi.fn(async () => []) } as never,
@@ -838,22 +608,16 @@ describe("Runbook import handlers", () => {
       options: { dryRun: false },
     });
 
-    expect(credentialsStore.set).toHaveBeenCalledWith(expect.any(String), {
-      accessToken: "imported-token",
-      refreshToken: null,
-    });
-    const createCall = (db.errorSource.create as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0];
-    expect(createCall?.data).toMatchObject({
-      accessTokenRef: null,
-      refreshTokenRef: null,
-    });
+    const sources = await db.errorSource.findMany();
+    expect(sources).toMatchObject([{ accessTokenRef: null, refreshTokenRef: null }]);
+    expect(JSON.stringify(sources)).not.toContain("imported-token");
+    expect([...credentialsStore.saved]).toEqual([
+      [sources[0].id, { accessToken: "imported-token", refreshToken: null }],
+    ]);
   });
 
   it("starts GUI executions through the runbook gateway", async () => {
-    const db = createDb({
-      auditLog: { create: vi.fn(async () => ({})) },
-    });
+    const db = await createDb();
     const executionService = {
       start: vi.fn(),
       get: vi.fn(),
@@ -873,7 +637,7 @@ describe("Runbook import handlers", () => {
       cancel: vi.fn(),
     };
     const handlers = createRunbookHandlers(
-      db as never,
+      db,
       {
         executionService: executionService as never,
         globalVariablesService: { list: vi.fn(async () => []) } as never,
@@ -894,16 +658,12 @@ describe("Runbook import handlers", () => {
   });
 
   describe("a revision-checked run without a runbook gateway", () => {
-    afterEach(() => { vi.restoreAllMocks(); });
-
-    const setup = (storedRevision: number) => {
-      vi.spyOn(RunbookStore.prototype, "getRunbookOrThrow").mockResolvedValue({
-        id: "rb-gui", title: "Reviewed", description: "", revisionNumber: storedRevision, actions: [],
-        createdAt: "2026-09-30T00:00:00.000Z", updatedAt: "2026-09-30T00:00:00.000Z",
-      } as never);
+    const setup = async (storedRevision: number) => {
+      const db = await createDb();
+      await storeRunbook(db, runbookRow("rb-gui", { title: "Reviewed", revisionNumber: storedRevision }));
       const executionService = { start: vi.fn(async () => ({ executionId: "exec-1", resultId: "result-1" })), get: vi.fn(), cancel: vi.fn() };
       const handlers = createRunbookHandlers(
-        createDb({ auditLog: { create: vi.fn(async () => ({})) } }) as never,
+        db,
         { executionService: executionService as never, globalVariablesService: { list: vi.fn(async () => []) } as never },
         { edition: "ce" },
       );
@@ -911,14 +671,14 @@ describe("Runbook import handlers", () => {
     };
 
     it("starts the run when the stored revision is the one that was reviewed", async () => {
-      const { executionService, handlers } = setup(3);
+      const { executionService, handlers } = await setup(3);
 
       await expect(handlers["runbooks:execute"]({ runbookId: "rb-gui", expectedRevisionNumber: 3, incidentThreadId: "thread-1" })).resolves.toMatchObject({ executionId: "exec-1" });
       expect(executionService.start).toHaveBeenCalledTimes(1);
     });
 
     it("refuses, and starts nothing, when the runbook was edited after review", async () => {
-      const { executionService, handlers } = setup(4);
+      const { executionService, handlers } = await setup(4);
 
       await expect(handlers["runbooks:execute"]({ runbookId: "rb-gui", expectedRevisionNumber: 3 })).rejects.toThrow("changed after it was reviewed");
       expect(executionService.start).not.toHaveBeenCalled();
@@ -926,13 +686,13 @@ describe("Runbook import handlers", () => {
   });
 
   it("rejects Pro-only LLM providers in CE imports", async () => {
-    const db = createDb();
+    const db = await createDb();
     const executionService = {};
     const globalVariablesService = {
       list: vi.fn(async () => []),
     };
     const handlers = createRunbookHandlers(
-      db as never,
+      db,
       {
         executionService: executionService as never,
         globalVariablesService: globalVariablesService as never,
@@ -969,13 +729,13 @@ describe("Runbook import handlers", () => {
   });
 
   it("imports antigravity CLI provider actions through the handler", async () => {
-    const db = createDb();
+    const db = await createDb();
     const executionService = {};
     const globalVariablesService = {
       list: vi.fn(async () => []),
     };
     const handlers = createRunbookHandlers(
-      db as never,
+      db,
       {
         executionService: executionService as never,
         globalVariablesService: globalVariablesService as never,
@@ -1013,13 +773,13 @@ describe("Runbook import handlers", () => {
   });
 
   it("still imports retired cursor actions so old exports keep loading", async () => {
-    const db = createDb();
+    const db = await createDb();
     const executionService = {};
     const globalVariablesService = {
       list: vi.fn(async () => []),
     };
     const handlers = createRunbookHandlers(
-      db as never,
+      db,
       {
         executionService: executionService as never,
         globalVariablesService: globalVariablesService as never,
@@ -1057,12 +817,12 @@ describe("Runbook import handlers", () => {
   });
 });
 
-
 it("rejects stage-less canonical diagnosis in both store write paths before writes", async () => {
-  const { store, db } = createStore({ runbook: { findUnique: vi.fn(async () => ({ id: "runbook", title: "Runbook" })) } });
+  const { store, db } = await createStore();
+  await storeRunbook(db, runbookRow("runbook"), [{ id: "kept", sortOrder: 0, type: "shell", title: "Kept", command: "true" }]);
+  const before = [await db.runbook.findMany(), await db.runbookAction.findMany()];
   const action = { id: "action", type: "diagnosis", title: "Incomplete" };
   await expect(store.saveAction({ runbookId: "runbook", action })).rejects.toThrow("require a stage");
   await expect(store.updateActions({ runbookId: "runbook", actions: [action] })).rejects.toThrow("require a stage");
-  expect(db.runbookAction.create).not.toHaveBeenCalled();
-  expect(db.runbookAction.deleteMany).not.toHaveBeenCalled();
+  expect([await db.runbook.findMany(), await db.runbookAction.findMany()]).toEqual(before);
 });
