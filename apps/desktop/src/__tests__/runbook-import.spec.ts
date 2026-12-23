@@ -306,7 +306,7 @@ describe("RunbookStore importRunbooks", () => {
 
   it("seals a step login and leaves it out of the export", async () => {
     const { store, db } = await createStore();
-    db.secretVault = { sealPayload: async () => "keyring:v1:c2VhbGVk", openPayload: vi.fn() };
+    db.secretVault = { sealPayload: async () => "keyring:v1:c2VhbGVk", openPayload: async () => "fake-secret-1" };
     await storeRunbook(db, runbookRow("runbook-1", { title: "Login runbook" }));
 
     const action = { id: "action-1", type: "plugin" as const, title: "Query", pluginId: "github", pluginActionId: "list_issues", pluginInput: "{}", pluginAuth: '{"baseUrl":"https://example.test","token":"fake-secret-1"}' };
