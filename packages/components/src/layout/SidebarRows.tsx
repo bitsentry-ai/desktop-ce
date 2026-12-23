@@ -182,7 +182,7 @@ export function SidebarRow({
         {trailing !== undefined && (
           <span
             className={cn(
-              "shrink-0 text-xs tabular-nums",
+              "max-w-[50%] shrink-0 text-xs tabular-nums",
               live ? "" : "text-muted-foreground",
               hoverAction !== undefined && "group-hover/row:invisible group-focus-within/row:invisible",
             )}
