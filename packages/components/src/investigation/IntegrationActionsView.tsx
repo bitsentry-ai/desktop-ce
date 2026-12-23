@@ -3,7 +3,7 @@ import { useActionPermissions } from "../services/context";
 import { useMemo, useState, type ReactNode } from "react";
 import { AlertCircle, FileText, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { customerReportMarker } from "@bitsentry-ce/core/features/plugins";
 import type { IntegrationOperationWithPolicy as IntegrationOperation } from "../services/contracts";
 import { Input } from "../ui/input";
@@ -109,7 +109,7 @@ function OperationListItem({ row, isSelected, onSelect }: { row: IntegrationOper
           <StatusBadges row={row} />
         </div>
         <div className="mt-1 truncate text-xs text-muted-foreground">
-          {row.connectionName} · <time dateTime={row.updatedAt} title={new Date(row.updatedAt).toLocaleString()}>{relativeTime(row.updatedAt, now)}</time>
+          {row.connectionName} · <time dateTime={row.updatedAt} title={new Date(row.updatedAt).toLocaleString(getCurrentLocale())}>{relativeTime(row.updatedAt, now)}</time>
         </div>
       </div>
     </div>
