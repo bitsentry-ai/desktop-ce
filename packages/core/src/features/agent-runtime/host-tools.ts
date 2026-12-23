@@ -664,10 +664,14 @@ function mergeCatalogParameter(
 }
 
 function summarizeRunbookForCatalog(runbook: RunbookRecord) {
+  const secureKeys = new Set(
+    runbook.actions.flatMap((action) => (action.parameters ?? []).filter((parameter) => parameter.secure === true).map((parameter) => parameter.key)),
+  )
   const parameters = new Map<string, CatalogParameter>()
   for (const action of runbook.actions) {
     for (const parameter of action.parameters ?? []) {
-      parameters.set(parameter.key, mergeCatalogParameter(parameters.get(parameter.key), parameter))
+      const effective = secureKeys.has(parameter.key) ? { ...parameter, secure: true } : parameter
+      parameters.set(parameter.key, mergeCatalogParameter(parameters.get(parameter.key), effective))
     }
   }
   return {
@@ -878,7 +882,23 @@ async function executeRunbook(
   const requestKey = (context.buildRequestKey ?? defaultRequestKey)(context.session, runbook, parameterValues)
   const start = () => startRunbook(context, runbook, parameterValues, requestKey)
   if (context.requestRunApproval === undefined || context.session.accessLevel === 'full-access' || onlyReads(context, runbook)) return start()
-  context.requestRunApproval(requestKey, start)
+  const expectedActionsSnapshot = JSON.stringify(runbook.actions)
+  const startAfterApproval = async (): Promise<ToolResult> => {
+    const latest = (await context.gateway.listExecutable()).find((candidate) => candidate.id === runbook.id)
+    if (latest === undefined) {
+      throw new Error(`Runbook "${runbook.title}" is no longer available. Ask the agent to run it again.`)
+    }
+    if (
+      latest.revisionNumber !== runbook.revisionNumber ||
+      JSON.stringify(latest.actions) !== expectedActionsSnapshot
+    ) {
+      throw new Error(
+        `Runbook "${runbook.title}" changed after approval was requested (revision ${String(runbook.revisionNumber)} to ${String(latest.revisionNumber)}). Ask the agent to run it again.`,
+      )
+    }
+    return start()
+  }
+  context.requestRunApproval(requestKey, startAfterApproval)
   return { output: JSON.stringify(describeRunForApproval(requestKey, runbook, parameterValues), null, 2) }
 }
 

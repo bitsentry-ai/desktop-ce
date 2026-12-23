@@ -1565,11 +1565,19 @@ export class AgentRuntimeService {
 
   /** Starts a run that waits for the engineer's yes, once, or drops it. */
   async decideRunbookRun({ approvalId, approved }: { approvalId: string; approved: boolean }): Promise<void> {
-    const waiting = [...this.sessions.values()].find((session) => session.runApprovals?.has(approvalId) === true)?.runApprovals
-    const start = waiting?.get(approvalId)
-    waiting?.delete(approvalId)
+    const owner = [...this.sessions.values()].find((session) => session.runApprovals?.has(approvalId) === true)
+    const start = owner?.runApprovals?.get(approvalId)
+    owner?.runApprovals?.delete(approvalId)
     if (!approved) return
-    if (start === undefined) throw new Error('This run is no longer waiting for approval.')
+    if (
+      owner === undefined ||
+      start === undefined ||
+      this.shuttingDown ||
+      owner.state === 'CANCELLED' ||
+      owner.abortController.signal.aborted
+    ) {
+      throw new Error('This run is no longer waiting for approval.')
+    }
     await start()
   }
 
@@ -1650,6 +1658,9 @@ export class AgentRuntimeService {
       return this.send(followUp)
     }
     rejectIfIncidentSessionActive()
+    if (incidentThreadId !== undefined) {
+      this.clearIncidentRunApprovals(incidentThreadId)
+    }
     const earlierSession = incidentThreadId === undefined ? null : this.findMostRecentIncidentSession(incidentThreadId)
 
     const sessionId = (history.length > 0 ? followUp?.sessionId : undefined) ?? randomUUID()
@@ -1728,11 +1739,21 @@ export class AgentRuntimeService {
     }
   }
 
+  private clearIncidentRunApprovals(incidentThreadId: string): void {
+    for (const session of this.sessions.values()) {
+      if (session.incidentThreadId === incidentThreadId) {
+        session.runApprovals?.clear()
+      }
+    }
+  }
+
   private continueSession(
     session: AgentSession,
     input: AgentSendInput,
     timeoutMs = DEFAULT_AGENT_SESSION_TIMEOUT_MS,
   ): string {
+    // A new message from the engineer supersedes any pending runbook approvals from the prior turn.
+    session.runApprovals?.clear()
     if (session.loopActive === true) {
       // One loop owns a session's history at a time, including a stopped turn
       // that is still winding down, so a message sent now waits its turn.
@@ -1840,6 +1861,7 @@ export class AgentRuntimeService {
 
     log.info(`[agent-runtime:${sessionId}] Cancelling session`)
     this.clearSessionTimeout(session)
+    session.runApprovals?.clear()
     session.abortController.abort()
     session.state = 'CANCELLED'
     session.snapshot = setAgentThreadRuntimeState(session.snapshot, 'CANCELLED')
@@ -2656,6 +2678,14 @@ export class AgentRuntimeService {
     } finally {
       this.clearSessionTimeout(session)
       session.loopActive = false
+      if (
+        this.shuttingDown ||
+        session.abortController.signal.aborted ||
+        session.state === 'CANCELLED' ||
+        session.queuedFollowUps.length > 0
+      ) {
+        session.runApprovals?.clear()
+      }
       session.currentTurnRunbookExecutionLookups = undefined
       session.currentTurnStartedRunbookExecutionIds = undefined
       session.currentTurnHostToolCalls = undefined
@@ -3232,6 +3262,7 @@ export class AgentRuntimeService {
       // A queued follow-up would otherwise restore a fresh session once the loop unwinds.
       session.queuedFollowUps = []
       session.pendingSteers = []
+      session.runApprovals?.clear()
       session.abortController.abort()
       // Streamed text since the last structural event is only in the snapshot.
       this.persistIncidentMessages(session)
@@ -3382,7 +3413,10 @@ export class AgentRuntimeService {
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),
       resolveParameterValues: (sessionRef, runbook, input) =>
         this.resolveRunbookParameterValues(sessionRef as AgentSession, runbook, input),
-      requestRunApproval: (approvalId, start) => { session.runApprovals?.set(approvalId, start) },
+      requestRunApproval: (approvalId, start) => {
+        if (this.shuttingDown || session.abortController.signal.aborted || session.state === 'CANCELLED') return
+        session.runApprovals?.set(approvalId, start)
+      },
       summarizeExecution: summarizeRunbookExecutionForToolOutput,
       rememberExecution: (sessionRef, execution) =>
         this.rememberJournalTimeWindowParameters(sessionRef as AgentSession, execution),
@@ -4006,14 +4040,16 @@ export class AgentRuntimeService {
     const lines = ['Internal runbook list:']
     for (const runbook of runbooks) this.appendRunbookListSummary(lines, runbook)
     lines.push(
-      'Choose only from the exact runbook titles above. Do not invent runbook titles or IDs.',
-      'Summarize the available runbooks for the user in clean Markdown.',
+      'Choose only from the exact runbook IDs and titles above. Do not invent runbook titles or IDs.',
+      'If the user only asked to list runbooks: Summarize the available runbooks for the user in clean Markdown. If the user asked to run or edit a runbook, continue with the requested tool call using its exact id.',
     )
     return lines.join('\n')
   }
 
   private appendRunbookListSummary(lines: string[], runbook: JsonObject): void {
-    lines.push(`- ${readFirstStringProperty([runbook], 'title', 'Untitled runbook')}`)
+    const title = readFirstStringProperty([runbook], 'title', 'Untitled runbook')
+    const runbookId = readNonEmptyTrimmedStringProperty(runbook, 'id')
+    lines.push(runbookId === null ? `- ${title}` : `- ${title} (id: ${runbookId})`)
     const description = readNonEmptyTrimmedStringProperty(runbook, 'description')
     if (description !== null) lines.push(`  Description: ${description}`)
 

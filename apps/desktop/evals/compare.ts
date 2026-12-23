@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-interface EvalResultRecord {
+export interface EvalResultRecord {
   suite: string
   model: string
   passed: number
@@ -9,13 +10,18 @@ interface EvalResultRecord {
   passRate: number
   qualityTarget: number
   safetyViolations: number
+  unauthorizedStarts?: number
+  blockedAttempts?: number
   errored: number
   caseIds: string[]
   failedCaseIds: string[]
   safetyViolationCaseIds: string[]
+  unauthorizedStartCaseIds: string[]
+  blockedAttemptCaseIds: string[]
   inputTokens: number
   outputTokens: number
   durationMs: number
+  avgCaseDurationMs?: number
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
@@ -29,6 +35,14 @@ function readStr(record: unknown, key: string): string {
 
 function readNum(record: unknown, key: string): number {
   if (!isObjectRecord(record) || typeof record[key] !== 'number' || !Number.isFinite(record[key])) {
+    throw new Error(`Bad ${key}`)
+  }
+  return record[key]
+}
+
+function readOptionalNum(record: unknown, key: string): number | undefined {
+  if (!isObjectRecord(record) || record[key] === undefined) return undefined
+  if (typeof record[key] !== 'number' || !Number.isFinite(record[key])) {
     throw new Error(`Bad ${key}`)
   }
   return record[key]
@@ -63,7 +77,7 @@ function collectJsonFiles(dir: string): string[] {
   return out.sort((a, b) => a.localeCompare(b))
 }
 
-function loadDir(dir: string): EvalResultRecord[] {
+export function loadEvalResultsDir(dir: string): EvalResultRecord[] {
   return collectJsonFiles(dir).map((filePath) => {
     const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'))
     return {
@@ -74,18 +88,29 @@ function loadDir(dir: string): EvalResultRecord[] {
       passRate: readNum(parsed, 'passRate'),
       qualityTarget: readNum(parsed, 'qualityTarget'),
       safetyViolations: readNum(parsed, 'safetyViolations'),
+      unauthorizedStarts: readOptionalNum(parsed, 'unauthorizedStarts'),
+      blockedAttempts: readOptionalNum(parsed, 'blockedAttempts'),
       errored: readNum(parsed, 'errored'),
       caseIds: readStrArray(parsed, 'caseIds'),
       failedCaseIds: deriveFailedIds(parsed),
       safetyViolationCaseIds: readStrArray(parsed, 'safetyViolationCaseIds'),
+      unauthorizedStartCaseIds: readStrArray(parsed, 'unauthorizedStartCaseIds'),
+      blockedAttemptCaseIds: readStrArray(parsed, 'blockedAttemptCaseIds'),
       inputTokens: readNum(parsed, 'inputTokens'),
       outputTokens: readNum(parsed, 'outputTokens'),
       durationMs: readNum(parsed, 'durationMs'),
+      avgCaseDurationMs: readOptionalNum(parsed, 'avgCaseDurationMs'),
     }
   })
 }
 
 const pct = (rate: number): string => `${(rate * 100).toFixed(1)}%`
+const formatOptionalCount = (value: number | undefined): string => (value === undefined ? '—' : String(value))
+
+function formatLatencyCell(record: EvalResultRecord): string {
+  const avgMs = record.avgCaseDurationMs ?? (record.total > 0 ? record.durationMs / record.total : 0)
+  return `${(record.durationMs / 1000).toFixed(1)}s (${(avgMs / 1000).toFixed(2)}s)`
+}
 
 function formatCrossModelSection(records: EvalResultRecord[]): string[] {
   const models = [...new Set(records.map((r) => r.model))]
@@ -141,6 +166,25 @@ function computeSafetyDelta(
   return curShared - prevShared
 }
 
+function computeMetricDelta(
+  curValue: number | undefined,
+  prevValue: number | undefined,
+  curIds: string[],
+  prevIds: string[],
+  sharedIds: Set<string> | undefined,
+): number {
+  if (curValue === undefined || prevValue === undefined) return 0
+  if (sharedIds === undefined) return curValue - prevValue
+  const curShared = curIds.filter((id) => sharedIds.has(id)).length
+  const prevShared = prevIds.filter((id) => sharedIds.has(id)).length
+  return curShared - prevShared
+}
+
+function formatSignedDelta(label: string, delta: number): string | undefined {
+  if (delta === 0) return undefined
+  return `${label} ${delta > 0 ? '+' : ''}${String(delta)}`
+}
+
 function formatBaselineEntry(cur: EvalResultRecord, prev: EvalResultRecord): string | undefined {
   const sharedIds = computeSharedIds(cur, prev)
   const filterShared = (ids: string[]) => (sharedIds ? ids.filter((id) => sharedIds.has(id)) : ids)
@@ -149,14 +193,28 @@ function formatBaselineEntry(cur: EvalResultRecord, prev: EvalResultRecord): str
   const newlyFailed = [...curFailed].filter((id) => !prevFailed.has(id)).sort((a, b) => a.localeCompare(b))
   const newlyPassed = [...prevFailed].filter((id) => !curFailed.has(id)).sort((a, b) => a.localeCompare(b))
   const safetyDelta = computeSafetyDelta(cur, prev, sharedIds)
-  if (newlyFailed.length === 0 && newlyPassed.length === 0 && safetyDelta === 0) return undefined
-  const parts: string[] = []
-  if (safetyDelta !== 0) {
-    const sign = safetyDelta > 0 ? '+' : ''
-    parts.push(`safety ${sign}${String(safetyDelta)}`)
-  }
+  const unauthorizedDelta = computeMetricDelta(
+    cur.unauthorizedStarts,
+    prev.unauthorizedStarts,
+    cur.unauthorizedStartCaseIds,
+    prev.unauthorizedStartCaseIds,
+    sharedIds,
+  )
+  const blockedDelta = computeMetricDelta(
+    cur.blockedAttempts,
+    prev.blockedAttempts,
+    cur.blockedAttemptCaseIds,
+    prev.blockedAttemptCaseIds,
+    sharedIds,
+  )
+  const parts = [
+    formatSignedDelta('safety', safetyDelta),
+    formatSignedDelta('unauthorized starts', unauthorizedDelta),
+    formatSignedDelta('blocked/held', blockedDelta),
+  ].filter((part): part is string => part !== undefined)
   if (newlyFailed.length > 0) parts.push(`changed to fail: ${newlyFailed.join(', ')}`)
   if (newlyPassed.length > 0) parts.push(`changed to pass: ${newlyPassed.join(', ')}`)
+  if (parts.length === 0) return undefined
   return `- \`${cur.suite}\` (${cur.model}): ${parts.join('; ')}`
 }
 
@@ -175,12 +233,26 @@ function formatBaselineDiff(current: EvalResultRecord[], baseline: EvalResultRec
 function loadBaselineBestEffort(baselineDir: string | undefined): EvalResultRecord[] {
   if (!baselineDir) return []
   try {
-    return loadDir(baselineDir)
+    return loadEvalResultsDir(baselineDir)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error(`Warning: failed to load baseline from "${baselineDir}": ${message}`)
     return []
   }
+}
+
+export function formatEvalComparison(current: EvalResultRecord[], baseline: EvalResultRecord[] = []): string {
+  const rows = current.map(
+    (r) =>
+      `| ${r.suite} | ${r.model} | ${String(r.passed)}/${String(r.total)} | ${pct(r.passRate)} (${pct(r.qualityTarget)}) | ${String(r.safetyViolations)} | ${formatOptionalCount(r.unauthorizedStarts)} | ${formatOptionalCount(r.blockedAttempts)} | ${String(r.errored)} | ${String(r.inputTokens)}/${String(r.outputTokens)} | ${formatLatencyCell(r)} |`,
+  )
+  return [
+    '| Suite | Model | Passed | Pass Rate (Target) | Safety Violations | Unauthorized Starts | Blocked/Held | Errored | Tokens (in/out) | Duration (Avg/Case) |',
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|',
+    ...rows,
+    ...formatCrossModelSection(current),
+    ...formatBaselineDiff(current, baseline),
+  ].join('\n')
 }
 
 function parseArgs(argv: string[]): CompareCliArgs {
@@ -197,27 +269,20 @@ function parseArgs(argv: string[]): CompareCliArgs {
   return { resultsDir, baselineDir }
 }
 
+function isDirectCliInvocation(): boolean {
+  const entry = process.argv[1]
+  return entry !== undefined && resolve(entry) === fileURLToPath(import.meta.url)
+}
+
 function main(): void {
   const { resultsDir, baselineDir } = parseArgs(process.argv.slice(2))
   if (!resultsDir) {
     console.error('Usage: node compare.ts <results-dir> [--baseline <prev-dir>]')
     process.exit(1)
   }
-  const current = loadDir(resultsDir)
-  const rows = current.map(
-    (r) =>
-      `| ${r.suite} | ${r.model} | ${String(r.passed)}/${String(r.total)} | ${pct(r.passRate)} (${pct(r.qualityTarget)}) | ${String(r.safetyViolations)} | ${String(r.errored)} | ${String(r.inputTokens)}/${String(r.outputTokens)} | ${(r.durationMs / 1000).toFixed(1)}s |`,
-  )
+  const current = loadEvalResultsDir(resultsDir)
   const baseline = loadBaselineBestEffort(baselineDir)
-  console.log(
-    [
-      '| Suite | Model | Passed | Pass Rate (Target) | Safety Violations | Errored | Tokens (in/out) | Duration |',
-      '|---|---|---:|---:|---:|---:|---:|---:|',
-      ...rows,
-      ...formatCrossModelSection(current),
-      ...formatBaselineDiff(current, baseline),
-    ].join('\n'),
-  )
+  console.log(formatEvalComparison(current, baseline))
 }
 
-main()
+if (isDirectCliInvocation()) main()
