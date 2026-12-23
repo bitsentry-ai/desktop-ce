@@ -227,7 +227,8 @@ export function createDraftAction(): RunbookActionRecord {
   return { id: crypto.randomUUID(), type: "shell", title: "" };
 }
 
-function hasValidLlmModel(action: RunbookActionRecord, llmModelOptions: ReadonlyArray<LlmModelOption>): boolean {
+/** Whether an AI step can be saved with its model: blank, a placeholder, or one the catalog or the provider knows. */
+export function hasValidLlmModel(action: RunbookActionRecord, llmModelOptions: ReadonlyArray<LlmModelOption>): boolean {
   if (action.type !== "llm" || action.llmModel === undefined || action.llmModel.trim().length === 0) return true;
   if (action.llmProviderKey === "openai_compatible") return true;
   if (action.llmProviderKey === "cursor") return false;
