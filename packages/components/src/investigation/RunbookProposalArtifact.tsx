@@ -169,6 +169,7 @@ const RISK_NOTE_KEYS = new Map<string, string>(Object.entries({
   webhook: "common.incidentArtifactsRail.proposal.risk.webhook",
   external_source: "common.incidentArtifactsRail.proposal.risk.externalSource",
   secret_consuming: "common.incidentArtifactsRail.proposal.risk.secretConsuming",
+  raw: "common.incidentArtifactsRail.proposal.risk.raw",
   local_ai: "common.incidentArtifactsRail.proposal.risk.localAi",
   unsupported: "common.incidentArtifactsRail.proposal.risk.unsupported",
 } satisfies Record<string, string>));

@@ -386,6 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "Memanggil webhook.",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "Membaca dari sumber data eksternal.",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "Menggunakan kredensial tersimpan.",
+  "common.incidentArtifactsRail.proposal.risk.raw": "Memasukkan nilai parameter apa adanya ke perintah, sehingga nilai itu dapat berjalan sebagai perintah.",
   "common.incidentArtifactsRail.proposal.risk.localAi": "Mengirim data ke model AI lokal.",
   "common.incidentArtifactsRail.proposal.risk.unsupported": "Berisi langkah yang tidak dapat dijalankan aplikasi ini.",
   "common.incidentArtifactsRail.proposal.runbookUpdate": "Pembaruan runbook",

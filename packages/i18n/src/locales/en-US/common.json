@@ -386,6 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "Calls a webhook.",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "Reads from an external data source.",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "Uses stored credentials.",
+  "common.incidentArtifactsRail.proposal.risk.raw": "Puts a parameter value into a command exactly as typed, so the value can run as a command.",
   "common.incidentArtifactsRail.proposal.risk.localAi": "Sends data to a local AI model.",
   "common.incidentArtifactsRail.proposal.risk.unsupported": "Has a step this app can't run.",
   "common.incidentArtifactsRail.proposal.runbookUpdate": "Runbook update",

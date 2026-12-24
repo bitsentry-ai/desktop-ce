@@ -34,6 +34,7 @@ export const runbookAuthoringRiskLabelSchema = z.enum([
   "webhook",
   "external_source",
   "secret_consuming",
+  "raw",
   "local_ai",
   "unsupported",
 ]);
@@ -702,6 +703,10 @@ function getActionRiskLabels(
 
   if (action.parameters?.some((parameter) => parameter.secure === true)) {
     labels.add("secret_consuming");
+  }
+
+  if (action.type === "shell" && action.parameters?.some((parameter) => parameter.raw === true)) {
+    labels.add("raw");
   }
 
   return [...labels].sort();

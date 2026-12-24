@@ -386,6 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "调用 webhook。",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "读取外部数据源。",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "使用已保存的凭据。",
+  "common.incidentArtifactsRail.proposal.risk.raw": "将参数值原样插入命令，因此该值可能作为命令运行。",
   "common.incidentArtifactsRail.proposal.risk.localAi": "将数据发送到本地 AI 模型。",
   "common.incidentArtifactsRail.proposal.risk.unsupported": "包含此应用无法运行的步骤。",
   "common.incidentArtifactsRail.proposal.runbookUpdate": "运行手册更新",
