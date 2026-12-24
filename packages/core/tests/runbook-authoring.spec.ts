@@ -380,6 +380,32 @@ describe("runbook authoring", () => {
     );
   });
 
+  it.each([
+    ["keeps the saved model when the edit names none", {}, { llmProviderKey: "openrouter", llmModel: "openai/gpt-oss-120b" }],
+    ["drops the saved provider when the edit names only a model", { llmModel: "gpt-6-luna" }, { llmProviderKey: undefined, llmModel: "gpt-6-luna" }],
+    ["returns to the default for an empty model", { llmModel: "" }, { llmProviderKey: undefined, llmModel: "" }],
+  ] as const)("edits a saved ai step: %s", (_name, edited, expected) => {
+    const step = { id: "summary", type: "llm", title: "Summarize", prompt: "Summarize the log." } as const;
+    const proposal = createRunbookEditProposal({
+      prompt: "Use three bullet points.",
+      targetRunbook: {
+        ...makeBaseRunbook(),
+        actions: [{ ...step, llmProviderKey: "openrouter", llmModel: "openai/gpt-oss-120b" }],
+      },
+      operations: [{
+        id: "op-prompt",
+        type: "update_action",
+        rationale: "Limit the length.",
+        actionId: "summary",
+        action: { ...step, prompt: "Summarize the log in three bullet points.", ...edited },
+      }],
+    });
+
+    const { llmProviderKey, llmModel, prompt } = approveRunbookAuthoringProposal({ proposal }).runbook.actions[0];
+    expect({ llmProviderKey, llmModel }).toEqual(expected);
+    expect(prompt).toBe("Summarize the log in three bullet points.");
+  });
+
   it("reconciles output indexes when only a subset of edit operations is approved", () => {
     const proposal = createRunbookEditProposal({
       prompt: "Reorder the checks and add a summary.",

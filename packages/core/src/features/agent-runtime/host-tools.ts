@@ -101,7 +101,7 @@ const runbookActionProposalBaseSchema = z.object({
   type: z.enum(['shell', 'llm', 'http', 'plugin', 'external_source', 'telemetry_existing_entry', 'data_source_query', 'telemetry_ingest', 'diagnosis']),
   title: z.string().min(1), command: z.string().optional(), prompt: z.string().optional(),
   llmProviderKey: z.enum(['groq', 'kilocode', 'openai', 'anthropic', 'gemini', 'openrouter', 'claude_code', 'codex', 'opencode', 'antigravity']).optional(),
-  llmModel: z.string().optional(), url: z.string().optional(), method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
+  llmModel: z.string().describe('Set only when the engineer names a model. Without llmProviderKey and llmModel, a new step runs on the configured default model, and a step edited with propose_runbook_edit keeps its saved ones. When you redraft with propose_runbook_create, repeat a model that the engineer named. To move an edited step to the default, pass an empty string and leave out llmProviderKey.').optional(), url: z.string().optional(), method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   headers: z.array(z.object({ key: z.string().min(1), value: z.string() }).strict()).optional(), body: z.string().optional(),
   pluginId: z.string().optional(), pluginActionId: z.string().optional(), pluginInput: z.string().optional(), pluginAuth: z.string().optional(),
   query: z.string().optional(), sourceId: z.string().optional(),
@@ -1282,7 +1282,7 @@ export const hostTools = [
   },
   {
     name: 'list_models',
-    description: 'List canonical model IDs and display names available for LLM runbook actions from the static catalog. Settings may also show saved or discovered provider models; use a catalog modelId or exact display name when proposing or editing a runbook.',
+    description: 'List canonical model IDs and display names available for LLM runbook actions from the static catalog. Settings may also show saved or discovered provider models. Use it only when the engineer asks about models or names one for a step, and pass the catalog modelId or exact display name; other steps need no model.',
     argsSchema: listModelsHostToolSchema,
     handler: async (context: HostToolContext) => await listModels(context),
   },

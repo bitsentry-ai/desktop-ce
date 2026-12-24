@@ -1042,7 +1042,13 @@ function applyUpdateActionOperation(runbook: MutableRunbook, operation: RunbookA
   const actionId = operation.actionId ?? operation.action.id;
   const index = runbook.actions.findIndex((action) => action.id === actionId);
   if (index === -1) throw new Error(`Operation "${operation.id}" targets a missing action. ${describeAvailableActions(runbook)}`);
-  runbook.actions[index] = cloneAction(operation.action);
+  const saved = runbook.actions[index];
+  const action = cloneAction(operation.action);
+  if (action.type === "llm" && saved.type === "llm" && action.llmProviderKey === undefined && action.llmModel === undefined) {
+    action.llmProviderKey = saved.llmProviderKey;
+    action.llmModel = saved.llmModel;
+  }
+  runbook.actions[index] = action;
 }
 
 function applyDeleteActionOperation(runbook: MutableRunbook, operation: RunbookAuthoringOperation): void {
