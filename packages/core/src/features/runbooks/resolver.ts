@@ -177,32 +177,30 @@ function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscap
   return inQuotes ? escaped : `"${escaped}"`;
 }
 
-/** Where bash reads a text as a number or a variable name. It then runs the commands in an array index, as in `a[$(id)]`. */
-const READS_NUMBER_OR_NAME =
-  /\(\(|\$\[|\s-(?:eq|ne|lt|le|gt|ge|v)\b|\b(?:OPTIND|RANDOM|let|read|unset|declare|typeset|local)\b/;
+const NUMBER_OR_NAME_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM", "declare", "let", "local", "read", "readonly", "typeset", "unset", "wait"]);
 
-function requireNoIndexCommand(template: string, values: string[]): void {
-  if (!values.some((value) => /[$`]/.test(value))) return;
-  const script = template.replace(/\\\n/g, "");
-  // A command can run only when at least two of these are true.
-  const signs = [READS_NUMBER_OR_NAME.test(script), /\w\[/.test(script), values.some((value) => /(?:^|\w)\[/.test(value))];
-  if (signs.filter(Boolean).length > 1) {
-    throw new ShellParameterRefusal("Shell parameter values must not contain a $ or a ` when the script and the values can build an array index, as in a[$x]. Bash runs a command there.");
+/** Whether bash reads a text as a number or a variable name. It then runs the commands in an array index, as in `a[$(id)]`. */
+function readsNumberOrName(script: string): boolean {
+  return /\(\(|\$\[|-(?:eq|ne|lt|le|gt|ge|v)\b/.test(script) ||
+    /\]["']?\+?=/.test(script.replace(/\[\d+\]/g, "")) ||
+    script.split(/[^\w./-]+/).some((word) => NUMBER_OR_NAME_COMMANDS.has(word));
+}
+
+function requireNoIndexCommand(state: ShellQuoteTracker): void {
+  const inValues = (pattern: RegExp) => [...state.variables.values()].some(({ value }) => pattern.test(value));
+  const script = state.template.replace(/\\\n|\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]/g, "");
+  const hasCommand = inValues(/\$[({\\]|`/) || (inValues(/\$$/) && inValues(/^[({]/));
+  const hasIndex = inValues(/\[|^\s*\(/) || /[^\s[]\[|\[[^\s[]|=["']?\(/.test(script);
+  if (hasCommand && hasIndex && readsNumberOrName(script)) {
+    throw new ShellParameterRefusal("Shell parameter values must not contain $(, ${ or a ` when the script and the values can build an array index, as in a[$(x)]. Bash runs a command there.");
   }
 }
 
 function requireWholeNumber(value: string): string {
   if (!/^-?(?:0|[1-9]\d*)$/.test(value)) {
-    throw new ShellParameterRefusal("Shell parameter value in arithmetic or in an array index must be a whole number without leading zeros.");
+    throw new ShellParameterRefusal("Shell parameter value in arithmetic must be a whole number without leading zeros.");
   }
   return value;
-}
-
-/** Whether the text ends inside an array index, as in `a[b[0]+`. A name after a dot is a path, as in `.items[`. */
-function endsInArrayIndex(text: string): boolean {
-  let open = text.slice(text.lastIndexOf("\n") + 1);
-  while (/\[[^[\]]*\]/.test(open)) open = open.replace(/\[[^[\]]*\]/g, "");
-  return /(?<![\w.])[A-Za-z_]\w*\[/.test(open);
 }
 
 /** Shells never read the value of a variable as code, so the script gets each value through one. */
@@ -213,7 +211,6 @@ function shellVariableFor(state: ShellQuoteTracker, reference: string, value: st
   while (state.template.includes(prefix)) prefix = `_${prefix}`;
   const name = `${prefix}${String(state.variables.size + 1)}`;
   state.variables.set(reference, { name, value });
-  requireNoIndexCommand(state.template, [...state.variables.values()].map((variable) => variable.value));
   return name;
 }
 
@@ -224,8 +221,7 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
   if (state.platform === "win32") return escapeWindowsCmdValue(value, state, wasEscaped);
   if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
   state.atWordStart = false;
-  const inIndex = !state.inComment && endsInArrayIndex(state.template.slice(0, state.placeholder.start));
-  if (frame.arithmetic !== undefined || inIndex) return requireWholeNumber(value);
+  if (frame.arithmetic !== undefined) return requireWholeNumber(value);
   const variable = `\${${shellVariableFor(state, reference, value)}}`;
   if (state.activeHeredoc !== null) state.lineBuffer += variable;
   return (wasEscaped ? "\\" : "") + quoteVariable(variable, state.inComment ? "none" : frame.quote);
@@ -254,9 +250,14 @@ const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\n", ";", "|", "&", "(", ")", "
 
 /** Shells do not agree on these, or read them in ways that depend on more than quotes. */
 const SPLIT_OPERATOR = /^(?:\$(?:\\\n)+(?:[$('[{]|$)|<(?:\\\n)+<|\((?:\\\n)+\()/;
+/** Bash expands such a file name twice, and the second time it runs the commands in a value. */
+const JOINED_OUTPUT = /^>(?:\\\n)*&(?![ \t]*[\w./-]+[\s;&|()<>])/;
+const COMMENT_SIGN_IN_PATTERN = "Shell parameters cannot be used in a script with a # or << in a pattern. Put the pattern in a variable.";
 const UNCLEAR_SYNTAX: [RegExp, string][] = [
-  [/>(?:\\\n)*&(?![ \t]*[\w./-]+(?:[\s;&|()<>]|$))/, "Shell parameters cannot be used in a script with >& and a file name that is not plain text. Use > file 2>&1 instead."],
-  [/(?:=~|[?*+@!]\()(?:(?!\]\]).)*(?:#|<<)/, "Shell parameters cannot be used in a script with a # or << in a pattern. Put the pattern in a variable."],
+  [/=~(?:(?!\]\]).)*(?:[\s;&|()<>]#|<<)/, COMMENT_SIGN_IN_PATTERN],
+  [/=~[^[\n]*\s\]\][^[\n]*\s\]\]/, "Shell parameters cannot be used in a script with a ]] in a pattern. Put the pattern in a variable."],
+  [/[?*+@!]\([^()\n]*\)?(?:(?<=[\s;&|()<>])#|<<)/, COMMENT_SIGN_IN_PATTERN],
+  [/(?<![\w./-])(?:declare|export|typeset)\s+-\w*f/, "Shell parameters cannot be used in a script that hands a function to another shell with declare -f or export -f. Pass the value as an argument instead."],
 ];
 
 // The delimiter must end inside the text: what follows it could be a value, which the shell reads as part of it.
@@ -276,6 +277,13 @@ function parseHeredocHeader(text: string): { heredoc: ShellHeredoc; length: numb
     },
     length: header.length,
   };
+}
+
+/** Inside $(...), bash also ends a heredoc at a line such as `EOF)`. Other shells read on. */
+function refuseJoinedEndWord(state: ShellQuoteTracker): void {
+  const heredoc = state.activeHeredoc;
+  if (heredoc === null || heredoc.frameDepth === 1 || !state.lineBuffer.trimStart().startsWith(heredoc.delimiter)) return;
+  state.refusal = "Shell parameters cannot follow a heredoc end word and a ) on the same line. Put the ) on the next line.";
 }
 
 function openNextHeredoc(state: ShellQuoteTracker): void {
@@ -395,6 +403,9 @@ function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: numb
   if (state.atWordStart && state.frames.length > 1 && /^c(?:\\\n)*a(?:\\\n)*s(?:\\\n)*e(?![\w.-])/.test(text.slice(index))) {
     state.refusal = "Shell parameters cannot follow a case inside $(...). Put the value in a variable before it.";
   }
+  if (JOINED_OUTPUT.test(text.slice(index))) {
+    state.refusal = "Shell parameters cannot follow >& and a file name that is not plain text. Use > file 2>&1 instead.";
+  }
   if (character === "#" && state.atWordStart) {
     state.inComment = true;
     return 1;
@@ -431,6 +442,15 @@ function advanceLiteralChar(
   return 1;
 }
 
+function advanceEscapedChar(state: ShellQuoteTracker, frame: ShellContextFrame, character: string): number {
+  state.escaped = false;
+  if (character !== "\n") state.atWordStart = false;
+  if (character === "'" && frame.quote === "ansiSingle") {
+    state.refusal = "Shell parameters cannot follow a \\' inside $'...'. Some shells end the text there. Use double quotes instead.";
+  }
+  return 1;
+}
+
 function advanceQuoteStep(state: ShellQuoteTracker, text: string, index: number): number {
   const character = text[index] ?? "";
   if (character === "\n" && (state.activeHeredoc !== null || state.inComment)) {
@@ -439,12 +459,8 @@ function advanceQuoteStep(state: ShellQuoteTracker, text: string, index: number)
     return 1;
   }
   if (state.inComment) return 1;
-  if (state.escaped) {
-    state.escaped = false;
-    if (character !== "\n") state.atWordStart = false;
-    return 1;
-  }
   const frame = currentShellFrame(state);
+  if (state.escaped) return advanceEscapedChar(state, frame, character);
   if (frame.quote === "quotedHeredoc") return 1;
   if (frame.quote === "single" || frame.quote === "ansiSingle" || frame.quote === "backtick") {
     return advanceLiteralChar(state, frame, character);
@@ -486,6 +502,7 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
     index += advanceQuoteStep(state, text, index);
     const consumed = text.slice(start, index);
     if (state.activeHeredoc !== null && consumed !== "\n") state.lineBuffer += consumed;
+    if (consumed === ")") refuseJoinedEndWord(state);
   }
   return text;
 }
@@ -689,6 +706,7 @@ export class TemplateResolver {
       cursor = tokenEnd;
     }
 
+    requireNoIndexCommand(quoteState);
     const assignments = [...quoteState.variables.values()].map(({ name, value }) => `${name}=${shellEscape(value)}\n`);
     return assignments.join("") + result;
   }

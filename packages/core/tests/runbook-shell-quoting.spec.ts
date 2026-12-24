@@ -57,11 +57,14 @@ const TEMPLATES = [
   ["text after $[...]", "echo $[1+1]\nprintf %s {{x}}"],
   ["text after words that start with case", 'printf %s "$(echo casey; grep case-insensitive none)" {{x}}'],
   ["a value next to a value", "printf %s {{x}}{{x}}"],
+  ["text after joined output streams at the end of a quote", "sh -c 'echo hi >&2' 2>/dev/null; v=`true 2>&1`; printf %s {{x}}"],
+  ["text after a pattern that starts with #", "[[ a =~ ^# ]] && true # don't\nprintf %s {{x}}"],
+  ["a script with a formula and a comment", "echo '*($2+1)' {{x}} # weighted"],
 ] as const;
 
 /** The shells do not all accept these, but none may run the value. */
 const NEVER_RUNS = [
-  "v=$(cat <<A\na\nA)\nprintf %s {{x}}",
+  'a=({{x}}); a+=({{x}}); a=([0]={{x}}); printf %s "$a"',
   "cat <(cat <<A\n{{x}}\nA\n)",
   '[[ a == @(b|c) ]] || printf %s "{{x}}" # it\'s',
   'printf %s "$(true $(echo [[); echo \'{{x}}\')" {{x}}',
@@ -70,10 +73,13 @@ const NEVER_RUNS = [
   "cat <<-A\n\t\\\nA\nprintf %s {{x}}",
   "cat <<A\n$(true\nA\n)\nprintf %s {{x}}",
   "printf %s $'{{x}}'",
-  "printf %s $'it\\'s {{x}}' {{x}}",
 ] as const;
 
 const REFUSED = [
+  ["[[ a =~ ( ]] #|a) ]] || echo 'one\ntwo'; printf %s {{x}}", "a ]] in a pattern"],
+  ["printf %s $'it\\'s {{x}}' {{x}}", "a \\' inside $'...'"],
+  ["v=$(cat <<EOF\na\nEOF)\nprintf %s {{x}}", "a ) on the same line"],
+  ["printf %s \"$(cat <<-'EOF'\na\n\tEOF )\" {{x}}", "a ) on the same line"],
   ['printf %s "$(case a in a) printf %s {{x}};; esac)"', "a case inside $(...)"],
   ['echo "$(case a in (a) echo ok;; esac)" {{x}}', "a case inside $(...)"],
   ["printf '%s ' \"$(ca\\\nse a in a) printf '%s ' {{x}};; esac)\"", "a case inside $(...)"],
@@ -93,38 +99,71 @@ const REFUSED = [
   ["true >& {{x}}", ">& and a file name"],
   ['true >&"a{{x}}"', ">& and a file name"],
   ["true >&2{{x}}", ">& and a file name"],
+  ['true >&2"$(printf %s {{x}})"', ">& and a file name"],
+  ['true >&2" $(printf %s {{x}})"', ">& and a file name"],
   ["cat <<A\n$${params.x}\nA", "directly follow a $"],
   ["printf %s $${params.x}", "directly follow a $"],
   ["printf %s $[{{x}}]", "Use $((...)) instead"],
   ["printf %s $\\\n{{x}}", "split by a line break"],
   ["cat <\\\n<A\n{{x}}\nA", "split by a line break"],
   ["cat <<'EOF'\n{{x}}\nEOF", "Remove the quotes, and put a \\ before each $, ` and \\"],
-  ['cat <<"A"B\n{{x}}\nAB', "a quoted end word"],
+  ['f() { printf %s {{x}}; }; sh -c "$(declare -f f); f"', "hands a function to another shell"],
+  ["f() { printf %s {{x}}; }; export -f f; sh -c f", "hands a function to another shell"],
 ] as const;
 
 const INDEX_COMMAND = "a[$(touch ran)]";
+const INDEX_COMMANDS = [INDEX_COMMAND, "[$(touch ran)]=1"];
 const READS_NUMBERS_OR_NAMES = [
   "let {{x}}",
-  "[[ {{x}} -eq 0 ]]",
+  ...["eq", "ne", "lt", "le", "gt", "ge"].map((operator) => `[[ {{x}} -${operator} 0 ]]`),
   "[[ 1 -\\\nle {{x}} ]]",
   "declare -i n={{x}}",
   "typeset -i n; n={{x}}",
+  "declare -i n; n={{x}}",
+  "declare -i -a a=({{x}})",
+  "declare -ia a; a=({{x}})",
+  "declare -ia a; a+=({{x}})",
+  "declare -ia a; a[0]={{x}}",
+  'declare -a a="({{x}})"',
   "n={{x}}; echo $((n+1))",
+  "n={{x}}; echo $[n]",
   "n={{x}}; for ((i=n;i<1;i++)); do true; done",
-  "read {{x}} <<< 1",
-  "unset {{x}}",
-  "declare {{x}}=1",
   "n={{x}}; a[n]=1",
-  "OPTIND={{x}}",
-  "RANDOM={{x}}",
-  "printf -v {{x}} a",
-  "[[ -v {{x}} ]]",
-] as const;
-const ARRAY_INDEXES = [
-  "read 'a[{{x}}]' <<< x",
-  'a[0]=1; unset "a[{{x}}]"',
   "a[{{x}}]=1",
   "a[b[0]+{{x}}]=1",
+  "a=([{{x}}]=1)",
+  "read {{x}} <<< 1",
+  "read 'a[{{x}}]' <<< x",
+  "unset {{x}}",
+  'a[0]=1; unset "a[{{x}}]"',
+  "a=(1 2); unset a\\[{{x}}\\]",
+  "declare {{x}}=1",
+  "wait -n -p {{x}}",
+  "HISTCMD={{x}}",
+  "OPTIND={{x}}",
+  "RANDOM={{x}}",
+  "SRANDOM={{x}}",
+  "printf -v {{x}} a",
+  "[[ (-v {{x}}) ]]",
+];
+
+/** Common scripts with values that look a little like the refused ones. */
+const NOT_REFUSED = [
+  ["printf %s $[1+1] {{x}}", INDEX_COMMAND],
+  ["export N={{x}}", INDEX_COMMAND],
+  ["hosts=({{x}} b); hosts+=({{x}}); c=([0]={{x}})", INDEX_COMMAND],
+  ["[[ {{x}} == a ]]", INDEX_COMMAND],
+  ["curl -d {{x}} example.test", INDEX_COMMAND],
+  ["read -r a b; echo $((a+b)); login {{x}}", "pa$$w0rd["],
+  ["for i in 1 2; do ((i++)); done; grep -E {{x}} a.log", "^web[0-9]+$"],
+  ["grep -v '^#' /etc/hosts | grep -E {{x}}", "web[0-9]+$"],
+  ["/usr/local/bin/tool --read-only --password {{x}} --index 'items[0]'", "$(a)"],
+  ["python3 -c 'print(d[\"{{x}}\"])'", "web-01"],
+  ['curl -s "http://example.test/query?query=rate(requests[{{x}}])"', "5m"],
+  ["declare -A m; m[{{x}}]=1", "web-01"],
+  // A known limit: the value names a variable of the script, and bash then reads the text in that variable as a number.
+  ["y=$(date +%s); n={{x}}; echo $((n+1))", "y"],
+  ["cat > a.py <<EOF\ncfg[\"{{x}}\"] = 1\nEOF", "web-01"],
 ] as const;
 
 const HEREDOC_VALUES = [
@@ -179,12 +218,13 @@ function randomScripts(count: number): [string, string][] {
     () => `[[ a =~ ${pick(["^(a|b)", "[(] #", "( ]] #|a)", "x) #"])} ]] || echo ${word(depth)}`,
     () => `echo a ${pick([">&2", "2>&1", ">&", "<&", ">"])} ${word(0)}`,
     () => `n=$((${list(0)}) )`,
+    () => pick(["f()case a in a) true;; esac", "ca\\\nse a in a) true;; esac", "[[ a =~ ^(#|b) ]]", "[[ a =~ (a<<b) ]]", "x=$(cat <<A\na\nA)", "true >& {{x}}", "a[1<<2]=x"]),
   ])();
   const list = (depth: number): string =>
     command(depth) + pick(["; ", "\n", " && ", " | ", " # it's\n", ";# b) {{x}}\n"]) + command(depth);
   const value = () => Array.from({ length: pick([1, 3, 6]) }, () =>
     pick(["'", '"', ")", "(", "; touch ran; ", "\ntouch ran\n", " # ", "\\", "$(touch ran)", "`touch ran`", "\nE\n", "}", ";;", "esac"])).join("");
-  return Array.from({ length: count }, () => [`${list(2)}\necho {{x}}`, value()]);
+  return Array.from({ length: count }, () => [`${list(2)}\nprintf 'END%s' {{x}}`, value()]);
 }
 
 function run(shell: string, template: string, value: string) {
@@ -238,6 +278,10 @@ it.each([
   expect(resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform: "win32" })).toBe(command);
 });
 
+it.each(REFUSED)("reads %j as plain text on Windows", (template) => {
+  expect(resolveRequiredRunbookTemplate(template, { params: { x: "web-01" } }, { shellQuote: true, shellPlatform: "win32" })).toContain("web-01");
+});
+
 describe("shell refusals", () => {
   it.each(UNREADABLE_DELIMITER)("refuses a value after a heredoc delimiter it cannot read in %j", (template) => {
     expect(() => resolve(template, "\nAB\ntouch ran\n")).toThrow("without a plain delimiter");
@@ -247,25 +291,18 @@ describe("shell refusals", () => {
     for (const value of VALUES) expect(() => resolve(template, value)).toThrow(reason);
   });
 
-  it.each(["010", ...VALUES])("refuses %j in arithmetic", (value) => {
+  it.each(["010", "y", ...VALUES])("refuses %j in arithmetic", (value) => {
     expect(() => resolve("printf %s $(({{x}} + 1))", value)).toThrow("must be a whole number");
     expect(() => resolve("if !(({{x}})); then true; fi", value)).toThrow("must be a whole number");
   });
 
-  it.each(ARRAY_INDEXES)("refuses a value that is not a number in the array index of %j", (template) => {
-    for (const value of ["n", INDEX_COMMAND, ...VALUES]) expect(() => resolve(template, value)).toThrow("must be a whole number");
-    expect(resolve(template, "3")).toBe(template.replace("{{x}}", "3"));
-  });
-
   it.each(READS_NUMBERS_OR_NAMES)("refuses a command in an array index in %j", (template) => {
-    expect(() => resolve(template, INDEX_COMMAND)).toThrow("can build an array index");
+    for (const value of INDEX_COMMANDS) expect(() => resolve(template, value)).toThrow("can build an array index");
     for (const value of ["5", "$5", "a[0]", "^[0-9]+$"]) expect(resolve(template, value)).toContain(`'${value}'`);
   });
 
-  it("allows such a value in a script that reads no numbers or names", () => {
-    for (const template of ["export N={{x}}", "[[ {{x}} == a ]]", "curl -d {{x}} example.test"]) {
-      expect(resolve(template, INDEX_COMMAND)).toContain(`'${INDEX_COMMAND}'`);
-    }
+  it.each(NOT_REFUSED)("allows a harmless value in %j: %j", (template, value) => {
+    expect(resolve(template, value)).toContain(`'${value}'`);
   });
 
   it("refuses an array index and a command that come from different places", () => {
@@ -273,6 +310,12 @@ describe("shell refusals", () => {
     const options = { shellQuote: true, shellPlatform: "posix" } as const;
     expect(() => resolveRequiredRunbookTemplate("n={{x}}{{y}}; echo $((n))", { params }, options)).toThrow("array index");
     expect(() => resolve('n={{x}}; read "a[$n]"', "$(touch ran)")).toThrow("array index");
+    expect(() => resolve("n={{x}}{{x}}; echo $((n))", "(touch ran)]+a[$")).toThrow("array index");
+    for (const x of ["other", "__bs_p1", "1+other"]) {
+      for (const template of ["echo $((n))", "declare -i m; m=$n", "[[ $n -eq 1 ]]"]) {
+        expect(() => resolveRequiredRunbookTemplate(`other={{y}}; n={{x}}; ${template}`, { params: { x, y: INDEX_COMMAND } }, options)).toThrow("array index");
+      }
+    }
   });
 
   it("hides a secure value in the command that is shown", () => {
@@ -295,19 +338,21 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
   });
 
   it.each(NEVER_RUNS)("never runs a value in %j", (template) => {
-    for (const value of VALUES) expect({ value, valueRan: run(shell, template, value).valueRan }).toEqual({ value, valueRan: false });
+    for (const value of [...VALUES, ...INDEX_COMMANDS]) expect({ value, valueRan: run(shell, template, value).valueRan }).toEqual({ value, valueRan: false });
   });
 
-  it("never runs a value in random scripts", () => {
+  it("never runs or changes a value in random scripts", () => {
     let resolved = 0;
-    for (const [template, value] of randomScripts(1000)) {
+    for (const [template, value] of randomScripts(1500)) {
       try {
         resolve(template, value);
       } catch {
         continue;
       }
       resolved += 1;
-      expect({ template, value, valueRan: run(shell, template, value).valueRan }).toEqual({ template, value, valueRan: false });
+      const { stdout, valueRan } = run(shell, template, value);
+      const [, last = value] = stdout.split(/END([^]*)$/);
+      expect({ template, last, valueRan }).toEqual({ template, last: value, valueRan: false });
     }
     expect(resolved).toBeGreaterThan(200);
   }, 60_000);
@@ -323,8 +368,8 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
   it("never runs a value after a raw value with an escaped quote", () => {
     for (const value of VALUES) {
       const context = { params: { r: "$'it\\'s'", x: value }, parameterDefinitions: [{ key: "r", raw: true }] };
-      const script = resolveRequiredRunbookTemplate("printf '%s ' {{r}} {{x}}", context, { shellQuote: true, shellPlatform: "posix" });
-      expect({ value, valueRan: runScript(shell, script).valueRan }).toEqual({ value, valueRan: false });
+      const resolveScript = () => resolveRequiredRunbookTemplate("printf '%s ' {{r}} {{x}}", context, { shellQuote: true, shellPlatform: "posix" });
+      expect(resolveScript).toThrow("a \\' inside $'...'");
     }
   });
 
