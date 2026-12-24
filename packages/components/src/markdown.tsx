@@ -729,11 +729,7 @@ const MARKDOWN_COMPONENTS = {
   a: function MarkdownLink({ href, node: _node, ref: _ref, ...props }) {
     return <a {...props} href={href} target="_blank" rel="noreferrer noopener" />;
   },
-  img: function MarkdownImage({ alt }) {
-    const label = alt?.trim();
-    if (!label) return null;
-    return <span>{label}</span>;
-  },
+  img: ({ alt }) => alt,
   pre: function MarkdownPre({ children, node: _node, ...props }) {
     const { collapsedJsonLabel, renderJsonBlock } = useContext(MarkdownRendererContext);
     const code = getCodeText(children);
