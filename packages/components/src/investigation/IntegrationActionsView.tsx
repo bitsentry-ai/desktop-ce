@@ -5,7 +5,7 @@ import { AlertCircle, FileText, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { customerReportMarker } from "@bitsentry-ce/core/features/plugins";
-import { markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
 import type { IntegrationOperationWithPolicy as IntegrationOperation } from "../services/contracts";
 import { Input } from "../ui/input";
 import { CustomerReportInternalBadge } from "../chat/CustomerReportPanel";
@@ -38,7 +38,7 @@ const REFUSAL_KEYS = new Map<string, string>(Object.entries({
   refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite",
 } satisfies Record<string, string>));
 const ITOP_FACT_KEYS = ["class", "id", "stimulus"] as const;
-const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value);
+const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(markHiddenCharacters(value));
 type Translate = ReturnType<typeof useTranslation>["t"];
 
 interface Change { key: string; value: string }
@@ -128,7 +128,9 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
   const { t } = useTranslation();
   const { canOperate, operatorTitle } = useActionPermissions();
   const row = markHiddenCharacters(stored);
-  const { changes, facts } = summarizeOperation(row);
+  const { changes } = summarizeOperation(stored);
+  const { facts } = summarizeOperation(row);
+  const markName = createNameMarker();
   const awaiting = row.status === "proposed";
   const [reference, setReference] = useState("");
   const trimmedReference = reference.trim();
@@ -148,9 +150,9 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
       <h4 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("incidents.integrationWrites.changes")}</h4>
       {changes.length === 0 && <p className="text-sm text-muted-foreground">{t("incidents.integrationWrites.noChanges")}</p>}
       {changes.length > 0 && <ul className="divide-y divide-border rounded-md border border-border">
-          {changes.map((change) => <li key={change.key} className="px-3 py-2 text-sm">
-            <code className="block break-all text-xs text-muted-foreground">{change.key}</code>
-            <span className="mt-0.5 block whitespace-pre-wrap break-words">{change.value}</span>
+          {changes.map((change, index) => <li key={index} className="px-3 py-2 text-sm">
+            <code className="block break-all text-xs text-muted-foreground">{markName(change.key)}</code>
+            <span className="mt-0.5 block whitespace-pre-wrap break-words">{markHiddenCharacters(change.value)}</span>
           </li>)}
         </ul>}
     </div>
