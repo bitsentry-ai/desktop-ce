@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { type ComponentProps } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -86,6 +86,7 @@ afterEach(() => {
 function createMainProcess(initial: RunbookRecord, others: RunbookRecord[]) {
   let stored = structuredClone(initial);
   const pending: Array<() => void> = [];
+  const deleted: unknown[] = [];
   const ipcInvoke = async <T,>(channel: string, payload?: unknown): Promise<T> => {
     switch (channel) {
       case "runbooks:list":
@@ -117,6 +118,9 @@ function createMainProcess(initial: RunbookRecord, others: RunbookRecord[]) {
           });
         });
       }
+      case "runbooks:delete":
+        deleted.push(payload);
+        return { ok: true } as T;
       case "globals:list":
         return [] as T;
       case "settings:getGeneral":
@@ -128,6 +132,7 @@ function createMainProcess(initial: RunbookRecord, others: RunbookRecord[]) {
   };
   return {
     ipcInvoke,
+    deleted,
     /** Lets every waiting save finish, then lets the page handle the replies. */
     async finishSaves() {
       await act(async () => {
@@ -270,5 +275,36 @@ describe("runbook editor", () => {
     await user.click(screen.getByRole("button", { name: "Delete action" }));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(screen.getByDisplayValue("df -i")).toBeTruthy();
+  });
+
+  it.each([
+    ["the sidebar", "shown", "web\uFFFD01"],
+    ["the sidebar", "without the hidden character", "web01"],
+    ["the editor", "shown", "web\uFFFD01"],
+    ["the editor", "without the hidden character", "web01"],
+  ])("deletes a runbook from %s by its title %s", async (place, _name, typed) => {
+    const user = userEvent.setup();
+    const main = renderEditor({ ...diskCheck, title: "web\u202E01" });
+    if (place === "the editor") await user.click(await screen.findByRole("button", { name: "More runbook actions" }));
+    await user.click(await screen.findByRole(place === "the editor" ? "menuitem" : "button", { name: "Delete runbook" }));
+    const dialog = within(await screen.findByRole(place === "the editor" ? "dialog" : "alertdialog"));
+    const confirm = dialog.getByRole<HTMLButtonElement>("button", { name: "Delete runbook" });
+    expect(dialog.getByText("web\uFFFD01")).toBeTruthy();
+
+    const input = dialog.getByPlaceholderText("web\uFFFD01");
+    fireEvent.change(input, { target: { value: "web1" } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: typed } });
+    await user.click(confirm);
+
+    expect(main.deleted).toEqual([{ id: "rb-1" }]);
+  });
+
+  it("does not delete a runbook with a title of hidden characters while nothing is typed", async () => {
+    const user = userEvent.setup();
+    renderEditor({ ...diskCheck, title: "\u200B" });
+    await user.click(await screen.findByRole("button", { name: "Delete runbook" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Delete runbook" }).disabled).toBe(true);
   });
 });
