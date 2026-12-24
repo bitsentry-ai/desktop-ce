@@ -101,6 +101,24 @@ describe("hidden characters outside approval screens", () => {
     expect(onSelect).toHaveBeenCalledWith(row, true);
   });
 
+  it("marks them in the priority of a ticket without a deadline target", () => {
+    const level = { target: null, startedAt: "2026-12-01T10:00:00.000Z", dueAt: null, metAt: null, met: false };
+    show(<IntegrationSourcesView threadId="thread-1" rows={[{
+      threadId: "thread-1",
+      connectionId: CONNECTION_ID,
+      connectionName: "Prod",
+      resourceType: "ticket",
+      externalId: "42",
+      url: "https://tickets.example/42",
+      title: "Disk full",
+      state: { className: "Incident", status: "new", deadlines: { priority: "Hi\u202Egh", l1: level, l2: level } },
+      observedAt: "2026-12-01T10:00:00.000Z",
+    }]} failed={false} disabled={false} />);
+
+    expect(screen.getAllByText("incidents.integrationResources.deadlines.priority Hi\uFFFDgh")).toHaveLength(3);
+    expect(document.body.innerHTML).not.toContain("\u202E");
+  });
+
   it("marks them in action permissions and saves the stored action", async () => {
     const save = vi.fn(() => Promise.reject(new Error("Not\u202E saved")));
     show(<IntegrationPermissions connectionId={CONNECTION_ID} service={{
