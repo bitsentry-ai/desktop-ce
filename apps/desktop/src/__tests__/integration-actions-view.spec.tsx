@@ -178,6 +178,12 @@ describe('the ticket actions view', () => {
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['na\uFFFDmeweb-01', 'na\uFFFDme\uFFFDweb-02'])
   })
 
+  it('adds a marker to a name in the changes only when two different names look the same', () => {
+    renderView([operation({ input: { fields: { title: 'web-01', 'na\u200Bme': 'web-02' }, title: 'web-03', 'na\u202Eme': 'web-04' } })])
+
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['titleweb-01', 'na\uFFFDmeweb-02', 'titleweb-03', 'na\uFFFDme\uFFFDweb-04'])
+  })
+
   it('marks each hidden character except inside an emoji', () => {
     for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '#\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
       expect(markHiddenCharacters(emoji)).toBe(emoji)
