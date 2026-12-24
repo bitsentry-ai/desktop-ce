@@ -757,6 +757,11 @@ function sanitizeGeminiSchema(
       return value
     }
 
+    const { type } = value
+    if (Array.isArray(type)) {
+      return visit({ ...value, type: type.find((name) => name !== 'null') ?? null, nullable: type.includes('null') }, resolvingReferences)
+    }
+
     const reference = value.$ref
     if (typeof reference === 'string') {
       const siblings = Object.fromEntries(
@@ -768,16 +773,11 @@ function sanitizeGeminiSchema(
 
       const resolved = resolveGeminiSchemaReference(root, reference)
       if (resolved !== undefined) {
-        const nextReferences = new Set(resolvingReferences)
-        nextReferences.add(reference)
         let resolvedWithSiblings = siblings
         if (resolved !== null && typeof resolved === 'object' && !Array.isArray(resolved)) {
           resolvedWithSiblings = { ...resolved, ...siblings }
         }
-        return visit(
-          resolvedWithSiblings,
-          nextReferences,
-        )
+        return visit(resolvedWithSiblings, new Set([...resolvingReferences, reference]))
       }
     }
 
