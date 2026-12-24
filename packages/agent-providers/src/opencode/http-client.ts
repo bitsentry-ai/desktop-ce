@@ -4,6 +4,7 @@ import { ProviderReplyError } from '../process/provider-reply-error.js'
 import {
   asFiniteNumber,
   asNonEmptyString,
+  answerCutError,
   asRecord,
   asString,
   getErrorMessage,
@@ -69,6 +70,7 @@ export interface OpenCode2RunTurnResult {
   output: string
   sessionId: string
   tokenUsage?: ProviderTokenUsage
+  error?: string
   variantUnavailable?: boolean
 }
 
@@ -76,6 +78,8 @@ interface OpenCode2TurnState {
   output: string
   tokenUsage: ProviderTokenUsage | undefined
   finished: boolean
+  error: string | undefined
+  cutError?: string
   turnError: Error | undefined
   variantUnavailable: boolean
   toolNames: Map<string, string>
@@ -437,6 +441,7 @@ export class OpenCode2HttpClient {
       output: '',
       tokenUsage: undefined,
       finished: false,
+      error: 'OpenCode closed the event stream before the turn ended',
       turnError: undefined,
       variantUnavailable: false,
       toolNames: new Map<string, string>(),
@@ -539,7 +544,7 @@ export class OpenCode2HttpClient {
     }
 
     options.onDelta?.({ type: 'status', status: 'completed' })
-    return { output: turnState.output, sessionId, tokenUsage: turnState.tokenUsage }
+    return { output: turnState.output, sessionId, tokenUsage: turnState.tokenUsage, error: turnState.error }
   }
 
   private async consumeSseResponse(
@@ -619,6 +624,7 @@ export class OpenCode2HttpClient {
     switch (event.type) {
       case 'session.execution.succeeded':
       case 'session.idle':
+        turnState.error = turnState.cutError
         return true
       case 'session.execution.failed': {
         const detail = extractErrorDetailFromProperties(event.properties)
@@ -679,6 +685,7 @@ export class OpenCode2HttpClient {
         return true
       }
       case 'session.step.ended': {
+        turnState.cutError = answerCutError(event.properties.finish)
         const usage = extractStepEndedTokenUsage(event.properties)
         if (usage !== undefined) {
           turnState.tokenUsage = usage

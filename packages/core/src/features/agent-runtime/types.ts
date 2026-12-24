@@ -56,6 +56,9 @@ export const NO_LLM_PROVIDER_CONFIGURED_MESSAGE =
 export const AI_PROVIDER_FAILED =
   'The AI provider refused or could not complete this request. Try again. If it still fails, check the provider in Settings, including its sign-in or API key, model and spending limit.'
 
+/** Shown below an answer whose text stops before its end. */
+export const ANSWER_CUT_MESSAGE = 'This answer was cut off before the end. Ask the agent to continue.'
+
 /**
  * Base agent event structure.
  */
@@ -322,6 +325,7 @@ interface ToolEndEvent extends AgentEvent {
 interface FinalEvent extends AgentEvent {
   type: 'final'
   response: string
+  error?: string
   llm?: AgentLlmSelection
   tokenUsage?: {
     inputTokens: number

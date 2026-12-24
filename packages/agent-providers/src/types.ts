@@ -177,6 +177,15 @@ export function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+const ANSWER_CUT =
+  /^(incomplete|failed|abort)$|(^|_)length$|max_(output_)?tokens|context_window|system_resource|error|content.filter|refusal|safety/i
+
+/** An error when the reason a model gave for stopping means that its answer has no end. */
+export function answerCutError(stopReason: unknown): string | undefined {
+  const reason = asString(stopReason)
+  return reason !== undefined && ANSWER_CUT.test(reason) ? `The answer stopped before its end (${reason})` : undefined
+}
+
 export function asFiniteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }

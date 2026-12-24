@@ -443,6 +443,7 @@
   "common.incidents.newRunbookProposal": "新运行手册提案",
   "common.incidents.noChatModelIsConfigured": "未配置聊天模型。",
   "common.incidents.aiProviderFailed": "AI 提供商拒绝了此请求或未能完成。请重试。如果仍然失败，请在“设置”中检查该提供商，包括其登录状态或 API 密钥、模型和支出限额。",
+  "common.incidents.answerCut": "此回答在结束前被截断。请让智能体继续。",
   "common.incidents.noLlmProviderConfigured": "未配置 LLM 提供商。请在设置中配置提供商。",
   "common.incidents.noValidRunbookFound": "未找到有效的运行手册。",
   "common.incidents.openSettings": "打开设置",

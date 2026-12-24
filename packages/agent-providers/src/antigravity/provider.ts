@@ -21,7 +21,6 @@ import {
 import { createIsolatedAntigravityHome } from './create-isolated-antigravity-home.js'
 import { createAssistantTextJoiner } from '../create-assistant-text-joiner.js'
 
-const MAX_OUTPUT_LENGTH = 50_000
 const ANTIGRAVITY_INITIALIZE_TIMEOUT_MS = 15_000
 const ANTIGRAVITY_SETUP_REQUEST_TIMEOUT_MS = 30_000
 const ANTIGRAVITY_MCP_TOOL_CALL_NAME = 'call_mcp_tool'
@@ -114,27 +113,12 @@ function finalizePromptResult(params: {
   output: string
   sessionId: string
   tokenUsage: ProviderTokenUsage | undefined
-  accessLevel: AccessLevel
   options: AntigravityExecutionOptions
 }): ProviderExecutionResult {
-  const { promptResult, output, sessionId, tokenUsage, accessLevel, options } = params
+  const { promptResult, output, sessionId, tokenUsage, options } = params
   if (promptResult.stopReason === 'cancelled' || options.abortController.signal.aborted) {
     options.onDelta?.({ type: 'status', status: 'cancelled' })
     return { output, sessionId, exitCode: -1, tokenUsage }
-  }
-
-  if (promptResult.stopReason !== 'end_turn') {
-    options.debug?.recordAnomaly('antigravity.completed_with_non_end_turn_stop_reason', {
-      provider: 'antigravity',
-      accessLevel,
-      sessionId,
-      stopReason: promptResult.stopReason,
-    })
-  }
-
-  if (promptResult.error !== undefined && output.trim().length === 0) {
-    options.onDelta?.({ type: 'status', status: 'failed' })
-    throw new Error(promptResult.error)
   }
 
   options.onDelta?.({ type: 'status', status: 'completed' })
@@ -172,9 +156,7 @@ export async function executeAntigravity(
   const handleStreamDelta = (delta: ProviderStreamDelta): void => {
     if (delta.type === 'text' && delta.text !== undefined && delta.text.length > 0) {
       const text = textJoiner.join(delta.text)
-      if (output.length < MAX_OUTPUT_LENGTH) {
-        output = (output + text).slice(0, MAX_OUTPUT_LENGTH)
-      }
+      output += text
       options.onDelta?.({ ...delta, text })
       return
     }
@@ -255,7 +237,7 @@ export async function executeAntigravity(
       timeoutMs: null,
     })
 
-    return finalizePromptResult({ promptResult, output, sessionId, tokenUsage, accessLevel, options })
+    return finalizePromptResult({ promptResult, output, sessionId, tokenUsage, options })
   } catch (err: unknown) {
     if (options.abortController.signal.aborted) {
       options.onDelta?.({ type: 'status', status: 'cancelled' })

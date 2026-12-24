@@ -443,6 +443,7 @@
   "common.incidents.newRunbookProposal": "Proposal runbook baru",
   "common.incidents.noChatModelIsConfigured": "Tidak ada model obrolan yang dikonfigurasi.",
   "common.incidents.aiProviderFailed": "Penyedia AI menolak atau tidak dapat menyelesaikan permintaan ini. Coba lagi. Jika masih gagal, periksa penyedia di Pengaturan, termasuk proses masuk atau kunci API, model, dan batas pengeluarannya.",
+  "common.incidents.answerCut": "Jawaban ini terpotong sebelum selesai. Minta agen untuk melanjutkan.",
   "common.incidents.noLlmProviderConfigured": "Penyedia LLM belum dikonfigurasi. Konfigurasikan penyedia di Pengaturan.",
   "common.incidents.noValidRunbookFound": "Tidak ada runbook yang valid ditemukan.",
   "common.incidents.openSettings": "Buka Pengaturan",

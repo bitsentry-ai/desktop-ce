@@ -20,7 +20,7 @@ import {
   type AgentToolResultEnvelope,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
-import { asRecord } from '@bitsentry-ce/agent-providers'
+import { answerCutError, asRecord } from '@bitsentry-ce/agent-providers'
 import { codingAgentsLogger as log } from './logger.js'
 import {
   getCatalogModel,
@@ -224,6 +224,8 @@ export interface ChatResponse {
     contextTokens?: number
     contextLimit?: number
   }
+  /** Why the content has no end. */
+  error?: string
 }
 
 const DEFAULT_MODELS: Record<LlmProviderKey, string> = {
@@ -472,12 +474,14 @@ type OpenAiStreamingDelta = {
 }
 
 type OpenAiStreamingChunk = {
-  choices?: Array<{ delta?: OpenAiStreamingDelta }>
+  choices?: Array<{ delta?: OpenAiStreamingDelta; finish_reason?: string | null }>
+  error?: unknown
   usage?: { prompt_tokens?: number; completion_tokens?: number }
 }
 
 type OpenAiCompletionPayload = {
   choices?: Array<{
+    finish_reason?: string | null
     message?: {
       content?: string | null
       tool_calls?: Array<{
@@ -502,6 +506,7 @@ type OpenAiResponsesPayload = {
     content?: Array<{ type?: string; text?: string }>
   }>
   output_text?: string | null
+  status?: string
   usage?: { input_tokens?: number; output_tokens?: number }
 }
 
@@ -827,6 +832,7 @@ type OpenAiStreamingState = {
   content: string
   tokenUsage: ChatResponse['tokenUsage']
   toolCallsByIndex: Map<number, OpenAiStreamingToolCallFragment>
+  finishReason?: string
 }
 
 export class AgentLlmAdapterService {
@@ -989,7 +995,7 @@ export class AgentLlmAdapterService {
       if (result.tokenUsage !== undefined) {
         input.onDelta?.({ type: 'token_usage', tokenUsage: result.tokenUsage })
       }
-      return { content: result.output, toolCalls: [], toolProtocol, tokenUsage: result.tokenUsage }
+      return { content: result.output, toolCalls: [], toolProtocol, tokenUsage: result.tokenUsage, error: result.error }
     } finally {
       input.signal.removeEventListener('abort', onAbort)
     }
@@ -1133,7 +1139,10 @@ export class AgentLlmAdapterService {
       toolCallsByIndex: new Map(),
     }
     for await (const event of iterateSseEvents(body)) {
-      if (event.data === '[DONE]') break
+      if (event.data === '[DONE]') {
+        state.finishReason ??= 'stop'
+        break
+      }
       this.applyOpenAiStreamEvent(event, state, onDelta, providerKey, model)
     }
     return {
@@ -1141,12 +1150,13 @@ export class AgentLlmAdapterService {
       toolCalls: this.buildOpenAiStreamingToolCalls(state.toolCallsByIndex),
       toolProtocol: 'native_function_calling',
       tokenUsage: state.tokenUsage,
+      error: answerCutError(state.finishReason ?? 'incomplete'),
     }
   }
 
   private applyOpenAiStreamEvent(
     event: SseEvent,
-    state: { content: string; tokenUsage: ChatResponse['tokenUsage']; toolCallsByIndex: Map<number, OpenAiStreamingToolCallFragment> },
+    state: OpenAiStreamingState,
     onDelta: OnDelta | undefined,
     providerKey: LlmProviderKey,
     model: string,
@@ -1166,7 +1176,9 @@ export class AgentLlmAdapterService {
         usage.completion_tokens,
       )
     }
+    if (chunk.error != null) state.finishReason = 'error'
     for (const choice of chunk.choices ?? []) {
+      state.finishReason = choice.finish_reason ?? state.finishReason
       this.applyOpenAiStreamDelta(choice.delta, state, onDelta)
     }
   }
@@ -1234,6 +1246,7 @@ export class AgentLlmAdapterService {
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage(providerKey, model, usage?.prompt_tokens, usage?.completion_tokens),
+      error: answerCutError(data.choices?.[0]?.finish_reason),
     }
   }
 
@@ -1264,6 +1277,7 @@ export class AgentLlmAdapterService {
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage(providerKey, model, data.usage?.input_tokens, data.usage?.output_tokens),
+      error: answerCutError(data.status),
     }
   }
 
@@ -1362,6 +1376,7 @@ export class AgentLlmAdapterService {
         name?: string
         input?: JsonObject
       }>
+      stop_reason?: string | null
       usage?: { input_tokens?: number; output_tokens?: number }
     }
 
@@ -1394,6 +1409,7 @@ export class AgentLlmAdapterService {
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage('anthropic', model, usage?.input_tokens, usage?.output_tokens),
+      error: answerCutError(data.stop_reason),
     }
   }
 
@@ -1480,6 +1496,7 @@ export class AgentLlmAdapterService {
 
     const data = await response.json() as {
       candidates?: Array<{
+        finishReason?: string
         content?: {
           parts?: Array<{
             text?: string
@@ -1488,6 +1505,7 @@ export class AgentLlmAdapterService {
           }>
         }
       }>
+      promptFeedback?: { blockReason?: string }
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }
     }
 
@@ -1509,11 +1527,14 @@ export class AgentLlmAdapterService {
     }
 
     const meta = data.usageMetadata
+    const finishReason = data.candidates?.[0]?.finishReason ?? data.promptFeedback?.blockReason
     return {
       content,
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage('gemini', model, meta?.promptTokenCount, meta?.candidatesTokenCount),
+      // Gemini has many reasons for a cut and only one for a complete answer.
+      error: (finishReason ?? 'STOP') === 'STOP' ? undefined : finishReason,
     }
   }
 }

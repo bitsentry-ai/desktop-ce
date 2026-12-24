@@ -16,6 +16,7 @@ import { createProcessPool } from '../process/process-pool.js'
 import { ProviderReplyError } from '../process/provider-reply-error.js'
 import { sanitizeStderrTail } from '../process/stderr.js'
 import {
+  answerCutError,
   asFiniteNumber,
   asNonEmptyString,
   asRecord,
@@ -68,7 +69,6 @@ export interface OpenCodeExecutionOptions {
   debug?: ProviderDebugRecorder
 }
 
-const MAX_OUTPUT_LENGTH = 50_000
 const MAX_STDERR_LENGTH = 5_000
 const OPENCODE_SERVER_START_TIMEOUT_MS = 30_000
 const OPENCODE_SQLITE_LOCK_RETRIES = 3
@@ -78,11 +78,10 @@ type OpenCodeAssistantDelta = { type: 'text' | 'reasoning'; text: string; partId
 
 interface OpenCodeExecutionState {
   output: string
-  sawStdout: boolean
-  nonJsonStdout: string
   parsedJsonLineCount: number
   stderr: string
   jsonErrorMessage?: string
+  error?: string
   sessionId?: string
   tokenUsage?: ProviderTokenUsage
   previousTextByPartId: Map<string, string>
@@ -413,15 +412,7 @@ function finalizeOpenCodeResult(
     throw new FailureError(`${failure}: ${getOpenCodeFailureDetail(state)}`)
   }
 
-  if (state.output.trim().length === 0 && state.parsedJsonLineCount === 0 && state.sawStdout) {
-    state.output = state.nonJsonStdout.trim().slice(0, MAX_OUTPUT_LENGTH)
-    options.debug?.recordAnomaly('opencode.completed_without_stream_deltas', {
-      provider: 'opencode',
-      accessLevel,
-      sessionId: state.sessionId ?? null,
-      finalTextLength: state.output.length,
-    })
-  } else if (state.output.trim().length === 0 && state.parsedJsonLineCount > 0) {
+  if (state.output.trim().length === 0 && state.parsedJsonLineCount > 0) {
     options.debug?.recordAnomaly('opencode.completed_without_text_events', {
       provider: 'opencode',
       accessLevel,
@@ -436,6 +427,7 @@ function finalizeOpenCodeResult(
     sessionId: state.sessionId,
     exitCode: exitCode ?? undefined,
     tokenUsage: state.tokenUsage,
+    error: state.jsonErrorMessage === undefined ? state.error : 'OpenCode reported an error',
   }
 }
 
@@ -450,8 +442,6 @@ async function runOpenCodeProcess(
   const child = createOpenCodeProcess(binaryPath, args, cwd, env)
   const state: OpenCodeExecutionState = {
     output: '',
-    sawStdout: false,
-    nonJsonStdout: '',
     parsedJsonLineCount: 0,
     stderr: '',
     previousTextByPartId: new Map<string, string>(),
@@ -460,9 +450,9 @@ async function runOpenCodeProcess(
 
   const textJoiner = createAssistantTextJoiner()
   const appendOutput: AppendOpenCodeOutput = (rawText, partId) => {
-    if (rawText.length === 0 || state.output.length >= MAX_OUTPUT_LENGTH) return
+    if (rawText.length === 0) return
     const text = textJoiner.join(rawText, partId)
-    state.output = (state.output + text).slice(0, MAX_OUTPUT_LENGTH)
+    state.output += text
     options.onDelta?.({ type: 'text', text })
   }
 
@@ -471,7 +461,6 @@ async function runOpenCodeProcess(
     if (state.wasAborted) return
     const trimmed = line.trim()
     if (trimmed.length === 0) return
-    state.sawStdout = true
     try {
       const parsed = JSON.parse(trimmed) as unknown
       state.parsedJsonLineCount += 1
@@ -481,6 +470,8 @@ async function runOpenCodeProcess(
         state.tokenUsage = nextUsage
         options.onDelta?.({ type: 'token_usage', tokenUsage: nextUsage })
       }
+      const record = asRecord(parsed)
+      if (record?.type === 'step_finish') state.error = answerCutError(asRecord(record.part)?.reason)
       const errMsg = extractOpenCodeErrorMessage(parsed)
       if (errMsg !== undefined) {
         state.jsonErrorMessage =
@@ -500,7 +491,6 @@ async function runOpenCodeProcess(
         })
       }
     } catch {
-      if (state.nonJsonStdout.length < MAX_OUTPUT_LENGTH) state.nonJsonStdout += `${line}\n`
       appendOutput(`${line}\n`)
     }
   })
@@ -708,6 +698,7 @@ async function runOpenCode2OverHttp(
     output: result.output,
     sessionId: result.sessionId,
     tokenUsage: result.tokenUsage,
+    error: result.error,
     exitCode: options.abortController.signal.aborted ? -1 : 0,
   }
 }

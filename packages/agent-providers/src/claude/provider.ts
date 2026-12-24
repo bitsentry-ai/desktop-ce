@@ -16,6 +16,7 @@ import {
   isWindowsCmdShim,
 } from '../process/windows-cmd.js'
 import {
+  answerCutError,
   asFiniteNumber,
   asRecord,
   asString,
@@ -147,6 +148,7 @@ interface ClaudeCodeSessionState {
   tokenUsage: ProviderTokenUsage | undefined
   lastAssistantTokenUsage: ProviderTokenUsage | undefined
   toolNamesById: Map<string, string>
+  error?: string
 }
 
 export function normalizeClaudeEffort(effort: string | undefined): ClaudeCodeEffortLevel | undefined {
@@ -579,6 +581,7 @@ function handleResultMessage(
     if (resultOutput !== undefined && resultOutput.length > 0 && state.output.length === 0) {
       state.output = resultOutput
     }
+    state.error = answerCutError(msg.stop_reason)
     applyTokenUsage(state, asRecord(msg.usage))
     restoreLastAssistantTokenUsage(state)
     onDelta?.({ type: 'status', status: 'completed' })
@@ -883,5 +886,6 @@ export async function executeClaudeCode(
     sessionId: state.sessionId,
     resumeCursor: state.resumeCursor,
     tokenUsage: state.tokenUsage,
+    error: state.error,
   }
 }

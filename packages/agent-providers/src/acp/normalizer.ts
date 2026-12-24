@@ -7,26 +7,17 @@ import type {
 } from './types.js'
 
 const MAX_TOOL_CALL_IDENTITIES = 256
-const MAX_CONTENT_TEXT_CHARS = 65_536
 const TEXTY_TOOL_CONTENT_TYPES = new Set(['content', 'text', 'markdown', 'stdout', 'stderr'])
-
-function capString(value: string): string {
-  return value.length > MAX_CONTENT_TEXT_CHARS ? value.slice(0, MAX_CONTENT_TEXT_CHARS) : value
-}
 
 function extractTypedText(record: JsonObject): string | undefined {
   if (typeof record.text !== 'string') return undefined
-  if (record.type === 'text') return capString(record.text)
-  if (typeof record.type === 'string' && TEXTY_TOOL_CONTENT_TYPES.has(record.type)) {
-    return capString(record.text)
-  }
-  return undefined
+  return typeof record.type === 'string' && TEXTY_TOOL_CONTENT_TYPES.has(record.type) ? record.text : undefined
 }
 
 function extractSpecialContentText(record: JsonObject): string | undefined {
   if (record.type === 'diff') {
     const patch = asString(record.patch)
-    if (patch !== undefined) return capString(patch)
+    if (patch !== undefined) return patch
     const filePath = asString(record.path)
     return filePath === undefined ? undefined : `diff: ${filePath}`
   }
@@ -43,13 +34,13 @@ function extractSpecialContentText(record: JsonObject): string | undefined {
     return `[ACP ${record.type} (${mime})]`
   }
   const resource = asRecord(record.resource)
-  if (typeof resource?.text === 'string') return capString(resource.text)
+  if (typeof resource?.text === 'string') return resource.text
   return undefined
 }
 
 export function extractAcpContentText(value: unknown): string | undefined {
   if (typeof value === 'string') {
-    return value.length > 0 ? capString(value) : undefined
+    return value.length > 0 ? value : undefined
   }
   const record = asRecord(value)
   if (record === undefined) return undefined
