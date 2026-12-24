@@ -140,8 +140,8 @@ test('artifact verification refuses anything but a Developer ID signature before
   assert.equal(signed.status, 0);
   assert.equal(signed.sums, 'sums\n');
   for (const [codesign, message] of [
-    ['TeamIdentifier=not set\\nAuthority=Developer ID Application: X\\n', /ad-hoc or unsigned nightly/],
-    ['Signature=adhoc\\n', /ad-hoc or unsigned nightly/],
+    ['TeamIdentifier=not set\\nAuthority=Developer ID Application: X\\n', /ad-hoc or unsigned macOS app/],
+    ['Signature=adhoc\\n', /ad-hoc or unsigned macOS app/],
     ['TeamIdentifier=ABCDE12345\\nAuthority=Apple Development: X\\n', /non-Developer-ID macOS artifact/],
   ]) {
     const result = verify(codesign);

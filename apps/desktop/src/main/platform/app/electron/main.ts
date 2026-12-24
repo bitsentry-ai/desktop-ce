@@ -155,6 +155,7 @@ const RUNBOOKS_CHANGED_EVENT_CHANNEL = 'bitsentry:runbooks:changed'
 let rendererReadyForEvents = false
 let rendererReadyPromise: Promise<void> | null = null
 let resolveRendererReady: (() => void) | null = null
+if (app.isPackaged) delete process.env.ELECTRON_RENDERER_URL
 const desktopShell = createDesktopElectronShell({
   app,
   appName: APP_NAME,

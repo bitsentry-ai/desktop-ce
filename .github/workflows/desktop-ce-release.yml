@@ -181,9 +181,7 @@ jobs:
 
       - name: Verify CE macOS artifact
         working-directory: ./apps/desktop
-        env:
-          DESKTOP_SKIP_SIGNATURE_CHECK: ${{ github.event.inputs.skip_notarize }}
-        run: bash scripts/verify-macos-artifact.sh "${{ matrix.app_path }}"
+        run: bash ../../scripts/release/verify-developer-id.sh "${{ matrix.app_path }}"
 
       - name: Prepare CE updater manifest
         if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'

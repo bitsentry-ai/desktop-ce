@@ -29,12 +29,13 @@ function run(script, args, env, { cwd = '', nodeFailsOn = '', files = {} } = {})
   mkdirSync(bin);
   mkdirSync(path.join(root, 'apps/desktop/scripts'), { recursive: true });
   cpSync(path.join(repoRoot, 'scripts/release'), path.join(root, 'scripts/release'), { recursive: true });
-  for (const helper of ['create-ci-builder-config.sh', 'normalize-ce-builder-config.sh']) {
+  for (const helper of ['create-ci-builder-config.sh', 'normalize-ce-builder-config.sh', 'verify-macos-artifact.sh']) {
     writeFileSync(path.join(root, 'apps/desktop/scripts', helper), `printf '%s' "${helper}" >> "$CALL_LOG"; for a in "$@"; do printf ' %s' "$a" >> "$CALL_LOG"; done; printf '\\n' >> "$CALL_LOG"\n`);
   }
   stub(bin, 'node', nodeFailsOn ? `case "$1" in *${nodeFailsOn}) exit 3;; esac` : '');
   stub(bin, 'npx', `printf 'signing after_sign=%s apple_id=%s apple_password=%s team=%s update_url=%s artifact=%s\\n' "$DESKTOP_ENABLE_AFTER_SIGN" "\${APPLE_ID-unset}" "\${APPLE_APP_PASSWORD-unset}" "\${APPLE_TEAM_ID-unset}" "$DESKTOP_UPDATE_BASE_URL" "$DESKTOP_ARTIFACT_NAME" >> "$CALL_LOG"`);
   stub(bin, 'gh', GH_STUB);
+  stub(bin, 'codesign', `printf '%b' "$CODESIGN_OUT" >&2`);
   stub(bin, 'aws', `printf 'checksums=%s/%s\\n' "$AWS_REQUEST_CHECKSUM_CALCULATION" "$AWS_RESPONSE_CHECKSUM_VALIDATION" >> "$CALL_LOG"`);
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -101,13 +102,16 @@ test('metadata refuses stable releases off main and malformed versions', () => {
   assert.match(malformed.stderr, /Invalid CE release version: 1\.2/);
 });
 
-const signing = (skip) =>
+const signing = (skip, env = {}) =>
   run('../../scripts/release/package-ce-macos.sh', ['arm64', 'aarch64', 'arm64'], {
     ARTIFACT_BASE_URL: 'https://downloads.example/desktop-ce/beta/main',
     SKIP_NOTARIZE_INPUT: skip,
     APPLE_ID: 'id',
     APPLE_APP_PASSWORD: 'password',
     APPLE_TEAM_ID: 'team',
+    CSC_LINK: 'link',
+    CSC_KEY_PASSWORD: 'kpw',
+    ...env,
   }, { cwd: 'apps/desktop' });
 
 test('macOS packaging drops Apple credentials and the afterSign hook only when notarization is skipped', () => {
@@ -119,6 +123,33 @@ test('macOS packaging drops Apple credentials and the afterSign hook only when n
   ]);
   for (const notarize of ['false', '']) {
     assert.match(signing(notarize).calls.at(-1), /^signing after_sign=true apple_id=id apple_password=password team=team /);
+  }
+});
+
+test('macOS packaging refuses to build without the signing secrets', () => {
+  for (const missing of [{ CSC_LINK: '' }, { CSC_KEY_PASSWORD: '' }]) {
+    const result = signing('true', missing);
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.calls, []);
+    assert.match(result.stderr, /Missing macOS signing secret/);
+  }
+});
+
+test('macOS verification accepts only a Developer ID signature, also when notarization is skipped', () => {
+  const verifySignature = (codesign) =>
+    run('../../scripts/release/verify-developer-id.sh', ['BitSentry-Desktop.app'], {
+      CODESIGN_OUT: codesign,
+      DESKTOP_SKIP_SIGNATURE_CHECK: 'true',
+    }, { cwd: 'apps/desktop' });
+  const signed = verifySignature('Authority=Developer ID Application: Example (ABCDE12345)\\nTeamIdentifier=ABCDE12345\\n');
+  assert.equal(signed.status, 0, signed.stderr);
+  for (const [codesign, message] of [
+    ['Signature=adhoc\\nTeamIdentifier=not set\\n', /ad-hoc or unsigned macOS app/],
+    ['Authority=Apple Development: X\\nTeamIdentifier=ABCDE12345\\n', /non-Developer-ID macOS artifact/],
+  ]) {
+    const result = verifySignature(codesign);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, message);
   }
 });
 
