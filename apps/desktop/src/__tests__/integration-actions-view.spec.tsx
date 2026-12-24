@@ -190,6 +190,23 @@ describe('the ticket actions view', () => {
     expect(screen.getByRole('listitem').textContent).toBe('host{"na\uFFFDme":"web-01","na\uFFFDme\uFFFD":"web-02"}')
   })
 
+  it('keeps names apart across the records of a list when only a hidden character differs', () => {
+    renderView([operation({ input: { hosts: [{ 'na\u200Bme': 'web-01' }, { 'na\u202Eme': 'web-02' }] } })])
+
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('hosts[{"na\uFFFDme":"web-01"},{"na\uFFFDme\uFFFD":"web-02"}]')
+    expect(screen.getByTitle('na\uFFFDme').nextSibling?.textContent).toBe('web-01')
+    expect(screen.getByTitle('na\uFFFDme\uFFFD').nextSibling?.textContent).toBe('web-02')
+  })
+
+  it('marks characters that a JSON text in the request holds as escapes', () => {
+    const report = `{"summary":"${'a'.repeat(160)}","na\\u202Eme":"web-01","note":"\\u200Bhidden"}`
+    renderView([operation({ status: 'succeeded', input: { report } })])
+
+    fireEvent.click(screen.getByText('common.structured.fields'))
+    expect(screen.getByTitle('na\uFFFDme')).toBeTruthy()
+    expect(screen.getByText('\uFFFDhidden')).toBeTruthy()
+  })
+
   it('marks each hidden character except inside an emoji', () => {
     for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '#\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
       expect(markHiddenCharacters(emoji)).toBe(emoji)
@@ -202,6 +219,8 @@ describe('the ticket actions view', () => {
     expect(markHiddenCharacters('a\u200D\u{1F4BB}\uFE0F')).toBe('a\uFFFD\u{1F4BB}\uFE0F')
     expect(markHiddenCharacters('\u2705\uFE0F\uFE0F')).toBe('\u2705\uFE0F\uFFFD')
     expect(markHiddenCharacters('\u{1F469}\u200D\u{1F4BB}\u200D')).toBe('\u{1F469}\u200D\u{1F4BB}\uFFFD')
+    expect(markHiddenCharacters('web\u{1F02C}01')).toBe('web\uFFFD01')
+    expect(markHiddenCharacters('\u{1F469}\u200D\u{1F02C}')).toBe('\u{1F469}\uFFFD\uFFFD')
     expect(markHiddenCharacters(undefined)).toBeUndefined()
   })
 

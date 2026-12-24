@@ -1,6 +1,6 @@
 /** Whole emoji first, so that only the hidden characters outside them are captured. */
 const EMOJI_OR_HIDDEN =
-  /\p{Extended_Pictographic}[\uFE0E\uFE0F\p{Emoji_Modifier}]?(?:\u200D(?=\p{Extended_Pictographic}))?|[\d#*]\uFE0F\u20E3|((?![\t\n\r])[\p{C}\p{Default_Ignorable_Code_Point}])/gu;
+  /(?!\p{C})\p{Extended_Pictographic}[\uFE0E\uFE0F\p{Emoji_Modifier}]?(?:\u200D(?=(?!\p{C})\p{Extended_Pictographic}))?|[\d#*]\uFE0F\u20E3|([^\P{C}\t\n\r]|\p{Default_Ignorable_Code_Point})/gu;
 
 const mark = (text: string): string =>
   text.replace(EMOJI_OR_HIDDEN, (match, hidden?: string) => (hidden === undefined ? match : "\uFFFD"));
@@ -22,10 +22,10 @@ export function createNameMarker(): (name: string) => string {
  */
 export function markHiddenCharacters<T>(value: T): T {
   if (value === undefined) return value;
+  const markName = createNameMarker();
   return JSON.parse(JSON.stringify(value), (_key, entry: unknown) => {
     if (typeof entry === "string") return mark(entry);
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return entry;
-    const markName = createNameMarker();
     return Object.fromEntries(Object.entries(entry).map(([key, item]) => [markName(key), item]));
   }) as T;
 }
