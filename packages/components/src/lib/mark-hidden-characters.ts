@@ -1,6 +1,6 @@
 /** Whole emoji first, so that only the hidden characters outside them are captured. */
 const EMOJI_OR_HIDDEN =
-  /\p{Extended_Pictographic}\p{Emoji_Modifier}?[\uFE0E\uFE0F]?(?:\u200D(?=\p{Extended_Pictographic}))?|[\d#*]\uFE0F\u20E3|((?![\t\n\r])[\p{C}\p{Default_Ignorable_Code_Point}])/gu;
+  /\p{Extended_Pictographic}[\uFE0E\uFE0F\p{Emoji_Modifier}]?(?:\u200D(?=\p{Extended_Pictographic}))?|[\d#*]\uFE0F\u20E3|((?![\t\n\r])[\p{C}\p{Default_Ignorable_Code_Point}])/gu;
 
 const mark = (text: string): string =>
   text.replace(EMOJI_OR_HIDDEN, (match, hidden?: string) => (hidden === undefined ? match : "\uFFFD"));
