@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { wrapUntrustedPromptData } from '@bitsentry-ce/core/shared/untrusted-prompt-data'
 import {
   AgentRuntimeService,
   type AgentRuntimeLlmAdapter,
@@ -74,7 +75,7 @@ describe('AgentRuntimeService incident restore', () => {
       { role: 'user', content: 'Why is api-1 returning 502?' },
       { role: 'assistant', content: 'Disk is full on /var' },
       { role: 'user', content: 'Which directory?' },
-      { role: 'assistant', content: 'Tool calls in this turn:\n- execute_shell_command() [failed]: Interrupted before the response finished.\n\nChecking' },
+      { role: 'assistant', content: `Tool calls in this turn:\n- execute_shell_command() [failed]:\n${wrapUntrustedPromptData('Interrupted before the response finished.')}\n\nChecking` },
       { role: 'user', content: 'What next?' },
     ])
   })
