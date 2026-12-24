@@ -15,6 +15,7 @@ import type {
   PluginDescriptor,
   RunbookLlmProviderKey,
 } from "../../services/contracts";
+import { LLM_PROVIDER_META } from "../../services/llm-provider-meta";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
 import { useDesktopProviderConfigs, type DesktopProviderConfigMap } from "../useDesktopProviderConfigs";
 
@@ -38,31 +39,6 @@ function providerModelIds(provider: LLMProviderDto): string[] {
 }
 
 function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
-  const displayNames = new Map<string, string>(Object.entries({
-    groq: "Groq",
-    kilocode: "KiloCode",
-    openai: "OpenAI",
-    anthropic: "Anthropic",
-    gemini: "Gemini",
-    openrouter: "OpenRouter",
-    claude_code: "Claude Code",
-    codex: "Codex",
-    opencode: "OpenCode",
-    antigravity: "Antigravity",
-  } satisfies Record<string, string>));
-  const providerTypes = new Map<string, LLMProviderDto["providerType"]>(Object.entries({
-    groq: "third_party",
-    kilocode: "third_party",
-    openai: "research_lab",
-    anthropic: "research_lab",
-    gemini: "research_lab",
-    openrouter: "third_party",
-    claude_code: "research_lab",
-    codex: "research_lab",
-    opencode: "research_lab",
-    antigravity: "research_lab",
-  } satisfies Record<string, LLMProviderDto["providerType"]>));
-
   return Object.entries(providers).map(([providerKey, config]) => {
     let model: string | null = null;
     if (config.model !== null && config.model.length > 0) {
@@ -77,8 +53,8 @@ function toLlmProviders(providers: DesktopProviderConfigMap): LLMProviderDto[] {
     return {
       id: providerKey,
       providerKey: catalogProviderKey ?? "openai_compatible",
-      displayName: displayNames.get(providerKey) ?? providerKey,
-      providerType: providerTypes.get(providerKey) ?? "third_party",
+      displayName: LLM_PROVIDER_META.get(providerKey)?.displayName ?? providerKey,
+      providerType: LLM_PROVIDER_META.get(providerKey)?.providerType ?? "third_party",
       baseUrl: config.baseUrl,
       hasApiKey: config.hasApiKey,
       isConfigured: config.hasApiKey,
