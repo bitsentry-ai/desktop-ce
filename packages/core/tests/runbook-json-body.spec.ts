@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunbookExecutionService } from "../src/features/runbooks/desktop-runbook-execution.service";
 import type { RunbookActionRecord } from "../src/features/runbooks/desktop-runbook.types";
+import { resolveRequiredRunbookTemplate } from "../src/features/runbooks/resolver";
 
 const PAYLOAD = 'x", "admin": true, "y": "';
 
@@ -62,6 +63,17 @@ describe("values in a JSON request body", () => {
     const { sent, shown } = await send({ body: '{"value": {{x}}}' }, { x });
     expect(sent).toBe(0);
     expect(shown).toContain("The value for params.x must be a JSON number, true, false or null");
+  });
+
+  it.each([PAYLOAD, "42", 42, false, { host: PAYLOAD }, [PAYLOAD, 1]])("sends the structured step output %j outside quotes as JSON", (name) => {
+    const steps = [{ order: 0, status: "completed", structuredOutput: { name } }];
+    const body = resolveRequiredRunbookTemplate('{"name": ${steps.0.structuredOutput.name}, "end": 1}', { steps }, { jsonBody: true });
+    expect(JSON.parse(body)).toEqual({ name, end: 1 });
+  });
+
+  it("refuses the text output of a step outside quotes", () => {
+    const steps = [{ order: 0, status: "completed", output: '{"admin": true}' }];
+    expect(() => resolveRequiredRunbookTemplate('{"name": ${steps.0.output}}', { steps }, { jsonBody: true })).toThrow("must be a JSON number");
   });
 
   it("refuses a value right after a backslash", async () => {

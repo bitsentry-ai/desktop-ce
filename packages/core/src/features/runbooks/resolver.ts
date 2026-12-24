@@ -70,6 +70,8 @@ export interface TemplateResolutionResult {
 interface LookupResult {
   resolved: boolean;
   value?: string;
+  /** The value as JSON, when it comes from structured output. */
+  json?: string;
   secure: boolean;
   raw?: boolean;
   fromDefaultValue?: boolean;
@@ -187,11 +189,12 @@ export function isJsonBodyTemplate(template: string, contentType?: string | null
   return /json/i.test(contentType ?? "") || /^\s*(?:\{(?!\{)|\[(?!\s*[A-Za-z]))/.test(template);
 }
 
-function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean): string {
+function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
   if (wasEscaped) {
     throw new ShellParameterRefusal(`The value for ${reference} cannot directly follow a \\ in a JSON body.`);
   }
   if (currentShellFrame(state).quote === "double") return JSON.stringify(value).slice(1, -1);
+  if (json !== undefined) return json;
   const literal = value.trim();
   if (!["true", "false", "null"].includes(literal) && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
     throw new ShellParameterRefusal(`The value for ${reference} must be a JSON number, true, false or null, because its placeholder is not in quotes. Put the placeholder in quotes to send text.`);
@@ -236,11 +239,11 @@ function shellVariableFor(state: ShellQuoteTracker, reference: string, value: st
   return name;
 }
 
-function shellQuoteForContext(value: string, reference: string, state: ShellQuoteTracker): string {
+function shellQuoteForContext(value: string, reference: string, state: ShellQuoteTracker, json?: string): string {
   const frame = currentShellFrame(state);
   const wasEscaped = state.escaped;
   state.escaped = false;
-  if (state.platform === "json") return escapeJsonValue(value, reference, state, wasEscaped);
+  if (state.platform === "json") return escapeJsonValue(value, reference, state, wasEscaped, json);
   if (state.platform === "win32") return escapeWindowsCmdValue(value, state, wasEscaped);
   if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
   state.atWordStart = false;
@@ -635,7 +638,7 @@ export class TemplateResolver {
         }
       }
       if (quoteRules !== null && lookup.raw !== true && !hasSecurePlaceholder) {
-        return shellQuoteForContext(rawValue, reference, quoteTracker);
+        return shellQuoteForContext(rawValue, reference, quoteTracker, lookup.json);
       }
       return quoteRules === null ? rawValue : advanceQuoteStateOverText(quoteTracker, rawValue);
     };
@@ -887,11 +890,12 @@ export class TemplateResolver {
 
     const scalarValue = stringifyTemplateValue(value);
 
-    return this.lookupScalarValue({
+    const lookup = this.lookupScalarValue({
       value: scalarValue,
       secure: false,
       missingReference: reference,
     });
+    return valuePath[0] === "structuredOutput" ? { ...lookup, json: JSON.stringify(value) } : lookup;
   }
 
   private lookupScalarValue(input: {
