@@ -52,18 +52,20 @@ interface Approval { id: string; closeRequested: boolean; reference: string | un
 function fakeServer(initial: IntegrationOperation[], options: { refuse?: string; currentUserId?: number } = {}) {
   let rows = initial
   const approvals: Approval[] = []
+  const requested: string[] = []
   const settle = (id: string, status: IntegrationOperation['status']) => { rows = rows.map((row) => row.id === id ? { ...row, status } : row) }
   const port: IntegrationOperationsPort = {
     currentUserId: options.currentUserId,
     list: async () => rows,
     approve: async (_threadId, id, closeRequested, reference) => {
+      requested.push(id)
       if (options.refuse !== undefined) throw new Error(options.refuse)
       approvals.push({ id, closeRequested, reference })
       settle(id, 'succeeded')
     },
     cancel: async (_threadId, id) => { settle(id, 'cancelled') },
   }
-  return { port, approvals, statuses: () => Object.fromEntries(rows.map((row) => [row.id, row.status])) }
+  return { port, approvals, requested, statuses: () => Object.fromEntries(rows.map((row) => [row.id, row.status])) }
 }
 
 /** Holds the rows the way the rail does: a decision refreshes them from the port. */
@@ -136,6 +138,29 @@ describe('the ticket actions view', () => {
     renderView([operation({ ticketOperation: 'public_log', publicUpdate: true })])
 
     expect(within(proposal('public_log')).getByRole('note').textContent).toBe(label('public'))
+  })
+
+  it('shows a request without its hidden characters and approves the stored one', async () => {
+    const row = operation({
+      id: 'stored\u200B-id',
+      connectionName: 'Itop\u202E Bitsentry',
+      actionId: 'create\u200B_object',
+      ticketOperation: undefined,
+      target: 'https://itop\u202E.example/rest',
+      input: { class: 'User\u200BRequest', fields: { title: 'Restart\u202E web\u200B server', 'ti\u200Btle': 'Delete web server' } },
+      customerReport: { id: 'report-1', channel: 'email', sender: 'ops\u202E@example.com', subject: 'Site\u200B down', receivedAt: null, timeZone: 'UTC', submittedBy: 'Agent\u200B one' },
+    })
+    const server = renderView([row], { refuse: 'Connection\u202E changed.' })
+
+    expect(document.body.innerHTML).not.toMatch(/[\u200B\u202E]/)
+    const region = screen.getByRole('region', { name: 'create_object' })
+    for (const value of ['Itop Bitsentry', 'https://itop.example/rest', 'UserRequest', 'Restart web server', 'Delete web server', 'ops@example.com', 'Site down', 'Agent one']) {
+      expect(within(region).getAllByText(value).length).toBeGreaterThan(0)
+    }
+
+    fireEvent.click(approveButton())
+    expect((await screen.findByRole('alert')).textContent).toBe('Connection changed.')
+    expect(server.requested).toEqual(['stored\u200B-id'])
   })
 
   it('offers no decision on a request with an unknown outcome and never shows it as a success', () => {

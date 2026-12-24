@@ -1,4 +1,5 @@
 import type { JsonObject } from "../../shared/json";
+import { withoutHiddenCharacters } from "../../shared/without-hidden-characters";
 import { telemetryActionConfigWithCliSchema } from "./runbooks.schemas";
 import type {
   RunbookActionParameter,
@@ -472,12 +473,6 @@ function createAuthoringId(): string {
   }
 
   throw new Error("Secure random values are required to create an authoring proposal id");
-}
-
-const HIDDEN_CHARACTERS = /(?![\uFE0F\u200C\u200D])\p{Default_Ignorable_Code_Point}/gu;
-
-function withoutHiddenCharacters<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value).replace(HIDDEN_CHARACTERS, "")) as T;
 }
 
 function cloneRunbook(runbook: RunbookRecord): MutableRunbook {
