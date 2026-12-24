@@ -12,6 +12,7 @@ import {
   Trash2,
   Upload,
 } from "../../icons";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
 import {
@@ -256,6 +257,7 @@ function DescriptionField({
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const showPreview = !editing && value.length > 0;
+  const shown = markHiddenCharacters(value);
 
   const previewRef = useCallback((mirror: HTMLSpanElement | null) => {
     if (mirror === null) return;
@@ -279,16 +281,16 @@ function DescriptionField({
         <div className="relative">
           <p
             aria-hidden="true"
-            title={expanded ? undefined : value}
+            title={expanded ? undefined : shown}
             onClick={() => { ref.current?.focus(); }}
             className={cn(
               "max-w-[48rem] cursor-text break-words text-sm leading-5 text-muted-foreground",
               !expanded && "line-clamp-2 max-sm:line-clamp-1",
             )}
           >
-            {value}
+            {shown}
           </p>
-          <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{value}</span>
+          <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{shown}</span>
           {!expanded && clamped && (
             <button
               type="button"
@@ -356,6 +358,7 @@ export function RunbookEditorHeader({
   const runbookPermissions = useRunbookPermissions();
   const writeDisabledTitle = runbookPermissions.canWrite ? undefined : (runbookPermissions.writeTitle ?? "");
   const readOnly = !runbookPermissions.canWrite;
+  const [editingTitle, setEditingTitle] = useState(false);
   const hasMetaIssue = metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
 
   return (
@@ -368,10 +371,11 @@ export function RunbookEditorHeader({
           <div className="min-w-0 flex-1">
             <AutoGrowTextarea
               rows={1}
-              value={runbook.title}
+              value={editingTitle && !readOnly ? runbook.title : markHiddenCharacters(runbook.title)}
+              onFocus={() => { setEditingTitle(true); }}
               onChange={(event) => { onTitleChange(singleLine(event.target.value)); }}
               onKeyDown={preventLineBreak}
-              onBlur={onTitleBlur}
+              onBlur={() => { setEditingTitle(false); onTitleBlur(); }}
               readOnly={readOnly}
               title={writeDisabledTitle}
               aria-label={t("runbooks.runbook.runbookTitle")}

@@ -4,6 +4,7 @@ import { EmptyState } from "../ui/empty-state";
 import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { DEADLINE_LEVELS, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { buttonVariants } from "../ui/button.variants";
@@ -133,9 +134,10 @@ function TicketDeadlines({ row }: { row: IntegrationResource }) {
   </section>;
 }
 
-function ResourceCard({ row, disabled, onToggle, onRefresh }: { row: IntegrationResource; disabled: boolean; onToggle?: (selected: boolean) => void; onRefresh?: () => void }) {
+function ResourceCard({ row: stored, disabled, onToggle, onRefresh }: { row: IntegrationResource; disabled: boolean; onToggle?: (selected: boolean) => void; onRefresh?: () => void }) {
   const { t } = useTranslation();
   const now = useNow();
+  const row = markHiddenCharacters(stored);
   const selected = row.selected === true;
   const Icon = row.resourceType === "ticket" ? Ticket : FileText;
   const { referenceLine, badge, facts, openLabel } = row.resourceType === "ticket" ? ticketView(row, t) : documentView(row, t);
@@ -150,7 +152,7 @@ function ResourceCard({ row, disabled, onToggle, onRefresh }: { row: Integration
     </div>
     <div className="flex items-start gap-2">
       <h4 className="line-clamp-2 min-w-0 flex-1 text-sm font-medium">{row.title}</h4>
-      <a href={row.url} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-7 shrink-0")}>
+      <a href={stored.url} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-7 shrink-0")}>
         <ExternalLink className="size-4" aria-hidden="true" />
       </a>
     </div>

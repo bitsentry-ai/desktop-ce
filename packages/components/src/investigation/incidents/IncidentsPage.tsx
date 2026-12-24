@@ -29,6 +29,7 @@ import {
   Upload,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { translateAgentError } from "../../lib/translate-agent-error";
 import {
   Tooltip,
@@ -834,11 +835,11 @@ export default function IncidentsPage({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-semibold leading-5 text-foreground">
-                            {inc.title}
+                            {markHiddenCharacters(inc.title)}
                           </div>
                           {preview !== null && (
                             <div className="truncate text-[13px] leading-[18px] text-muted-foreground">
-                              {translateAgentError(preview, t)}
+                              {markHiddenCharacters(translateAgentError(preview, t))}
                             </div>
                           )}
                           <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">

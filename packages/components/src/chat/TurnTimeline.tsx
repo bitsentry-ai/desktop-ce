@@ -27,6 +27,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { MarkdownContent } from "../markdown";
 import { translateAgentError } from "../lib/translate-agent-error";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { formatDuration } from "./utils";
 import { dominantToolKind, summarizeToolGroup, toolDetail, toolKind, toolLabel, type ToolKind } from "./toolPresentation";
 import { deriveTurnTimeline, isTurnStalled, lastTurnActivityMs, type TurnRow } from "./turnTimelineRows";
@@ -85,7 +86,7 @@ const detailBlockClassName =
 /** A tool's output: JSON reads as labelled rows or a table; anything else stays as the text the tool returned. */
 function ToolOutput({ output }: { output: string }) {
   const format = detectRunOutputFormat(output);
-  if (format.kind !== "json") return <pre className={detailBlockClassName}>{output}</pre>;
+  if (format.kind !== "json") return <pre className={detailBlockClassName}>{markHiddenCharacters(output)}</pre>;
   return (
     <div className="max-h-64 overflow-auto rounded-md bg-muted/50 p-2">
       <StructuredValue value={format.value} />
@@ -93,14 +94,15 @@ function ToolOutput({ output }: { output: string }) {
   );
 }
 
-function ToolDetails({ card, messageId }: { card: ToolCallCard; messageId: string }) {
+function ToolDetails({ card: stored, messageId }: { card: ToolCallCard; messageId: string }) {
   const { t } = useTranslation();
+  const card = markHiddenCharacters(stored);
   const [detailsOpen, setDetailsOpen] = useDisclosure(`${messageId}:${card.toolCallId}:details`, false);
   const [contextOpen, setContextOpen] = useDisclosure(`${messageId}:${card.toolCallId}:context`, false);
-  const input = card.input !== undefined && Object.keys(card.input).length > 0 ? card.input : null;
-  const output = card.output?.trim();
+  const input = stored.input !== undefined && Object.keys(stored.input).length > 0 ? stored.input : null;
+  const output = stored.output?.trim();
   const modelContext = card.modelContext?.trim();
-  const failure = card.error !== undefined && card.error.trim().length > 0 ? parseHostToolError(card.error) : undefined;
+  const failure = stored.error !== undefined && stored.error.trim().length > 0 ? markHiddenCharacters(parseHostToolError(stored.error)) : undefined;
   const failureText = translateAgentError(failure?.summary ?? "", t);
 
   return (
@@ -160,10 +162,10 @@ function ToolRow({ card, messageId }: { card: ToolCallCard; messageId: string })
   const { t } = useTranslation();
   const [expanded, setExpanded] = useDisclosure(`${messageId}:${card.toolCallId}:row`, false);
   const kind = toolKind(card.toolName);
-  const detail = toolDetail(card);
+  const detail = markHiddenCharacters(toolDetail(card));
   const failed = card.state === "failed";
   const running = card.state === "running";
-  const progress = running ? card.progress?.trim() : undefined;
+  const progress = running ? markHiddenCharacters(card.progress?.trim()) : undefined;
 
   return (
     <div className={rowClassName} role="button" tabIndex={0} aria-expanded={expanded}

@@ -17,6 +17,7 @@ import { Textarea } from "../ui/textarea";
 import { EmptyState } from "../ui/empty-state";
 import { settingsDescriptionClass, settingsLabelClass, settingsSectionTitleClass } from "../settings/SettingsRow";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 
 /** How a host lists, saves and removes named connections. Desktop backs it with local IPC, the Dashboard with its API. */
 export interface IntegrationConnectionsPort {
@@ -73,7 +74,7 @@ function credentialSets(plugin: PluginDescriptor | undefined): string[][] {
 }
 
 function setLabel(plugin: PluginDescriptor, keys: string[]): string {
-  return keys.map((key) => plugin.auth.fields.find((field) => field.key === key)?.label ?? key).join(" + ");
+  return keys.map((key) => plugin.auth.fields.find((field) => field.key === key)?.label ?? key).map(markHiddenCharacters).join(" + ");
 }
 
 function eligiblePlugins(plugins: PluginDescriptor[]): PluginDescriptor[] {
@@ -161,19 +162,19 @@ function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove
       </Button>}
     </div>
     {rows.length === 0 && loaded && <p className={cn("px-4 py-3", settingsDescriptionClass)}>{t("settings.integrationConnections.noConnections")}</p>}
-    {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((row) => <li key={row.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+    {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((stored) => ({ stored, row: markHiddenCharacters(stored) })).map(({ stored, row }) => <li key={stored.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2 text-sm font-medium leading-5 text-foreground">
           <span className="truncate" title={row.name}>{row.name}</span>
           {/* The service it connects to, so Outline and iTop rows are told apart without the sidebar. */}
-          <ConnectionService name={plugins.find((item) => item.id === row.pluginId)?.name} />
+          <ConnectionService name={markHiddenCharacters(plugins.find((item) => item.id === stored.pluginId)?.name)} />
         </p>
         <p className="truncate font-mono text-[12.5px] leading-5 text-muted-foreground" title={row.target}>{withoutWebScheme(row.target)}</p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <ConnectionStatus row={row} />
-        <Button size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy || !plugins.some((item) => item.id === row.pluginId)} onClick={() => { onEdit(row); }}>{t("settings.integrationConnections.edit")}</Button>
-        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(row); }} />
+        <Button size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy || !plugins.some((item) => item.id === stored.pluginId)} onClick={() => { onEdit(stored); }}>{t("settings.integrationConnections.edit")}</Button>
+        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(stored); }} />
       </div>
     </li>)}</ul>}
   </section>;
@@ -290,7 +291,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
     if (field.type === "boolean" || field.enumValues !== undefined) {
       return <Select value={value === "" ? undefined : value} required={required} disabled={disabled} onValueChange={change}>
         <SelectTrigger id={id}><SelectValue /></SelectTrigger>
-        <SelectContent>{(field.enumValues ?? ["true", "false"]).map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
+        <SelectContent>{(field.enumValues ?? ["true", "false"]).map((option) => <SelectItem key={option} value={option}>{markHiddenCharacters(option)}</SelectItem>)}</SelectContent>
       </Select>;
     }
     let type = "text";
@@ -301,7 +302,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
 
   function configField(field: DesktopPluginFieldDefinition) {
     return <div key={field.key} className="space-y-2">
-      <Label htmlFor={`${formId}-config-${field.key}`}>{field.label}</Label>
+      <Label htmlFor={`${formId}-config-${field.key}`}>{markHiddenCharacters(field.label)}</Label>
       {fieldInput(field, false, `${formId}-config-${field.key}`)}
     </div>;
   }
@@ -318,7 +319,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
           <Label htmlFor={`${formId}-plugin`}>{t("settings.integrationConnections.plugin")}</Label>
           <Select value={selectedPluginId} disabled={busy || connection !== undefined} onValueChange={(value) => { setPluginId(value); onPluginChange(value); resetFields(); }}>
             <SelectTrigger id={`${formId}-plugin`}><SelectValue /></SelectTrigger>
-            <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+            <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{markHiddenCharacters(item.name)}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         {sets.length > 1 && <div className="space-y-2">
@@ -335,7 +336,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
       </div>
       {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
       {authFields.map((field) => <div key={field.key} className="space-y-2">
-        <Label htmlFor={`${formId}-auth-${field.key}`}>{field.label}</Label>
+        <Label htmlFor={`${formId}-auth-${field.key}`}>{markHiddenCharacters(field.label)}</Label>
         {fieldInput(field, true, `${formId}-auth-${field.key}`)}
       </div>)}
       {advancedFields.length > 0 && <AdvancedFields open={advancedOpen} onOpenChange={setAdvancedOpen}>{advancedFields.map(configField)}</AdvancedFields>}
@@ -347,7 +348,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
         <input type="checkbox" className="h-4 w-4 accent-primary" checked={connectionEnabled} disabled={busy} onChange={(event) => { setConnectionEnabled(event.target.checked); }} />
       </label>
       {connection !== undefined && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.targetImmutable")}</p>}
-      {error !== null && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error !== null && <p role="alert" className="text-sm text-destructive">{markHiddenCharacters(error)}</p>}
       <div className="flex justify-end gap-2">
         {showCancel && <Button type="button" variant="outline" disabled={busy} onClick={onFinish}>{t("settings.integrationConnections.cancel")}</Button>}
         <Button type="submit" disabled={busy}>{t("settings.integrationConnections.save")}</Button>
@@ -456,7 +457,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       formOpen={formVisible && editingId === null}
     />}
     {removing !== null && <ConfirmDialog
-      title={t("settings.integrationConnections.removeTitle", { name: removing.name })}
+      title={t("settings.integrationConnections.removeTitle", { name: markHiddenCharacters(removing.name) })}
       description={t("settings.integrationConnections.removeDescription")}
       action={t("settings.integrationConnections.remove")}
       onConfirm={() => { remove(removing.id); }}

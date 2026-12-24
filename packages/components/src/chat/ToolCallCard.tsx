@@ -2,12 +2,14 @@ import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-er
 import type { ToolCallCard } from "./types";
 import { translateAgentError } from "../lib/translate-agent-error";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useDisclosure } from "./disclosureStore";
 
-export function ToolCard({ card, messageId }: { card: ToolCallCard; messageId: string }) {
+export function ToolCard({ card: stored, messageId }: { card: ToolCallCard; messageId: string }) {
   const { t } = useTranslation();
+  const card = markHiddenCharacters(stored);
   const [detailsOpen, setDetailsOpen] = useDisclosure(`${messageId}:${card.toolCallId}:details`, false);
   const [contextOpen, setContextOpen] = useDisclosure(`${messageId}:${card.toolCallId}:context`, false);
   let dot = "bg-destructive";
@@ -26,8 +28,8 @@ export function ToolCard({ card, messageId }: { card: ToolCallCard; messageId: s
   // Host tools fail with a JSON payload aimed at the model. Show the sentence
   // and keep the codes and field paths behind the details disclosure.
   let failure: ReturnType<typeof parseHostToolError> | undefined;
-  if (card.error !== undefined && card.error.trim().length > 0) {
-    failure = parseHostToolError(card.error);
+  if (stored.error !== undefined && stored.error.trim().length > 0) {
+    failure = markHiddenCharacters(parseHostToolError(stored.error));
   }
   const failureText = translateAgentError(failure?.summary ?? "", t);
   const hasFailureDetails =

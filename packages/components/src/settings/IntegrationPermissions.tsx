@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationActionMode, IntegrationActionPoliciesPort, IntegrationActionPolicy } from "../services/contracts";
 import { Badge } from "../ui/badge";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
@@ -38,7 +39,7 @@ function PermissionsTable({ connectionId, service }: { connectionId: string; ser
   const loading = error === null && rows === null;
   return <div className="space-y-3 pb-2">
     <p className="text-muted-foreground">{t(key("help"))}</p>
-    {error !== null && <p role="alert" className="text-destructive">{error}</p>}
+    {error !== null && <p role="alert" className="text-destructive">{markHiddenCharacters(error)}</p>}
     {loading && <p role="status">{t(key("loading"))}</p>}
     {!loading && <table className="w-full text-left text-sm">
       <thead><tr className="border-b border-border">
@@ -71,14 +72,16 @@ function PolicyRow({ connectionId, row, users, service }: { connectionId: string
     setApprovers((old) => checked ? [...old, id] : old.filter((value) => value !== id));
   }
   // Keep stored users visible even if the directory no longer includes them. The server validates every save.
-  const choices: Approver[] = [...users, ...approvers.filter((id) => !users.some((user) => user.id === id)).map((id) => ({ id }))];
+  const choices: Approver[] = markHiddenCharacters([...users, ...approvers.filter((id) => !users.some((user) => user.id === id)).map((id) => ({ id }))]);
+  const actionId = markHiddenCharacters(row.actionId);
+  const label = markHiddenCharacters(row.label) ?? actionId;
   return <tr className="border-b border-border">
-    <td className="px-2 py-2 align-top"><span className="block">{row.label ?? row.actionId}</span><code className="text-xs text-muted-foreground">{row.actionId}</code></td>
+    <td className="px-2 py-2 align-top"><span className="block">{label}</span><code className="text-xs text-muted-foreground">{actionId}</code></td>
     <td className="px-2 py-2 align-top"><Badge variant="secondary">{t(key(row.riskLevel))}</Badge></td>
     <td className="min-w-56 space-y-2 px-2 py-2 align-top">
       {row.hardDenied && <span>{t(key("alwaysDenied"))}</span>}
       {!row.hardDenied && <Select value={mode} disabled={locked || busy} onValueChange={(value) => { if (modes.includes(value as IntegrationActionMode)) setMode(value as IntegrationActionMode); }}>
-        <SelectTrigger aria-label={t(key("modeFor"), { action: row.label ?? row.actionId })}><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={t(key("modeFor"), { action: label })}><SelectValue /></SelectTrigger>
         <SelectContent>{modes.map((value) => <SelectItem key={value} value={value}>{t(key(value))}</SelectItem>)}</SelectContent>
       </Select>}
       {mode === "restricted" && !row.hardDenied && <fieldset disabled={locked || busy} className="max-h-40 space-y-1 overflow-y-auto rounded border p-2">
@@ -89,7 +92,7 @@ function PolicyRow({ connectionId, row, users, service }: { connectionId: string
         </label>)}
       </fieldset>}
       {!locked && <Button size="sm" variant="outline" disabled={busy || !dirty || (mode === "restricted" && !approvers.length)} onClick={() => { void save(); }}>{t(key("save"))}</Button>}
-      {error !== null && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {error !== null && <p role="alert" className="text-xs text-destructive">{markHiddenCharacters(error)}</p>}
     </td>
   </tr>;
 }
