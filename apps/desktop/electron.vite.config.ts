@@ -2,6 +2,7 @@ import { resolve } from 'path'
 import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { resolvePosthogConnectSources } from '../../packages/core/src/features/analytics/resolve-posthog-connect-sources'
 
 const electronTrpcPackageRoot = resolve(__dirname, '../../packages/electron-trpc/packages/electron-trpc')
 const desktopNodeModules = resolve(__dirname, 'node_modules')
@@ -21,12 +22,6 @@ function resolveBuildGitSha(): string {
 const buildGitSha = resolveBuildGitSha()
 const posthogKey = process.env.BITSENTRY_POSTHOG_KEY ?? ''
 const posthogHost = process.env.BITSENTRY_POSTHOG_HOST ?? 'https://us.i.posthog.com'
-
-function resolvePosthogConnectSources(): string {
-  if (posthogKey.length === 0) return "'none'"
-  const { origin } = new URL(posthogHost)
-  return `${origin} ${origin.replace('.i.posthog.com', '-assets.i.posthog.com')}`
-}
 
 export default defineConfig({
   main: {
@@ -116,7 +111,7 @@ export default defineConfig({
       'process.env.BITSENTRY_ENABLED_API_PROVIDERS': JSON.stringify(process.env.BITSENTRY_ENABLED_API_PROVIDERS ?? ''),
       'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(posthogKey),
       'import.meta.env.VITE_POSTHOG_HOST': JSON.stringify(posthogHost),
-      'import.meta.env.VITE_CONNECT_SRC': JSON.stringify(resolvePosthogConnectSources()),
+      'import.meta.env.VITE_CONNECT_SRC': JSON.stringify(resolvePosthogConnectSources(posthogKey, posthogHost)),
     },
     build: {
       // electron-vite turns renderer minification off by default.

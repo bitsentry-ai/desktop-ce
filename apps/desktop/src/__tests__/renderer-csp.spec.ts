@@ -30,4 +30,8 @@ describe('renderer content security policy', () => {
       'https://eu.i.posthog.com https://eu-assets.i.posthog.com',
     )
   })
+
+  it('lists a self-hosted PostHog once', async () => {
+    await expect(connectSources('phc_test', 'https://posthog.example/ingest')).resolves.toBe('https://posthog.example')
+  })
 })
