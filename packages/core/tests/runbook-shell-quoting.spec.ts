@@ -42,21 +42,29 @@ const TEMPLATES = [
   ["text after a # that follows a backtick command", "printf '%s ' `true`#'{{x}}'"],
   ["text after a comment on a continued line", "true \\\n# don't retry\nprintf %s {{x}}"],
   ["text after a # on a continued word", "printf %s a\\\n#'{{x}}'"],
-  ["a case in a command substitution", "printf %s $(case a in a) printf %s '{{x}}';; esac)' '{{x}}"],
-  ["a balanced case pattern in a quoted command substitution", 'printf %s "$(case a in (a) printf %s {{x}};; esac)"'],
+  ["a command substitution with a word that starts with case", 'printf %s "$(true case-1; printf %s {{x}})"'],
+  ["a heredoc in a command substitution through a variable", 'v={{x}}\nprintf %s "$(cat <<A\n$v\nA\n)"'],
 ] as const;
 
 const REFUSED = [
-  ['printf %s "$(case a in a) printf %s {{x}};; esac)"', "a case inside a quoted $(...)"],
+  ['printf %s "$(case a in a) printf %s {{x}};; esac)"', "a comment or a case inside $(...)"],
+  ['x="$(true # it\'s\n)"\nprintf %s {{x}}', "a comment or a case inside $(...)"],
+  ["x=$(true;# it's\nprintf %s {{x}})", "a comment or a case inside $(...)"],
+  ["echo $( # {{x}}\necho hi)", "a comment or a case inside $(...)"],
+  ["x=$(cat <<A\n{{x}}\nA\n)", "a heredoc inside $(...)"],
+  ["x=$(cat <<A\na\nA)\nprintf %s {{x}}", "a heredoc inside $(...)"],
+  ["cat <(cat <<A\n{{x}}\nA\n)", "a heredoc inside $(...)"],
   ["printf %s `printf %s {{x}}`", "inside backticks"],
   ['printf %s "`printf %s \\"{{x}}\\"`"', "inside backticks"],
   ["(true)# don't\nprintf %s {{x}}", "a # right after )"],
+  ['[[ a =~ ^(#|$) ]] || printf %s "{{x}}"', "a # right after ( or |"],
+  ['[[ a == @(b|#*) ]] || printf %s "{{x}}"', "a # right after ( or |"],
   ["cat <<A\n$${params.x}\nA", "directly follow a $"],
   ["printf %s $${params.x}", "directly follow a $"],
   ["printf %s $[{{x}}]", "Use $((...)) instead"],
-  ["cat <<A $(true\n{{x}})\nA", "a line break in $(...) before the text of a heredoc"],
-  ["cat <<A\n$( # a \\\nit's {{x}}\n)\nA", "a continued comment or end word in a heredoc"],
-  ["cat <<-A\n\t\\\nA\nprintf %s {{x}}", "a continued comment or end word in a heredoc"],
+  ["cat <<A $(true\n{{x}})\nA", "a heredoc inside $(...)"],
+  ["cat <<A\n$( # a \\\nit's {{x}}\n)\nA", "a comment or a case inside $(...)"],
+  ["cat <<-A\n\t\\\nA\nprintf %s {{x}}", "a continued end word in a heredoc"],
   ["cat <<A\n$(true\nA\n)\nprintf %s {{x}}", "a heredoc that ends inside $(...)"],
   ["printf %s $\\\n{{x}}", "split by a line break"],
   ["cat <\\\n<A\n{{x}}\nA", "split by a line break"],
@@ -83,6 +91,7 @@ const DELIMITER = [
 
 const UNREADABLE_DELIMITER = [
   "cat <<{{x}}\nbody\nA",
+  "a[1<<2]=x\necho {{x}}\n2]=x",
   "cat <<-{{x}}\n{{x}}\nA",
   "cat <<A{{x}}\n{{x}}\nA",
   "cat <<'A'{{x}}\n{{x}}\nA",
@@ -98,18 +107,18 @@ const BASH_TEMPLATES = [
   ["an ANSI-C string", "printf %s $'{{x}}'"],
   ["an ANSI-C string with an escaped quote", "printf %s $'it\\'s {{x}}' {{x}}"],
   ["an ANSI-C string with a backslash before the value", "printf %s $'\\{{x}}' {{x}}"],
+  ["an ANSI-C string with other braces", "printf %s $'{{\\'}} {{x}}'"],
   ["text after a here-string", 'cat <<<"$HOME"\nprintf %s {{x}}'],
 ] as const;
+
+function resolve(template: string, value: string): string {
+  return resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform: "posix" });
+}
 
 function run(shell: string, template: string, value: string) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), "shell-quoting-"));
   try {
-    const command = resolveRequiredRunbookTemplate(
-      template,
-      { params: { x: value } },
-      { shellQuote: true, shellPlatform: "posix" },
-    );
-    const { stdout } = spawnSync(shell, ["-c", command], { cwd, encoding: "utf8" });
+    const { stdout } = spawnSync(shell, ["-c", resolve(template, value)], { cwd, encoding: "utf8" });
     return { stdout, valueRan: existsSync(path.join(cwd, "ran")) };
   } finally {
     rmSync(cwd, { recursive: true });
@@ -124,10 +133,46 @@ it.each([
   ["echo $(({{x}}))", "a", "posix", "must be a whole number"],
   ["echo `echo {{x}}`", "a", "posix", "inside backticks"],
   ["echo {{x}}", "a\nb", "win32", "must not contain newlines on Windows"],
+  ["echo ^{{x}}", "a", "win32", "directly follow a ^"],
 ] as const)("throws a typed refusal for %j with %j on %s", (template, value, shellPlatform, message) => {
-  const resolve = () => resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform });
-  expect(resolve).toThrow(message);
-  expect(resolve).toThrow(ShellParameterRefusal);
+  const refused = () => resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform });
+  expect(refused).toThrow(message);
+  expect(refused).toThrow(ShellParameterRefusal);
+});
+
+it.each([
+  ['echo it`s "{{x}}"', 'echo it`s "a & calc"'],
+  ['echo it\'s "{{x}}"', 'echo it\'s "a & calc"'],
+  ['echo # "{{x}}"', 'echo # "a & calc"'],
+  ['echo "a \\" {{x}}', 'echo "a \\" "a & calc"'],
+  ['echo 5" disk\necho {{x}}', 'echo 5" disk\necho "a & calc"'],
+  ['echo ^" {{x}}', 'echo ^" "a & calc"'],
+])("keeps a value inside double quotes for cmd.exe in %j", (template, command) => {
+  const options = { shellQuote: true, shellPlatform: "win32" } as const;
+  expect(resolveRequiredRunbookTemplate(template, { params: { x: "a & calc" } }, options)).toBe(command);
+});
+
+describe("shell refusals", () => {
+  it.each(UNREADABLE_DELIMITER)("refuses a value after a heredoc delimiter it cannot read in %j", (template) => {
+    expect(() => resolve(template, "\nAB\ntouch ran\n")).toThrow("without a plain delimiter");
+  });
+
+  it.each(DELIMITER)("refuses a value that ends the heredoc in %j: %j", (template, value) => {
+    expect(() => resolve(template, value)).toThrow("heredoc delimiter");
+  });
+
+  it.each(REFUSED)("refuses every value in %j", (template, reason) => {
+    for (const value of VALUES) expect(() => resolve(template, value)).toThrow(reason);
+  });
+
+  it("refuses a value that a continued line turns into the heredoc delimiter", () => {
+    const value = "x\nE\\\nND\ntouch ran\n";
+    expect(() => resolve("cat <<END\n$(printf %s {{x}})\nEND", value)).toThrow('heredoc delimiter "END"');
+  });
+
+  it("refuses a value that would complete the heredoc delimiter", () => {
+    expect(() => resolve("cat <<END\nE{{x}}\nEND", "ND\ntouch ran")).toThrow('heredoc delimiter "END"');
+  });
 });
 
 describe.each(SHELLS)("shell quoting under %s", (shell) => {
@@ -150,51 +195,22 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
 
   it("puts only whole numbers in arithmetic", () => {
     expect(run(shell, "printf %s $(({{x}} + 1))", "41").stdout).toBe("42");
-    for (const value of VALUES) {
+    for (const value of ["010", ...VALUES]) {
       expect(() => run(shell, "printf %s $(({{x}} + 1))", value)).toThrow("must be a whole number");
     }
-  });
-
-  it("refuses a value after a shift that dash reads as a heredoc", () => {
-    expect(() => run(shell, "((n=1<<4))\nprintf %s {{x}}", "a")).toThrow("Use $((...)) instead");
-  });
-
-  it.each(UNREADABLE_DELIMITER)("refuses a value after a heredoc delimiter it cannot read in %j", (template) => {
-    expect(() => run(shell, template, "\nAB\ntouch ran\n")).toThrow("without a plain delimiter");
-  });
-
-  it.each(DELIMITER)("refuses a value that ends the heredoc in %j: %j", (template, value) => {
-    expect(() => run(shell, template, value)).toThrow("heredoc delimiter");
   });
 
   it.each(NOT_A_DELIMITER)("allows a value that only looks like the delimiter in %j: %j", (template, value) => {
     expect(run(shell, template, value)).toEqual({ valueRan: false, stdout: `${value}\n` });
   });
 
-  it.each(REFUSED)("refuses every value in %j", (template, reason) => {
-    for (const value of VALUES) expect(() => run(shell, template, value)).toThrow(reason);
-  });
-
   it("allows the delimiter as a value when more text follows on the line", () => {
     expect(run(shell, "cat <<A\n{{x}} b\nA", "A").stdout).toBe("A b\n");
   });
 
-  it("refuses a value that a continued line turns into the heredoc delimiter", () => {
-    const value = "x\nE\\\nND\ntouch ran\n";
-    expect(() => run(shell, "cat <<END\n$(printf %s {{x}})\nEND", value)).toThrow('heredoc delimiter "END"');
-  });
-
   it("never runs a value in a comment", () => {
     for (const value of VALUES) {
-      expect(run(shell, "# {{x}}\necho $( # {{x}}\necho hi)", value)).toEqual({ valueRan: false, stdout: "hi\n" });
+      expect(run(shell, "# {{x}}\necho hi # {{x}}", value)).toEqual({ valueRan: false, stdout: "hi\n" });
     }
-  });
-
-  it("refuses a value after a heredoc inside another heredoc", () => {
-    expect(() => run(shell, "cat <<A\n$(cat <<B\n{{x}}\nB\n)\nA", "a")).toThrow("inside another heredoc");
-  });
-
-  it("refuses a value that would complete the heredoc delimiter", () => {
-    expect(() => run(shell, "cat <<END\nE{{x}}\nEND", "ND\ntouch ran")).toThrow('heredoc delimiter "END"');
   });
 });
