@@ -161,10 +161,10 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
     <details className="text-xs">
       <summary className="cursor-pointer text-muted-foreground">{t("incidents.integrationWrites.details")}</summary>
       <p className="mt-2 font-medium">{t("incidents.integrationWrites.request")}</p>
-      <div className="max-h-48 overflow-auto rounded-md bg-muted p-2"><StructuredValue value={row.input} /></div>
+      <div className="max-h-48 overflow-auto rounded-md bg-muted p-2"><StructuredValue value={stored.input} /></div>
       {row.result !== undefined && <>
         <p className="mt-2 font-medium">{t("incidents.integrationWrites.result")}</p>
-        <div className="max-h-48 overflow-auto rounded-md bg-muted p-2"><StructuredValue value={row.result} /></div>
+        <div className="max-h-48 overflow-auto rounded-md bg-muted p-2"><StructuredValue value={stored.result} /></div>
       </>}
     </details>
     {awaiting && refusal !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{markHiddenCharacters(refusal)}</p>}

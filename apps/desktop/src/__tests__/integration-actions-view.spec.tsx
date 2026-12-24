@@ -190,6 +190,14 @@ describe('the ticket actions view', () => {
     expect(screen.getByRole('listitem').textContent).toBe('host{"na\uFFFDme":"web-01","na\uFFFDme\uFFFD":"web-02"}')
   })
 
+  it('does not fold records in the request or its result when only a hidden character differs', () => {
+    const hosts = [{ name: 'web\u200B' }, { name: 'web\u202E' }, 'end']
+    renderView([operation({ status: 'succeeded', input: { hosts }, result: { hosts } })])
+
+    expect(screen.getAllByText('web\uFFFD')).toHaveLength(4)
+    expect(screen.queryByText('×2')).toBeNull()
+  })
+
   it('marks each hidden character except inside an emoji', () => {
     for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '#\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
       expect(markHiddenCharacters(emoji)).toBe(emoji)
