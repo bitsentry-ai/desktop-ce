@@ -1,5 +1,6 @@
 import { createAssistantTextJoiner, type AssistantTextJoiner } from '../create-assistant-text-joiner.js'
 import { agentProvidersLogger as log } from '../logger.js'
+import { ProviderReplyError } from '../process/provider-reply-error.js'
 import {
   asFiniteNumber,
   asNonEmptyString,
@@ -289,7 +290,7 @@ export class OpenCode2HttpClient {
         } catch {
           // Keep plain response body.
         }
-        throw new Error(
+        throw new ProviderReplyError(
           `OpenCode HTTP ${String(response.status)} ${method} ${routePath}: ${message || response.statusText}`,
         )
       }
@@ -624,7 +625,7 @@ export class OpenCode2HttpClient {
         if (/variant unavailable/i.test(detail) && turnState.output.trim().length === 0) {
           turnState.variantUnavailable = true
         }
-        turnState.turnError = new Error(detail)
+        turnState.turnError = new ProviderReplyError(detail)
         return true
       }
       case 'session.execution.interrupted': {

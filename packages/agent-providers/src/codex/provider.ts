@@ -27,6 +27,7 @@ import {
 import type { CodexAppServerClient, CodexClientInfo, JsonRpcId } from './client.js'
 import { borrowCodexAppServer, type PooledCodexAppServer } from './pool.js'
 import type { ProcessLease } from '../process/process-pool.js'
+import { ProviderReplyError } from '../process/provider-reply-error.js'
 import {
   CodexTurnTokenUsageTracker,
   type CodexUsageBreakdown,
@@ -133,7 +134,7 @@ export function normalizeCodexExecutionError(err: unknown): Error {
   if (message.includes('expected `fast` or `flex`')) {
     hint = 'Set `service_tier` in your Codex config to `flex` or `fast`.'
   }
-  return new Error(`Codex configuration error: ${message}\n${hint}`, { cause: err })
+  return new Error(`Codex configuration error: ${message}\n${hint}`)
 }
 
 function hasThreadUnloadDelayOverride(args: string[]): boolean {
@@ -607,17 +608,17 @@ function turnOutcomeFromNotification(notification: CodexNotification): TurnOutco
     case 'thread/completed': {
       const turn = asRecord(params?.turn)
       if (asString(turn?.status) !== 'failed') return { kind: 'completed' }
-      return { kind: 'failed', error: new Error(asString(asRecord(turn?.error)?.message) ?? 'Codex turn failed') }
+      return { kind: 'failed', error: new ProviderReplyError(asString(asRecord(turn?.error)?.message) ?? 'Codex turn failed') }
     }
     case 'error': {
       const { message, willRetry } = extractCodexErrorNotification(params)
-      return willRetry ? undefined : { kind: 'failed', error: new Error(message) }
+      return willRetry ? undefined : { kind: 'failed', error: new ProviderReplyError(message) }
     }
     case 'turn/error':
     case 'thread/error':
       return {
         kind: 'failed',
-        error: new Error(asString(params?.message) ?? asString(params?.error) ?? 'Codex turn failed'),
+        error: new ProviderReplyError(asString(params?.message) ?? asString(params?.error) ?? 'Codex turn failed'),
       }
     default:
       return undefined
@@ -838,16 +839,10 @@ function buildCodexResult(context: CodexTurnContext): ProviderExecutionResult {
   if (state.client === undefined && context.options.abortController.signal.aborted) {
     return { output: '', exitCode: -1 }
   }
-  let error: string | undefined
-  if (state.output.trim().length === 0) {
-    const stderrTail = state.client?.getStderrTail(state.stderrMark).trim() ?? ''
-    if (stderrTail.length > 0) error = stderrTail
-  }
   return {
     output: state.output,
     threadId: state.threadId,
     tokenUsage: context.usageTracker.current,
-    error,
   }
 }
 

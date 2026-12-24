@@ -29,6 +29,7 @@ import {
   Upload,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { translateAgentError } from "../../lib/translate-agent-error";
 import {
   Tooltip,
   TooltipContent,
@@ -64,7 +65,6 @@ import {
   EditableTitle,
   PageShell,
   StatusPill,
-  translateIncidentPreview,
 } from "./IncidentChrome";
 import { shortRelativeTime } from "../../page/short-relative-time";
 import {
@@ -814,7 +814,7 @@ export default function IncidentsPage({
                           </div>
                           {preview !== null && (
                             <div className="truncate text-[13px] leading-[18px] text-muted-foreground">
-                              {translateIncidentPreview(preview, t)}
+                              {translateAgentError(preview, t)}
                             </div>
                           )}
                           <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">

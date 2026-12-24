@@ -40,7 +40,6 @@ import type {
   AcpServerRequestMessage,
   AcpSessionEvent,
   AcpSessionResult,
-  AcpStopReason,
 } from './types.js'
 
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 15_000
@@ -145,12 +144,6 @@ const ACP_FAILURE_REASONS = new Map<string, string>([
   ['max_turn_requests', 'ACP agent stopped after reaching its maximum turn request limit'],
   ['error', 'ACP agent reported an execution error'],
 ])
-
-export function describeAcpFailureStopReason(stopReason: AcpStopReason, detail?: string): string | undefined {
-  const base = ACP_FAILURE_REASONS.get(stopReason)
-  if (base === undefined) return undefined
-  return detail ? `${base}: ${detail}` : base
-}
 
 /**
  * Reusable, Effect-free ACP session lifecycle runtime: memoized `initialize`,
@@ -423,7 +416,8 @@ export class AcpSessionRuntime {
       const stopReason = asString(record.stopReason) ?? 'end_turn'
       const usage = parsePromptUsage(record.usage)
       const errorDetail = asString(record.error) ?? asString(asRecord(record.error)?.message)
-      const error = describeAcpFailureStopReason(stopReason, errorDetail && redactStderrSecrets(errorDetail))
+      if (errorDetail !== undefined) this.log.warn('[acp-runtime] Turn error:', redactStderrSecrets(errorDetail))
+      const error = ACP_FAILURE_REASONS.get(stopReason)
 
       if (usage !== undefined && this.options.onStreamDelta !== undefined) {
         this.options.onStreamDelta({

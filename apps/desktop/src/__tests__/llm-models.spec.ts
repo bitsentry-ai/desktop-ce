@@ -41,7 +41,6 @@ describe('desktop managed LLM model handler', () => {
 
     const error = await registerHandler()({}, providerKey, { apiKey }).catch(String)
 
-    expect(error).toContain('The key [secure:api-key] is not valid for https://')
-    expect(error).not.toContain('0123456789')
+    expect(error).toMatch(/^Error: Failed to load (OpenAI|Gemini) models$/)
   })
 })

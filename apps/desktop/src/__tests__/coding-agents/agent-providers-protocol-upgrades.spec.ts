@@ -336,6 +336,7 @@ describe('Claude Code protocol upgrades (T3 Code parity)', () => {
     // Verify `terminal_reason: 'api_error'` on a `success` result throws instead of silently succeeding.
     __setLoadClaudeSdkQueryForTests(() => () => ({
       async *[Symbol.asyncIterator]() {
+        yield { type: 'assistant', error: 'server_error', message: { content: [{ type: 'text', text: 'API Error: Overloaded upstream' }] } }
         yield {
           type: 'result',
           subtype: 'success',
@@ -347,13 +348,16 @@ describe('Claude Code protocol upgrades (T3 Code parity)', () => {
       close: () => {},
     }))
 
+    const shown: ProviderStreamDelta[] = []
     await expect(
       executeClaudeCode({
         prompt: 'Trigger api error',
         binaryPath: 'claude',
         abortController: new AbortController(),
+        onDelta: (delta) => shown.push(delta),
       }),
-    ).rejects.toThrow(/api_error.*Overloaded upstream/)
+    ).rejects.toMatchObject({ name: 'ProviderReplyError', message: expect.stringMatching(/api_error.*Overloaded upstream/) })
+    expect(JSON.stringify(shown)).not.toContain('Overloaded upstream')
   })
 })
 

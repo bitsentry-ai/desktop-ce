@@ -1,5 +1,4 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
-import { SecureRedactor } from "@bitsentry-ce/core/features/runbooks/shared";
 import { resolveProviderBaseUrl } from '@bitsentry-ce/coding-agents/agent-llm-adapter.service'
 
 const PROVIDER_NAMES = {
@@ -46,17 +45,6 @@ function normalizeProviderKey(value: string): DesktopManagedLlmProviderKey | nul
   return Object.hasOwn(PROVIDER_NAMES, normalized) ? normalized as DesktopManagedLlmProviderKey : null
 }
 
-function readErrorMessage(rawBody: string, fallback: string): string {
-  if (rawBody.length === 0) return fallback
-  try {
-    const payload = readRecord(JSON.parse(rawBody))
-    const error = readRecord(payload?.error)
-    return readString(error?.message) || readString(payload?.message) || fallback
-  } catch {
-    return fallback
-  }
-}
-
 async function fetchJson(
   url: string,
   headers: Record<string, string>,
@@ -65,9 +53,9 @@ async function fetchJson(
   const response = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(20_000),
-  })
+  }).catch(() => undefined)
+  if (response?.ok !== true) throw new Error(`Failed to load ${providerName} models`)
   const rawBody = await response.text().catch(() => '')
-  if (!response.ok) throw new Error(readErrorMessage(rawBody, `Failed to load ${providerName} models`))
   if (rawBody.length === 0) return {}
   try {
     return readRecord(JSON.parse(rawBody)) ?? {}
@@ -79,10 +67,8 @@ async function fetchJson(
 async function listGeminiModels(baseUrl: string, apiKey: string): Promise<string[]> {
   const models: string[] = []
   let nextPageToken = ''
-  let attempts = 0
 
-  while (attempts < 20) {
-    attempts += 1
+  for (let attempts = 0; attempts < 20; attempts += 1) {
     const query = new URLSearchParams({ pageSize: '1000' })
     if (nextPageToken.length > 0) query.set('pageToken', nextPageToken)
     const payload = await fetchJson(
@@ -107,10 +93,8 @@ async function listGeminiModels(baseUrl: string, apiKey: string): Promise<string
 async function listAnthropicModels(baseUrl: string, apiKey: string): Promise<string[]> {
   const models: string[] = []
   let afterId = ''
-  let attempts = 0
 
-  while (attempts < 20) {
-    attempts += 1
+  for (let attempts = 0; attempts < 20; attempts += 1) {
     const query = new URLSearchParams({ limit: '1000' })
     if (afterId.length > 0) query.set('after_id', afterId)
     const payload = await fetchJson(
@@ -162,12 +146,7 @@ async function listDesktopManagedModels(
     throw new Error(`${PROVIDER_NAMES[providerKey]} API key is required`)
   }
   const models = dedupeModels(
-    await loadProviderModels(providerKey, resolveProviderBaseUrl(providerKey, baseUrl), apiKey)
-      .catch((error: unknown) => {
-        // A provider can repeat the key that it refused.
-        const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
-        throw new Error(redactor.redactString(error instanceof Error ? error.message : String(error)))
-      }),
+    await loadProviderModels(providerKey, resolveProviderBaseUrl(providerKey, baseUrl), apiKey),
   )
   return { providerKey, models, count: models.length, fetchedAt: new Date().toISOString() }
 }

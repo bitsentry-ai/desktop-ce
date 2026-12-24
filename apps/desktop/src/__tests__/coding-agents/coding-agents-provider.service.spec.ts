@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setAgentProcessRuntimeForTesting } from "@bitsentry-ce/agent-providers/process";
+import { ProviderReplyError, setAgentProcessRuntimeForTesting } from "@bitsentry-ce/agent-providers/process";
 
 const execFileMock = vi.fn();
 setAgentProcessRuntimeForTesting({ execFile: execFileMock });
@@ -12,6 +12,7 @@ import {
   type CodingAgentsProviderDependencies,
   type CodingAgentsSettingsStore,
 } from "@bitsentry-ce/coding-agents/coding-agents-provider.service";
+import { AI_PROVIDER_FAILED } from "@bitsentry-ce/core/features/agent-runtime/types";
 import {
   getCatalogModel,
   getCatalogModelIds,
@@ -332,6 +333,19 @@ describe("CodingAgentsProviderService", () => {
     expect(String(error)).toBe('Error: OPENAI_API_KEY=[REDACTED] failed')
     expect(cause.message).toBe('401 Incorrect API key provided: "[REDACTED]"')
     expect(inspect(error)).not.toContain('refused-key')
+  })
+
+  it('shows a plain sentence instead of what the AI provider replied through an agent', async () => {
+    cli.probeCodex.mockResolvedValue({ installed: true, version: '1.0.0', auth: { status: 'authenticated' }, status: 'ready' })
+    const reply = new ProviderReplyError('Incorrect API key provided: sk-proj-****wxyz. See https://provider.example/acme/keys.')
+    const service = createService(createDbMock())
+    await service.saveSettings({ codex: { enabled: true, binaryPath: 'codex' } })
+    const run = () => service.execute('codex', 'hello', new AbortController())
+
+    cli.executeCodex.mockRejectedValueOnce(new Error(`Codex account access unauthorized: ${reply.message}`, { cause: reply }))
+    await expect(run()).rejects.toEqual(new Error(AI_PROVIDER_FAILED))
+    cli.executeCodex.mockRejectedValueOnce(new Error('Codex app-server closed: exit'))
+    await expect(run()).rejects.toThrow('Codex app-server closed: exit')
   })
 
   it('dedupes concurrent OpenCode model sync requests', async () => {

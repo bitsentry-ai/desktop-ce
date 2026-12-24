@@ -68,8 +68,6 @@ export interface AgentThreadTokenUsage {
   sandboxTokenBudget?: SandboxTokenBudgetMetadata;
 }
 
-export type AgentErrorCode = "NO_LLM_PROVIDER_CONFIGURED";
-
 /**
  * A single agent loop iteration.
  * Each thinking_start creates a new iteration.
@@ -109,7 +107,6 @@ export type ChatMessage =
       status: "thinking" | "streaming" | "done" | "error" | "cancelled";
       activity?: AgentActivityPhase;
       errorMsg?: string;
-      errorCode?: AgentErrorCode;
     };
 
 /** A follow-up waiting for the running turn to finish. */

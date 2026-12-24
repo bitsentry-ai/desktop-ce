@@ -470,7 +470,7 @@ describe('Codex failed turn handling', () => {
         abortController: new AbortController(),
         accessLevel: 'auto-accept-edits',
       }),
-    ).rejects.toThrow(/gpt-5\.6-terra.*newer version of Codex/)
+    ).rejects.toMatchObject({ name: 'ProviderReplyError', message: expect.stringMatching(/gpt-5\.6-terra.*newer version of Codex/) })
   })
 })
 

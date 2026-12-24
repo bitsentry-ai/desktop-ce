@@ -12,6 +12,7 @@ import {
   writeNdjsonLine,
 } from '../process/ndjson-stdio.js'
 import { createCodingAgentsProcessEnv } from '../process/process-env.js'
+import { ProviderReplyError } from '../process/provider-reply-error.js'
 import { redactStderrSecrets, sanitizeStderrTail } from '../process/stderr.js'
 import { asRecord, asString, type JsonObject, type JsonValue } from '../types.js'
 
@@ -232,7 +233,7 @@ export class CodexAppServerClient extends EventEmitter {
     }
     const error = asRecord(parsed.error)
     const message = asString(error?.message) ?? `Codex RPC error for ${pending.method}`
-    pending.reject(new Error(message))
+    pending.reject(new ProviderReplyError(message))
   }
 
   private handleOutputLine(line: string): void {

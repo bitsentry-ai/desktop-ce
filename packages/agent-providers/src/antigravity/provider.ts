@@ -104,11 +104,9 @@ function hostMcpServers(endpoint: ProviderMcpEndpoint | undefined, hostMcpServer
   ]
 }
 
-function describeFailure(error: unknown, stderrTail: string): string {
+function describeFailure(error: unknown): string {
   if (isAcpAuthRequiredError(error)) return ANTIGRAVITY_NOT_SIGNED_IN_MESSAGE
-  const message = getErrorMessage(error)
-  if (stderrTail === '' || message.includes('Antigravity ACP stderr:')) return message
-  return `${message}\nAntigravity stderr:\n${stderrTail}`
+  return getErrorMessage(error).replace(/\nAntigravity ACP stderr:[\s\S]*/, '')
 }
 
 function finalizePromptResult(params: {
@@ -265,7 +263,7 @@ export async function executeAntigravity(
     }
     log.error('[antigravity-provider] Execution error:', err)
     options.onDelta?.({ type: 'status', status: 'failed' })
-    throw new Error(describeFailure(err, client.getStderrTail()), { cause: err })
+    throw new Error(describeFailure(err), isAcpAuthRequiredError(err) ? undefined : { cause: err })
   } finally {
     options.abortController.signal.removeEventListener('abort', onSetupAbort)
     const stderrTail = client.getStderrTail()

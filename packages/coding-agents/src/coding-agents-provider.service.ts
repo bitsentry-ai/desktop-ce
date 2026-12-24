@@ -7,6 +7,7 @@ import { CodexAppServerClient, listCodexModels as fetchCodexModels } from "@bits
 import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { HostToolContext } from "@bitsentry-ce/core/features/agent-runtime";
 import { codingAgentsLogger as log } from "./logger.js";
+import { withoutProviderReply } from "./without-provider-reply.js";
 import type {
   LocalAiProviderKey,
   LocalAiSettings,
@@ -650,7 +651,7 @@ export class CodingAgentsProviderService {
     } catch (error) {
       // The person and the run history see this text, and a CLI can repeat a key that was refused.
       redactError(error);
-      throw error;
+      throw withoutProviderReply(error, provider);
     } finally {
       if (mcpEndpoint !== undefined) {
         this.hostMcpServer.closeSession(mcpEndpoint.token);

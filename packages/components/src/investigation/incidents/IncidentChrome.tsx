@@ -6,23 +6,6 @@ import TopBar from "../../layout/TopBar";
 import { cn } from "../../lib/utils";
 import type { AgentSessionState } from "../../chat/types";
 
-const NO_LLM_PROVIDER_CONFIGURED_MESSAGE =
-  "No LLM provider configured. Please configure a provider in Settings.";
-
-function normalizeErrorMessage(errorMsg: string | undefined): string {
-  return (errorMsg ?? "").replace(/^Error:\s*/i, "").trim();
-}
-
-export function translateIncidentPreview(
-  preview: string,
-  t: ReturnType<typeof useTranslation>["t"],
-): string {
-  if (normalizeErrorMessage(preview) === NO_LLM_PROVIDER_CONFIGURED_MESSAGE) {
-    return t("common.incidents.noLlmProviderConfigured");
-  }
-  return preview;
-}
-
 // ─── Status pill ──────────────────────────────────────────────────────────────
 
 const SCOPED_STATUS_KEYS: Record<AgentSessionState, string> = {

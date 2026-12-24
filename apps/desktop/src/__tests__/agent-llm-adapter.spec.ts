@@ -9,6 +9,7 @@ import {
 } from '@bitsentry-ce/coding-agents/agent-llm-adapter.service'
 import { setCodingAgentsLoggerForTesting } from '@bitsentry-ce/coding-agents/logger'
 import type { HostToolContext } from '@bitsentry-ce/core/features/agent-runtime'
+import { AI_PROVIDER_FAILED } from '@bitsentry-ce/core/features/agent-runtime/types'
 
 function createHostToolContext(): HostToolContext {
   return {
@@ -1154,20 +1155,26 @@ describe('AgentLlmAdapterService', () => {
 
   it.each(['openai', 'gemini'] as const)('hides the key when %s repeats it in its error', async (providerKey) => {
     const apiKey = 'refused+key!/0123456789='
-    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(new Response(`The key ${apiKey} is not valid for ${url}`, { status: 401 }))))
+    const warn = vi.fn()
+    setCodingAgentsLoggerForTesting({ info: () => {}, warn, error: () => {} })
+    const refusal = `Incorrect API key provided: sk-proj-********wxyz (${apiKey}). Manage it at https://provider.example/acme/keys.`
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ error: { message: refusal } }, { status: 401 }))))
     const adapter = new AgentLlmAdapterService(
       { setting: { findUnique: vi.fn().mockResolvedValue(null) } },
       { getApiKey: () => Promise.resolve(apiKey) },
     )
 
-    const error = await adapter.chatWithTools({
+    const error: unknown = await adapter.chatWithTools({
       messages: [{ role: 'user', content: 'hello' }],
       signal: new AbortController().signal,
       llm: { providerKey },
-    }).catch(String)
+    }).catch((caught: unknown) => caught)
 
-    expect(error).toContain('The key [secure:api-key] is not valid for https://')
-    expect(error).not.toContain('0123456789')
+    expect(error).toEqual(new Error(AI_PROVIDER_FAILED))
+    const logged = JSON.stringify(warn.mock.calls)
+    expect(logged).toContain('request failed: 401')
+    expect(logged).not.toContain('0123456789')
+    expect(logged).not.toContain('wxyz')
   })
 
   it('streams text deltas from OpenAI-compatible providers while preserving tool calls', async () => {

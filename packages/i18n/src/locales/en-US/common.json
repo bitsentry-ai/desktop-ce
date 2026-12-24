@@ -442,6 +442,7 @@
   "common.incidents.newIncident": "New incident",
   "common.incidents.newRunbookProposal": "New runbook proposal",
   "common.incidents.noChatModelIsConfigured": "No chat model is configured.",
+  "common.incidents.aiProviderFailed": "The AI provider refused or could not complete this request. Try again. If it still fails, check the provider in Settings, including its sign-in or API key, model and spending limit.",
   "common.incidents.noLlmProviderConfigured": "No LLM provider configured. Please configure a provider in Settings.",
   "common.incidents.noValidRunbookFound": "No valid runbook found.",
   "common.incidents.openSettings": "Open settings",

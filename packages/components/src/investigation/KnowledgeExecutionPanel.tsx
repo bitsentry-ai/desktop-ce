@@ -4,6 +4,7 @@ import { useActionPermissions, useRunbookPermissions } from "../services/context
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { translateAgentError } from "../lib/translate-agent-error";
 import type { RunbookRecord, RunbookExecutionRecord } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
 import { formatDuration } from "../chat/utils";
@@ -35,9 +36,9 @@ function statusVariant(status: string): "success" | "destructive" | "info" | "se
   if (status === "running" || status === "queued" || status === "pending") return "info";
   return "secondary";
 }
-function executionOutput(execution: RunbookExecutionRecord): string {
+function executionOutput(execution: RunbookExecutionRecord, t: ReturnType<typeof useTranslation>["t"]): string {
   return execution.steps
-    .flatMap((step) => [step.output, step.error].filter((text): text is string => typeof text === "string" && text.trim() !== "").map((text) => `${step.title}\n${text}`))
+    .flatMap((step) => [step.output, step.error === undefined ? undefined : translateAgentError(step.error, t)].filter((text): text is string => typeof text === "string" && text.trim() !== "").map((text) => `${step.title}\n${text}`))
     .join("\n\n");
 }
 
@@ -62,7 +63,7 @@ export function StepList({ actions, revision }: { actions: RunbookAction[]; revi
 
 function ExecutionResult({ execution }: { execution: RunbookExecutionRecord }) {
   const { t } = useTranslation();
-  const output = executionOutput(execution);
+  const output = executionOutput(execution, t);
   const took = execution.completedAt === undefined ? null : formatDuration(new Date(execution.completedAt).getTime() - new Date(execution.startedAt).getTime());
   return <div className="space-y-2 rounded-lg border border-border bg-card p-3">
     <div className="flex flex-wrap items-center gap-2">

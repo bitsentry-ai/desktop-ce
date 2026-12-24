@@ -28,7 +28,10 @@ import {
   getModelContextWindowLimit,
   resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
-import { redactError } from '@bitsentry-ce/agent-providers/process'
+import { ProviderReplyError, redactError } from '@bitsentry-ce/agent-providers/process'
+import { PROVIDER_PRIORITY } from '@bitsentry-ce/components/desktop/codingAgentPriority'
+import { NO_LLM_PROVIDER_CONFIGURED_MESSAGE } from '@bitsentry-ce/core/features/agent-runtime/types'
+import { withoutProviderReply } from './without-provider-reply.js'
 import { SecureRedactor } from '@bitsentry-ce/core/features/runbooks/shared'
 import { z } from 'zod'
 
@@ -656,7 +659,7 @@ async function postProviderJson(request: {
   if (!response.ok) {
     const body = await response.text().catch(() => '')
     const suffix = body.length > 0 ? ` - ${body}` : ''
-    throw new Error(`${request.providerLabel} request failed: ${String(response.status)} ${response.statusText}${suffix}`)
+    throw new ProviderReplyError(`${request.providerLabel} request failed: ${String(response.status)} ${response.statusText}${suffix}`)
   }
   return response
 }
@@ -842,7 +845,15 @@ export class AgentLlmAdapterService {
     if (overrideProviderKey !== undefined) return overrideProviderKey
     const setting = await this.db.setting.findUnique({ where: { key: 'llm.provider' } })
     const provider = setting?.value?.trim()
-    return provider !== undefined && provider in DEFAULT_MODELS ? (provider as LlmProviderKey) : null
+    if (provider === undefined || !(provider in DEFAULT_MODELS)) return null
+    const primary = provider as LlmProviderKey
+    // After the primary is deleted, another connected provider answers until the user picks a new one.
+    for (const candidate of [primary, ...PROVIDER_PRIORITY]) {
+      const isCli = isLocalAiProviderKey(candidate)
+      if (isCli && (candidate === primary || this.localAiProvider?.isReady(candidate) === true)) return candidate
+      if (!isCli && (await this.getApiKey(candidate))) return candidate
+    }
+    return null
   }
 
   private async getApiKey(providerKey: LlmProviderKey): Promise<string | undefined> {
@@ -907,7 +918,7 @@ export class AgentLlmAdapterService {
   async chatWithTools(input: ChatWithToolsInput): Promise<ChatResponse> {
     const providerKey = await this.getProvider(input.llm?.providerKey)
     if (providerKey === null) {
-      throw new Error('No LLM provider configured. Please configure a provider in Settings.')
+      throw new Error(NO_LLM_PROVIDER_CONFIGURED_MESSAGE)
     }
     if (isLocalAiProviderKey(providerKey)) {
       return await this.chatWithLocalAiProvider(input, providerKey)
@@ -939,7 +950,7 @@ export class AgentLlmAdapterService {
       // A provider can repeat the key that it refused.
       const redactor = new SecureRedactor([{ key: 'api-key', value: apiKey, derivedValues: [encodeURIComponent(apiKey)] }])
       redactError(error, (text) => redactor.redactString(text))
-      throw error
+      throw withoutProviderReply(error, providerKey)
     }
   }
 

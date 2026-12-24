@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../../lib/utils";
+import { translateAgentError } from "../../lib/translate-agent-error";
 import type {
   RunbookExecutionRecord,
   RunbookExecutionStepRecord,
@@ -59,11 +60,6 @@ function stepStatusTextClass(
   }
 }
 
-function describe(error: string, host: RunStepsHost): string {
-  if (host.describeError === undefined) return error;
-  return host.describeError(error);
-}
-
 function StepError({
   error,
   host,
@@ -71,13 +67,14 @@ function StepError({
   error: string | undefined;
   host: RunStepsHost;
 }) {
+  const { t } = useTranslation();
   if (error === undefined || error === "") {
     return null;
   }
 
   return (
     <div className="mt-2 truncate text-xs text-destructive">
-      {describe(error, host)}
+      {host.describeError?.(error) ?? translateAgentError(error, t)}
     </div>
   );
 }
@@ -195,13 +192,14 @@ function StepOutputError({
   error: string | undefined;
   host: RunStepsHost;
 }) {
+  const { t } = useTranslation();
   if (error === undefined || error === "") {
     return null;
   }
 
   return (
     <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs whitespace-pre-wrap text-destructive">
-      {describe(error, host)}
+      {host.describeError?.(error) ?? translateAgentError(error, t)}
     </div>
   );
 }
