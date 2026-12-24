@@ -13,6 +13,7 @@ import type {
 } from "@bitsentry-ce/components/services/contracts";
 import { createRunbookServices } from "../helpers/createRunbookServices";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
+import { SidebarRow } from "@bitsentry-ce/components/layout/SidebarRows";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
@@ -200,6 +201,11 @@ describe("Results run state", () => {
     expect(screen.getByText("Esc\uFFFDaped")).toBeTruthy();
     for (const hidden of ["\u200B", "\u202E"]) expect(document.body.innerHTML).not.toContain(hidden);
     stop();
+  });
+
+  it("marks the hidden characters of a title in the sidebar", () => {
+    render(<MemoryRouter><SidebarRow to="/results" title={"Clear \u202Eehcac"} active={false} /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "Clear \uFFFDehcac" }).title).toBe("Clear \uFFFDehcac");
   });
 
   it("lists a runbook's runs when the link carries an empty run id", () => {

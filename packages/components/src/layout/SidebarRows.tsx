@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, X } from "lucide-react";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { z } from "zod";
 
@@ -158,11 +159,12 @@ export function SidebarRow({
   /** Runs only for a plain primary-button navigation click the router handles. */
   onNavigate?: () => void;
 }) {
+  const shownTitle = markHiddenCharacters(title);
   return (
     <div className="group/row relative">
       <Link
         to={to}
-        title={title}
+        title={shownTitle}
         aria-current={active ? "page" : undefined}
         onClick={(event) => { if (isPlainNavigationClick(event)) onNavigate?.(); }}
         className={cn(
@@ -176,7 +178,7 @@ export function SidebarRow({
         {leading}
         <span className="min-w-0 flex-1">
           {/* Every row shows up to two lines, so similarly named items stay distinguishable. */}
-          <span className={cn("line-clamp-2 break-words text-[13px] leading-[18px]", active ? "font-medium" : "text-foreground/85")}>{title}</span>
+          <span className={cn("line-clamp-2 break-words text-[13px] leading-[18px]", active ? "font-medium" : "text-foreground/85")}>{shownTitle}</span>
           {meta !== undefined && <span className="block truncate text-xs leading-4 text-muted-foreground">{meta}</span>}
         </span>
         {trailing !== undefined && (
