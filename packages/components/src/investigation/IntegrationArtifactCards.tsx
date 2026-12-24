@@ -2,6 +2,7 @@ import { useId, useState, type ElementType, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, FileText, Ticket, Webhook } from "lucide-react";
 import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation } from "@bitsentry-ce/core/features/plugins";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { OperationBody, StatusBadges, operationLabel, type IntegrationOperationsPort, type OperationDecisions } from "./IntegrationActionsView";
@@ -54,7 +55,7 @@ export function OperationCard({ row, open, onToggle, disabled, decisions, servic
   const { t } = useTranslation();
   const now = useNow();
   return <CollapsibleCard label={operationLabel(row, t)} icon={row.ticketOperation === undefined ? FileText : Ticket} open={open} onToggle={onToggle} badges={<StatusBadges row={row} />}
-    subtitle={<>{row.connectionName} · {updatedAt(row.updatedAt, now)}</>}>
+    subtitle={<>{markHiddenCharacters(row.connectionName)} · {updatedAt(row.updatedAt, now)}</>}>
     <OperationBody className="space-y-3 px-3 pb-3" row={row} disabled={disabled} busy={decisions.busy} refusal={decisions.refusal(row.id)} closeRequested={decisions.closeRequested(row.id)}
       onCloseRequestedChange={(value) => { decisions.setCloseRequested(row.id, value); }}
       onApprove={(reference) => { void decisions.decide(row, true, reference); }} onReject={() => { void decisions.decide(row, false); }} service={service} onRefresh={onRefresh} />
