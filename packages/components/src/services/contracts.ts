@@ -584,6 +584,7 @@ export interface RunbookActionParameter {
   defaultValue?: string;
   required?: boolean;
   secure?: boolean;
+  raw?: boolean;
 }
 
 export interface LogFilterConfig {
@@ -723,6 +724,7 @@ export interface RunbookAuthoringProposalReview {
       id: string;
       type: string;
       title: string;
+      raw?: boolean;
     }>;
   };
   validation: {

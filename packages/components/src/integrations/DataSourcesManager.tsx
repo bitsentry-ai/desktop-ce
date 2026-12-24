@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { Button } from "../ui/button";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
 import {
@@ -74,7 +75,7 @@ const SYNC_STATUS_KEYS = new Map<string, string>([
 ]);
 
 function formatStoredSyncErrorMessage(error: unknown, t: Translate): string {
-  const message = getErrorMessage(error, "");
+  const message = markHiddenCharacters(getErrorMessage(error, ""));
   if (message.length === 0) return t("common.dataSourcesManager.unknownSyncError");
   if (/worker api error:\s*not found/i.test(message)) {
     return t("common.dataSourcesManager.workerEndpointUnavailable");
@@ -119,7 +120,7 @@ function formatSyncSummary(source: ErrorSourceRow, t: Translate): string {
     status = statusKey !== undefined ? t(statusKey) : rawStatus.replace(/_/g, " ");
   }
   if (status.length > 0) parts.push(status);
-  return parts.join(" - ");
+  return markHiddenCharacters(parts.join(" - "));
 }
 
 function readPluginDataSourceType(plugin: PluginDescriptor): string | null {
@@ -178,7 +179,7 @@ function readPluginSetupFieldDisplayValue(source: ErrorSourceRow, field: PluginD
 }
 
 function setupFieldLabel(sourceType: string, field: PluginDataSourceSetupField, t: Translate): string {
-  return t(`common.dataSourceFields.${sourceType}.${field.key}.label`, { defaultValue: field.label });
+  return markHiddenCharacters(t(`common.dataSourceFields.${sourceType}.${field.key}.label`, { defaultValue: field.label }));
 }
 
 function validateSetupFields(
@@ -289,14 +290,14 @@ function PluginSetupFields({
     <>
       {fields.map((field) => {
         const value = values[field.key] ?? setupFieldDefaultValue(field);
-        let placeholder = field.placeholder ?? "";
+        let placeholder = markHiddenCharacters(field.placeholder) ?? "";
         if (mode === "edit" && field.control === "password") {
           placeholder = t("common.dataSourcesManager.leaveBlankToKeepToken");
         }
         let description = "";
         if (field.description !== undefined) {
           description = t(`common.dataSourceFields.${sourceType}.${field.key}.description`, {
-            defaultValue: field.description,
+            defaultValue: markHiddenCharacters(field.description),
           });
         } else if (field.control === "multiline_list") {
           description = t("common.dataSourcesManager.separateMultipleValues");
@@ -317,7 +318,7 @@ function PluginSetupFields({
                   {field.options.map((option) => (
                     <option key={option.value} value={option.value}>
                       {t(`common.dataSourceFields.${sourceType}.${field.key}.option.${option.value}`, {
-                        defaultValue: option.label,
+                        defaultValue: markHiddenCharacters(option.label),
                       })}
                     </option>
                   ))}
@@ -464,7 +465,7 @@ export default function DataSourcesManager({
       .flatMap((plugin) => {
         const pluginSourceType = readPluginDataSourceType(plugin);
         return (
-          pluginSourceType === null ? [] : [{ pluginId: plugin.id, sourceType: pluginSourceType, label: plugin.name }]
+          pluginSourceType === null ? [] : [{ pluginId: plugin.id, sourceType: pluginSourceType, label: markHiddenCharacters(plugin.name) }]
         );
       })
       .sort((left, right) => left.label.localeCompare(right.label) || left.pluginId.localeCompare(right.pluginId)),
@@ -541,7 +542,7 @@ export default function DataSourcesManager({
     try {
       await deleteMutation.mutateAsync(source.id);
       if (wasLastUsed) await updateSystemSettingsMutation.mutateAsync({ data: { lastUsedExternalSourceId: null } });
-      toast.success(t("common.dataSourcesManager.removedSource", { name: source.name }));
+      toast.success(t("common.dataSourcesManager.removedSource", { name: markHiddenCharacters(source.name) }));
     } catch (err) {
       setStatus({ kind: "error", message: t("common.dataSourcesManager.removeSourceFailed", { error: formatStoredSyncErrorMessage(err, t) }) });
     }
@@ -604,7 +605,7 @@ export default function DataSourcesManager({
         onSuccess: (result) => {
           clearPendingSync(source.id);
           void refetchSources();
-          toast.success(t("common.dataSourcesManager.syncCompleteForSource", { source: source.name }), {
+          toast.success(t("common.dataSourcesManager.syncCompleteForSource", { source: markHiddenCharacters(source.name) }), {
             description: t("common.dataSourcesManager.syncResultCounts", {
               issues: result.syncedIssues,
               events: result.syncedEvents,
@@ -616,7 +617,7 @@ export default function DataSourcesManager({
           void refetchSources();
           const message = formatStoredSyncErrorMessage(err, t);
           setStatus({ kind: "error", message: t("common.dataSourcesManager.syncFailedWithMessage", { message }) });
-          toast.error(t("common.dataSourcesManager.syncFailedForSource", { source: source.name }), {
+          toast.error(t("common.dataSourcesManager.syncFailedForSource", { source: markHiddenCharacters(source.name) }), {
             description: message,
           });
         },
@@ -713,7 +714,7 @@ export default function DataSourcesManager({
       {showSourceList && !isLoading && sources.length > 0 && (
         <div className="rounded-lg border border-border divide-y divide-border">
           {sources.map((source) => {
-            const sourcePluginName = pluginsById.get(readSourcePluginId(source))?.name;
+            const sourcePluginName = markHiddenCharacters(pluginsById.get(readSourcePluginId(source))?.name);
             const normalizedPluginName = sourcePluginName?.trim().toLowerCase() ?? "";
             const showPluginNameBadge =
               normalizedPluginName.length > 0 &&
@@ -726,9 +727,9 @@ export default function DataSourcesManager({
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-foreground">{source.name}</span>
+                      <span className="text-sm font-medium text-foreground">{markHiddenCharacters(source.name)}</span>
                       {showPluginNameBadge && <Badge variant="secondary">{sourcePluginName}</Badge>}
-                      <Badge variant="secondary">{source.sourceType}</Badge>
+                      <Badge variant="secondary">{markHiddenCharacters(source.sourceType)}</Badge>
                       {source.syncEnabled && (
                         <Badge variant="secondary">{t("common.dataSourcesManager.autoSyncOn")}</Badge>
                       )}

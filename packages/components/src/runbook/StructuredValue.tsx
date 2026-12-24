@@ -1,9 +1,9 @@
 import type { JsonObject } from '../json.types'
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { ChevronRight } from "../icons";
-import { markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
 import { findRecordTable, readableKey } from "./recordTable";
@@ -34,7 +34,7 @@ function ScalarText({ value }: { value: unknown }) {
   if (typeof value === "number") {
     return <span className="tabular-nums">{value.toLocaleString()}</span>;
   }
-  const text = String(value);
+  const text = markHiddenCharacters(String(value));
   if (ENUM_VALUE.test(text)) return <span>{readableKey(text)}</span>;
   const technical = !text.includes(" ") && /[/:._-]/.test(text);
   return <span className={cn("whitespace-pre-line [overflow-wrap:anywhere]", technical && "font-mono text-[12px]")}>{text}</span>;
@@ -198,7 +198,7 @@ function JsonTextValue({ value }: { value: object }) {
 function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   const { t } = useTranslation();
   if (typeof value === "string" && value.length > FOLDED_JSON_TEXT) {
-    const data = markHiddenCharacters(parseJsonContainer(value));
+    const data = parseJsonContainer(value);
     if (data !== null) return <JsonTextValue value={data} />;
   }
   if (isScalar(value)) return <ScalarText value={value} />;
@@ -210,9 +210,10 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   );
 }
 
-function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number; limit?: number }) {
+function ObjectRows({ value, depth, limit, labelPrefix }: { value: JsonObject; depth: number; limit?: number; labelPrefix?: string }) {
   const { t } = useTranslation();
   const entries = Object.entries(value);
+  const markName = useContext(NameMarkerContext) ?? createNameMarker();
   const [showAll, setShowAll] = useState(false);
   if (entries.length === 0) return <span className="text-muted-foreground">{t("common.structured.none")}</span>;
   const visible = limit === undefined || showAll ? entries : entries.slice(0, limit);
@@ -220,16 +221,19 @@ function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number;
   return (
     <div className="min-w-0 space-y-1.5">
       <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
-        {visible.map(([key, field]) => (
-          <div key={key} className="contents">
-            <dt className="max-w-[11rem] truncate text-muted-foreground" title={key}>
-              {readableKey(key)}
-            </dt>
-            <dd className="m-0 min-w-0 text-foreground">
-              <FieldValue value={field} depth={depth} />
-            </dd>
-          </div>
-        ))}
+        {visible.map(([key, field]) => {
+          const name = markName(key);
+          return (
+            <div key={key} className="contents">
+              <dt className="max-w-[11rem] truncate text-muted-foreground" title={name}>
+                {labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) })}
+              </dt>
+              <dd className="m-0 min-w-0 text-foreground">
+                <FieldValue value={field} depth={depth} />
+              </dd>
+            </div>
+          );
+        })}
       </dl>
       {hidden > 0 && (
         <button
@@ -249,14 +253,18 @@ function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number;
 /**
  * Any JSON value as something a person can read, never as raw JSON: an object as labelled rows (nested objects
  * indented under their label), a list of records as a table, a list of plain values as a comma list, and a single
- * value as text. `limit` shows that many top-level fields first, with the rest one click away.
+ * value as text. `limit` shows that many top-level fields first, with the rest one click away. `labelPrefix` names the
+ * translation keys of the top-level labels; a field without a translation keeps its readable key.
  */
-export function StructuredValue({ value, depth = 0, limit }: { value: unknown; depth?: number; limit?: number }) {
-  if (Array.isArray(value)) return <ListValue items={value} depth={depth} />;
-  if (isObject(value)) return <ObjectRows value={value} depth={depth} limit={limit} />;
-  return (
+export function StructuredValue({ value, depth = 0, limit, labelPrefix }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string }) {
+  const shared = useContext(NameMarkerContext);
+  let content = (
     <span className="text-[13px] leading-5">
       <ScalarText value={value} />
     </span>
   );
+  if (Array.isArray(value)) content = <ListValue items={value} depth={depth} />;
+  else if (isObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} />;
+  if (shared !== null) return content;
+  return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }

@@ -190,6 +190,14 @@ describe('the ticket actions view', () => {
     expect(screen.getByRole('listitem').textContent).toBe('host{"na\uFFFDme":"web-01","na\uFFFDme\uFFFD":"web-02"}')
   })
 
+  it('does not fold records in the request or its result when only a hidden character differs', () => {
+    const hosts = [{ name: 'web\u200B' }, { name: 'web\u202E' }, 'end']
+    renderView([operation({ status: 'succeeded', input: { hosts }, result: { hosts } })])
+
+    expect(screen.getAllByText('web\uFFFD')).toHaveLength(4)
+    expect(screen.queryByText('×2')).toBeNull()
+  })
+
   it('keeps names apart across the records of a list when only a hidden character differs', () => {
     renderView([operation({ input: { hosts: [{ 'na\u200Bme': 'web-01' }, { 'na\u202Eme': 'web-02' }] } })])
 

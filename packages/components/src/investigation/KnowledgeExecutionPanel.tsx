@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { takesRawValue } from "@bitsentry-ce/core/features/runbooks/runbooks.schemas";
 import { translateAgentError } from "../lib/translate-agent-error";
 import type { RunbookRecord, RunbookExecutionRecord } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
@@ -56,6 +57,7 @@ export function StepList({ actions, revision }: { actions: RunbookAction[]; revi
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2"><span className="min-w-0 truncate font-medium">{action.title}</span><Badge variant="secondary" className="shrink-0">{action.type}</Badge></div>
           {describeAction(action) !== "" && <code className="block whitespace-pre-wrap break-all rounded bg-muted px-1.5 py-1 font-mono text-xs">{describeAction(action)}</code>}
+          {takesRawValue(action) && <p role="note" className="text-xs text-destructive">{t("common.incidentArtifactsRail.proposal.risk.raw")}</p>}
         </div>
       </li>)}
     </ol>

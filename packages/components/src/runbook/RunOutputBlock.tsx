@@ -9,6 +9,7 @@ import { Check, Copy, WrapText } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { MarkdownContent } from "../markdown";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { HighlightedJson } from "./HighlightedJson";
 import { findRecordTable } from "./recordTable";
@@ -308,6 +309,8 @@ export function RunOutputBlock({
     () => (format.kind === "json" ? findRecordTable(format.value) : null),
     [format],
   );
+  const shownText = useMemo(() => markHiddenCharacters(format.kind === "text" ? format.text : ""), [format]);
+  const copyText = format.kind === "json" ? format.copyText : value.trim();
 
   switch (format.kind) {
     case "empty":
@@ -319,11 +322,12 @@ export function RunOutputBlock({
         <div className={RUN_OUTPUT_BLOCK_CLASS}>
           <BlockToolbar
             label={t("common.results.formatMarkdown")}
-            copyText={format.text}
+            copyText={copyText}
           />
           <div className="px-3 pb-3 text-sm">
             <MarkdownContent
               content={format.text}
+              markHidden
               className="min-w-0 max-w-full"
             />
           </div>
@@ -332,9 +336,9 @@ export function RunOutputBlock({
     case "json":
       return (
         <div className={RUN_OUTPUT_BLOCK_CLASS}>
-          <BlockToolbar label={t("common.structured.data")} copyText={format.copyText} />
+          <BlockToolbar label={t("common.structured.data")} copyText={copyText} />
           {format.lead.length > 0 && (
-            <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{format.lead}</p>
+            <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{markHiddenCharacters(format.lead)}</p>
           )}
           {table === null && (
             <div className="px-3 pb-3">
@@ -349,9 +353,9 @@ export function RunOutputBlock({
         <MonospaceOutputBlock
           key="text"
           label={t("common.results.formatText")}
-          copyText={format.text}
+          copyText={copyText}
           lead=""
-          text={format.text}
+          text={shownText}
           json={false}
         />
       );

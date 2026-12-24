@@ -87,6 +87,9 @@ function RuntimeParameterField({
       <p className="text-xs text-muted-foreground/50">
         {t("runbooks.runbook.usedBy")} {[...new Set(parameter.actionTitles)].join(", ")}
       </p>
+      {parameter.raw === true && (
+        <p role="note" className="text-xs text-destructive">{t("runbooks.runbook.rawValuesCanRunAsCommands")}</p>
+      )}
       {missing && (
         <p className="text-xs text-destructive">{t("runbooks.runbook.thisValueIsRequired")}</p>
       )}

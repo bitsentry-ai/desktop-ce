@@ -380,6 +380,32 @@ describe("runbook authoring", () => {
     );
   });
 
+  it.each([
+    ["keeps the saved model when the edit names none", {}, { llmProviderKey: "openrouter", llmModel: "openai/gpt-oss-120b" }],
+    ["drops the saved provider when the edit names only a model", { llmModel: "gpt-6-luna" }, { llmProviderKey: undefined, llmModel: "gpt-6-luna" }],
+    ["returns to the default for an empty model", { llmModel: "" }, { llmProviderKey: undefined, llmModel: "" }],
+  ] as const)("edits a saved ai step: %s", (_name, edited, expected) => {
+    const step = { id: "summary", type: "llm", title: "Summarize", prompt: "Summarize the log." } as const;
+    const proposal = createRunbookEditProposal({
+      prompt: "Use three bullet points.",
+      targetRunbook: {
+        ...makeBaseRunbook(),
+        actions: [{ ...step, llmProviderKey: "openrouter", llmModel: "openai/gpt-oss-120b" }],
+      },
+      operations: [{
+        id: "op-prompt",
+        type: "update_action",
+        rationale: "Limit the length.",
+        actionId: "summary",
+        action: { ...step, prompt: "Summarize the log in three bullet points.", ...edited },
+      }],
+    });
+
+    const { llmProviderKey, llmModel, prompt } = approveRunbookAuthoringProposal({ proposal }).runbook.actions[0];
+    expect({ llmProviderKey, llmModel }).toEqual(expected);
+    expect(prompt).toBe("Summarize the log in three bullet points.");
+  });
+
   it("reconciles output indexes when only a subset of edit operations is approved", () => {
     const proposal = createRunbookEditProposal({
       prompt: "Reorder the checks and add a summary.",
@@ -1131,6 +1157,43 @@ describe("runbook authoring", () => {
       "external_source",
       "secret_consuming",
     ]);
+  });
+
+  it("warns the reviewer when a shell parameter skips quoting", () => {
+    const riskLabels = (raw: boolean) => createRunbookCreationProposal({
+      id: "proposal-raw-parameter",
+      prompt: "Create a runbook that restarts a service.",
+      now: "2026-07-05T00:09:00.000Z",
+      draftRunbook: {
+        title: "Restart a service",
+        description: "Restart the named service.",
+        actions: [{
+          id: "action-raw-parameter",
+          type: "shell",
+          title: "Restart",
+          command: "systemctl restart {{service}}",
+          parameters: [{ id: "param-service", key: "service", required: true, raw }],
+        }],
+      },
+    }).operationDiffs[0]?.riskLabels;
+
+    expect(riskLabels(true)).toEqual(["raw", "shell"]);
+    expect(riskLabels(false)).toEqual(["shell"]);
+  });
+
+  it.each(["(", "a)|(b"])("refuses a proposal with the broken parameter pattern %s", (pattern) => {
+    const { validation } = createRunbookCreationProposal({
+      id: "proposal-broken-pattern",
+      prompt: "Create a runbook that restarts a service.",
+      now: "2026-07-05T00:09:00.000Z",
+      draftRunbook: {
+        title: "Restart a service",
+        description: "Restart the named service.",
+        actions: [{ id: "restart", type: "shell", title: "Restart", command: "systemctl restart {{service}}", parameters: [{ id: "param-service", key: "service", pattern }] }],
+      },
+    });
+
+    expect(validation).toMatchObject({ valid: false, errors: ['Action "Restart" has an invalid pattern for the parameter "service".'] });
   });
 
   it("does not approve invalid creation proposals", () => {

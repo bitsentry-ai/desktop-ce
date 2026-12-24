@@ -1,4 +1,5 @@
 import type { JsonInputObject } from './json.types'
+import { markHiddenCharacters } from './lib/mark-hidden-characters'
 /**
  * A rehype pass that keeps long chat tables readable: columns with no value in any row are marked so the inline table
  * hides them (and named on the table so the reply can say so; the full-table view still shows them), runs of identical
@@ -170,6 +171,23 @@ function visit(node: HastNode): void {
 export function rehypeCompactTables() {
   return (tree: HastNode): void => {
     visit(tree);
+  };
+}
+
+const SHOWN_PROPERTIES = ["title", "alt", "ariaLabel"];
+
+/** The rehype plugin: marks hidden characters after parsing, so an entity such as `&#x202E;` cannot bring one back. */
+export function rehypeMarkHiddenCharacters() {
+  return function markNode(node: HastNode): void {
+    const { properties } = node;
+    node.value = markHiddenCharacters(node.value);
+    for (const name of SHOWN_PROPERTIES) {
+      if (properties?.[name] !== undefined) properties[name] = markHiddenCharacters(properties[name]);
+    }
+    if (properties?.[HIDDEN_COLUMNS_PROPERTY] !== undefined) {
+      properties[HIDDEN_COLUMNS_PROPERTY] = JSON.stringify(markHiddenCharacters(readHiddenColumns(properties)));
+    }
+    node.children?.forEach(markNode);
   };
 }
 

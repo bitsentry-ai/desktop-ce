@@ -12,6 +12,7 @@ import { RunbookEmptyState } from "./RunbookEmptyState";
 import { RUNBOOK_ICON_BUTTON_CLASS } from "./runbookButtonStyles";
 import type { TranslationFn } from "./types";
 import { FetchErrorState } from "../../runbook/results/ResultsStates";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { cn } from "../../lib/utils";
 
 /**
@@ -52,7 +53,7 @@ export function RunbookLibraryView({
       className="divide-y divide-border overflow-hidden rounded-lg border border-border"
     >
       {runbooks.map((runbook) => {
-        let description = runbook.description;
+        let description = markHiddenCharacters(runbook.description);
         if (description.length === 0) {
           description = t("runbooks.runbooks.noDescription");
         }
@@ -72,7 +73,7 @@ export function RunbookLibraryView({
               <BookOpen size={14} className="shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold leading-5 text-foreground">
-                  {runbook.title}
+                  {markHiddenCharacters(runbook.title)}
                 </div>
                 <div className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-muted-foreground">
                   {description}

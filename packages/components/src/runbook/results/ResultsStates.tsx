@@ -1,5 +1,6 @@
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 
 /** The spinner a Results list or run shows while it loads. */
 export function LoadingState({ message }: { message: string }) {
@@ -28,7 +29,7 @@ export function FetchErrorState({
       <AlertCircle size={34} className="text-destructive opacity-80" />
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">{title}</p>
-        {error !== null && <p className="max-w-md text-xs">{error.message}</p>}
+        {error !== null && <p className="max-w-md text-xs">{markHiddenCharacters(error.message)}</p>}
       </div>
       <button
         onClick={onRetry}

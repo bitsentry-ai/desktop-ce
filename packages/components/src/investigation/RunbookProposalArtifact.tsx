@@ -5,8 +5,10 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 
 import type {
   AgentServicePort,
+  RunbookActionRecord,
   RunbookAuthoringProposalReview,
 } from "../services/contracts";
+import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import { notifyIncidentAttentionChanged } from "../layout/incident-nav-status";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { savedRunbookNoteKey } from "./saved-runbook-note-key";
@@ -108,7 +110,7 @@ function hasValue(value: unknown): boolean {
 }
 
 function ChangeSide({ label, value }: { label: string; value: unknown }) {
-  const { actions = [], ...rest } = markHiddenCharacters(value) as { actions?: unknown[] };
+  const { actions = [], ...rest } = value as { actions?: unknown[] };
   return (
     <div className="min-w-0 space-y-1">
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
@@ -170,7 +172,7 @@ const RISK_NOTE_KEYS = new Map<string, string>(Object.entries({
   webhook: "common.incidentArtifactsRail.proposal.risk.webhook",
   external_source: "common.incidentArtifactsRail.proposal.risk.externalSource",
   secret_consuming: "common.incidentArtifactsRail.proposal.risk.secretConsuming",
-  local_ai: "common.incidentArtifactsRail.proposal.risk.localAi",
+  raw: "common.incidentArtifactsRail.proposal.risk.raw",
   unsupported: "common.incidentArtifactsRail.proposal.risk.unsupported",
 } satisfies Record<string, string>));
 
@@ -178,6 +180,18 @@ const RISK_NOTE_KEYS = new Map<string, string>(Object.entries({
 function riskNote(risk: string, t: ReturnType<typeof useTranslation>["t"]): string {
   const key = RISK_NOTE_KEYS.get(risk);
   return key === undefined ? t("common.incidentArtifactsRail.proposal.risks", { risks: readableKey(risk) }) : t(key);
+}
+
+/** Where every AI step in "after" (one step, or the whole draft) sends its data; the "local_ai" label covers all providers. */
+function aiStepNotes(after: unknown, t: ReturnType<typeof useTranslation>["t"]): string[] {
+  const change = after as (Partial<RunbookActionRecord> & { actions?: Partial<RunbookActionRecord>[] }) | null;
+  return (change?.actions ?? [change]).flatMap((step) => {
+    if (step?.type !== "llm") return [];
+    const provider = step.llmProviderKey;
+    if (provider === undefined) return [t("common.incidentArtifactsRail.proposal.risk.defaultAi")];
+    if (provider === "openai_compatible") return [t("common.incidentArtifactsRail.proposal.risk.openAiCompatible")];
+    return [t("common.incidentArtifactsRail.proposal.risk.remoteAi", { provider: LLM_PROVIDER_META.get(provider)?.displayName ?? provider })];
+  });
 }
 
 export default function RunbookProposalArtifact({
@@ -238,10 +252,12 @@ export default function RunbookProposalArtifact({
       return [...current, operationId];
     });
   };
-  const riskLabels = [
-    ...new Set(
-      selectedProposal.operationDiffs.flatMap((diff) => diff.riskLabels),
-    ),
+  const riskNotes = [
+    ...new Set([
+      ...selectedProposal.operationDiffs.flatMap((diff) =>
+        diff.riskLabels.flatMap((risk) => (risk === "local_ai" ? aiStepNotes(diff.after, t) : [riskNote(risk, t)]))),
+      ...selectedProposal.proposedRunbook.actions.flatMap((action) => (action.raw === true ? [riskNote("raw", t)] : [])),
+    ]),
   ];
 
   return (
@@ -338,7 +354,7 @@ export default function RunbookProposalArtifact({
           </div>
         </div>
 
-        {(riskLabels.length > 0 ||
+        {(riskNotes.length > 0 ||
           !validation.valid ||
           validation.warnings.length > 0) && (
           <div className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
@@ -346,10 +362,8 @@ export default function RunbookProposalArtifact({
               <AlertCircle size={13} className="text-muted-foreground" aria-hidden="true" />
               {t("common.incidentArtifactsRail.proposal.reviewNotes")}
             </div>
-            {riskLabels.map((risk) => (
-              <div key={risk} className="mt-1">
-                {riskNote(risk, t)}
-              </div>
+            {riskNotes.map((note) => (
+              <div key={note} className="mt-1">{note}</div>
             ))}
             {validation.errors.map((validationError) => (
               <div key={validationError} className="mt-1">{validationError}</div>
