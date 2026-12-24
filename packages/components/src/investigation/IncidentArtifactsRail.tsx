@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
+import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { translateAgentError } from "../lib/translate-agent-error";
 import { formatJsonBlockForDisplay } from "../lib/jsonDisplay";
 import { StructuredOutputDisplay } from "../runbook/StructuredOutputDisplay";
@@ -331,7 +332,7 @@ function OutputContent({ value, emptyMessage, labelPrefix }: { value: string; em
   if (looksLikeMarkdown(value)) {
     return (
       <div className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-        <MarkdownContent content={value} />
+        <MarkdownContent content={value} markHidden />
       </div>
     );
   }
@@ -340,14 +341,14 @@ function OutputContent({ value, emptyMessage, labelPrefix }: { value: string; em
     const lead = parsed.lead.trim();
     return (
       <div className="min-w-0 max-w-full space-y-2 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-        {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{lead}</p>}
+        {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{markHiddenCharacters(lead)}</p>}
         <StructuredValue value={parsed.value} labelPrefix={labelPrefix} />
       </div>
     );
   }
   return (
     <pre className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3 text-xs whitespace-pre-wrap break-all text-foreground">
-      {value}
+      {markHiddenCharacters(value)}
     </pre>
   );
 }
@@ -373,7 +374,7 @@ function stepInputForDisplay(input: JsonValue | undefined, runParameters: Runboo
 
 function stepOutputPreview(text: string): string {
   const format = detectRunOutputFormat(text);
-  return format.kind === "json" ? format.lead.trim() : text;
+  return markHiddenCharacters(format.kind === "json" ? format.lead.trim() : text);
 }
 
 function ParameterData({ name, value }: { name: string; value: JsonContainer }) {
@@ -408,19 +409,21 @@ function ParameterData({ name, value }: { name: string; value: JsonContainer }) 
 function ExecutionParameters({ values }: { values: RunbookParameterValues | undefined }) {
   const { t } = useTranslation();
   const entries = Object.entries(values ?? {});
+  const markName = createNameMarker();
   if (entries.length === 0) {
     return <p className="text-xs italic text-muted-foreground">{t("common.incidentArtifactsRail.empty.params")}</p>;
   }
   return (
     <div className="min-w-0 max-w-full space-y-1.5 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-      {entries.map(([name, raw]) => {
+      {entries.map(([key, raw]) => {
+        const name = markName(key);
         const data = parseJsonContainer(raw);
-        if (data !== null) return <ParameterData key={name} name={name} value={data} />;
+        if (data !== null) return <ParameterData key={key} name={name} value={data} />;
         return (
-          <dl key={name} className="flex min-w-0 gap-3 text-[13px] leading-5">
+          <dl key={key} className="flex min-w-0 gap-3 text-[13px] leading-5">
             <dt className="w-28 shrink-0 truncate text-muted-foreground" title={name}>{readableKey(name)}</dt>
             <dd className="m-0 min-w-0 flex-1 text-foreground [overflow-wrap:anywhere]">
-              {raw.length > 0 ? raw : <span className="text-muted-foreground">{t("common.structured.empty")}</span>}
+              {raw.length > 0 ? markHiddenCharacters(raw) : <span className="text-muted-foreground">{t("common.structured.empty")}</span>}
             </dd>
           </dl>
         );
@@ -720,7 +723,7 @@ function ArtifactListItem({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="truncate text-sm font-medium">{artifact.runbookTitle}</div>
+            <div className="truncate text-sm font-medium">{markHiddenCharacters(artifact.runbookTitle)}</div>
             <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", meta.cls)}>{t(meta.labelKey)}</span>
           </div>
           <div className="mt-1 text-xs text-muted-foreground">{artifactSummaryText(t, artifact)}</div>
@@ -728,7 +731,7 @@ function ArtifactListItem({
             <div className="mt-2 flex items-center gap-2 text-xs text-foreground">
               <ArrowRight size={12} className="text-muted-foreground" />
               <span className="truncate">
-                {artifact.latestStep.title ||
+                {markHiddenCharacters(artifact.latestStep.title) ||
                   t("common.incidentArtifactsRail.stepNumber", { order: artifact.latestStep.order })}
               </span>
               <span className="text-muted-foreground">{stepStatusLabel(t, artifact.latestStep.status)}</span>
@@ -827,17 +830,17 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
                   <span className="text-xs font-mono tabular-nums text-muted-foreground">{position}</span>
                   <Icon size={13} className="text-muted-foreground" />
                   <span className="truncate text-sm font-medium">
-                    {step.title || t("common.incidentArtifactsRail.stepNumber", { order: position })}
+                    {markHiddenCharacters(step.title) || t("common.incidentArtifactsRail.stepNumber", { order: position })}
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   {actionTypeLabel(t, step.type)} • {stepStatusLabel(t, step.status)}
                 </div>
                 {providerSummary !== null && (
-                  <div className="mt-1 text-xs text-muted-foreground">{providerSummary}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{markHiddenCharacters(providerSummary)}</div>
                 )}
                 {step.error !== undefined && step.error.length > 0 && (
-                  <div className="mt-2 text-xs text-destructive">{translateAgentError(step.error, t)}</div>
+                  <div className="mt-2 text-xs text-destructive">{markHiddenCharacters(translateAgentError(step.error, t))}</div>
                 )}
                 {isActive && (step.error === undefined || step.error.length === 0) && outputPreview.length > 0 && (
                   <div className="mt-2 line-clamp-4 text-xs text-muted-foreground">{outputPreview}</div>

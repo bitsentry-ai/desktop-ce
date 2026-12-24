@@ -16,7 +16,7 @@ import remarkGfm from "remark-gfm";
 import { cn } from "./lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import { readCollapsible, readHiddenColumns, readRowCount, rehypeCompactTables } from "./markdownTableCompaction";
+import { readCollapsible, readHiddenColumns, readRowCount, rehypeCompactTables, rehypeMarkHiddenCharacters } from "./markdownTableCompaction";
 import { SHOW_FOLDED_ROWS_EVENT } from "./chat/citationDom";
 
 const HTML_BREAK_TAG_REGEX = /<br\s*\/?>/gi;
@@ -33,6 +33,8 @@ export interface MarkdownContentProps {
   renderJsonBlock?: JsonBlockRenderer;
   /** The text is still streaming: completed blocks are parsed once and only the live tail re-parses. */
   streaming?: boolean;
+  /** Marks hidden and direction-changing characters, for text that a runbook step or a plugin returned. */
+  markHidden?: boolean;
 }
 
 function readBacktickDelimiter(line: string, index: number): string | undefined {
@@ -723,6 +725,7 @@ const MarkdownRendererContext = createContext<MarkdownRendererContextValue>({
 
 const MARKDOWN_REMARK_PLUGINS = [remarkGfm];
 const MARKDOWN_REHYPE_PLUGINS = [rehypeCompactTables];
+const MARKING_REHYPE_PLUGINS = [rehypeCompactTables, rehypeMarkHiddenCharacters];
 
 // Keep renderer component types stable across renders, so code blocks and tables are not remounted.
 const MARKDOWN_COMPONENTS = {
@@ -874,13 +877,15 @@ function splitMarkdownBlocks(markdown: string): string[] | null {
 const MarkdownBlock = memo(function MarkdownBlock({
   source,
   normalize = false,
+  markHidden,
 }: {
   source: string;
   normalize?: boolean;
+  markHidden: boolean;
 }) {
   const rendered = normalize ? normalizeMarkdownContent(source) : source;
   return (
-    <ReactMarkdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={MARKDOWN_REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>
+    <ReactMarkdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={markHidden ? MARKING_REHYPE_PLUGINS : MARKDOWN_REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>
       {rendered}
     </ReactMarkdown>
   );
@@ -889,13 +894,15 @@ const MarkdownBlock = memo(function MarkdownBlock({
 function MarkdownContentBlocks({
   blocks,
   fallbackContent,
+  markHidden,
 }: {
   blocks: readonly string[] | null;
   fallbackContent: string;
+  markHidden: boolean;
 }) {
-  if (blocks === null) return <MarkdownBlock source={normalizeMarkdownContent(fallbackContent)} />;
+  if (blocks === null) return <MarkdownBlock source={normalizeMarkdownContent(fallbackContent)} markHidden={markHidden} />;
   return blocks.map((block, index) => (
-    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} normalize /></Fragment>
+    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} normalize markHidden={markHidden} /></Fragment>
   ));
 }
 
@@ -906,6 +913,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   collapsedJsonLabel,
   renderJsonBlock,
   streaming = false,
+  markHidden = false,
 }: MarkdownContentProps) {
   const { t } = useTranslation();
   const rendererContext = {
@@ -926,7 +934,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <MarkdownRendererContext.Provider value={rendererContext}>
-        <MarkdownContentBlocks blocks={blocks} fallbackContent={prepared} />
+        <MarkdownContentBlocks blocks={blocks} fallbackContent={prepared} markHidden={markHidden} />
       </MarkdownRendererContext.Provider>
     </div>
   );

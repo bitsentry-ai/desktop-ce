@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { cn } from "../../lib/utils";
 import { translateAgentError } from "../../lib/translate-agent-error";
 import type {
@@ -29,7 +30,7 @@ function getStepTitle(
   t: Translate,
 ) {
   if (step.title !== "") {
-    return step.title;
+    return markHiddenCharacters(step.title);
   }
 
   return t("common.incidentArtifactsRail.stepNumber", {
@@ -74,7 +75,7 @@ function StepError({
 
   return (
     <div className="mt-2 truncate text-xs text-destructive">
-      {host.describeError?.(error) ?? translateAgentError(error, t)}
+      {markHiddenCharacters(host.describeError?.(error) ?? translateAgentError(error, t))}
     </div>
   );
 }
@@ -199,7 +200,7 @@ function StepOutputError({
 
   return (
     <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs whitespace-pre-wrap text-destructive">
-      {host.describeError?.(error) ?? translateAgentError(error, t)}
+      {markHiddenCharacters(host.describeError?.(error) ?? translateAgentError(error, t))}
     </div>
   );
 }
