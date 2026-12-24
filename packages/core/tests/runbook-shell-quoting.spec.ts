@@ -16,6 +16,8 @@ const VALUES = [
   '"; touch ran; "',
   "a\ntouch ran\nb",
   "$(touch ran)\\",
+  "`; touch ran; `",
+  "(touch ran)",
 ];
 
 const TEMPLATES = [
@@ -35,6 +37,29 @@ const TEMPLATES = [
   ["a heredoc with spaces in its delimiter", "cat <<' A '\nA\n{{x}}\n A \nprintf %s {{x}}"],
   ["a heredoc in a script with Windows line ends", "cat <<A\r\n{{x}}\r\nA\r\nprintf %s {{x}}"],
   ["the line that starts a heredoc", "cat <<A; printf %s {{x}}\n{{x}}\nA\nprintf %s {{x}}"],
+  ["text after a # that follows a value", "printf '%s ' {{x}}#{{x}}"],
+  ["text after a # that follows a brace", "printf '%s ' x{#{{x}}"],
+  ["text after a # that follows a backtick command", "printf '%s ' `true`#'{{x}}'"],
+  ["text after a comment on a continued line", "true \\\n# don't retry\nprintf %s {{x}}"],
+  ["text after a # on a continued word", "printf %s a\\\n#'{{x}}'"],
+  ["a case in a command substitution", "printf %s $(case a in a) printf %s '{{x}}';; esac)' '{{x}}"],
+  ["a balanced case pattern in a quoted command substitution", 'printf %s "$(case a in (a) printf %s {{x}};; esac)"'],
+] as const;
+
+const REFUSED = [
+  ['printf %s "$(case a in a) printf %s {{x}};; esac)"', "a case inside a quoted $(...)"],
+  ["printf %s `printf %s {{x}}`", "inside backticks"],
+  ['printf %s "`printf %s \\"{{x}}\\"`"', "inside backticks"],
+  ["(true)# don't\nprintf %s {{x}}", "a # right after )"],
+  ["cat <<A\n$${params.x}\nA", "directly follow a $"],
+  ["printf %s $${params.x}", "directly follow a $"],
+  ["printf %s $[{{x}}]", "Use $((...)) instead"],
+  ["cat <<A $(true\n{{x}})\nA", "a line break in $(...) before the text of a heredoc"],
+  ["cat <<A\n$( # a \\\nit's {{x}}\n)\nA", "a continued comment or end word in a heredoc"],
+  ["cat <<-A\n\t\\\nA\nprintf %s {{x}}", "a continued comment or end word in a heredoc"],
+  ["cat <<A\n$(true\nA\n)\nprintf %s {{x}}", "a heredoc that ends inside $(...)"],
+  ["printf %s $\\\n{{x}}", "split by a line break"],
+  ["cat <\\\n<A\n{{x}}\nA", "split by a line break"],
 ] as const;
 
 const NOT_A_DELIMITER = [
@@ -130,6 +155,25 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
 
   it.each(NOT_A_DELIMITER)("allows a value that only looks like the delimiter in %j: %j", (template, value) => {
     expect(run(shell, template, value)).toEqual({ valueRan: false, stdout: `${value}\n` });
+  });
+
+  it.each(REFUSED)("refuses every value in %j", (template, reason) => {
+    for (const value of VALUES) expect(() => run(shell, template, value)).toThrow(reason);
+  });
+
+  it("allows the delimiter as a value when more text follows on the line", () => {
+    expect(run(shell, "cat <<A\n{{x}} b\nA", "A").stdout).toBe("A b\n");
+  });
+
+  it("refuses a value that a continued line turns into the heredoc delimiter", () => {
+    const value = "x\nE\\\nND\ntouch ran\n";
+    expect(() => run(shell, "cat <<END\n$(printf %s {{x}})\nEND", value)).toThrow('heredoc delimiter "END"');
+  });
+
+  it("never runs a value in a comment", () => {
+    for (const value of VALUES) {
+      expect(run(shell, "# {{x}}\necho $( # {{x}}\necho hi)", value)).toEqual({ valueRan: false, stdout: "hi\n" });
+    }
   });
 
   it("refuses a value after a heredoc inside another heredoc", () => {

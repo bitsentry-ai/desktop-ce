@@ -81,12 +81,12 @@ it("handles shell comments, command substitutions, heredocs, escapes, unmatched 
     }),
   ).toBe('echo "$(printf "%s" \'$(id)\')"');
 
-  expect(
+  expect(() =>
     resolver.resolveRequired('echo "`printf %s {{x}}`"', {
       shellQuote: true,
       shellPlatform: "posix",
     }),
-  ).toBe('echo "`printf %s \'$(id)\'`"');
+  ).toThrow("inside backticks");
 
   expect(
     resolver.resolveRequired("cat <<EOF\n{{x}}\nEOF", {
