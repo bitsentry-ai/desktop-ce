@@ -101,7 +101,7 @@ function ToolDetails({ card: stored, messageId }: { card: ToolCallCard; messageI
   const input = card.input !== undefined && Object.keys(card.input).length > 0 ? card.input : null;
   const output = card.output?.trim();
   const modelContext = card.modelContext?.trim();
-  const failure = card.error !== undefined && card.error.trim().length > 0 ? parseHostToolError(card.error) : undefined;
+  const failure = stored.error !== undefined && stored.error.trim().length > 0 ? markHiddenCharacters(parseHostToolError(stored.error)) : undefined;
 
   return (
     <div

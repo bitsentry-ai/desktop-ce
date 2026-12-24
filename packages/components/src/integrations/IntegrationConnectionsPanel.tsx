@@ -162,19 +162,19 @@ function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove
       </Button>}
     </div>
     {rows.length === 0 && loaded && <p className={cn("px-4 py-3", settingsDescriptionClass)}>{t("settings.integrationConnections.noConnections")}</p>}
-    {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((row) => <li key={row.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+    {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((stored) => ({ stored, row: markHiddenCharacters(stored) })).map(({ stored, row }) => <li key={stored.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2 text-sm font-medium leading-5 text-foreground">
           <span className="truncate" title={row.name}>{row.name}</span>
           {/* The service it connects to, so Outline and iTop rows are told apart without the sidebar. */}
-          <ConnectionService name={plugins.find((item) => item.id === row.pluginId)?.name} />
+          <ConnectionService name={markHiddenCharacters(plugins.find((item) => item.id === stored.pluginId)?.name)} />
         </p>
         <p className="truncate font-mono text-[12.5px] leading-5 text-muted-foreground" title={row.target}>{withoutWebScheme(row.target)}</p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <ConnectionStatus row={row} />
-        <Button size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy || !plugins.some((item) => item.id === row.pluginId)} onClick={() => { onEdit(row); }}>{t("settings.integrationConnections.edit")}</Button>
-        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(row); }} />
+        <Button size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy || !plugins.some((item) => item.id === stored.pluginId)} onClick={() => { onEdit(stored); }}>{t("settings.integrationConnections.edit")}</Button>
+        <ConnectionMenu name={row.name} disabled={busy} onRemove={() => { onRemove(stored); }} />
       </div>
     </li>)}</ul>}
   </section>;
@@ -447,8 +447,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     {error !== null && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {(rows.length > 0 || (listLoaded && plugins.length > 0)) && <ConnectionList
       titleId={`${formId}-connections`}
-      rows={markHiddenCharacters(rows)}
-      plugins={markHiddenCharacters(plugins)}
+      rows={rows}
+      plugins={plugins}
       loaded={listLoaded}
       busy={busy}
       onEdit={editRow}
@@ -457,7 +457,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       formOpen={formVisible && editingId === null}
     />}
     {removing !== null && <ConfirmDialog
-      title={t("settings.integrationConnections.removeTitle", { name: removing.name })}
+      title={t("settings.integrationConnections.removeTitle", { name: markHiddenCharacters(removing.name) })}
       description={t("settings.integrationConnections.removeDescription")}
       action={t("settings.integrationConnections.remove")}
       onConfirm={() => { remove(removing.id); }}

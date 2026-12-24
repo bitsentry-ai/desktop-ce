@@ -120,7 +120,7 @@ function formatSyncSummary(source: ErrorSourceRow, t: Translate): string {
     status = statusKey !== undefined ? t(statusKey) : rawStatus.replace(/_/g, " ");
   }
   if (status.length > 0) parts.push(status);
-  return parts.join(" - ");
+  return markHiddenCharacters(parts.join(" - "));
 }
 
 function readPluginDataSourceType(plugin: PluginDescriptor): string | null {

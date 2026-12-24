@@ -11,6 +11,7 @@ import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import type { ToolCallCard } from "@bitsentry-ce/components/chat/types";
 import DataSourcesManager from "@bitsentry-ce/components/integrations/DataSourcesManager";
 import { IntegrationConnectionsPanel } from "@bitsentry-ce/components/integrations/IntegrationConnectionsPanel";
+import { RunbookLibraryView } from "@bitsentry-ce/components/desktop/runbook/RunbookLibraryView";
 import { RunbookEditorHeader } from "@bitsentry-ce/components/desktop/runbook/RunbookEditorHeader";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { IntegrationSourcesView } from "@bitsentry-ce/components/investigation/IntegrationSourcesView";
@@ -19,6 +20,7 @@ import { installIncidentSessions } from "@bitsentry-ce/components/investigation/
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
+import { FetchErrorState } from "@bitsentry-ce/components/runbook/results/ResultsStates";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type { BitsentryServicePorts, ErrorSourceRow, PluginDescriptor } from "@bitsentry-ce/components/services/contracts";
 import { IntegrationPermissions } from "@bitsentry-ce/components/settings/IntegrationPermissions";
@@ -140,7 +142,7 @@ describe("hidden characters outside approval screens", () => {
 
   it("marks them in the connections list and form", async () => {
     const connection: IntegrationConnection = {
-      id: CONNECTION_ID,
+      id: "conn\u200Bection-1",
       name: "Pro\u200Bd",
       pluginId: plugin.id,
       enabled: true,
@@ -157,6 +159,8 @@ describe("hidden characters outside approval screens", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "settings.integrationConnections.moreActions Pro\uFFFDd" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem"));
     expect(await screen.findByText("settings.integrationConnections.removeTitle Pro\uFFFDd")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "settings.integrationConnections.remove" }));
+    expect(service.remove).toHaveBeenCalledWith(connection.id);
   });
 
   it("marks them in plugin settings and installs the stored plugin", async () => {
@@ -168,8 +172,8 @@ describe("hidden characters outside approval screens", () => {
       syncEnabled: false,
       autoDiagnosisEnabled: false,
       logLevelThreshold: "error",
-      lastSyncAt: null,
-      lastSyncStatus: "failed",
+      lastSyncAt: "ye\u202Esterday",
+      lastSyncStatus: "ha\u200Blf_done",
       lastSyncError: "Bad\u202E token",
     };
     const installFromIndex = vi.fn(() => new Promise(() => undefined));
@@ -186,14 +190,15 @@ describe("hidden characters outside approval screens", () => {
 
     expect(await screen.findByText("Pro\uFFFDd errors")).toBeTruthy();
     await screen.findByText("bro\uFFFDken");
-    expectMarked(["Ac\uFFFDme", "ac\uFFFDme", "- Bad\uFFFD token", "common.dataSourcesManager.damagedReason Bad\uFFFD file"]);
+    expectMarked(["Ac\uFFFDme", "ac\uFFFDme", "- Bad\uFFFD token", "common.dataSourcesManager.lastSyncAt ye\uFFFDsterday - ha\uFFFDlf done", "common.dataSourcesManager.damagedReason Bad\uFFFD file"]);
     fireEvent.click(screen.getByRole("button", { name: "common.dataSourcesManager.addExternalSource" }));
     expect(await screen.findByPlaceholderText("pa\uFFFDste")).toBeTruthy();
     expectMarked(["To\uFFFDken", "Se\uFFFDcret", "E\uFFFDU"]);
     fireEvent.click(screen.getByRole("button", { name: "common.actions.cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "common.dataSourcesManager.installPlugin" }));
     expect(await screen.findByText("He\uFFFDlps")).toBeTruthy();
-    expectMarked(["ne\uFFFDw"]);
+    fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [new File([""], "a\u202Esj.nigulp.js")] } });
+    expectMarked(["ne\uFFFDw", "a\uFFFDsj.nigulp.js"]);
     fireEvent.click(screen.getByRole("button", { name: "common.dataSourcesManager.installButton" }));
     await waitFor(() => { expect(installFromIndex).toHaveBeenCalledWith("ne\u200Bw"); });
   });
@@ -228,7 +233,7 @@ describe("hidden characters outside approval screens", () => {
     show(
       <TooltipProvider>
         <RunbookEditorHeader
-          runbook={{ id: "r1", title: "Clear \u202Eehcac", description: "", actions: [] } as never}
+          runbook={{ id: "r1", title: "Clear \u202Eehcac", description: "Emp\u200Bties it", actions: [] } as never}
           metaIssues={{ titleIssue: null, descriptionIssue: null }}
           currentTimeoutMinutes={15}
           currentTimeoutLabel="15m"
@@ -247,6 +252,9 @@ describe("hidden characters outside approval screens", () => {
         />
       </TooltipProvider>,
     );
+    expect(screen.getAllByText("Emp\uFFFDties it", { selector: "p, span" })).toHaveLength(2);
+    expect(screen.getByTitle("Emp\uFFFDties it")).toBeTruthy();
+    expect(screen.getByDisplayValue("Emp\u200Bties it")).toBeTruthy();
     const title = screen.getByLabelText<HTMLTextAreaElement>("runbooks.runbook.runbookTitle");
     expect(title.value).toBe("Clear \uFFFDehcac");
     fireEvent.focus(title);
@@ -254,6 +262,63 @@ describe("hidden characters outside approval screens", () => {
     fireEvent.blur(title);
     expect(title.value).toBe("Clear \uFFFDehcac");
     expect(onTitleBlur).toHaveBeenCalledOnce();
+  });
+
+  it("marks them in a failed tool call, also when its JSON holds them as escapes", () => {
+    const card: ToolCallCard = {
+      toolCallId: "call-3",
+      toolName: "run_runbook",
+      state: "failed",
+      input: { command: "ls" },
+      error: String.raw`{"code":"INVALID_ARGUMENTS","message":"Bad\u202e input","issues":[{"path":"a\u200bb","message":"no\u202et set"}]}`,
+    };
+    show(
+      <>
+        <TurnTimeline
+          nowMs={0}
+          msg={{
+            kind: "agent",
+            iterations: [{ id: "i", startedAt: "2026-12-01T10:00:00.000Z", text: "", toolCallIds: ["call-3"], status: "streaming" }],
+            activeIterationId: null,
+            toolCalls: [card],
+            finalText: null,
+            status: "streaming",
+          }}
+        />
+        <ToolCard card={card} messageId="another" />
+      </>,
+    );
+    fireEvent.click(screen.getAllByRole("button", { expanded: false })[0]!);
+    for (const text of ["Bad\uFFFD input", "a\uFFFDb", "no\uFFFDt set"]) expect(screen.getAllByText(text)).toHaveLength(2);
+    expectMarked([]);
+  });
+
+  it("shows why a list did not load without hidden characters", () => {
+    show(<FetchErrorState title="Failed" error={new Error("Not\u202E reachable")} onRetry={() => undefined} />);
+    expectMarked(["Not\uFFFD reachable"]);
+  });
+
+  it("marks them on the cards of all runbooks", () => {
+    const noop = () => undefined;
+    show(
+      <TooltipProvider>
+        <MemoryRouter>
+          <RunbookLibraryView
+            runbooks={[{ id: "r1", title: "Clear \u202Eehcac", description: "Emp\u200Bties it", actions: [], updatedAt: "2026-12-01T10:00:00.000Z" }] as never}
+            loading={false}
+            loadError={null}
+            onRetryLoad={noop}
+            onOpenImportDialog={noop}
+            onCreateRunbook={noop}
+            onOpenRunbook={noop}
+            onExportRunbooks={noop}
+            onOpenRunbookResults={noop}
+            t={((key: string) => key) as never}
+          />
+        </MemoryRouter>
+      </TooltipProvider>,
+    );
+    expectMarked(["Clear \uFFFDehcac", "Emp\uFFFDties it"]);
   });
 
   it("marks them in chat tool calls, also when JSON holds them as escapes", () => {

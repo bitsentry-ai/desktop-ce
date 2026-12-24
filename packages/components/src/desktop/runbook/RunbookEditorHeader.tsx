@@ -257,6 +257,7 @@ function DescriptionField({
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const showPreview = !editing && value.length > 0;
+  const shown = markHiddenCharacters(value);
 
   const previewRef = useCallback((mirror: HTMLSpanElement | null) => {
     if (mirror === null) return;
@@ -280,16 +281,16 @@ function DescriptionField({
         <div className="relative">
           <p
             aria-hidden="true"
-            title={expanded ? undefined : value}
+            title={expanded ? undefined : shown}
             onClick={() => { ref.current?.focus(); }}
             className={cn(
               "max-w-[48rem] cursor-text break-words text-sm leading-5 text-muted-foreground",
               !expanded && "line-clamp-2 max-sm:line-clamp-1",
             )}
           >
-            {value}
+            {shown}
           </p>
-          <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{value}</span>
+          <span ref={previewRef} aria-hidden className="invisible absolute inset-x-0 top-0 -z-10 block max-w-[48rem] whitespace-pre-wrap break-words text-sm leading-5">{shown}</span>
           {!expanded && clamped && (
             <button
               type="button"

@@ -211,7 +211,7 @@ export default function InstallPluginDialog({
                 {t("common.dataSourcesManager.installChooseFile")}
               </Button>
               <span className="flex-1 truncate text-sm text-muted-foreground">
-                {selectedFile?.name ??
+                {markHiddenCharacters(selectedFile?.name) ??
                   t("common.dataSourcesManager.installNoFileChosen")}
               </span>
               <Button

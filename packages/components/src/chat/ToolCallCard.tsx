@@ -27,8 +27,8 @@ export function ToolCard({ card: stored, messageId }: { card: ToolCallCard; mess
   // Host tools fail with a JSON payload aimed at the model. Show the sentence
   // and keep the codes and field paths behind the details disclosure.
   let failure: ReturnType<typeof parseHostToolError> | undefined;
-  if (card.error !== undefined && card.error.trim().length > 0) {
-    failure = parseHostToolError(card.error);
+  if (stored.error !== undefined && stored.error.trim().length > 0) {
+    failure = markHiddenCharacters(parseHostToolError(stored.error));
   }
   const hasFailureDetails =
     failure !== undefined && (failure.structured || failure.summary !== failure.raw);
