@@ -181,6 +181,8 @@ jobs:
 
       - name: Verify CE macOS artifact
         working-directory: ./apps/desktop
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash ../../scripts/release/verify-developer-id.sh "${{ matrix.app_path }}"
 
       - name: Prepare CE updater manifest

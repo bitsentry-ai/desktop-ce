@@ -1,24 +1,20 @@
 #!/usr/bin/env bash
-# Verifies the packaged macOS app and refuses ad-hoc or non-Developer-ID signatures.
-# Runs from apps/desktop. Usage: verify-developer-id.sh <path-to-app-bundle>
+# Verifies the packaged macOS app and refuses any signature that Apple did not issue to our own team.
+# Runs from apps/desktop. Usage: verify-developer-id.sh <path-to-app-bundle>. Env: APPLE_TEAM_ID.
 set -euo pipefail
 app_path="$1"
+if [[ ! "${APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]]; then
+  echo "APPLE_TEAM_ID must hold the 10-character Apple team that signs releases." >&2
+  exit 1
+fi
 DESKTOP_SKIP_SIGNATURE_CHECK=false bash scripts/verify-macos-artifact.sh "${app_path}"
-codesign_output="$(codesign -dv --verbose=4 "${app_path}" 2>&1 || true)"
-team_id="$(printf '%s\n' "${codesign_output}" | sed -n 's/^TeamIdentifier=//p' | head -n 1)"
-authority="$(printf '%s\n' "${codesign_output}" | sed -n 's/^Authority=//p' | head -n 1)"
-case "${team_id}" in
-  ""|"not set"|"-")
-    echo "Refusing to publish an ad-hoc or unsigned macOS app; expected a Developer ID team identity." >&2
-    printf '%s\n' "${codesign_output}" >&2
-    exit 1
-    ;;
-esac
-case "${authority}" in
-  "Developer ID Application:"*) ;;
-  *)
-    echo "Refusing to publish a non-Developer-ID macOS artifact." >&2
-    printf '%s\n' "${codesign_output}" >&2
-    exit 1
-    ;;
-esac
+# Apple's own test for a Developer ID signature: Apple root, Developer ID CA, Developer ID Application certificate.
+requirement="=anchor apple generic"
+requirement+=" and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+requirement+=" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+requirement+=" and certificate leaf[subject.OU] = \"${APPLE_TEAM_ID}\""
+if ! codesign --verify --strict -R "${requirement}" "${app_path}"; then
+  echo "Refusing to publish a macOS app without our Developer ID signature." >&2
+  codesign -dv --verbose=4 "${app_path}" >&2 || true
+  exit 1
+fi

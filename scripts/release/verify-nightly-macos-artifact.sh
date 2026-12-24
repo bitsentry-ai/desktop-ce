@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Refuses ad-hoc or non-Developer-ID signatures, checks the DMG and ZIP, and writes SHA256SUMS.
-# Runs from apps/desktop. Env: NIGHTLY_VERSION.
+# Refuses any signature but our own Developer ID, checks the DMG and ZIP, and writes SHA256SUMS.
+# Runs from apps/desktop. Env: NIGHTLY_VERSION, APPLE_TEAM_ID.
 set -euo pipefail
 app_path="release/build/mac-arm64/BitSentry-Desktop.app"
 dmg="release/build/bitsentry-desktop-ce-${NIGHTLY_VERSION}-macos-aarch64.dmg"

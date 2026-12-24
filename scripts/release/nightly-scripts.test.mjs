@@ -17,7 +17,7 @@ const STUBS = {
   node: 'case "$1" in *verify-update-manifest.js) exit "${VERIFY_EXIT:-0}";; esac',
   pnpm: '',
   npx: 'printf \'after_sign=%s update_url=%s\\n\' "$DESKTOP_ENABLE_AFTER_SIGN" "$DESKTOP_UPDATE_BASE_URL" >> "$CALL_LOG"',
-  codesign: 'printf \'%b\' "${CODESIGN_OUT-}" >&2',
+  codesign: 'case "$*" in *"certificate leaf[subject.OU] = \\"${SIGNED_BY_TEAM-}\\""*) ;; --verify*) exit 3;; esac',
   hdiutil: '',
   unzip: '',
   shasum: 'echo sums',
@@ -97,15 +97,16 @@ const SECRETS = {
 };
 const preflight = (overrides) => run('scripts/release/check-nightly-release-secrets.sh', { ...SECRETS, ...overrides });
 
-test('the secret preflight requires signing secrets and all-or-none Apple secrets, and no R2 secrets', () => {
+test('the secret preflight requires signing secrets, the Apple team and all-or-none notarization secrets, and no R2 secrets', () => {
   assert.match(preflight({}).stdout, /Apple notarization is enabled/);
   assert.equal(preflight({}).status, 0);
-  assert.match(preflight({ APPLE_ID: '', APPLE_APP_PASSWORD: '', APPLE_TEAM_ID: '' }).stdout, /notarization is disabled explicitly/);
+  assert.match(preflight({ APPLE_ID: '', APPLE_APP_PASSWORD: '' }).stdout, /notarization is disabled explicitly/);
   assert.equal(preflight({ MAC_CSC_KEY_PASSWORD: '', MAC_CSC_PASSWORD: 'pw' }).status, 0);
   for (const [overrides, message] of [
     [{ MAC_CSC_LINK: '' }, /refusing to create an unsigned nightly/],
     [{ MAC_CSC_KEY_PASSWORD: '' }, /refusing to create an unsigned nightly/],
-    [{ APPLE_TEAM_ID: '' }, /notarization configuration is partial/],
+    [{ APPLE_TEAM_ID: '' }, /Missing APPLE_TEAM_ID/],
+    [{ APPLE_ID: '' }, /notarization configuration is partial/],
   ]) {
     const result = preflight(overrides);
     assert.equal(result.status, 1);
@@ -117,10 +118,19 @@ test('the secret preflight requires signing secrets and all-or-none Apple secret
 const pack = (overrides) =>
   run('../../scripts/release/package-nightly-macos.sh', {
     NIGHTLY_VERSION: VERSION, NIGHTLY_TAG: 'desktop-nightly-20261118.7.1', GITHUB_REPOSITORY: 'bitsentry-ai/desktop-ce',
-    APPLE_ID: 'id', APPLE_APP_PASSWORD: 'pw', APPLE_TEAM_ID: 'team', ...overrides,
+    CSC_LINK: 'link', CSC_KEY_PASSWORD: 'kpw', APPLE_ID: 'id', APPLE_APP_PASSWORD: 'pw', APPLE_TEAM_ID: 'team', ...overrides,
   }, { cwd: 'apps/desktop' });
 
 const RELEASE_URL = 'https://github.com/bitsentry-ai/desktop-ce/releases/download/desktop-nightly-20261118.7.1';
+
+test('packaging refuses to build without the signing secrets', () => {
+  for (const missing of [{ CSC_LINK: '' }, { CSC_KEY_PASSWORD: '' }]) {
+    const result = pack(missing);
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.calls, []);
+    assert.match(result.stderr, /Missing macOS signing secret/);
+  }
+});
 
 test('packaging enables the notarization hook only with all three Apple secrets', () => {
   const full = pack({});
@@ -131,25 +141,21 @@ test('packaging enables the notarization hook only with all three Apple secrets'
 });
 
 const ARTIFACTS = ['dmg', 'zip', 'dmg.blockmap', 'zip.blockmap'].map((ext) => `release/build/bitsentry-desktop-ce-${VERSION}-macos-aarch64.${ext}`);
-const DEVELOPER_ID = 'TeamIdentifier=ABCDE12345\\nAuthority=Developer ID Application: Example (ABCDE12345)\\n';
-const verify = (codesign, files = ARTIFACTS) =>
-  run('../../scripts/release/verify-nightly-macos-artifact.sh', { NIGHTLY_VERSION: VERSION, CODESIGN_OUT: codesign }, { cwd: 'apps/desktop', files });
+const TEAM = 'ABCDE12345';
+const verify = (signedByTeam, files = ARTIFACTS) =>
+  run('../../scripts/release/verify-nightly-macos-artifact.sh', { NIGHTLY_VERSION: VERSION, APPLE_TEAM_ID: TEAM, SIGNED_BY_TEAM: signedByTeam }, { cwd: 'apps/desktop', files });
 
-test('artifact verification refuses anything but a Developer ID signature before writing checksums', () => {
-  const signed = verify(DEVELOPER_ID);
+test('artifact verification refuses anything but our Developer ID signature before writing checksums', () => {
+  const signed = verify(TEAM);
   assert.equal(signed.status, 0);
   assert.equal(signed.sums, 'sums\n');
-  for (const [codesign, message] of [
-    ['TeamIdentifier=not set\\nAuthority=Developer ID Application: X\\n', /ad-hoc or unsigned macOS app/],
-    ['Signature=adhoc\\n', /ad-hoc or unsigned macOS app/],
-    ['TeamIdentifier=ABCDE12345\\nAuthority=Apple Development: X\\n', /non-Developer-ID macOS artifact/],
-  ]) {
-    const result = verify(codesign);
+  for (const signedByTeam of ['', 'ZYXWV98765']) {
+    const result = verify(signedByTeam);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, message);
+    assert.match(result.stderr, /without our Developer ID signature/);
     assert.equal(result.sums, '');
   }
-  assert.equal(verify(DEVELOPER_ID, ARTIFACTS.slice(0, 3)).status, 1);
+  assert.equal(verify(TEAM, ARTIFACTS.slice(0, 3)).status, 1);
 });
 
 const publish = (env) =>
