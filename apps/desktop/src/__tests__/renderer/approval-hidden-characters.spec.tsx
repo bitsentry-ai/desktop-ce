@@ -116,7 +116,7 @@ describe("hidden characters on approval screens", () => {
     const agent = createAgentServicePort({ approveRunbookAuthoringProposal });
     show(
       <>
-        <AttentionRow icon="span" title={proposal.proposedRunbook.title} subtitle="" actionLabel="review" onAction={() => undefined} />
+        <AttentionRow icon="span" title={proposal.proposedRunbook.title} subtitle={proposal.proposedRunbook.title} actionLabel="review" onAction={() => undefined} />
         <RunbookProposalListItem proposal={proposal} isSelected onSelect={() => undefined} />
         <RunbookProposalArtifact
           agent={agent}
@@ -130,7 +130,7 @@ describe("hidden characters on approval screens", () => {
       agent,
     );
 
-    expect(screen.getAllByText("Restart \uFFFDtsoh tset")).toHaveLength(3);
+    expect(screen.getAllByText("Restart \uFFFDtsoh tset")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "common.incidentArtifactsRail.proposal.approve" }));
     expect(await screen.findByText("Not\uFFFD saved")).toBeTruthy();
     expect(approveRunbookAuthoringProposal).toHaveBeenCalledWith(

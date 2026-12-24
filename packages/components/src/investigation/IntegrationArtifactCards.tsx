@@ -94,7 +94,7 @@ export function AttentionRow({ icon: Icon, title, badge, subtitle, actionLabel, 
         <span className="truncate text-sm font-medium">{shownTitle}</span>
         {badge}
       </div>
-      <div className="mt-1 truncate text-xs text-muted-foreground">{subtitle}</div>
+      <div className="mt-1 truncate text-xs text-muted-foreground">{markHiddenCharacters(subtitle)}</div>
     </div>
     <Button type="button" size="sm" variant="ghost" onClick={onAction} className="shrink-0 text-primary">
       {actionLabel}
