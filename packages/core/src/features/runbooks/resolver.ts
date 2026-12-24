@@ -86,7 +86,7 @@ type ShellQuoteState = "none" | "single" | "double" | "ansiSingle" | "backtick" 
 
 interface ShellContextFrame {
   quote: ShellQuoteState;
-  closingKind: "root" | "paren";
+  closingKind: "root" | "paren" | "test";
   parenDepth: number;
   arithmetic?: "expansion" | "command";
 }
@@ -245,7 +245,7 @@ function shellQuoteForContext(
 const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\n", ";", "|", "&", "("]);
 
 /** The shell joins these lines first, so the two characters form one operator. */
-const SPLIT_OPERATOR = /\$(?:\\\n)+[$('[{]|<(?:\\\n)+<|\((?:\\\n)+\(|[(|)](?:\\\n)+#/;
+const SPLIT_OPERATOR = /\$(?:\\\n)+[$('[{]|<(?:\\\n)+<|\[(?:\\\n)+\[|[(<>?*+@!](?:\\\n)+\(|[(|)](?:\\\n)+#/;
 
 // The delimiter must end inside the text: what follows it could be a value, which the shell reads as part of it.
 const HEREDOC_HEADER =
@@ -255,7 +255,13 @@ const HEREDOC_HEADER =
 const UNCLEAR_DELIMITER = /[\]\u0080-\uFFFF]/;
 
 /** Bash 3.2, the `/bin/sh` of macOS, can take a quote or a `)` in these for the end of the `$(...)`. */
-const COMMENT_OR_CASE = /^(?:#|case(?![\w.-]))/;
+const COMMENT_OR_CASE = /^(?:#|c(?:\\\n)*a(?:\\\n)*s(?:\\\n)*e(?![\w.-]))/;
+
+/** Bash expands the file name in `>&file` twice. Text after the last digit could be a value. */
+const STREAMS_TO_FILE = /^>(?:\\\n)*&(?![ \t]*(?:\d+|-)[\s;&|()<>])/;
+
+const TEST_START = /^\[\[(?=[\s();&|<>])/;
+const TEST_END = /^\]\](?=[\s();&|<>])/;
 
 const CONTINUED_LINE = /(?<!\\)(?:\\\\)*\\$/;
 
@@ -279,7 +285,7 @@ function openNextHeredoc(state: ShellQuoteTracker): void {
   state.lineBuffer = "";
   if (next === undefined) return;
   if (next.frameDepth > 1 || state.frames.length > 1) {
-    state.refusal = "Shell parameters cannot follow a heredoc inside $(...). Put the value in a variable before it.";
+    state.refusal = "Shell parameters cannot follow a heredoc inside $(...), [[ ]] or a pattern. Put the value in a variable before it.";
   }
   state.frames.push({
     quote: next.quoted ? "quotedHeredoc" : "heredoc",
@@ -289,6 +295,9 @@ function openNextHeredoc(state: ShellQuoteTracker): void {
 }
 
 function advanceNewlineState(state: ShellQuoteTracker): void {
+  if (currentShellFrame(state).arithmetic !== undefined) {
+    state.refusal = "Shell parameters cannot follow a line break inside $((...)).";
+  }
   const heredoc = state.activeHeredoc;
   if (heredoc !== null && !heredoc.quoted && CONTINUED_LINE.test(state.lineBuffer)) {
     state.lineBuffer = state.lineBuffer.slice(0, -1);
@@ -315,13 +324,8 @@ function advanceNewlineState(state: ShellQuoteTracker): void {
   openNextHeredoc(state);
 }
 
-function openCommandSubstitution(state: ShellQuoteTracker, text: string, index: number): number {
-  state.frames.push({
-    quote: "none",
-    closingKind: "paren",
-    parenDepth: 0,
-    arithmetic: text[index + 2] === "(" ? "expansion" : undefined,
-  });
+function openParens(state: ShellQuoteTracker, arithmetic?: "expansion"): number {
+  state.frames.push({ quote: "none", closingKind: "paren", parenDepth: 0, arithmetic });
   state.atWordStart = true;
   return 2;
 }
@@ -337,7 +341,7 @@ function tryAdvanceDollar(
   const next = text[index + 1];
   state.atWordStart = false;
   if (next === "$") return 2;
-  if (next === "(") return openCommandSubstitution(state, text, index);
+  if (next === "(") return openParens(state, text[index + 2] === "(" ? "expansion" : undefined);
   if (next === "[") {
     state.refusal = "Shell parameters cannot follow $[...]. Use $((...)) instead.";
   }
@@ -370,9 +374,8 @@ function tryAdvanceUnquotedSpecialPair(
     state.frames.push({ quote: "none", closingKind: "paren", parenDepth: 0, arithmetic: "command" });
     return 1;
   }
-  if ((character === "<" || character === ">") && next === "(" && frame.arithmetic === undefined) {
-    return openCommandSubstitution(state, text, index);
-  }
+  // `!((` is arithmetic, so its parentheses are read on their own.
+  if (frame.arithmetic === undefined && /^(?:[<>]\(|[?*+@!]\((?!\())/.test(text.slice(index, index + 3))) return openParens(state);
   if (character !== "<" || next !== "<") return null;
   if (frame.arithmetic === "command") {
     state.refusal = "Shell parameters cannot follow << inside ((...)). Use $((...)) instead.";
@@ -398,8 +401,26 @@ function closeParen(state: ShellQuoteTracker, frame: ShellContextFrame, next: st
   if (next === "#" && (!closesFrame || frame.arithmetic === "command")) {
     state.refusal = "Shell parameters cannot follow a # right after ). Put a space before the #.";
   }
+  if (frame.arithmetic === "expansion" && frame.parenDepth === 1 && next !== ")") {
+    state.refusal = "Shell parameters cannot follow $((...) without a second ) right after it. Put a space between the two (.";
+  }
   if (closesFrame) state.frames.pop();
   else frame.parenDepth -= 1;
+  state.atWordStart = !closesFrame || frame.arithmetic === "command";
+}
+
+/** Bash reads `#` and `<<` as text in some places inside `[[ ]]`. */
+function tryAdvanceTest(state: ShellQuoteTracker, frame: ShellContextFrame, text: string): number | null {
+  if (!state.atWordStart) return null;
+  if (TEST_START.test(text)) {
+    state.frames.push({ quote: "none", closingKind: "test", parenDepth: 0 });
+  } else if (frame.closingKind === "test" && frame.parenDepth === 0 && TEST_END.test(text)) {
+    state.frames.pop();
+  } else {
+    return null;
+  }
+  state.atWordStart = false;
+  return 2;
 }
 
 function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: number): number {
@@ -409,25 +430,31 @@ function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: numb
     advanceNewlineState(state);
     return 1;
   }
+  if (STREAMS_TO_FILE.test(text.slice(index))) {
+    state.refusal = "Shell parameters cannot follow >& with a file name. Use > file 2>&1 instead.";
+  }
   if (state.atWordStart && state.frames.length > 1 && COMMENT_OR_CASE.test(text.slice(index))) {
-    state.refusal = "Shell parameters cannot follow a comment or a case inside $(...). Put the value in a variable before it.";
+    state.refusal = "Shell parameters cannot follow a comment or a case inside $(...), [[ ]] or a pattern. Put the value in a variable before it.";
   }
   if (character === "#" && /[(|]/.test(text[index - 1] ?? "")) {
-    state.refusal = "Shell parameters cannot follow a # right after ( or |. Put a space before the #.";
+    state.refusal = "Shell parameters cannot follow a # right after ( or |. Put the value in a variable before it.";
   }
   if (character === "#" && state.atWordStart) {
     state.inComment = true;
     return 1;
   }
-  const pairAdvance = tryAdvanceUnquotedSpecialPair(state, frame, text, index);
+  const pairAdvance = tryAdvanceTest(state, frame, text.slice(index)) ?? tryAdvanceUnquotedSpecialPair(state, frame, text, index);
   if (pairAdvance !== null) return pairAdvance;
   if (character === "'" || character === '"') {
     frame.quote = character === "'" ? "single" : "double";
     state.atWordStart = false;
     return 1;
   }
+  if (character === ")") {
+    closeParen(state, frame, text[index + 1]);
+    return 1;
+  }
   if (character === "(") frame.parenDepth += 1;
-  else if (character === ")") closeParen(state, frame, text[index + 1]);
   state.atWordStart = WORD_BOUNDARY_CHARS.has(character);
   return 1;
 }
@@ -601,8 +628,7 @@ export class TemplateResolver {
       if (shellQuote && lookup.raw !== true && !hasSecurePlaceholder) {
         return shellQuoteForContext(rawValue, quoteTracker);
       }
-      if (shellQuote) advanceQuoteStateOverText(quoteTracker, rawValue);
-      return rawValue;
+      return shellQuote ? advanceQuoteStateOverText(quoteTracker, rawValue) : rawValue;
     };
 
     const value = this.resolveTemplateSinglePass(template, replaceLookup, shellQuote ? shellPlatform : null);

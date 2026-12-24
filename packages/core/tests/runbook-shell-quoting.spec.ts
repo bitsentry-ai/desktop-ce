@@ -43,6 +43,8 @@ const TEMPLATES = [
   ["text after a comment on a continued line", "true \\\n# don't retry\nprintf %s {{x}}"],
   ["text after a # on a continued word", "printf %s a\\\n#'{{x}}'"],
   ["a command substitution with a word that starts with case", 'printf %s "$(true case-1; printf %s {{x}})"'],
+  ["text after a bash test and a comment", "[[ a == a ]] || true # don't\nprintf %s {{x}}"],
+  ["text after joined output streams", "true >/dev/null 2>&1 && printf %s {{x}}"],
   ["a heredoc in a command substitution through a variable", 'v={{x}}\nprintf %s "$(cat <<A\n$v\nA\n)"'],
 ] as const;
 
@@ -57,6 +59,18 @@ const REFUSED = [
   ["printf %s `printf %s {{x}}`", "inside backticks"],
   ['printf %s "`printf %s \\"{{x}}\\"`"', "inside backticks"],
   ["(true)# don't\nprintf %s {{x}}", "a # right after )"],
+  ['printf %s "$(ca\\\nse a in a) printf %s {{x}};; esac)"', "a comment or a case inside $(...)"],
+  ['printf %s "$(f()case a in a) printf %s {{x}};; esac; f)"', "a comment or a case inside $(...)"],
+  ['[[ a =~ ^( #|b) ]] || printf %s "{{x}}"', "a comment or a case inside $(...), [[ ]]"],
+  ['[[ a =~ ^(b;#|c) ]] || printf %s "{{x}}"', "a comment or a case inside $(...), [[ ]]"],
+  ['case a in @(b| #)) ;; *) printf %s "{{x}}";; esac', "a comment or a case inside $(...), [[ ]]"],
+  ["[[ a =~ (a<<b) ]] || true\nprintf %s {{x}}", "a heredoc inside $(...), [[ ]]"],
+  ["cat <((cat <<A\n'\nA\n) )\nprintf %s {{x}}", "a heredoc inside $(...)"],
+  ["x=$((cat <<A\n'\nA\n) )\nprintf %s {{x}}", "a line break inside $((...))"],
+  ["x=$((a=1) )\nprintf %s {{x}}", "without a second )"],
+  ["true >& {{x}}", ">& with a file name"],
+  ['true >&"a{{x}}"', ">& with a file name"],
+  ["true >&2{{x}}", ">& with a file name"],
   ['[[ a =~ ^(#|$) ]] || printf %s "{{x}}"', "a # right after ( or |"],
   ['[[ a == @(b|#*) ]] || printf %s "{{x}}"', "a # right after ( or |"],
   ["cat <<A\n$${params.x}\nA", "directly follow a $"],
@@ -116,9 +130,13 @@ function resolve(template: string, value: string): string {
 }
 
 function run(shell: string, template: string, value: string) {
+  return runScript(shell, resolve(template, value));
+}
+
+function runScript(shell: string, script: string) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), "shell-quoting-"));
   try {
-    const { stdout } = spawnSync(shell, ["-c", resolve(template, value)], { cwd, encoding: "utf8" });
+    const { stdout } = spawnSync(shell, ["-c", script], { cwd, encoding: "utf8" });
     return { stdout, valueRan: existsSync(path.join(cwd, "ran")) };
   } finally {
     rmSync(cwd, { recursive: true });
@@ -130,8 +148,6 @@ it.each([
   ["((n=1<<4))\necho {{x}}", "a", "posix", "<< inside ((...))"],
   ["cat <<{{x}}", "a", "posix", "without a plain delimiter"],
   ["cat <<A\n$(cat <<B\n{{x}}\nB\n)\nA", "a", "posix", "inside another heredoc"],
-  ["echo $(({{x}}))", "a", "posix", "must be a whole number"],
-  ["echo `echo {{x}}`", "a", "posix", "inside backticks"],
   ["echo {{x}}", "a\nb", "win32", "must not contain newlines on Windows"],
   ["echo ^{{x}}", "a", "win32", "directly follow a ^"],
 ] as const)("throws a typed refusal for %j with %j on %s", (template, value, shellPlatform, message) => {
@@ -165,6 +181,11 @@ describe("shell refusals", () => {
     for (const value of VALUES) expect(() => resolve(template, value)).toThrow(reason);
   });
 
+  it.each(["010", ...VALUES])("refuses %j in arithmetic", (value) => {
+    expect(() => resolve("printf %s $(({{x}} + 1))", value)).toThrow("must be a whole number");
+    expect(() => resolve("if !(({{x}})); then true; fi", value)).toThrow("must be a whole number");
+  });
+
   it("refuses a value that a continued line turns into the heredoc delimiter", () => {
     const value = "x\nE\\\nND\ntouch ran\n";
     expect(() => resolve("cat <<END\n$(printf %s {{x}})\nEND", value)).toThrow('heredoc delimiter "END"');
@@ -193,10 +214,15 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
     }
   });
 
-  it("puts only whole numbers in arithmetic", () => {
+  it("puts a whole number in arithmetic", () => {
     expect(run(shell, "printf %s $(({{x}} + 1))", "41").stdout).toBe("42");
-    for (const value of ["010", ...VALUES]) {
-      expect(() => run(shell, "printf %s $(({{x}} + 1))", value)).toThrow("must be a whole number");
+  });
+
+  it("keeps a value literal after a raw value with an escaped quote", () => {
+    for (const value of VALUES) {
+      const context = { params: { r: "$'it\\'s'", x: value }, parameterDefinitions: [{ key: "r", raw: true }] };
+      const script = resolveRequiredRunbookTemplate("printf '%s ' {{r}} {{x}}", context, { shellQuote: true, shellPlatform: "posix" });
+      expect({ value, ...runScript(shell, script) }).toEqual({ value, valueRan: false, stdout: expect.stringContaining(value) as string });
     }
   });
 
