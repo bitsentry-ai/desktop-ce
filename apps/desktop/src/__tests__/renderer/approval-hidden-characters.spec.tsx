@@ -205,7 +205,8 @@ describe("hidden characters on approval screens", () => {
       updatedAt: "2026-12-01T10:00:00.000Z",
       actions: [{ id: "a", type: "shell", title: "Stop nginx", command: "systemctl stop nginx" }],
     };
-    const execute = vi.fn(() => Promise.resolve({ executionId: "execution-1", resultId: "result-1" }));
+    const execute = vi.fn(() => Promise.resolve({ executionId: "execution-1", resultId: "result-1" }))
+      .mockRejectedValueOnce(Object.assign(new Error("Not\u202E allowed"), { data: { code: "FORBIDDEN" } }));
     show(<KnowledgeExecutionPanel threadId="thread-1" disabled={false} />, createAgentServicePort({}), {
       list: () => Promise.resolve([runbook]),
       execute,
@@ -223,6 +224,8 @@ describe("hidden characters on approval screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: /picker.placeholder/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Restart \uFFFDtsoh tset/ }));
     fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "incidents.knowledge.execute" }));
+    expect(await screen.findByText("Not\uFFFD allowed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "incidents.knowledge.execute" }));
     expect(await screen.findByText("Result \uFFFDtsoh tset")).toBeTruthy();
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ runbookId: "runbook\u200B-1" }));

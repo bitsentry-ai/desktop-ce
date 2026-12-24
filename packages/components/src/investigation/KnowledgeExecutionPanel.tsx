@@ -179,5 +179,5 @@ function permissionRefusal(error: unknown): string | null {
   if (!(error instanceof Error) || typeof error !== "object") return null;
   const data: unknown = "data" in error ? error.data : undefined;
   if (typeof data !== "object" || data === null || !("code" in data)) return null;
-  return data.code === "FORBIDDEN" ? error.message : null;
+  return data.code === "FORBIDDEN" ? markHiddenCharacters(error.message) : null;
 }
