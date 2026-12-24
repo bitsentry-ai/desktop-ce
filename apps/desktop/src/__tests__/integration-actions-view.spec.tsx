@@ -179,10 +179,11 @@ describe('the ticket actions view', () => {
   })
 
   it('marks each hidden character except inside an emoji', () => {
-    for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
+    for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '#\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
       expect(markHiddenCharacters(emoji)).toBe(emoji)
     }
     expect(markHiddenCharacters('\u26A0\uFE0F\uFE0F\u200Da')).toBe('\u26A0\uFE0F\uFFFD\uFFFDa')
+    expect(markHiddenCharacters('web\uFE0F\u200D')).toBe('web\uFFFD\uFFFD')
     expect(markHiddenCharacters('1\uFE0F2\u20E3')).toBe('1\uFFFD2\u20E3')
     expect(markHiddenCharacters('OK \u2705\u200D')).toBe('OK \u2705\uFFFD')
     expect(markHiddenCharacters('\u{1F44D}\u{1F3FD}\uFE0F')).toBe('\u{1F44D}\u{1F3FD}\uFFFD')
