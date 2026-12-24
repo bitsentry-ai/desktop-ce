@@ -12,6 +12,7 @@ import {
   Trash2,
   Upload,
 } from "../../icons";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { cn } from "../../lib/utils";
 import { Button } from "../../ui/button";
 import {
@@ -356,6 +357,7 @@ export function RunbookEditorHeader({
   const runbookPermissions = useRunbookPermissions();
   const writeDisabledTitle = runbookPermissions.canWrite ? undefined : (runbookPermissions.writeTitle ?? "");
   const readOnly = !runbookPermissions.canWrite;
+  const [editingTitle, setEditingTitle] = useState(false);
   const hasMetaIssue = metaIssues.titleIssue !== null || metaIssues.descriptionIssue !== null;
 
   return (
@@ -368,10 +370,11 @@ export function RunbookEditorHeader({
           <div className="min-w-0 flex-1">
             <AutoGrowTextarea
               rows={1}
-              value={runbook.title}
+              value={editingTitle && !readOnly ? runbook.title : markHiddenCharacters(runbook.title)}
+              onFocus={() => { setEditingTitle(true); }}
               onChange={(event) => { onTitleChange(singleLine(event.target.value)); }}
               onKeyDown={preventLineBreak}
-              onBlur={onTitleBlur}
+              onBlur={() => { setEditingTitle(false); onTitleBlur(); }}
               readOnly={readOnly}
               title={writeDisabledTitle}
               aria-label={t("runbooks.runbook.runbookTitle")}

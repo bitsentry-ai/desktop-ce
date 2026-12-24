@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { cn } from "../../lib/utils";
 
 const titleTextClassName = "text-lg font-semibold leading-6 tracking-[-0.015em]";
@@ -72,7 +73,7 @@ export function EditableTitle({
         disabled ? "cursor-default" : "hover:text-muted-foreground",
       )}
     >
-      <span className="line-clamp-2 break-words sm:line-clamp-1">{value}</span>
+      <span className="line-clamp-2 break-words sm:line-clamp-1">{markHiddenCharacters(value)}</span>
     </button>
   );
 }

@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationConnection, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
 import { ToolCard } from "@bitsentry-ce/components/chat/ToolCallCard";
@@ -10,10 +11,19 @@ import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import type { ToolCallCard } from "@bitsentry-ce/components/chat/types";
 import DataSourcesManager from "@bitsentry-ce/components/integrations/DataSourcesManager";
 import { IntegrationConnectionsPanel } from "@bitsentry-ce/components/integrations/IntegrationConnectionsPanel";
+import { RunbookEditorHeader } from "@bitsentry-ce/components/desktop/runbook/RunbookEditorHeader";
+import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import { IntegrationSourcesView } from "@bitsentry-ce/components/investigation/IntegrationSourcesView";
+import { EditableTitle } from "@bitsentry-ce/components/investigation/incidents/EditableTitle";
+import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
+import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
+import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
+import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type { BitsentryServicePorts, ErrorSourceRow, PluginDescriptor } from "@bitsentry-ce/components/services/contracts";
 import { IntegrationPermissions } from "@bitsentry-ce/components/settings/IntegrationPermissions";
+import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
+import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
@@ -22,6 +32,8 @@ spyOnTranslation((key, options) => {
   if (typeof defaultValue === "string") return defaultValue;
   return [key, ...Object.values(values).filter((value) => typeof value === "string")].join(" ");
 });
+
+vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
 
 const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -166,6 +178,64 @@ describe("hidden characters outside approval screens", () => {
     expectMarked(["ne\uFFFDw"]);
     fireEvent.click(screen.getByRole("button", { name: "common.dataSourcesManager.installButton" }));
     await waitFor(() => { expect(installFromIndex).toHaveBeenCalledWith("ne\u200Bw"); });
+  });
+
+  it("marks them in the list of all incidents", () => {
+    const agent = createAgentServicePort({ onEvent: () => () => undefined });
+    const stopSessions = installIncidentSessions(agent, new QueryClient());
+    const stopExecutionEvents = installRunbookExecutionEvents(createRunbookServices({}), new QueryClient());
+    useIncidentListStore.getState().setAll([
+      { id: "incident-1", title: "Disk \u202Elluf", createdAt: "2026-12-01T10:00:00.000Z", prompt: "", state: "IDLE", lastMessagePreview: "Re\u200Bstart it" },
+    ]);
+    show(<TooltipProvider><MemoryRouter><IncidentsPage /></MemoryRouter></TooltipProvider>, { agent });
+    expect(screen.getByText("Re\uFFFDstart it")).toBeTruthy();
+    expectMarked(["Disk \uFFFDlluf"]);
+    cleanup();
+    stopSessions();
+    stopExecutionEvents();
+  });
+
+  it("marks them in an incident title and renames from the stored title", () => {
+    const onChange = vi.fn();
+    show(<EditableTitle value={"Disk \u202Elluf"} onChange={onChange} />);
+    expectMarked(["Disk \uFFFDlluf"]);
+    fireEvent.click(screen.getByRole("button"));
+    fireEvent.blur(screen.getByRole("textbox"));
+    expect(onChange).toHaveBeenCalledWith("Disk \u202Elluf");
+  });
+
+  it("marks them in a runbook title until it is edited", () => {
+    const onTitleBlur = vi.fn();
+    const noop = () => undefined;
+    show(
+      <TooltipProvider>
+        <RunbookEditorHeader
+          runbook={{ id: "r1", title: "Clear \u202Eehcac", description: "", actions: [] } as never}
+          metaIssues={{ titleIssue: null, descriptionIssue: null }}
+          currentTimeoutMinutes={15}
+          currentTimeoutLabel="15m"
+          idleTimeoutPresets={[]}
+          onTitleChange={noop}
+          onTitleBlur={onTitleBlur}
+          onDescriptionChange={noop}
+          onDescriptionBlur={noop}
+          onIdleTimeoutChange={noop}
+          onExport={noop}
+          onOpenResults={noop}
+          onRun={noop}
+          onDelete={noop}
+          onCreateRunbook={noop}
+          t={((key: string) => key) as never}
+        />
+      </TooltipProvider>,
+    );
+    const title = screen.getByLabelText<HTMLTextAreaElement>("runbooks.runbook.runbookTitle");
+    expect(title.value).toBe("Clear \uFFFDehcac");
+    fireEvent.focus(title);
+    expect(title.value).toBe("Clear \u202Eehcac");
+    fireEvent.blur(title);
+    expect(title.value).toBe("Clear \uFFFDehcac");
+    expect(onTitleBlur).toHaveBeenCalledOnce();
   });
 
   it("marks them in chat tool calls, also when JSON holds them as escapes", () => {
