@@ -34,7 +34,7 @@ export const runbookLlmProviderKeySchema = z.enum([
   "openrouter",
 ]);
 
-// Extended schema that includes desktop-only CLI providers (for import/export compatibility)
+// Extended schema that includes desktop-only CLI providers and the retired Cursor
 export const runbookLlmProviderKeyWithCliSchema = z.enum([
   "groq",
   "kilocode",

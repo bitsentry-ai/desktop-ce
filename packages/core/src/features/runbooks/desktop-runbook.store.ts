@@ -39,7 +39,7 @@ import {
 import {
   logFilterConfigSchema,
   runbookHttpMethodSchema,
-  runbookLlmProviderKeySchema,
+  runbookLlmProviderKeyWithCliSchema,
   runbookTriggerSurfaceSchema,
   telemetryQueryModeSchema,
   type TelemetryActionConfigWithCli as TelemetryActionConfig,
@@ -106,16 +106,6 @@ export interface DesktopRunbookStoreGlobalVariablesService {
 
 function warningsForResult(warnings: Set<string>): string[] | undefined {
   return warnings.size === 0 ? undefined : [...warnings];
-}
-
-function normalizeImportedFingerprintLlmProviderKey(
-  providerKey: RunbookLlmProviderKey | undefined,
-): RunbookLlmProviderKey | undefined {
-  if (providerKey === "claude_code" || providerKey === "codex") {
-    return undefined;
-  }
-
-  return providerKey;
 }
 
 function sourceIdFromArtifactRef(
@@ -539,7 +529,7 @@ function parseRunbookLogFilter(value: unknown): LogFilterConfig | undefined {
 }
 
 function parseRunbookLlmProviderKey(value: unknown): RunbookLlmProviderKey | undefined {
-  const parsed = runbookLlmProviderKeySchema.safeParse(value);
+  const parsed = runbookLlmProviderKeyWithCliSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -1537,7 +1527,7 @@ export class DesktopRunbookStore {
         title: action.title,
         command: action.command,
         prompt: action.prompt,
-        llmProviderKey: normalizeImportedFingerprintLlmProviderKey(action.llmProviderKey),
+        llmProviderKey: action.llmProviderKey,
         llmModel: action.llmModel,
         url: action.url,
         method: action.method,

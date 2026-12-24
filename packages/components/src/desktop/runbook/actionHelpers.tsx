@@ -229,9 +229,9 @@ export function createDraftAction(): RunbookActionRecord {
 
 /** Whether an AI step can be saved with its model: blank, a placeholder, or one the catalog or the provider knows. */
 export function hasValidLlmModel(action: RunbookActionRecord, llmModelOptions: ReadonlyArray<LlmModelOption>): boolean {
-  if (action.type !== "llm" || action.llmModel === undefined || action.llmModel.trim().length === 0) return true;
-  if (action.llmProviderKey === "openai_compatible") return true;
+  if (action.type !== "llm") return true;
   if (action.llmProviderKey === "cursor") return false;
+  if (action.llmModel === undefined || action.llmModel.trim().length === 0 || action.llmProviderKey === "openai_compatible") return true;
   const model = action.llmModel.trim();
   if (/^\{\{[^{}]+\}\}$/.test(model)) return true;
   const resolved = action.llmProviderKey === undefined ? resolveCatalogModel(model) : resolveCatalogModelForProvider(action.llmProviderKey, model);
