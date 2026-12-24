@@ -326,7 +326,7 @@ function looksLikeMarkdown(value: string): boolean {
   );
 }
 
-function OutputContent({ value, emptyMessage }: { value: string; emptyMessage: string }) {
+function OutputContent({ value, emptyMessage, labelPrefix }: { value: string; emptyMessage: string; labelPrefix?: string }) {
   if (!value) return <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>;
   if (looksLikeMarkdown(value)) {
     return (
@@ -341,7 +341,7 @@ function OutputContent({ value, emptyMessage }: { value: string; emptyMessage: s
     return (
       <div className="min-w-0 max-w-full space-y-2 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
         {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{lead}</p>}
-        <StructuredValue value={parsed.value} />
+        <StructuredValue value={parsed.value} labelPrefix={labelPrefix} />
       </div>
     );
   }
@@ -865,7 +865,7 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
           <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
             {t("common.incidentArtifactsRail.input")}
           </div>
-          <OutputContent value={selectedInput} emptyMessage={t("common.incidentArtifactsRail.empty.input")} />
+          <OutputContent value={selectedInput} emptyMessage={t("common.incidentArtifactsRail.empty.input")} labelPrefix="common.stepInput" />
         </div>
         <div className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
           {t("common.incidentArtifactsRail.output")}

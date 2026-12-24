@@ -1159,6 +1159,43 @@ describe("runbook authoring", () => {
     ]);
   });
 
+  it("warns the reviewer when a shell parameter skips quoting", () => {
+    const riskLabels = (raw: boolean) => createRunbookCreationProposal({
+      id: "proposal-raw-parameter",
+      prompt: "Create a runbook that restarts a service.",
+      now: "2026-07-05T00:09:00.000Z",
+      draftRunbook: {
+        title: "Restart a service",
+        description: "Restart the named service.",
+        actions: [{
+          id: "action-raw-parameter",
+          type: "shell",
+          title: "Restart",
+          command: "systemctl restart {{service}}",
+          parameters: [{ id: "param-service", key: "service", required: true, raw }],
+        }],
+      },
+    }).operationDiffs[0]?.riskLabels;
+
+    expect(riskLabels(true)).toEqual(["raw", "shell"]);
+    expect(riskLabels(false)).toEqual(["shell"]);
+  });
+
+  it.each(["(", "a)|(b"])("refuses a proposal with the broken parameter pattern %s", (pattern) => {
+    const { validation } = createRunbookCreationProposal({
+      id: "proposal-broken-pattern",
+      prompt: "Create a runbook that restarts a service.",
+      now: "2026-07-05T00:09:00.000Z",
+      draftRunbook: {
+        title: "Restart a service",
+        description: "Restart the named service.",
+        actions: [{ id: "restart", type: "shell", title: "Restart", command: "systemctl restart {{service}}", parameters: [{ id: "param-service", key: "service", pattern }] }],
+      },
+    });
+
+    expect(validation).toMatchObject({ valid: false, errors: ['Action "Restart" has an invalid pattern for the parameter "service".'] });
+  });
+
   it("does not approve invalid creation proposals", () => {
     const unsafeCreationProposal = createRunbookCreationProposal({
       id: "proposal-unsafe-create",

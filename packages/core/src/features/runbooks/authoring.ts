@@ -1,12 +1,12 @@
 import type { JsonObject } from "../../shared/json";
-import { telemetryActionConfigWithCliSchema } from "./runbooks.schemas";
+import { takesRawValue, telemetryActionConfigWithCliSchema } from "./runbooks.schemas";
 import type {
   RunbookActionParameter,
   RunbookActionRecord,
   RunbookActionType,
   RunbookRecord,
 } from "./desktop-runbook.types";
-import { MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from "./desktop-runbook.types";
+import { isUsableParameterPattern, MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from "./desktop-runbook.types";
 import { isGoTemplateKeyword } from "./resolver";
 import type { DesktopPluginDescriptor } from "../plugins/plugins.types";
 import { resolveCatalogModel, resolveCatalogModelForProvider } from "../llm/modelCatalog";
@@ -34,6 +34,7 @@ export const runbookAuthoringRiskLabelSchema = z.enum([
   "webhook",
   "external_source",
   "secret_consuming",
+  "raw",
   "local_ai",
   "unsupported",
 ]);
@@ -704,6 +705,8 @@ function getActionRiskLabels(
     labels.add("secret_consuming");
   }
 
+  if (takesRawValue(action)) labels.add("raw");
+
   return [...labels].sort();
 }
 
@@ -900,6 +903,9 @@ function validatePluginActionFields(action: RunbookActionRecord, errors: string[
 }
 
 function validateRunbookActionSecurity(action: RunbookActionRecord, errors: string[]): void {
+  for (const { key, pattern } of action.parameters ?? []) {
+    if (pattern !== undefined && !isUsableParameterPattern(pattern)) errors.push(`Action "${action.title}" has an invalid pattern for the parameter "${key}".`);
+  }
   if (action.parameters?.some((parameter) => parameter.secure === true && typeof parameter.defaultValue === "string" && parameter.defaultValue.length > 0) === true) {
     errors.push(`Action "${action.title}" includes a plaintext default for a secure parameter.`);
   }

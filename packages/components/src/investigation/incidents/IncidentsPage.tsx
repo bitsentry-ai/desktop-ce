@@ -274,7 +274,7 @@ export default function IncidentsPage({
 
   // Desktop loads a thread's messages when it opens; until then there is nothing to explain.
   const activeMessagesLoaded = !isDesktopIncidents || (activeId !== null && messagesMap[activeId] !== undefined);
-  // For past incidents with no in-memory messages, show the original prompt + a note
+  // For incidents with no in-memory messages, show the prompt, and a note unless its turn is still starting
   const messages = useMemo((): ChatMessage[] => {
     if (
       activeIncident !== null &&
@@ -286,6 +286,7 @@ export default function IncidentsPage({
       if (activeIncident.prompt.length > 0) {
         result.push({ kind: "user", text: activeIncident.prompt });
       }
+      if (activeIncident.state === "RUNNING") return result;
       result.push({
         kind: "agent",
         iterations: [],
