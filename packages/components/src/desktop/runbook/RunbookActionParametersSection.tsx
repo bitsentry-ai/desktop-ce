@@ -265,6 +265,26 @@ export function RunbookActionParametersSection({
                         />
                         {t("runbooks.runbook.secureValue")}
                       </label>
+                      {action.type === "shell" && (
+                        <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={parameter.raw === true}
+                            onChange={(event) => {
+                              updateParameters((current) => {
+                                const nextParameters = [...current];
+                                nextParameters[parameterIndex] = {
+                                  ...parameter,
+                                  raw: event.target.checked,
+                                };
+                                return nextParameters;
+                              });
+                            }}
+                            className="size-3 rounded border-border"
+                          />
+                          {t("runbooks.runbook.rawValue")}
+                        </label>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -278,6 +298,11 @@ export function RunbookActionParametersSection({
                   {parameter.secure === true && (
                     <p className="text-xs text-muted-foreground/60">
                       {t("runbooks.runbook.secureValuesAreAvailableDuring")}
+                    </p>
+                  )}
+                  {action.type === "shell" && parameter.raw === true && (
+                    <p role="note" className="text-xs text-destructive">
+                      {t("runbooks.runbook.rawValuesCanRunAsCommands")}
                     </p>
                   )}
                   <div>

@@ -165,6 +165,8 @@
   "runbooks.runbook.secure_2": " (secure)",
   "runbooks.runbook.secureValue": "Secure value",
   "runbooks.runbook.secureValuesAreAvailableDuring": "Secure values are available during execution but hidden from history, logs, agents, and LLM context.",
+  "runbooks.runbook.rawValue": "Raw value",
+  "runbooks.runbook.rawValuesCanRunAsCommands": "This value goes into the command exactly as typed, so it can run as a command.",
   "runbooks.runbook.secureValuesAreHiddenFrom": "Secure values are hidden from saved results.",
   "runbooks.runbook.shortSecureValuesCanRedact": "Short secure values can redact unrelated text.",
   "runbooks.runbook.show": "Show",

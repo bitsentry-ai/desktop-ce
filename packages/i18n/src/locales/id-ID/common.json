@@ -386,6 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "Memanggil webhook.",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "Membaca dari sumber data eksternal.",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "Menggunakan kredensial tersimpan.",
+  "common.incidentArtifactsRail.proposal.risk.raw": "Memasukkan nilai parameter apa adanya ke perintah, sehingga nilai itu dapat berjalan sebagai perintah.",
   "common.incidentArtifactsRail.proposal.risk.remoteAi": "Mengirim data ke {{provider}}, penyedia AI jarak jauh.",
   "common.incidentArtifactsRail.proposal.risk.openAiCompatible": "Mengirim data ke server kompatibel OpenAI di Pengaturan, yang bisa jadi server jarak jauh.",
   "common.incidentArtifactsRail.proposal.risk.defaultAi": "Mengirim data ke penyedia AI default di Pengaturan, yang bisa jadi penyedia jarak jauh.",

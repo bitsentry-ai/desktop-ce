@@ -146,6 +146,7 @@ function mergeRuntimeParameter(
     ),
     required: getMergedRuntimeParameterRequired(existing, parameter),
     secure,
+    raw: existing?.raw === true || (action.type === "shell" && parameter.raw === true),
     actionTitles: getMergedRuntimeParameterActionTitles(
       existing,
       getRuntimeParameterActionTitle(action, translateActionType),
