@@ -39,6 +39,7 @@ import type {
 } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "./RunbookProposalArtifact";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { actionTypeLabel, stepStatusLabel } from "../runbook/stepLabels";
@@ -195,17 +196,6 @@ const STATUS_META: Record<
     emptyKey: "common.incidentArtifactsRail.emptyState.completed",
   },
 };
-
-const PROVIDER_NAMES = new Map<string, string>([
-  ["claude_code", "Claude Code"],
-  ["codex", "Codex"],
-  ["anthropic", "Anthropic"],
-  ["openai", "OpenAI"],
-  ["openrouter", "OpenRouter"],
-  ["gemini", "Gemini"],
-  ["groq", "Groq"],
-  ["kilocode", "KiloCode"],
-]);
 
 const isUuid = (value: string | null | undefined): value is string =>
   typeof value === "string" && UUID_PATTERN.test(value);
@@ -537,7 +527,7 @@ function getStepProviderSummary(step: RunbookExecutionStepRecord): string | null
   const providerKey =
     getString(asRecord(step.metadata), "providerKey") ??
     getString(asRecord(step.input), "llmProviderKey");
-  const providerName = providerKey === undefined ? null : (PROVIDER_NAMES.get(providerKey) ?? null);
+  const providerName = providerKey === undefined ? null : (LLM_PROVIDER_META.get(providerKey)?.displayName ?? null);
   const model = getString(asRecord(step.input), "llmModel") ?? getString(asRecord(step.input), "llmModelTemplate");
   if (providerName !== null && model !== undefined) return `${providerName} • ${model}`;
   return providerName ?? model ?? null;

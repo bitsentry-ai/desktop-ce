@@ -447,6 +447,7 @@ interface AgentSession {
   incidentSave?: Promise<void>
   /** Latest messages requested while a write runs; written once it finishes. */
   pendingIncidentMessages?: ThreadChatMessage[]
+  /** Monotonic time, not a date: a corrected system clock must not change which session is evicted. */
   completedAt?: number
   /** Messages array of the last successful write, to skip writes when nothing changed. */
   persistedMessages?: ThreadChatMessage[]
@@ -2721,7 +2722,7 @@ export class AgentRuntimeService {
       session.currentTurnId = undefined
       if (session.abortController.signal.aborted) closeStoppedTurn(session.messages)
       this.settleQueueAfterTurn(session)
-      session.completedAt = Date.now()
+      session.completedAt = performance.now()
       this.evictCompletedSessions()
     }
   }
