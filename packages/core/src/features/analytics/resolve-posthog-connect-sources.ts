@@ -5,11 +5,13 @@
  */
 export function resolvePosthogConnectSources(key: string, host: string): string {
   if (key.trim().length === 0) return "'none'";
-  const { origin } = new URL(host.trim() || "https://us.i.posthog.com");
-  const region = /^https:\/\/(app|eu|us)(?:\.i)?\.posthog\.com$/.exec(origin)?.[1];
+  const url = host.trim() || "https://us.i.posthog.com";
+  const origin = URL.canParse(url) ? new URL(url).origin : "null";
+  if (origin === "null") throw new Error(`The PostHog host is not a web address: ${url}`);
+  const region = /^https:\/\/(app|eu|us)(?:-assets)?(?:\.i)?\.posthog\.com$/.exec(origin)?.[1];
   if (region === undefined) return origin;
   const cloud = `https://${region.replace("app", "us")}`;
   const sources = [`${cloud}.i.posthog.com`, `${cloud}-assets.i.posthog.com`];
-  // posthog-js sends feature flag requests to the configured host, except for the old "app" host.
-  return [...new Set(region === "app" ? sources : [origin, ...sources])].join(" ");
+  // posthog-js sends feature flag requests to the configured host, except for this old one.
+  return [...new Set(origin === "https://app.posthog.com" ? sources : [origin, ...sources])].join(" ");
 }

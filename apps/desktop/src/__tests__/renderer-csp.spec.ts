@@ -42,11 +42,18 @@ describe('renderer content security policy', () => {
     ['https://eu.posthog.com/', 'https://eu.posthog.com https://eu.i.posthog.com https://eu-assets.i.posthog.com'],
     ['https://us.posthog.com', 'https://us.posthog.com https://us.i.posthog.com https://us-assets.i.posthog.com'],
     ['https://app.posthog.com', 'https://us.i.posthog.com https://us-assets.i.posthog.com'],
+    ['https://app.i.posthog.com', 'https://app.i.posthog.com https://us.i.posthog.com https://us-assets.i.posthog.com'],
+    ['https://us-assets.i.posthog.com', 'https://us-assets.i.posthog.com https://us.i.posthog.com'],
+    ['https://eu-assets.i.posthog.com', 'https://eu-assets.i.posthog.com https://eu.i.posthog.com'],
     [' ', 'https://us.i.posthog.com https://us-assets.i.posthog.com'],
     ['https://posthog.example/ingest', 'https://posthog.example'],
     ['https://foo.i.posthog.com.proxy.example', 'https://foo.i.posthog.com.proxy.example'],
   ])('lets a build with PostHog host "%s" connect only to PostHog', async (host, sources) => {
     expect((await builtPolicy('phc_test', host)).get('connect-src')).toBe(sources)
+  })
+
+  it.each(['eu.i.posthog.com', 'localhost:8000'])('stops the build when the PostHog host is "%s"', async (host) => {
+    await expect(builtPolicy('phc_test', host)).rejects.toThrow(`The PostHog host is not a web address: ${host}`)
   })
 
   it('treats a blank PostHog key as no key', async () => {
