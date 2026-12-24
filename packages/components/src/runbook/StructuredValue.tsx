@@ -1,9 +1,9 @@
 import type { JsonObject } from '../json.types'
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { ChevronRight } from "../icons";
-import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
 import { findRecordTable, readableKey } from "./recordTable";
@@ -213,7 +213,7 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
 function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number; limit?: number }) {
   const { t } = useTranslation();
   const entries = Object.entries(value);
-  const markName = createNameMarker();
+  const markName = useContext(NameMarkerContext) ?? createNameMarker();
   const [showAll, setShowAll] = useState(false);
   if (entries.length === 0) return <span className="text-muted-foreground">{t("common.structured.none")}</span>;
   const visible = limit === undefined || showAll ? entries : entries.slice(0, limit);
@@ -256,11 +256,14 @@ function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number;
  * value as text. `limit` shows that many top-level fields first, with the rest one click away.
  */
 export function StructuredValue({ value, depth = 0, limit }: { value: unknown; depth?: number; limit?: number }) {
-  if (Array.isArray(value)) return <ListValue items={value} depth={depth} />;
-  if (isObject(value)) return <ObjectRows value={value} depth={depth} limit={limit} />;
-  return (
+  const shared = useContext(NameMarkerContext);
+  let content = (
     <span className="text-[13px] leading-5">
       <ScalarText value={value} />
     </span>
   );
+  if (Array.isArray(value)) content = <ListValue items={value} depth={depth} />;
+  else if (isObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} />;
+  if (shared !== null) return content;
+  return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }

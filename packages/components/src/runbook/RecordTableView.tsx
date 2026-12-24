@@ -1,7 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useContext, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
-import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { SHOW_FOLDED_ROWS_EVENT } from "../chat/citationDom";
 import {
@@ -56,7 +56,7 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
       ),
     ),
   );
-  const names = table.columns.map(createNameMarker());
+  const names = table.columns.map(useContext(NameMarkerContext) ?? createNameMarker());
   return (
     <div ref={rootRef} className="border-t border-border" data-collapsed={previewable && !showAllRows ? "true" : undefined}>
       <p className="px-3 py-2 text-xs text-muted-foreground" data-citation-skip="">
