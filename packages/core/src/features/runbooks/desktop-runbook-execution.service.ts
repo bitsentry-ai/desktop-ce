@@ -28,6 +28,7 @@ import {
 import { applyRunbookLogFilter, RunbookLogFilterError } from "./log-filter";
 import { SecureRedactor } from "./redactor";
 import {
+  isJsonBodyTemplate,
   TemplateResolver,
   type TemplateResolutionResult,
   type TemplateSecureValueMode,
@@ -1522,11 +1523,14 @@ export class RunbookExecutionService {
     );
     const url = this.parseHttpUrl(rawUrl);
     const method = action.method ?? "GET";
+    const headers = this.resolveHttpHeaders(session, action.headers, parameters);
     const body = this.resolveOptionalTemplate(
       session,
       action.body,
       parameters,
       "raw",
+      undefined,
+      { jsonBody: isJsonBodyTemplate(action.body ?? "", headers.requestHeaders?.get("content-type")) },
     );
     this.assertHttpRequestBodyAllowed(method, body);
 
@@ -1534,7 +1538,7 @@ export class RunbookExecutionService {
       url,
       method,
       body,
-      headers: this.resolveHttpHeaders(session, action.headers, parameters),
+      headers,
     };
   }
 
@@ -3050,6 +3054,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
+    templateOptions?: { jsonBody?: boolean },
   ): ResolvedTemplate | undefined {
     if (typeof value !== "string") {
       return undefined;
@@ -3061,6 +3066,7 @@ export class RunbookExecutionService {
       parameters,
       secureValueMode,
       parameterValuesOverride,
+      templateOptions,
     );
     let resolvedValue = resolved.value;
     if (resolved.missing.length > 0) {
@@ -3079,7 +3085,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
-    templateOptions?: { shellQuote?: boolean; wrapStepValue?: (value: string) => string },
+    templateOptions?: { shellQuote?: boolean; jsonBody?: boolean; wrapStepValue?: (value: string) => string },
   ): TemplateResolutionResult {
     return new TemplateResolver({
       params: parameterValuesOverride ?? session.parameterValues,
@@ -3093,7 +3099,7 @@ export class RunbookExecutionService {
     }).resolve(template, {
       preserveMissing: true,
       secureValueMode,
-      shellQuote: templateOptions?.shellQuote,
+      ...templateOptions,
     });
   }
 

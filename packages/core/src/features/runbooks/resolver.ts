@@ -55,6 +55,8 @@ export interface TemplateResolutionOptions {
   secureValueMode?: TemplateSecureValueMode;
   shellQuote?: boolean;
   shellPlatform?: "posix" | "win32";
+  /** The template is a JSON text: values are escaped inside its strings. See {@link isJsonBodyTemplate}. */
+  jsonBody?: boolean;
 }
 
 export interface TemplateResolutionResult {
@@ -69,6 +71,8 @@ export interface TemplateResolutionResult {
 interface LookupResult {
   resolved: boolean;
   value?: string;
+  /** The value as JSON, when it comes from structured output. */
+  json?: string;
   secure: boolean;
   raw?: boolean;
   fromDefaultValue?: boolean;
@@ -97,8 +101,10 @@ interface ShellHeredoc {
   stripTabs: boolean;
 }
 
+type QuoteRules = "posix" | "win32" | "json";
+
 interface ShellQuoteTracker {
-  platform: "posix" | "win32";
+  platform: QuoteRules;
   template: string;
   frames: ShellContextFrame[];
   escaped: boolean;
@@ -114,7 +120,7 @@ interface ShellQuoteTracker {
   variables: Map<string, { name: string; value: string }>;
 }
 
-function createShellQuoteTracker(platform: "posix" | "win32", template: string): ShellQuoteTracker {
+function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQuoteTracker {
   return {
     platform,
     template,
@@ -178,6 +184,25 @@ function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscap
   return inQuotes ? escaped : `"${escaped}"`;
 }
 
+/** Whether an HTTP step sends JSON. A value that is the whole body has no text around it to change, so it needs no quotes. */
+export function isJsonBodyTemplate(template: string, contentType?: string | null): boolean {
+  if (/^\s*(?:\{\{[^{}]*\}\}|\$\{[^{}]*\})\s*$/.test(template)) return false;
+  return /json/i.test(contentType ?? "") || /^\s*(?:\{(?!\{)|\[(?!\s*[A-Za-z]))/.test(template);
+}
+
+function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
+  if (wasEscaped) {
+    throw new ShellParameterRefusal(`The value for ${reference} cannot directly follow a \\ in a JSON body.`);
+  }
+  if (currentShellFrame(state).quote === "double") return JSON.stringify(value).slice(1, -1);
+  if (json !== undefined) return json;
+  const literal = value.trim();
+  if (!["true", "false", "null"].includes(literal) && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
+    throw new ShellParameterRefusal(`The value for ${reference} must be a JSON number, true, false or null, because its placeholder is not in quotes. Put the placeholder in quotes to send text.`);
+  }
+  return literal;
+}
+
 const NUMBER_OR_NAME_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM", "declare", "let", "local", "read", "readonly", "typeset", "unset", "wait"]);
 
 /** Whether bash reads a text as a number or a variable name. It then runs the commands in an array index, as in `a[$(id)]`. */
@@ -215,10 +240,11 @@ function shellVariableFor(state: ShellQuoteTracker, reference: string, value: st
   return name;
 }
 
-function shellQuoteForContext(value: string, reference: string, state: ShellQuoteTracker): string {
+function shellQuoteForContext(value: string, reference: string, state: ShellQuoteTracker, json?: string): string {
   const frame = currentShellFrame(state);
   const wasEscaped = state.escaped;
   state.escaped = false;
+  if (state.platform === "json") return escapeJsonValue(value, reference, state, wasEscaped, json);
   if (state.platform === "win32") return escapeWindowsCmdValue(value, state, wasEscaped);
   if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
   state.atWordStart = false;
@@ -492,7 +518,20 @@ function advanceCmdQuotes(state: ShellQuoteTracker, text: string): void {
   }
 }
 
+function advanceJsonQuotes(state: ShellQuoteTracker, text: string): void {
+  const frame = currentShellFrame(state);
+  for (const character of text) {
+    const inString = frame.quote === "double";
+    if (character === '"' && !state.escaped) frame.quote = inString ? "none" : "double";
+    state.escaped = character === "\\" && !state.escaped && inString;
+  }
+}
+
 function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
+  if (state.platform === "json") {
+    advanceJsonQuotes(state, text);
+    return text;
+  }
   if (state.platform === "win32") {
     advanceCmdQuotes(state, text);
     return text;
@@ -562,8 +601,9 @@ export class TemplateResolver {
     const secureReferences: string[] = [];
     const preserveMissing = options.preserveMissing ?? true;
     const secureValueMode = options.secureValueMode ?? "raw";
-    const shellQuote = options.shellQuote === true;
     const shellPlatform = options.shellPlatform ?? (process.platform === "win32" ? "win32" : "posix");
+    const shellRules = options.shellQuote === true ? shellPlatform : null;
+    const quoteRules = options.jsonBody === true ? "json" : shellRules;
 
     const replaceLookup = (
       match: string,
@@ -598,13 +638,13 @@ export class TemplateResolver {
           hasSecurePlaceholder = expanded.hasSecurePlaceholder;
         }
       }
-      if (shellQuote && lookup.raw !== true && !hasSecurePlaceholder) {
-        return shellQuoteForContext(rawValue, reference, quoteTracker);
+      if (quoteRules !== null && lookup.raw !== true && !hasSecurePlaceholder) {
+        return shellQuoteForContext(rawValue, reference, quoteTracker, lookup.json);
       }
-      return shellQuote ? advanceQuoteStateOverText(quoteTracker, rawValue) : rawValue;
+      return quoteRules === null ? rawValue : advanceQuoteStateOverText(quoteTracker, rawValue);
     };
 
-    const value = this.resolveTemplateSinglePass(template, replaceLookup, shellQuote ? shellPlatform : null);
+    const value = this.resolveTemplateSinglePass(template, replaceLookup, quoteRules);
 
     const warnings = missing.map(
       (reference) => `Missing template value: ${reference}`,
@@ -668,10 +708,10 @@ export class TemplateResolver {
       lookup: LookupResult,
       quoteTracker: ShellQuoteTracker,
     ) => string,
-    shell: "posix" | "win32" | null,
+    quoteRules: QuoteRules | null,
   ): string {
-    const quoteState = createShellQuoteTracker(shell ?? "posix", template);
-    const addText = (text: string) => (shell === null ? text : advanceQuoteStateOverText(quoteState, text));
+    const quoteState = createShellQuoteTracker(quoteRules ?? "posix", template);
+    const addText = (text: string) => (quoteRules === null ? text : advanceQuoteStateOverText(quoteState, text));
     let result = "";
     let cursor = 0;
 
@@ -851,11 +891,12 @@ export class TemplateResolver {
 
     const scalarValue = stringifyTemplateValue(value);
 
-    return this.lookupScalarValue({
+    const lookup = this.lookupScalarValue({
       value: scalarValue === undefined ? undefined : (this.context.wrapStepValue?.(scalarValue) ?? scalarValue),
       secure: false,
       missingReference: reference,
     });
+    return valuePath[0] === "structuredOutput" ? { ...lookup, json: JSON.stringify(value) } : lookup;
   }
 
   private lookupScalarValue(input: {
