@@ -34,6 +34,7 @@ import {
 import {
   runOrchestratedOperation,
 } from '@bitsentry-ce/core/features/agent-runtime/shared/effect-orchestration'
+import { AI_PROVIDER_FAILED, ANSWER_CUT_MESSAGE } from '@bitsentry-ce/core/features/agent-runtime/types'
 import type {
   AgentChatAttachment,
   AgentEventData,
@@ -52,6 +53,7 @@ import type {
 import type {
   AgentLlmAdapterService,
   ChatMessage,
+  ChatResponse,
   ToolCall,
 } from './agent-llm-adapter.service.js'
 import {
@@ -2274,7 +2276,7 @@ export class AgentRuntimeService {
   private async requestAgentLoopLlmResponse(
     session: AgentSession,
     toolDefinitions: Parameters<AgentLlmAdapterService['chatWithTools']>[0]['tools'],
-    observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
+    observedIteration: { text: string; tokenUsage: TurnTokenUsage | undefined },
   ): Promise<Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>> {
     const { id: sessionId, abortController, llmAdapter } = session
     const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
@@ -2300,7 +2302,7 @@ export class AgentRuntimeService {
             if (delta.type === 'text') {
               const deltaText = delta.text
               if (deltaText !== undefined && deltaText.length > 0) {
-                observedIteration.textDelta = true
+                observedIteration.text += deltaText
                 if (localCodingAgentProviderKey !== null) {
                   this.debugHooks.recordCodingAgentDebugEvent('agent_runtime.delta_emitted', {
                     provider: localCodingAgentProviderKey,
@@ -2429,12 +2431,13 @@ export class AgentRuntimeService {
    *
    * @param session - Active session
    */
-  private emitAgentLoopFinal(session: AgentSession, state: AgentLoopState, response: string): void {
-    session.state = 'COMPLETED'
+  private emitAgentLoopFinal(session: AgentSession, state: AgentLoopState, response: string, error?: string): void {
+    session.state = error === undefined ? 'COMPLETED' : 'FAILED'
     this.sendEvent(session.id, {
       type: 'final',
       timestamp: new Date().toISOString(),
       response,
+      error,
       llm: session.llmSelection,
       tokenUsage: state.turnTokenUsage,
     })
@@ -2451,7 +2454,7 @@ export class AgentRuntimeService {
     session: AgentSession,
     response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
     fallbackResults: CompletedToolResult[] | null,
-    observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
+    observedIteration: { text: string; tokenUsage: TurnTokenUsage | undefined },
   ): string {
     const localCodingAgentProviderKey = getLocalCodingAgentProviderKey(session.llmSelection)
     const hasVisiblePostToolResult = this.hasVisibleRunbookToolResult(fallbackResults)
@@ -2468,7 +2471,7 @@ export class AgentRuntimeService {
     ) {
       responseContent = joinNonEmptyBlocks(response.content, toolResponseFallbackText)
     }
-    if (responseContent.length > 0 && !observedIteration.textDelta) {
+    if (responseContent.length > 0 && observedIteration.text === '') {
       if (localCodingAgentProviderKey !== null) {
         this.debugHooks.recordCodingAgentDebugAnomaly('agent_runtime.fallback_final_text', {
           provider: localCodingAgentProviderKey,
@@ -2501,7 +2504,8 @@ export class AgentRuntimeService {
     } else if (observedHostToolCalls.length > 0) {
       assistantMessage.toolCalls = observedHostToolCalls.map(({ toolCall }) => toolCall)
     }
-    session.messages.push(assistantMessage)
+    // Some providers refuse a later request that has an empty message in its history.
+    if (responseContent.trim() !== '' || assistantMessage.toolCalls !== undefined) session.messages.push(assistantMessage)
     for (const { toolCall, result, modelContext } of observedHostToolCalls) {
       session.messages.push({
         role: 'tool',
@@ -2518,7 +2522,7 @@ export class AgentRuntimeService {
     state: AgentLoopState,
     response: Awaited<ReturnType<AgentLlmAdapterService['chatWithTools']>>,
     fallbackResults: CompletedToolResult[] | null,
-    observedIteration: { textDelta: boolean; tokenUsage: TurnTokenUsage | undefined },
+    observedIteration: { text: string; tokenUsage: TurnTokenUsage | undefined },
     shouldEmitThinkingStart: boolean,
   ): ToolCall[] | null {
     const responseContent = this.emitAgentLoopResponseContent(
@@ -2534,18 +2538,14 @@ export class AgentRuntimeService {
     }
     if (shouldEmitThinkingStart) this.endAgentLoopThinking(session.id)
     const toolCalls = this.appendAgentLoopAssistantMessage(session, response, responseContent)
-    if (response.toolProtocol === 'mcp') {
-      if (toolCalls.length > 0) {
-        throw new Error('MCP providers must execute host tools through the MCP server, not return tool calls')
-      }
-      this.emitAgentLoopFinal(session, state, responseContent)
-      return null
+    if (toolCalls.length > 0) {
+      if (response.toolProtocol !== 'mcp') return toolCalls
+      throw new Error('MCP providers must execute host tools through the MCP server, not return tool calls')
     }
-    if (toolCalls.length === 0) {
-      this.emitAgentLoopFinal(session, state, responseContent)
-      return null
-    }
-    return toolCalls
+    if (response.error !== undefined) log.warn(`[agent-runtime:${session.id}] Answer cut off:`, response.error)
+    const cutMessage = responseContent.trim() === '' ? AI_PROVIDER_FAILED : ANSWER_CUT_MESSAGE
+    this.emitAgentLoopFinal(session, state, responseContent, response.error === undefined ? undefined : cutMessage)
+    return null
   }
 
   private async runAgentLoopToolBatch(
@@ -2600,7 +2600,7 @@ export class AgentRuntimeService {
   private async runAgentLoopIteration(session: AgentSession, state: AgentLoopState): Promise<boolean> {
     state.iterations += 1
     const observedIteration = {
-      textDelta: false,
+      text: '',
       tokenUsage: undefined as TurnTokenUsage | undefined,
     }
     const fallbackResultsForThisLlmCall = state.postToolFallbackResults
@@ -2632,7 +2632,12 @@ export class AgentRuntimeService {
       session,
       toolDefinitions,
       observedIteration,
-    )
+    ).catch((error: unknown): ChatResponse => {
+      if (observedIteration.text === '' || session.abortController.signal.aborted) throw error
+      // The person already sees this text, so a failure now cuts the answer off.
+      session.currentToolCallId = null
+      return { content: observedIteration.text, toolProtocol: 'none', error: getErrorMessage(error) }
+    })
     if (session.abortController.signal.aborted) {
       session.state = 'CANCELLED'
       return true

@@ -443,6 +443,7 @@
   "common.incidents.newRunbookProposal": "Nouvelle proposition de runbook",
   "common.incidents.noChatModelIsConfigured": "Aucun modèle de chat n'est configuré.",
   "common.incidents.aiProviderFailed": "Le fournisseur d’IA a refusé cette demande ou n’a pas pu la traiter. Réessayez. Si l’échec persiste, vérifiez le fournisseur dans les Paramètres, notamment sa connexion ou sa clé API, son modèle et sa limite de dépenses.",
+  "common.incidents.answerCut": "Cette réponse a été coupée avant la fin. Demandez à l’agent de continuer.",
   "common.incidents.noLlmProviderConfigured": "Aucun fournisseur LLM n’est configuré. Veuillez configurer un fournisseur dans les paramètres.",
   "common.incidents.noValidRunbookFound": "Aucun runbook valide trouvé.",
   "common.incidents.openSettings": "Ouvrir les paramètres",

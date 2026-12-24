@@ -7,6 +7,7 @@ import type {
   AgentThreadTokenUsage,
   ChatMessage,
   ComposerAttachment,
+  ToolCallCard,
 } from "./types";
 
 export type RuntimeProjectionEvent =
@@ -53,6 +54,7 @@ export type RuntimeProjectionEvent =
       type: "final";
       timestamp: string;
       response: string;
+      error?: string;
       tokenUsage?: AgentThreadTokenUsage;
     }
   | { type: "cancelled"; timestamp: string; message: string }
@@ -359,6 +361,12 @@ export function settleInterruptedAgentTurn(messages: ChatMessage[], timestamp: s
   return reduceAgentThreadSnapshot(snapshot, { type: "cancelled", timestamp, message: INTERRUPTED_TURN_MESSAGE }).messages;
 }
 
+function failRunningToolCalls(toolCalls: ToolCallCard[], error: string): ToolCallCard[] {
+  return toolCalls.map((toolCall) =>
+    toolCall.state === "running" ? { ...toolCall, state: "failed", error: toolCall.error ?? error } : toolCall,
+  );
+}
+
 export function reduceAgentThreadSnapshot(
   snapshot: AgentThreadSnapshot,
   event: RuntimeProjectionEvent,
@@ -543,7 +551,7 @@ export function reduceAgentThreadSnapshot(
 
     case "final":
       return {
-        ...markThreadState(snapshot, "COMPLETED"),
+        ...markThreadState(snapshot, event.error === undefined ? "COMPLETED" : "FAILED"),
         tokenUsage: event.tokenUsage ?? snapshot.tokenUsage,
         currentToolCallId: null,
         messages: mapLastAgentMessage(snapshot.messages, (message) => {
@@ -585,7 +593,9 @@ export function reduceAgentThreadSnapshot(
           return {
             ...message,
             finalText,
-            status: "done",
+            status: event.error === undefined ? "done" : "error",
+            errorMsg: event.error,
+            toolCalls: event.error === undefined ? message.toolCalls : failRunningToolCalls(message.toolCalls, event.error),
             activity: undefined,
             activeIterationId: null,
             iterations: message.iterations.map((iteration, index, all) => {
@@ -605,12 +615,13 @@ export function reduceAgentThreadSnapshot(
       };
 
     case "cancelled":
+    case "error":
       return {
-        ...markThreadState(snapshot, "CANCELLED"),
+        ...markThreadState(snapshot, event.type === "error" ? "FAILED" : "CANCELLED"),
         currentToolCallId: null,
         messages: mapLastAgentMessage(snapshot.messages, (message) => ({
           ...message,
-          status: "cancelled",
+          status: event.type,
           activity: undefined,
           activeIterationId: null,
           errorMsg: event.message,
@@ -625,48 +636,11 @@ export function reduceAgentThreadSnapshot(
               completedAt: iteration.completedAt ?? event.timestamp,
             };
           }),
-          toolCalls: message.toolCalls.map((toolCall) => {
-            if (toolCall.state !== "running") {
-              return toolCall;
-            }
-
-            return { ...toolCall, state: "failed", error: toolCall.error ?? event.message };
-          }),
+          toolCalls: failRunningToolCalls(message.toolCalls, event.message),
         })),
       };
 
     case "queue_updated":
       return snapshot;
-
-    case "error":
-      return {
-        ...markThreadState(snapshot, "FAILED"),
-        currentToolCallId: null,
-        messages: mapLastAgentMessage(snapshot.messages, (message) => ({
-          ...message,
-          status: "error",
-          activity: undefined,
-          errorMsg: event.message,
-          activeIterationId: null,
-          iterations: message.iterations.map((iteration) => {
-            if (iteration.id !== message.activeIterationId) {
-              return iteration;
-            }
-
-            return {
-              ...iteration,
-              status: "error",
-              completedAt: iteration.completedAt ?? event.timestamp,
-            };
-          }),
-          toolCalls: message.toolCalls.map((toolCall) => {
-            if (toolCall.state !== "running") {
-              return toolCall;
-            }
-
-            return { ...toolCall, state: "failed", error: toolCall.error ?? event.message };
-          }),
-        })),
-      };
   }
 }

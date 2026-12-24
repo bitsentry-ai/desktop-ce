@@ -1168,6 +1168,7 @@ export type AgentEvent =
   | {
       type: "final";
       response: string;
+      error?: string;
       timestamp: string;
       tokenUsage?: {
         inputTokens: number;
