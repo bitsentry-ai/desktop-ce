@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "@bitsentry-ce/components/investigation/RunbookProposalArtifact";
+import { AttentionRow } from "@bitsentry-ce/components/investigation/IntegrationArtifactCards";
 import { RunbookRunApproval } from "@bitsentry-ce/components/investigation/incidents/RunbookRunApproval";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type {
@@ -75,7 +76,7 @@ describe("hidden characters on approval screens", () => {
     expectMarked(["incidents.runApproval.title Restart \uFFFDtsoh tset", "Stop\uFFFD nginx", "ho\uFFFDst = web\uFFFD-01", "ho\uFFFDst\uFFFD = web-02"]);
 
     fireEvent.click(screen.getByRole("button", { name: "incidents.runApproval.approve" }));
-    await waitFor(() => { expect(onDecided).toHaveBeenCalled(); });
+    await waitFor(() => { expect(onDecided).toHaveBeenCalledWith("incidents.runApproval.approvedMessage Restart \uFFFDtsoh tset"); });
     expect(decideRunbookRun).toHaveBeenCalledWith({ approvalId: "approval\u200B-1", approved: true });
   });
 
@@ -113,6 +114,7 @@ describe("hidden characters on approval screens", () => {
     const agent = createAgentServicePort({ approveRunbookAuthoringProposal });
     show(
       <>
+        <AttentionRow icon="span" title={proposal.proposedRunbook.title} subtitle="" actionLabel="review" onAction={() => undefined} />
         <RunbookProposalListItem proposal={proposal} isSelected onSelect={() => undefined} />
         <RunbookProposalArtifact
           agent={agent}
@@ -126,7 +128,7 @@ describe("hidden characters on approval screens", () => {
       agent,
     );
 
-    expect(screen.getAllByText("Restart \uFFFDtsoh tset")).toHaveLength(2);
+    expect(screen.getAllByText("Restart \uFFFDtsoh tset")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "common.incidentArtifactsRail.proposal.approve" }));
     expect(await screen.findByText("Not\uFFFD saved")).toBeTruthy();
     expect(approveRunbookAuthoringProposal).toHaveBeenCalledWith(

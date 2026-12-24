@@ -85,11 +85,12 @@ export function DeliveryItemCard({ row, open, onToggle, threadId, disabled, serv
 export function AttentionRow({ icon: Icon, title, badge, subtitle, actionLabel, onAction }: {
   icon: ElementType; title: string; badge?: ReactNode; subtitle: string; actionLabel: string; onAction(): void;
 }) {
-  return <article aria-label={title} className="flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-3">
+  const shownTitle = markHiddenCharacters(title);
+  return <article aria-label={shownTitle} className="flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-3">
     <div className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background"><Icon size={15} className="text-muted-foreground" aria-hidden="true" /></div>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="truncate text-sm font-medium">{title}</span>
+        <span className="truncate text-sm font-medium">{shownTitle}</span>
         {badge}
       </div>
       <div className="mt-1 truncate text-xs text-muted-foreground">{subtitle}</div>

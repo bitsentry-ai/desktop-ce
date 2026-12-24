@@ -40,7 +40,8 @@ function withFullDetail(action: RunbookRecord["actions"][number]): RunbookRecord
 function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided: (text: string) => void }) {
   const { t } = useTranslation();
   const { agent, runbooks } = useBitsentryServices();
-  const title = request.runbookTitle;
+  const shown = markHiddenCharacters(request);
+  const title = shown.runbookTitle;
   const saved = useQuery({ queryKey: [CE_QUERY_KEY_PREFIX, "run-approval", request.approvalId], queryFn: () => runbooks.get(request.runbookId) });
   const decision = useMutation({
     mutationFn: async (approved: boolean) => { await agent?.decideRunbookRun?.({ approvalId: request.approvalId, approved }); },
@@ -48,8 +49,7 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
       onDecided(t(approved ? "incidents.runApproval.approvedMessage" : "incidents.runApproval.deniedMessage", { title }));
     },
   });
-  const shown = markHiddenCharacters(request);
-  const heading = t("incidents.runApproval.title", { title: shown.runbookTitle });
+  const heading = t("incidents.runApproval.title", { title });
   const sameRevision = saved.data?.revisionNumber === request.revisionNumber;
   return (
     <section aria-label={heading} className="mx-auto mb-2 w-full max-w-[800px] space-y-3 rounded-lg border border-border bg-card p-3">
