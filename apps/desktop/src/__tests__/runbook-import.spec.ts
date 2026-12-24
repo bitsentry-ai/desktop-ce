@@ -828,3 +828,17 @@ it("rejects stage-less canonical diagnosis in both store write paths and leaves 
   await expect(store.updateActions({ runbookId: "runbook", actions: [action] })).rejects.toThrow("require a stage");
   expect([await db.runbook.findMany(), await db.runbookAction.findMany()]).toEqual(before);
 });
+
+it("keeps the coding agent of an AI step, so the step runs on the agent that was approved", async () => {
+  const { store, db } = await createStore();
+  await storeRunbook(db, runbookRow("runbook"));
+  const agents = ["claude_code", "codex", "opencode", "antigravity"];
+
+  await store.updateActions({
+    runbookId: "runbook",
+    actions: agents.map((llmProviderKey) => ({ id: llmProviderKey, type: "llm", title: llmProviderKey, prompt: "Summarize", llmProviderKey })),
+  });
+
+  const [saved] = await store.list();
+  expect(saved.actions.map((action) => action.llmProviderKey)).toEqual(agents);
+});
