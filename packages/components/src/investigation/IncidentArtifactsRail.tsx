@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
-import { markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { translateAgentError } from "../lib/translate-agent-error";
 import { formatJsonBlockForDisplay } from "../lib/jsonDisplay";
 import { StructuredOutputDisplay } from "../runbook/StructuredOutputDisplay";
@@ -342,16 +342,16 @@ function OutputContent({ value, emptyMessage }: { value: string; emptyMessage: s
   if (looksLikeMarkdown(value)) {
     return (
       <div className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-        <MarkdownContent content={markHiddenCharacters(value)} />
+        <MarkdownContent content={value} markHidden />
       </div>
     );
   }
-  const parsed = markHiddenCharacters(detectRunOutputFormat(value));
+  const parsed = detectRunOutputFormat(value);
   if (parsed.kind === "json") {
     const lead = parsed.lead.trim();
     return (
       <div className="min-w-0 max-w-full space-y-2 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-        {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{lead}</p>}
+        {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{markHiddenCharacters(lead)}</p>}
         <StructuredValue value={parsed.value} />
       </div>
     );
@@ -418,20 +418,22 @@ function ParameterData({ name, value }: { name: string; value: JsonContainer }) 
 
 function ExecutionParameters({ values }: { values: RunbookParameterValues | undefined }) {
   const { t } = useTranslation();
-  const entries = Object.entries(markHiddenCharacters(values ?? {}));
+  const entries = Object.entries(values ?? {});
+  const markName = createNameMarker();
   if (entries.length === 0) {
     return <p className="text-xs italic text-muted-foreground">{t("common.incidentArtifactsRail.empty.params")}</p>;
   }
   return (
     <div className="min-w-0 max-w-full space-y-1.5 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
-      {entries.map(([name, raw]) => {
-        const data = markHiddenCharacters(parseJsonContainer(raw));
-        if (data !== null) return <ParameterData key={name} name={name} value={data} />;
+      {entries.map(([key, raw]) => {
+        const name = markName(key);
+        const data = parseJsonContainer(raw);
+        if (data !== null) return <ParameterData key={key} name={name} value={data} />;
         return (
-          <dl key={name} className="flex min-w-0 gap-3 text-[13px] leading-5">
+          <dl key={key} className="flex min-w-0 gap-3 text-[13px] leading-5">
             <dt className="w-28 shrink-0 truncate text-muted-foreground" title={name}>{readableKey(name)}</dt>
             <dd className="m-0 min-w-0 flex-1 text-foreground [overflow-wrap:anywhere]">
-              {raw.length > 0 ? raw : <span className="text-muted-foreground">{t("common.structured.empty")}</span>}
+              {raw.length > 0 ? markHiddenCharacters(raw) : <span className="text-muted-foreground">{t("common.structured.empty")}</span>}
             </dd>
           </dl>
         );

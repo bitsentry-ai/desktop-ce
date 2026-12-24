@@ -531,6 +531,20 @@ describe("IncidentArtifactsRail", () => {
     expect(document.body.innerHTML).not.toContain("\u202E");
   });
 
+  it("marks hidden characters that Markdown output writes as entities, and shows both of two parameters that look the same", async () => {
+    const run = execution(ids.successExecution, "completed", "**Host&#x202E; ready** \u{1F469}&zwj;\u{1F4BB}");
+    run.parameterValues = { "ho\u200Bst": "web-01", "ho\u202Est": "web-02" };
+    writeStoredArtifacts([storedResult(ids.successResult, run)], { [run.executionId]: run });
+
+    renderRail();
+
+    expect(await screen.findByText("Host\uFFFD ready")).toBeTruthy();
+    expect(detailPane().textContent).toContain("\u{1F469}\u200D\u{1F4BB}");
+    expect(screen.getByTitle("ho\uFFFDst").nextElementSibling?.textContent).toBe("web-01");
+    expect(screen.getByTitle("ho\uFFFDst\uFFFD").nextElementSibling?.textContent).toBe("web-02");
+    expect(document.body.innerHTML).not.toContain("\u202E");
+  });
+
   it("prefers the latest execution snapshot over a stale stored trace", async () => {
     const latest = execution(ids.successExecution, "completed", "finished journalctl output");
     const stale = execution(ids.successExecution, "running", "partial journalctl output");

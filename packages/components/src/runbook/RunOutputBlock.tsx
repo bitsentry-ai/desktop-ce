@@ -305,14 +305,14 @@ export function RunOutputBlock({
 }) {
   const { t } = useTranslation();
   const format = useMemo(() => detectRunOutputFormat(value), [value]);
-  const shown = useMemo(() => markHiddenCharacters(format), [format]);
   const table = useMemo(
-    () => (shown.kind === "json" ? findRecordTable(shown.value) : null),
-    [shown],
+    () => (format.kind === "json" ? findRecordTable(format.value) : null),
+    [format],
   );
+  const shownText = useMemo(() => markHiddenCharacters(format.kind === "text" ? format.text : ""), [format]);
   const copyText = format.kind === "json" ? format.copyText : value.trim();
 
-  switch (shown.kind) {
+  switch (format.kind) {
     case "empty":
       return (
         <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>
@@ -326,7 +326,8 @@ export function RunOutputBlock({
           />
           <div className="px-3 pb-3 text-sm">
             <MarkdownContent
-              content={shown.text}
+              content={format.text}
+              markHidden
               className="min-w-0 max-w-full"
             />
           </div>
@@ -336,12 +337,12 @@ export function RunOutputBlock({
       return (
         <div className={RUN_OUTPUT_BLOCK_CLASS}>
           <BlockToolbar label={t("common.structured.data")} copyText={copyText} />
-          {shown.lead.length > 0 && (
-            <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{shown.lead}</p>
+          {format.lead.length > 0 && (
+            <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{markHiddenCharacters(format.lead)}</p>
           )}
           {table === null && (
             <div className="px-3 pb-3">
-              <StructuredValue value={shown.value} />
+              <StructuredValue value={format.value} />
             </div>
           )}
           {table !== null && <RecordTableView table={table} />}
@@ -354,7 +355,7 @@ export function RunOutputBlock({
           label={t("common.results.formatText")}
           copyText={copyText}
           lead=""
-          text={shown.text}
+          text={shownText}
           json={false}
         />
       );
