@@ -106,6 +106,7 @@ interface ShellQuoteTracker {
   pendingHeredocs: ShellHeredoc[];
   activeHeredoc: (ShellHeredoc & { frameDepth: number }) | null;
   lineBuffer: string;
+  lineHoldsValue: boolean;
 }
 
 function createShellQuoteTracker(): ShellQuoteTracker {
@@ -118,6 +119,7 @@ function createShellQuoteTracker(): ShellQuoteTracker {
     pendingHeredocs: [],
     activeHeredoc: null,
     lineBuffer: "",
+    lineHoldsValue: false,
   };
 }
 
@@ -154,10 +156,15 @@ function escapeWindowsCmdValue(value: string, quoteState: ShellQuoteState): stri
   return quoteState === "double" ? escaped : `"${escaped}"`;
 }
 
-function refuseHeredocDelimiter(lines: string, delimiter: string): void {
-  if (lines.split(/\r?\n/).some((line) => line.trim() === delimiter)) {
+/** Shells compare the whole line, so other spaces or a carriage return make it an ordinary line. */
+function endsHeredoc(line: string, heredoc: ShellHeredoc): boolean {
+  return (heredoc.stripTabs ? line.replace(/^\t+/, "") : line) === heredoc.delimiter;
+}
+
+function refuseHeredocDelimiter(lines: string, heredoc: ShellHeredoc): void {
+  if (lines.split("\n").some((line) => endsHeredoc(line, heredoc))) {
     throw new Error(
-      `Shell parameter value must not contain heredoc delimiter "${delimiter}".`,
+      `Shell parameter value must not contain heredoc delimiter "${heredoc.delimiter}".`,
     );
   }
 }
@@ -208,7 +215,8 @@ function shellQuoteForContext(
   if (state.refusal !== null) throw new Error(state.refusal);
   const quoted = quoteForFrame(value, frame, wasEscaped ? "\\" : "");
   if (state.activeHeredoc !== null) {
-    refuseHeredocDelimiter(state.lineBuffer + value, state.activeHeredoc.delimiter);
+    refuseHeredocDelimiter(state.lineBuffer + value, state.activeHeredoc);
+    state.lineHoldsValue = true;
     const lines = state.lineBuffer + quoted;
     state.lineBuffer = lines.slice(lines.lastIndexOf("\n") + 1);
   }
@@ -217,13 +225,18 @@ function shellQuoteForContext(
 
 const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\r", "\n", ";", "|", "&", "(", "{"]);
 
-const HEREDOC_HEADER = /^<<(-?)[ \t]*((?:\\.|'[^']*'|"[^"]*"|[^\s;&|<>()`'"\\])+)/;
+// The delimiter must end inside the text: what follows it could be a value, which the shell reads as part of it.
+const HEREDOC_HEADER =
+  /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\\\n]*"|[^ \t\n;&|<>()`'"\\$])+)(?=[ \t\n;&|<>)])/;
+
+/** Dash never matches a delimiter that has such characters, but bash does. */
+const NON_ASCII = /[\u0080-\uFFFF]/;
 
 const CONTINUED_LINE = /(?<!\\)(?:\\\\)*\\$/;
 
 function parseHeredocHeader(text: string): { heredoc: ShellHeredoc; length: number } | null {
   const [header, dash, word] = HEREDOC_HEADER.exec(text) ?? [];
-  if (header === undefined) return null;
+  if (header === undefined || NON_ASCII.test(word)) return null;
   return {
     heredoc: {
       delimiter: word.replace(/\\(.)|'([^']*)'|"([^"]*)"/g, "$1$2$3"),
@@ -258,9 +271,11 @@ function advanceNewlineState(state: ShellQuoteTracker): void {
     state.lineBuffer = state.lineBuffer.slice(0, -1);
     return;
   }
-  const line = heredoc.stripTabs ? state.lineBuffer.replace(/^\t+/, "") : state.lineBuffer;
+  const line = state.lineBuffer;
+  if (state.lineHoldsValue) refuseHeredocDelimiter(line, heredoc);
   state.lineBuffer = "";
-  if (line !== heredoc.delimiter) return;
+  state.lineHoldsValue = false;
+  if (!endsHeredoc(line, heredoc)) return;
   state.frames.length = heredoc.frameDepth;
   openNextHeredoc(state);
 }
@@ -607,7 +622,9 @@ export class TemplateResolver {
     while (cursor < template.length) {
       const next = findNextTemplateDelimiter(template, cursor);
       if (next === null) {
-        result += template.slice(cursor);
+        const rest = template.slice(cursor);
+        advanceQuoteStateOverText(quoteState, rest);
+        result += rest;
         break;
       }
 

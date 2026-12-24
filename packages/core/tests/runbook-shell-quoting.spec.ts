@@ -31,6 +31,42 @@ const TEMPLATES = [
   ["a backslash before a value in a heredoc", "cat <<A\n\\{{x}}\nA"],
   ["a heredoc whose delimiter continues the line before", "cat <<A\nfoo\\\nA\n{{x}}\nA\nprintf %s {{x}}"],
   ["text after an arithmetic shift", "n=$((1<<4))\nprintf %s {{x}}"],
+  ["a heredoc with a dot in its delimiter", "cat <<END.\nEND\n{{x}}\nEND.\nprintf %s {{x}}"],
+  ["a heredoc with spaces in its delimiter", "cat <<' A '\nA\n{{x}}\n A \nprintf %s {{x}}"],
+  ["a heredoc in a script with Windows line ends", "cat <<A\r\n{{x}}\r\nA\r\nprintf %s {{x}}"],
+  ["the line that starts a heredoc", "cat <<A; printf %s {{x}}\n{{x}}\nA\nprintf %s {{x}}"],
+] as const;
+
+const NOT_A_DELIMITER = [
+  ["cat <<A\n{{x}}\nA", " A"],
+  ["cat <<A\n{{x}}\nA", "a\nA \nb"],
+  ["cat <<A\n{{x}}\nA", "\tA"],
+  ["cat <<-A\n{{x}}\n\tA", "a\n A\nb"],
+  ["cat <<' A'\n{{x}}\n A", "A"],
+] as const;
+
+const DELIMITER = [
+  ["cat <<A\n{{x}}\nA", "A"],
+  ["cat <<A\n{{x}}\nA", "a\nA\ntouch ran"],
+  ["cat <<-A\n{{x}}\n\tA", "a\n\t\tA\ntouch ran"],
+  ["cat <<' A'\n{{x}}\n A", "a\n A\ntouch ran"],
+  ["cat <<'A '\n{{x}}\nA ", "a\nA \ntouch ran"],
+  ["cat <<A\r\n{{x}}\r\nA\r\n", "a\nA\r\ntouch ran"],
+  ["cat <<END\nE{{x}}D\ntouch ran\nEND", "N"],
+  ["cat <<A\n{{x}}A\ntouch ran\nA", "a\n"],
+] as const;
+
+const UNREADABLE_DELIMITER = [
+  "cat <<{{x}}\nbody\nA",
+  "cat <<-{{x}}\n{{x}}\nA",
+  "cat <<A{{x}}\n{{x}}\nA",
+  "cat <<'A'{{x}}\n{{x}}\nA",
+  "cat <<A\\\nB\nA\n{{x}}\nAB",
+  "cat <<$'A'\n{{x}}\nA",
+  'cat <<"A\\$B"\n{{x}}\nA$B',
+  "cat <<A$(B)\nA$\n{{x}}\nA$(B)",
+  "cat <<A\u00A0B\nA\n{{x}}\nA\u00A0B",
+  "cat <<'\u00C9'\n{{x}}\n\u00C9",
 ] as const;
 
 const BASH_TEMPLATES = [
@@ -84,8 +120,16 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
     expect(() => run(shell, "((n=1<<4))\nprintf %s {{x}}", "a")).toThrow("Use $((...)) instead");
   });
 
-  it("refuses a value as the heredoc delimiter", () => {
-    expect(() => run(shell, "cat <<{{x}}\nbody\nA", "A")).toThrow("without a plain delimiter");
+  it.each(UNREADABLE_DELIMITER)("refuses a value after a heredoc delimiter it cannot read in %j", (template) => {
+    expect(() => run(shell, template, "\nAB\ntouch ran\n")).toThrow("without a plain delimiter");
+  });
+
+  it.each(DELIMITER)("refuses a value that ends the heredoc in %j: %j", (template, value) => {
+    expect(() => run(shell, template, value)).toThrow("heredoc delimiter");
+  });
+
+  it.each(NOT_A_DELIMITER)("allows a value that only looks like the delimiter in %j: %j", (template, value) => {
+    expect(run(shell, template, value)).toEqual({ valueRan: false, stdout: `${value}\n` });
   });
 
   it("refuses a value after a heredoc inside another heredoc", () => {
