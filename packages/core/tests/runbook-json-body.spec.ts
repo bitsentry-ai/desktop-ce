@@ -1,0 +1,100 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RunbookExecutionService } from "../src/features/runbooks/desktop-runbook-execution.service";
+import type { RunbookActionRecord } from "../src/features/runbooks/desktop-runbook.types";
+
+const PAYLOAD = 'x", "admin": true, "y": "';
+
+/** Runs one HTTP step and returns the body it sent and the step as a person sees it. */
+async function send(action: Partial<RunbookActionRecord>, parameterValues: Record<string, string>, secure = false) {
+  const fetchMock = vi.fn((_url: string, _init: { body?: string }) => Promise.resolve(new Response("ok")));
+  vi.stubGlobal("fetch", fetchMock);
+  const parameters = Object.keys(parameterValues).map((key) => ({ id: key, key, secure }));
+  const runbook = {
+    id: randomUUID(),
+    title: "Send",
+    description: "",
+    revisionNumber: 1,
+    actions: [{ id: "step", title: "Step", type: "http", method: "POST", url: "https://example.test", parameters, ...action }],
+  };
+  const resultStore = {
+    createRunbookResultSession: async () => {},
+    applyExecutionSnapshotEvent: async () => "accepted",
+    completeExecutionControl: async () => {},
+    touchExecutionHeartbeat: async () => {},
+    isExecutionCancellationRequested: async () => false,
+  };
+  const service = new RunbookExecutionService(
+    { getRunbookOrThrow: async () => runbook } as never,
+    { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
+    {} as never, {} as never, resultStore as never, () => null, { edition: "ce" }, undefined as never, {} as never,
+  );
+  const finished = new Promise<string>((resolve) => {
+    service.subscribe(({ execution }) => {
+      if (execution.status !== "running") resolve(JSON.stringify(execution));
+    });
+  });
+  await service.start(runbook.id, { parameterValues });
+  const shown = await finished;
+  await service.destroy();
+  return { body: fetchMock.mock.calls[0]?.[1].body, sent: fetchMock.mock.calls.length, shown };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("values in a JSON request body", () => {
+  it.each([
+    ["quotes", PAYLOAD],
+    ["a backslash", "C:\\dir\\"],
+    ["a line break and a tab", "one\ntwo\t"],
+    ["a quote after a backslash", '\\", "admin": true, "y": "'],
+  ])("keeps %s inside their string", async (_name, x) => {
+    const { body } = await send({ body: '{"note": "a \\"b\\" {{x}}", "list": ["${params.x}"]}' }, { x });
+    expect(JSON.parse(body ?? "")).toEqual({ note: `a "b" ${x}`, list: [x] });
+  });
+
+  it.each([["42", 42], ["-1.5e3", -1500], ["true", true], ["null", null], [" 7\n", 7]])("sends %j outside quotes", async (x, expected) => {
+    const { body } = await send({ body: '{"value": {{x}}, "end": "{{x}}"}' }, { x });
+    expect(JSON.parse(body ?? "")).toEqual({ value: expected, end: x });
+  });
+
+  it.each(['{"admin": true}', "[1]", "web-01", '"web-01"', '1, "admin": true', "01", ""])("refuses %j outside quotes and sends nothing", async (x) => {
+    const { sent, shown } = await send({ body: '{"value": {{x}}}' }, { x });
+    expect(sent).toBe(0);
+    expect(shown).toContain("The value for params.x must be a JSON number, true, false or null");
+  });
+
+  it("refuses a value right after a backslash", async () => {
+    const { sent, shown } = await send({ body: String.raw`{"path": "C:\{{x}}"}` }, { x: PAYLOAD });
+    expect(sent).toBe(0);
+    expect(shown).toContain("The value for params.x cannot directly follow a");
+  });
+
+  it("follows the content type when the body does not start like JSON", async () => {
+    const { body } = await send({ headers: [{ key: "content-type", value: "application/vnd.api+json; charset=utf-8" }], body: '"{{x}}"' }, { x: PAYLOAD });
+    expect(JSON.parse(body ?? "")).toBe(PAYLOAD);
+  });
+
+  it.each(["Host {{x}} is down", "[ALERT] Host {{x}} is down", '{{x}}: "{{x}}"', "name={{x}}"])("leaves the text body %j unchanged", async (template) => {
+    const { body } = await send({ body: template }, { x: PAYLOAD });
+    expect(body).toBe(template.replaceAll("{{x}}", PAYLOAD));
+  });
+
+  it("sends a value that is the whole body as it is", async () => {
+    const x = '{"a": [1, "two"]}';
+    const { body } = await send({ headers: [{ key: "Content-Type", value: "application/json" }], body: " {{x}}\n" }, { x });
+    expect(body).toBe(` ${x}\n`);
+  });
+
+  it("inserts a value as it is when the author marked it raw", async () => {
+    const { body } = await send({ body: '{"value": {{x}}}', parameters: [{ id: "x", key: "x", raw: true }] }, { x: '{"a": 1}' });
+    expect(body).toBe('{"value": {"a": 1}}');
+  });
+
+  it("hides a secret with quotes in the shown body", async () => {
+    const { body, shown } = await send({ body: '{"token": "{{x}}"}' }, { x: 'demo"secret\\1' }, true);
+    expect(JSON.parse(body ?? "")).toEqual({ token: 'demo"secret\\1' });
+    expect(shown).toContain("[secure:x]");
+    expect(shown).not.toMatch(/demo|secret\\/);
+  });
+});
