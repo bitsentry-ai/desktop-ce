@@ -39,6 +39,7 @@ import type {
 } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "./RunbookProposalArtifact";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { actionTypeLabel, stepStatusLabel } from "../runbook/stepLabels";
@@ -196,17 +197,6 @@ const STATUS_META: Record<
   },
 };
 
-const PROVIDER_NAMES = new Map<string, string>([
-  ["claude_code", "Claude Code"],
-  ["codex", "Codex"],
-  ["anthropic", "Anthropic"],
-  ["openai", "OpenAI"],
-  ["openrouter", "OpenRouter"],
-  ["gemini", "Gemini"],
-  ["groq", "Groq"],
-  ["kilocode", "KiloCode"],
-]);
-
 const isUuid = (value: string | null | undefined): value is string =>
   typeof value === "string" && UUID_PATTERN.test(value);
 const isFinishedStatus = (status: ArtifactStatus): boolean =>
@@ -336,7 +326,7 @@ function looksLikeMarkdown(value: string): boolean {
   );
 }
 
-function OutputContent({ value, emptyMessage }: { value: string; emptyMessage: string }) {
+function OutputContent({ value, emptyMessage, labelPrefix }: { value: string; emptyMessage: string; labelPrefix?: string }) {
   if (!value) return <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>;
   if (looksLikeMarkdown(value)) {
     return (
@@ -351,7 +341,7 @@ function OutputContent({ value, emptyMessage }: { value: string; emptyMessage: s
     return (
       <div className="min-w-0 max-w-full space-y-2 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
         {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{lead}</p>}
-        <StructuredValue value={parsed.value} />
+        <StructuredValue value={parsed.value} labelPrefix={labelPrefix} />
       </div>
     );
   }
@@ -537,7 +527,7 @@ function getStepProviderSummary(step: RunbookExecutionStepRecord): string | null
   const providerKey =
     getString(asRecord(step.metadata), "providerKey") ??
     getString(asRecord(step.input), "llmProviderKey");
-  const providerName = providerKey === undefined ? null : (PROVIDER_NAMES.get(providerKey) ?? null);
+  const providerName = providerKey === undefined ? null : (LLM_PROVIDER_META.get(providerKey)?.displayName ?? null);
   const model = getString(asRecord(step.input), "llmModel") ?? getString(asRecord(step.input), "llmModelTemplate");
   if (providerName !== null && model !== undefined) return `${providerName} • ${model}`;
   return providerName ?? model ?? null;
@@ -604,8 +594,10 @@ function artifactReferenceKey(
   toolCall: IncidentArtifactsToolCall,
   identity: ReturnType<typeof readArtifactToolCallIdentity>,
 ): string | null {
+  const isLookup = toolCall.toolName === "get_runbook_execution";
+  if (isLookup && toolCall.state === "failed") return null;
   const hasIdentity = identity.resultId !== null || identity.identityExecutionId !== null || identity.snapshot !== null;
-  if (!hasIdentity && (toolCall.toolName === "get_runbook_execution" || toolCall.state !== "running")) return null;
+  if (!hasIdentity && (isLookup || toolCall.state !== "running")) return null;
   if (identity.resultId !== null) return `result:${identity.resultId}`;
   if (identity.identityExecutionId !== null) return `execution:${identity.identityExecutionId}`;
   return `tool:${toolCall.toolCallId}`;
@@ -873,7 +865,7 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
           <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
             {t("common.incidentArtifactsRail.input")}
           </div>
-          <OutputContent value={selectedInput} emptyMessage={t("common.incidentArtifactsRail.empty.input")} />
+          <OutputContent value={selectedInput} emptyMessage={t("common.incidentArtifactsRail.empty.input")} labelPrefix="common.stepInput" />
         </div>
         <div className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
           {t("common.incidentArtifactsRail.output")}

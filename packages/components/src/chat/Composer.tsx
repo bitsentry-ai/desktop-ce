@@ -102,6 +102,8 @@ export interface ComposerProps {
   /** The comment editor of each citation, when the host keeps which one is open (Cite opens the new one's). */
   citationCommentEditor?: (index: number) => Omit<CitationCommentEditorState, "onSave" | "onSaveAndSend" | "restoreFocusRef">;
   isProcessing: boolean;
+  /** A stop was requested and has not finished or failed yet; nothing can be sent until then. */
+  isStopping?: boolean;
   isBlocked: boolean;
   /** Shown in place of the text area while blocked: what is missing and where to fix it. */
   blockedNotice?: ReactNode;
@@ -320,6 +322,7 @@ export function Composer({
   onSend,
   onCancel,
   isProcessing,
+  isStopping = false,
   isBlocked,
   blockedNotice,
   isArchived,
@@ -439,7 +442,7 @@ export function Composer({
     composerSupportsPhotos || composerFileAccept?.includes(".csv") === true;
   // The IPC schemas refuse a longer message, so it never leaves the composer.
   const messageTooLong = joinCitations(citations, prompt).length > CHAT_MESSAGE_MAX_LENGTH;
-  const canSend = composerCanSend(isBlocked, prompt, composerImages.length + citations.length) && !messageTooLong;
+  const canSend = composerCanSend(isBlocked, prompt, composerImages.length + citations.length) && !messageTooLong && !isStopping;
 
   const composerOptions = getComposerOptions(selectedModelCapability);
   const contextWindowLimit = getModelContextWindowLimit(selectedModelCapability, traitValues);
@@ -514,7 +517,7 @@ export function Composer({
       // Command/Ctrl+Enter in the comment saves it and sends the message, when the message could be sent.
       onSaveAndSend: (comment) => {
         // Without a queue, a message cannot go out while the agent runs, nor past a question, step or card.
-        if ((isProcessing && queue === undefined) || chipsHidden || remediation !== undefined) return false;
+        if (isStopping || (isProcessing && queue === undefined) || chipsHidden || remediation !== undefined) return false;
         const next = citations.map((citation, position) => (position === index ? withCitationComment(citation, comment) : citation));
         if (!composerCanSend(isBlocked, prompt, composerImages.length + next.length)) return false;
         if (joinCitations(next, prompt).length > CHAT_MESSAGE_MAX_LENGTH) return false;
@@ -560,10 +563,8 @@ export function Composer({
       }
       return;
     }
-    if (canSend) {
-      e.preventDefault();
-      submit(modifier);
-    }
+    if (canSend || isStopping) e.preventDefault();
+    if (canSend) submit(modifier);
   };
 
 
@@ -856,6 +857,7 @@ export function Composer({
             {question === undefined && remediation === undefined && host.buttons === undefined && (
               <SendButton
                 isRunning={isProcessing}
+                isStopping={isStopping}
                 canSend={canSend}
                 canSteer={canSteer}
                 canResume={!isProcessing && queue?.held === true && queue.messages.length > 0}

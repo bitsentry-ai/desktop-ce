@@ -34,7 +34,7 @@ export const runbookLlmProviderKeySchema = z.enum([
   "openrouter",
 ]);
 
-// Extended schema that includes desktop-only CLI providers (for import/export compatibility)
+// Extended schema that includes desktop-only CLI providers and the retired Cursor
 export const runbookLlmProviderKeyWithCliSchema = z.enum([
   "groq",
   "kilocode",
@@ -61,6 +61,8 @@ export const runbookHttpHeaderSchema = z.object({
   value: z.string(),
 });
 
+export const MAX_PARAMETER_PATTERN_LENGTH = 256;
+
 export const runbookActionParameterSchema = z
   .object({
     id: z.string(),
@@ -71,8 +73,8 @@ export const runbookActionParameterSchema = z
     required: z.boolean().optional(),
     secure: z.boolean().optional(),
     raw: z.boolean().optional(),
-    allowedValues: z.array(z.string()).optional(),
-    pattern: z.string().optional(),
+    allowedValues: z.array(z.string().max(1000)).max(100).optional(),
+    pattern: z.string().max(MAX_PARAMETER_PATTERN_LENGTH).optional(),
   })
   .superRefine((parameter, ctx) => {
     if (parameter.secure === true && parameter.defaultValue !== undefined) {
@@ -83,6 +85,11 @@ export const runbookActionParameterSchema = z
       });
     }
   });
+
+/** Whether a step puts a parameter value into its command as typed, so that the value can run. */
+export function takesRawValue(action: { type: string; parameters?: ReadonlyArray<{ raw?: boolean }> }): boolean {
+  return action.type === "shell" && action.parameters?.some((parameter) => parameter.raw === true) === true;
+}
 
 const logFilterNamedGroupPattern = /\(\?<[$A-Z_a-z][$\w]*>/;
 

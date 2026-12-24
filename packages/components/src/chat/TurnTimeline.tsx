@@ -25,6 +25,7 @@ import {
 import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-error";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { MarkdownContent } from "../markdown";
+import { translateAgentError } from "../lib/translate-agent-error";
 import { cn } from "../lib/utils";
 import { formatDuration } from "./utils";
 import { dominantToolKind, summarizeToolGroup, toolDetail, toolKind, toolLabel, type ToolKind } from "./toolPresentation";
@@ -100,6 +101,7 @@ function ToolDetails({ card, messageId }: { card: ToolCallCard; messageId: strin
   const output = card.output?.trim();
   const modelContext = card.modelContext?.trim();
   const failure = card.error !== undefined && card.error.trim().length > 0 ? parseHostToolError(card.error) : undefined;
+  const failureText = translateAgentError(failure?.summary ?? "", t);
 
   return (
     <div
@@ -107,7 +109,7 @@ function ToolDetails({ card, messageId }: { card: ToolCallCard; messageId: strin
       onClick={(event) => { event.stopPropagation(); }}
       onPointerDown={(event) => { event.stopPropagation(); }}
     >
-      {failure !== undefined && <p className="break-words text-xs text-destructive">{failure.summary}</p>}
+      {failure !== undefined && <p className="break-words text-xs text-destructive">{failureText}</p>}
       {input !== null && (
         <div className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground">{t("common.chat.tools.input")}</p>
@@ -122,7 +124,7 @@ function ToolDetails({ card, messageId }: { card: ToolCallCard; messageId: strin
           <ToolOutput output={output} />
         </div>
       )}
-      {failure !== undefined && (failure.structured || failure.raw !== failure.summary) && (
+      {failure !== undefined && (failure.structured || failure.raw !== failureText) && (
         <details className="space-y-1" open={detailsOpen} onToggle={(event) => { setDetailsOpen(event.currentTarget.open); }}>
           <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">
             {t("common.toolCallCard.viewTechnicalDetails")}

@@ -97,33 +97,6 @@ describe('AgentLlmAdapterService', () => {
     setCodingAgentsLoggerForTesting({ info: () => {}, warn: () => {}, error: () => {} })
   })
 
-  it('routes a provider-less CLI action by its selected model', async () => {
-    const settingsStore: AgentLlmSettingsStore = {
-      setting: {
-        findUnique: vi.fn().mockResolvedValue({ value: 'codex' }),
-      },
-    }
-    const adapter = new AgentLlmAdapterService(settingsStore)
-
-    // The configured default is Codex, but this model belongs to Claude Code.
-    // Selecting it prevents the CLI from receiving a model it cannot serve.
-    await expect(adapter.getDefaultProviderKey('claude-sonnet-4-6')).resolves.toBe('claude_code')
-    await expect(adapter.getDefaultProviderKey('gpt-5.4')).resolves.toBe('codex')
-    await expect(adapter.getDefaultProviderKey('unknown-model')).resolves.toBe('codex')
-  })
-
-  it('routes provider-less remote catalog models to their native provider', async () => {
-    const settingsStore: AgentLlmSettingsStore = {
-      setting: {
-        findUnique: vi.fn().mockResolvedValue({ value: 'openai' }),
-      },
-    }
-    const adapter = new AgentLlmAdapterService(settingsStore)
-
-    await expect(adapter.getDefaultProviderKey('gpt-5.6-terra')).resolves.toBe('openai')
-    await expect(adapter.getDefaultProviderKey('claude-fable-5')).resolves.toBe('anthropic')
-  })
-
   it('forwards live text deltas from local CLI providers', async () => {
     const adapter = createAdapter()
 

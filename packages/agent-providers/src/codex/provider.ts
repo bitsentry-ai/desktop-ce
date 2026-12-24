@@ -36,7 +36,6 @@ import {
 type TextStreamDelta = ProviderStreamDelta & { type: 'text'; text?: string }
 
 const CODEX_MODELS_WITHOUT_REASONING_SUMMARIES = new Set(['gpt-5.3-codex-spark'])
-const MAX_OUTPUT_LENGTH = 50_000
 const MAX_TRACKED_THREAD_TOTALS = 128
 
 const lastKnownThreadTotals = new Map<string, CodexUsageBreakdown>()
@@ -324,6 +323,7 @@ interface CodexTurnState {
   activeTurnId: string | undefined
   turnDispatched: boolean
   pendingAssistantMessageBreak: boolean
+  error?: string
   resolveTokenUsageSeen: (() => void) | undefined
 }
 
@@ -389,7 +389,6 @@ function appendAssistantText(context: CodexTurnContext, text: string): string {
   state.pendingAssistantMessageBreak = false
   const nextText = needsBreak ? `\n\n${text}` : text
   state.output += nextText
-  if (state.output.length > MAX_OUTPUT_LENGTH) state.output = state.output.slice(0, MAX_OUTPUT_LENGTH)
   return nextText
 }
 
@@ -431,7 +430,7 @@ function handleAgentMessageDelta(
     (delta): delta is TextStreamDelta => delta.type === 'text',
   )
   const text = textDelta?.text
-  if (text === undefined || text.length === 0 || state.output.length >= MAX_OUTPUT_LENGTH) return
+  if (text === undefined || text.length === 0) return
   const emittedText = appendAssistantText(context, text)
   context.options.debug?.recordEvent('codex.delta_received', {
     provider: 'codex',
@@ -487,7 +486,9 @@ function forwardStreamDeltas(context: CodexTurnContext, method: string, params: 
   }
 }
 
-function handleTurnCompleted(context: CodexTurnContext): void {
+function handleTurnCompleted(context: CodexTurnContext, _method: string, params: JsonObject | undefined): void {
+  // A stop by the person ends the turn before this event, so Codex itself stopped here.
+  if (asRecord(params?.turn)?.status === 'interrupted') context.state.error = 'Codex stopped the turn'
   context.state.activeTurnId = undefined
   context.options.onDelta?.({ type: 'status', status: 'completed' })
 }
@@ -843,6 +844,7 @@ function buildCodexResult(context: CodexTurnContext): ProviderExecutionResult {
     output: state.output,
     threadId: state.threadId,
     tokenUsage: context.usageTracker.current,
+    error: state.error,
   }
 }
 

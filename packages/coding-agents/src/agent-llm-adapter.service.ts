@@ -20,13 +20,11 @@ import {
   type AgentToolResultEnvelope,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
-import { asRecord } from '@bitsentry-ce/agent-providers'
+import { answerCutError, asRecord } from '@bitsentry-ce/agent-providers'
 import { codingAgentsLogger as log } from './logger.js'
 import {
   getCatalogModel,
-  getCatalogModelIds,
   getModelContextWindowLimit,
-  resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { ProviderReplyError, redactError } from '@bitsentry-ce/agent-providers/process'
 import { PROVIDER_PRIORITY } from '@bitsentry-ce/components/desktop/codingAgentPriority'
@@ -56,23 +54,6 @@ const CLI_PROVIDER_RESOLUTION_ORDER: readonly LlmProviderKey[] = [
   'opencode',
   'antigravity',
 ]
-
-let cliProvidersByModelId: Map<string, LlmProviderKey[]> | undefined
-
-function getCliProvidersByModelId(): Map<string, LlmProviderKey[]> {
-  if (cliProvidersByModelId === undefined) {
-    cliProvidersByModelId = new Map()
-    for (const providerKey of CLI_PROVIDER_RESOLUTION_ORDER) {
-      for (const modelId of getCatalogModelIds(providerKey)) {
-        const key = modelId.trim().toLowerCase()
-        const providers = cliProvidersByModelId.get(key) ?? []
-        providers.push(providerKey)
-        cliProvidersByModelId.set(key, providers)
-      }
-    }
-  }
-  return cliProvidersByModelId
-}
 
 export type AgentLlmSettingsStore = {
   setting: {
@@ -224,6 +205,8 @@ export interface ChatResponse {
     contextTokens?: number
     contextLimit?: number
   }
+  /** Why the content has no end. */
+  error?: string
 }
 
 const DEFAULT_MODELS: Record<LlmProviderKey, string> = {
@@ -472,12 +455,14 @@ type OpenAiStreamingDelta = {
 }
 
 type OpenAiStreamingChunk = {
-  choices?: Array<{ delta?: OpenAiStreamingDelta }>
+  choices?: Array<{ delta?: OpenAiStreamingDelta; finish_reason?: string | null }>
+  error?: unknown
   usage?: { prompt_tokens?: number; completion_tokens?: number }
 }
 
 type OpenAiCompletionPayload = {
   choices?: Array<{
+    finish_reason?: string | null
     message?: {
       content?: string | null
       tool_calls?: Array<{
@@ -502,6 +487,7 @@ type OpenAiResponsesPayload = {
     content?: Array<{ type?: string; text?: string }>
   }>
   output_text?: string | null
+  status?: string
   usage?: { input_tokens?: number; output_tokens?: number }
 }
 
@@ -827,6 +813,7 @@ type OpenAiStreamingState = {
   content: string
   tokenUsage: ChatResponse['tokenUsage']
   toolCallsByIndex: Map<number, OpenAiStreamingToolCallFragment>
+  finishReason?: string
 }
 
 export class AgentLlmAdapterService {
@@ -890,29 +877,9 @@ export class AgentLlmAdapterService {
   /**
    * The provider used when a caller does not name one. Runbook actions read
    * this so a provider-less action runs on the same provider as everything else.
-   *
-   * When the caller has a model, the model identifies the provider first:
-   * sending another provider's model to the default (for example
-   * claude-sonnet-5 to codex) is always a hard 400 from the CLI.
    */
-  async getDefaultProviderKey(model?: string): Promise<LlmProviderKey | null> {
-    const defaultProvider = await this.getProvider()
-    const normalizedModel = model?.trim().toLowerCase() ?? ''
-    if (normalizedModel.length === 0) return defaultProvider
-
-    const matches = getCliProvidersByModelId().get(normalizedModel)
-    const catalogMatch = resolveCatalogModel(normalizedModel)
-    if (catalogMatch !== undefined) {
-      // Keep provider-less legacy CLI actions on a compatible configured CLI
-      // provider when one exists, but never route a remote catalog model to a
-      // CLI just because that CLI happens to advertise the same ID.
-      if (defaultProvider !== null && CLI_PROVIDER_RESOLUTION_ORDER.includes(defaultProvider) && matches && matches.length > 0) {
-        return matches[0]
-      }
-      return catalogMatch.providerKey
-    }
-    if (matches === undefined) return defaultProvider
-    return defaultProvider !== null && matches.includes(defaultProvider) ? defaultProvider : matches[0]
+  async getDefaultProviderKey(): Promise<LlmProviderKey | null> {
+    return await this.getProvider()
   }
 
   async chatWithTools(input: ChatWithToolsInput): Promise<ChatResponse> {
@@ -989,7 +956,7 @@ export class AgentLlmAdapterService {
       if (result.tokenUsage !== undefined) {
         input.onDelta?.({ type: 'token_usage', tokenUsage: result.tokenUsage })
       }
-      return { content: result.output, toolCalls: [], toolProtocol, tokenUsage: result.tokenUsage }
+      return { content: result.output, toolCalls: [], toolProtocol, tokenUsage: result.tokenUsage, error: result.error }
     } finally {
       input.signal.removeEventListener('abort', onAbort)
     }
@@ -1133,7 +1100,10 @@ export class AgentLlmAdapterService {
       toolCallsByIndex: new Map(),
     }
     for await (const event of iterateSseEvents(body)) {
-      if (event.data === '[DONE]') break
+      if (event.data === '[DONE]') {
+        state.finishReason ??= 'stop'
+        break
+      }
       this.applyOpenAiStreamEvent(event, state, onDelta, providerKey, model)
     }
     return {
@@ -1141,12 +1111,13 @@ export class AgentLlmAdapterService {
       toolCalls: this.buildOpenAiStreamingToolCalls(state.toolCallsByIndex),
       toolProtocol: 'native_function_calling',
       tokenUsage: state.tokenUsage,
+      error: answerCutError(state.finishReason ?? 'incomplete'),
     }
   }
 
   private applyOpenAiStreamEvent(
     event: SseEvent,
-    state: { content: string; tokenUsage: ChatResponse['tokenUsage']; toolCallsByIndex: Map<number, OpenAiStreamingToolCallFragment> },
+    state: OpenAiStreamingState,
     onDelta: OnDelta | undefined,
     providerKey: LlmProviderKey,
     model: string,
@@ -1166,7 +1137,9 @@ export class AgentLlmAdapterService {
         usage.completion_tokens,
       )
     }
+    if (chunk.error != null) state.finishReason = 'error'
     for (const choice of chunk.choices ?? []) {
+      state.finishReason = choice.finish_reason ?? state.finishReason
       this.applyOpenAiStreamDelta(choice.delta, state, onDelta)
     }
   }
@@ -1234,6 +1207,7 @@ export class AgentLlmAdapterService {
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage(providerKey, model, usage?.prompt_tokens, usage?.completion_tokens),
+      error: answerCutError(data.choices?.[0]?.finish_reason),
     }
   }
 
@@ -1264,6 +1238,7 @@ export class AgentLlmAdapterService {
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage(providerKey, model, data.usage?.input_tokens, data.usage?.output_tokens),
+      error: answerCutError(data.status),
     }
   }
 
@@ -1362,6 +1337,7 @@ export class AgentLlmAdapterService {
         name?: string
         input?: JsonObject
       }>
+      stop_reason?: string | null
       usage?: { input_tokens?: number; output_tokens?: number }
     }
 
@@ -1394,6 +1370,7 @@ export class AgentLlmAdapterService {
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage('anthropic', model, usage?.input_tokens, usage?.output_tokens),
+      error: answerCutError(data.stop_reason),
     }
   }
 
@@ -1480,6 +1457,7 @@ export class AgentLlmAdapterService {
 
     const data = await response.json() as {
       candidates?: Array<{
+        finishReason?: string
         content?: {
           parts?: Array<{
             text?: string
@@ -1488,6 +1466,7 @@ export class AgentLlmAdapterService {
           }>
         }
       }>
+      promptFeedback?: { blockReason?: string }
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }
     }
 
@@ -1509,11 +1488,14 @@ export class AgentLlmAdapterService {
     }
 
     const meta = data.usageMetadata
+    const finishReason = data.candidates?.[0]?.finishReason ?? data.promptFeedback?.blockReason
     return {
       content,
       toolCalls,
       toolProtocol: 'native_function_calling',
       tokenUsage: toTokenUsage('gemini', model, meta?.promptTokenCount, meta?.candidatesTokenCount),
+      // Gemini has many reasons for a cut and only one for a complete answer.
+      error: (finishReason ?? 'STOP') === 'STOP' ? undefined : finishReason,
     }
   }
 }

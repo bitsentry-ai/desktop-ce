@@ -220,9 +220,7 @@ export interface RunbookExecutionLlmAdapter {
     traitValues?: Record<string, string | boolean>;
   }): Promise<ChatResponse>;
   // The provider an action falls back to when it does not name one itself.
-  // The model (when known) lets the adapter route by what the model belongs
-  // to instead of blindly using the configured default.
-  getDefaultProviderKey?(model?: string): Promise<string | null | undefined>;
+  getDefaultProviderKey?(): Promise<string | null | undefined>;
 }
 
 export interface RunbookExecutionLocalAiProvider {
@@ -1939,20 +1937,11 @@ export class RunbookExecutionService {
       action,
       actionIndex,
       parameters,
+      action.llmProviderKey ?? (await this.resolveDefaultProviderKey()),
     );
     await this.emitSnapshot(session);
 
-    // An action without its own provider inherits the configured default.
-    // Without this it falls through to the tool-calling remote path, which a
-    // local CLI provider cannot serve, and the step "succeeds" with no output.
-    const providerKey =
-      input.providerKey ?? (await this.resolveDefaultProviderKey(input.model));
-    if (providerKey === "openai_compatible") {
-      throw new Error(SELF_HOSTED_PROVIDER_REFUSAL);
-    }
-    if (providerKey === "cursor") {
-      throw new Error(RETIRED_CURSOR_PROVIDER_REFUSAL);
-    }
+    const { providerKey } = input;
 
     if (this.shouldUseDedicatedLocalAiExecution(providerKey)) {
       return this.executeLocalAiStep(
@@ -1981,6 +1970,7 @@ export class RunbookExecutionService {
     action: RunbookActionRecord,
     actionIndex: number,
     parameters: RunbookActionParameter[],
+    providerKey: RunbookActionRecord["llmProviderKey"],
   ): PreparedAiStepInput {
     const prompt = this.resolveRequiredTemplate(
       session,
@@ -1996,39 +1986,21 @@ export class RunbookExecutionService {
       "placeholder",
     );
     let model = llmModel?.value;
-    if (action.llmProviderKey === "openai_compatible") {
+    if (providerKey === "openai_compatible") {
       throw new Error(SELF_HOSTED_PROVIDER_REFUSAL);
     }
-    if (action.llmProviderKey === "cursor") {
+    if (providerKey === "cursor") {
       throw new Error(RETIRED_CURSOR_PROVIDER_REFUSAL);
     }
-    let providerKey: LlmSelection["providerKey"] = action.llmProviderKey;
     if (model !== undefined && model.trim().length > 0) {
-      let resolved: ReturnType<typeof resolveCatalogModel>;
-      if (providerKey === undefined) {
-        resolved = resolveCatalogModel(model);
-      } else {
+      let resolved = resolveCatalogModel(model);
+      if (providerKey !== undefined) {
         resolved = resolveCatalogModelForProvider(providerKey, model);
       }
-      if (resolved === undefined && providerKey === undefined) {
+      if (resolved === undefined && action.llmProviderKey === undefined) {
         throw new Error(
-          `Unknown LLM model "${model}". Use a model ID or display name from the catalog.`,
+          `LLM model "${model}" is not available from the default AI provider in Settings (${providerKey ?? "none"}). Edit the step and pick a model again.`,
         );
-      }
-      if (
-        providerKey !== undefined &&
-        resolved !== undefined &&
-        providerKey !== resolved.providerKey
-      ) {
-        throw new Error(
-          `LLM model "${model}" belongs to provider "${resolved.providerKey}", not "${providerKey}".`,
-        );
-      }
-      // Keep provider-less actions provider-less so the configured runtime
-      // default still chooses the execution path. The catalog provider is
-      // only authoritative when the action already pins a provider.
-      if (providerKey !== undefined) {
-        providerKey = resolved?.providerKey ?? providerKey;
       }
       model = resolved?.modelId ?? model.trim();
     }
@@ -2054,19 +2026,16 @@ export class RunbookExecutionService {
     };
   }
 
-  private async resolveDefaultProviderKey(
-    model?: string,
-  ): Promise<RunbookActionRecord["llmProviderKey"]> {
+  private async resolveDefaultProviderKey(): Promise<
+    RunbookActionRecord["llmProviderKey"]
+  > {
     const getDefaultProviderKey = this.llmAdapter.getDefaultProviderKey;
     if (getDefaultProviderKey === undefined) {
       return undefined;
     }
 
     try {
-      const providerKey = await getDefaultProviderKey.call(
-        this.llmAdapter,
-        model,
-      );
+      const providerKey = await getDefaultProviderKey.call(this.llmAdapter);
       if (typeof providerKey !== "string" || providerKey.length === 0) {
         return undefined;
       }

@@ -9,6 +9,7 @@ import {
   type SetStateAction,
 } from "react";
 
+import { getSharedI18nInstance } from "@bitsentry-ce/i18n";
 import { preserveDraftActions } from "@bitsentry-ce/core";
 import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type { RunbookRecord } from "../../services/contracts";
@@ -224,7 +225,7 @@ export function useRunbookCatalogFlow({
       if (client.getQueryData(catalogKey) === undefined) await refreshRunbooks();
       const created = await ipcInvoke<RunbookRecord>("runbooks:create", {
         id,
-        title: "New Runbook",
+        title: getSharedI18nInstance().t("runbooks.runbook.defaultTitle"),
         description: "",
       });
       putInCatalog(client, created);
