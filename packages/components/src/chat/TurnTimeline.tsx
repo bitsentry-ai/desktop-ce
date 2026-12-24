@@ -26,6 +26,7 @@ import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-er
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { formatDuration } from "./utils";
 import { dominantToolKind, summarizeToolGroup, toolDetail, toolKind, toolLabel, type ToolKind } from "./toolPresentation";
 import { deriveTurnTimeline, isTurnStalled, lastTurnActivityMs, type TurnRow } from "./turnTimelineRows";
@@ -92,8 +93,9 @@ function ToolOutput({ output }: { output: string }) {
   );
 }
 
-function ToolDetails({ card, messageId }: { card: ToolCallCard; messageId: string }) {
+function ToolDetails({ card: stored, messageId }: { card: ToolCallCard; messageId: string }) {
   const { t } = useTranslation();
+  const card = markHiddenCharacters(stored);
   const [detailsOpen, setDetailsOpen] = useDisclosure(`${messageId}:${card.toolCallId}:details`, false);
   const [contextOpen, setContextOpen] = useDisclosure(`${messageId}:${card.toolCallId}:context`, false);
   const input = card.input !== undefined && Object.keys(card.input).length > 0 ? card.input : null;
@@ -158,10 +160,10 @@ function ToolRow({ card, messageId }: { card: ToolCallCard; messageId: string })
   const { t } = useTranslation();
   const [expanded, setExpanded] = useDisclosure(`${messageId}:${card.toolCallId}:row`, false);
   const kind = toolKind(card.toolName);
-  const detail = toolDetail(card);
+  const detail = markHiddenCharacters(toolDetail(card));
   const failed = card.state === "failed";
   const running = card.state === "running";
-  const progress = running ? card.progress?.trim() : undefined;
+  const progress = running ? markHiddenCharacters(card.progress?.trim()) : undefined;
 
   return (
     <div className={rowClassName} role="button" tabIndex={0} aria-expanded={expanded}

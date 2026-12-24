@@ -1,12 +1,14 @@
 import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-error";
 import type { ToolCallCard } from "./types";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useDisclosure } from "./disclosureStore";
 
-export function ToolCard({ card, messageId }: { card: ToolCallCard; messageId: string }) {
+export function ToolCard({ card: stored, messageId }: { card: ToolCallCard; messageId: string }) {
   const { t } = useTranslation();
+  const card = markHiddenCharacters(stored);
   const [detailsOpen, setDetailsOpen] = useDisclosure(`${messageId}:${card.toolCallId}:details`, false);
   const [contextOpen, setContextOpen] = useDisclosure(`${messageId}:${card.toolCallId}:context`, false);
   let dot = "bg-destructive";

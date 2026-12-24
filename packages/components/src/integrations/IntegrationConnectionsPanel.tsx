@@ -17,6 +17,7 @@ import { Textarea } from "../ui/textarea";
 import { EmptyState } from "../ui/empty-state";
 import { settingsDescriptionClass, settingsLabelClass, settingsSectionTitleClass } from "../settings/SettingsRow";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 
 /** How a host lists, saves and removes named connections. Desktop backs it with local IPC, the Dashboard with its API. */
 export interface IntegrationConnectionsPort {
@@ -73,7 +74,7 @@ function credentialSets(plugin: PluginDescriptor | undefined): string[][] {
 }
 
 function setLabel(plugin: PluginDescriptor, keys: string[]): string {
-  return keys.map((key) => plugin.auth.fields.find((field) => field.key === key)?.label ?? key).join(" + ");
+  return keys.map((key) => plugin.auth.fields.find((field) => field.key === key)?.label ?? key).map(markHiddenCharacters).join(" + ");
 }
 
 function eligiblePlugins(plugins: PluginDescriptor[]): PluginDescriptor[] {
@@ -290,7 +291,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
     if (field.type === "boolean" || field.enumValues !== undefined) {
       return <Select value={value === "" ? undefined : value} required={required} disabled={disabled} onValueChange={change}>
         <SelectTrigger id={id}><SelectValue /></SelectTrigger>
-        <SelectContent>{(field.enumValues ?? ["true", "false"]).map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
+        <SelectContent>{(field.enumValues ?? ["true", "false"]).map((option) => <SelectItem key={option} value={option}>{markHiddenCharacters(option)}</SelectItem>)}</SelectContent>
       </Select>;
     }
     let type = "text";
@@ -301,7 +302,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
 
   function configField(field: DesktopPluginFieldDefinition) {
     return <div key={field.key} className="space-y-2">
-      <Label htmlFor={`${formId}-config-${field.key}`}>{field.label}</Label>
+      <Label htmlFor={`${formId}-config-${field.key}`}>{markHiddenCharacters(field.label)}</Label>
       {fieldInput(field, false, `${formId}-config-${field.key}`)}
     </div>;
   }
@@ -318,7 +319,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
           <Label htmlFor={`${formId}-plugin`}>{t("settings.integrationConnections.plugin")}</Label>
           <Select value={selectedPluginId} disabled={busy || connection !== undefined} onValueChange={(value) => { setPluginId(value); onPluginChange(value); resetFields(); }}>
             <SelectTrigger id={`${formId}-plugin`}><SelectValue /></SelectTrigger>
-            <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+            <SelectContent>{plugins.map((item) => <SelectItem key={item.id} value={item.id}>{markHiddenCharacters(item.name)}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         {sets.length > 1 && <div className="space-y-2">
@@ -335,7 +336,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
       </div>
       {configFields.filter((field) => !isAdvancedField(field)).map(configField)}
       {authFields.map((field) => <div key={field.key} className="space-y-2">
-        <Label htmlFor={`${formId}-auth-${field.key}`}>{field.label}</Label>
+        <Label htmlFor={`${formId}-auth-${field.key}`}>{markHiddenCharacters(field.label)}</Label>
         {fieldInput(field, true, `${formId}-auth-${field.key}`)}
       </div>)}
       {advancedFields.length > 0 && <AdvancedFields open={advancedOpen} onOpenChange={setAdvancedOpen}>{advancedFields.map(configField)}</AdvancedFields>}
@@ -347,7 +348,7 @@ function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBu
         <input type="checkbox" className="h-4 w-4 accent-primary" checked={connectionEnabled} disabled={busy} onChange={(event) => { setConnectionEnabled(event.target.checked); }} />
       </label>
       {connection !== undefined && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.targetImmutable")}</p>}
-      {error !== null && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error !== null && <p role="alert" className="text-sm text-destructive">{markHiddenCharacters(error)}</p>}
       <div className="flex justify-end gap-2">
         {showCancel && <Button type="button" variant="outline" disabled={busy} onClick={onFinish}>{t("settings.integrationConnections.cancel")}</Button>}
         <Button type="submit" disabled={busy}>{t("settings.integrationConnections.save")}</Button>
@@ -446,8 +447,8 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
     {error !== null && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {(rows.length > 0 || (listLoaded && plugins.length > 0)) && <ConnectionList
       titleId={`${formId}-connections`}
-      rows={rows}
-      plugins={plugins}
+      rows={markHiddenCharacters(rows)}
+      plugins={markHiddenCharacters(plugins)}
       loaded={listLoaded}
       busy={busy}
       onEdit={editRow}

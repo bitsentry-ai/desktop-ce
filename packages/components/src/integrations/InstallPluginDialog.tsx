@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
 import { Button } from "../ui/button";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { Badge } from "../ui/badge";
 import {
   Dialog,
@@ -57,7 +58,7 @@ export default function InstallPluginDialog({
           toast.success(t("common.dataSourcesManager.installSuccess"));
         },
         onError: (error: unknown) => {
-          toast.error(t("common.dataSourcesManager.installFailed", { reason: getErrorMessage(error) }));
+          toast.error(t("common.dataSourcesManager.installFailed", { reason: markHiddenCharacters(getErrorMessage(error)) }));
         },
         onSettled: () => {
           setPendingName(null);
@@ -76,7 +77,7 @@ export default function InstallPluginDialog({
       toast.success(t("common.dataSourcesManager.installSuccess"));
       setSelectedFile(null);
     } catch (error) {
-      toast.error(t("common.dataSourcesManager.installFileFailed", { reason: getErrorMessage(error) }));
+      toast.error(t("common.dataSourcesManager.installFileFailed", { reason: markHiddenCharacters(getErrorMessage(error)) }));
     }
   }
 
@@ -121,10 +122,10 @@ export default function InstallPluginDialog({
             className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
           >
             <div className="min-w-0">
-              <div className="truncate text-sm font-medium">{entry.name}</div>
+              <div className="truncate text-sm font-medium">{markHiddenCharacters(entry.name)}</div>
               {entry.description !== undefined && (
                 <div className="truncate text-xs text-muted-foreground">
-                  {entry.description}
+                  {markHiddenCharacters(entry.description)}
                 </div>
               )}
             </div>

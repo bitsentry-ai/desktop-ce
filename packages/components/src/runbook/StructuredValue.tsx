@@ -4,6 +4,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { ChevronRight } from "../icons";
 import { cn } from "../lib/utils";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { parseJsonContainer } from "./runOutputFormat";
 import { findRecordTable, readableKey } from "./recordTable";
 import { RecordTableView } from "./RecordTableView";
@@ -248,9 +249,10 @@ function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number;
 /**
  * Any JSON value as something a person can read, never as raw JSON: an object as labelled rows (nested objects
  * indented under their label), a list of records as a table, a list of plain values as a comma list, and a single
- * value as text. `limit` shows that many top-level fields first, with the rest one click away.
+ * value as text. Hidden characters are marked. `limit` shows that many top-level fields first, with the rest one click away.
  */
-export function StructuredValue({ value, depth = 0, limit }: { value: unknown; depth?: number; limit?: number }) {
+export function StructuredValue({ value: stored, depth = 0, limit }: { value: unknown; depth?: number; limit?: number }) {
+  const value = depth === 0 ? markHiddenCharacters(stored) : stored;
   if (Array.isArray(value)) return <ListValue items={value} depth={depth} />;
   if (isObject(value)) return <ObjectRows value={value} depth={depth} limit={limit} />;
   return (
