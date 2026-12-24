@@ -513,13 +513,8 @@ export interface PluginsServicePort {
   removeConnection?(id: string): Promise<void>;
   list(): Promise<PluginDescriptor[]>;
   get(pluginId: string): Promise<PluginDescriptor | null>;
-  listAvailable(
-    indexUrl?: string,
-  ): Promise<{ indexUrl: string; data: AvailablePlugin[] }>;
-  installFromIndex(
-    name: string,
-    indexUrl?: string,
-  ): Promise<PluginInstallSummary>;
+  listAvailable(): Promise<{ indexUrl: string; data: AvailablePlugin[] }>;
+  installFromIndex(name: string): Promise<PluginInstallSummary>;
   installFromArtifact(artifactBase64: string): Promise<PluginInstallSummary>;
   /** Installed plugins that could not be loaded, and why. Hosts without local plugin files leave these two out. */
   listDamaged?(): Promise<{ id: string; reason: string }[]>;

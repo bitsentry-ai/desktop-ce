@@ -282,16 +282,8 @@ export function createDesktopLocalBitsentryServices({
     plugins: {
       list: () => ipcInvoke<{ data: PluginDescriptor[] }>('plugins:list', {}).then((response) => response.data),
       get: (pluginId: string) => ipcInvoke<PluginDescriptor | null>('plugins:get', { pluginId }),
-      listAvailable: (indexUrl?: string) =>
-        ipcInvoke<{ indexUrl: string; data: AvailablePlugin[] }>(
-          'plugins:listAvailable',
-          indexUrl === undefined ? {} : { indexUrl },
-        ).then((response) => ({ indexUrl: response.indexUrl, data: response.data })),
-      installFromIndex: (name: string, indexUrl?: string) =>
-        ipcInvoke<PluginInstallSummary>(
-          'plugins:installFromIndex',
-          indexUrl === undefined ? { name } : { name, indexUrl },
-        ),
+      listAvailable: () => ipcInvoke<{ indexUrl: string; data: AvailablePlugin[] }>('plugins:listAvailable', {}),
+      installFromIndex: (name: string) => ipcInvoke<PluginInstallSummary>('plugins:installFromIndex', { name }),
       installFromArtifact: (artifactBase64: string) =>
         ipcInvoke<PluginInstallSummary>('plugins:installFromArtifact', { artifactBase64 }),
       listDamaged: () => ipcInvoke<{ damaged: { id: string; reason: string }[] }>('plugins:list', {}).then((response) => response.damaged),

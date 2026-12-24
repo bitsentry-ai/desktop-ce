@@ -313,14 +313,9 @@ export function createDesktopIpcPayloadValidator(
     "plugins:removeDamaged": pluginIdSchema,
     "plugins:installFromArtifact": z.object({
       artifactBase64: z.string().min(1, "The file is empty."),
-      installRoot: z.string().min(1).optional(),
-    }),
-    "plugins:listAvailable": z.object({
-      indexUrl: z.string().min(1).optional(),
     }),
     "plugins:installFromIndex": z.object({
       name: z.string().min(1),
-      indexUrl: z.string().min(1).optional(),
     }),
     "plugins:execute": z.object({
       pluginId: z.string().min(1),

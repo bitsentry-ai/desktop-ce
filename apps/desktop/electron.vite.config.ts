@@ -124,7 +124,10 @@ export default defineConfig({
     // The React Compiler memoizes components and hooks, including the components
     // and core packages resolved to source below. react-compiler-coverage.spec.ts
     // fails when a file stops compiling.
-    plugins: [react({ babel: { plugins: [['babel-plugin-react-compiler', {}]] } })],
+    plugins: [
+      react({ babel: { plugins: [['babel-plugin-react-compiler', {}]] } }),
+      { name: 'no-csp-in-dev', apply: 'serve', transformIndexHtml: (html) => html.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/, '') },
+    ],
     resolve: {
       dedupe: [
         'react',

@@ -158,8 +158,8 @@ export function createDesktopPluginHandlers(
       service.installFromArtifact(
         payload as DesktopPluginInstallFromArtifactRequest,
       ),
-    "plugins:listAvailable": async (payload: unknown) => {
-      const { entries, indexUrl } = await fetchPluginIndex((payload as { indexUrl?: string }).indexUrl);
+    "plugins:listAvailable": async () => {
+      const { entries, indexUrl } = await fetchPluginIndex();
 
       return {
         indexUrl,
@@ -170,8 +170,8 @@ export function createDesktopPluginHandlers(
       };
     },
     "plugins:installFromIndex": (payload: unknown) => {
-      const { name, indexUrl } = payload as { name: string; indexUrl?: string };
-      return installPluginFromIndex({ runtime: service, name, indexUrl });
+      const { name } = payload as { name: string };
+      return installPluginFromIndex({ runtime: service, name });
     },
     "plugins:execute": (payload: unknown) =>
       service.executeAction(payload as DesktopPluginExecutionRequest),

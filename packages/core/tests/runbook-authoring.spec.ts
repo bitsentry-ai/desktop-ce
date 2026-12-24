@@ -581,6 +581,23 @@ describe("runbook authoring", () => {
     expect(proposal.validation.valid).toBe(true);
   });
 
+  it("removes characters a reviewer cannot see and keeps emoji and Persian", () => {
+    const draftRunbook = {
+      ...makeBaseRunbook(),
+      title: "Check \u{1F468}\u200D\u{1F4BB} \u26A0\uFE0F \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+      actions: [{ id: "a", type: "shell" as const, title: "List", command: "ls\u202E \u200B#\uFE01\u{E0041}\u{E0100}" }],
+    };
+    const created = createRunbookCreationProposal({ prompt: "p", draftRunbook }).proposedRunbook;
+    const edited = createRunbookEditProposal({
+      prompt: "p",
+      targetRunbook: makeBaseRunbook(),
+      operations: [{ id: "op", type: "add_action", rationale: "r", action: draftRunbook.actions[0] }],
+    }).proposedRunbook;
+
+    expect(created.title).toBe(draftRunbook.title);
+    expect([created.actions[0]?.command, edited.actions.at(-1)?.command]).toEqual(["ls #", "ls #"]);
+  });
+
   it("applies only selected operations", () => {
     const { proposal } = makeEditProposal();
     const selectedApproval = approveRunbookAuthoringProposal({

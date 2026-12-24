@@ -235,8 +235,7 @@ export function useInstallPluginFromIndex() {
   const invalidate = useInvalidatePluginsAfterInstall();
 
   return useMutation({
-    mutationFn: (input: { name: string; indexUrl?: string }) =>
-      port.installFromIndex(input.name, input.indexUrl),
+    mutationFn: (input: { name: string }) => port.installFromIndex(input.name),
     onSettled: invalidate,
   });
 }

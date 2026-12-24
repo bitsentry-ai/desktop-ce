@@ -10,6 +10,7 @@ import {
 
 import {
   createDesktopNodePluginRuntimeService,
+  resolvePluginInstallPath,
   resolveDesktopPluginDirectories,
 } from '@bitsentry-ce/core/features/plugins/node'
 import {
@@ -689,22 +690,6 @@ function createPluginRuntime(args: ParsedArgs) {
     authStore,
     installRoot,
   }
-}
-
-function resolvePluginInstallPath(installRoot: string, pluginId: string): string {
-  const resolvedInstallRoot = path.resolve(installRoot)
-  const pluginPath = path.resolve(resolvedInstallRoot, pluginId)
-  const relativePath = path.relative(resolvedInstallRoot, pluginPath)
-
-  if (
-    relativePath.length === 0 ||
-    relativePath.startsWith('..') ||
-    path.isAbsolute(relativePath)
-  ) {
-    throw new Error(`Invalid code plugin id: "${pluginId}".`)
-  }
-
-  return pluginPath
 }
 
 function normalizeCliStoredAuthValue(
