@@ -47,6 +47,7 @@ describe('renderer content security policy', () => {
     ['https://eu-assets.i.posthog.com', 'https://eu-assets.i.posthog.com https://eu.i.posthog.com'],
     [' ', 'https://us.i.posthog.com https://us-assets.i.posthog.com'],
     ['https://posthog.example/ingest', 'https://posthog.example'],
+    ['https://posthog.example:8443/', 'https://posthog.example:8443'],
     ['https://foo.i.posthog.com.proxy.example', 'https://foo.i.posthog.com.proxy.example'],
   ])('lets a build with PostHog host "%s" connect only to PostHog', async (host, sources) => {
     expect((await builtPolicy('phc_test', host)).get('connect-src')).toBe(sources)
@@ -54,6 +55,16 @@ describe('renderer content security policy', () => {
 
   it.each(['eu.i.posthog.com', 'localhost:8000'])('stops the build when the PostHog host is "%s"', async (host) => {
     await expect(builtPolicy('phc_test', host)).rejects.toThrow(`The PostHog host is not a web address: ${host}`)
+  })
+
+  it.each([
+    'https://us.i.posthog.com.proxy.example',
+    'https://eu.posthog.com:8443',
+    'https://us.posthog.com.',
+    'HTTPS://APP.POSTHOG.COM',
+    'https://app.posthog.com/ingest',
+  ])('stops the build when posthog-js would take "%s" for PostHog Cloud', async (host) => {
+    await expect(builtPolicy('phc_test', host)).rejects.toThrow('Write the PostHog Cloud host as https://us.i.posthog.com or https://eu.i.posthog.com')
   })
 
   it('treats a blank PostHog key as no key', async () => {
