@@ -39,22 +39,22 @@ it("shell-quotes parameters in shell context unless explicitly marked raw", () =
 
   expect(
     resolver.resolveRequired("systemctl status {{service}}", { shellQuote: true }),
-  ).toBe("systemctl status 'nginx; rm -rf /'");
+  ).toBe(`__bs_p1='nginx; rm -rf /'\nsystemctl status "\${__bs_p1}"`);
 
   expect(
     resolver.resolveRequired('ssh -- "{{host}}" "df -h"', { shellQuote: true }),
-  ).toBe('ssh -- ""\'$(whoami)\'"" "df -h"');
+  ).toBe(`__bs_p1='$(whoami)'\nssh -- "\${__bs_p1}" "df -h"`);
 
   expect(
     resolver.resolveRequired("echo 'hello {{msg}}'", { shellQuote: true }),
-  ).toBe("echo 'hello O'\"'\"'Brien'");
+  ).toBe(`__bs_p1='O'"'"'Brien'\necho 'hello '"\${__bs_p1}"''`);
 
   expect(
     resolver.resolveRequired("ls {{flags}}", { shellQuote: true }),
   ).toBe("ls -la /var/log");
 
   const nestedResolved = resolver.resolveRequired("echo {{nested}}", { shellQuote: true });
-  expect(nestedResolved).toBe("echo '${globals.secret}'");
+  expect(nestedResolved).toBe(`__bs_p1='\${globals.secret}'\necho "\${__bs_p1}"`);
   expect(nestedResolved).not.toContain("TOP_SECRET_VALUE");
 });
 
@@ -72,14 +72,14 @@ it("handles shell comments, command substitutions, heredocs, escapes, unmatched 
       shellQuote: true,
       shellPlatform: "posix",
     }),
-  ).toBe("# don't restart\nsystemctl status 'nginx; id'");
+  ).toBe(`__bs_p1='nginx; id'\n# don't restart\nsystemctl status "\${__bs_p1}"`);
 
   expect(
     resolver.resolveRequired('echo "$(printf "%s" {{x}})"', {
       shellQuote: true,
       shellPlatform: "posix",
     }),
-  ).toBe('echo "$(printf "%s" \'$(id)\')"');
+  ).toBe(`__bs_p1='$(id)'\necho "$(printf "%s" "\${__bs_p1}")"`);
 
   expect(() =>
     resolver.resolveRequired('echo "`printf %s {{x}}`"', {
@@ -93,21 +93,21 @@ it("handles shell comments, command substitutions, heredocs, escapes, unmatched 
       shellQuote: true,
       shellPlatform: "posix",
     }),
-  ).toBe("cat <<EOF\n\\$(id)\nEOF");
+  ).toBe(`__bs_p1='$(id)'\ncat <<EOF\n\${__bs_p1}\nEOF`);
 
   expect(
     resolver.resolveRequired('echo "path\\{{name}}"', {
       shellQuote: true,
       shellPlatform: "posix",
     }),
-  ).toBe('echo "path\\\\"\'foo; id\'""');
+  ).toBe(`__bs_p1='foo; id'\necho "path\\\\\${__bs_p1}"`);
 
   expect(
     resolver.resolveRequired("echo {{unclosed ${params.svc}", {
       shellQuote: true,
       shellPlatform: "posix",
     }),
-  ).toBe("echo {{unclosed 'nginx; id'");
+  ).toBe(`__bs_p1='nginx; id'\necho {{unclosed "\${__bs_p1}"`);
 
   expect(
     resolver.resolveRequired("echo {{svc}}", {
@@ -142,7 +142,7 @@ it("expands globals inside author-defined parameter defaultValue when runtime va
     shellPlatform: "posix",
   });
   expect(rawResult).toMatchObject({
-    value: "ssh 'prod.example.com; id' restart",
+    value: `__bs_p1='prod.example.com; id'\nssh "\${__bs_p1}" restart`,
     ok: true,
     missing: [],
     references: ["params.host", "globals.HOST"],
@@ -246,7 +246,12 @@ it("keeps runtime-supplied parameter values literal while allowing verbatim auth
     shellPlatform: "posix",
   });
   expect(result).toMatchObject({
-    value: "echo '${globals.N}' 'prod.example.com' '${globals.N}'",
+    value: [
+      "__bs_p1='${globals.N}'",
+      "__bs_p2='prod.example.com'",
+      "__bs_p3='${globals.N}'",
+      'echo "${__bs_p1}" "${__bs_p2}" "${__bs_p3}"',
+    ].join("\n"),
     ok: true,
     missing: [],
     references: ["params.note", "params.host", "globals.HOST", "params.injected"],
@@ -259,7 +264,11 @@ it("keeps runtime-supplied parameter values literal while allowing verbatim auth
       shellPlatform: "posix",
     }),
   ).toMatchObject({
-    value: "curl 'https://prod.example.com:8443' && ls -la /var/log && ls '-la /var/log'",
+    value: [
+      "__bs_p1='https://prod.example.com:8443'",
+      "__bs_p2='-la /var/log'",
+      'curl "${__bs_p1}" && ls -la /var/log && ls "${__bs_p2}"',
+    ].join("\n"),
     ok: true,
     missing: [],
     references: [
