@@ -4,6 +4,7 @@ import { useActionPermissions, useRunbookPermissions } from "../services/context
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { translateAgentError } from "../lib/translate-agent-error";
 import type { RunbookRecord, RunbookExecutionRecord } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
@@ -50,7 +51,7 @@ export function StepList({ actions, revision }: { actions: RunbookAction[]; revi
       {revision !== undefined && <span className="font-normal normal-case">{t("incidents.knowledge.revision", { revision })}</span>}
     </p>
     <ol className="space-y-1.5">
-      {actions.map((action, index) => <li key={action.id} className="flex gap-2 rounded-md border border-border bg-card p-2 text-sm">
+      {markHiddenCharacters(actions).map((action, index) => <li key={action.id} className="flex gap-2 rounded-md border border-border bg-card p-2 text-sm">
         <span className="w-5 shrink-0 text-right text-xs text-muted-foreground">{index + 1}.</span>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2"><span className="min-w-0 truncate font-medium">{action.title}</span><Badge variant="secondary" className="shrink-0">{action.type}</Badge></div>

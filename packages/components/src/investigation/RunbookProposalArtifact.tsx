@@ -10,6 +10,7 @@ import type {
 import { notifyIncidentAttentionChanged } from "../layout/incident-nav-status";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
 import { savedRunbookNoteKey } from "./saved-runbook-note-key";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { StructuredValue } from "../runbook/StructuredValue";
 import { readableKey } from "../runbook/recordTable";
 import {
@@ -76,7 +77,7 @@ function RunbookProposalOperation({
           className="mt-1"
         />
         <span className="min-w-0">
-          <span className="block text-sm font-medium">{diff.rationale}</span>
+          <span className="block text-sm font-medium">{markHiddenCharacters(diff.rationale)}</span>
           <span className="block text-xs text-muted-foreground">{readableKey(diff.type)}</span>
         </span>
       </label>
@@ -107,7 +108,7 @@ function hasValue(value: unknown): boolean {
 }
 
 function ChangeSide({ label, value }: { label: string; value: unknown }) {
-  const { actions = [], ...rest } = value as { actions?: unknown[] };
+  const { actions = [], ...rest } = markHiddenCharacters(value) as { actions?: unknown[] };
   return (
     <div className="min-w-0 space-y-1">
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
@@ -142,7 +143,7 @@ export function RunbookProposalListItem({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-foreground">
-            {proposal.proposedRunbook.title}
+            {markHiddenCharacters(proposal.proposedRunbook.title)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {t("common.incidentArtifactsRail.proposal.versionSummary", {
@@ -220,6 +221,7 @@ export default function RunbookProposalArtifact({
   const runDecision = (operation: () => Promise<void>) =>
     runProposalDecision(operation, onRefresh, setBusy, setError);
 
+  const { proposedRunbook, validation } = markHiddenCharacters(selectedProposal);
   const selectedNoteKey = savedRunbookNoteKey(selectedProposal);
   const canDecide =
     selectedProposal.isLatest &&
@@ -294,10 +296,10 @@ export default function RunbookProposalArtifact({
       <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
         <div>
           <div className="text-lg font-semibold text-foreground">
-            {selectedProposal.proposedRunbook.title}
+            {proposedRunbook.title}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            {selectedProposal.proposedRunbook.description ||
+            {proposedRunbook.description ||
               t("common.incidentArtifactsRail.proposal.noDescription")}
           </p>
           {selectedNoteKey !== null && (
@@ -310,7 +312,7 @@ export default function RunbookProposalArtifact({
             {t("common.incidentArtifactsRail.proposal.steps")}
           </div>
           <div className="space-y-2">
-            {selectedProposal.proposedRunbook.actions.map((action, index) => (
+            {proposedRunbook.actions.map((action, index) => (
               <div key={action.id} className="rounded-xl border border-border px-3 py-2">
                 <div className="text-xs text-muted-foreground">{index + 1} · {readableKey(action.type)}</div>
                 <div className="mt-0.5 text-sm font-medium">{action.title}</div>
@@ -337,8 +339,8 @@ export default function RunbookProposalArtifact({
         </div>
 
         {(riskLabels.length > 0 ||
-          !selectedProposal.validation.valid ||
-          selectedProposal.validation.warnings.length > 0) && (
+          !validation.valid ||
+          validation.warnings.length > 0) && (
           <div className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
             <div className="flex items-center gap-1.5 font-medium text-foreground">
               <AlertCircle size={13} className="text-muted-foreground" aria-hidden="true" />
@@ -349,10 +351,10 @@ export default function RunbookProposalArtifact({
                 {riskNote(risk, t)}
               </div>
             ))}
-            {selectedProposal.validation.errors.map((validationError) => (
+            {validation.errors.map((validationError) => (
               <div key={validationError} className="mt-1">{validationError}</div>
             ))}
-            {selectedProposal.validation.warnings.map((warning) => (
+            {validation.warnings.map((warning) => (
               <div key={warning} className="mt-1">{warning}</div>
             ))}
           </div>
@@ -429,7 +431,7 @@ export default function RunbookProposalArtifact({
           </div>
         )}
 
-        {error.length > 0 && <div className="text-xs text-destructive">{error}</div>}
+        {error.length > 0 && <div className="text-xs text-destructive">{markHiddenCharacters(error)}</div>}
       </div>
     </div>
   );
