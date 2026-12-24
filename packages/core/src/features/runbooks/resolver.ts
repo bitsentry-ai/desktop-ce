@@ -163,7 +163,10 @@ function escapeWindowsCmdValue(value: string, quoteState: ShellQuoteState, wasEs
   if (/[\r\n]/.test(value)) {
     throw new ShellParameterRefusal("Shell parameter value must not contain newlines on Windows.");
   }
-  const escaped = value.replace(/%/g, "%%").replace(/"/g, '""');
+  if (value.includes("%")) {
+    throw new ShellParameterRefusal("Shell parameter value must not contain % on Windows, because cmd.exe replaces %NAME% even inside quotes.");
+  }
+  const escaped = value.replace(/"/g, '""');
   return quoteState === "double" ? escaped : `"${escaped}"`;
 }
 

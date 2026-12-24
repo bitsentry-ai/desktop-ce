@@ -150,6 +150,9 @@ it.each([
   ["cat <<A\n$(cat <<B\n{{x}}\nB\n)\nA", "a", "posix", "inside another heredoc"],
   ["echo {{x}}", "a\nb", "win32", "must not contain newlines on Windows"],
   ["echo ^{{x}}", "a", "win32", "directly follow a ^"],
+  ["echo {{x}}", "%PATH%", "win32", "must not contain % on Windows"],
+  ['echo "{{x}}"', "%PATH:~0,1%", "win32", "must not contain % on Windows"],
+  ["echo {{x}}", "50%", "win32", "must not contain % on Windows"],
 ] as const)("throws a typed refusal for %j with %j on %s", (template, value, shellPlatform, message) => {
   const refused = () => resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform });
   expect(refused).toThrow(message);
