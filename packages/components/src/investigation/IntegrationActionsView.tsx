@@ -38,7 +38,7 @@ const REFUSAL_KEYS = new Map<string, string>(Object.entries({
   refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite",
 } satisfies Record<string, string>));
 const ITOP_FACT_KEYS = ["class", "id", "stimulus"] as const;
-const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value);
+const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(markHiddenCharacters(value));
 type Translate = ReturnType<typeof useTranslation>["t"];
 
 interface Change { key: string; value: string }
