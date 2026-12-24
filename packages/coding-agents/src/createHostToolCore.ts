@@ -6,6 +6,7 @@ import {
   type HostToolEvent,
   type HostToolSpec,
 } from '@bitsentry-ce/core/features/agent-runtime'
+import { wrapUntrustedPromptData } from '@bitsentry-ce/core/shared/untrusted-prompt-data'
 import { z } from 'zod'
 
 interface HostToolCallResult extends JsonInputObject {
@@ -88,7 +89,7 @@ export function createHostToolCore(
         }
       }
       return {
-        content: [{ type: 'text', text }],
+        content: [{ type: 'text', text: wrapUntrustedPromptData(text) }],
         ...(result?.error !== undefined ? { isError: true } : {}),
       }
     },

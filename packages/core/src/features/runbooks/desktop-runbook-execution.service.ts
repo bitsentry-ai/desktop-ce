@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { getErrorMessage } from "../../shared/errors";
 import { jsonValueSchema, type JsonInputObject, type JsonObject } from "../../shared/json";
 import { readBoundedResponseText } from "../../shared/read-bounded-response-text";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from "../../shared/untrusted-prompt-data";
 import {
   addStepTemplateWarnings as addSharedStepTemplateWarnings,
   bumpExecutionSnapshotVersion,
@@ -1984,6 +1985,8 @@ export class RunbookExecutionService {
       "LLM prompt",
       parameters,
       "placeholder",
+      undefined,
+      { wrapStepValue: wrapUntrustedPromptData },
     );
     const llmModel = this.resolveOptionalTemplate(
       session,
@@ -2118,6 +2121,7 @@ export class RunbookExecutionService {
           "Do not execute shell, HTTP, or External Source actions.",
           "If you need prior step results or runbook details, use the provided tools.",
           "Do not assume prior outputs that you have not read through a tool call.",
+          UNTRUSTED_DATA_INSTRUCTION,
           `Runbook: ${runbook.title}`,
           `Current step: ${formatActionStepTitle(actionIndex, action.title)}`,
           `Execution parameters: ${JSON.stringify(session.redactedParameterValues)}`,
@@ -2181,7 +2185,7 @@ export class RunbookExecutionService {
         messages.push({
           role: "tool",
           toolCallId: toolCall.id,
-          content: toolOutput,
+          content: wrapUntrustedPromptData(toolOutput),
         });
       }
     }
@@ -2342,6 +2346,7 @@ export class RunbookExecutionService {
       `Execution parameters: ${JSON.stringify(session.redactedParameterValues)}`,
       "",
       "Do not run shell commands, edit files, or perform any actions beyond generating a response.",
+      UNTRUSTED_DATA_INSTRUCTION,
     ];
     this.addPriorLocalAiStepOutputs(session, actionIndex, contextLines);
     contextLines.push("", "User prompt:", prompt);
@@ -2365,7 +2370,8 @@ export class RunbookExecutionService {
     for (const step of priorSteps) {
       const outputPreview = (step.output ?? "").slice(0, 2000);
       contextLines.push(
-        `Step ${String(step.order)}. [${step.type}] ${step.title}: ${outputPreview}`,
+        `Step ${String(step.order)}. [${step.type}] ${step.title}:`,
+        wrapUntrustedPromptData(outputPreview),
       );
     }
     contextLines.push("--- End prior results ---", "");
@@ -3046,7 +3052,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
-    templateOptions?: { shellQuote?: boolean },
+    templateOptions?: { shellQuote?: boolean; wrapStepValue?: (value: string) => string },
   ): string {
     if (typeof value !== "string" || value.trim().length === 0) {
       throw new Error(`${fieldLabel} is required`);
@@ -3104,7 +3110,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
-    templateOptions?: { shellQuote?: boolean },
+    templateOptions?: { shellQuote?: boolean; wrapStepValue?: (value: string) => string },
   ): TemplateResolutionResult {
     return new TemplateResolver({
       params: parameterValuesOverride ?? session.parameterValues,
@@ -3114,6 +3120,7 @@ export class RunbookExecutionService {
       secureParams: session.secureParameterKeys,
       secureGlobals: session.secureGlobalKeys,
       steps: buildSharedExecutionContextFromSnapshot(session.snapshot),
+      wrapStepValue: templateOptions?.wrapStepValue,
     }).resolve(template, {
       preserveMissing: true,
       secureValueMode,

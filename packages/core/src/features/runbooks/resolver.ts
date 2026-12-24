@@ -41,6 +41,7 @@ export interface TemplateResolverContext {
   globalDefinitions?: TemplateGlobalDefinition[];
   secureParams?: Iterable<string>;
   secureGlobals?: Iterable<string>;
+  wrapStepValue?: (value: string) => string;
 }
 export const templateSecureValueModeSchema = z.enum([
   "raw",
@@ -744,7 +745,7 @@ export class TemplateResolver {
     const scalarValue = stringifyTemplateValue(value);
 
     return this.lookupScalarValue({
-      value: scalarValue,
+      value: scalarValue === undefined ? undefined : (this.context.wrapStepValue?.(scalarValue) ?? scalarValue),
       secure: false,
       missingReference: reference,
     });

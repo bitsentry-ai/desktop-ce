@@ -775,10 +775,10 @@ function summarizeRestoredToolCalls(toolCalls: ToolCallCard[]): string {
     if (budget <= 0) break
     const args = toolCall.input === undefined ? '' : truncateRestoredText(JSON.stringify(toolCall.input), 200)
     const result = toolCall.modelContext ?? toolCall.output ?? toolCall.error ?? ''
-    const line = `- ${toolCall.toolName}(${args}) [${toolCall.state}]: ${truncateRestoredText(result, MAX_RESTORED_TOOL_OUTPUT_CHARS)}`
-    const kept = truncateRestoredText(line, budget)
-    budget -= kept.length
-    lines.push(kept)
+    const kept = truncateRestoredText(result, Math.min(budget, MAX_RESTORED_TOOL_OUTPUT_CHARS))
+    const line = `- ${toolCall.toolName}(${args}) [${toolCall.state}]:\n${wrapUntrustedPromptData(kept)}`
+    budget -= line.length
+    lines.push(line)
   }
   return lines.length === 0 ? '' : `Tool calls in this turn:\n${lines.join('\n')}`
 }
@@ -4041,7 +4041,7 @@ export class AgentRuntimeService {
     if (result.error !== undefined && result.error.length > 0) {
       return [
         `Tool "${toolCall.name}" failed.`,
-        `Error: ${result.error}`,
+        wrapUntrustedPromptData(`Error: ${result.error}`),
         'Do not assume the tool succeeded. Decide whether to try a different tool or explain the failure.',
       ].join('\n')
     }
@@ -4052,22 +4052,23 @@ export class AgentRuntimeService {
     }
     return [
       `Tool "${toolCall.name}" completed.`,
-      rawOutput,
+      wrapUntrustedPromptData(rawOutput),
       'Summarize the meaningful findings for the user. Do not quote internal transcript labels unless asked.',
     ].join('\n')
   }
 
   private buildRunbookListConversationContent(rawOutput: string): string {
     const runbooks = readRecordArrayProperty(this.safeParseObject(rawOutput), 'runbooks')
-    if (runbooks.length === 0) return rawOutput
+    if (runbooks.length === 0) return wrapUntrustedPromptData(rawOutput)
 
-    const lines = ['Internal runbook list:']
+    const lines: string[] = []
     for (const runbook of runbooks) this.appendRunbookListSummary(lines, runbook)
-    lines.push(
+    return [
+      'Internal runbook list:',
+      wrapUntrustedPromptData(lines.join('\n')),
       'Choose only from the exact runbook IDs and titles above. Do not invent runbook titles or IDs.',
       'If the user only asked to list runbooks: Summarize the available runbooks for the user in clean Markdown. If the user asked to run or edit a runbook, continue with the requested tool call using its exact id.',
-    )
-    return lines.join('\n')
+    ].join('\n')
   }
 
   private appendRunbookListSummary(lines: string[], runbook: JsonObject): void {
@@ -4113,30 +4114,31 @@ export class AgentRuntimeService {
       !repeatBlocked &&
       (normalizedStatus === 'started' || normalizedStatus === 'running')
 
-    const lines = [
-      'Internal runbook execution update:',
-      `- Runbook: ${runbookTitle}`,
-      `- Status: ${status}`,
-    ]
+    const lines = [`- Runbook: ${runbookTitle}`, `- Status: ${status}`]
+    const guidance: string[] = []
     const note = readStringProperty(payload, 'message')
-    if (note !== null) lines.push(`- ${note}`)
+    if (note !== null) guidance.push(`- ${note}`)
     this.appendRunbookExecutionStepLines(lines, executionSummary)
     this.appendRunbookExecutionOutputLines(lines, executionSummary)
-    this.appendRunbookExecutionWindowLines(lines, {
+    this.appendRunbookExecutionWindowLines(lines, guidance, {
       executionSummary,
       derivedJournalTimeWindow,
       aggregateActionableJournalTimeWindow,
       actionableJournalTimeWindows,
     })
-    this.appendRunbookExecutionControlLines(lines, {
+    this.appendRunbookExecutionControlLines(guidance, {
       payload,
       status: normalizedStatus,
       lookupDeferred,
       repeatBlocked,
       shouldInspectStartedRunbook,
     })
-    lines.push('Summarize the meaningful status for the user. Do not paste internal status blocks or raw JSON.')
-    return lines.join('\n')
+    return [
+      'Internal runbook execution update:',
+      wrapUntrustedPromptData(lines.join('\n')),
+      ...guidance,
+      'Summarize the meaningful status for the user. Do not paste internal status blocks or raw JSON.',
+    ].join('\n')
   }
 
   private appendRunbookExecutionStepLines(lines: string[], executionSummary: JsonObject | null): void {
@@ -4182,6 +4184,7 @@ export class AgentRuntimeService {
 
   private appendRunbookExecutionWindowLines(
     lines: string[],
+    guidance: string[],
     input: {
       executionSummary: JsonObject | null
       derivedJournalTimeWindow: RunbookParameterValues | undefined
@@ -4193,6 +4196,8 @@ export class AgentRuntimeService {
       if (input.derivedJournalTimeWindow !== undefined) {
         lines.push(
           `- Derived journalctl time window: since="${input.derivedJournalTimeWindow.since}", until="${input.derivedJournalTimeWindow.until}".`,
+        )
+        guidance.push(
           '- For backend log cross-validation, pass this window as execute_runbook.parameterValues to the backend log runbook instead of asking the user for timestamps.',
         )
       }
@@ -4203,6 +4208,8 @@ export class AgentRuntimeService {
     if (input.aggregateActionableJournalTimeWindow !== undefined) {
       lines.push(
         `  - Combined window for one backend log runbook call: since="${input.aggregateActionableJournalTimeWindow.since}", until="${input.aggregateActionableJournalTimeWindow.until}"`,
+      )
+      guidance.push(
         '- Prefer the combined window above for cross-validation so the backend log runbook runs once, not once per issue row.',
       )
     }
@@ -4221,18 +4228,18 @@ export class AgentRuntimeService {
     }
 
     if (input.aggregateActionableJournalTimeWindow !== undefined) {
-      lines.push(
+      guidance.push(
         '- For backend log cross-validation, execute the backend log runbook once with the combined parameterValues above, then produce one consolidated matrix from the full log output.',
       )
       return
     }
-    lines.push(
+    guidance.push(
       '- For backend log cross-validation, execute the backend log runbook with these exact parameterValues instead of asking the user to paste the table.',
     )
   }
 
   private appendRunbookExecutionControlLines(
-    lines: string[],
+    guidance: string[],
     input: {
       payload: JsonObject | null
       status: string
@@ -4242,23 +4249,23 @@ export class AgentRuntimeService {
     },
   ): void {
     if (input.lookupDeferred) {
-      lines.push(
+      guidance.push(
         '- This lookup was deferred because this same assistant response also started runbooks.',
         '- Call get_runbook_execution once with waitForCompletion: true after the execute_runbook result is available.',
       )
     }
     if (input.repeatBlocked) {
-      lines.push('- This execution was already checked earlier in the same turn.')
+      guidance.push('- This execution was already checked earlier in the same turn.')
       const reason = readStringProperty(input.payload, 'reason')
-      if (reason !== null) lines.push(`- Reason: ${reason}`)
+      if (reason !== null) guidance.push(`- Reason: ${reason}`)
       if (input.status === 'completed') {
-        lines.push('- Use the completed output already in context to continue the investigation instead of polling it again.')
+        guidance.push('- Use the completed output already in context to continue the investigation instead of polling it again.')
       } else {
-        lines.push('Do not make another non-wait lookup in this response. Use get_runbook_execution with waitForCompletion: true when a completion-aware result is needed.')
+        guidance.push('Do not make another non-wait lookup in this response. Use get_runbook_execution with waitForCompletion: true when a completion-aware result is needed.')
       }
     }
     if (input.shouldInspectStartedRunbook) {
-      lines.push('- Call get_runbook_execution once with waitForCompletion: true instead of finalizing from this start acknowledgement alone.')
+      guidance.push('- Call get_runbook_execution once with waitForCompletion: true instead of finalizing from this start acknowledgement alone.')
     }
   }
 

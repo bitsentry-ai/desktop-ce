@@ -741,7 +741,7 @@ describe('HostMcpServerService', () => {
     const payload = await readMcpResponse(response) as {
       result: { content: Array<{ text: string }> }
     }
-    expect(JSON.parse(payload.result.content[0]?.text ?? '')).toMatchObject({
+    expect(JSON.parse(payload.result.content[0]?.text.split('\n').slice(1, -1).join('\n') ?? '')).toMatchObject({
       executionId: runningExecution.executionId,
       status: 'completed',
     })
