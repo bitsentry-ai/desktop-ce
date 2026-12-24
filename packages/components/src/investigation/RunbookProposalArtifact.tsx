@@ -238,9 +238,10 @@ export default function RunbookProposalArtifact({
     });
   };
   const riskLabels = [
-    ...new Set(
-      selectedProposal.operationDiffs.flatMap((diff) => diff.riskLabels),
-    ),
+    ...new Set([
+      ...selectedProposal.operationDiffs.flatMap((diff) => diff.riskLabels),
+      ...selectedProposal.proposedRunbook.actions.flatMap((action) => (action.raw === true ? ["raw"] : [])),
+    ]),
   ];
 
   return (

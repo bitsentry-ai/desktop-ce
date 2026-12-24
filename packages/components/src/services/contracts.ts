@@ -724,6 +724,7 @@ export interface RunbookAuthoringProposalReview {
       id: string;
       type: string;
       title: string;
+      raw?: boolean;
     }>;
   };
   validation: {

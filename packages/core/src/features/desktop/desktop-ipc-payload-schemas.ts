@@ -3,6 +3,7 @@ import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInput
 import { z } from "zod";
 import { DESKTOP_RPC_CHANNELS, type DesktopRpcChannel } from "./desktop-ipc-contract";
 import { CHAT_MESSAGE_MAX_LENGTH } from "../chat/citations";
+import { runbookActionParameterSchema as storedParameterSchema } from "../runbooks/runbooks.schemas";
 
 type DesktopIpcEnumValues = readonly [string, ...string[]];
 
@@ -98,18 +99,7 @@ export function createDesktopIpcPayloadValidator(
     "treatPackageAsDirectory",
     "dontAddToRecent",
   ]);
-  const runbookActionParameterSchema = z.object({
-    id: z.string().min(1),
-    key: z.string(),
-    label: z.string().optional(),
-    description: z.string().optional(),
-    defaultValue: z.string().optional(),
-    required: z.boolean().optional(),
-    secure: z.boolean().optional(),
-    raw: z.boolean().optional(),
-    allowedValues: z.array(z.string()).optional(),
-    pattern: z.string().optional(),
-  });
+  const runbookActionParameterSchema = storedParameterSchema.safeExtend({ id: z.string().min(1) });
   const runbookTriggerContextSchema = z.object({
     entrypoint: z.enum([
       "runbooks",

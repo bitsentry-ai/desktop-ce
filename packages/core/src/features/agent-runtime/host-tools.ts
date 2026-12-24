@@ -1,7 +1,7 @@
 import { searchKnowledge, knowledgeSearchSchema, selectedKnowledge, knowledgeReferences, readSelectedKnowledge, draftOutlinePostmortem, postmortemDraftSchema } from "./knowledge-tools";
 import { ticketOperation, ticketOperationToolSchema, type TicketOperationInput } from "./ticket-tools";
 import { integrationActionToolSchema, runIntegrationTool, type IntegrationToolsPort, type IntegrationActionInput } from "./integration-tools";
-import { telemetryActionConfigWithCliSchema } from "../runbooks/runbooks.schemas";
+import { runbookActionParameterSchema, telemetryActionConfigWithCliSchema } from "../runbooks/runbooks.schemas";
 import { z } from 'zod'
 import { ticketDeadlineStatus } from '../plugins/ticket-deadlines'
 import type { CustomerReportIntakeStart } from '../plugins/customer-report-intake'
@@ -105,7 +105,7 @@ const runbookActionProposalBaseSchema = z.object({
   headers: z.array(z.object({ key: z.string().min(1), value: z.string() }).strict()).optional(), body: z.string().optional(),
   pluginId: z.string().optional(), pluginActionId: z.string().optional(), pluginInput: z.string().optional(), pluginAuth: z.string().optional(),
   query: z.string().optional(), sourceId: z.string().optional(),
-  parameters: z.array(z.object({ id: z.string().min(1), key: z.string().min(1), label: z.string().optional(), description: z.string().optional(), defaultValue: z.string().optional(), required: z.boolean().optional(), secure: z.boolean().optional(), raw: z.boolean().optional(), allowedValues: z.array(z.string()).optional(), pattern: z.string().optional() }).strict()).optional(),
+  parameters: z.array(runbookActionParameterSchema.safeExtend({ id: z.string().min(1), key: z.string().min(1) }).strict()).optional(),
 }).strict()
 
 type RunbookActionProposal = z.infer<typeof runbookActionProposalBaseSchema>

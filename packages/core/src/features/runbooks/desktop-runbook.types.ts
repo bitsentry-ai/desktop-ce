@@ -1,4 +1,5 @@
 import type { JsonInputObject, JsonObject } from "../../shared/json";
+import { MAX_PARAMETER_PATTERN_LENGTH } from "./runbooks.schemas";
 import type { z } from "zod";
 import type {
   executionStatusSchema,
@@ -405,7 +406,6 @@ export interface RunbookParameterValidationIssue {
   reason: string;
 }
 
-const MAX_PARAMETER_PATTERN_LENGTH = 256;
 const TEMPLATE_PARAM_KEY_PATTERN = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}|\$\{\s*params\.([A-Za-z_][\w.-]*)\s*\}/g;
 
 function extractActionTemplateStrings(action: RunbookActionRecord): string[] {
@@ -454,12 +454,24 @@ function collectDeclaredParametersByKey(
   return declaredByKey;
 }
 
-function compileAnchoredPattern(pattern: string): RegExp | null {
-  if (pattern.length > MAX_PARAMETER_PATTERN_LENGTH) {
-    return null;
-  }
+export function isUsableParameterPattern(pattern: string): boolean {
+  if (pattern.length > MAX_PARAMETER_PATTERN_LENGTH) return false;
   try {
-    return new RegExp(`^(?:${pattern})$`);
+    return new RegExp(pattern) instanceof RegExp;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Null when the pattern backtracks for too long: only `vm` can stop a regular expression that is running. The window
+ * bundle holds this file too but never runs this, so `vm` is not imported.
+ */
+function matchesPattern(pattern: string, value: string): boolean | null {
+  const { Script } = process.getBuiltinModule("node:vm");
+  const test = new Script("new RegExp(source).test(value)");
+  try {
+    return test.runInNewContext({ source: `^(?:${pattern})$`, value }, { timeout: 100 }) === true;
   } catch {
     return null;
   }
@@ -489,11 +501,14 @@ function validateParameterAgainstDefinition(
     return null;
   }
 
-  const regex = compileAnchoredPattern(definition.pattern);
-  if (regex === null) {
+  if (!isUsableParameterPattern(definition.pattern)) {
     return { key, reason: "has an invalid parameter validation pattern" };
   }
-  if (!regex.test(value)) {
+  const matches = matchesPattern(definition.pattern, value);
+  if (matches === null) {
+    return { key, reason: "takes too long to check against its pattern" };
+  }
+  if (!matches) {
     return {
       key,
       reason: `does not match required pattern ${definition.pattern}`,

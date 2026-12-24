@@ -38,6 +38,15 @@ describe('desktop IPC payload validation', () => {
     expect(createValidator()('runbooks:updateActions', structuredClone(payload))).toStrictEqual(payload)
   })
 
+  it('refuses to save a stored default for a secure parameter', () => {
+    const save = (defaultValue?: string) => createValidator()('runbooks:updateActions', {
+      runbookId: 'runbook',
+      actions: [{ id: 'step-1', type: 'shell', title: 'Restart', parameters: [{ id: 'param-1', key: 'token', secure: true, defaultValue }] }],
+    })
+    expect(() => save()).not.toThrow()
+    expect(() => save('secret')).toThrow()
+  })
+
   const settings = { providers: [{ endpoint: undefined }] }
   const connection = {
     id: '03f0c4d7-5b82-4692-af7d-6434ed66e793',
