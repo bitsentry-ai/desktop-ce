@@ -24,6 +24,20 @@ describe('desktop IPC payload validation', () => {
     expect(createValidator()('runbooks:updateMeta', structuredClone(patch))).toStrictEqual(patch)
   })
 
+  it('keeps raw and the value limits of a parameter when a step is saved', () => {
+    const payload = {
+      runbookId: 'runbook',
+      actions: [{
+        id: 'step-1',
+        type: 'shell',
+        title: 'Restart',
+        command: 'systemctl restart {{service}}',
+        parameters: [{ id: 'param-1', key: 'service', required: true, raw: true, allowedValues: ['nginx', 'redis'], pattern: '^[a-z]+$' }],
+      }],
+    }
+    expect(createValidator()('runbooks:updateActions', structuredClone(payload))).toStrictEqual(payload)
+  })
+
   const settings = { providers: [{ endpoint: undefined }] }
   const connection = {
     id: '03f0c4d7-5b82-4692-af7d-6434ed66e793',

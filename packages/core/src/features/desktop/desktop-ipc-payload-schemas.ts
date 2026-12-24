@@ -106,6 +106,9 @@ export function createDesktopIpcPayloadValidator(
     defaultValue: z.string().optional(),
     required: z.boolean().optional(),
     secure: z.boolean().optional(),
+    raw: z.boolean().optional(),
+    allowedValues: z.array(z.string()).optional(),
+    pattern: z.string().optional(),
   });
   const runbookTriggerContextSchema = z.object({
     entrypoint: z.enum([

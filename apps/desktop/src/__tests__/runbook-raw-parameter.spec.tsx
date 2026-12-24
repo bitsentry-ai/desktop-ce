@@ -49,7 +49,7 @@ describe('raw runbook parameters', () => {
     expect(screen.getByRole('status').textContent).toContain('"raw":false')
   })
 
-  it('shows a raw parameter that came from an imported or proposed runbook', () => {
+  it('shows a raw parameter that came from an agent proposal', () => {
     renderEditor('shell', true)
 
     expect(rawToggle()?.checked).toBe(true)

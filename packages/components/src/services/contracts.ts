@@ -584,6 +584,7 @@ export interface RunbookActionParameter {
   defaultValue?: string;
   required?: boolean;
   secure?: boolean;
+  raw?: boolean;
 }
 
 export interface LogFilterConfig {
