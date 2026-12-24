@@ -47,6 +47,7 @@ import type {
   RunbookResultRecord,
   UpdateErrorSourceInput,
 } from './contracts'
+import { LLM_PROVIDER_META } from './llm-provider-meta'
 import type { GeneralSettingsDto, SecurityPolicyDto } from '../types/api.types'
 
 export type DesktopIpcInvoke = <T = unknown>(channel: string, payload?: unknown) => Promise<T>
@@ -113,18 +114,6 @@ type DesktopLocalBridge = {
     onEvent: (handler: (data: AgentEventPayload<AgentEvent>) => void) => () => void
   }
 }
-
-const PROVIDER_METADATA = new Map<string, { displayName: string; providerType: LLMProviderDto['providerType'] }>([
-  ['groq', { displayName: 'Groq', providerType: 'third_party' }],
-  ['kilocode', { displayName: 'KiloCode', providerType: 'third_party' }],
-  ['openai', { displayName: 'OpenAI', providerType: 'research_lab' }],
-  ['anthropic', { displayName: 'Anthropic', providerType: 'research_lab' }],
-  ['gemini', { displayName: 'Gemini', providerType: 'research_lab' }],
-  ['openrouter', { displayName: 'OpenRouter', providerType: 'third_party' }],
-  ['claude_code', { displayName: 'Claude Code', providerType: 'research_lab' }],
-  ['codex', { displayName: 'Codex', providerType: 'research_lab' }],
-  ['opencode', { displayName: 'OpenCode', providerType: 'research_lab' }],
-])
 
 const desktopAuthSession: AuthSessionState = {
   user: {
@@ -332,7 +321,7 @@ export function createDesktopLocalBitsentryServices({
       async listProviders(): Promise<LLMProviderListResponse> {
         const providers = await getDesktopBridge().llm.getProviders()
         const apiProviders = Object.entries(providers).map(([providerKey, config]) => {
-          const meta = PROVIDER_METADATA.get(providerKey)
+          const meta = LLM_PROVIDER_META.get(providerKey)
           return {
             id: providerKey,
             providerKey: providerKey as LLMProviderDto['providerKey'],

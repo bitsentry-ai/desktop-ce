@@ -82,38 +82,56 @@ interface DefaultValueExpansion {
 
 const DEFAULT_VALUE_GLOBAL_PATTERN = /\$\{\s*globals\.([^}]*)\}/g;
 
-type ShellQuoteState = "none" | "single" | "double" | "ansiSingle";
+type ShellQuoteState = "none" | "single" | "double" | "ansiSingle" | "backtick" | "heredoc" | "quotedHeredoc";
 
 interface ShellContextFrame {
   quote: ShellQuoteState;
-  closingKind: "root" | "paren" | "backtick";
   parenDepth: number;
+  arithmetic?: "expansion" | "command";
+}
+
+interface ShellHeredoc {
+  delimiter: string;
+  quoted: boolean;
+  stripTabs: boolean;
 }
 
 interface ShellQuoteTracker {
+  platform: "posix" | "win32";
+  template: string;
   frames: ShellContextFrame[];
   escaped: boolean;
   inComment: boolean;
   atWordStart: boolean;
-  pendingHeredoc: { delimiter: string; quoted: boolean } | null;
-  activeHeredoc: { delimiter: string; quoted: boolean } | null;
+  refusal: string | null;
+  pendingHeredocs: ShellHeredoc[];
+  activeHeredoc: (ShellHeredoc & { frameDepth: number }) | null;
   lineBuffer: string;
+  /** Where the current placeholder starts and ends in the template. */
+  placeholder: { start: number; end: number };
+  /** The variables that the script reads its values from. */
+  variables: Map<string, { name: string; value: string }>;
 }
 
-function createShellQuoteTracker(): ShellQuoteTracker {
+function createShellQuoteTracker(platform: "posix" | "win32", template: string): ShellQuoteTracker {
   return {
-    frames: [{ quote: "none", closingKind: "root", parenDepth: 0 }],
+    platform,
+    template,
+    frames: [{ quote: "none", parenDepth: 0 }],
     escaped: false,
     inComment: false,
     atWordStart: true,
-    pendingHeredoc: null,
+    refusal: platform === "posix" ? (UNCLEAR_SYNTAX.find(([pattern]) => pattern.test(template))?.[1] ?? null) : null,
+    pendingHeredocs: [],
     activeHeredoc: null,
     lineBuffer: "",
+    placeholder: { start: 0, end: 0 },
+    variables: new Map(),
   };
 }
 
 function currentShellFrame(state: ShellQuoteTracker): ShellContextFrame {
-  return state.frames[state.frames.length - 1] ?? { quote: "none", closingKind: "root", parenDepth: 0 };
+  return state.frames[state.frames.length - 1] ?? { quote: "none", parenDepth: 0 };
 }
 
 interface NextTemplateDelimiter {
@@ -137,121 +155,195 @@ function findNextTemplateDelimiter(
   return null;
 }
 
-function escapeWindowsCmdValue(value: string, quoteState: ShellQuoteState): string {
+/** The script cannot take this parameter value safely, so nothing may run. The message says why. */
+export class ShellParameterRefusal extends Error {
+  override readonly name = "ShellParameterRefusal";
+}
+
+function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscaped: boolean): string {
+  if (wasEscaped) {
+    throw new ShellParameterRefusal("Shell parameters cannot directly follow a ^ on Windows.");
+  }
   if (/[\r\n]/.test(value)) {
-    throw new Error("Shell parameter value must not contain newlines on Windows.");
+    throw new ShellParameterRefusal("Shell parameter value must not contain newlines on Windows.");
   }
-  const escaped = value.replace(/%/g, "%%").replace(/"/g, '""');
-  return quoteState === "double" ? escaped : `"${escaped}"`;
+  if (value.includes("%")) {
+    throw new ShellParameterRefusal("Shell parameter value must not contain % on Windows, because cmd.exe replaces %NAME% even inside quotes.");
+  }
+  const inQuotes = currentShellFrame(state).quote === "double";
+  // Programs read \" as a quote, so a backslash before one is doubled.
+  const beforeQuote = !inQuotes || state.template[state.placeholder.end] === '"';
+  const escaped = value.replace(beforeQuote ? /(?<!\\)\\+(?="|$)/g : /(?<!\\)\\+(?=")/g, "$&$&").replace(/"/g, '""');
+  return inQuotes ? escaped : `"${escaped}"`;
 }
 
-function escapeHeredocValue(
-  value: string,
-  heredoc: { delimiter: string; quoted: boolean },
-): string {
-  const lines = value.split(/\r?\n/);
-  if (lines.some((line) => line.trim() === heredoc.delimiter)) {
-    throw new Error(
-      `Shell parameter value must not contain heredoc delimiter "${heredoc.delimiter}".`,
-    );
-  }
-  if (heredoc.quoted) {
-    return value;
-  }
-  return value.replace(/([\\$`])/g, "\\$1");
+const NUMBER_OR_NAME_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM", "declare", "let", "local", "read", "readonly", "typeset", "unset", "wait"]);
+
+/** Whether bash reads a text as a number or a variable name. It then runs the commands in an array index, as in `a[$(id)]`. */
+function readsNumberOrName(script: string): boolean {
+  return /\(\(|\$\[|-(?:eq|ne|lt|le|gt|ge|v)\b/.test(script) ||
+    /\]["']?\+?=/.test(script.replace(/\[\d+\]/g, "")) ||
+    script.split(/[^\w./-]+/).some((word) => NUMBER_OR_NAME_COMMANDS.has(word));
 }
 
-function shellQuoteForContext(
-  value: string,
-  state: ShellQuoteTracker,
-  platform: "posix" | "win32",
-): string {
+function requireNoIndexCommand(state: ShellQuoteTracker): void {
+  const inValues = (pattern: RegExp) => [...state.variables.values()].some(({ value }) => pattern.test(value));
+  const script = state.template.replace(/\\\n|\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]/g, "");
+  const hasCommand = inValues(/\$[({\\]|`/) || (inValues(/\$$/) && inValues(/^[({]/));
+  const hasIndex = inValues(/\[|^\s*\(/) || /[^\s[]\[|\[[^\s[]|=["']?\(/.test(script);
+  if (hasCommand && hasIndex && readsNumberOrName(script)) {
+    throw new ShellParameterRefusal("Shell parameter values must not contain $(, ${ or a ` when the script and the values can build an array index, as in a[$(x)]. Bash runs a command there.");
+  }
+}
+
+function requireWholeNumber(value: string): string {
+  if (!/^-?(?:0|[1-9]\d*)$/.test(value)) {
+    throw new ShellParameterRefusal("Shell parameter value in arithmetic must be a whole number without leading zeros.");
+  }
+  return value;
+}
+
+/** Shells never read the value of a variable as code, so the script gets each value through one. */
+function shellVariableFor(state: ShellQuoteTracker, reference: string, value: string): string {
+  const known = state.variables.get(reference);
+  if (known !== undefined) return known.name;
+  let prefix = "__bs_p";
+  while (state.template.includes(prefix)) prefix = `_${prefix}`;
+  const name = `${prefix}${String(state.variables.size + 1)}`;
+  state.variables.set(reference, { name, value });
+  return name;
+}
+
+function shellQuoteForContext(value: string, reference: string, state: ShellQuoteTracker): string {
   const frame = currentShellFrame(state);
   const wasEscaped = state.escaped;
   state.escaped = false;
-
-  if (platform === "win32") {
-    return escapeWindowsCmdValue(value, frame.quote);
-  }
-  if (state.inComment) {
-    return value.replace(/[\r\n]+/g, " ");
-  }
-  if (state.activeHeredoc !== null) {
-    return escapeHeredocValue(value, state.activeHeredoc);
-  }
-  if (frame.quote === "single") {
-    return value.replace(/'/g, "'\"'\"'");
-  }
-  if (frame.quote === "ansiSingle") {
-    return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-  }
-  const prefix = wasEscaped ? "\\" : "";
-  if (frame.quote === "double") {
-    return `${prefix}"${shellEscape(value)}"`;
-  }
-  return `${prefix}${shellEscape(value)}`;
+  if (state.platform === "win32") return escapeWindowsCmdValue(value, state, wasEscaped);
+  if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
+  state.atWordStart = false;
+  if (frame.arithmetic !== undefined) return requireWholeNumber(value);
+  const variable = `\${${shellVariableFor(state, reference, value)}}`;
+  if (state.activeHeredoc !== null) state.lineBuffer += variable;
+  return (wasEscaped ? "\\" : "") + quoteVariable(variable, state.inComment ? "none" : frame.quote);
 }
 
-const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\r", "\n", ";", "|", "&", "(", "{"]);
-
-function parseUnquotedHeredocDelimiter(
-  text: string,
-  startCursor: number,
-): { delimiter: string; quoted: boolean; endIndex: number } | null {
-  let cursor = startCursor;
-  let escaped = false;
-  let delimiter = "";
-  while (cursor < text.length) {
-    const ch = text[cursor] ?? "";
-    if (ch === "\\") {
-      escaped = true;
-      cursor += 1;
-      if (cursor < text.length) {
-        delimiter += text[cursor] ?? "";
-        cursor += 1;
-      }
-      continue;
-    }
-    if (!/[\w-]/.test(ch)) break;
-    delimiter += ch;
-    cursor += 1;
+/** Each form has an even number of quotes, so it never changes how the shell reads the text after it. */
+function quoteVariable(variable: string, quote: ShellQuoteState): string {
+  switch (quote) {
+    case "quotedHeredoc":
+      throw new ShellParameterRefusal("Shell parameters cannot be used in a heredoc with a quoted end word, such as <<'EOF'. Remove the quotes, and put a \\ before each $, ` and \\ in the text.");
+    case "backtick":
+      throw new ShellParameterRefusal("Shell parameters cannot be used inside backticks. Use $(...) instead.");
+    case "heredoc":
+    case "double":
+      return variable;
+    case "single":
+      return `'"${variable}"'`;
+    case "ansiSingle":
+      return `'"${variable}"$'`;
+    case "none":
+      return `"${variable}"`;
   }
-  return delimiter.length > 0 ? { delimiter, quoted: escaped, endIndex: cursor } : null;
 }
 
-function parseHeredocHeader(text: string, startIndex: number): { delimiter: string; quoted: boolean; endIndex: number } | null {
-  let cursor = startIndex + 2;
-  if (text[cursor] === "<") return null;
-  if (text[cursor] === "-") cursor += 1;
-  while (cursor < text.length && (text[cursor] === " " || text[cursor] === "\t")) {
-    cursor += 1;
-  }
-  const quoteChar = text[cursor];
-  if (quoteChar === "'" || quoteChar === '"') {
-    const close = text.indexOf(quoteChar, cursor + 1);
-    if (close > cursor + 1) {
-      return { delimiter: text.slice(cursor + 1, close), quoted: true, endIndex: close + 1 };
-    }
-    return null;
-  }
-  return parseUnquotedHeredocDelimiter(text, cursor);
+const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\n", ";", "|", "&", "(", ")", "<", ">"]);
+
+/** Shells do not agree on these, or read them in ways that depend on more than quotes. */
+const SPLIT_OPERATOR = /^(?:\$(?:\\\n)+(?:[$('[{]|$)|<(?:\\\n)+<|\((?:\\\n)+\()/;
+/** Bash expands such a file name twice, and the second time it runs the commands in a value. */
+const JOINED_OUTPUT = /^>(?:\\\n)*&(?![ \t]*[\w./-]+[\s;&|()<>])/;
+const COMMENT_SIGN_IN_PATTERN = "Shell parameters cannot be used in a script with a # or << in a pattern. Put the pattern in a variable.";
+const UNCLEAR_SYNTAX: [RegExp, string][] = [
+  [/=~(?:(?!\]\]).)*(?:[\s;&|()<>]#|<<)/, COMMENT_SIGN_IN_PATTERN],
+  [/=~[^[\n]*\s\]\][^[\n]*\s\]\]/, "Shell parameters cannot be used in a script with a ]] in a pattern. Put the pattern in a variable."],
+  [/[?*+@!]\([^()\n]*\)?(?:(?<=[\s;&|()<>])#|<<)/, COMMENT_SIGN_IN_PATTERN],
+  [/(?<![\w./-])(?:declare|export|typeset)\s+-\w*f/, "Shell parameters cannot be used in a script that hands a function to another shell with declare -f or export -f. Pass the value as an argument instead."],
+];
+
+// The delimiter must end inside the text: what follows it could be a value, which the shell reads as part of it.
+const HEREDOC_HEADER =
+  /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\\\n]*"|[^ \t\n;&|<>()`'"\\$\]\u0080-\uFFFF])+)(?=[ \t\n;&|<>)])/;
+
+const CONTINUED_LINE = /(?<!\\)(?:\\\\)*\\$/;
+
+function parseHeredocHeader(text: string): { heredoc: ShellHeredoc; length: number } | null {
+  const [header, dash, word] = HEREDOC_HEADER.exec(text) ?? [];
+  if (header === undefined) return null;
+  return {
+    heredoc: {
+      delimiter: word.replace(/\\(.)|'([^']*)'|"([^"]*)"/g, "$1$2$3"),
+      quoted: /[\\'"]/.test(word),
+      stripTabs: dash === "-",
+    },
+    length: header.length,
+  };
+}
+
+/** Inside $(...), bash also ends a heredoc at a line such as `EOF)`. Other shells read on. */
+function refuseJoinedEndWord(state: ShellQuoteTracker): void {
+  const heredoc = state.activeHeredoc;
+  if (heredoc === null || heredoc.frameDepth === 1 || !state.lineBuffer.trimStart().startsWith(heredoc.delimiter)) return;
+  state.refusal = "Shell parameters cannot follow a heredoc end word and a ) on the same line. Put the ) on the next line.";
+}
+
+function openNextHeredoc(state: ShellQuoteTracker): void {
+  const next = state.pendingHeredocs.shift();
+  state.lineBuffer = "";
+  state.activeHeredoc = next === undefined ? null : { ...next, frameDepth: state.frames.length };
+  if (next !== undefined) state.frames.push({ quote: next.quoted ? "quotedHeredoc" : "heredoc", parenDepth: 0 });
 }
 
 function advanceNewlineState(state: ShellQuoteTracker): void {
-  state.inComment = false;
-  state.atWordStart = true;
-  if (state.activeHeredoc !== null) {
-    if (state.lineBuffer.trim() === state.activeHeredoc.delimiter) {
-      state.activeHeredoc = null;
-    }
-    state.lineBuffer = "";
+  if (currentShellFrame(state).arithmetic !== undefined) {
+    state.refusal = "Shell parameters cannot follow a line break inside $((...)).";
+  }
+  const heredoc = state.activeHeredoc;
+  if (heredoc !== null && !heredoc.quoted && CONTINUED_LINE.test(state.lineBuffer)) {
+    state.lineBuffer = state.lineBuffer.slice(0, -1);
     return;
   }
-  if (state.pendingHeredoc !== null) {
-    state.activeHeredoc = state.pendingHeredoc;
-    state.pendingHeredoc = null;
+  state.inComment = false;
+  state.atWordStart = true;
+  if (heredoc !== null) {
+    const line = heredoc.stripTabs ? state.lineBuffer.replace(/^\t+/, "") : state.lineBuffer;
     state.lineBuffer = "";
+    if (line !== heredoc.delimiter) return;
+    state.frames.length = heredoc.frameDepth;
   }
+  openNextHeredoc(state);
+}
+
+function openParens(state: ShellQuoteTracker, arithmetic?: "expansion"): number {
+  state.frames.push({ quote: "none", parenDepth: 0, arithmetic });
+  state.atWordStart = true;
+  return 2;
+}
+
+/** Reads the `$` forms that mean the same in unquoted text, double quotes and heredocs. */
+function tryAdvanceDollar(
+  state: ShellQuoteTracker,
+  text: string,
+  index: number,
+): number | null {
+  if (text[index] !== "$") return null;
+  const next = text[index + 1];
+  state.atWordStart = false;
+  if (next === "$") return 2;
+  if (next === "(") return openParens(state, text[index + 2] === "(" ? "expansion" : undefined);
+  if (next === "[") {
+    const closed = /^\$\[[\w\s$+*/%<>=!&|^~?:,-]*\]/.exec(text.slice(index));
+    if (closed !== null) return closed[0].length;
+    state.refusal = "Shell parameters cannot follow $[...]. Use $((...)) instead.";
+  } else if (next === undefined) {
+    state.refusal = "Shell parameters cannot directly follow a $.";
+  }
+  return null;
+}
+
+function openBackticks(state: ShellQuoteTracker): number {
+  state.atWordStart = false;
+  state.frames.push({ quote: "backtick", parenDepth: 0 });
+  return 1;
 }
 
 function tryAdvanceUnquotedSpecialPair(
@@ -267,34 +359,38 @@ function tryAdvanceUnquotedSpecialPair(
     state.atWordStart = false;
     return 2;
   }
-  if (character === "$" && next === "(") {
-    state.frames.push({ quote: "none", closingKind: "paren", parenDepth: 0 });
-    state.atWordStart = true;
-    return 2;
+  if (character === "(" && next === "(" && frame.arithmetic === undefined) {
+    state.frames.push({ quote: "none", parenDepth: 0, arithmetic: "command" });
+    return 1;
   }
-  if (character === "<" && next === "<" && state.pendingHeredoc === null) {
-    const parsed = parseHeredocHeader(text, index);
-    if (parsed !== null) {
-      state.pendingHeredoc = { delimiter: parsed.delimiter, quoted: parsed.quoted };
-      state.atWordStart = false;
-      return parsed.endIndex - index;
-    }
+  if (character !== "<" || next !== "<") return null;
+  if (frame.arithmetic === "command") {
+    state.refusal = "Shell parameters cannot follow << inside ((...)). Use $((...)) instead.";
   }
-  return null;
+  if (frame.arithmetic !== undefined) return null;
+  if (text[index + 2] === "<") return 3;
+  const parsed = parseHeredocHeader(text.slice(index));
+  if (parsed === null) {
+    state.refusal = "Shell parameters cannot follow a heredoc without a plain delimiter.";
+    return null;
+  }
+  if (state.activeHeredoc !== null) {
+    state.refusal = "Shell parameters cannot follow a heredoc inside another heredoc.";
+    return null;
+  }
+  state.pendingHeredocs.push(parsed.heredoc);
+  state.atWordStart = false;
+  return parsed.length;
 }
 
-function advanceParenDepth(state: ShellQuoteTracker, frame: ShellContextFrame, character: string): void {
-  if (frame.closingKind !== "paren") return;
-  if (character === "(") {
-    frame.parenDepth += 1;
-    return;
+function closeParen(state: ShellQuoteTracker, frame: ShellContextFrame, next: string | undefined): void {
+  if (frame.arithmetic === "expansion" && frame.parenDepth === 1 && next !== ")") {
+    state.refusal = "Shell parameters cannot follow $((...) without a second ) right after it. Put a space between the two (.";
   }
-  if (character !== ")") return;
-  if (frame.parenDepth === 0) {
-    state.frames.pop();
-  } else {
-    frame.parenDepth -= 1;
-  }
+  const closesFrame = frame.parenDepth === 0 && state.frames.length > 1;
+  if (closesFrame) state.frames.pop();
+  else frame.parenDepth = Math.max(0, frame.parenDepth - 1);
+  state.atWordStart = !closesFrame || frame.arithmetic === "command";
 }
 
 function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: number): number {
@@ -304,100 +400,111 @@ function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: numb
     advanceNewlineState(state);
     return 1;
   }
+  if (state.atWordStart && state.frames.length > 1 && /^c(?:\\\n)*a(?:\\\n)*s(?:\\\n)*e(?![\w.-])/.test(text.slice(index))) {
+    state.refusal = "Shell parameters cannot follow a case inside $(...). Put the value in a variable before it.";
+  }
+  if (JOINED_OUTPUT.test(text.slice(index))) {
+    state.refusal = "Shell parameters cannot follow >& and a file name that is not plain text. Use > file 2>&1 instead.";
+  }
   if (character === "#" && state.atWordStart) {
     state.inComment = true;
     return 1;
   }
-  if (character === "\\") {
-    state.escaped = true;
-    state.atWordStart = false;
-    return 1;
-  }
   const pairAdvance = tryAdvanceUnquotedSpecialPair(state, frame, text, index);
   if (pairAdvance !== null) return pairAdvance;
-  if (character === "`") {
-    if (frame.closingKind === "backtick") state.frames.pop();
-    else state.frames.push({ quote: "none", closingKind: "backtick", parenDepth: 0 });
-    state.atWordStart = true;
-    return 1;
-  }
   if (character === "'" || character === '"') {
     frame.quote = character === "'" ? "single" : "double";
     state.atWordStart = false;
     return 1;
   }
-  advanceParenDepth(state, frame, character);
+  if (character === ")") {
+    closeParen(state, frame, text[index + 1]);
+    return 1;
+  }
+  if (character === "(") frame.parenDepth += 1;
   state.atWordStart = WORD_BOUNDARY_CHARS.has(character);
   return 1;
 }
 
-function advanceDoubleQuotedChar(state: ShellQuoteTracker, text: string, index: number): number {
-  const frame = currentShellFrame(state);
-  const character = text[index] ?? "";
-  const next = text[index + 1] ?? "";
-  if (character === "\\") {
-    state.escaped = true;
-    return 1;
-  }
-  if (character === "$" && next === "(") {
-    state.frames.push({ quote: "none", closingKind: "paren", parenDepth: 0 });
-    state.atWordStart = true;
-    return 2;
-  }
-  if (character === "`") {
-    state.frames.push({ quote: "none", closingKind: "backtick", parenDepth: 0 });
-    state.atWordStart = true;
-    return 1;
-  }
-  if (character === '"') {
-    frame.quote = "none";
-  }
-  return 1;
-}
-
-function advanceSingleQuotedChar(
+/** Reads text where only the closing character and, except in single quotes, a backslash matter. */
+function advanceLiteralChar(
   state: ShellQuoteTracker,
   frame: ShellContextFrame,
   character: string,
 ): number {
-  if (frame.quote === "ansiSingle" && character === "\\") {
+  if (character === "\\" && frame.quote !== "single") {
     state.escaped = true;
+  } else if (frame.quote === "backtick") {
+    if (character === "`") state.frames.pop();
   } else if (character === "'") {
     frame.quote = "none";
   }
   return 1;
 }
 
-function advanceQuoteStep(state: ShellQuoteTracker, text: string, index: number): number {
-  const character = text[index] ?? "";
-  if (state.activeHeredoc !== null) {
-    if (character === "\n") advanceNewlineState(state);
-    else state.lineBuffer += character;
-    return 1;
+function advanceEscapedChar(state: ShellQuoteTracker, frame: ShellContextFrame, character: string): number {
+  state.escaped = false;
+  if (character !== "\n") state.atWordStart = false;
+  if (character === "'" && frame.quote === "ansiSingle") {
+    state.refusal = "Shell parameters cannot follow a \\' inside $'...'. Some shells end the text there. Use double quotes instead.";
   }
-  if (state.inComment) {
-    if (character === "\n") advanceNewlineState(state);
-    return 1;
-  }
-  if (state.escaped) {
-    state.escaped = false;
-    return 1;
-  }
-  const frame = currentShellFrame(state);
-  if (frame.quote === "single" || frame.quote === "ansiSingle") {
-    return advanceSingleQuotedChar(state, frame, character);
-  }
-  if (frame.quote === "double") {
-    return advanceDoubleQuotedChar(state, text, index);
-  }
-  return advanceUnquotedChar(state, text, index);
+  return 1;
 }
 
-function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): void {
+function advanceQuoteStep(state: ShellQuoteTracker, text: string, index: number): number {
+  const character = text[index] ?? "";
+  if (character === "\n" && (state.activeHeredoc !== null || state.inComment)) {
+    state.escaped = false;
+    advanceNewlineState(state);
+    return 1;
+  }
+  if (state.inComment) return 1;
+  const frame = currentShellFrame(state);
+  if (state.escaped) return advanceEscapedChar(state, frame, character);
+  if (frame.quote === "quotedHeredoc") return 1;
+  if (frame.quote === "single" || frame.quote === "ansiSingle" || frame.quote === "backtick") {
+    return advanceLiteralChar(state, frame, character);
+  }
+  if (character === "\\") {
+    state.escaped = true;
+    return 1;
+  }
+  if (SPLIT_OPERATOR.test(text.slice(index))) {
+    state.refusal = "Shell parameters cannot follow an operator that is split by a line break.";
+  }
+  const dollarAdvance = tryAdvanceDollar(state, text, index);
+  if (dollarAdvance !== null) return dollarAdvance;
+  if (character === "`") return openBackticks(state);
+  if (frame.quote === "none") return advanceUnquotedChar(state, text, index);
+  if (character === '"' && frame.quote === "double") frame.quote = "none";
+  return 1;
+}
+
+/** Cmd.exe reads only double quotes and `^`, and each line starts outside quotes. */
+function advanceCmdQuotes(state: ShellQuoteTracker, text: string): void {
+  const frame = currentShellFrame(state);
+  for (const character of text) {
+    const isDouble = frame.quote === "double";
+    if (character === "\n") frame.quote = "none";
+    else if (character === '"' && !state.escaped) frame.quote = isDouble ? "none" : "double";
+    state.escaped = character === "^" && !state.escaped && !isDouble;
+  }
+}
+
+function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
+  if (state.platform === "win32") {
+    advanceCmdQuotes(state, text);
+    return text;
+  }
   let index = 0;
   while (index < text.length) {
+    const start = index;
     index += advanceQuoteStep(state, text, index);
+    const consumed = text.slice(start, index);
+    if (state.activeHeredoc !== null && consumed !== "\n") state.lineBuffer += consumed;
+    if (consumed === ")") refuseJoinedEndWord(state);
   }
+  return text;
 }
 
 function isLegacyParameterKey(value: string): boolean {
@@ -491,13 +598,12 @@ export class TemplateResolver {
         }
       }
       if (shellQuote && lookup.raw !== true && !hasSecurePlaceholder) {
-        return shellQuoteForContext(rawValue, quoteTracker, shellPlatform);
+        return shellQuoteForContext(rawValue, reference, quoteTracker);
       }
-      quoteTracker.escaped = false;
-      return rawValue;
+      return shellQuote ? advanceQuoteStateOverText(quoteTracker, rawValue) : rawValue;
     };
 
-    const value = this.resolveTemplateSinglePass(template, replaceLookup);
+    const value = this.resolveTemplateSinglePass(template, replaceLookup, shellQuote ? shellPlatform : null);
 
     const warnings = missing.map(
       (reference) => `Missing template value: ${reference}`,
@@ -524,6 +630,7 @@ export class TemplateResolver {
       lookup: LookupResult,
       quoteTracker: ShellQuoteTracker,
     ) => string,
+    addText: (text: string) => string,
   ): string {
     if (kind === "legacy") {
       const isValid =
@@ -537,8 +644,7 @@ export class TemplateResolver {
           quoteState,
         );
       }
-      advanceQuoteStateOverText(quoteState, match);
-      return match;
+      return addText(match);
     }
 
     if (isExecutionContextReference(reference)) {
@@ -550,8 +656,7 @@ export class TemplateResolver {
       );
     }
 
-    advanceQuoteStateOverText(quoteState, match);
-    return match;
+    return addText(match);
   }
 
   private resolveTemplateSinglePass(
@@ -562,27 +667,25 @@ export class TemplateResolver {
       lookup: LookupResult,
       quoteTracker: ShellQuoteTracker,
     ) => string,
+    shell: "posix" | "win32" | null,
   ): string {
-    const quoteState = createShellQuoteTracker();
+    const quoteState = createShellQuoteTracker(shell ?? "posix", template);
+    const addText = (text: string) => (shell === null ? text : advanceQuoteStateOverText(quoteState, text));
     let result = "";
     let cursor = 0;
 
     while (cursor < template.length) {
       const next = findNextTemplateDelimiter(template, cursor);
       if (next === null) {
-        result += template.slice(cursor);
+        result += addText(template.slice(cursor));
         break;
       }
 
-      const prefix = template.slice(cursor, next.start);
-      result += prefix;
-      advanceQuoteStateOverText(quoteState, prefix);
+      result += addText(template.slice(cursor, next.start));
 
       const end = template.indexOf(next.closing, next.start + 2);
       if (end < 0) {
-        const opener = template.slice(next.start, next.start + 2);
-        result += opener;
-        advanceQuoteStateOverText(quoteState, opener);
+        result += addText(template.slice(next.start, next.start + 2));
         cursor = next.start + 2;
         continue;
       }
@@ -590,18 +693,22 @@ export class TemplateResolver {
       const tokenEnd = end + next.closing.length;
       const match = template.slice(next.start, tokenEnd);
       const reference = template.slice(next.start + 2, end).trim();
+      quoteState.placeholder = { start: next.start, end: tokenEnd };
       result += this.resolveMatchedToken(
         next.kind,
         match,
         reference,
         quoteState,
         replaceLookup,
+        addText,
       );
 
       cursor = tokenEnd;
     }
 
-    return result;
+    requireNoIndexCommand(quoteState);
+    const assignments = [...quoteState.variables.values()].map(({ name, value }) => `${name}=${shellEscape(value)}\n`);
+    return assignments.join("") + result;
   }
 
   resolveRequired(

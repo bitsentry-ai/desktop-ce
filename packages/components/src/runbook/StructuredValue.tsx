@@ -210,7 +210,7 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   );
 }
 
-function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number; limit?: number }) {
+function ObjectRows({ value, depth, limit, labelPrefix }: { value: JsonObject; depth: number; limit?: number; labelPrefix?: string }) {
   const { t } = useTranslation();
   const entries = Object.entries(value);
   const markName = useContext(NameMarkerContext) ?? createNameMarker();
@@ -226,7 +226,7 @@ function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number;
           return (
             <div key={key} className="contents">
               <dt className="max-w-[11rem] truncate text-muted-foreground" title={name}>
-                {readableKey(name)}
+                {labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) })}
               </dt>
               <dd className="m-0 min-w-0 text-foreground">
                 <FieldValue value={field} depth={depth} />
@@ -253,9 +253,10 @@ function ObjectRows({ value, depth, limit }: { value: JsonObject; depth: number;
 /**
  * Any JSON value as something a person can read, never as raw JSON: an object as labelled rows (nested objects
  * indented under their label), a list of records as a table, a list of plain values as a comma list, and a single
- * value as text. `limit` shows that many top-level fields first, with the rest one click away.
+ * value as text. `limit` shows that many top-level fields first, with the rest one click away. `labelPrefix` names the
+ * translation keys of the top-level labels; a field without a translation keeps its readable key.
  */
-export function StructuredValue({ value, depth = 0, limit }: { value: unknown; depth?: number; limit?: number }) {
+export function StructuredValue({ value, depth = 0, limit, labelPrefix }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string }) {
   const shared = useContext(NameMarkerContext);
   let content = (
     <span className="text-[13px] leading-5">
@@ -263,7 +264,7 @@ export function StructuredValue({ value, depth = 0, limit }: { value: unknown; d
     </span>
   );
   if (Array.isArray(value)) content = <ListValue items={value} depth={depth} />;
-  else if (isObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} />;
+  else if (isObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} />;
   if (shared !== null) return content;
   return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }

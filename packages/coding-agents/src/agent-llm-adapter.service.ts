@@ -24,9 +24,7 @@ import { answerCutError, asRecord } from '@bitsentry-ce/agent-providers'
 import { codingAgentsLogger as log } from './logger.js'
 import {
   getCatalogModel,
-  getCatalogModelIds,
   getModelContextWindowLimit,
-  resolveCatalogModel,
 } from '@bitsentry-ce/core/features/llm/modelCatalog'
 import { ProviderReplyError, redactError } from '@bitsentry-ce/agent-providers/process'
 import { PROVIDER_PRIORITY } from '@bitsentry-ce/components/desktop/codingAgentPriority'
@@ -56,23 +54,6 @@ const CLI_PROVIDER_RESOLUTION_ORDER: readonly LlmProviderKey[] = [
   'opencode',
   'antigravity',
 ]
-
-let cliProvidersByModelId: Map<string, LlmProviderKey[]> | undefined
-
-function getCliProvidersByModelId(): Map<string, LlmProviderKey[]> {
-  if (cliProvidersByModelId === undefined) {
-    cliProvidersByModelId = new Map()
-    for (const providerKey of CLI_PROVIDER_RESOLUTION_ORDER) {
-      for (const modelId of getCatalogModelIds(providerKey)) {
-        const key = modelId.trim().toLowerCase()
-        const providers = cliProvidersByModelId.get(key) ?? []
-        providers.push(providerKey)
-        cliProvidersByModelId.set(key, providers)
-      }
-    }
-  }
-  return cliProvidersByModelId
-}
 
 export type AgentLlmSettingsStore = {
   setting: {
@@ -896,29 +877,9 @@ export class AgentLlmAdapterService {
   /**
    * The provider used when a caller does not name one. Runbook actions read
    * this so a provider-less action runs on the same provider as everything else.
-   *
-   * When the caller has a model, the model identifies the provider first:
-   * sending another provider's model to the default (for example
-   * claude-sonnet-5 to codex) is always a hard 400 from the CLI.
    */
-  async getDefaultProviderKey(model?: string): Promise<LlmProviderKey | null> {
-    const defaultProvider = await this.getProvider()
-    const normalizedModel = model?.trim().toLowerCase() ?? ''
-    if (normalizedModel.length === 0) return defaultProvider
-
-    const matches = getCliProvidersByModelId().get(normalizedModel)
-    const catalogMatch = resolveCatalogModel(normalizedModel)
-    if (catalogMatch !== undefined) {
-      // Keep provider-less legacy CLI actions on a compatible configured CLI
-      // provider when one exists, but never route a remote catalog model to a
-      // CLI just because that CLI happens to advertise the same ID.
-      if (defaultProvider !== null && CLI_PROVIDER_RESOLUTION_ORDER.includes(defaultProvider) && matches && matches.length > 0) {
-        return matches[0]
-      }
-      return catalogMatch.providerKey
-    }
-    if (matches === undefined) return defaultProvider
-    return defaultProvider !== null && matches.includes(defaultProvider) ? defaultProvider : matches[0]
+  async getDefaultProviderKey(): Promise<LlmProviderKey | null> {
+    return await this.getProvider()
   }
 
   async chatWithTools(input: ChatWithToolsInput): Promise<ChatResponse> {

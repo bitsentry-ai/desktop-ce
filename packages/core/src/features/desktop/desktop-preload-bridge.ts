@@ -198,12 +198,6 @@ function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
     getProviders: () => bridge.invoke<LlmProviderMap>('bitsentry:llm:getProviders'),
     saveProvider: (providerKey: string, config: JsonObject) =>
       bridge.invoke<{ ok: boolean }>('bitsentry:llm:saveProvider', providerKey, config),
-    listModels: (providerKey: string, config: { apiKey?: string; baseUrl?: string }) =>
-      bridge.invoke<{ providerKey: string; models: string[]; count: number; fetchedAt: string }>(
-        'bitsentry:llm:listModels',
-        providerKey,
-        config,
-      ),
     local: {
       getSettings: () => bridge.invoke<LocalLlmSettings>('bitsentry:llm:local:getSettings'),
       saveSettings: (patch: JsonInputObject) =>
@@ -222,6 +216,12 @@ function createCommonLlmBridge(bridge: DesktopPreloadBridgePort) {
 
 function createManagedLlmBridge(bridge: DesktopPreloadBridgePort) {
   return {
+    listModels: (providerKey: string, config: { apiKey?: string; baseUrl?: string }) =>
+      bridge.invoke<{ providerKey: string; models: string[]; count: number; fetchedAt: string }>(
+        'bitsentry:llm:listModels',
+        providerKey,
+        config,
+      ),
     ping: (
       providerKey: string,
       config: { apiKey?: string; baseUrl?: string; model?: string; requestId?: string },
