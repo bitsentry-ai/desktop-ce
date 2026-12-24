@@ -184,6 +184,9 @@ describe('the ticket actions view', () => {
     }
     expect(markHiddenCharacters('\u26A0\uFE0F\uFE0F\u200Da')).toBe('\u26A0\uFE0F\uFFFD\uFFFDa')
     expect(markHiddenCharacters('1\uFE0F2\u20E3')).toBe('1\uFFFD2\u20E3')
+    expect(markHiddenCharacters('OK \u2705\u200D')).toBe('OK \u2705\uFFFD')
+    expect(markHiddenCharacters('\u2705\uFE0F\uFE0F')).toBe('\u2705\uFE0F\uFFFD')
+    expect(markHiddenCharacters('\u{1F469}\u200D\u{1F4BB}\u200D')).toBe('\u{1F469}\u200D\u{1F4BB}\uFFFD')
     expect(markHiddenCharacters(undefined)).toBeUndefined()
   })
 
