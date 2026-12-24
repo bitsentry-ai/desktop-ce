@@ -95,8 +95,6 @@ const COALESCED_EVENT_TYPES = new Set<AgentEventData['type']>([
   'activity',
   'thinking_delta',
 ])
-const NO_LLM_PROVIDER_CONFIGURED_MESSAGE =
-  'No LLM provider configured. Please configure a provider in Settings.'
 const RETAINED_COMPLETED_SESSIONS = 20
 const MAX_RESTORED_TOOL_OUTPUT_CHARS = 2_000
 const MAX_RESTORED_TURN_TOOL_CHARS = 8_000
@@ -2698,7 +2696,6 @@ export class AgentRuntimeService {
         type: 'error',
         timestamp: new Date().toISOString(),
         message,
-        code: message === NO_LLM_PROVIDER_CONFIGURED_MESSAGE ? 'NO_LLM_PROVIDER_CONFIGURED' : undefined,
       })
     } finally {
       this.clearSessionTimeout(session)

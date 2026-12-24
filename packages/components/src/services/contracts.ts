@@ -1180,7 +1180,6 @@ export type AgentEvent =
   | {
       type: "error";
       message: string;
-      code?: "NO_LLM_PROVIDER_CONFIGURED";
       level?: "error" | "warning";
       timestamp: string;
     };
@@ -1479,7 +1478,7 @@ export interface LLMProviderServicePort {
 
   /**
    * Delete a provider configuration.
-   * Admin only. Cannot delete primary provider.
+   * Admin only. No other provider becomes primary when the primary is deleted.
    */
   deleteProvider(providerId: string): Promise<{ deleted: boolean }>;
 }

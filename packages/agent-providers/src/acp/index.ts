@@ -39,7 +39,6 @@ export {
 } from './policy.js'
 export {
   AcpSessionRuntime,
-  describeAcpFailureStopReason,
   type AcpPromptOptions,
   type AcpSessionRuntimeOptions,
   type AcpStartSessionOptions,

@@ -1,7 +1,6 @@
 import type { JsonInputObject } from '../json.types'
 import type {
   AgentIteration,
-  AgentErrorCode,
   AgentActivityPhase,
   AgentSessionState,
   AgentThreadSnapshot,
@@ -62,7 +61,6 @@ export type RuntimeProjectionEvent =
       type: "error";
       timestamp: string;
       message: string;
-      code?: AgentErrorCode;
       level?: "error" | "warning";
     };
 
@@ -649,7 +647,6 @@ export function reduceAgentThreadSnapshot(
           status: "error",
           activity: undefined,
           errorMsg: event.message,
-          errorCode: event.code,
           activeIterationId: null,
           iterations: message.iterations.map((iteration) => {
             if (iteration.id !== message.activeIterationId) {

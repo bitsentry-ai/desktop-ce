@@ -8,7 +8,7 @@ import type {
   AgentServicePort,
   AgentStartRequest,
 } from "../../services/contracts";
-import { CODING_AGENT_PRIORITY } from "../../desktop/codingAgentPriority";
+import { PROVIDER_PRIORITY } from "../../desktop/codingAgentPriority";
 import { asRecord, getString, shouldAutoTitleIncident } from "./incidentNormalize";
 import type { IncidentAgentRequestBase, IncidentThread } from "./types";
 
@@ -74,16 +74,7 @@ export function resolveIncidentTitle(incident: IncidentThread | null | undefined
 export function listConfiguredProviderKeys(
   savedProviders: Record<string, SavedProviderConfig>,
 ): ModelCatalogProviderKey[] {
-  const orderedKeys: ModelCatalogProviderKey[] = [
-    ...CODING_AGENT_PRIORITY,
-    "openai",
-    "anthropic",
-    "gemini",
-    "groq",
-    "kilocode",
-    "openrouter",
-  ];
-  return orderedKeys.filter((providerKey) => {
+  return PROVIDER_PRIORITY.filter((providerKey) => {
     const provider = savedProviders[providerKey];
     if (provider === undefined) return false;
     if (!provider.isSelectable) return false;

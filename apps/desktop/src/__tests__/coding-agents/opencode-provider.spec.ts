@@ -630,9 +630,10 @@ describe('executeOpenCode', () => {
     child.emit('exit', 1)
     child.emit('close', 1)
 
-    await expect(resultPromise).rejects.toThrow(
-      'OpenCode exited with code 1: model opencode/missing-model is not available (ref: err_model_missing)\nOpenCode logs:',
-    )
+    await expect(resultPromise).rejects.toMatchObject({
+      name: 'ProviderReplyError',
+      message: expect.stringContaining('OpenCode exited with code 1: model opencode/missing-model is not available (ref: err_model_missing)\nOpenCode logs:'),
+    })
   })
 
   it.each([

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { MarkdownContent } from "../markdown";
 import { cn } from "../lib/utils";
+import { translateAgentError } from "../lib/translate-agent-error";
 import { formatJsonBlockForDisplay } from "../lib/jsonDisplay";
 import { StructuredOutputDisplay } from "../runbook/StructuredOutputDisplay";
 import { StepOutputTruncationNotice } from "../runbook/StepOutputTruncationNotice";
@@ -780,7 +781,7 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
   const selectedInput = formatJsonBlockForDisplay(
     stepInputForDisplay(selectedStep?.input, artifact?.execution?.parameterValues),
   );
-  const selectedOutput = selectedStep === null ? finalOutput(artifact?.execution ?? null) : (selectedStep.output ?? selectedStep.error ?? "");
+  const selectedOutput = selectedStep === null ? finalOutput(artifact?.execution ?? null) : (selectedStep.output ?? translateAgentError(selectedStep.error ?? "", t));
 
   if (artifact === null) {
     return (
@@ -844,7 +845,7 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
                   <div className="mt-1 text-xs text-muted-foreground">{providerSummary}</div>
                 )}
                 {step.error !== undefined && step.error.length > 0 && (
-                  <div className="mt-2 text-xs text-destructive">{step.error}</div>
+                  <div className="mt-2 text-xs text-destructive">{translateAgentError(step.error, t)}</div>
                 )}
                 {isActive && (step.error === undefined || step.error.length === 0) && outputPreview.length > 0 && (
                   <div className="mt-2 line-clamp-4 text-xs text-muted-foreground">{outputPreview}</div>

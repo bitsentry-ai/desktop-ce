@@ -13,6 +13,7 @@ import { terminateProcessTree } from '../process/local-process.js'
 import { createAssistantTextJoiner } from '../create-assistant-text-joiner.js'
 import { createCodingAgentsProcessEnv } from '../process/process-env.js'
 import { createProcessPool } from '../process/process-pool.js'
+import { ProviderReplyError } from '../process/provider-reply-error.js'
 import { sanitizeStderrTail } from '../process/stderr.js'
 import {
   asFiniteNumber,
@@ -385,10 +386,7 @@ function getOpenCodeFailureDetail(state: OpenCodeExecutionState): string {
   const dataHome = process.env.XDG_DATA_HOME ?? defaultOpenCodeDataHome()
   const logHint = `OpenCode logs: ${path.join(dataHome, 'opencode', 'log')}`
 
-  if (state.jsonErrorMessage !== undefined) return `${state.jsonErrorMessage}\n${logHint}`
-  const stderrDetail = sanitizeStderrTail(state.stderr)
-  if (stderrDetail.length > 0) return `${stderrDetail}\n${logHint}`
-  return `unknown error\n${logHint}`
+  return `${state.jsonErrorMessage ?? 'unknown error'}\n${logHint}`
 }
 
 function finalizeOpenCodeResult(
@@ -411,7 +409,8 @@ function finalizeOpenCodeResult(
     options.onDelta?.({ type: 'status', status: 'failed' })
     let failure = `OpenCode exited with code ${String(exitCode)}`
     if (exitCode === 0) failure = 'OpenCode reported an error'
-    throw new Error(`${failure}: ${getOpenCodeFailureDetail(state)}`)
+    const FailureError = state.jsonErrorMessage === undefined ? Error : ProviderReplyError
+    throw new FailureError(`${failure}: ${getOpenCodeFailureDetail(state)}`)
   }
 
   if (state.output.trim().length === 0 && state.parsedJsonLineCount === 0 && state.sawStdout) {
@@ -565,7 +564,8 @@ function waitForOpenCodeServer(child: OpenCodeChildProcess): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const fail = (reason: string): void => {
       clearTimeout(timer)
-      reject(new Error(`OpenCode server ${reason}: ${output.trim() || 'no output'}`))
+      const FailureError = output.trim() === '' ? Error : ProviderReplyError
+      reject(new FailureError(`OpenCode server ${reason}: ${output.trim() || 'no output'}`))
     }
     const timer = setTimeout(() => {
       fail('did not start in time')

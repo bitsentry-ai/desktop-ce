@@ -272,7 +272,7 @@ describe('OpenCode 2 turn outcomes', () => {
           if (delta.type === 'status' && delta.status !== undefined) statuses.push(delta.status)
         },
       })
-      await expect(turn).rejects.toThrow('OpenCode Go requires an API key')
+      await expect(turn).rejects.toMatchObject({ name: 'ProviderReplyError', message: expect.stringContaining('OpenCode Go requires an API key') })
       expect(statuses).toEqual(['started', 'failed'])
     } finally {
       await server.close()

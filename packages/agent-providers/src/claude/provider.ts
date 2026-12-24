@@ -6,6 +6,7 @@ import readline from 'readline'
 import { z } from 'zod'
 import { agentProvidersLogger as log } from '../logger.js'
 import { getAgentProcessRuntime } from '../process/process-runtime.js'
+import { ProviderReplyError } from '../process/provider-reply-error.js'
 import { terminateProcessTree, waitForProcessExit } from '../process/local-process.js'
 import { createClaudeCodeSubscriptionEnv } from '../process/process-env.js'
 import { createAssistantTextJoiner, type AssistantTextJoiner } from '../create-assistant-text-joiner.js'
@@ -414,6 +415,8 @@ function handleAssistantMessage(
   debug: ProviderDebugRecorder | undefined,
   onDelta: ClaudeCodeExecutionOptions['onDelta'],
 ): void {
+  // Claude Code writes a failed API call as an answer. The result message that follows fails the turn.
+  if (asString(msg.error) !== undefined) return
   const innerMessage = asRecord(msg.message)
   const content = innerMessage?.content
   if (Array.isArray(content)) {
@@ -569,10 +572,8 @@ function handleResultMessage(
   if (subtype === 'success') {
     // T3 Code finding: Claude CLI can emit subtype 'success' with `terminal_reason: 'api_error'` or `is_error: true`.
     if (terminalReason === 'api_error' || msg.is_error === true) {
-      const detail = extractResultErrorDetail(msg)
-      log.warn('[claude-code-provider] Query ended with terminal API error:', detail)
       onDelta?.({ type: 'status', status: 'failed' })
-      throw new Error(`Claude Code error (${terminalReason ?? 'api_error'}): ${detail}`)
+      throw new ProviderReplyError(`Claude Code error (${terminalReason ?? 'api_error'}): ${extractResultErrorDetail(msg)}`)
     }
     const resultOutput = asString(msg.result)
     if (resultOutput !== undefined && resultOutput.length > 0 && state.output.length === 0) {
@@ -585,10 +586,9 @@ function handleResultMessage(
   }
 
   if (subtype !== undefined && subtype.startsWith('error')) {
-    const errorMsg = extractResultErrorDetail(msg)
-    log.warn('[claude-code-provider] Query error:', subtype, errorMsg)
     onDelta?.({ type: 'status', status: 'failed' })
-    throw new Error(`Claude Code error (${subtype}): ${errorMsg}`)
+    const FailureError = subtype === 'error_max_turns' ? Error : ProviderReplyError
+    throw new FailureError(`Claude Code error (${subtype}): ${extractResultErrorDetail(msg)}`)
   }
 }
 
@@ -794,7 +794,7 @@ function handleClaudeExecutionFailure(
   ) {
     log.warn('[claude-code-provider] denied restricted tool attempt', { error: message })
     options.onDelta?.({ type: 'status', status: 'failed' })
-    throw new Error(options.restrictedToolDeniedMessage, { cause: err })
+    throw new Error(options.restrictedToolDeniedMessage)
   }
 
   log.error('[claude-code-provider] Stream error:', err)

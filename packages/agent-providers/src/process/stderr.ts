@@ -83,7 +83,7 @@ const SECRET_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> =
   },
   // A key that a provider refused and repeats, for example "Incorrect API key provided: abc123".
   {
-    pattern: /(?<![a-z])(api[ _-]?key(?: provided)?\s*[=:]\s*["']?)(?=[^\s'",;&]*\d)[^\s'",;&]{7,}[^\s'",;&.]/gi,
+    pattern: /(?<![a-z])(api[ _-]?key(?: provided)?\s*[=:]\s*[\\"']*)(?=[^\s\\'",;&]*(?:[\d*]|\.\.))[^\s\\'",;&]{5,}[^\s\\'",;&.]/gi,
     replacement: '$1[REDACTED]',
   },
   // Well-known API key prefixes (Anthropic, OpenAI, Google, Groq, xAI).

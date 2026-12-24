@@ -7,6 +7,7 @@ import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useCallback, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
+import { translateAgentError } from "../lib/translate-agent-error";
 import { useAuthSession, useRunbooksService } from "../services/hooks";
 import { useBitsentryServices, useRunbookPermissions } from "../services/context";
 import { getDesktopApi, type DesktopBitsentryApi, type DesktopUpdaterState } from "../services/desktop-api";
@@ -109,7 +110,6 @@ const ACCORDION_PAGES = [
 ];
 const SHOWN_INCIDENT_LIMIT = 5;
 const UPDATE_ISLAND_DEBUG_STORAGE_KEY = "bitsentry_debug_update_island";
-const NO_LLM_PROVIDER_CONFIGURED_MESSAGE = "No LLM provider configured. Please configure a provider in Settings.";
 
 const INCIDENT_STATUS_LABEL_KEYS: Record<IncidentNavStatus, string> = {
   working: "navigation.navbar.incidentStatus.working",
@@ -339,10 +339,7 @@ function formatIncidentPreview(
   if (typeof value !== "string") return undefined;
   const normalized = customerReportDisplayText(value).replace(/\s+/g, " ").trim();
   if (normalized.length === 0) return undefined;
-  if (normalized.replace(/^Error:\s*/i, "").trim() === NO_LLM_PROVIDER_CONFIGURED_MESSAGE) {
-    return t("common.incidents.noLlmProviderConfigured");
-  }
-  return normalized;
+  return translateAgentError(normalized, t);
 }
 
 /** What a sidebar list says when it has no rows: nothing yet, or that it could not be loaded. */

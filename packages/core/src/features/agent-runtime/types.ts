@@ -49,7 +49,12 @@ type AgentEventType =
   | 'error'            // Agent-level error
   | 'queue_updated'    // Queued follow-ups, the queue hold or steerability changed
 
-export type AgentErrorCode = 'NO_LLM_PROVIDER_CONFIGURED'
+export const NO_LLM_PROVIDER_CONFIGURED_MESSAGE =
+  'No LLM provider configured. Please configure a provider in Settings.'
+
+/** What a person reads when an AI provider refuses or fails a request. The provider's own reply only goes to the log. */
+export const AI_PROVIDER_FAILED =
+  'The AI provider refused or could not complete this request. Try again. If it still fails, check the provider in Settings, including its sign-in or API key, model and spending limit.'
 
 /**
  * Base agent event structure.
@@ -248,7 +253,6 @@ export type ChatMessage =
       status: 'thinking' | 'streaming' | 'done' | 'error' | 'cancelled'
       activity?: AgentActivityPhase
       errorMsg?: string
-      errorCode?: AgentErrorCode
     }
 
 /**
@@ -341,7 +345,6 @@ interface CancelledEvent extends AgentEvent {
 interface AgentErrorEvent extends AgentEvent {
   type: 'error'
   message: string
-  code?: AgentErrorCode
   level?: 'error' | 'warning'
 }
 

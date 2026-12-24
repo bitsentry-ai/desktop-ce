@@ -1,3 +1,5 @@
+import { ProviderReplyError } from '../process/provider-reply-error.js'
+
 export const ACP_ERROR_CODES = {
   PARSE_ERROR: -32700,
   INVALID_REQUEST: -32600,
@@ -10,7 +12,7 @@ export const ACP_ERROR_CODES = {
 
 const AUTH_FAILURE_DETAIL_PATTERN = /\b(authenticat\w*|credentials?|log[\s-]?in)\b/i
 
-export class AcpRequestError extends Error {
+export class AcpRequestError extends ProviderReplyError {
   readonly code: number
   readonly data: unknown
   readonly method: string

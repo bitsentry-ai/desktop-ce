@@ -38,6 +38,7 @@ import { formatReceivedAt, intakeQuestionTitle } from "./customerReport";
 import { useCustomerReportIntakeChat } from "./useCustomerReportIntake";
 import { getProviderLogo } from "./ProviderLogos";
 import { cn } from "../lib/utils";
+import { translateAgentError } from "../lib/translate-agent-error";
 
 type AgentMessage = Extract<ChatMessage, { kind: "agent" }>;
 type UserMessage = Extract<ChatMessage, { kind: "user" }>;
@@ -401,7 +402,7 @@ export const ChatBubble = memo(function ChatBubble({
   let errorStatusContent: ReactNode = null;
   if (msg.status === "error" || msg.status === "cancelled") {
     let statusText = t("common.incidents.errorWithMessage", {
-      message: msg.errorMsg,
+      message: translateAgentError(msg.errorMsg ?? "", t),
     });
     if (msg.status === "cancelled") {
       statusText = t("common.incidents.sessionCancelled");
