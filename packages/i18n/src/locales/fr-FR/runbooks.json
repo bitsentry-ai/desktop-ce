@@ -119,6 +119,7 @@
   "runbooks.runbook.model": "Modèle",
   "runbooks.runbook.multilineMode": "Mode multiligne",
   "runbooks.runbook.newRunbook": "Nouveau runbook",
+  "runbooks.runbook.defaultTitle": "Nouveau runbook",
   "runbooks.runbook.noActionsYetTitle": "Aucune action pour l'instant",
   "runbooks.runbook.noActionsYetDescription": "Ajoutez une première action pour commencer à construire ce runbook.",
   "runbooks.runbook.noCommandSet": "Aucune commande définie",

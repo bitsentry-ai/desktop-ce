@@ -26,30 +26,30 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 },
                 {
                   "value": "xhigh",
-                  "label": "Extra High",
-                  "shortLabel": "xHigh"
+                  "label": "common.traitsDropdown.reasoningExtraHigh",
+                  "shortLabel": "common.traitsDropdown.reasoningExtraHighShort"
                 },
                 {
                   "value": "max",
-                  "label": "Max"
+                  "label": "common.traitsDropdown.reasoningMax"
                 }
               ]
             }
@@ -74,21 +74,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -113,21 +113,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -152,21 +152,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -190,21 +190,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -229,21 +229,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -268,21 +268,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -307,21 +307,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -345,21 +345,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -383,21 +383,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -424,34 +424,34 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "none",
-                  "label": "None"
+                  "label": "common.traitsDropdown.reasoningNone"
                 },
                 {
                   "value": "minimal",
-                  "label": "Minimal"
+                  "label": "common.traitsDropdown.reasoningMinimal"
                 },
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium"
+                  "label": "common.traitsDropdown.reasoningMedium"
                 },
                 {
                   "value": "high",
-                  "label": "High",
+                  "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
                 },
                 {
                   "value": "xhigh",
-                  "label": "Extra High",
-                  "shortLabel": "xHigh"
+                  "label": "common.traitsDropdown.reasoningExtraHigh",
+                  "shortLabel": "common.traitsDropdown.reasoningExtraHighShort"
                 }
               ]
             }
@@ -475,21 +475,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -513,21 +513,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -551,21 +551,21 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium",
+                  "label": "common.traitsDropdown.reasoningMedium",
                   "isDefault": true
                 },
                 {
                   "value": "high",
-                  "label": "High"
+                  "label": "common.traitsDropdown.reasoningHigh"
                 }
               ]
             }
@@ -704,25 +704,25 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium"
+                  "label": "common.traitsDropdown.reasoningMedium"
                 },
                 {
                   "value": "high",
-                  "label": "High",
+                  "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
                 },
                 {
                   "value": "max",
-                  "label": "Max"
+                  "label": "common.traitsDropdown.reasoningMax"
                 }
               ]
             }
@@ -745,13 +745,13 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "max", "label": "Max" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "max", "label": "common.traitsDropdown.reasoningMax" }
               ]
             }
           ]
@@ -773,13 +773,13 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "max", "label": "Max" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "max", "label": "common.traitsDropdown.reasoningMax" }
               ]
             }
           ]
@@ -801,13 +801,13 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "max", "label": "Max" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "max", "label": "common.traitsDropdown.reasoningMax" }
               ]
             }
           ]
@@ -829,13 +829,13 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "max", "label": "Max" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "max", "label": "common.traitsDropdown.reasoningMax" }
               ]
             }
           ]
@@ -853,25 +853,25 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium"
+                  "label": "common.traitsDropdown.reasoningMedium"
                 },
                 {
                   "value": "high",
-                  "label": "High",
+                  "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
                 },
                 {
                   "value": "max",
-                  "label": "Max"
+                  "label": "common.traitsDropdown.reasoningMax"
                 }
               ]
             }
@@ -890,25 +890,25 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium"
+                  "label": "common.traitsDropdown.reasoningMedium"
                 },
                 {
                   "value": "high",
-                  "label": "High",
+                  "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
                 },
                 {
                   "value": "max",
-                  "label": "Max"
+                  "label": "common.traitsDropdown.reasoningMax"
                 }
               ]
             }
@@ -939,25 +939,25 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium"
+                  "label": "common.traitsDropdown.reasoningMedium"
                 },
                 {
                   "value": "high",
-                  "label": "High",
+                  "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
                 },
                 {
                   "value": "max",
-                  "label": "Max"
+                  "label": "common.traitsDropdown.reasoningMax"
                 }
               ]
             }
@@ -977,25 +977,25 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
                 {
                   "value": "low",
-                  "label": "Low"
+                  "label": "common.traitsDropdown.reasoningLow"
                 },
                 {
                   "value": "medium",
-                  "label": "Medium"
+                  "label": "common.traitsDropdown.reasoningMedium"
                 },
                 {
                   "value": "high",
-                  "label": "High",
+                  "label": "common.traitsDropdown.reasoningHigh",
                   "isDefault": true
                 },
                 {
                   "value": "max",
-                  "label": "Max"
+                  "label": "common.traitsDropdown.reasoningMax"
                 }
               ]
             }
@@ -1176,12 +1176,12 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium", "isDefault": true },
-                { "value": "high", "label": "High" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium", "isDefault": true },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh" }
               ]
             }
           ]
@@ -1201,12 +1201,12 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium", "isDefault": true },
-                { "value": "high", "label": "High" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium", "isDefault": true },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh" }
               ]
             }
           ]
@@ -1317,13 +1317,13 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "max", "label": "Max" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "max", "label": "common.traitsDropdown.reasoningMax" }
               ]
             }
           ]
@@ -1342,15 +1342,15 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "none", "label": "None" },
-                { "value": "minimal", "label": "Minimal" },
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "xhigh", "label": "Extra High", "shortLabel": "xHigh" }
+                { "value": "none", "label": "common.traitsDropdown.reasoningNone" },
+                { "value": "minimal", "label": "common.traitsDropdown.reasoningMinimal" },
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "xhigh", "label": "common.traitsDropdown.reasoningExtraHigh", "shortLabel": "common.traitsDropdown.reasoningExtraHighShort" }
               ]
             }
           ]
@@ -1431,15 +1431,15 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "none", "label": "None" },
-                { "value": "minimal", "label": "Minimal" },
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "xhigh", "label": "Extra High", "shortLabel": "xHigh" }
+                { "value": "none", "label": "common.traitsDropdown.reasoningNone" },
+                { "value": "minimal", "label": "common.traitsDropdown.reasoningMinimal" },
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "xhigh", "label": "common.traitsDropdown.reasoningExtraHigh", "shortLabel": "common.traitsDropdown.reasoningExtraHighShort" }
               ]
             }
           ]
@@ -1471,12 +1471,12 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Reasoning",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium", "isDefault": true },
-                { "value": "high", "label": "High" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium", "isDefault": true },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh" }
               ]
             }
           ]
@@ -1495,13 +1495,13 @@
           "composerOptions": [
             {
               "id": "effort",
-              "label": "Effort",
+              "label": "common.traitsDropdown.reasoning",
               "type": "select",
               "options": [
-                { "value": "low", "label": "Low" },
-                { "value": "medium", "label": "Medium" },
-                { "value": "high", "label": "High", "isDefault": true },
-                { "value": "max", "label": "Max" }
+                { "value": "low", "label": "common.traitsDropdown.reasoningLow" },
+                { "value": "medium", "label": "common.traitsDropdown.reasoningMedium" },
+                { "value": "high", "label": "common.traitsDropdown.reasoningHigh", "isDefault": true },
+                { "value": "max", "label": "common.traitsDropdown.reasoningMax" }
               ]
             }
           ]
@@ -1622,7 +1622,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -1676,7 +1676,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -1730,7 +1730,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -1793,7 +1793,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -1809,10 +1809,10 @@
             },
             {
               "id": "fastMode",
-              "label": "Fast mode",
+              "label": "common.traitsDropdown.fastMode",
               "type": "boolean",
               "defaultValue": false,
-              "shortLabel": "Fast"
+              "shortLabel": "common.traitsDropdown.fast"
             }
           ]
         },
@@ -1863,7 +1863,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -1926,7 +1926,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -1984,7 +1984,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -2038,7 +2038,7 @@
             },
             {
               "id": "contextWindow",
-              "label": "Context",
+              "label": "common.traitsDropdown.context",
               "type": "select",
               "options": [
                 {
@@ -2226,9 +2226,9 @@
             },
             {
               "id": "fastMode",
-              "label": "Fast Mode",
+              "label": "common.traitsDropdown.fastMode",
               "type": "boolean",
-              "shortLabel": "Fast"
+              "shortLabel": "common.traitsDropdown.fast"
             }
           ]
         },
@@ -2265,9 +2265,9 @@
             },
             {
               "id": "fastMode",
-              "label": "Fast Mode",
+              "label": "common.traitsDropdown.fastMode",
               "type": "boolean",
-              "shortLabel": "Fast"
+              "shortLabel": "common.traitsDropdown.fast"
             }
           ]
         },
@@ -2309,9 +2309,9 @@
             },
             {
               "id": "fastMode",
-              "label": "Fast Mode",
+              "label": "common.traitsDropdown.fastMode",
               "type": "boolean",
-              "shortLabel": "Fast"
+              "shortLabel": "common.traitsDropdown.fast"
             }
           ]
         },
@@ -2348,9 +2348,9 @@
             },
             {
               "id": "fastMode",
-              "label": "Fast Mode",
+              "label": "common.traitsDropdown.fastMode",
               "type": "boolean",
-              "shortLabel": "Fast"
+              "shortLabel": "common.traitsDropdown.fast"
             }
           ]
         },
@@ -2392,9 +2392,9 @@
             },
             {
               "id": "fastMode",
-              "label": "Fast Mode",
+              "label": "common.traitsDropdown.fastMode",
               "type": "boolean",
-              "shortLabel": "Fast"
+              "shortLabel": "common.traitsDropdown.fast"
             }
           ]
         },
