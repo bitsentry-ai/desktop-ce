@@ -84,7 +84,7 @@ import { IncidentComposer } from "./IncidentComposer";
 import { RunbookRunApproval } from "./RunbookRunApproval";
 import { ComposerBlockedNotice } from "../../chat/ComposerBlockedNotice";
 import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
-import { TurnStopContext } from "../../chat/turnStop";
+import { stopThread, TurnStopContext, useIsStopping } from "../../chat/turnStop";
 import { addIncidentCitation, readComposedDraft, useIncidentDraftStore } from "./incidentDraftStore";
 import { loadDesktopIncidentList } from "./incidentListPersistence";
 import { useIncidentListStore } from "./incidentListStore";
@@ -96,6 +96,22 @@ import { useIncidentProviderSelection } from "./useIncidentProviderSelection";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { FetchErrorState } from "../../runbook/results/ResultsStates";
+
+/** The session of each thread whose message is being sent, or null when the send failed. */
+const startsInFlight = new Map<string, Promise<string | null>>();
+
+function trackStart(incidentId: string, starting: Promise<{ sessionId: string }>): Promise<{ sessionId: string }> {
+  // Two messages sent during one start end up in one turn, and either can carry its session, so a stop waits for both.
+  const session = Promise.all([
+    startsInFlight.get(incidentId),
+    starting.then(({ sessionId }) => sessionId, () => null),
+  ]).then(([earlier, own]) => earlier ?? own);
+  startsInFlight.set(incidentId, session);
+  void session.finally(() => {
+    if (startsInFlight.get(incidentId) === session) startsInFlight.delete(incidentId);
+  });
+  return starting;
+}
 
 /**
  * Stops the running turn through its session; null while there is no session to cancel. A hook rather than a plain
@@ -439,7 +455,7 @@ export default function IncidentsPage({
     };
 
     try {
-      const result = await sendIncidentAgentMessage(agent, sendInput);
+      const result = await trackStart(activeId, sendIncidentAgentMessage(agent, sendInput));
       useIncidentListStore.getState().patch(activeId, { sessionId: result.sessionId });
       try {
         const snapshot = await agent.getSnapshot(result.sessionId);
@@ -536,9 +552,15 @@ export default function IncidentsPage({
   };
 
   const handleCancel = async () => {
-    if (activeSessionId === null) return;
-    await agent.cancel(activeSessionId);
+    if (activeId === null) return;
+    await stopThread(activeId, async () => {
+      // A turn exists only once its message is sent, so an early stop waits for that.
+      const starting = startsInFlight.get(activeId);
+      const sessionId = starting === undefined ? activeSessionId : await starting;
+      if (sessionId !== null) await agent.cancel(sessionId);
+    });
   };
+  const isStopping = useIsStopping(activeId);
   const stopActiveTurn = useTurnStop(activeSessionId, handleCancel);
 
   const incidentState: AgentSessionState = activeIncident?.state ?? "IDLE";
@@ -662,7 +684,8 @@ export default function IncidentsPage({
               onClick={() => {
                 void handleCancel();
               }}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-[13px] max-sm:h-11 hover:bg-muted transition-colors"
+              disabled={isStopping}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-[13px] max-sm:h-11 hover:bg-muted transition-colors disabled:opacity-50"
             >
               <X size={14} />
               {t("common.actions.cancel")}
@@ -992,6 +1015,7 @@ export default function IncidentsPage({
                   void handleCancel();
                 }}
                 isProcessing={isActiveProcessing}
+                isStopping={isStopping}
                 isBlocked={isBlocked}
                 blockedNotice={providerNotice}
                 isArchived={isArchivedIncident}

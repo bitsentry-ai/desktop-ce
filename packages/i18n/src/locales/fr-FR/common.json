@@ -463,6 +463,7 @@
   "common.incidents.composer.resumeThread": "Reprendre la conversation",
   "common.incidents.composer.steerMessage": "Orienter avec ce message",
   "common.incidents.composer.stopGeneration": "Arrêter la génération",
+  "common.incidents.composer.stopping": "Arrêt en cours…",
   "common.incidents.composer.updateQueuedMessage": "Mettre à jour le message en file",
   "common.incidents.queue.cancelEdit": "Annuler la modification du message en file",
   "common.incidents.queue.cannotSteer": "Ce modèle ne peut pas être orienté pendant qu'il travaille",

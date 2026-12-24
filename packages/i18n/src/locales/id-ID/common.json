@@ -463,6 +463,7 @@
   "common.incidents.composer.resumeThread": "Lanjutkan percakapan",
   "common.incidents.composer.steerMessage": "Arahkan dengan pesan",
   "common.incidents.composer.stopGeneration": "Hentikan pembuatan respons",
+  "common.incidents.composer.stopping": "Menghentikan…",
   "common.incidents.composer.updateQueuedMessage": "Perbarui pesan dalam antrean",
   "common.incidents.queue.cancelEdit": "Batalkan pengeditan pesan dalam antrean",
   "common.incidents.queue.cannotSteer": "Model ini tidak bisa diarahkan saat sedang bekerja",
