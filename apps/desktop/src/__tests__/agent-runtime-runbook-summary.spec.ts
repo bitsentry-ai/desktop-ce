@@ -1222,7 +1222,8 @@ describe('incident chat runbook journeys', () => {
     expect(llmAdapter.chatWithTools.mock.calls).toHaveLength(llmCallsBefore + 1)
     const kanyeMessages = getLlmCallMessages(llmAdapter, llmCallsBefore)
     expect(kanyeMessages.some((message) => message.role === 'tool')).toBe(false)
-    expect(getRequiredSystemContent(kanyeMessages, 'This was app-owned runbook runtime behavior, not an AI-requested tool call.')).toContain('- Status: running')
+    expect(getRequiredSystemContent(kanyeMessages, 'This was app-owned runbook runtime behavior, not an AI-requested tool call.'))
+      .toMatch(/<untrusted_data_\w+>\n(?:- .*\n)*- Status: running\n(?:- .*\n)*<\/untrusted_data_\w+>\n- Call get_runbook_execution once/)
   })
 
   it('lists, runs and inspects runbooks for every provider protocol and shows each result once', async () => {
@@ -1247,7 +1248,7 @@ describe('incident chat runbook journeys', () => {
       expect(finalText?.match(/Available runbooks/gi) ?? []).toHaveLength(1)
       expect(finalText).not.toContain('Completed runbook output:')
       expect(getAllAgentToolCalls(service, sessionId)).toEqual([expect.objectContaining({ toolName: 'list_runbooks', state: 'done' })])
-      expect(getRequiredToolContent(getSecondCallMessages(llmAdapter))).toContain('Internal runbook list:')
+      expect(getRequiredToolContent(getSecondCallMessages(llmAdapter))).toMatch(/Internal runbook list:\n<untrusted_data_\w+>\n- .*Investigate Sentry/)
       expect(getRequiredToolContent(getSecondCallMessages(llmAdapter))).toContain('Summarize the available runbooks for the user in clean Markdown.')
     }
 

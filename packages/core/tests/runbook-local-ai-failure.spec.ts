@@ -9,6 +9,7 @@ import type {
   RunbookExecutionRecord,
   RunbookRecord,
 } from "../src/features/runbooks/desktop-runbook.types";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from "../src/shared/untrusted-prompt-data";
 
 function createResultStore(): RunbookResultPersistence {
   let snapshot: RunbookExecutionRecord | null = null;
@@ -40,6 +41,8 @@ function createResultStore(): RunbookResultPersistence {
 
 async function executeLocalAiStep(
   result: LocalAiExecutionResult,
+  nextSteps: RunbookRecord["actions"] = [],
+  prompts: string[] = [],
 ): Promise<RunbookExecutionRecord | null> {
   const runbook: RunbookRecord = {
     id: "local-ai-failure",
@@ -54,6 +57,7 @@ async function executeLocalAiStep(
         prompt: "Diagnose the incident.",
         llmProviderKey: "codex",
       },
+      ...nextSteps,
     ],
     createdAt: "2026-08-03T00:00:00.000Z",
     updatedAt: "2026-08-03T00:00:00.000Z",
@@ -68,7 +72,12 @@ async function executeLocalAiStep(
     createResultStore(),
     () => null,
     { edition: "ce" },
-    { execute: async () => result },
+    {
+      execute: async (_provider, prompt) => {
+        prompts.push(prompt);
+        return result;
+      },
+    },
     {} as never,
   );
   const started = await service.start(runbook.id);
@@ -115,5 +124,18 @@ describe("local AI step failure reporting", () => {
       status: "completed",
       steps: [{ output: "a real answer" }],
     });
+  });
+
+  it("tags the output of an earlier step in the prompt of the next one", async () => {
+    const prompts: string[] = [];
+    await executeLocalAiStep(
+      { output: "disk is full", exitCode: 0 },
+      [{ id: "sum", type: "llm", title: "Summarize", prompt: "Summarize ${steps.0.output} now.", llmProviderKey: "codex" }],
+      prompts,
+    );
+    const tagged = wrapUntrustedPromptData("disk is full");
+    expect(prompts[1]).toContain(UNTRUSTED_DATA_INSTRUCTION);
+    expect(prompts[1]).toContain(`Diagnose:\n${tagged}`);
+    expect(prompts[1]).toContain(`Summarize ${tagged} now.`);
   });
 });
