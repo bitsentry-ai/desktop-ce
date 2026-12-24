@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { cn } from "../../lib/utils";
 import { PageHeader, PageHeaderBand } from "../../page/PageHeader";
 import type {
@@ -208,7 +209,7 @@ function RunOutcomeText({
         outcome.tone === "danger" && "text-destructive",
       )}
     >
-      {outcome.text}
+      {markHiddenCharacters(outcome.text)}
     </span>
   );
 }
@@ -283,7 +284,7 @@ function ExecutionErrorBanner({
         <p className="font-medium">
           {t("runbooks.results.failedToLoadExecution")}
         </p>
-        <p className="mt-1 break-words text-xs">{error.message}</p>
+        <p className="mt-1 break-words text-xs">{markHiddenCharacters(error.message)}</p>
       </div>
       <button
         onClick={onRetry}
@@ -309,7 +310,7 @@ function ExecutionDetailHeader({
     <PageHeaderBand width="wide">
       <PageHeader
         back={{ to: "/results", label: t("navigation.navbar.results") }}
-        title={activeResult.runbookTitle}
+        title={markHiddenCharacters(activeResult.runbookTitle)}
         status={<RunStatusLabel status={activeResult.status} />}
         actions={
           <>
@@ -350,7 +351,7 @@ function ExecutionDetailHeader({
             <>
               <span>
                 {t("runbooks.triggers.startedBy", {
-                  name: activeResult.triggerContext.sourceName,
+                  name: markHiddenCharacters(activeResult.triggerContext.sourceName),
                 })}
               </span>
               <MetaSeparator />
@@ -539,7 +540,7 @@ export function ResultsView(props: ResultsViewProps) {
   };
 
   if (hasValue(runbookFilter) && !hasValue(activeRunId)) {
-    const runbookTitle = runs[0]?.runbookTitle ?? "Runbook";
+    const runbookTitle = markHiddenCharacters(runs[0]?.runbookTitle ?? "Runbook");
     return (
       <Shell>
         <ResultsRunList

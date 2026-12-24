@@ -9,6 +9,7 @@ import { Check, Copy, WrapText } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { MarkdownContent } from "../markdown";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { HighlightedJson } from "./HighlightedJson";
 import { findRecordTable } from "./recordTable";
@@ -304,12 +305,14 @@ export function RunOutputBlock({
 }) {
   const { t } = useTranslation();
   const format = useMemo(() => detectRunOutputFormat(value), [value]);
+  const shown = useMemo(() => markHiddenCharacters(format), [format]);
   const table = useMemo(
-    () => (format.kind === "json" ? findRecordTable(format.value) : null),
-    [format],
+    () => (shown.kind === "json" ? findRecordTable(shown.value) : null),
+    [shown],
   );
+  const copyText = format.kind === "json" ? format.copyText : value.trim();
 
-  switch (format.kind) {
+  switch (shown.kind) {
     case "empty":
       return (
         <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>
@@ -319,11 +322,11 @@ export function RunOutputBlock({
         <div className={RUN_OUTPUT_BLOCK_CLASS}>
           <BlockToolbar
             label={t("common.results.formatMarkdown")}
-            copyText={format.text}
+            copyText={copyText}
           />
           <div className="px-3 pb-3 text-sm">
             <MarkdownContent
-              content={format.text}
+              content={shown.text}
               className="min-w-0 max-w-full"
             />
           </div>
@@ -332,13 +335,13 @@ export function RunOutputBlock({
     case "json":
       return (
         <div className={RUN_OUTPUT_BLOCK_CLASS}>
-          <BlockToolbar label={t("common.structured.data")} copyText={format.copyText} />
-          {format.lead.length > 0 && (
-            <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{format.lead}</p>
+          <BlockToolbar label={t("common.structured.data")} copyText={copyText} />
+          {shown.lead.length > 0 && (
+            <p className="whitespace-pre-wrap break-words px-3 pb-2 text-sm text-foreground">{shown.lead}</p>
           )}
           {table === null && (
             <div className="px-3 pb-3">
-              <StructuredValue value={format.value} />
+              <StructuredValue value={shown.value} />
             </div>
           )}
           {table !== null && <RecordTableView table={table} />}
@@ -349,9 +352,9 @@ export function RunOutputBlock({
         <MonospaceOutputBlock
           key="text"
           label={t("common.results.formatText")}
-          copyText={format.text}
+          copyText={copyText}
           lead=""
-          text={format.text}
+          text={shown.text}
           json={false}
         />
       );

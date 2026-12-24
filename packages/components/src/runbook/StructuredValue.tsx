@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { ChevronRight } from "../icons";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
 import { findRecordTable, readableKey } from "./recordTable";
@@ -198,7 +199,7 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   const { t } = useTranslation();
   if (typeof value === "string" && value.length > FOLDED_JSON_TEXT) {
     const data = parseJsonContainer(value);
-    if (data !== null) return <JsonTextValue value={data} />;
+    if (data !== null) return <JsonTextValue value={markHiddenCharacters(data)} />;
   }
   if (isScalar(value)) return <ScalarText value={value} />;
   if (depth + 1 >= MAX_DEPTH) return <span className="text-muted-foreground">{countLabel(value, t)}</span>;

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { ListGroup, SearchField } from "../../page/ListParts";
 import { groupByRecency, RECENCY_LABEL_KEY } from "../../page/group-by-recency";
 import { matchesSearch } from "../../page/matches-search";
@@ -71,7 +72,7 @@ function ResultRow({
         <RunStatusGlyph status={result.status} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-foreground">
-            {result.runbookTitle}
+            {markHiddenCharacters(result.runbookTitle)}
           </div>
           <ResultRowDetail result={result} />
         </div>
