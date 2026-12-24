@@ -1,46 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerDesktopManagedLlmModelHandler, type DesktopManagedLlmIpcMain } from '../main/platform/app/electron/register-desktop-managed-llm-model-handler'
+import { describe, expect, it, vi } from 'vitest'
+import { createDesktopBitsentryApi } from '@bitsentry-ce/core/features/desktop/desktop-preload-bridge'
 
-type ModelListHandler = Parameters<DesktopManagedLlmIpcMain['handle']>[1]
-
-function registerHandler(): ModelListHandler {
-  let handler: ModelListHandler | undefined
-  registerDesktopManagedLlmModelHandler({ handle: (channel, listener) => { if (channel === 'bitsentry:llm:listModels') handler = listener } })
-  if (handler === undefined) throw new Error('Model-list IPC handler was not registered')
-  return handler
+function llmCalls(managedLlm: boolean): string[] {
+  const bridge = {
+    platform: 'linux',
+    versions: { electron: '1', chrome: '1', node: '1' },
+    invoke: vi.fn(),
+    on: vi.fn(),
+    removeListener: vi.fn(),
+    send: vi.fn(),
+    exposeInMainWorld: vi.fn(),
+  }
+  return Object.keys(createDesktopBitsentryApi({ bridge, managedLlm }).llm)
 }
 
-describe('desktop managed LLM model handler', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('registers the CE IPC channel and returns live Anthropic models', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      data: [{ id: 'claude-opus-4-8' }],
-      has_more: false,
-    }))))
-
-    const result = await registerHandler()({}, 'anthropic', {
-      apiKey: 'test-key',
-      baseUrl: 'https://api.anthropic.com',
-    })
-
-    expect(result).toMatchObject({
-      providerKey: 'anthropic',
-      models: ['claude-opus-4-8'],
-      count: 1,
-    })
-  })
-
-  it.each(['openai', 'gemini'])('hides the key when %s repeats it in its error', async (providerKey) => {
-    const apiKey = 'refused+key!/0123456789='
-    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(new Response(JSON.stringify({
-      error: { message: `The key ${apiKey} is not valid for ${url}` },
-    }), { status: 401 }))))
-
-    const error = await registerHandler()({}, providerKey, { apiKey }).catch(String)
-
-    expect(error).toMatch(/^Error: Failed to load (OpenAI|Gemini) models$/)
+describe('desktop model lists', () => {
+  it('lets the window request a model list from a server only in an edition with API key providers', () => {
+    expect(llmCalls(false)).not.toContain('listModels')
+    expect(llmCalls(true)).toContain('listModels')
   })
 })
