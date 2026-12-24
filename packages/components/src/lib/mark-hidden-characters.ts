@@ -5,12 +5,19 @@ const mark = (text: string): string => text.replace(HIDDEN_CHARACTERS, "\uFFFD")
 
 /**
  * A copy of a JSON value for an approver to read: each hidden or direction-changing character in its text and keys
- * shows as U+FFFD, so it cannot disguise what is sent. The joiners inside an emoji stay.
+ * shows as U+FFFD, so it cannot disguise what is sent. The joiners inside an emoji stay. Keys that would then read the
+ * same get one more U+FFFD each, so no field is lost.
  */
 export function markHiddenCharacters<T>(value: T): T {
   return JSON.parse(JSON.stringify(value), (_key, entry: unknown) => {
     if (typeof entry === "string") return mark(entry);
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return entry;
-    return Object.fromEntries(Object.entries(entry).map(([key, item]) => [mark(key), item]));
+    const shown = new Map<string, unknown>();
+    for (const [key, item] of Object.entries(entry)) {
+      let name = mark(key);
+      while (shown.has(name)) name += "\uFFFD";
+      shown.set(name, item);
+    }
+    return Object.fromEntries(shown);
   }) as T;
 }

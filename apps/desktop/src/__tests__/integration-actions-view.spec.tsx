@@ -169,6 +169,13 @@ describe('the ticket actions view', () => {
     expect(server.requested).toEqual(['stored\u200B-id'])
   })
 
+  it('shows both fields when their names differ only by a hidden character', () => {
+    renderView([operation({ input: { 'na\u200Bme': 'web-01', 'na\u202Eme': 'web-02' } })])
+
+    expect(screen.getByTitle('na\uFFFDme').nextElementSibling?.textContent).toBe('web-01')
+    expect(screen.getByTitle('na\uFFFDme\uFFFD').nextElementSibling?.textContent).toBe('web-02')
+  })
+
   it('offers no decision on a request with an unknown outcome and never shows it as a success', () => {
     renderView([operation({ status: 'uncertain', message: 'The remote system did not confirm success. Inspect the remote resource before retrying.' })])
 
