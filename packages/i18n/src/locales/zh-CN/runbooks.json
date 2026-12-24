@@ -119,6 +119,7 @@
   "runbooks.runbook.model": "模型",
   "runbooks.runbook.multilineMode": "多行模式",
   "runbooks.runbook.newRunbook": "新建运行手册",
+  "runbooks.runbook.defaultTitle": "新运行手册",
   "runbooks.runbook.noActionsYetTitle": "暂无操作",
   "runbooks.runbook.noActionsYetDescription": "添加第一个操作，开始构建此运行手册。",
   "runbooks.runbook.noCommandSet": "未设置命令",

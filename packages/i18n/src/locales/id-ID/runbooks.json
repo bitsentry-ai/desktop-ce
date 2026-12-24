@@ -119,6 +119,7 @@
   "runbooks.runbook.model": "Model",
   "runbooks.runbook.multilineMode": "Mode multibaris",
   "runbooks.runbook.newRunbook": "Buku panduan baru",
+  "runbooks.runbook.defaultTitle": "Runbook baru",
   "runbooks.runbook.noActionsYetTitle": "Belum ada tindakan",
   "runbooks.runbook.noActionsYetDescription": "Tambahkan tindakan pertama untuk mulai menyusun runbook ini.",
   "runbooks.runbook.noCommandSet": "Belum ada perintah",

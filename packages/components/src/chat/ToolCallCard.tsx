@@ -1,5 +1,6 @@
 import { parseHostToolError } from "@bitsentry-ce/core/shared/parse-host-tool-error";
 import type { ToolCallCard } from "./types";
+import { translateAgentError } from "../lib/translate-agent-error";
 import { cn } from "../lib/utils";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -28,8 +29,9 @@ export function ToolCard({ card, messageId }: { card: ToolCallCard; messageId: s
   if (card.error !== undefined && card.error.trim().length > 0) {
     failure = parseHostToolError(card.error);
   }
+  const failureText = translateAgentError(failure?.summary ?? "", t);
   const hasFailureDetails =
-    failure !== undefined && (failure.structured || failure.summary !== failure.raw);
+    failure !== undefined && (failure.structured || failureText !== failure.raw);
   let containerClassName = "flex w-fit max-w-xs items-center gap-2";
   if (
     (modelContext !== undefined && modelContext.length > 0) ||
@@ -60,7 +62,7 @@ export function ToolCard({ card, messageId }: { card: ToolCallCard; messageId: s
       )}
       {failure !== undefined && (
         <div className="min-w-0 space-y-1.5">
-          <p className="break-words text-destructive">{failure.summary}</p>
+          <p className="break-words text-destructive">{failureText}</p>
           {hasFailureDetails && (
             <details
               className="rounded-md border border-border/70 bg-background/70 px-2 py-1.5"
