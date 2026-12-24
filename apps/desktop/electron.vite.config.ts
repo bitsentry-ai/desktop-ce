@@ -19,6 +19,14 @@ function resolveBuildGitSha(): string {
 }
 
 const buildGitSha = resolveBuildGitSha()
+const posthogKey = process.env.BITSENTRY_POSTHOG_KEY ?? ''
+const posthogHost = process.env.BITSENTRY_POSTHOG_HOST ?? 'https://us.i.posthog.com'
+
+function resolvePosthogConnectSources(): string {
+  if (posthogKey.length === 0) return "'none'"
+  const { origin } = new URL(posthogHost)
+  return `${origin} ${origin.replace('.i.posthog.com', '-assets.i.posthog.com')}`
+}
 
 export default defineConfig({
   main: {
@@ -106,10 +114,9 @@ export default defineConfig({
     define: {
       '__BITSENTRY_ENABLED_API_PROVIDERS__': JSON.stringify(process.env.BITSENTRY_ENABLED_API_PROVIDERS ?? ''),
       'process.env.BITSENTRY_ENABLED_API_PROVIDERS': JSON.stringify(process.env.BITSENTRY_ENABLED_API_PROVIDERS ?? ''),
-      'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(process.env.BITSENTRY_POSTHOG_KEY ?? ''),
-      'import.meta.env.VITE_POSTHOG_HOST': JSON.stringify(
-        process.env.BITSENTRY_POSTHOG_HOST ?? 'https://us.i.posthog.com',
-      ),
+      'import.meta.env.VITE_POSTHOG_KEY': JSON.stringify(posthogKey),
+      'import.meta.env.VITE_POSTHOG_HOST': JSON.stringify(posthogHost),
+      'import.meta.env.VITE_CONNECT_SRC': JSON.stringify(resolvePosthogConnectSources()),
     },
     build: {
       // electron-vite turns renderer minification off by default.
