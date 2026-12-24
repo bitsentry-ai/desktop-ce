@@ -69,12 +69,13 @@ export function DeliveryItemCard({ row, open, onToggle, threadId, disabled, serv
   const { t } = useTranslation();
   const now = useNow();
   const channel = deliveryChannelLabel(row, t);
-  return <CollapsibleCard label={channel} ariaLabel={`${channel} ${shortEvent(row.eventId)}`} icon={Webhook} open={open} onToggle={onToggle} badges={<DeliveryStateBadge row={row} />}
-    subtitle={<>{updatedAt(row.updatedAt, now)} · <span className="font-mono" title={row.eventId}>{shortEvent(row.eventId)}</span></>}>
+  const eventId = markHiddenCharacters(row.eventId);
+  return <CollapsibleCard label={channel} ariaLabel={`${channel} ${shortEvent(eventId)}`} icon={Webhook} open={open} onToggle={onToggle} badges={<DeliveryStateBadge row={row} />}
+    subtitle={<>{updatedAt(row.updatedAt, now)} · <span className="font-mono" title={eventId}>{shortEvent(eventId)}</span></>}>
     <div className="space-y-2 px-3 pb-3">
-      <p className="break-all text-xs text-muted-foreground">{t("incidents.artifactsPanel.eventId")} <span className="font-mono">{row.eventId}</span></p>
+      <p className="break-all text-xs text-muted-foreground">{t("incidents.artifactsPanel.eventId")} <span className="font-mono">{eventId}</span></p>
       <DeliveryDecisionDetails row={row} />
-      {row.externalId !== null && !needsReview(row) && <p className="text-sm">{t("incidents.deliveries.providerId", { id: row.externalId })}</p>}
+      {row.externalId !== null && !needsReview(row) && <p className="text-sm">{t("incidents.deliveries.providerId", { id: markHiddenCharacters(row.externalId) })}</p>}
       {/* The form is keyed by what it was built for, so a new status or a new ticket ID starts it from a clean state. */}
       {needsReview(row) && <DeliveryRecoveryControls key={`${row.state}:${row.externalId ?? ""}`} row={row} threadId={threadId} disabled={disabled} service={service} onRefresh={onRefresh} />}
     </div>
@@ -85,14 +86,15 @@ export function DeliveryItemCard({ row, open, onToggle, threadId, disabled, serv
 export function AttentionRow({ icon: Icon, title, badge, subtitle, actionLabel, onAction }: {
   icon: ElementType; title: string; badge?: ReactNode; subtitle: string; actionLabel: string; onAction(): void;
 }) {
-  return <article aria-label={title} className="flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-3">
+  const shownTitle = markHiddenCharacters(title);
+  return <article aria-label={shownTitle} className="flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-3">
     <div className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background"><Icon size={15} className="text-muted-foreground" aria-hidden="true" /></div>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="truncate text-sm font-medium">{title}</span>
+        <span className="truncate text-sm font-medium">{shownTitle}</span>
         {badge}
       </div>
-      <div className="mt-1 truncate text-xs text-muted-foreground">{subtitle}</div>
+      <div className="mt-1 truncate text-xs text-muted-foreground">{markHiddenCharacters(subtitle)}</div>
     </div>
     <Button type="button" size="sm" variant="ghost" onClick={onAction} className="shrink-0 text-primary">
       {actionLabel}

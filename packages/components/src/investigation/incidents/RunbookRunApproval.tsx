@@ -3,6 +3,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { ChatMessage } from "../../chat/types";
+import { markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
 import { useBitsentryServices } from "../../services/context";
 import type { RunbookRecord } from "../../services/contracts";
@@ -39,7 +40,8 @@ function withFullDetail(action: RunbookRecord["actions"][number]): RunbookRecord
 function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided: (text: string) => void }) {
   const { t } = useTranslation();
   const { agent, runbooks } = useBitsentryServices();
-  const title = request.runbookTitle;
+  const shown = markHiddenCharacters(request);
+  const title = shown.runbookTitle;
   const saved = useQuery({ queryKey: [CE_QUERY_KEY_PREFIX, "run-approval", request.approvalId], queryFn: () => runbooks.get(request.runbookId) });
   const decision = useMutation({
     mutationFn: async (approved: boolean) => { await agent?.decideRunbookRun?.({ approvalId: request.approvalId, approved }); },
@@ -47,15 +49,16 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
       onDecided(t(approved ? "incidents.runApproval.approvedMessage" : "incidents.runApproval.deniedMessage", { title }));
     },
   });
+  const heading = t("incidents.runApproval.title", { title });
   const sameRevision = saved.data?.revisionNumber === request.revisionNumber;
   return (
-    <section aria-label={t("incidents.runApproval.title", { title })} className="mx-auto mb-2 w-full max-w-[800px] space-y-3 rounded-lg border border-border bg-card p-3">
+    <section aria-label={heading} className="mx-auto mb-2 w-full max-w-[800px] space-y-3 rounded-lg border border-border bg-card p-3">
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold">{t("incidents.runApproval.title", { title })}</h3>
+        <h3 className="text-sm font-semibold">{heading}</h3>
         <p className="text-sm text-muted-foreground">{t("incidents.runApproval.reason")}</p>
       </div>
       <div className="max-h-[30vh] space-y-3 overflow-y-auto">
-        {Object.entries(request.parameterValues).map(([key, value]) => <p key={key} className="break-all font-mono text-xs">{key} = {value}</p>)}
+        {Object.entries(shown.parameterValues).map(([key, value]) => <p key={key} className="break-all font-mono text-xs">{key} = {value}</p>)}
         {sameRevision && <StepList actions={saved.data?.actions.map(withFullDetail) ?? []} revision={request.revisionNumber} />}
       </div>
       {(decision.isError || (!saved.isPending && !sameRevision)) && <p role="alert" className="text-sm text-destructive">{t("incidents.runApproval.failed")}</p>}
