@@ -5,6 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
 import Navbar from "../layout/Navbar";
 import TopBar from "../layout/TopBar";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useActionPermissions } from "../services/context";
 import { useRunbooksService } from "../services/hooks";
@@ -40,7 +41,7 @@ function CancelError({ message }: { message: string | null }) {
       role="alert"
     >
       <AlertCircle size={13} />
-      <span>{message}</span>
+      <span>{markHiddenCharacters(message)}</span>
     </div>
   );
 }

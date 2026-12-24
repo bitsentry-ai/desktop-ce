@@ -1108,7 +1108,7 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
   it.skipIf(!supportsDesktopSqlite)('persists an approval through the real SQLite store after every action row is written', async () => {
     const service = createRuntime({
       llmAdapter: scriptedLlm(
-        { content: 'I will draft a runbook for review.', toolCalls: [tool('call-propose-create', 'propose_runbook_create', { prompt: 'Create a status runbook.', draftRunbook: { title: 'New runbook', description: 'Collect status.', actions: [{ id: 'update-claude-code', type: 'shell', title: 'Collect status', command: 'systemctl status bitsentry', parameters: [{ id: 'target-host', key: 'host' }] }, { id: 'update-codex', type: 'shell', title: 'Collect uptime', command: 'uptime' }] } })] },
+        { content: 'I will draft a runbook for review.', toolCalls: [tool('call-propose-create', 'propose_runbook_create', { prompt: 'Create a status runbook.', draftRunbook: { title: 'New runbook', description: 'Collect status.', actions: [{ id: 'update-claude-code', type: 'shell', title: 'Collect status', command: 'systemctl status bitsentry', parameters: [{ id: 'target-host', key: 'host', raw: true }] }, { id: 'update-codex', type: 'shell', title: 'Collect uptime', command: 'uptime' }] } })] },
         { content: 'The proposal requires approval.' },
       ),
       runbookStore: await createSqliteRunbookStore(),
@@ -1124,6 +1124,7 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
     expect(saved?.actions.map((action) => action.id)).not.toContain('update-codex')
     expect(saved?.actions[0]?.parameters?.[0]?.id).not.toBe('target-host')
     expect(proposal.proposedRunbook.actions.map((action) => action.id)).toEqual(['update-claude-code', 'update-codex'])
+    expect(proposal.proposedRunbook.actions.map((action) => action.raw)).toEqual([true, false])
   })
 
   it('persists a store-valid creation proposal with an idle timeout in minutes', async () => {

@@ -497,6 +497,54 @@ describe("IncidentArtifactsRail", () => {
     expect(screen.queryByText("other incident output should stay hidden")).toBeNull();
   });
 
+  it("marks the hidden characters of a run", async () => {
+    const run = execution(ids.successExecution, "completed", "Host\u200B ready");
+    run.runbookTitle = "Disk\u202E check";
+    run.parameterValues = { service: "ngi\u200Bnx", hosts: String.raw`["web\u202E-01"]` };
+    run.steps[0].title = "Restart \u202Etsoh tset";
+    run.steps[0].input = { command: "ls\u200B /tmp" };
+    run.steps.push({
+      actionId: "failed-step",
+      order: 2,
+      type: "shell",
+      title: "Decode",
+      status: "failed",
+      output: String.raw`{"note":"Esc\u202Eaped"}`,
+      error: "Refused\u202E here",
+    });
+    writeStoredArtifacts([storedResult(ids.successResult, run)], { [run.executionId]: run });
+
+    renderRail();
+
+    const step = await screen.findByRole("button", { name: /Restart \uFFFDtsoh tset/ });
+    fireEvent.click(step);
+    expect(detailOutputText()).toBe("Host\uFFFD ready");
+    for (const text of ["Disk\uFFFD check", "ngi\uFFFDnx", "ls\uFFFD /tmp", "Refused\uFFFD here"]) {
+      expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+    }
+    fireEvent.click(screen.getByRole("button", { name: /^Hosts/ }));
+    expect(screen.getByText("web\uFFFD-01")).toBeTruthy();
+    for (const hidden of ["\u200B", "\u202E"]) expect(document.body.innerHTML).not.toContain(hidden);
+
+    fireEvent.click(within(detailPane()).getByRole("button", { name: /Decode/ }));
+    expect(screen.getByText("Esc\uFFFDaped")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("\u202E");
+  });
+
+  it("marks hidden characters that Markdown output writes as entities, and shows both of two parameters that look the same", async () => {
+    const run = execution(ids.successExecution, "completed", "**Host&#x202E; ready** \u{1F469}&zwj;\u{1F4BB}");
+    run.parameterValues = { "ho\u200Bst": "web-01", "ho\u202Est": "web-02" };
+    writeStoredArtifacts([storedResult(ids.successResult, run)], { [run.executionId]: run });
+
+    renderRail();
+
+    expect(await screen.findByText("Host\uFFFD ready")).toBeTruthy();
+    expect(detailPane().textContent).toContain("\u{1F469}\u200D\u{1F4BB}");
+    expect(screen.getByTitle("ho\uFFFDst").nextElementSibling?.textContent).toBe("web-01");
+    expect(screen.getByTitle("ho\uFFFDst\uFFFD").nextElementSibling?.textContent).toBe("web-02");
+    expect(document.body.innerHTML).not.toContain("\u202E");
+  });
+
   it("prefers the latest execution snapshot over a stale stored trace", async () => {
     const latest = execution(ids.successExecution, "completed", "finished journalctl output");
     const stale = execution(ids.successExecution, "running", "partial journalctl output");

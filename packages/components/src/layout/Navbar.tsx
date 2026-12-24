@@ -7,6 +7,7 @@ import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
 import React, { useCallback, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
+import { confirmsTitle, markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { translateAgentError } from "../lib/translate-agent-error";
 import { useAuthSession, useRunbooksService } from "../services/hooks";
 import { useBitsentryServices, useRunbookPermissions } from "../services/context";
@@ -676,7 +677,7 @@ const Navbar: React.FC<NavbarProps> = () => {
   });
 
   const handleConfirmDeleteRunbook = async () => {
-    if (runbookToDelete === null || deleteConfirmText !== runbookToDelete.title) return;
+    if (runbookToDelete === null || !confirmsTitle(deleteConfirmText, runbookToDelete.title)) return;
     setIsDeletingRunbook(true);
     try {
       await runbooks.delete(runbookToDelete.id);
@@ -869,14 +870,14 @@ const Navbar: React.FC<NavbarProps> = () => {
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
                 {t("navigation.navbar.toDeleteThisRunbookType")}{" "}
-                <span className="font-medium text-foreground">{runbookToDelete.title}</span>{" "}
+                <span className="font-medium text-foreground">{markHiddenCharacters(runbookToDelete.title)}</span>{" "}
                 {t("navigation.navbar.inTheBoxBelow")}
               </p>
               <input
                 type="text"
                 value={deleteConfirmText}
                 onChange={(event) => { setDeleteConfirmText(event.target.value); }}
-                placeholder={runbookToDelete.title}
+                placeholder={markHiddenCharacters(runbookToDelete.title)}
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[hsl(var(--destructive)/0.5)] transition-colors"
                 autoFocus
                 disabled={isDeletingRunbook}
@@ -887,7 +888,7 @@ const Navbar: React.FC<NavbarProps> = () => {
             <AlertDialogCancel disabled={isDeletingRunbook}>{t("common.actions.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => { void handleConfirmDeleteRunbook(); }}
-              disabled={isDeletingRunbook || runbookToDelete === null || deleteConfirmText !== runbookToDelete.title}
+              disabled={isDeletingRunbook || runbookToDelete === null || !confirmsTitle(deleteConfirmText, runbookToDelete.title)}
               className="border border-destructive/30 bg-background text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
               {t(isDeletingRunbook ? "navigation.navbar.deleting" : "common.navbar.deleteRunbook")}

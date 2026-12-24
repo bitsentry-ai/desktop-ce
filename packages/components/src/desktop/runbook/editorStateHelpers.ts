@@ -24,7 +24,7 @@ export function getRunbookMetadataIssues(runbook: RunbookRecord, t: TranslationF
   let titleIssue: string | null = null;
   if (title.length === 0) {
     titleIssue = t("runbooks.runbook.titleIsEmpty");
-  } else if (DEFAULT_RUNBOOK_TITLES.has(title)) {
+  } else if (DEFAULT_RUNBOOK_TITLES.has(title) || title === t("runbooks.runbook.defaultTitle")) {
     titleIssue = t("runbooks.runbook.titleIsDefault");
   } else if (title.length < MIN_TITLE_LENGTH) {
     titleIssue = t("runbooks.runbook.titleTooShort");
@@ -146,6 +146,7 @@ function mergeRuntimeParameter(
     ),
     required: getMergedRuntimeParameterRequired(existing, parameter),
     secure,
+    raw: existing?.raw === true || (action.type === "shell" && parameter.raw === true),
     actionTitles: getMergedRuntimeParameterActionTitles(
       existing,
       getRuntimeParameterActionTitle(action, translateActionType),

@@ -17,6 +17,7 @@ import {
   RunbookLogFilterError,
   validateRunbookLogFilterConfig,
 } from "../src/features/runbooks/index";
+import { validateRunbookParameterValues } from "../src/features/runbooks/desktop-runbook.types";
 import { expect, it } from "vitest";
 
 it("keeps secure parameters free of plaintext defaults", () => {
@@ -38,6 +39,28 @@ it("keeps secure parameters free of plaintext defaults", () => {
     }).success,
     "runbook action parameter schema should reject plaintext defaults on secure parameters",
   ).toBe(true);
+});
+
+it("bounds the limits that a parameter puts on its value", () => {
+  const accepts = (limits: { allowedValues?: string[]; pattern?: string }) => runbookActionParameterSchema.safeParse({ id: "param-1", key: "service", ...limits }).success;
+
+  expect(accepts({ allowedValues: Array(100).fill("a".repeat(1000)), pattern: "a".repeat(256) })).toBe(true);
+  expect(accepts({ allowedValues: Array(101).fill("a") })).toBe(false);
+  expect(accepts({ allowedValues: ["a".repeat(1001)] })).toBe(false);
+  expect(accepts({ pattern: "a".repeat(257) })).toBe(false);
+});
+
+it("stops checking a value against a pattern that never finishes", () => {
+  const issues = (pattern: string, value: string) => validateRunbookParameterValues(
+    { actions: [{ id: "step", type: "shell", title: "Step", parameters: [{ id: "param-1", key: "service", pattern }] }] },
+    { service: value },
+  );
+  const slow = "takes too long to check against its pattern";
+
+  expect(issues("(a+)+", `${"a".repeat(60)}!`)).toEqual([{ key: "service", reason: slow }]);
+  expect(issues("(a|aa)+", `${"a".repeat(60)}!`)).toEqual([{ key: "service", reason: slow }]);
+  expect(issues("(a+)+", "aaa")).toEqual([]);
+  expect(issues("a)|(b", "a; id")).toEqual([{ key: "service", reason: "has an invalid parameter validation pattern" }]);
 });
 
 it("accepts only named-group log filters with supported, unique flags", () => {

@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { formatStructuredValue } from "../lib/jsonDisplay";
+import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { StructuredValue } from "./StructuredValue";
 
 // Past this many lines a value stops being a glanceable cell and starts pushing
@@ -24,7 +25,7 @@ function parsedObject(value: unknown): object | null {
 }
 
 function StructuredValueCell({ value }: { value: unknown }) {
-  const formatted = formatStructuredValue(value);
+  const formatted = formatStructuredValue(markHiddenCharacters(value));
   const nested = parsedObject(value);
   if (nested !== null) {
     const long = formatted.split("\n").length > SCROLLABLE_VALUE_LINE_THRESHOLD;
@@ -105,7 +106,8 @@ export function StructuredOutputDisplay({
 }) {
   const { t } = useTranslation();
   const structuredEntries = Object.entries(structuredOutput ?? {});
-  const logFilterMetadata = getLogFilterMetadata(metadata);
+  const markName = createNameMarker();
+  const logFilterMetadata = markHiddenCharacters(getLogFilterMetadata(metadata));
   const showStructuredOutput =
     structuredEntries.length > 0 || logFilterMetadata !== null;
 
@@ -161,7 +163,7 @@ export function StructuredOutputDisplay({
             {structuredEntries.map(([key, value]) => (
               <tr key={key}>
                 <td className="w-40 break-words bg-muted/20 px-3 py-2 align-top font-mono text-xs text-muted-foreground">
-                  {key}
+                  {markName(key)}
                 </td>
                 <td className="px-3 py-2 align-top font-mono text-xs text-foreground [overflow-wrap:anywhere]">
                   <StructuredValueCell value={value} />

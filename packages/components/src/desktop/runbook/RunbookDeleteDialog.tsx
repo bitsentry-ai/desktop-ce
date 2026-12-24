@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../ui/dialog";
+import { confirmsTitle, markHiddenCharacters } from "../../lib/mark-hidden-characters";
 import type { TranslationFn } from "./types";
 
 type RunbookDeleteDialogProps = {
@@ -44,7 +45,7 @@ export function RunbookDeleteDialog({
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
             {t("runbooks.runbook.toDeleteThisRunbookType")}{" "}
-            <span className="font-medium text-foreground">{runbookTitle}</span>{" "}
+            <span className="font-medium text-foreground">{markHiddenCharacters(runbookTitle)}</span>{" "}
             {t("runbooks.runbook.inTheBoxBelow")}
           </p>
           <input
@@ -53,7 +54,7 @@ export function RunbookDeleteDialog({
             onChange={(event) => {
               onConfirmTextChange(event.target.value);
             }}
-            placeholder={runbookTitle}
+            placeholder={markHiddenCharacters(runbookTitle)}
             className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-1 focus:ring-[hsl(var(--destructive)/0.5)]"
             autoFocus
             disabled={isDeleting}
@@ -73,7 +74,7 @@ export function RunbookDeleteDialog({
             variant="outline"
             className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
             onClick={onConfirm}
-            disabled={isDeleting || confirmText !== runbookTitle}
+            disabled={isDeleting || !confirmsTitle(confirmText, runbookTitle)}
           >
             {isDeleting && t("runbooks.runbook.deleting")}
             {!isDeleting && t("runbooks.runbook.deleteRunbook_3")}

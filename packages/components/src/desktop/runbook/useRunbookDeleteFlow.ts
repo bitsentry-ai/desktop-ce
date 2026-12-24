@@ -2,6 +2,7 @@ import type { JsonInputObject } from '../../json.types'
 import { useCallback, useRef, useState } from "react";
 
 import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
+import { confirmsTitle } from "../../lib/mark-hidden-characters";
 import type { RunbookRecord } from "../../services/contracts";
 
 type DesktopIpcInvoke = <T>(
@@ -54,7 +55,7 @@ export function useRunbookDeleteFlow({
 
   const handleConfirmDeleteRunbook = useCallback(async () => {
     if (activeEditingRunbook === null) return;
-    if (deleteConfirmText !== activeEditingRunbook.title) return;
+    if (!confirmsTitle(deleteConfirmText, activeEditingRunbook.title)) return;
 
     const nextRunbook =
       runbooks.find((runbook) => runbook.id !== activeEditingRunbook.id) ??

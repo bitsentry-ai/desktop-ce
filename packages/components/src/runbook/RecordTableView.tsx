@@ -1,6 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useContext, useState } from "react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
+import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { SHOW_FOLDED_ROWS_EVENT } from "../chat/citationDom";
 import {
@@ -14,7 +15,8 @@ import {
 /** A lower-case snake_case token such as `vendor_fix_available`: a state name, which reads better as words. */
 const ENUM_VALUE = /^[a-z]+(?:_[a-z]+)+$/;
 
-function formatCell(cell: unknown): string {
+function formatCell(stored: unknown): string {
+  const cell = markHiddenCharacters(stored);
   if (cell === null || cell === undefined) return "";
   if (typeof cell === "string") return ENUM_VALUE.test(cell) ? readableKey(cell) : cell;
   if (typeof cell === "number" || typeof cell === "boolean") return String(cell);
@@ -54,6 +56,7 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
       ),
     ),
   );
+  const names = table.columns.map(useContext(NameMarkerContext) ?? createNameMarker());
   return (
     <div ref={rootRef} className="border-t border-border" data-collapsed={previewable && !showAllRows ? "true" : undefined}>
       <p className="px-3 py-2 text-xs text-muted-foreground" data-citation-skip="">
@@ -61,7 +64,7 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
         {table.name !== null && (
           <>
             {" · "}
-            <span className="font-mono text-foreground/80">{table.name}</span>
+            <span className="font-mono text-foreground/80">{markHiddenCharacters(table.name)}</span>
           </>
         )}
       </p>
@@ -69,18 +72,18 @@ export function RecordTableView({ table, previewRows }: { table: RecordTable; pr
         <table className="w-full min-w-[28rem] table-fixed border-collapse text-left text-[13px] leading-5">
           <thead>
             <tr className="border-y border-border bg-muted/40">
-              {table.columns.map((column) => (
+              {table.columns.map((column, index) => (
                 <th
                   key={column}
                   scope="col"
-                  title={column}
+                  title={names[index]}
                   className={cn(
                     "h-8 truncate px-3 text-xs font-medium text-muted-foreground",
                     numeric.has(column) && "w-24 text-right",
                     isIdentifierColumn(column) && "w-40",
                   )}
                 >
-                  {recordColumnLabel(column, table.columns)}
+                  {recordColumnLabel(names[index] ?? column, names)}
                 </th>
               ))}
             </tr>
