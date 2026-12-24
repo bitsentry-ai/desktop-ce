@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveRequiredRunbookTemplate } from "../src/features/runbooks/resolver";
+import { resolveRequiredRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
 
 const SHELLS = ["/bin/sh", "/bin/bash", "/bin/dash"].filter((shell) => existsSync(shell));
 
@@ -115,6 +115,20 @@ function run(shell: string, template: string, value: string) {
     rmSync(cwd, { recursive: true });
   }
 }
+
+it.each([
+  ["cat <<A\n{{x}}\nA", "A\n", "posix", 'heredoc delimiter "A"'],
+  ["((n=1<<4))\necho {{x}}", "a", "posix", "<< inside ((...))"],
+  ["cat <<{{x}}", "a", "posix", "without a plain delimiter"],
+  ["cat <<A\n$(cat <<B\n{{x}}\nB\n)\nA", "a", "posix", "inside another heredoc"],
+  ["echo $(({{x}}))", "a", "posix", "must be a whole number"],
+  ["echo `echo {{x}}`", "a", "posix", "inside backticks"],
+  ["echo {{x}}", "a\nb", "win32", "must not contain newlines on Windows"],
+] as const)("throws a typed refusal for %j with %j on %s", (template, value, shellPlatform, message) => {
+  const resolve = () => resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform });
+  expect(resolve).toThrow(message);
+  expect(resolve).toThrow(ShellParameterRefusal);
+});
 
 describe.each(SHELLS)("shell quoting under %s", (shell) => {
   const readsBashSyntax = spawnSync(shell, ["-c", "printf %s $'\\101'"], { encoding: "utf8" }).stdout === "A";

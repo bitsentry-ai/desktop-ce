@@ -150,9 +150,14 @@ function findNextTemplateDelimiter(
   return null;
 }
 
+/** The script cannot take this parameter value safely, so nothing may run. The message says why. */
+export class ShellParameterRefusal extends Error {
+  override readonly name = "ShellParameterRefusal";
+}
+
 function escapeWindowsCmdValue(value: string, quoteState: ShellQuoteState): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Shell parameter value must not contain newlines on Windows.");
+    throw new ShellParameterRefusal("Shell parameter value must not contain newlines on Windows.");
   }
   const escaped = value.replace(/%/g, "%%").replace(/"/g, '""');
   return quoteState === "double" ? escaped : `"${escaped}"`;
@@ -169,7 +174,7 @@ function endsHeredoc(line: string, heredoc: ShellHeredoc): boolean {
 
 function refuseHeredocDelimiter(line: string, heredoc: ShellHeredoc): void {
   if (endsHeredoc(line, heredoc)) {
-    throw new Error(
+    throw new ShellParameterRefusal(
       `Shell parameter value must not contain heredoc delimiter "${heredoc.delimiter}".`,
     );
   }
@@ -186,7 +191,7 @@ function addValueToHeredoc(state: ShellQuoteTracker, heredoc: ShellHeredoc, quot
 
 function requireWholeNumber(value: string): string {
   if (!/^-?\d+$/.test(value)) {
-    throw new Error("Shell parameter value in arithmetic must be a whole number.");
+    throw new ShellParameterRefusal("Shell parameter value in arithmetic must be a whole number.");
   }
   return value;
 }
@@ -202,7 +207,7 @@ function quoteForFrame(value: string, frame: ShellContextFrame, prefix: string):
     case "heredoc":
       return `${prefix}${value.replace(/([\\$`])/g, "\\$1")}`;
     case "backtick":
-      throw new Error("Shell parameters cannot be used inside backticks. Use $(...) instead.");
+      throw new ShellParameterRefusal("Shell parameters cannot be used inside backticks. Use $(...) instead.");
     case "single":
       return shellEscape(value).slice(1, -1);
     case "ansiSingle":
@@ -226,7 +231,7 @@ function shellQuoteForContext(
   if (platform === "win32") {
     return escapeWindowsCmdValue(value, frame.quote);
   }
-  if (state.refusal !== null) throw new Error(state.refusal);
+  if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
   const text = state.inComment ? value.replace(/[\r\n]+/g, " ") : value;
   const quoted = quoteForFrame(text, frame, wasEscaped ? "\\" : "");
   state.atWordStart = false;
