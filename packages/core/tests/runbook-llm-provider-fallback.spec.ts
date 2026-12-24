@@ -67,10 +67,7 @@ function createService(
     } as never,
     {
       chatWithTools: async () => ({ content: "Remote provider result" }),
-      getDefaultProviderKey: async (model?: string) => {
-        const isClaude = model?.startsWith("claude") === true;
-        return isClaude ? "claude_code" : defaultProviderKey;
-      },
+      getDefaultProviderKey: async () => defaultProviderKey,
     },
     {} as never,
     createResultStore(),
@@ -108,17 +105,16 @@ describe("runbook LLM action provider fallback", () => {
     await service.destroy();
   });
 
-  it("runs a provider-less action on the provider its model belongs to", async () => {
+  it("never sends a provider-less action to another provider than the default", async () => {
     const runbook = makeRunbook("claude-sonnet-4-6");
     const service = createService("codex", runbook);
     const started = await service.start(runbook.id);
 
-    await expect(
-      service.waitForCompletion(started.executionId),
-    ).resolves.toMatchObject({
-      status: "completed",
-      steps: [{ output: "Answered by claude_code with claude-sonnet-4-6" }],
-    });
+    const finished = await service.waitForCompletion(started.executionId);
+
+    expect(finished?.status).toBe("failed");
+    expect(finished?.steps[0]?.error).toContain("codex");
+    expect(finished?.steps[0]?.output ?? "").not.toContain("Answered by");
     await service.destroy();
   });
 
