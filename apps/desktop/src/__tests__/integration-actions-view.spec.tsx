@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IntegrationOperationWithPolicy as IntegrationOperation } from '@bitsentry-ce/components/services/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
+import { markHiddenCharacters } from '@bitsentry-ce/components/lib/mark-hidden-characters'
 import { spyOnTranslation } from './helpers/spyOnTranslation'
 
 spyOnTranslation((key) => key)
@@ -174,6 +175,16 @@ describe('the ticket actions view', () => {
 
     expect(screen.getByTitle('na\uFFFDme').nextElementSibling?.textContent).toBe('web-01')
     expect(screen.getByTitle('na\uFFFDme\uFFFD').nextElementSibling?.textContent).toBe('web-02')
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['na\uFFFDmeweb-01', 'na\uFFFDme\uFFFDweb-02'])
+  })
+
+  it('marks each hidden character except inside an emoji', () => {
+    for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
+      expect(markHiddenCharacters(emoji)).toBe(emoji)
+    }
+    expect(markHiddenCharacters('\u26A0\uFE0F\uFE0F\u200Da')).toBe('\u26A0\uFE0F\uFFFD\uFFFDa')
+    expect(markHiddenCharacters('1\uFE0F2\u20E3')).toBe('1\uFFFD2\u20E3')
+    expect(markHiddenCharacters(undefined)).toBeUndefined()
   })
 
   it('offers no decision on a request with an unknown outcome and never shows it as a success', () => {

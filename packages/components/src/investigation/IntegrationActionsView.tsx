@@ -127,8 +127,8 @@ const RAIL_BODY_CLASS = "min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overfl
 export function OperationBody({ row: stored, disabled, busy, refusal, closeRequested, onCloseRequestedChange, onApprove, onReject, service, onRefresh, className = RAIL_BODY_CLASS }: OperationBodyProps & { className?: string }) {
   const { t } = useTranslation();
   const { canOperate, operatorTitle } = useActionPermissions();
-  const { changes, facts } = summarizeOperation(stored);
   const row = markHiddenCharacters(stored);
+  const { changes, facts } = summarizeOperation(row);
   const awaiting = row.status === "proposed";
   const [reference, setReference] = useState("");
   const trimmedReference = reference.trim();
@@ -141,7 +141,7 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
     <dl className="grid grid-cols-1 gap-3">
       <Fact label={t("incidents.integrationWrites.target")}>{row.target}</Fact>
       <Fact label={t("incidents.integrationWrites.action")}><code className="text-xs">{row.actionId}</code></Fact>
-      {facts.map((fact) => <Fact key={fact.key} label={t(`incidents.integrationWrites.fact.${fact.key}`)}>{markHiddenCharacters(fact.value)}</Fact>)}
+      {facts.map((fact) => <Fact key={fact.key} label={t(`incidents.integrationWrites.fact.${fact.key}`)}>{fact.value}</Fact>)}
     </dl>
     {row.customerReport !== undefined && <CustomerReportSource report={row.customerReport} />}
     <div>
@@ -149,12 +149,12 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
       {changes.length === 0 && <p className="text-sm text-muted-foreground">{t("incidents.integrationWrites.noChanges")}</p>}
       {changes.length > 0 && <ul className="divide-y divide-border rounded-md border border-border">
           {changes.map((change) => <li key={change.key} className="px-3 py-2 text-sm">
-            <code className="block break-all text-xs text-muted-foreground">{markHiddenCharacters(change.key)}</code>
-            <span className="mt-0.5 block whitespace-pre-wrap break-words">{markHiddenCharacters(change.value)}</span>
+            <code className="block break-all text-xs text-muted-foreground">{change.key}</code>
+            <span className="mt-0.5 block whitespace-pre-wrap break-words">{change.value}</span>
           </li>)}
         </ul>}
     </div>
-    {row.status === "failed" && row.message !== undefined && REFUSAL_KEYS.get(row.message) !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS.get(row.message) ?? "")}</p>}
+    {row.status === "failed" && stored.message !== undefined && REFUSAL_KEYS.get(stored.message) !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS.get(stored.message) ?? "")}</p>}
     {(row.status === "uncertain" || row.status === "executing") && <p className="text-sm text-muted-foreground">{row.message ?? t("incidents.integrationWrites.inspect")}</p>}
     <details className="text-xs">
       <summary className="cursor-pointer text-muted-foreground">{t("incidents.integrationWrites.details")}</summary>
