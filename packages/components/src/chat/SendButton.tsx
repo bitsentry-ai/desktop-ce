@@ -3,12 +3,13 @@
  * (https://github.com/pingdotgg/t3code, MIT):
  *   idle: send arrow
  *   running, empty composer: stop
+ *   stopping: a disabled "Stopping…", until the stop finishes or fails
  *   running, with text: queue (ListPlus) or steer (CornerUpRight); Ctrl/⌘ swaps them
  *   editing a queued message: check
  *   stopped with a held queue: resume
  */
 
-import { Check, CornerUpRight, ListPlus, Play } from "lucide-react";
+import { Check, CornerUpRight, ListPlus, Loader2, Play } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
@@ -16,6 +17,7 @@ import { resolveComposerDispatchMode, useShortcutModifierState } from "./compose
 
 interface SendButtonProps {
   isRunning: boolean;
+  isStopping?: boolean;
   /** The composer holds something to send and nothing blocks sending. */
   canSend: boolean;
   canSteer: boolean;
@@ -92,8 +94,24 @@ function InterruptButton({ onInterrupt }: { onInterrupt: () => void }) {
   );
 }
 
+/** Says that the stop was received. It is wider than the other states, so the text shows without a tooltip. */
+function StoppingButton() {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      disabled
+      className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-muted px-3 text-xs font-medium text-muted-foreground"
+    >
+      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+      {t("common.incidents.composer.stopping")}
+    </button>
+  );
+}
+
 export function SendButton({
   isRunning,
+  isStopping = false,
   canSend,
   canSteer,
   canResume,
@@ -106,6 +124,7 @@ export function SendButton({
   const { t } = useTranslation();
   const modifiers = useShortcutModifierState();
 
+  if (isStopping) return <StoppingButton />;
   if (isRunning && !canSend && !isEditingQueuedMessage) {
     return <InterruptButton onInterrupt={onInterrupt} />;
   }

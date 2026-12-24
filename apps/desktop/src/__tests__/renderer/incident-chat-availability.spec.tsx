@@ -17,6 +17,7 @@ import { useIncidentListStore } from "@bitsentry-ce/components/investigation/inc
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import type { AgentServicePort } from "@bitsentry-ce/components/services/contracts";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
@@ -66,7 +67,7 @@ function createStorage() {
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
 
-function renderIncidents(path: string) {
+function renderIncidents(path: string, agent: Partial<AgentServicePort> = {}) {
   const services = {
     runbooks: createRunbookServices(),
     agent: createAgentServicePort({
@@ -75,6 +76,7 @@ function renderIncidents(path: string) {
       cancel: vi.fn(async () => undefined),
       getStatus: vi.fn(async () => null),
       onEvent: vi.fn(() => () => undefined),
+      ...agent,
     }),
   };
   const queryClient = new QueryClient();
@@ -154,6 +156,31 @@ describe("incident chat availability", () => {
     expect(
       screen.queryByText("common.incidents.noValidRunbookFound"),
     ).toBeNull();
+  });
+
+  it("stops a turn whose message is still being sent, also after a second message failed", async () => {
+    let finishStart!: (result: { sessionId: string }) => void;
+    const starting = new Promise<{ sessionId: string }>((resolve) => { finishStart = resolve; });
+    const cancelled: string[] = [];
+    renderIncidents("/incidents?id=incident-1", {
+      start: () => starting,
+      send: () => Promise.reject(new Error("An agent session is already running for this incident.")),
+      cancel: async (sessionId) => { cancelled.push(sessionId); },
+    });
+    const composer = await screen.findByPlaceholderText("common.incidents.describeTheSecurityIssueTo");
+    for (const text of ["Check the disk", "Check the memory"]) {
+      fireEvent.change(composer, { target: { value: text } });
+      await act(async () => { fireEvent.keyDown(composer, { key: "Enter" }); });
+    }
+    fireEvent.change(composer, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "common.incidents.composer.stopGeneration" }));
+    const stopping = screen.getByRole("button", { name: "common.incidents.composer.stopping" }) as HTMLButtonElement;
+    expect(stopping.disabled).toBe(true);
+    await act(async () => { finishStart({ sessionId: "session-1" }); });
+
+    expect(cancelled).toEqual(["session-1"]);
+    expect(screen.queryByRole("button", { name: "common.incidents.composer.stopping" })).toBeNull();
   });
 
   it("keeps the composer blocked when no provider is configured", async () => {

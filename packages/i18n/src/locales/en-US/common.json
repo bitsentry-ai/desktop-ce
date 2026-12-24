@@ -463,6 +463,7 @@
   "common.incidents.composer.resumeThread": "Resume thread",
   "common.incidents.composer.steerMessage": "Steer message",
   "common.incidents.composer.stopGeneration": "Stop generation",
+  "common.incidents.composer.stopping": "Stopping…",
   "common.incidents.composer.updateQueuedMessage": "Update queued message",
   "common.incidents.queue.cancelEdit": "Cancel editing queued message",
   "common.incidents.queue.cannotSteer": "This model can't take a steer while it works",
