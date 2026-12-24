@@ -2,6 +2,7 @@ import { Fragment, useCallback, useId, useMemo, useRef, useState, type KeyboardE
 import { BookOpen, Check, ChevronDown, Search } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import type { RunbookRecord } from "../services/contracts";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { Input } from "../ui/input";
 
@@ -32,11 +33,12 @@ function Highlight({ text, query }: { text: string; query: string }) {
 /** Revision and ID as quiet context. The ID is cut for scanning; its full value is in the tooltip and read out by screen readers. */
 function RunbookContext({ runbook }: { runbook: PickerRunbook }) {
   const { t } = useTranslation();
+  const id = markHiddenCharacters(runbook.id);
   return <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
     <span className="shrink-0">{t("incidents.knowledge.revision", { revision: runbook.revisionNumber })}</span>
     <span aria-hidden="true">·</span>
-    <span aria-hidden="true" className="min-w-0 truncate font-mono" title={runbook.id}>{t("incidents.knowledge.picker.id", { id: shortId(runbook.id) })}</span>
-    <span className="sr-only">{t("incidents.knowledge.picker.id", { id: runbook.id })}</span>
+    <span aria-hidden="true" className="min-w-0 truncate font-mono" title={id}>{t("incidents.knowledge.picker.id", { id: shortId(id) })}</span>
+    <span className="sr-only">{t("incidents.knowledge.picker.id", { id })}</span>
   </span>;
 }
 

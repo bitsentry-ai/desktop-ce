@@ -62,8 +62,9 @@ export function StepList({ actions, revision }: { actions: RunbookAction[]; revi
   </div>;
 }
 
-function ExecutionResult({ execution }: { execution: RunbookExecutionRecord }) {
+function ExecutionResult({ execution: stored }: { execution: RunbookExecutionRecord }) {
   const { t } = useTranslation();
+  const execution = markHiddenCharacters(stored);
   const output = executionOutput(execution, t);
   const took = execution.completedAt === undefined ? null : formatDuration(new Date(execution.completedAt).getTime() - new Date(execution.startedAt).getTime());
   return <div className="space-y-2 rounded-lg border border-border bg-card p-3">
@@ -156,7 +157,7 @@ export function KnowledgeExecutionPanel({ threadId, disabled, active = true, hid
     {loadError && <p role="alert" className="text-sm text-destructive">{t("incidents.knowledge.loadError")}</p>}
     {changed && <p role="status" className="text-sm text-muted-foreground">{t("incidents.knowledge.changed")}</p>}
     {active && <>
-      <RunbookPicker runbooks={catalog} selectedId={selected?.id ?? null} loading={!catalogLoaded} loadFailed={loadError} disabled={disabled || busy}
+      <RunbookPicker runbooks={catalog.map((row) => ({ ...row, title: markHiddenCharacters(row.title) }))} selectedId={selected?.id ?? null} loading={!catalogLoaded} loadFailed={loadError} disabled={disabled || busy}
         onSelect={(id) => { setSelected(catalog.find((row) => row.id === id) ?? null); setApproved(false); setChanged(false); }} />
       {selected && <>
         <StepList actions={selected.actions} revision={selected.revisionNumber} />

@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { useNow } from "../hooks/useNow";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { relativeTime } from "./relative-time";
 
 /** Why the triage policy let a ticket creation through or held it. */
@@ -71,7 +72,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
       await onRefresh();
     } catch (caught) {
       const reason = caught instanceof Error ? caught.message.trim().slice(0, MAX_REASON_LENGTH) : "";
-      setFailure(reason || t("incidents.deliveries.error"));
+      setFailure(markHiddenCharacters(reason) || t("incidents.deliveries.error"));
     } finally {
       setBusy(false);
     }
@@ -85,7 +86,7 @@ export function DeliveryRecoveryControls({ row, threadId, disabled, service, onR
       <p className="text-sm text-muted-foreground">{t("incidents.deliveries.inspect")}</p>
       {row.externalId === null && <input className="w-full rounded border border-border bg-background px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("incidents.integrationWrites.externalId")}
           placeholder={t("incidents.integrationWrites.externalId")} value={typedId} disabled={disabled || busy} onChange={(event) => { setTypedId(event.target.value); }} />}
-      {row.externalId !== null && <p className="text-sm">{t("incidents.deliveries.providerId", { id: row.externalId })}</p>}
+      {row.externalId !== null && <p className="text-sm">{t("incidents.deliveries.providerId", { id: markHiddenCharacters(row.externalId) })}</p>}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 accent-primary" checked={confirmed} disabled={disabled || busy} onChange={(event) => { setConfirmed(event.target.checked); }} /> {t("incidents.integrationWrites.inspected")}</label>
       <Button size="sm" disabled={disabled || busy || !confirmed || externalId === ""} onClick={() => { void perform(() => service.reconcile(threadId, row.id, externalId, confirmed)); }}>{t("incidents.deliveries.reconcile")}</Button>
     </>}
@@ -122,8 +123,9 @@ function HeldReview({ row, threadId, disabled, service, perform }: {
 }
 
 /** What the triage policy decided for a ticket creation and why, and what an engineer decided afterwards. */
-export function DeliveryDecisionDetails({ row }: { row: IntegrationDelivery }) {
+export function DeliveryDecisionDetails({ row: stored }: { row: IntegrationDelivery }) {
   const { t } = useTranslation();
+  const row = markHiddenCharacters(stored);
   const { decision, override } = row;
   if (row.channel !== CREATE_CHANNEL || (decision == null && (row.title ?? null) === null)) return null;
   const reasonText = (reason: string) => t(`incidents.deliveries.reason.${reason}`, {
@@ -158,7 +160,8 @@ function DeliveryCard({ row, threadId, disabled, service, onRefresh }: {
   const { t } = useTranslation();
   const now = useNow();
   const channel = deliveryChannelLabel(row, t);
-  return <article aria-label={`${channel} ${shortEvent(row.eventId)}`} className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-3">
+  const eventId = markHiddenCharacters(row.eventId);
+  return <article aria-label={`${channel} ${shortEvent(eventId)}`} className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-3">
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-sm font-medium">{channel}</span>
       <DeliveryStateBadge row={row} />
@@ -166,7 +169,7 @@ function DeliveryCard({ row, threadId, disabled, service, onRefresh }: {
     <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       <time dateTime={row.updatedAt} title={new Date(row.updatedAt).toLocaleString(getCurrentLocale())}>{relativeTime(row.updatedAt, now)}</time>
       <span aria-hidden="true">·</span>
-      <span className="min-w-0 truncate font-mono" title={row.eventId}>{shortEvent(row.eventId)}</span>
+      <span className="min-w-0 truncate font-mono" title={eventId}>{shortEvent(eventId)}</span>
     </p>
     <DeliveryDecisionDetails row={row} />
     {/* The form is keyed by what it was built for, so a new status or a new ticket ID starts it from a clean state. */}
