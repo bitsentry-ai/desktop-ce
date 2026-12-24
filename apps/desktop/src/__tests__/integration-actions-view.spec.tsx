@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IntegrationOperationWithPolicy as IntegrationOperation } from '@bitsentry-ce/components/services/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
+import { markHiddenCharacters } from '@bitsentry-ce/components/lib/mark-hidden-characters'
 import { spyOnTranslation } from './helpers/spyOnTranslation'
 
 spyOnTranslation((key) => key)
@@ -174,6 +175,34 @@ describe('the ticket actions view', () => {
 
     expect(screen.getByTitle('na\uFFFDme').nextElementSibling?.textContent).toBe('web-01')
     expect(screen.getByTitle('na\uFFFDme\uFFFD').nextElementSibling?.textContent).toBe('web-02')
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['na\uFFFDmeweb-01', 'na\uFFFDme\uFFFDweb-02'])
+  })
+
+  it('adds a marker to a name in the changes only when two different names look the same', () => {
+    renderView([operation({ input: { fields: { title: 'web-01', 'na\u200Bme': 'web-02' }, title: 'web-03', 'na\u202Eme': 'web-04' } })])
+
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['titleweb-01', 'na\uFFFDmeweb-02', 'titleweb-03', 'na\uFFFDme\uFFFDweb-04'])
+  })
+
+  it('keeps names inside a changed field apart when only a hidden character differs', () => {
+    renderView([operation({ input: { host: { 'na\u200Bme': 'web-01', 'na\u202Eme': 'web-02' } } })])
+
+    expect(screen.getByRole('listitem').textContent).toBe('host{"na\uFFFDme":"web-01","na\uFFFDme\uFFFD":"web-02"}')
+  })
+
+  it('marks each hidden character except inside an emoji', () => {
+    for (const emoji of ['\u26A0\uFE0F', '\u26A0\uFE0E', '1\uFE0F\u20E3', '#\uFE0F\u20E3', '\u2764\uFE0F\u200D\u{1F525}', '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}']) {
+      expect(markHiddenCharacters(emoji)).toBe(emoji)
+    }
+    expect(markHiddenCharacters('\u26A0\uFE0F\uFE0F\u200Da')).toBe('\u26A0\uFE0F\uFFFD\uFFFDa')
+    expect(markHiddenCharacters('web\uFE0F\u200D')).toBe('web\uFFFD\uFFFD')
+    expect(markHiddenCharacters('1\uFE0F2\u20E3')).toBe('1\uFFFD2\u20E3')
+    expect(markHiddenCharacters('OK \u2705\u200D')).toBe('OK \u2705\uFFFD')
+    expect(markHiddenCharacters('\u{1F44D}\u{1F3FD}\uFE0F')).toBe('\u{1F44D}\u{1F3FD}\uFFFD')
+    expect(markHiddenCharacters('a\u200D\u{1F4BB}\uFE0F')).toBe('a\uFFFD\u{1F4BB}\uFE0F')
+    expect(markHiddenCharacters('\u2705\uFE0F\uFE0F')).toBe('\u2705\uFE0F\uFFFD')
+    expect(markHiddenCharacters('\u{1F469}\u200D\u{1F4BB}\u200D')).toBe('\u{1F469}\u200D\u{1F4BB}\uFFFD')
+    expect(markHiddenCharacters(undefined)).toBeUndefined()
   })
 
   it('offers no decision on a request with an unknown outcome and never shows it as a success', () => {
