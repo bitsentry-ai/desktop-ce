@@ -3221,7 +3221,8 @@ export class AgentRuntimeService {
 
   private evictCompletedSessions(): void {
     if (this.loadIncidentMessages === undefined) return
-    const completed = [...this.sessions.values()].filter((session) =>
+    // Newest first, so the stable sort below keeps the newer of two sessions that finished in the same millisecond.
+    const completed = [...this.sessions.values()].reverse().filter((session) =>
       session.completedAt !== undefined && session.state !== 'RUNNING' && session.loopActive !== true &&
       session.queuedFollowUps.length === 0 && session.pendingSteers.length === 0 &&
       session.incidentSave === undefined && session.pendingIncidentMessages === undefined &&
