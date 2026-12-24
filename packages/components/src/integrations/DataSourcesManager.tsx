@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Download, Pencil, Puzzle, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { getErrorMessage } from "@bitsentry-ce/core/shared/errors";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
@@ -107,7 +107,7 @@ function toProjectSlugs(raw: string): string[] {
 function formatDate(value: string | null, t: (key: string) => string): string {
   if (value === null || value.length === 0) return t("common.dataSourcesManager.never");
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString(getCurrentLocale());
 }
 
 function formatSyncSummary(source: ErrorSourceRow, t: Translate): string {

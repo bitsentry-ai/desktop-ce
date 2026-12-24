@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, ExternalLink, FileText, Link2, RefreshCw, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { DEADLINE_LEVELS, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
@@ -71,7 +71,7 @@ function documentView(row: IntegrationResource, t: Translate): CardView {
     referenceLine: shortId(row.externalId),
     badge: published ? { variant: "success", label: t("incidents.integrationResources.published") } : { variant: "secondary", label: t("incidents.integrationResources.draft") },
     facts: [
-      [t("incidents.integrationResources.updated"), updated === "" ? "" : new Date(updated).toLocaleDateString()],
+      [t("incidents.integrationResources.updated"), updated === "" ? "" : new Date(updated).toLocaleDateString(getCurrentLocale())],
       [t("incidents.integrationResources.collection"), shortId(fact(row.state.collectionId))],
     ],
     openLabel: t("incidents.integrationResources.openInKnowledgeBase"),
@@ -82,7 +82,7 @@ function documentView(row: IntegrationResource, t: Translate): CardView {
 export function deadlineTime(iso: string, now: number): string {
   const date = new Date(iso);
   const sameDay = date.toDateString() === new Date(now).toDateString();
-  return sameDay ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return sameDay ? date.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleString(getCurrentLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 const DEADLINE_KEY = "incidents.integrationResources.deadlines";
@@ -161,7 +161,7 @@ function ResourceCard({ row, disabled, onToggle, onRefresh }: { row: Integration
     {shownFacts.length > 0 && <dl className="grid grid-cols-2 gap-x-3 gap-y-1">{shownFacts.map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}</dl>}
     {row.resourceType === "ticket" && <TicketDeadlines row={row} />}
     <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-2">
-      <time className="min-w-0 truncate text-xs text-muted-foreground" dateTime={row.observedAt} title={new Date(row.observedAt).toLocaleString()}>{t("incidents.integrationResources.observedAt", { time: relativeTime(row.observedAt, now) })}</time>
+      <time className="min-w-0 truncate text-xs text-muted-foreground" dateTime={row.observedAt} title={new Date(row.observedAt).toLocaleString(getCurrentLocale())}>{t("incidents.integrationResources.observedAt", { time: relativeTime(row.observedAt, now) })}</time>
       <div className="flex shrink-0 items-center gap-1.5">
       {onRefresh !== undefined && <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onRefresh} title={t("incidents.integrationRecovery.refresh")}>
         <RefreshCw aria-hidden="true" /><span className="sr-only">{t("incidents.integrationRecovery.refresh")}</span>

@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@bitsentry-ce/components/ui/dialog";
 import type { RunbookExportArtifactV1, RunbookImportOptions, RunbookImportSummary } from "../services/contracts";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 
 export type RunbookImportConflictPolicy = Extract<
   NonNullable<RunbookImportOptions["conflictPolicy"]>,
@@ -78,7 +78,7 @@ const SUMMARY_STATUS_META: Record<ImportSummaryCount, { previewKey: string; fina
 function formatExportedAt(value: string | undefined, t: (key: string) => string): string {
   if (value === undefined || value.length === 0) return t("runbooks.runbookImportDialog.unknown");
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString(getCurrentLocale());
 }
 
 function ImportConflictPolicySection({

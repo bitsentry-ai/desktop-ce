@@ -1,6 +1,6 @@
 import { useId, useState, type ElementType, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, FileText, Ticket, Webhook } from "lucide-react";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import type { IntegrationOperation } from "@bitsentry-ce/core/features/plugins";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
@@ -45,7 +45,7 @@ function CollapsibleCard({ label, ariaLabel = label, icon: Icon, open, onToggle,
   </article>;
 }
 
-const updatedAt = (value: string, now: number) => <time dateTime={value} title={new Date(value).toLocaleString()}>{relativeTime(value, now)}</time>;
+const updatedAt = (value: string, now: number) => <time dateTime={value} title={new Date(value).toLocaleString(getCurrentLocale())}>{relativeTime(value, now)}</time>;
 
 /** One ticket action as a card: its status on the header, the exact proposal with approve, reject and recovery when opened. */
 export function OperationCard({ row, open, onToggle, disabled, decisions, service, onRefresh }: {

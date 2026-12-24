@@ -5,7 +5,7 @@ import { EmptyState } from "../ui/empty-state";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { useNow } from "../hooks/useNow";
 import { relativeTime } from "./relative-time";
 
@@ -164,7 +164,7 @@ function DeliveryCard({ row, threadId, disabled, service, onRefresh }: {
       <DeliveryStateBadge row={row} />
     </div>
     <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <time dateTime={row.updatedAt} title={new Date(row.updatedAt).toLocaleString()}>{relativeTime(row.updatedAt, now)}</time>
+      <time dateTime={row.updatedAt} title={new Date(row.updatedAt).toLocaleString(getCurrentLocale())}>{relativeTime(row.updatedAt, now)}</time>
       <span aria-hidden="true">·</span>
       <span className="min-w-0 truncate font-mono" title={row.eventId}>{shortEvent(row.eventId)}</span>
     </p>
