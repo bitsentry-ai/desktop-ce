@@ -900,7 +900,7 @@ function escapeRegExp(value: string): string {
 
 function readDirectParameterValue(rawText: string, key: string): string | undefined {
   const pattern = new RegExp(
-    `(?:^|[^A-Za-z0-9_-])${escapeRegExp(key)}(?=$|[^A-Za-z0-9_-])\\s*(?:=|:|is\\b|to\\b|as\\b)?\\s*("[^"]+"|'[^']+'|\`[^\`]+\`|[^\\s,;.]+)`,
+    `(?:^|[^A-Za-z0-9_-])${escapeRegExp(key)}(?=$|[^A-Za-z0-9_-])\\s*(?:=|:|is\\b|to\\b|as\\b)?\\s*("[^"]+"|'[^']+'|\`[^\`]+\`|(?:[^\\s,;.]|\\.(?=[^\\s,;.]))+)`,
     'i',
   )
   const value = rawText.match(pattern)?.[1]
