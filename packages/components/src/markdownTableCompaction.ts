@@ -123,12 +123,12 @@ function rowKey(row: HastNode): string {
  * Returns whether any row was folded.
  */
 function foldRepeatedRows(rows: HastNode[]): boolean {
+  const keys = rows.map(rowKey);
   let folded = false;
   let start = 0;
   while (start < rows.length) {
-    const key = rowKey(rows[start]);
     let end = start + 1;
-    while (end < rows.length && rowKey(rows[end]) === key) end += 1;
+    while (end < rows.length && keys[end] === keys[start]) end += 1;
     const count = end - start;
     if (count > 1) {
       folded = true;
