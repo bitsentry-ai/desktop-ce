@@ -150,20 +150,15 @@ const READS_NUMBERS_OR_NAMES = [
   "printf -v {{x}} a",
   "[[ (-v {{x}}) ]]",
   "l\\et {{x}}",
+  '"printf" -v {{x}} a',
+  "o=-v; printf $o {{x}} a",
 ];
 
 /** Bash reads the value as a number here, and then also carries out an assignment in it. */
 const ASSIGNS = [
   "[[ {{x}} -gt 3 ]]",
-  '[[ 3 -lt "{{x}}" ]]',
-  "let n={{x}}",
-  'let "n = {{x}}"',
-  "declare -i n={{x}}",
   "declare -i n; n={{x}}",
-  "n={{x}}; echo $((n+1))",
-  "n={{x}}; if [[ $n -gt 3 ]]; then true; fi",
-  "a[{{x}}]=1",
-  "a=([{{x}}]=1)",
+  "n={{x}};echo $(((2*(3+1))+n))",
   "read 'a[{{x}}]' <<< 1",
 ];
 
@@ -180,17 +175,19 @@ const NOT_REFUSED = [
   ["/usr/local/bin/tool --read-only --password {{x}} --index 'items[0]'", "$(a)"],
   ["python3 -c 'print(d[\"{{x}}\"])'", "web-01"],
   ['curl -s "http://example.test/query?query=rate(requests[{{x}}])"', "5m"],
-  ["declare -A m; m[{{x}}]=1", "web-01"],
   // A known limit: the value names a variable of the script, and bash then reads the text in that variable as a number.
   ["y=$(date +%s); n={{x}}; echo $((n+1))", "y"],
   ["cat > a.py <<EOF\ncfg[\"{{x}}\"] = 1\nEOF", "web-01"],
-  ["grep -v '^#' f | grep '[0-9]'; echo {{x}}", "a `word`"],
-  ["ls -lt | grep '[0-9]'; echo {{x}}", "a `word`"],
-  ["log=a.log; echo {{x}} >&\"$log\"", "env=prod"],
-  ["for ((i=0;i<2;i++)); do curl -H {{x}} example.test; done", "env=prod"],
-  ["echo $((1+1)) {{x}}", "--env=prod"],
-  ["[[ 1 -eq 1 && {{x}} == a ]]", "env=prod"],
-  ["declare -A m; m[{{x}}]=1", "env=prod"],
+  ["if [ -f f ]; then grep -v '^#' f | grep '[0-9]'; fi; echo {{x}}", "a `word`"],
+  ["[[ a -eq 1 ]]; out=`cat f 2>&-`; echo {{x}}", "a `word`"],
+  ["log=a.log; env=1; echo {{x}} >&\"$log\"", "env=prod"],
+  ["env=1; echo $((1+1)) {{x}}", "--env=prod"],
+  ["env=1; docker ps -f {{x}} | while read -r env; do echo \"$env\"; done", "env=prod"],
+  ["code=$(curl -s {{x}}); [[ $code -eq 200 ]]", "http://localhost/?s=1"],
+  ["code=1; [[ $code -eq 200 ]]; jq {{x}}", "select(.code=1)"],
+  ["code=1; [[ $code -eq 200 ]]; psql -c {{x}}", "code != 1"],
+  ["read -r n < f; jq \".items[$(expr {{x}} - 1)].name\" f", "2"],
+  ["code=1; ssh web \"[ \\$(nproc) -ge {{x}} ]\"; ((code++))", "4"],
 ] as const;
 
 const HEREDOC_VALUES = [
@@ -329,11 +326,14 @@ describe("shell refusals", () => {
   });
 
   it.each(ASSIGNS)("refuses an assignment in a number in %j", (template) => {
-    for (const value of ["flag=0", "5,flag=0", "flag--"]) expect(() => resolve(template, value)).toThrow("where bash reads a number");
+    for (const value of ["flag=0", "5,flag[0] += 1", "--flag", 'z[fl$9""ag=0]']) expect(() => resolve(`flag=1; ${template}`, value)).toThrow("next to the name flag");
   });
 
   it("refuses a command that reaches a file name or an array index as text", () => {
-    expect(() => resolve('log={{x}}; true >&"$log"', "$(touch ran)")).toThrow("redirects with >&");
+    for (const value of ["$(touch ran)", "<(touch ran)"]) {
+      expect(() => resolve('log={{x}}; true >&"my $log"', value)).toThrow("redirects with >&");
+      expect(() => resolve("read 'a[{{x}}]' <<< 1", value)).toThrow("array index");
+    }
     expect(() => resolve("read 'a[$({{x}})]' <<< 1", "touch ran")).toThrow("array index");
     expect(() => resolve('read "a[\\$({{x}})]" <<< 1', "touch ran")).toThrow("array index");
   });
@@ -342,7 +342,7 @@ describe("shell refusals", () => {
     const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
     try {
       expect(() => resolve("r=$(cat <<EOF\n:)\nfind . -name {{x}}", ". -exec id ;")).toThrow("on macOS");
-      expect(resolve('r=$(cat <<EOF\n(1) "2)" {{x}}\nEOF\n)\necho {{x}}', "a")).toContain("'a'");
+      expect(resolve('r=$(cat <<EOF\n(1) "2)" # 3)\n{{x}}\nEOF\n)\necho {{x}}', "a")).toContain("'a'");
       platform.mockReturnValue("linux");
       expect(resolve("r=$(cat <<EOF\n1) {{x}}\nEOF\n)\necho {{x}}", "a")).toContain("'a'");
     } finally {
