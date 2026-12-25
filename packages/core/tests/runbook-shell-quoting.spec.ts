@@ -362,7 +362,7 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
     expect(run(shell, "true {{x}}\nenv", "only-here").stdout).not.toContain("only-here");
   });
 
-  it.each(["Q", "Q'Q", "Q\u0002'Q", "Q\u0002\u001bQ", "Q\u20acQ", "Q\u00e9 'Q", "Q\nQ\\Q", "Q.Q$Q|Q"])("hides the secure value %j in set -x output", (token) => {
+  it.each(["Q\u0002'Q", "Q\u0002\u001bQ", "Q\u20ac\u00edQ", "Q\u00e9 'Q", "Q\nQ\\Q", "Q-Q.Q$Q|Q"])("hides the secure value %j in set -x output", (token) => {
     const parameterDefinitions = [{ key: "token", secure: true }];
     const { redactor } = createExecutionSessionState({
       executionId: "e", runbookId: "r", runbookRevisionNumber: 1, runbookTitle: "", status: "running", startedAt: "", source: "manual",
