@@ -95,6 +95,8 @@ interface ShellContextFrame {
   quote: ShellQuoteState;
   parenDepth: number;
   arithmetic?: "expansion" | "command";
+  /** The current command up to here, with a _ for each space, < and > in quotes and for each value with special characters. */
+  command?: string;
 }
 
 interface ShellHeredoc {
@@ -118,6 +120,14 @@ interface ShellQuoteTracker {
   lineBuffer: string;
   /** The heredoc text inside `$(...)` and `<(...)`, in which bash 3.2 also counts each `(` and `)`. */
   substitutedText: string;
+  /** Whether the script can have text that a shell reads again as code. */
+  runsText: boolean;
+  /** The variables that the script sets from a value with special characters. */
+  unsafeNames: Set<string>;
+  /** Each variable that the script sets, with a variable in its value. */
+  copies: [string, string][];
+  /** The variables that the script reads in text that a shell reads again as code. */
+  namesInCode: Set<string>;
   /** Where the current placeholder starts and ends in the template. */
   placeholder: { start: number; end: number };
   /** The variables that the script reads its values from. */
@@ -137,6 +147,10 @@ function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQ
     activeHeredoc: null,
     lineBuffer: "",
     substitutedText: "",
+    runsText: /eval|trap|sh(?:ell)?\b|-\w*c/i.test(template.replace(/["'\\\n]/g, "")),
+    unsafeNames: new Set(),
+    copies: [],
+    namesInCode: new Set(),
     placeholder: { start: 0, end: 0 },
     variables: new Map(),
   };
@@ -315,6 +329,103 @@ function requireNoIndexText(state: ShellQuoteTracker, quote: ShellQuoteState): v
   }
 }
 
+const BEFORE_COMMAND = new Set(["", "!", "{", "then", "do", "else", "elif", "if", "while", "until", "command", "builtin", "time", "coproc"]);
+const SETS_VARIABLES = new Set([undefined, "export", "declare", "local", "readonly", "typeset"]);
+
+/** The words of each command around the current place, from the command name on. The last word can still go on. */
+function currentCommands(state: ShellQuoteTracker): { command: string; words: string[]; last: string }[] {
+  return state.frames.map(({ command = "" }) => {
+    const all = command.replace(/^\s*function\s+\S+\s+\{/, "").replace(/([^\s\d&<>])(?=[<>])/g, "$1 ").split(/\s+/);
+    const isRedirect = all.map((word, index) => /^[\d&]*[<>]/.test(word) || /[<>][&|]?$/.test(all[index - 1] ?? ""));
+    const words = all.filter((_, index) => !isRedirect[index]).map((word) => word.replace(/["'\\]/g, ""));
+    const start = words.findIndex((word) => !BEFORE_COMMAND.has(word) && !/^-(?!\w*v)|^\w+\+?=/i.test(word));
+    // In `v=ok > {{x}}` the value is only the file. In `v=<(true){{x}}` it is a part of v.
+    const isFile = isRedirect.at(-1) === true && all.at(-1)?.includes("(") !== true;
+    return { command, words: start < 0 || isRedirect.at(-1) === true ? [] : words.slice(start), last: isFile ? "" : (words.at(-1) ?? "") };
+  });
+}
+
+const SHELLS = new Set(["sh", "ash", "bash", "csh", "dash", "fish", "ksh", "mksh", "rbash", "tcsh", "zsh", "$SHELL", "$BASH"]);
+
+/** As in `sudo -n useradd -s /bin/bash`. But `sudo -s bash` and `sudo -u useradd -s bash` run the shell. */
+function isLoginShell(words: string[], index: number): boolean {
+  const before = words.slice(0, index - 1);
+  let tool = 0;
+  while (tool > 0 ? before[tool]?.startsWith("-") : /^(?:.*\/)?(?:sudo|doas)$/.test(before[0] ?? "")) {
+    tool += /^-.*[aeghmprtuCDRTU]$/.test(before[tool]) ? 2 : 1;
+  }
+  return /^(?:.*\/)?(?:user(?:add|mod)|adduser|chsh)$/.test(before[tool] ?? "") && /^(?:-\w*s|--shell)$/.test(words[index - 1] ?? "");
+}
+
+/** Where the options of a shell end. A name can follow an option with an `o`, as in `-eo pipefail`. */
+function readShellOptions(words: string[], start: number) {
+  let end = start;
+  let names = 0;
+  for (const word of words.slice(start)) {
+    const isOption = /^[-+]/.test(word);
+    if (!isOption && names === 0) break;
+    if (!isOption) names -= 1;
+    else if (/^--(?:rcfile|init-file)$/.test(word)) names += 1;
+    else names += /^[-+]\w+/.exec(word)?.[0].match(/o/gi)?.length ?? 0;
+    end += 1;
+  }
+  return { end, hasText: words.slice(start, end).some((word) => /^-\w*c/.test(word)) };
+}
+
+/** Whether the last word is text that eval, trap, `sh -c` or `bash -eo pipefail -c` reads as code. */
+function isCode(command: string, words: string[]): boolean {
+  if (/^(?:eval|trap)$/.test(words[0] ?? "")) return words.length > 1;
+  if (/^\s*(?:echo|printf|grep)\s[^&{]*$/.test(command)) return false;
+  return words.some((word, index) => {
+    if (!SHELLS.has(word.slice(word.lastIndexOf("/") + 1)) || isLoginShell(words, index)) return false;
+    const { end, hasText } = readShellOptions(words, index + 1);
+    return hasText && end >= words.length - 1;
+  });
+}
+
+function isInCode(state: ShellQuoteTracker): boolean {
+  return currentCommands(state).some(({ command, words }) => isCode(command, words));
+}
+
+/** The variables that the current word sets. */
+function assignedNames(state: ShellQuoteTracker): string[] {
+  return currentCommands(state).flatMap(({ words, last }) => {
+    const assigned = SETS_VARIABLES.has(words[0]) ? /^(\w+)\+?=/.exec(last)?.[1] : undefined;
+    if (/^(?:for|select)$/.test(words[0] ?? "") && words[2] === "in") return words[1];
+    return (words[0] === "printf" && words[1] === "-v" ? words[2] : assigned) ?? [];
+  });
+}
+
+/** A function can use a variable before the line that sets it, so this looks at the whole script. */
+function requireNoUnsafeNameInCode({ copies, unsafeNames, namesInCode }: ShellQuoteTracker): void {
+  let count = -1;
+  while (count < unsafeNames.size) {
+    count = unsafeNames.size;
+    for (const [name, source] of copies) if (unsafeNames.has(source)) unsafeNames.add(name);
+  }
+  refuseInCode([...namesInCode].some((name) => unsafeNames.has(name)));
+}
+
+function refuseInCode(isRefused: boolean): void {
+  if (!isRefused) return;
+  throw new ShellParameterRefusal("Shell parameter values in the text of eval, trap or sh -c can only have letters, numbers and _@%+=:,./- because the shell reads that text again as code. Keep the value out of the text, as in v={{x}}; trap 'rm \"$v\"' EXIT or sh -c 'df \"$1\"' _ {{x}}.");
+}
+
+function followValue(state: ShellQuoteTracker, frame: ShellContextFrame, value: string): void {
+  if (state.inComment || !state.runsText) return;
+  const isPlain = /^[\w@%+=:,./-]*$/.test(value);
+  if (!isPlain) {
+    refuseInCode(isInCode(state));
+    for (const name of assignedNames(state)) state.unsafeNames.add(name);
+  }
+  frame.command = (frame.command ?? "") + (isPlain ? value || '""' : "_");
+}
+
+function followVariable(state: ShellQuoteTracker, name: string): void {
+  if (isInCode(state)) state.namesInCode.add(name);
+  for (const assigned of assignedNames(state)) state.copies.push([assigned, name]);
+}
+
 function requireWholeNumber(value: string): string {
   if (!/^-?(?:0|[1-9]\d*)$/.test(value)) {
     throw new ShellParameterRefusal("Shell parameter value in arithmetic must be a whole number without leading zeros.");
@@ -344,6 +455,7 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
     throw new ShellParameterRefusal("Shell parameters cannot follow a ) without a ( in a heredoc inside $(...) on macOS. Its shell ends the $(...) there. Remove the ) from the text.");
   }
   requireNoIndexText(state, frame.quote);
+  followValue(state, frame, value);
   state.atWordStart = false;
   if (frame.arithmetic !== undefined) return requireWholeNumber(value);
   const variable = `\${${shellVariableFor(state, reference, value)}}`;
@@ -637,6 +749,32 @@ function advanceJsonQuotes(state: ShellQuoteTracker, text: string): void {
   }
 }
 
+/** Text in single quotes is safe, but not when it calls eval or `sh -c` itself, as in `trap 'eval "$v"' EXIT`. */
+function readsVariable(state: ShellQuoteTracker, text: string, index: number): boolean {
+  const { quote, command = "" } = currentShellFrame(state);
+  if (quote !== "single") return !/quoted/i.test(quote);
+  if (/(?:(?:^|[^a-z])eval|sh(?:_-\w+)*_-\w*c)_/.test(command)) return true;
+  const rest = () => text.slice(index) + state.template.slice(state.placeholder.end + text.length);
+  return /\w="?[^";&|]*$/.test(command) && isInCode(state) && /(?:^|[^a-z])eval\s|sh\s(?:-\w+\s)*-\w*c/.test(rest());
+}
+
+/** Reads one step, and keeps the text of the command that it is in. */
+function advanceCommand(state: ShellQuoteTracker, text: string, index: number): number {
+  const frame = currentShellFrame(state);
+  const { quote } = frame;
+  const { escaped, inComment } = state;
+  if (text[index] === "$" && !escaped && !inComment && readsVariable(state, text, index)) followVariable(state, /^\w*/.exec(text.slice(index + 1))?.[0] ?? "");
+  const length = advanceQuoteStep(state, text, index);
+  const read = text.slice(index, index + length);
+  const isPlain = /none|backtick/.test(quote) && !escaped;
+  const goesOn = (read === "&" && text[index + 1] === ">") || (/^[&|]$/.test(read) && /[<>]$/.test(frame.command ?? "")) ||
+    (read === "\n" && /^\s*in\s/.test(text.slice(index)) && /\b(?:for|select)[ \t]+\w+[ \t]*$/.test(frame.command ?? ""));
+  if (state.inComment || (isPlain && !goesOn && /^[\n;&|()]$/.test(read))) frame.command = "";
+  else if (escaped && read === "\n") frame.command = frame.command?.slice(0, -1);
+  else if (!/heredoc/i.test(quote)) frame.command = (frame.command ?? "") + (isPlain ? read : read.replace(/[\s<>]/g, "_"));
+  return length;
+}
+
 function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
   if (state.platform === "json") {
     advanceJsonQuotes(state, text);
@@ -649,7 +787,7 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
   let index = 0;
   while (index < text.length) {
     const start = index;
-    index += advanceQuoteStep(state, text, index);
+    index += state.runsText ? advanceCommand(state, text, index) : advanceQuoteStep(state, text, index);
     const consumed = text.slice(start, index);
     if (state.activeHeredoc !== null && consumed !== "\n") state.lineBuffer += consumed;
     if ((state.activeHeredoc?.frameDepth ?? 1) > 1) state.substitutedText += consumed;
@@ -858,6 +996,7 @@ export class TemplateResolver {
       cursor = tokenEnd;
     }
 
+    requireNoUnsafeNameInCode(quoteState);
     requireNoIndexCommand(quoteState);
     requireNoAssignment(quoteState, joinWords(result));
     const assignments = [...quoteState.variables.values()].map(({ name, value }) => `${name}=${shellEscape(value)}\n`);

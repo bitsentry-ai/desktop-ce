@@ -82,7 +82,7 @@ function writeNonAscii(text: string, write: (byte: number) => string): string {
   });
 }
 
-/** How bash writes a value in `set -x` output and in errors: in single quotes, in `$'...'`, or as a pattern or regex in `[[ ]]`. */
+/** How bash writes a value in `set -x` output, in errors and in `export -p`: in quotes, in `$'...'`, or as a pattern or regex in `[[ ]]`. */
 function buildBashTraceForms(value: string): string[] {
   const ansiC = value.replace(/[^ -~\u0080-\uffff]|['\\]/g, escapeAnsiC);
   return [
@@ -91,13 +91,14 @@ function buildBashTraceForms(value: string): string[] {
     // On macOS, only these bytes count as control characters.
     writeNonAscii(ansiC, (byte) => (byte <= 0x9f || byte === 0xad ? octalByte(byte) : String.fromCharCode(byte))),
     value.replaceAll("'", "'\\''"),
+    value.replace(/["$\\`]/g, "\\$&"),
     value.replace(/[$()*+.?[\\^{|]/g, "\\$&"),
     value.replace(/[^]/gu, "\\$&"),
     writeNonAscii(value.replace(/[^\u0080-\uffff]/g, "\\$&"), (byte) => `\\${String.fromCharCode(byte)}`),
   ];
 }
 
-/** The other forms in which a secret can stand in output: in a URL, a shell command, bash trace output or JSON, or without the line break around it. */
+/** The other forms in which a secret can stand in output: in a URL, a shell command, bash output or JSON, or without the line break around it. */
 export function buildDerivedSecureValues(value: string): string[] {
   const inJson = JSON.stringify(value).slice(1, -1);
   // A result can hold JSON as text inside other JSON.

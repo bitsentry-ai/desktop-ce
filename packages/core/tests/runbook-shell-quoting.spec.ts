@@ -61,6 +61,12 @@ const TEMPLATES = [
   ["text after joined output streams at the end of a quote", "sh -c 'echo hi >&2' 2>/dev/null; v=`true 2>&1`; printf %s {{x}}"],
   ["text after a pattern that starts with #", "[[ a =~ ^# ]] && true # don't\nprintf %s {{x}}"],
   ["a script with a formula and a comment", "echo '*($2+1)' {{x}} # weighted"],
+  ["a variable that a trap reads later", "v={{x}}; trap 'printf %s \"$v\"' EXIT"],
+  ["text after eval and trap", "trap 'rm -f \"$t\"' EXIT; eval \"$(true)\"; printf %s {{x}}"],
+  ["an argument of sh -c", "sh -c 'printf %s \"$1\"' _ {{x}}"],
+  ["the comment of a new user", "useradd() { printf '%s ' \"$@\"; }; useradd -ms /bin/bash -c {{x}}"],
+  ["an argument called eval", "printf '%s ' {{x}} eval {{x}}"],
+  ["the line after a comment about eval and sh -c", "trap - EXIT # sh -c\n  # sh -c\n  v={{x}}; printf %s \"$v\""],
 ] as const;
 
 /** The shells do not all accept these, but none may run the value. */
@@ -344,6 +350,25 @@ describe("shell refusals", () => {
     expect(() => resolve('read "a[<({{x}})]" <<< 1', "touch ran")).toThrow("array index");
   });
 
+  it.each([
+    'eval "echo {{x}}"',
+    'if true; then eval "$(echo {{x}})"; fi',
+    'case a in a) LC_ALL=C eval "echo {{x}}" ;; esac',
+    'run() { c="echo $v"; eval "$c"; }; v={{x}}; run',
+    'for v in {{x}}; do eval "echo $v"; done',
+    "trap 'echo {{x}}' EXIT",
+    'v={{x}}; trap "echo $v" EXIT',
+    'sh -c "echo {{x}}"',
+    "/usr/bin/env bash -eo pipefail -c  'echo {{x}}' _ a",
+    '"/bin/sh" -coe errexit 2>&1 "echo {{x}}"',
+    'echo waiting for db\neval "echo {{x}}"',
+    'sudo -u git -H bash -c "echo {{x}}"',
+    'v={{x}}; c=\'sh -c "echo $v"\'; eval "$c"',
+  ])("refuses a value that the shell reads again as code in %j", (template) => {
+    for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
+    expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
+  });
+
   it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
     const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
     try {
@@ -416,13 +441,13 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
     expect(run(shell, "true {{x}}\nenv", "only-here").stdout).not.toContain("only-here");
   });
 
-  it.each(["Q\u0002'Q", "Q\u0002\u001bQ", "Q\u20ac\u00edQ", "Q\u00e9 'Q", "Q\nQ\\Q", "Q-Q.Q$Q|Q"])("hides the secure value %j in set -x output", (token) => {
+  it.each(["Q\u0002'Q", "Q\u0002\u001bQ", "Q\u20ac\u00edQ", "Q\u00e9 'Q", "Q\nQ\\Q", "Q-Q.Q$Q|Q", 'Q"Q$Q`Q'])("hides the secure value %j in the output of set -x and export -p", (token) => {
     const parameterDefinitions = [{ key: "token", secure: true }];
     const { redactor } = createExecutionSessionState({
       executionId: "e", runbookId: "r", runbookRevisionNumber: 1, runbookTitle: "", status: "running", startedAt: "", source: "manual",
       actions: [], globals: {}, globalDefinitions: [], parameterValues: { token }, parameterDefinitions,
     });
-    const template = 'set -x; v={{token}}; echo {{token}} "--token={{token}}"; [[ a == {{token}} ]]; [[ a =~ {{token}} ]]; {{token}}';
+    const template = 'set -x; v={{token}}; echo {{token}} "--token={{token}}"; [[ a == {{token}} ]]; [[ a =~ {{token}} ]]; {{token}}; unset PATH PWD OLDPWD; export v; export -p';
     const script = resolveRequiredRunbookTemplate(template, { params: { token }, parameterDefinitions }, { shellQuote: true, shellPlatform: "posix" });
     for (const LC_ALL of ["C", "en_US.UTF-8", "C.UTF-8"]) {
       const { stdout, stderr } = spawnSync(shell, ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH, LC_ALL } });
