@@ -64,11 +64,32 @@ function collectSecureValueKeysFromDefinitions(
   return secureKeys;
 }
 
-/** The other forms in which a secret can stand in output: in a URL, a shell command or JSON. */
+const ANSI_C_ESCAPES = new Map([["\u0007", "\\a"], ["\b", "\\b"], ["\u001b", "\\E"], ["\f", "\\f"], ["\n", "\\n"], ["\r", "\\r"], ["\t", "\\t"], ["\v", "\\v"], ["'", "\\'"], ["\\", "\\\\"]]);
+
+/** How bash writes a value in `set -x` output and in errors: in single quotes, in `$'...'`, or as a pattern or regex in `[[ ]]`. */
+function buildBashTraceForms(value: string): string[] {
+  const bytes = [...new TextEncoder().encode(value)];
+  const decode = (parts: string[]) => new TextDecoder().decode(Uint8Array.from(parts.join(""), (character) => character.charCodeAt(0)));
+  // The locale decides which bytes above ASCII are octal: none, those that are control characters in Latin-1, or all.
+  const ansiC = [0x7f, 0x9f, 0xff].map((lastOctal) => decode(bytes.map((byte) => {
+    const character = String.fromCharCode(byte);
+    const isOctal = byte < 0x20 || (byte >= 0x7f && byte <= lastOctal);
+    return ANSI_C_ESCAPES.get(character) ?? (isOctal ? `\\${byte.toString(8).padStart(3, "0")}` : character);
+  })));
+  return [
+    ...ansiC,
+    value.replaceAll("'", "'\\''"),
+    value.replace(/[$()*+\-.?[\\^{|]/g, "\\$&"),
+    value.replace(/[^]/gu, "\\$&"),
+    decode(bytes.map((byte) => `\\${String.fromCharCode(byte)}`)),
+  ];
+}
+
+/** The other forms in which a secret can stand in output: in a URL, a shell command, bash trace output or JSON. */
 export function buildDerivedSecureValues(value: string): string[] {
   const inJson = JSON.stringify(value).slice(1, -1);
   // A result can hold JSON as text inside other JSON.
-  const derived = new Set([inJson, JSON.stringify(inJson).slice(1, -1)]);
+  const derived = new Set([inJson, JSON.stringify(inJson).slice(1, -1), ...buildBashTraceForms(value)]);
 
   for (const encode of [encodeURIComponent, encodeURI]) {
     try {
