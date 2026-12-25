@@ -95,7 +95,7 @@ interface ShellContextFrame {
   quote: ShellQuoteState;
   parenDepth: number;
   arithmetic?: "expansion" | "command";
-  /** The current command up to here, with a _ for each space in quotes and a - for each value. */
+  /** The current command up to here, with a _ for each space, < and > in quotes and for each value with special characters. */
   command?: string;
 }
 
@@ -333,18 +333,20 @@ const SETS_VARIABLES = new Set([undefined, "export", "declare", "local", "readon
 function currentCommands(state: ShellQuoteTracker): { words: string[]; last: string }[] {
   return state.frames.map(({ command = "" }) => {
     const all = command.split(/\s+/);
-    const start = all.findIndex((word) => !BEFORE_COMMAND.has(word) && !/^\w+\+?=/.test(word));
-    return { words: start < 0 ? [] : all.slice(start), last: all.at(-1) ?? "" };
+    const isRedirect = all.map((word, index) => /^[\d&]*[<>]/.test(word) || /[<>]&?$/.test(all[index - 1] ?? ""));
+    const words = all.filter((_, index) => !isRedirect[index]);
+    const start = words.findIndex((word) => !BEFORE_COMMAND.has(word) && !/^\w+\+?=/.test(word));
+    return { words: start < 0 || isRedirect.at(-1) === true ? [] : words.slice(start), last: all.at(-1) ?? "" };
   });
 }
 
 /** Whether the last word is text that eval, trap, `sh -c` or `bash -eo pipefail -c` reads as code. */
 function isCode(words: string[]): boolean {
   if (/^(?:eval|trap)$/.test(words[0] ?? "")) return words.length > 1;
-  const shell = words.findIndex((word) => /^(?:ba|da|a|k|z)?sh$/.test(word.slice(word.lastIndexOf("/") + 1)));
+  const shell = words.findIndex((word, index) => /^(?:ba|da|a|k|z)?sh$/.test(word.slice(word.lastIndexOf("/") + 1)) && words[index - 1] !== "-s");
   const options = shell < 0 ? [] : words.slice(shell + 1, -1);
   return options.some((word) => /^-\w*c/.test(word)) &&
-    options.every((word, index) => /^[-+]/.test(word) || /^[-+]\w*o$/.test(options[index - 1] ?? ""));
+    options.every((word, index) => /^[-+]/.test(word) || /^[-+]\w*o/i.test(options[index - 1] ?? ""));
 }
 
 function isInCode(state: ShellQuoteTracker): boolean {
@@ -366,11 +368,12 @@ function refuseInCode(isRefused: boolean): void {
 
 function followValue(state: ShellQuoteTracker, frame: ShellContextFrame, value: string): void {
   if (state.inComment || !state.runsText) return;
-  if (!/^[\w@%+=:,./-]*$/.test(value)) {
+  const isPlain = /^[\w@%+=:,./-]*$/.test(value);
+  if (!isPlain) {
     refuseInCode(isInCode(state));
     markUnsafe(state);
   }
-  frame.command = `${frame.command ?? ""}-`;
+  frame.command = (frame.command ?? "") + (isPlain ? value : "_");
 }
 
 function followVariable(state: ShellQuoteTracker, name: string): void {
@@ -709,10 +712,11 @@ function advanceCommand(state: ShellQuoteTracker, text: string, index: number): 
   if (text[index] === "$" && !escaped && !inComment && !/single|quoted/i.test(quote)) followVariable(state, /^\w*/.exec(text.slice(index + 1))?.[0] ?? "");
   const length = advanceQuoteStep(state, text, index);
   const read = text.slice(index, index + length);
-  const isPlain = quote === "none" && !escaped;
-  if (state.inComment || (isPlain && /^[\n;&|()]$/.test(read))) frame.command = "";
+  const isPlain = /none|backtick/.test(quote) && !escaped;
+  const isRedirect = read === "&" && (text[index + 1] === ">" || /[<>]$/.test(frame.command ?? ""));
+  if (state.inComment || (isPlain && !isRedirect && /^[\n;&|()]$/.test(read))) frame.command = "";
   else if (escaped && read === "\n") frame.command = frame.command?.slice(0, -1);
-  else if (!/heredoc/i.test(quote)) frame.command = (frame.command ?? "") + (isPlain ? read : read.replace(/\s/g, "_"));
+  else if (!/heredoc/i.test(quote)) frame.command = (frame.command ?? "") + (isPlain ? read : read.replace(/[\s<>]/g, "_"));
   return length;
 }
 
