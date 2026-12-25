@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createExecutionSessionState } from "../src/features/runbooks/execution/session";
 import { resolveRequiredRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
 
@@ -110,6 +110,9 @@ const REFUSED = [
   ["cat <<'EOF'\n{{x}}\nEOF", "Remove the quotes, and put a \\ before each $, ` and \\"],
   ['f() { printf %s {{x}}; }; sh -c "$(declare -f f); f"', "hands a function to another shell"],
   ["f() { printf %s {{x}}; }; export -f f; sh -c f", "hands a function to another shell"],
+  ['f() { printf %s {{x}}; }; sh -c "$(decl\'\'are -f f); f"', "hands a function to another shell"],
+  ['[[ a =\\\n~ (#) ]] || true; "\\\n{{x}}"', "a # or << in a pattern"],
+  ["diff <(sort <<EOF\na\nEOF) f; find . -name {{x}}", "a ) on the same line"],
 ] as const;
 
 const INDEX_COMMAND = "a[$(touch ran)]";
@@ -146,6 +149,15 @@ const READS_NUMBERS_OR_NAMES = [
   "SRANDOM={{x}}",
   "printf -v {{x}} a",
   "[[ (-v {{x}}) ]]",
+  "l\\et {{x}}",
+];
+
+/** Bash reads the value as a number here, and then also carries out an assignment in it. */
+const ASSIGNS = [
+  "[[ {{x}} -gt 3 ]]",
+  "declare -i n; n={{x}}",
+  "n={{x}};echo $(((2*(3+1))+n))",
+  "read 'a[{{x}}]' <<< 1",
 ];
 
 /** Common scripts with values that look a little like the refused ones. */
@@ -165,6 +177,13 @@ const NOT_REFUSED = [
   // A known limit: the value names a variable of the script, and bash then reads the text in that variable as a number.
   ["y=$(date +%s); n={{x}}; echo $((n+1))", "y"],
   ["cat > a.py <<EOF\ncfg[\"{{x}}\"] = 1\nEOF", "web-01"],
+  ["if [ -f f ]; then grep -v '^#' f | grep '[0-9]'; fi; echo {{x}}", "a `word`"],
+  ["env=1; echo $((1+1)) {{x}}", "--env=prod"],
+  ["env=1; docker ps -f {{x}} | while read -r env; do echo \"$env\"; done", "env=prod"],
+  ["code=$(curl -s {{x}}); [[ $code -eq 200 ]]", "http://localhost/?code=1"],
+  ["code=1; [[ $code -eq 200 ]]; psql -c {{x}}", "code != 1"],
+  ["read -r n < f; jq \".items[$(expr {{x}} - 1)].name\" f", "2"],
+  ["docker ps -a --filter {{x}} | grep -E 'web[0-9]+' | while read -r name status; do echo \"$name $status\"; done", "status=exited"],
 ] as const;
 
 const HEREDOC_VALUES = [
@@ -189,8 +208,8 @@ const UNREADABLE_DELIMITER = [
   "cat <<A\u00A0B\nA\n{{x}}\nA\u00A0B",
 ] as const;
 
-function resolve(template: string, value: string): string {
-  return resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform: "posix" });
+function resolve(template: string, value: string, y = ""): string {
+  return resolveRequiredRunbookTemplate(template, { params: { x: value, y } }, { shellQuote: true, shellPlatform: "posix" });
 }
 
 /** A fixed seed, so that a failure repeats. */
@@ -300,6 +319,41 @@ describe("shell refusals", () => {
   it.each(READS_NUMBERS_OR_NAMES)("refuses a command in an array index in %j", (template) => {
     for (const value of INDEX_COMMANDS) expect(() => resolve(template, value)).toThrow("can build an array index");
     for (const value of ["5", "$5", "a[0]", "^[0-9]+$"]) expect(resolve(template, value)).toContain(`'${value}'`);
+  });
+
+  it.each(ASSIGNS)("refuses an assignment in a number in %j", (template) => {
+    expect(() => resolve(`flag=1; ${template}; echo $flag`, "flag=0")).toThrow("next to the name flag");
+  });
+
+  it.each(["5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "z[flag=$-=7]", "1||z[.],flag=0", "z[$$/1,flag=0]", "z[fl\"$x\"ag=0]", "1 y z[flag=0]", "16#a--2,flag=0", "z[fl$[1]ag=0]"])("refuses the hidden assignment %j", (value) => {
+    expect(() => resolve("flag=1; [[ {{x}} -gt 3 ]]; echo $flag", value)).toThrow("next to the name flag");
+  });
+
+  it("refuses a value that changes another parameter", () => {
+    const template = "[[ {{x}} -gt 3 ]]; echo --replicas={{y}}";
+    const variable = resolve(template, "5", "replicas").split("='replicas'")[0]?.split("\n").at(-1);
+    expect(() => resolve(template, `${String(variable)}=0`, "3")).toThrow(`next to the name ${String(variable)}`);
+  });
+
+  it("refuses a command that reaches a file name or an array index as text", () => {
+    for (const value of ["$(touch ran)", "<(touch ran)"]) {
+      expect(() => resolve('log={{x}}; true >&"my $log"', value)).toThrow("redirects with >&");
+      expect(() => resolve("read 'a[{{x}}]' <<< 1", value)).toThrow("array index");
+    }
+    expect(() => resolve("read 'a[$({{x}})]' <<< 1", "touch ran")).toThrow("array index");
+    expect(() => resolve('read "a[<({{x}})]" <<< 1', "touch ran")).toThrow("array index");
+  });
+
+  it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
+    const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+    try {
+      expect(() => resolve("r=$(cat <<EOF\n:)\nfind . -name {{x}}", ". -exec id ;")).toThrow("on macOS");
+      expect(resolve('r=$(cat <<EOF\n(1) "2)" # 3)\n{{x}}\nEOF\n)\necho {{x}}', "a")).toContain("'a'");
+      platform.mockReturnValue("linux");
+      expect(resolve("r=$(cat <<EOF\n1) {{x}}\nEOF\n)\necho {{x}}", "a")).toContain("'a'");
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   it.each(NOT_REFUSED)("allows a harmless value in %j: %j", (template, value) => {
