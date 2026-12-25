@@ -64,7 +64,7 @@ const TEMPLATES = [
   ["a variable that a trap reads later", "v={{x}}; trap 'printf %s \"$v\"' EXIT"],
   ["text after eval and trap", "trap 'rm -f \"$t\"' EXIT; eval \"$(true)\"; printf %s {{x}}"],
   ["an argument of sh -c", "sh -c 'printf %s \"$1\"' _ {{x}}"],
-  ["a comment after the shell of a new user", "printf '%s ' -s /bin/bash -c {{x}}"],
+  ["the comment of a new user", "useradd() { printf '%s ' \"$@\"; }; useradd -ms /bin/bash -c {{x}}"],
   ["an argument called eval", "printf '%s ' {{x}} eval {{x}}"],
   ["the line after a comment about eval and sh -c", "trap - EXIT # sh -c\n  # sh -c\n  v={{x}}; printf %s \"$v\""],
 ] as const;
@@ -354,7 +354,7 @@ describe("shell refusals", () => {
     'eval "echo {{x}}"',
     'if true; then eval "$(echo {{x}})"; fi',
     'case a in a) LC_ALL=C eval "echo {{x}}" ;; esac',
-    'run() { eval "$c"; }; v={{x}}; c="echo $v"; run',
+    'run() { c="echo $v"; eval "$c"; }; v={{x}}; run',
     'for v in {{x}}; do eval "echo $v"; done',
     "trap 'echo {{x}}' EXIT",
     'v={{x}}; trap "echo $v" EXIT',
@@ -444,7 +444,7 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
       executionId: "e", runbookId: "r", runbookRevisionNumber: 1, runbookTitle: "", status: "running", startedAt: "", source: "manual",
       actions: [], globals: {}, globalDefinitions: [], parameterValues: { token }, parameterDefinitions,
     });
-    const template = 'set -x; v={{token}}; echo {{token}} "--token={{token}}"; [[ a == {{token}} ]]; [[ a =~ {{token}} ]]; {{token}}; export v; export -p';
+    const template = 'set -x; v={{token}}; echo {{token}} "--token={{token}}"; [[ a == {{token}} ]]; [[ a =~ {{token}} ]]; {{token}}; unset PATH PWD OLDPWD; export v; export -p';
     const script = resolveRequiredRunbookTemplate(template, { params: { token }, parameterDefinitions }, { shellQuote: true, shellPlatform: "posix" });
     for (const LC_ALL of ["C", "en_US.UTF-8", "C.UTF-8"]) {
       const { stdout, stderr } = spawnSync(shell, ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH, LC_ALL } });

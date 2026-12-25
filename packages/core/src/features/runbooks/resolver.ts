@@ -124,6 +124,8 @@ interface ShellQuoteTracker {
   runsText: boolean;
   /** The variables that the script sets from a value with special characters. */
   unsafeNames: Set<string>;
+  /** Each variable that the script sets, with a variable in its value. */
+  copies: [string, string][];
   /** The variables that the script reads in text that a shell reads again as code. */
   namesInCode: Set<string>;
   /** Where the current placeholder starts and ends in the template. */
@@ -147,6 +149,7 @@ function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQ
     substitutedText: "",
     runsText: /\b(?:eval|trap)\b|sh\b/.test(joinWords(template)),
     unsafeNames: new Set(),
+    copies: [],
     namesInCode: new Set(),
     placeholder: { start: 0, end: 0 },
     variables: new Map(),
@@ -332,33 +335,48 @@ const SETS_VARIABLES = new Set([undefined, "export", "declare", "local", "readon
 /** The words of each command around the current place, from the command name on. The last word can still go on. */
 function currentCommands(state: ShellQuoteTracker): { words: string[]; last: string }[] {
   return state.frames.map(({ command = "" }) => {
-    const all = command.split(/\s+/);
-    const isRedirect = all.map((word, index) => /^[\d&]*[<>]/.test(word) || /[<>]&?$/.test(all[index - 1] ?? ""));
+    const all = command.replace(/^\s*function\s+\S+\s+\{/, "").replace(/([^\s\d&<>])(?=[<>])/g, "$1 ").split(/\s+/);
+    const isRedirect = all.map((word, index) => /^[\d&]*[<>]/.test(word) || /[<>][&|]?$/.test(all[index - 1] ?? ""));
     const words = all.filter((_, index) => !isRedirect[index]);
     const start = words.findIndex((word) => !BEFORE_COMMAND.has(word) && !/^\w+\+?=/.test(word));
     return { words: start < 0 || isRedirect.at(-1) === true ? [] : words.slice(start), last: all.at(-1) ?? "" };
   });
 }
 
+const SHELL_NAME = /^(?!-)(?:[^=]*\/)?(?:ba|da|a|k|z)?sh$/;
+
 /** Whether the last word is text that eval, trap, `sh -c` or `bash -eo pipefail -c` reads as code. */
 function isCode(words: string[]): boolean {
   if (/^(?:eval|trap)$/.test(words[0] ?? "")) return words.length > 1;
-  const shell = words.findIndex((word, index) => /^(?:ba|da|a|k|z)?sh$/.test(word.slice(word.lastIndexOf("/") + 1)) && words[index - 1] !== "-s");
-  const options = shell < 0 ? [] : words.slice(shell + 1, -1);
-  return options.some((word) => /^-\w*c/.test(word)) &&
-    options.every((word, index) => /^[-+]/.test(word) || /^[-+]\w*o/i.test(options[index - 1] ?? ""));
+  return words.some((word, index) => {
+    // The shell of a login, or a database or directory with the name of a shell, runs nothing.
+    if (!SHELL_NAME.test(word) || (/^-(?:\w*s|[Cd])$|^--shell$/.test(words[index - 1] ?? "") && !words.includes("su"))) return false;
+    const options = words.slice(index + 1, -1);
+    return options.some((option) => /^-\w*c/.test(option)) &&
+      options.every((option, place) => /^[-+]/.test(option) || /^[-+]\w*o/i.test(options[place - 1] ?? ""));
+  });
 }
 
 function isInCode(state: ShellQuoteTracker): boolean {
   return currentCommands(state).some(({ words }) => isCode(words));
 }
 
-function markUnsafe(state: ShellQuoteTracker): void {
-  for (const { words, last } of currentCommands(state)) {
+/** The variables that the current word sets. */
+function assignedNames(state: ShellQuoteTracker): string[] {
+  return currentCommands(state).flatMap(({ words, last }) => {
     const assigned = SETS_VARIABLES.has(words[0]) ? /^(\w+)\+?=/.exec(last)?.[1] : undefined;
-    const name = words[0] === "for" && words[2] === "in" ? words[1] : assigned;
-    if (name !== undefined) state.unsafeNames.add(name);
+    return (words[0] === "for" && words[2] === "in" ? words[1] : assigned) ?? [];
+  });
+}
+
+/** A function can use a variable before the line that sets it, so this looks at the whole script. */
+function requireNoUnsafeNameInCode({ copies, unsafeNames, namesInCode }: ShellQuoteTracker): void {
+  let count = -1;
+  while (count < unsafeNames.size) {
+    count = unsafeNames.size;
+    for (const [name, source] of copies) if (unsafeNames.has(source)) unsafeNames.add(name);
   }
+  refuseInCode([...namesInCode].some((name) => unsafeNames.has(name)));
 }
 
 function refuseInCode(isRefused: boolean): void {
@@ -371,14 +389,14 @@ function followValue(state: ShellQuoteTracker, frame: ShellContextFrame, value: 
   const isPlain = /^[\w@%+=:,./-]*$/.test(value);
   if (!isPlain) {
     refuseInCode(isInCode(state));
-    markUnsafe(state);
+    for (const name of assignedNames(state)) state.unsafeNames.add(name);
   }
   frame.command = (frame.command ?? "") + (isPlain ? value : "_");
 }
 
 function followVariable(state: ShellQuoteTracker, name: string): void {
   if (isInCode(state)) state.namesInCode.add(name);
-  if (state.unsafeNames.has(name)) markUnsafe(state);
+  for (const assigned of assignedNames(state)) state.copies.push([assigned, name]);
 }
 
 function requireWholeNumber(value: string): string {
@@ -713,7 +731,7 @@ function advanceCommand(state: ShellQuoteTracker, text: string, index: number): 
   const length = advanceQuoteStep(state, text, index);
   const read = text.slice(index, index + length);
   const isPlain = /none|backtick/.test(quote) && !escaped;
-  const isRedirect = read === "&" && (text[index + 1] === ">" || /[<>]$/.test(frame.command ?? ""));
+  const isRedirect = (read === "&" && text[index + 1] === ">") || (/^[&|]$/.test(read) && /[<>]$/.test(frame.command ?? ""));
   if (state.inComment || (isPlain && !isRedirect && /^[\n;&|()]$/.test(read))) frame.command = "";
   else if (escaped && read === "\n") frame.command = frame.command?.slice(0, -1);
   else if (!/heredoc/i.test(quote)) frame.command = (frame.command ?? "") + (isPlain ? read : read.replace(/[\s<>]/g, "_"));
@@ -941,7 +959,7 @@ export class TemplateResolver {
       cursor = tokenEnd;
     }
 
-    refuseInCode([...quoteState.namesInCode].some((name) => quoteState.unsafeNames.has(name)));
+    requireNoUnsafeNameInCode(quoteState);
     requireNoIndexCommand(quoteState);
     requireNoAssignment(quoteState, joinWords(result));
     const assignments = [...quoteState.variables.values()].map(({ name, value }) => `${name}=${shellEscape(value)}\n`);
