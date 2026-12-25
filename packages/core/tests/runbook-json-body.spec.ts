@@ -93,9 +93,24 @@ describe("values in a JSON request body", () => {
     expect(JSON.parse(body ?? "")).toEqual([JSON.parse(first), { name: PAYLOAD }]);
   });
 
-  it.each(["Host {{x}} is down", "[ALERT] Host {{x}} is down", "[null] Host {{x}} is down", "[{{x}}] Host {{x}} is down", "[1/3] {{x}} is down", '{{x}}: "{{x}}"', "name={{x}}"])("leaves the text body %j unchanged", async (template) => {
+  it.each(["Host {{x}} is down", "[ALERT] Host {{x}} is down", "[null] Host {{x}} is down", "[{{x}}] Host {{x}} is down", "[1/3] {{x}} is down", "[{{x}}] {{x}}", "[{{x}}][{{x}}] Host is down", "[{{x}}] $5 over budget", '[{{x}}] Host "{{x}}" is down', '{{x}}: "{{x}}"', "name={{x}}"])("leaves the text body %j unchanged", async (template) => {
     const { body } = await send({ body: template }, { x: PAYLOAD });
     expect(body).toBe(template.replaceAll("{{x}}", PAYLOAD));
+  });
+
+  it.each(['["{{x}}"]', '{"name": "{{x}}"}', '{"name": "{{x}}"}\n{"name": "{{x}}"}'])("keeps a value inside its string in %j that is sent as plain text", async (template) => {
+    const { body } = await send({ headers: [{ key: "Content-Type", value: "text/plain" }], body: template }, { x: PAYLOAD });
+    expect(body).toBe(template.replaceAll("{{x}}", JSON.stringify(PAYLOAD).slice(1, -1)));
+  });
+
+  it.each(['{"name": "{{x}}",}', '[true, {"name": "{{x}}"},]', '{"name": "{{x}}"}\n{"name": "{{x}}"}'])("keeps a value inside its string in the broken JSON or JSON lines %j", async (template) => {
+    const { body } = await send({ body: template }, { x: PAYLOAD });
+    expect(body).toBe(template.replaceAll("{{x}}", JSON.stringify(PAYLOAD).slice(1, -1)));
+  });
+
+  it("leaves a text body with quotes in its brackets unchanged when the content type is not JSON", async () => {
+    const { body } = await send({ headers: [{ key: "Content-Type", value: "text/plain" }], body: '[{{x}} "{{x}}"] down' }, { x: PAYLOAD });
+    expect(body).toBe(`[${PAYLOAD} "${PAYLOAD}"] down`);
   });
 
   it("sends a value that is the whole body as it is", async () => {
