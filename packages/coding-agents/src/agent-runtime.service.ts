@@ -1,5 +1,10 @@
 import type { JsonInputObject, JsonObject, ToolJsonSchema } from './json.types.js'
-import { extractIntegrationResources } from '@bitsentry-ce/core/features/plugins'
+import {
+  extractIntegrationResources,
+  parseCustomerReportAnswerMessage,
+  parseCustomerReportDismissMessage,
+  parseCustomerReportMessage,
+} from '@bitsentry-ce/core/features/plugins'
 /**
  * Agent Runtime Service
  *
@@ -25,7 +30,7 @@ import {
   isInterruptedAgentTurn,
   settleInterruptedAgentTurn,
 } from '@bitsentry-ce/components/chat/runtimeProjection'
-import { expandCitationsForModel } from '@bitsentry-ce/core/features/chat/citations'
+import { expandCitationsForModel, separateCitations } from '@bitsentry-ce/core/features/chat/citations'
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from '@bitsentry-ce/core/shared/untrusted-prompt-data'
 import {
   validateToolInput,
@@ -664,9 +669,21 @@ function formatRunbookActionPromptBlock(action: RunbookAction, index: number): s
   return details.join('\n')
 }
 
+function isCustomerReportChatMessage(text: string): boolean {
+  return [parseCustomerReportMessage, parseCustomerReportAnswerMessage, parseCustomerReportDismissMessage]
+    .some((parse) => parse(text) !== null)
+}
+
+/** The thread shows citations as chips and hides report headers; the model reads quotes spelled out and reports as data. */
+function userTextForModel(text: string): string {
+  const expanded = expandCitationsForModel(text)
+  if (!isCustomerReportChatMessage(text)) return expanded
+  const markerEnd = expanded.indexOf(']') + 1
+  return `${expanded.slice(0, markerEnd)}\n${wrapUntrustedPromptData(expanded.slice(markerEnd))}`
+}
+
 function createUserMessageContent(text: string, attachments?: AgentChatAttachment[]): ChatMessage['content'] {
-  // The thread shows citations as chips; the model reads the quotes spelled out.
-  const normalizedText = expandCitationsForModel(text.trim())
+  const normalizedText = userTextForModel(text.trim())
   const normalizedAttachments = attachments ?? []
 
   if (normalizedAttachments.length === 0) {
@@ -883,7 +900,7 @@ function escapeRegExp(value: string): string {
 
 function readDirectParameterValue(rawText: string, key: string): string | undefined {
   const pattern = new RegExp(
-    `(?:^|[^A-Za-z0-9_-])${escapeRegExp(key)}(?=$|[^A-Za-z0-9_-])\\s*(?:=|:|is\\b|to\\b|as\\b)?\\s*("[^"]+"|'[^']+'|\`[^\`]+\`|[^\\s,;.]+)`,
+    `(?:^|[^A-Za-z0-9_.-])${escapeRegExp(key)}(?=$|[^A-Za-z0-9_.-])\\s*(?:=|:|is\\b|to\\b|as\\b)?\\s*("[^"]+"|'[^']+'|\`[^\`]+\`|(?:[^\\s,;.]|\\.(?=[^\\s,;.]))+)`,
     'i',
   )
   const value = rawText.match(pattern)?.[1]
@@ -2751,7 +2768,7 @@ export class AgentRuntimeService {
 
     entry.delivering = true
     const turnId = session.currentTurnId
-    deliver(entry.input.message).then(
+    deliver(userTextForModel(entry.input.message)).then(
       () => {
         entry.delivering = false
         removeEntry(session.pendingSteers, entry)
@@ -3330,7 +3347,7 @@ export class AgentRuntimeService {
       .filter((runbook) => asksToRunRunbook(typedText, normalizeRunbookMention(runbook.title)))
     if (matches.length !== 1) return undefined
     const [runbook] = matches
-    const parameterValues = resolveDirectRunbookParameterValues(runbook, readChatMessageText(latestUserMessage.content))
+    const parameterValues = resolveDirectRunbookParameterValues(runbook, typedText)
     if (parameterValues === null) return undefined
 
     log.info(`[agent-runtime:${session.id}] Running explicitly mentioned runbook through the app runtime: ${runbook.title}`)
@@ -3435,6 +3452,13 @@ export class AgentRuntimeService {
         const latestUserIndex = findLastMessageIndexByRole(session.messages, 'user')
         return latestUserIndex < 0 ? undefined : readTypedUserMessageText(session.messages[latestUserIndex].content)
       },
+      getTypedText: () => session.snapshot.messages
+        .flatMap((message) => {
+          if (message.kind !== 'user' || isCustomerReportChatMessage(message.text)) return []
+          const { citations, prompt } = separateCitations(message.text)
+          return [prompt, ...citations.map((citation) => citation.comment ?? '')]
+        })
+        .join('\n'),
       buildRequestKey: (sessionRef, runbook, parameterValues) =>
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),
       resolveParameterValues: (sessionRef, runbook, input) =>
@@ -3505,7 +3529,10 @@ export class AgentRuntimeService {
       start: (start) => {
         const pluginRuntime = this.pluginRuntime
         if (pluginRuntime === undefined) throw new Error('Plugin runtime is unavailable.')
-        const engineerMessages = session.messages.filter((message) => message.role === 'user').map((message) => readChatMessageText(message.content))
+        const engineerMessages = session.snapshot.messages.flatMap((message) => {
+          if (message.kind !== 'user') return []
+          return [isCustomerReportChatMessage(message.text) ? message.text : readChatMessageText(threadMessageToLlmMessage(message)?.content ?? '')]
+        })
         return pluginRuntime.getCustomerReportIntake().start(threadId, { start, timeZone: deviceTimeZone(), engineerMessages })
       },
     }

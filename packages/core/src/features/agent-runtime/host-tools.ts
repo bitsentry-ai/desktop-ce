@@ -366,6 +366,8 @@ export interface HostToolContext {
   pluginRuntime?: Pick<DesktopPluginRuntimeService, 'listPlugins'>
   enabledApiProviders?: string
   getLatestUserPrompt?: () => string | undefined
+  /** Everything the engineer typed in this chat, with quote comments, without files, quoted replies or customer reports. */
+  getTypedText?: () => string
   /** Keeps a run that needs a yes in Safe Tools mode; the host calls `start` once the engineer approves it. */
   requestRunApproval?: (approvalId: string, start: () => Promise<ToolResult>) => void
   onToolEvent?: (event: HostToolEvent) => void
@@ -803,13 +805,27 @@ function onlyReads(context: HostToolContext, runbook: Pick<RunbookRecord, 'actio
   })
 }
 
+/** In Safe Tools mode only a run that reads starts at once, and only with saved defaults or values the engineer typed as a whole word. */
+function startsWithoutApproval(context: HostToolContext, runbook: RunbookRecord, values: RunbookParameterValues = {}): boolean {
+  if (context.session.accessLevel === 'full-access') return true
+  if (!onlyReads(context, runbook)) return false
+  const declared = runbook.actions.flatMap((action) => action.parameters ?? [])
+  const typed = context.getTypedText?.() ?? ''
+  return Object.entries(values).every(([key, value]) => {
+    const defaults = declared.flatMap((row) => (row.key === key && row.defaultValue !== undefined ? [row.defaultValue] : []))
+    if ((defaults.length > 0 ? defaults : ['']).every((saved) => saved === value)) return true
+    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return /[\p{L}\p{N}]/u.test(value) && new RegExp(`(?<![\\p{LC}\\p{N}_-]|[\\p{LC}\\p{N}]\\.)${literal}(?![\\p{LC}\\p{N}_-]|\\.[\\p{LC}\\p{N}])`, 'iu').test(typed)
+  })
+}
+
 /**
  * What the engineer approves. It names every value the run uses, also those only a step's text asks for, with secrets
  * hidden. The chat shows the steps from the saved runbook, so no command goes to the model.
  */
 function describeRunForApproval(approvalId: string, runbook: RunbookRecord, values: RunbookParameterValues = {}): JsonObject {
   const declared = runbook.actions.flatMap((action) => action.parameters ?? [])
-  const shown = [...collectKnownRunbookParameterKeys(runbook)].map((key) => {
+  const shown = [...new Set([...collectKnownRunbookParameterKeys(runbook), ...Object.keys(values)])].map((key) => {
     const rows = declared.filter((row) => row.key === key)
     if (rows.some((row) => row.secure === true)) return [key, '••••••']
     return [key, values[key] ?? [...new Set(rows.map((row) => row.defaultValue ?? ''))].join(', ')]
@@ -881,7 +897,7 @@ async function executeRunbook(
   }
   const requestKey = (context.buildRequestKey ?? defaultRequestKey)(context.session, runbook, parameterValues)
   const start = () => startRunbook(context, runbook, parameterValues, requestKey)
-  if (context.requestRunApproval === undefined || context.session.accessLevel === 'full-access' || onlyReads(context, runbook)) return start()
+  if (context.requestRunApproval === undefined || startsWithoutApproval(context, runbook, parameterValues)) return start()
   const expectedActionsSnapshot = JSON.stringify(runbook.actions)
   const startAfterApproval = async (): Promise<ToolResult> => {
     const latest = (await context.gateway.listExecutable()).find((candidate) => candidate.id === runbook.id)
@@ -1288,7 +1304,7 @@ export const hostTools = [
   },
   {
     name: 'execute_runbook',
-    description: 'Start a real runbook execution by runbookId or runbookTitle. Do not call when the user only asks to find, list, recommend, or draft a runbook, or says not to run it. In Safe Tools mode a runbook that can change something waits for the engineer to approve it. Include all required parameters without defaults in parameterValues; saved defaults are fallback values only.',
+    description: 'Start a real runbook execution by runbookId or runbookTitle. Do not call when the user only asks to find, list, recommend, or draft a runbook, or says not to run it. In Safe Tools mode a runbook that can change something waits for the engineer to approve it, and so does any runbook given a value that is neither its saved default nor typed by the engineer. Include all required parameters without defaults in parameterValues; saved defaults are fallback values only.',
     argsSchema: executeRunbookHostToolSchema,
     handler: async (context: HostToolContext, args: ExecuteRunbookHostToolInput) => await executeRunbook(context, args),
   },

@@ -198,7 +198,7 @@
   "incidents.integrationWrites.approvalReference": "Référence de changement ou de ticket (3 à 200 caractères)",
   "incidents.integrationWrites.policyDenied": "Interdite par la politique",
   "incidents.runApproval.title": "Exécuter « {{title}} » ?",
-  "incidents.runApproval.reason": "Rien n’a encore été exécuté. Le mode Outils sûrs demande votre accord, car ce runbook peut modifier quelque chose. Vérifiez les étapes et les valeurs.",
+  "incidents.runApproval.reason": "Rien n’a encore été exécuté. Le mode Outils sûrs demande votre accord, car cette exécution peut modifier quelque chose ou utilise une valeur que vous n’avez pas saisie. Vérifiez les étapes et les valeurs.",
   "incidents.runApproval.approve": "Approuver et exécuter",
   "incidents.runApproval.failed": "L’exécution n’a pas démarré. Le runbook a changé ou cette demande est trop ancienne. Demandez à l’agent de le relancer.",
   "incidents.runApproval.approvedMessage": "J’ai approuvé l’exécution de « {{title}} ». Elle a démarré. Donne-moi le résultat.",

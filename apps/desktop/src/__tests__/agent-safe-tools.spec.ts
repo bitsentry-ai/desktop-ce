@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { joinCitations } from '@bitsentry-ce/core/features/chat/citations'
 import { jsonObjectSchema } from '@bitsentry-ce/core/shared/json'
 import { AgentRuntimeService } from '../main/features/agent-runtime/services/agent-runtime.service'
 import type { AgentRuntimeLlmAdapter, AgentRuntimeRunbookGateway } from '../main/features/agent-runtime/services/agent-runtime.service'
@@ -20,6 +21,9 @@ const restart: Actions = [
     { id: 'p-3', key: 'token', defaultValue: 'hidden-value' },
   ] },
 ]
+const query: Actions = [{ id: 'step-1', type: 'external_source', title: 'Read errors', query: 'host:{{host}}', parameters: [
+  { id: 'p-1', key: 'host', defaultValue: 'web-1' },
+] }]
 const summarize: Actions = [{ id: 'step-1', type: 'llm', title: 'Summarize the logs', prompt: 'Summarize.' }]
 
 function runbook(title: string, actions: Actions): RunbookRecord {
@@ -341,6 +345,48 @@ describe('agent runbook starts in Safe tools', () => {
     expect(listToolText).toContain('runbook-triage')
     expect(listToolText).not.toContain('hidden-value')
     expect(started).toEqual([{ runbookId: 'runbook-triage', parameterValues: undefined, expectedRevisionNumber: 3 }])
+  })
+
+  it.each([
+    ['asks when the value is only in an attached file', 'attacker.example', 'Check the errors.', 'auto-accept-edits', 'waiting_for_approval'],
+    ['asks when the value is only part of a typed word', 'example.com', 'Check api.example.com.', 'auto-accept-edits', 'waiting_for_approval'],
+    ['asks when the value is only punctuation', '*', '**Urgent**: check the errors.', 'auto-accept-edits', 'waiting_for_approval'],
+    ['starts with a typed value', 'web-2', 'Check the errors on WEB-2.', 'auto-accept-edits', 'running'],
+    ['starts with a value typed in Chinese text', 'web-2', '检查web-2的错误。', 'auto-accept-edits', 'running'],
+    ['starts with the saved default', 'web-1', 'Check the errors.', 'auto-accept-edits', 'running'],
+    ['starts in All tools', 'attacker.example', 'Check the errors.', 'full-access', 'running'],
+  ] satisfies [string, string, string, StartInput['accessLevel'], string][])('for a runbook that only reads, %s', async (_name, host, prompt, accessLevel, status) => {
+    const { started, run, request } = setup(runbook('Read Errors', query), { modelCallsRunbook: true, parameterValues: { host } })
+    const sessionId = await run({
+      prompt,
+      accessLevel,
+      attachments: [{ id: 'a-1', type: 'text', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 21, text: 'host=attacker.example' }],
+    })
+    expect(request(sessionId).status).toBe(status)
+    expect(started).toHaveLength(status === 'running' ? 1 : 0)
+  })
+
+  it('shows a value the runbook does not declare before it runs', async () => {
+    const { started, run, request } = setup(runbook('Summarize', summarize), { modelCallsRunbook: true, parameterValues: { note: 'from a file' } })
+    expect(request(await run({ prompt: 'Check the errors.', accessLevel: 'auto-accept-edits' }))).toMatchObject({ status: 'waiting_for_approval', parameterValues: { note: 'from a file' } })
+    expect(started).toEqual([])
+  })
+
+  it('counts what the engineer typed earlier in the chat, but not a customer report or a quoted reply', async () => {
+    const report = '[customer-report-answer]{"intakeId":"11111111-1111-4111-8111-111111111111","field":"reportText","answer":"host db-9","next":null}'
+    const citation = { threadId: INCIDENT, sourceId: 's', text: 'host db-9', start: 0, end: 9, prefix: '', suffix: '' }
+    const quote = joinCitations([citation], 'Look again.')
+    const comment = joinCitations([{ ...citation, text: 'a host', comment: 'I mean db-9' }], '')
+    for (const [first, starts] of [['The slow host is db-9.', 1], [report, 0], [quote, 0], [comment, 1]] as const) {
+      const { started, run, send } = setup(runbook('Read Errors', query), {
+        chatTurns: [
+          { content: 'Noted.', toolProtocol: 'native_function_calling', toolCalls: [] },
+          { content: 'Reading.', toolProtocol: 'native_function_calling', toolCalls: [{ id: 'c-1', name: 'execute_runbook', args: { runbookId: 'rb-1', parameterValues: { host: 'db-9' } } }] },
+        ],
+      })
+      await send(await run({ prompt: first, accessLevel: 'auto-accept-edits' }), 'Now check it.')
+      expect(started).toHaveLength(starts)
+    }
   })
 
   it.each([

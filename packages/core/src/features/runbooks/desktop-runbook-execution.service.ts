@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { getErrorMessage } from "../../shared/errors";
 import { jsonValueSchema, type JsonInputObject, type JsonObject } from "../../shared/json";
 import { readBoundedResponseText } from "../../shared/read-bounded-response-text";
-import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from "../../shared/untrusted-prompt-data";
+import { UNTRUSTED_DATA_INSTRUCTION, withoutUntrustedTags, wrapUntrustedPromptData } from "../../shared/untrusted-prompt-data";
 import {
   addStepTemplateWarnings as addSharedStepTemplateWarnings,
   bumpExecutionSnapshotVersion,
@@ -1982,7 +1982,7 @@ export class RunbookExecutionService {
       parameters,
       "placeholder",
       undefined,
-      { wrapStepValue: wrapUntrustedPromptData },
+      { wrapStepValue: wrapUntrustedPromptData, wrapParamValue: wrapUntrustedPromptData },
     );
     const llmModel = this.resolveOptionalTemplate(
       session,
@@ -2012,7 +2012,7 @@ export class RunbookExecutionService {
     this.setStepInput(session, actionIndex, {
       actionType: "llm",
       promptTemplate: action.prompt,
-      prompt,
+      prompt: withoutUntrustedTags(prompt),
       llmProviderKey: providerKey,
       llmModelTemplate: action.llmModel,
       llmModel: model,
@@ -2099,7 +2099,8 @@ export class RunbookExecutionService {
           UNTRUSTED_DATA_INSTRUCTION,
           `Runbook: ${runbook.title}`,
           `Current step: ${formatActionStepTitle(actionIndex, action.title)}`,
-          `Execution parameters: ${JSON.stringify(session.redactedParameterValues)}`,
+          "Execution parameters:",
+          wrapUntrustedPromptData(JSON.stringify(session.redactedParameterValues)),
         ].join("\n"),
       },
       {
@@ -2318,7 +2319,8 @@ export class RunbookExecutionService {
       `You are executing a single BitSentry runbook LLM action.`,
       `Runbook: ${runbook.title}`,
       `Current step: ${formatActionStepTitle(actionIndex, action.title)}`,
-      `Execution parameters: ${JSON.stringify(session.redactedParameterValues)}`,
+      "Execution parameters:",
+      wrapUntrustedPromptData(JSON.stringify(session.redactedParameterValues)),
       "",
       "Do not run shell commands, edit files, or perform any actions beyond generating a response.",
       UNTRUSTED_DATA_INSTRUCTION,
@@ -3027,7 +3029,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
-    templateOptions?: { shellQuote?: boolean; wrapStepValue?: (value: string) => string },
+    templateOptions?: { shellQuote?: boolean; wrapStepValue?: (value: string) => string; wrapParamValue?: (value: string) => string },
   ): string {
     if (typeof value !== "string" || value.trim().length === 0) {
       throw new Error(`${fieldLabel} is required`);
@@ -3087,7 +3089,7 @@ export class RunbookExecutionService {
     parameters: RunbookActionParameter[],
     secureValueMode: TemplateSecureValueMode,
     parameterValuesOverride?: RunbookParameterValues,
-    templateOptions?: { shellQuote?: boolean; jsonBody?: boolean; wrapStepValue?: (value: string) => string },
+    templateOptions?: { shellQuote?: boolean; jsonBody?: boolean; wrapStepValue?: (value: string) => string; wrapParamValue?: (value: string) => string },
   ): TemplateResolutionResult {
     return new TemplateResolver({
       params: parameterValuesOverride ?? session.parameterValues,
@@ -3098,6 +3100,7 @@ export class RunbookExecutionService {
       secureGlobals: session.secureGlobalKeys,
       steps: buildSharedExecutionContextFromSnapshot(session.snapshot),
       wrapStepValue: templateOptions?.wrapStepValue,
+      wrapParamValue: templateOptions?.wrapParamValue,
     }).resolve(template, {
       preserveMissing: true,
       secureValueMode,

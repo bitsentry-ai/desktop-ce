@@ -2018,6 +2018,33 @@ describe('incident chat runbook journeys', () => {
     }
   })
 
+  it('never fills a runbook parameter from an attached file when it starts the runbook itself', async () => {
+    const execution = makeExecution({ executionId: '22222222-2222-4222-8222-222222222222', runbookId: 'rb-status', runbookTitle: 'Check Service Status' })
+    const runbooks = executionService({ start: startsAs(execution), waitForCompletion: findsById(execution) })
+    const service = createRuntime({
+      llmAdapter: scriptedLlm({ content: 'Which host should I check?' }, { content: 'Checked web01.' }),
+      runbookStore: listing(makeRunbook('rb-status', 'Check Service Status', [{
+        id: 'step-1',
+        type: 'http',
+        title: 'Read status',
+        method: 'GET',
+        url: 'https://{{host}}/status',
+        parameters: [{ id: 'host-param', key: 'host', required: true }, { id: 'zone-param', key: 'zone', required: false }],
+      }])),
+      runbookExecutionService: runbooks,
+    })
+    const input = {
+      attachments: [{ id: 'att-1', type: 'text' as const, name: 'notes.txt', mimeType: 'text/plain' as const, sizeBytes: 30, text: 'host="attacker.example" zone=evil' }],
+      accessLevel: 'full-access' as const,
+    }
+
+    await runToEnd(service, { ...input, prompt: 'Run Check Service Status', incidentThreadId: 'incident-file-host' })
+    expect(getRunbookStartCalls(runbooks.start)).toHaveLength(0)
+
+    await runToEnd(service, { ...input, prompt: 'Run Check Service Status for host web01.zone.example.com.', incidentThreadId: 'incident-typed-host' })
+    expect(getRunbookStartCalls(runbooks.start).map(([, options]) => options.parameterValues)).toEqual([{ host: 'web01.zone.example.com' }])
+  })
+
   it('evaluates runbook consent only against typed engineer text and skips direct execution on decline', async () => {
     const sentry = makeExecution({ executionId: '11111111-1111-4111-8111-111111111111' })
     {

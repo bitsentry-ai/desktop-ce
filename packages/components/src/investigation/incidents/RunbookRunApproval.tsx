@@ -30,11 +30,14 @@ function readRunRequests(message: ChatMessage | undefined): RunRequest[] {
   return [...new Map(requests.map((request) => [request.approvalId, request])).values()];
 }
 
-/** Everything the step does. Header values stay hidden, because they often hold a credential. */
-function withFullDetail(action: RunbookRecord["actions"][number]): RunbookRecord["actions"][number] {
+/** Everything the step does. Header and login values stay hidden, because they often hold a credential. A login's placeholders show, because their values decide where the saved login goes. */
+function withFullDetail(action: RunbookRecord["actions"][number], loginLabel: string): RunbookRecord["actions"][number] {
+  const loginFields = [...(action.pluginAuth ?? "").matchAll(/"([^"]+)"\s*:\s*("(?:[^"\\]|\\.)*"|[^",]*)/g)]
+    .map(([, key, value]) => `${key} = ${value.match(/\{\{[^{}]*\}\}|\$\{[^{}]*\}/g)?.join(" ") ?? "••••••"}`);
+  const login = loginFields.length > 0 && `${loginLabel}: ${loginFields.join(", ")}`;
   const headers = action.headers?.map((header) => `${header.key}: ••••••`) ?? [];
   const target = [action.method, action.url, action.pluginId, action.pluginActionId].filter(Boolean).join(" ");
-  return { ...action, command: [action.command, target, ...headers, action.body, action.pluginInput, action.query, action.prompt].filter(Boolean).join("\n") };
+  return { ...action, command: [action.command, target, login, ...headers, action.body, action.pluginInput, action.query, action.prompt].filter(Boolean).join("\n") };
 }
 
 function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided: (text: string) => void }) {
@@ -59,7 +62,7 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
       </div>
       <div className="max-h-[30vh] space-y-3 overflow-y-auto">
         {Object.entries(shown.parameterValues).map(([key, value]) => <p key={key} className="break-all font-mono text-xs">{key} = {value}</p>)}
-        {sameRevision && <StepList actions={saved.data?.actions.map(withFullDetail) ?? []} revision={request.revisionNumber} />}
+        {sameRevision && <StepList actions={saved.data?.actions.map((action) => withFullDetail(action, t("runbooks.runbook.pluginAuthFields"))) ?? []} revision={request.revisionNumber} />}
       </div>
       {(decision.isError || (!saved.isPending && !sameRevision)) && <p role="alert" className="text-sm text-destructive">{t("incidents.runApproval.failed")}</p>}
       <div className="flex gap-2">
@@ -70,7 +73,7 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
   );
 }
 
-/** Asks before each run that can change something. The agent hears the answers once all of them are given. */
+/** Asks before each run that Safe Tools does not start by itself. The agent hears the answers once all of them are given. */
 export function RunbookRunApproval({ message, onDecided }: { message: ChatMessage | undefined; onDecided: (text: string) => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const requests = readRunRequests(message);
