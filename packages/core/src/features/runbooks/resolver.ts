@@ -2,7 +2,7 @@ import type { JsonInputObject, JsonValue } from "../../shared/json";
 import { jsonValueSchema } from '../../shared/json'
 import { shellEscape } from "../agent-runtime/shared/ssh-journal-query-builder";
 import { getSecureRedactionMarker } from "./redactor";
-import { isRecord } from "../../shared/values";
+import { isRecord, safeJsonParse } from "../../shared/values";
 import { z } from "zod";
 
 export interface TemplateParameterDefinition {
@@ -184,22 +184,15 @@ function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscap
   return inQuotes ? escaped : `"${escaped}"`;
 }
 
-function isJson(text: string): boolean {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Whether a template is JSON text. A value that is the whole template has no text around it to change, so it needs no quotes. */
 export function isJsonBodyTemplate(template: string, contentType?: string | null): boolean {
   const sample = template.replace(/\{\{[^{}]*\}\}|\$\{[^{}]*\}/g, "1").trim();
   if (sample === "1") return false;
-  if (/json/i.test(contentType ?? "") || (/^[[{]/.test(sample) && isJson(sample))) return true;
-  // Broken JSON and JSON lines count too, unless the content type names something else. "[critical] Host is down" is text.
-  return (contentType ?? "") === "" && /^\s*(?:\{(?!\{)|\[(?!\s*[A-Za-z])[^\]]*")/.test(template);
+  if (/json/i.test(contentType ?? "") || (/^[[{]/.test(sample) && safeJsonParse<unknown>(sample, undefined) !== undefined)) return true;
+  // JSON lines and broken JSON: an object with a quoted key counts whatever the content type says.
+  if (/^[\s[]*\{\s*"/.test(template)) return true;
+  // Other broken JSON counts only without a content type. "[critical] Host is down" is text.
+  return (contentType ?? "").trim() === "" && /^\s*(?:\{(?!\{)|\[\s*(?:[^\sA-Za-z]|(?:true|false|null)\s*,)[^\]]*")/.test(template);
 }
 
 function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
