@@ -187,7 +187,10 @@ function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscap
 /** Whether a template is JSON text. A value that is the whole template has no text around it to change, so it needs no quotes. */
 export function isJsonBodyTemplate(template: string, contentType?: string | null): boolean {
   if (/^\s*(?:\{\{[^{}]*\}\}|\$\{[^{}]*\})\s*$/.test(template)) return false;
-  return /json/i.test(contentType ?? "") || /^\s*(?:\{(?!\{)|\[\s*(?:[^\sA-Za-z]|(?:true|false|null)\s*,))/.test(template);
+  if (/json/i.test(contentType ?? "")) return true;
+  // Text after the list, as in "[critical] Host is down", cannot be JSON.
+  if (/^\s*\[[^[\]"]*\](?:[ \t]|\{\{[^{}]*\}\}|\$\{[^{}]*\})*[^\s[{$]/.test(template)) return false;
+  return /^\s*(?:\{(?!\{)|\[\s*(?:[^\sA-Za-z]|(?:true|false|null)\s*,))/.test(template);
 }
 
 function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
