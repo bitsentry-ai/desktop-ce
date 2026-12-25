@@ -184,13 +184,22 @@ function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscap
   return inQuotes ? escaped : `"${escaped}"`;
 }
 
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether a template is JSON text. A value that is the whole template has no text around it to change, so it needs no quotes. */
 export function isJsonBodyTemplate(template: string, contentType?: string | null): boolean {
-  if (/^\s*(?:\{\{[^{}]*\}\}|\$\{[^{}]*\})\s*$/.test(template)) return false;
-  if (/json/i.test(contentType ?? "")) return true;
-  // Text after the list, as in "[critical] Host is down", cannot be JSON.
-  if (/^\s*\[[^[\]"]*\](?:[ \t]|\{\{[^{}]*\}\}|\$\{[^{}]*\})*[^\s[{$]/.test(template)) return false;
-  return /^\s*(?:\{(?!\{)|\[\s*(?:[^\sA-Za-z]|(?:true|false|null)\s*,))/.test(template);
+  const sample = template.replace(/\{\{[^{}]*\}\}|\$\{[^{}]*\}/g, "1").trim();
+  if (sample === "1") return false;
+  if (/json/i.test(contentType ?? "") || (/^[[{]/.test(sample) && isJson(sample))) return true;
+  // Broken JSON and JSON lines count too, unless the content type names something else. "[critical] Host is down" is text.
+  return (contentType ?? "") === "" && /^\s*(?:\{(?!\{)|\[(?!\s*[A-Za-z])[^\]]*")/.test(template);
 }
 
 function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
