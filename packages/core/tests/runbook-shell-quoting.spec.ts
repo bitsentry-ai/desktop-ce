@@ -371,6 +371,12 @@ describe("shell refusals", () => {
     "v={{x}}; trap 'sh  -ce \"echo $v\"' EXIT",
     "v={{x}}; $'eval' \"echo $v\"",
     'v={{x}}; : {{ ${w:=$v} }}; eval "echo $w"',
+    'sh -c \\\n  2>/dev/null "echo {{x}}"',
+    "v={{x}}; trap 'sh -oo errexit nounset -c \"echo $v\"' EXIT",
+    "v={{x}}; trap 'c=\"echo a; echo $v\"; eval \"$c\"' EXIT",
+    "v={{x}}; trap 'c=$(echo echo $v); eval \"$c\"' EXIT",
+    "v={{x}}; trap 'c=echo; c+=\" $v\"; eval \"$c\"' EXIT",
+    "v={{x}}; trap '\"eval\" \"echo $v\"' EXIT",
   ])("refuses a value that the shell reads again as code in %j", (template) => {
     for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
     expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
@@ -381,7 +387,7 @@ describe("shell refusals", () => {
     for (const script of [`eval "echo ${read}"`, `sh -c "echo ${read}"`, `trap "echo ${read}" EXIT`, `w="${read}"; eval "echo $w"`, `trap 'c="echo ${read}"; eval "$c"' EXIT`]) {
       expect(resolveRead(`name=v; v={{x}}; ${script}`)).toThrow("reads that text again as code");
     }
-    for (const script of [`echo "${read}"`, `trap 'echo "${read}"' EXIT`]) expect(resolveRead(`name=v; v={{x}}; ${script}`)).not.toThrow();
+    for (const script of [`echo "${read}"`, `trap 'echo "${read}"' EXIT`, `trap 'LC_ALL=C echo "${read}"' EXIT; eval "echo a"`]) expect(resolveRead(`name=v; v={{x}}; ${script}`)).not.toThrow();
   });
 
   it.each([
