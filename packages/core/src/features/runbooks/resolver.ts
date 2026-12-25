@@ -207,7 +207,7 @@ interface ShellQuoteTracker {
 }
 
 function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQuoteTracker {
-  const runsText = /eval|trap|sh(?:ell)?\b|[-+]\w*c/i.test(template.replace(/["'\\\n]/g, ""));
+  const runsText = platform === "posix" && /eval|trap|sh(?:ell)?\b|[-+]\w*c/i.test(template.replace(/["'\\\n]/g, ""));
   return {
     platform,
     template,
@@ -299,6 +299,7 @@ function escapeJsonValue(value: string, reference: string, state: ShellQuoteTrac
   if (!["true", "false", "null"].includes(literal) && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
     throw new ShellParameterRefusal(`The value for ${reference} must be a JSON number, true, false or null, because its placeholder is not in quotes. Put the placeholder in quotes to send text.`);
   }
+  spend(state, value.length);
   return literal;
 }
 
@@ -365,6 +366,11 @@ function namesArrayIndex(text: string): boolean {
 function spend(state: ShellQuoteTracker, characters: number): void {
   state.work += characters;
   if (state.work > 10_000_000) throw new ShellParameterRefusal("This step is too long to check with its Shell parameter values. Split it into smaller steps.");
+}
+
+/** A value can be in many places, and each place holds a copy. This stops them before they fill the memory. */
+function requireFits(length: number): void {
+  if (length > 10_000_000) throw new ShellParameterRefusal("This step is larger than 10 MB with its values filled in. Use the values in fewer places, or use shorter values.");
 }
 
 function requireNoAssignment(state: ShellQuoteTracker, script: string): void {
@@ -1065,7 +1071,6 @@ function readMissing(state: ShellQuoteTracker, text: string): void {
 }
 
 function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
-  spend(state, 10 * text.length);
   if (state.platform === "json") {
     advanceJsonQuotes(state, text);
     return text;
@@ -1074,6 +1079,7 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
     advanceCmdQuotes(state, text);
     return text;
   }
+  spend(state, 10 * text.length);
   if (state.runsText) state.lastCodeInText = state.lastCode >= state.placeholder.end ? text.length : findLastCode(text);
   let index = 0;
   while (index < text.length) {
@@ -1169,15 +1175,16 @@ export class TemplateResolver {
       let value = resolvedReplacement(reference, lookup, "raw");
       let shown = resolvedReplacement(reference, lookup, secureValueMode);
       if (lookup.fromDefaultValue === true) {
+        const isShown = shown === value;
         const expand = (mode: TemplateSecureValueMode) => {
           const text = defaults.get(`${mode} ${reference}`) ??
             this.expandDefaultValueGlobals(lookup.value ?? "", { preserveMissing, secureValueMode: mode, references, secureReferences, missing });
-          defaults.set(`${mode} ${reference}`, text);
+          // A hidden default without quote rules is read only for its globals, so no copy of it stays in memory.
+          defaults.set(`${mode} ${reference}`, quoteRules === null && !isShown ? "" : text);
           return text;
         };
-        const isShown = shown === value;
-        value = expand("raw");
-        if (isShown) shown = secureValueMode === "raw" ? value : expand(secureValueMode);
+        value = expand(quoteRules === null ? secureValueMode : "raw");
+        if (isShown) shown = expand(secureValueMode);
       }
       if (quoteRules === null) return shown;
       // The checks read the real value, so the shown command is refused only when the real one is.
@@ -1251,13 +1258,14 @@ export class TemplateResolver {
     ) => string,
     quoteRules: QuoteRules | null,
   ): string {
-    const quoteState = createShellQuoteTracker(quoteRules ?? "posix", template);
+    const quoteState = createShellQuoteTracker(quoteRules ?? "json", template);
     const addText = (text: string) => (quoteRules === null ? text : advanceQuoteStateOverText(quoteState, text));
     let result = "";
     let shown = "";
     const add = (text: string) => {
       result += text;
       shown += quoteState.shown ?? text;
+      requireFits(Math.max(result.length, shown.length));
       quoteState.shown = null;
     };
     const addLiteral = (start: number, end: number) => {
@@ -1293,6 +1301,7 @@ export class TemplateResolver {
       cursor = tokenEnd;
     }
 
+    if (quoteState.variables.size === 0) return shown;
     requireNoUnsafeNameInCode(quoteState);
     requireNoIndexCommand(quoteState);
     requireNoAssignment(quoteState, joinWords(result));
@@ -1350,6 +1359,7 @@ export class TemplateResolver {
       missing: string[];
     },
   ): string {
+    let { length } = defaultValue;
     return defaultValue.replace(
       DEFAULT_VALUE_GLOBAL_PATTERN,
       (match, rawKey: string) => {
@@ -1362,7 +1372,10 @@ export class TemplateResolver {
           return missingReplacement(match, options.preserveMissing);
         }
         if (lookup.secure) addUnique(options.secureReferences, reference);
-        return resolvedReplacement(reference, lookup, options.secureValueMode);
+        const text = resolvedReplacement(reference, lookup, options.secureValueMode);
+        length += text.length - match.length;
+        requireFits(length);
+        return text;
       },
     );
   }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { TemplateResolver } from "../src/features/runbooks/resolver";
+import { ShellParameterRefusal, TemplateResolver, type TemplateResolutionOptions } from "../src/features/runbooks/resolver";
 
 it("keeps Go template keywords literal unless they are declared parameters", () => {
   const command =
@@ -286,4 +286,36 @@ it("keeps runtime-supplied parameter values literal while allowing verbatim auth
     ok: false,
     missing: ["globals."],
   });
+});
+
+it.each<[string, string, TemplateResolutionOptions]>([
+  ["a prompt", "{{x}} ", {}],
+  ["the shown copy of a command", "echo {{hidden}}; ", { shellQuote: true, shellPlatform: "posix", secureValueMode: "placeholder" }],
+])("refuses %s that grows too large with its values filled in", (_, use, options) => {
+  const x = "a".repeat(1_000_000);
+  const resolver = new TemplateResolver({
+    params: { x },
+    globals: { token: "secret" },
+    parameterDefinitions: [{ key: "hidden", defaultValue: `${x}\${globals.token}` }],
+    secureGlobals: ["token"],
+  });
+  expect(resolver.resolve(use.repeat(9), options).ok).toBe(true);
+  expect(() => resolver.resolve(use.repeat(10), options)).toThrow(ShellParameterRefusal);
+});
+
+it("refuses a default value that grows too large with its globals filled in", () => {
+  const resolver = new TemplateResolver({
+    globals: { x: "a".repeat(100_000) },
+    parameterDefinitions: [{ key: "all", defaultValue: "${globals.x}".repeat(6000) }],
+  });
+  expect(() => resolver.resolve("{{all}}")).toThrow(ShellParameterRefusal);
+});
+
+it.each<[string, TemplateResolutionOptions]>([
+  ["a prompt", {}],
+  ["a JSON body", { jsonBody: true }],
+  ["a Windows command", { shellQuote: true, shellPlatform: "win32" }],
+])("accepts %s with 9 MB of its own text", (_, options) => {
+  const template = `{"hash":"((${"a".repeat(9_000_000)}))","b":"{{x}}"}`;
+  expect(new TemplateResolver({ params: { x: "y" } }).resolve(template, options).ok).toBe(true);
 });
