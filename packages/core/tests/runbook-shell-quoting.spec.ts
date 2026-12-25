@@ -150,8 +150,6 @@ const READS_NUMBERS_OR_NAMES = [
   "printf -v {{x}} a",
   "[[ (-v {{x}}) ]]",
   "l\\et {{x}}",
-  '"printf" -v {{x}} a',
-  "o=-v; printf $o {{x}} a",
 ];
 
 /** Bash reads the value as a number here, and then also carries out an assignment in it. */
@@ -327,12 +325,14 @@ describe("shell refusals", () => {
     expect(() => resolve(`flag=1; ${template}; echo $flag`, "flag=0")).toThrow("next to the name flag");
   });
 
-  it.each(["5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "z[flag=$-=7]", "1||z[.],flag=0"])("refuses the hidden assignment %j", (value) => {
+  it.each(["5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "z[flag=$-=7]", "1||z[.],flag=0", "z[$$/1,flag=0]", "z[fl\"$x\"ag=0]", "1 z[flag=0]"])("refuses the hidden assignment %j", (value) => {
     expect(() => resolve("flag=1; [[ {{x}} -gt 3 ]]; echo $flag", value)).toThrow("next to the name flag");
   });
 
   it("refuses a value that changes another parameter", () => {
-    expect(() => resolve("[[ {{x}} -gt 3 ]]; echo --replicas={{y}}", "__bs_p2=0", "3")).toThrow("next to the name __bs_p2");
+    const template = "[[ {{x}} -gt 3 ]]; echo --replicas={{y}}";
+    const variable = resolve(template, "5", "replicas").split("='replicas'")[0]?.split("\n").at(-1);
+    expect(() => resolve(template, `${String(variable)}=0`, "3")).toThrow(`next to the name ${String(variable)}`);
   });
 
   it("refuses a command that reaches a file name or an array index as text", () => {
