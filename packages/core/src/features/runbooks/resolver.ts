@@ -207,7 +207,7 @@ interface ShellQuoteTracker {
 }
 
 function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQuoteTracker {
-  const runsText = /eval|trap|sh(?:ell)?\b|[-+]\w*c/i.test(template.replace(/["'\\\n]/g, ""));
+  const runsText = platform === "posix" && /eval|trap|sh(?:ell)?\b|[-+]\w*c/i.test(template.replace(/["'\\\n]/g, ""));
   return {
     platform,
     template,
@@ -295,11 +295,11 @@ function escapeJsonValue(value: string, reference: string, state: ShellQuoteTrac
   }
   if (currentShellFrame(state).quote === "double") return JSON.stringify(value).slice(1, -1);
   if (json !== undefined) return json;
-  spend(state, value.length);
   const literal = value.trim();
   if (!["true", "false", "null"].includes(literal) && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
     throw new ShellParameterRefusal(`The value for ${reference} must be a JSON number, true, false or null, because its placeholder is not in quotes. Put the placeholder in quotes to send text.`);
   }
+  spend(state, value.length);
   return literal;
 }
 
@@ -1258,7 +1258,7 @@ export class TemplateResolver {
     ) => string,
     quoteRules: QuoteRules | null,
   ): string {
-    const quoteState = createShellQuoteTracker(quoteRules ?? "posix", template);
+    const quoteState = createShellQuoteTracker(quoteRules ?? "json", template);
     const addText = (text: string) => (quoteRules === null ? text : advanceQuoteStateOverText(quoteState, text));
     let result = "";
     let shown = "";
@@ -1301,6 +1301,7 @@ export class TemplateResolver {
       cursor = tokenEnd;
     }
 
+    if (quoteState.variables.size === 0) return shown;
     requireNoUnsafeNameInCode(quoteState);
     requireNoIndexCommand(quoteState);
     requireNoAssignment(quoteState, joinWords(result));

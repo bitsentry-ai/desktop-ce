@@ -312,9 +312,10 @@ it("refuses a default value that grows too large with its globals filled in", ()
 });
 
 it.each<[string, TemplateResolutionOptions]>([
+  ["a prompt", {}],
   ["a JSON body", { jsonBody: true }],
   ["a Windows command", { shellQuote: true, shellPlatform: "win32" }],
-])("accepts %s with 1.2 MB of its own text", (_, options) => {
-  const template = `{"a":"${"a".repeat(1_200_000)}","b":"{{x}}"}`;
+])("accepts %s with 9 MB of its own text", (_, options) => {
+  const template = `{"hash":"((${"a".repeat(9_000_000)}))","b":"{{x}}"}`;
   expect(new TemplateResolver({ params: { x: "y" } }).resolve(template, options).ok).toBe(true);
 });
