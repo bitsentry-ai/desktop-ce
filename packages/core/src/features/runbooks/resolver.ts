@@ -295,6 +295,7 @@ function escapeJsonValue(value: string, reference: string, state: ShellQuoteTrac
   }
   if (currentShellFrame(state).quote === "double") return JSON.stringify(value).slice(1, -1);
   if (json !== undefined) return json;
+  spend(state, value.length);
   const literal = value.trim();
   if (!["true", "false", "null"].includes(literal) && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
     throw new ShellParameterRefusal(`The value for ${reference} must be a JSON number, true, false or null, because its placeholder is not in quotes. Put the placeholder in quotes to send text.`);
@@ -1070,7 +1071,6 @@ function readMissing(state: ShellQuoteTracker, text: string): void {
 }
 
 function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
-  spend(state, 10 * text.length);
   if (state.platform === "json") {
     advanceJsonQuotes(state, text);
     return text;
@@ -1079,6 +1079,7 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
     advanceCmdQuotes(state, text);
     return text;
   }
+  spend(state, 10 * text.length);
   if (state.runsText) state.lastCodeInText = state.lastCode >= state.placeholder.end ? text.length : findLastCode(text);
   let index = 0;
   while (index < text.length) {
