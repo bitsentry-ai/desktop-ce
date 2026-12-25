@@ -386,7 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "Appelle un webhook.",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "Lit une source de données externe.",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "Utilise des identifiants enregistrés.",
-  "common.incidentArtifactsRail.proposal.risk.raw": "Insère la valeur d'un paramètre telle quelle : elle peut donc s'exécuter comme une commande ou ajouter des champs à ce qu'une étape envoie.",
+  "common.incidentArtifactsRail.proposal.risk.raw": "Insère la valeur d'un paramètre telle quelle : elle peut donc s'exécuter comme une commande ou ajouter ou modifier des champs dans ce qu'une étape envoie.",
   "common.incidentArtifactsRail.proposal.risk.remoteAi": "Envoie des données à {{provider}}, un fournisseur d'IA distant.",
   "common.incidentArtifactsRail.proposal.risk.openAiCompatible": "Envoie des données au serveur compatible OpenAI défini dans les paramètres, qui peut être distant.",
   "common.incidentArtifactsRail.proposal.risk.defaultAi": "Envoie des données au fournisseur d'IA par défaut défini dans les paramètres, qui peut être distant.",

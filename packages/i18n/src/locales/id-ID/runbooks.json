@@ -166,7 +166,7 @@
   "runbooks.runbook.secureValue": "Nilai aman",
   "runbooks.runbook.secureValuesAreAvailableDuring": "Nilai aman tersedia selama eksekusi, tetapi disembunyikan dari riwayat, log, agent, dan konteks LLM.",
   "runbooks.runbook.rawValue": "Nilai mentah",
-  "runbooks.runbook.rawValuesCanRunAsCommands": "Nilai ini dimasukkan apa adanya, sehingga dapat berjalan sebagai perintah atau menambah field pada data yang dikirim suatu langkah.",
+  "runbooks.runbook.rawValuesCanRunAsCommands": "Nilai ini dimasukkan apa adanya, sehingga dapat berjalan sebagai perintah atau menambah atau mengubah field pada data yang dikirim suatu langkah.",
   "runbooks.runbook.secureValuesAreHiddenFrom": "Nilai aman disembunyikan dari hasil yang disimpan.",
   "runbooks.runbook.shortSecureValuesCanRedact": "Nilai aman yang pendek dapat menyunting teks yang tidak terkait.",
   "runbooks.runbook.show": "Tampilkan",

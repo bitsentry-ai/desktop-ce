@@ -1180,8 +1180,8 @@ describe("runbook authoring", () => {
       },
     }).operationDiffs[0]?.riskLabels;
 
-    expect(riskLabels(true)).toContain("raw");
     expect(riskLabels(false)).not.toContain("raw");
+    expect(new Set(riskLabels(true))).toEqual(new Set([...(riskLabels(false) ?? []), "raw"]));
   });
 
   it.each(["(", "a)|(b"])("refuses a proposal with the broken parameter pattern %s", (pattern) => {

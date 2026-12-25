@@ -386,7 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "调用 webhook。",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "读取外部数据源。",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "使用已保存的凭据。",
-  "common.incidentArtifactsRail.proposal.risk.raw": "将参数值原样插入，因此该值可能作为命令运行，或在步骤发送的数据中添加字段。",
+  "common.incidentArtifactsRail.proposal.risk.raw": "将参数值原样插入，因此该值可能作为命令运行，或在步骤发送的数据中添加或更改字段。",
   "common.incidentArtifactsRail.proposal.risk.remoteAi": "将数据发送到远程 AI 提供商 {{provider}}。",
   "common.incidentArtifactsRail.proposal.risk.openAiCompatible": "将数据发送到设置中的 OpenAI 兼容服务器，该服务器可能是远程的。",
   "common.incidentArtifactsRail.proposal.risk.defaultAi": "将数据发送到设置中的默认 AI 提供商，该提供商可能是远程的。",

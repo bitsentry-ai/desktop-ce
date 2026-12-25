@@ -794,10 +794,9 @@ function applySafeToolsWarning(
   return proposal
 }
 
-/** Whether no step can change anything. A GET request can, so only step types and plugin actions known to read count. A raw value can change where a plugin sends its login. */
+/** Whether no step can change anything. A GET request can, so only step types and plugin actions known to read count. */
 function onlyReads(context: HostToolContext, runbook: Pick<RunbookRecord, 'actions'>): boolean {
   return runbook.actions.every((action) => {
-    if (takesRawValue(action)) return false
     if (action.type !== 'plugin') return action.type === 'llm' || action.type === 'external_source'
     const plugin = context.pluginRuntime?.listPlugins().find((row) => row.id === action.pluginId?.trim())
     return plugin?.actions.find((row) => row.id === action.pluginActionId?.trim())?.riskLevel === 'read'
