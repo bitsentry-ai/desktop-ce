@@ -95,6 +95,8 @@ interface ShellContextFrame {
   quote: ShellQuoteState;
   parenDepth: number;
   arithmetic?: "expansion" | "command";
+  /** The current command up to here, with a _ for each space in quotes and a - for each value. */
+  command?: string;
 }
 
 interface ShellHeredoc {
@@ -118,6 +120,12 @@ interface ShellQuoteTracker {
   lineBuffer: string;
   /** The heredoc text inside `$(...)` and `<(...)`, in which bash 3.2 also counts each `(` and `)`. */
   substitutedText: string;
+  /** Whether the script can have text that a shell reads again as code. */
+  runsText: boolean;
+  /** The variables that the script sets from a value with special characters. */
+  unsafeNames: Set<string>;
+  /** The variables that the script reads in text that a shell reads again as code. */
+  namesInCode: Set<string>;
   /** Where the current placeholder starts and ends in the template. */
   placeholder: { start: number; end: number };
   /** The variables that the script reads its values from. */
@@ -137,6 +145,9 @@ function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQ
     activeHeredoc: null,
     lineBuffer: "",
     substitutedText: "",
+    runsText: /\b(?:eval|trap)\b|sh\b/.test(joinWords(template)),
+    unsafeNames: new Set(),
+    namesInCode: new Set(),
     placeholder: { start: 0, end: 0 },
     variables: new Map(),
   };
@@ -315,6 +326,58 @@ function requireNoIndexText(state: ShellQuoteTracker, quote: ShellQuoteState): v
   }
 }
 
+const BEFORE_COMMAND = new Set(["", "!", "{", "then", "do", "else", "elif", "if", "while", "until", "command", "builtin", "time"]);
+const SETS_VARIABLES = new Set([undefined, "export", "declare", "local", "readonly", "typeset"]);
+
+/** The words of each command around the current place, from the command name on. The last word can still go on. */
+function currentCommands(state: ShellQuoteTracker): { words: string[]; last: string }[] {
+  return state.frames.map(({ command = "" }) => {
+    const all = command.split(/\s+/);
+    const start = all.findIndex((word) => !BEFORE_COMMAND.has(word) && !/^\w+\+?=/.test(word));
+    return { words: start < 0 ? [] : all.slice(start), last: all.at(-1) ?? "" };
+  });
+}
+
+/** Whether the last word is text that eval, trap, `sh -c` or `bash -eo pipefail -c` reads as code. */
+function isCode(words: string[]): boolean {
+  if (/^(?:eval|trap)$/.test(words[0] ?? "")) return words.length > 1;
+  const shell = words.findIndex((word) => /^(?:ba|da|a|k|z)?sh$/.test(word.slice(word.lastIndexOf("/") + 1)));
+  const options = shell < 0 ? [] : words.slice(shell + 1, -1);
+  return options.some((word) => /^-\w*c/.test(word)) &&
+    options.every((word, index) => /^[-+]/.test(word) || /^[-+]\w*o$/.test(options[index - 1] ?? ""));
+}
+
+function isInCode(state: ShellQuoteTracker): boolean {
+  return currentCommands(state).some(({ words }) => isCode(words));
+}
+
+function markUnsafe(state: ShellQuoteTracker): void {
+  for (const { words, last } of currentCommands(state)) {
+    const assigned = SETS_VARIABLES.has(words[0]) ? /^(\w+)\+?=/.exec(last)?.[1] : undefined;
+    const name = words[0] === "for" && words[2] === "in" ? words[1] : assigned;
+    if (name !== undefined) state.unsafeNames.add(name);
+  }
+}
+
+function refuseInCode(isRefused: boolean): void {
+  if (!isRefused) return;
+  throw new ShellParameterRefusal("Shell parameter values in the text of eval, trap or sh -c can only have letters, numbers and _@%+=:,./- because the shell reads that text again as code. Keep the value out of the text, as in v={{x}}; trap 'rm \"$v\"' EXIT or sh -c 'df \"$1\"' _ {{x}}.");
+}
+
+function followValue(state: ShellQuoteTracker, frame: ShellContextFrame, value: string): void {
+  if (state.inComment || !state.runsText) return;
+  if (!/^[\w@%+=:,./-]*$/.test(value)) {
+    refuseInCode(isInCode(state));
+    markUnsafe(state);
+  }
+  frame.command = `${frame.command ?? ""}-`;
+}
+
+function followVariable(state: ShellQuoteTracker, name: string): void {
+  if (isInCode(state)) state.namesInCode.add(name);
+  if (state.unsafeNames.has(name)) markUnsafe(state);
+}
+
 function requireWholeNumber(value: string): string {
   if (!/^-?(?:0|[1-9]\d*)$/.test(value)) {
     throw new ShellParameterRefusal("Shell parameter value in arithmetic must be a whole number without leading zeros.");
@@ -344,6 +407,7 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
     throw new ShellParameterRefusal("Shell parameters cannot follow a ) without a ( in a heredoc inside $(...) on macOS. Its shell ends the $(...) there. Remove the ) from the text.");
   }
   requireNoIndexText(state, frame.quote);
+  followValue(state, frame, value);
   state.atWordStart = false;
   if (frame.arithmetic !== undefined) return requireWholeNumber(value);
   const variable = `\${${shellVariableFor(state, reference, value)}}`;
@@ -637,6 +701,21 @@ function advanceJsonQuotes(state: ShellQuoteTracker, text: string): void {
   }
 }
 
+/** Reads one step, and keeps the text of the command that it is in. */
+function advanceCommand(state: ShellQuoteTracker, text: string, index: number): number {
+  const frame = currentShellFrame(state);
+  const { quote } = frame;
+  const { escaped, inComment } = state;
+  if (text[index] === "$" && !escaped && !inComment && !/single|quoted/i.test(quote)) followVariable(state, /^\w*/.exec(text.slice(index + 1))?.[0] ?? "");
+  const length = advanceQuoteStep(state, text, index);
+  const read = text.slice(index, index + length);
+  const isPlain = quote === "none" && !escaped;
+  if (state.inComment || (isPlain && /^[\n;&|()]$/.test(read))) frame.command = "";
+  else if (escaped && read === "\n") frame.command = frame.command?.slice(0, -1);
+  else if (!/heredoc/i.test(quote)) frame.command = (frame.command ?? "") + (isPlain ? read : read.replace(/\s/g, "_"));
+  return length;
+}
+
 function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
   if (state.platform === "json") {
     advanceJsonQuotes(state, text);
@@ -649,7 +728,7 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
   let index = 0;
   while (index < text.length) {
     const start = index;
-    index += advanceQuoteStep(state, text, index);
+    index += state.runsText ? advanceCommand(state, text, index) : advanceQuoteStep(state, text, index);
     const consumed = text.slice(start, index);
     if (state.activeHeredoc !== null && consumed !== "\n") state.lineBuffer += consumed;
     if ((state.activeHeredoc?.frameDepth ?? 1) > 1) state.substitutedText += consumed;
@@ -858,6 +937,7 @@ export class TemplateResolver {
       cursor = tokenEnd;
     }
 
+    refuseInCode([...quoteState.namesInCode].some((name) => quoteState.unsafeNames.has(name)));
     requireNoIndexCommand(quoteState);
     requireNoAssignment(quoteState, joinWords(result));
     const assignments = [...quoteState.variables.values()].map(({ name, value }) => `${name}=${shellEscape(value)}\n`);

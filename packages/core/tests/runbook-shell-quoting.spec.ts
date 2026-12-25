@@ -61,6 +61,12 @@ const TEMPLATES = [
   ["text after joined output streams at the end of a quote", "sh -c 'echo hi >&2' 2>/dev/null; v=`true 2>&1`; printf %s {{x}}"],
   ["text after a pattern that starts with #", "[[ a =~ ^# ]] && true # don't\nprintf %s {{x}}"],
   ["a script with a formula and a comment", "echo '*($2+1)' {{x}} # weighted"],
+  ["a variable that a trap reads later", "v={{x}}; trap 'printf %s \"$v\"' EXIT"],
+  ["text after eval and trap", "trap 'rm -f \"$t\"' EXIT; eval \"$(true)\"; printf %s {{x}}"],
+  ["an argument of sh -c", "sh -c 'printf %s \"$1\"' _ {{x}}"],
+  ["text after sh -c", "sh -c \"true\" 2>/dev/null; printf %s {{x}}"],
+  ["an argument called eval", "printf '%s ' {{x}} eval {{x}}"],
+  ["the line after a comment about eval and sh -c", "trap - EXIT # sh -c\n  # sh -c\n  v={{x}}; printf %s \"$v\""],
 ] as const;
 
 /** The shells do not all accept these, but none may run the value. */
@@ -342,6 +348,22 @@ describe("shell refusals", () => {
     }
     expect(() => resolve("read 'a[$({{x}})]' <<< 1", "touch ran")).toThrow("array index");
     expect(() => resolve('read "a[<({{x}})]" <<< 1', "touch ran")).toThrow("array index");
+  });
+
+  it.each([
+    'eval "echo {{x}}"',
+    'if true; then eval "$(echo {{x}})"; fi',
+    'case a in a) LC_ALL=C eval "echo {{x}}" ;; esac',
+    'run() { eval "$c"; }; v={{x}}; c="echo $v"; run',
+    'for v in {{x}}; do eval "echo $v"; done',
+    "trap 'echo {{x}}' EXIT",
+    'v={{x}}; trap "echo $v" EXIT',
+    'sh -c "echo {{x}}"',
+    "/usr/bin/env bash -eo pipefail -c  'echo {{x}}' _ a",
+    'sh -o errexit -c -- "echo {{x}}"',
+  ])("refuses a value that the shell reads again as code in %j", (template) => {
+    for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
+    expect(resolve(template, "/var/log/app-1.log")).toContain("'/var/log/app-1.log'");
   });
 
   it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {

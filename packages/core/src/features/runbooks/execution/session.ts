@@ -83,7 +83,7 @@ function writeNonAscii(text: string, write: (byte: number) => string): string {
 }
 
 /** How bash writes a value in `set -x` output, in errors and in `export -p`: in quotes, in `$'...'`, or as a pattern or regex in `[[ ]]`. */
-function buildBashForms(value: string): string[] {
+function buildBashTraceForms(value: string): string[] {
   const ansiC = value.replace(/[^ -~\u0080-\uffff]|['\\]/g, escapeAnsiC);
   return [
     ansiC,
@@ -102,7 +102,7 @@ function buildBashForms(value: string): string[] {
 export function buildDerivedSecureValues(value: string): string[] {
   const inJson = JSON.stringify(value).slice(1, -1);
   // A result can hold JSON as text inside other JSON.
-  const derived = new Set([value.trim(), inJson, JSON.stringify(inJson).slice(1, -1), value.replaceAll("'", "'\"'\"'"), ...buildBashForms(value)]);
+  const derived = new Set([value.trim(), inJson, JSON.stringify(inJson).slice(1, -1), value.replaceAll("'", "'\"'\"'"), ...buildBashTraceForms(value)]);
 
   for (const encode of [encodeURIComponent, encodeURI]) {
     try {
