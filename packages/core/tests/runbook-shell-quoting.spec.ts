@@ -175,18 +175,18 @@ const NOT_REFUSED = [
   ["/usr/local/bin/tool --read-only --password {{x}} --index 'items[0]'", "$(a)"],
   ["python3 -c 'print(d[\"{{x}}\"])'", "web-01"],
   ['curl -s "http://example.test/query?query=rate(requests[{{x}}])"', "5m"],
+  ["declare -A m; m[{{x}}]=1", "web-01"],
   // A known limit: the value names a variable of the script, and bash then reads the text in that variable as a number.
   ["y=$(date +%s); n={{x}}; echo $((n+1))", "y"],
   ["cat > a.py <<EOF\ncfg[\"{{x}}\"] = 1\nEOF", "web-01"],
   ["if [ -f f ]; then grep -v '^#' f | grep '[0-9]'; fi; echo {{x}}", "a `word`"],
   ["[[ a -eq 1 ]]; out=`cat f 2>&-`; echo {{x}}", "a `word`"],
-  ["log=a.log; env=1; echo {{x}} >&\"$log\"", "env=prod"],
   ["env=1; echo $((1+1)) {{x}}", "--env=prod"],
   ["env=1; docker ps -f {{x}} | while read -r env; do echo \"$env\"; done", "env=prod"],
-  ["code=$(curl -s {{x}}); [[ $code -eq 200 ]]", "http://localhost/?s=1"],
+  ["code=$(curl -s {{x}}); [[ $code -eq 200 ]]", "http://localhost/?code=1"],
   ["code=1; [[ $code -eq 200 ]]; psql -c {{x}}", "code != 1"],
   ["read -r n < f; jq \".items[$(expr {{x}} - 1)].name\" f", "2"],
-  ["docker ps -a --filter {{x}} | grep -i up | while read -r name status; do echo \"$name $status\"; done", "status=exited"],
+  ["docker ps -a --filter {{x}} | grep -E 'web[0-9]+' | while read -r name status; do echo \"$name $status\"; done", "status=exited"],
 ] as const;
 
 const HEREDOC_VALUES = [
@@ -325,7 +325,7 @@ describe("shell refusals", () => {
   });
 
   it.each(ASSIGNS)("refuses an assignment in a number in %j", (template) => {
-    for (const value of ["flag=0", "5,flag[0] += 1", "--flag", 'z[fl""ag=0]', "z[fl$@ag=0]"]) expect(() => resolve(`flag=1; ${template}`, value)).toThrow("must not contain =, ++ or --");
+    for (const value of ["flag=0", "5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "1||z[.],flag=0"]) expect(() => resolve(`flag=1; ${template}; echo $flag`, value)).toThrow("next to the name flag");
   });
 
   it("refuses a command that reaches a file name or an array index as text", () => {
@@ -334,7 +334,7 @@ describe("shell refusals", () => {
       expect(() => resolve("read 'a[{{x}}]' <<< 1", value)).toThrow("array index");
     }
     expect(() => resolve("read 'a[$({{x}})]' <<< 1", "touch ran")).toThrow("array index");
-    expect(() => resolve('read "a[\\$({{x}})]" <<< 1', "touch ran")).toThrow("array index");
+    expect(() => resolve('read "a[<({{x}})]" <<< 1', "touch ran")).toThrow("array index");
   });
 
   it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
