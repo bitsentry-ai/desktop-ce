@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createExecutionSessionState } from "../src/features/runbooks/execution/session";
-import { resolveRequiredRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
+import { resolveRequiredRunbookTemplate, resolveRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
 
 const SHELLS = ["/bin/sh", "/bin/bash", "/bin/dash"].filter((shell) => existsSync(shell));
 
@@ -359,14 +359,60 @@ describe("shell refusals", () => {
     "trap 'echo {{x}}' EXIT",
     'v={{x}}; trap "echo $v" EXIT',
     'sh -c "echo {{x}}"',
+    'bash +c "echo {{x}}"',
     "/usr/bin/env bash -eo pipefail -c  'echo {{x}}' _ a",
     '"/bin/sh" -coe errexit 2>&1 "echo {{x}}"',
     'echo waiting for db\neval "echo {{x}}"',
     'sudo -u git -H bash -c "echo {{x}}"',
     'v={{x}}; c=\'sh -c "echo $v"\'; eval "$c"',
+    "v={{x}}; trap 'bash --norc -c \"echo $v\"' EXIT",
+    'for v\n\nin {{x}}; do eval "echo $v"; done',
+    'v={{x}}; eval "echo {{ ${v} }}"',
+    "v={{x}}; trap 'sh  -ce \"echo $v\"' EXIT",
+    "v={{x}}; $'eval' \"echo $v\"",
+    'v={{x}}; : {{ ${w:=$v} }}; eval "echo $w"',
+    'sh -c \\\n  2>/dev/null "echo {{x}}"',
+    "v={{x}}; trap 'sh -oo errexit nounset -c \"echo $v\"' EXIT",
+    "v={{x}}; trap 'c=\"echo a; echo $v\"; eval \"$c\"' EXIT",
+    "v={{x}}; trap 'c=$(echo echo $v); eval \"$c\"' EXIT",
+    "v={{x}}; trap 'c=echo; c+=\" $v\"; eval \"$c\"' EXIT",
+    "v={{x}}; trap '\"eval\" \"echo $v\"' EXIT",
+    "v={{x}}; trap 'echo a >/dev/null;eval \"echo $v\"' EXIT",
+    'v={{x}}; trap "echo it\\\'s; c=\\"echo a; echo \\$v\\"; eval \\"\\$c\\"" EXIT',
+    'v={{x}}; : "{{ ${w:=\'$v\'} }}"; eval "echo $w"',
+    'm[{{x}}]=1; for i in {{ "${!m[@]}" }}; do eval "echo $i"; done',
   ])("refuses a value that the shell reads again as code in %j", (template) => {
     for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
     expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
+  });
+
+  it.each(["${v}", "${v:-a}", "${none:-$v}", "${none:-${v}}", "\\${none:-$v}", "${!name}", "$\\\nv"])("refuses a value that %s reads in code", (read) => {
+    const resolveRead = (script: string) => () => resolveRunbookTemplate(script, { params: { x: "$(touch ran)" } }, { shellQuote: true, shellPlatform: "posix" });
+    for (const script of [`eval "echo ${read}"`, `sh -c "echo ${read}"`, `trap "echo ${read}" EXIT`, `w="${read}"; eval "echo $w"`, `trap 'c="echo ${read}"; eval "$c"' EXIT`]) {
+      expect(resolveRead(`name=v; v={{x}}; ${script}`)).toThrow("reads that text again as code");
+    }
+    for (const script of [`echo "${read}"`, `trap 'echo "${read}"' EXIT`, `trap 'LC_ALL=C echo "${read}"' EXIT; eval "echo a"`]) expect(resolveRead(`name=v; v={{x}}; ${script}`)).not.toThrow();
+  });
+
+  it.each([
+    ["shell names and variables", `: ${"sh ".repeat(3000)}"${"$a".repeat(5000)}"`],
+    ["variables before a trap", `echo ${"$a ".repeat(7000)}; trap - EXIT`],
+    ["line breaks", `trap - EXIT${"\n".repeat(150_000)}`],
+    ["values of 100 KB", "sh -c true; echo {{x}} {{x}}", "a".repeat(100_000)],
+    ["uses of a 5 MB output", "grep -c error <<< {{x}}; ".repeat(1000), `${"a".repeat(5_000_000)}\n`],
+  ])("checks a long step with many %s quickly", (_name, script, value = "a b") => {
+    const start = performance.now();
+    resolve(`${script}\necho {{x}}`, value);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("checks a long number and a big JSON output quickly when a step uses them many times", () => {
+    const start = performance.now();
+    expect(() => resolve(`echo${' "" $(({{x}}+a))'.repeat(2000)}`, "1".repeat(100_000))).toThrow("too long to check");
+    const steps = [{ order: 0, status: "completed", structuredOutput: { rows: Array.from({ length: 25_000 }, (_, id) => ({ id, text: "a (b) and c d" })) } }];
+    const template = "echo ${steps.0.structuredOutput}; ".repeat(1000);
+    expect(resolveRunbookTemplate(template, { steps }, { shellQuote: true, shellPlatform: "posix" }).ok).toBe(true);
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
@@ -402,6 +448,29 @@ describe("shell refusals", () => {
     const context = { params: { host: "web-01", token: "s3cret" }, parameterDefinitions: [{ key: "token", secure: true }] };
     const shown = resolveRequiredRunbookTemplate("login {{host}} {{token}}", context, { shellQuote: true, shellPlatform: "posix", secureValueMode: "placeholder" });
     expect(shown).toBe("__bs_p1='web-01'\nlogin \"${__bs_p1}\" [secure:token]");
+  });
+
+  it("shows a command that it runs, also when a secure value has a quote", () => {
+    const context = {
+      params: { host: "web 01" },
+      globals: { token: "s3cret" },
+      parameterDefinitions: [{ key: "login", defaultValue: "it's ${globals.token}" }],
+      globalDefinitions: [{ key: "token", secure: true }],
+    };
+    const template = "login {{login}} $(echo {{host}})";
+    const options = { shellQuote: true, shellPlatform: "posix" } as const;
+    const real = resolveRequiredRunbookTemplate(template, context, options);
+    expect(real).toContain("s3cret");
+    const shown = resolveRequiredRunbookTemplate(template, context, { ...options, secureValueMode: "placeholder" });
+    expect(shown).toContain("it's [secure-global:token]");
+    expect(shown).not.toContain("s3cret");
+    expect(shown.slice(shown.indexOf("$("))).toBe(real.slice(real.indexOf("$(")));
+  });
+
+  it("does not show a part of a secure value in a message", () => {
+    const context = { params: { token: "i987654321=foo$bar" }, parameterDefinitions: [{ key: "token", secure: true }] };
+    const show = () => resolveRequiredRunbookTemplate("for ((i=0;i<1;i++)); do echo {{token}}; done", context, { shellQuote: true, shellPlatform: "posix" });
+    expect(show).toThrow("next to the name i.");
   });
 
   it("does not reuse a variable name of the script", () => {
