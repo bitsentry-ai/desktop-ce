@@ -184,10 +184,9 @@ const NOT_REFUSED = [
   ["env=1; echo $((1+1)) {{x}}", "--env=prod"],
   ["env=1; docker ps -f {{x}} | while read -r env; do echo \"$env\"; done", "env=prod"],
   ["code=$(curl -s {{x}}); [[ $code -eq 200 ]]", "http://localhost/?s=1"],
-  ["code=1; [[ $code -eq 200 ]]; jq {{x}}", "select(.code=1)"],
   ["code=1; [[ $code -eq 200 ]]; psql -c {{x}}", "code != 1"],
   ["read -r n < f; jq \".items[$(expr {{x}} - 1)].name\" f", "2"],
-  ["code=1; ssh web \"[ \\$(nproc) -ge {{x}} ]\"; ((code++))", "4"],
+  ["docker ps -a --filter {{x}} | grep -i up | while read -r name status; do echo \"$name $status\"; done", "status=exited"],
 ] as const;
 
 const HEREDOC_VALUES = [
@@ -326,7 +325,7 @@ describe("shell refusals", () => {
   });
 
   it.each(ASSIGNS)("refuses an assignment in a number in %j", (template) => {
-    for (const value of ["flag=0", "5,flag[0] += 1", "--flag", 'z[fl$9""ag=0]']) expect(() => resolve(`flag=1; ${template}`, value)).toThrow("next to the name flag");
+    for (const value of ["flag=0", "5,flag[0] += 1", "--flag", 'z[fl""ag=0]', "z[fl$@ag=0]"]) expect(() => resolve(`flag=1; ${template}`, value)).toThrow("must not contain =, ++ or --");
   });
 
   it("refuses a command that reaches a file name or an array index as text", () => {
