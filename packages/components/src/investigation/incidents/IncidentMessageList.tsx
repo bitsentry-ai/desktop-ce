@@ -67,7 +67,7 @@ const DRAFT_STATUS_KEYS = {
 function DraftStatuses({ msg }: { msg: ChatMessage }) {
   const { t } = useTranslation();
   const drafts = use(RunbookDraftsContext).filter((draft) =>
-    msg.kind === "agent" && msg.toolCalls.some((call) => call.output?.replaceAll('"proposalId": ', '"proposalId":').includes(`"proposalId":"${draft.proposalId}"`)));
+    msg.kind === "agent" && msg.toolCalls.some((call) => [`"proposalId": "${draft.proposalId}"`, `"proposalId":"${draft.proposalId}"`].some((key) => call.output?.includes(key))));
   return drafts.map((draft) => (
     <p key={draft.proposalId} className="text-xs text-muted-foreground">{draft.proposedRunbook.title}: {t(DRAFT_STATUS_KEYS[draft.status])}</p>
   ));
