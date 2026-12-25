@@ -40,6 +40,7 @@ export {
   type HostToolEvent,
   type HostToolSpec,
   hideUrlSecrets,
+  modelVisibleSteps,
 } from './host-tools'
 export { CUSTOMER_REPORT_INTAKE_PROMPT, type CustomerReportIntakePort } from './customer-report-intake-tool'
 export { asksFor, declinesRunbookExecution } from './execution-consent'

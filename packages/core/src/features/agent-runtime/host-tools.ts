@@ -74,7 +74,7 @@ const authoringParentProposalIdSchema = z.string().nullish().describe(
   'Exact proposalId only when revising a pending proposal. For a new proposal, omit this field or pass null. Never pass the saved runbook ID here. In a revision and in update_action, url, method, headers, body, pluginInput and pluginAuth that a step leaves out keep their value. An empty one clears it, and a headers list that you send replaces the whole list. If the scheme, host or port of a url changes, send the headers and body again.',
 )
 
-export { hideUrlSecrets } from '../runbooks/hidden-values'
+export { hideUrlSecrets, modelVisibleSteps } from '../runbooks/hidden-values'
 export const listRunbooksHostToolSchema = z.object({}).strict()
 export const listPluginsHostToolSchema = z.object({}).strict()
 export const listModelsHostToolSchema = z.object({}).strict()

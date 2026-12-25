@@ -418,6 +418,27 @@ function createRuntime(options: {
 }
 
 describe('summarizeRunbookExecutionForToolOutput', () => {
+  it('hides a typed-in login that a server repeats', () => {
+    const summary = JSON.stringify(summarizeRunbookExecutionForToolOutput(
+      makeExecution({
+        steps: [
+          {
+            actionId: 'step-1',
+            order: 1,
+            type: 'http',
+            title: 'Update status',
+            status: 'completed',
+            input: { url: 'https://status.example.test/?api_key=typed-url-secret', headers: [{ key: 'Authorization', value: 'Bearer typed-login-secret' }] },
+            output: 'Status updated for typed-login-secret with typed-url-secret',
+          },
+        ],
+      }),
+    ))
+
+    expect(summary).toContain('Status updated for [hidden] with [hidden]')
+    expect(summary).not.toMatch(/typed-(?:login|url)-secret/)
+  })
+
   it('uses last-seen timestamps instead of first-seen timestamps for journal windows', () => {
     const summary = summarizeRunbookExecutionForToolOutput(
       makeExecution({

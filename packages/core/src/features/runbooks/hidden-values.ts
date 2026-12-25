@@ -1,17 +1,18 @@
 import { isJsonInputObject } from "../../shared/json";
 import { RunbookProposalValidationError, withoutHiddenCharacters } from "./authoring";
-import type { RunbookActionRecord, RunbookRecord } from "./desktop-runbook.types";
+import type { RunbookActionRecord, RunbookExecutionStepRecord, RunbookRecord } from "./desktop-runbook.types";
+import { SecureRedactor } from "./redactor";
 
 const HIDDEN = "[hidden]";
 const HIDDEN_MARK = /(?:\[|%5B)(?:hidden|redacted)/i;
 const HARMLESS_HEADER_NAME = /^(?:accept(?:-charset|-encoding|-language)?|cache-control|content-type|user-agent)$/i;
 const REFERENCE_ONLY = /^(?:(?:bearer|basic|token)\s+)?(?:\{\{[^{}]+\}\}|\$\{[^{}]+\})$/i;
 const URL_PARAMETER = /(?<=[?&#])([^=&#?]+)=([^&#?]+)/g;
-const SECRET_URL_PARAMETER_NAMES = [
+const SECRET_FIELD_NAMES = [
   "auth(?!or(?!i))", "bearer", "^code$", "cookie", "credential", "csrf", "jwt", "key(?!word)", "passw", "pwd", "secret", "session", "signature", "token", "xsrf",
   "(?:^|[-_])(?:hmac|nonce|sid|sig|ticket)(?:[-_]|$)",
 ];
-const SECRET_URL_PARAMETER_NAME = new RegExp(SECRET_URL_PARAMETER_NAMES.join("|"), "i");
+const SECRET_FIELD_NAME = new RegExp(SECRET_FIELD_NAMES.join("|"), "i");
 
 const SECRET_URL_PARTS = [
   /(?<=:\/\/)[^/?#@]+(?=@)/g,
@@ -20,6 +21,8 @@ const SECRET_URL_PARTS = [
   /(?<=\/bot)(?:\d+:[^/?#]+|\[hidden\])/g,
 ];
 
+const SHORTEST_VALUE_RARE_IN_ORDINARY_TEXT = 6;
+
 const URL_ADDRESS = /^(?<scheme>[^\\/?#]*:\/\/)?(?:(?<login>[^\\/?#]*)@)?(?<host>[^\\/?#@]+)(?<slashes>[\\/]\s*[\\/])?/;
 
 function holdsSecret(header: unknown): header is { key: string; value: string } {
@@ -27,12 +30,40 @@ function holdsSecret(header: unknown): header is { key: string; value: string } 
     !HARMLESS_HEADER_NAME.test(header.key) && !REFERENCE_ONLY.test(header.value.trim());
 }
 
-export function hideUrlSecrets(url: string): string {
-  const visible = url.replace(URL_PARAMETER, (parameter, name: string, value: string) => {
-    const secret = SECRET_URL_PARAMETER_NAME.test(name) && !REFERENCE_ONLY.test(value.trim());
-    return secret ? `${name}=${HIDDEN}` : parameter;
-  });
-  return SECRET_URL_PARTS.reduce((text, part) => text.replace(part, (value) => (REFERENCE_ONLY.test(value) ? value : HIDDEN)), visible);
+/** Hides logins, webhook paths and token-like query values. `found` gets each hidden value. */
+export function hideUrlSecrets(url: string, found: string[] = []): string {
+  const hide = (value: string): string => {
+    if (REFERENCE_ONLY.test(value.trim())) return value;
+    found.push(value);
+    return HIDDEN;
+  };
+  const visible = url.replace(URL_PARAMETER, (parameter, name: string, value: string) =>
+    SECRET_FIELD_NAME.test(name) ? `${name}=${hide(value)}` : parameter,
+  );
+  return SECRET_URL_PARTS.reduce((text, part) => text.replace(part, hide), visible);
+}
+
+function headerSecrets(header: unknown): string[] {
+  if (!holdsSecret(header) || !SECRET_FIELD_NAME.test(header.key)) return [];
+  const value = header.value.trim();
+  if (/cookie/i.test(header.key)) return value.split(";").map((pair) => pair.trim().replace(/(?:^[^=]*="?)|(?:"$)/g, ""));
+  const token = value.replace(/(?:^\S+\s+(?:token="?)?)|(?:"$)/gi, "");
+  if (!/^basic\s+[^[]/i.test(value)) return [value, token];
+  const login = Buffer.from(token, "base64").toString();
+  return [value, token, login, login.slice(login.indexOf(":") + 1), login.replace(/:$/, "")];
+}
+
+function sentSecrets({ input }: RunbookExecutionStepRecord): string[] {
+  const sent: string[] = [];
+  if (typeof input?.url === "string") hideUrlSecrets(input.url, sent);
+  if (Array.isArray(input?.headers)) sent.push(...input.headers.flatMap(headerSecrets));
+  return sent
+    .flatMap((value) => [value.trim(), (new URLSearchParams(`value=${value.replaceAll("&", "%26")}`).get("value") ?? "").trim()])
+    .filter((value) => value.length >= SHORTEST_VALUE_RARE_IN_ORDINARY_TEXT && !/\[secure|^(?:bearer|digest|negotiate)$/i.test(value))
+    .flatMap((value) => {
+      const json = JSON.stringify(value).slice(1, -1);
+      return [value, json, json.replaceAll("/", "\\/"), encodeURIComponent(value)];
+    });
 }
 
 /** JSON of runbooks or run steps as a model may see it: no step login, and no typed-in header or URL value that can be a secret. */
@@ -45,6 +76,18 @@ export function stringifyForModel(value: unknown): string {
     }
     return item;
   }, 2);
+}
+
+/** Run steps as a model may see them: no typed-in secret in the step input, also when an answer or a later step repeats it. */
+export function modelVisibleSteps(steps: RunbookExecutionStepRecord[]): RunbookExecutionStepRecord[] {
+  const derivedValues = [...new Set(steps.flatMap(sentSecrets))];
+  const redactor = new SecureRedactor([{ key: "request", redaction: HIDDEN, derivedValues }]);
+  return steps.map((step) => {
+    const { output, error, metadata, structuredOutput } = step;
+    const parsed: unknown = JSON.parse(stringifyForModel(step.input ?? null));
+    const input = isJsonInputObject(parsed) ? parsed : undefined;
+    return { ...step, ...redactor.redact({ input, output, error, metadata, structuredOutput }) };
+  });
 }
 
 /** Whether a request still goes to the server that the saved secrets are for. Compares text, so an address that is not clear counts as another one. */
