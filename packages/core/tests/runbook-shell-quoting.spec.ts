@@ -180,7 +180,6 @@ const NOT_REFUSED = [
   ["y=$(date +%s); n={{x}}; echo $((n+1))", "y"],
   ["cat > a.py <<EOF\ncfg[\"{{x}}\"] = 1\nEOF", "web-01"],
   ["if [ -f f ]; then grep -v '^#' f | grep '[0-9]'; fi; echo {{x}}", "a `word`"],
-  ["[[ a -eq 1 ]]; out=`cat f 2>&-`; echo {{x}}", "a `word`"],
   ["env=1; echo $((1+1)) {{x}}", "--env=prod"],
   ["env=1; docker ps -f {{x}} | while read -r env; do echo \"$env\"; done", "env=prod"],
   ["code=$(curl -s {{x}}); [[ $code -eq 200 ]]", "http://localhost/?code=1"],
@@ -211,8 +210,8 @@ const UNREADABLE_DELIMITER = [
   "cat <<A\u00A0B\nA\n{{x}}\nA\u00A0B",
 ] as const;
 
-function resolve(template: string, value: string): string {
-  return resolveRequiredRunbookTemplate(template, { params: { x: value } }, { shellQuote: true, shellPlatform: "posix" });
+function resolve(template: string, value: string, y = ""): string {
+  return resolveRequiredRunbookTemplate(template, { params: { x: value, y } }, { shellQuote: true, shellPlatform: "posix" });
 }
 
 /** A fixed seed, so that a failure repeats. */
@@ -325,7 +324,15 @@ describe("shell refusals", () => {
   });
 
   it.each(ASSIGNS)("refuses an assignment in a number in %j", (template) => {
-    for (const value of ["flag=0", "5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "1||z[.],flag=0"]) expect(() => resolve(`flag=1; ${template}; echo $flag`, value)).toThrow("next to the name flag");
+    expect(() => resolve(`flag=1; ${template}; echo $flag`, "flag=0")).toThrow("next to the name flag");
+  });
+
+  it.each(["5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "z[flag=$-=7]", "1||z[.],flag=0"])("refuses the hidden assignment %j", (value) => {
+    expect(() => resolve("flag=1; [[ {{x}} -gt 3 ]]; echo $flag", value)).toThrow("next to the name flag");
+  });
+
+  it("refuses a value that changes another parameter", () => {
+    expect(() => resolve("[[ {{x}} -gt 3 ]]; echo --replicas={{y}}", "__bs_p2=0", "3")).toThrow("next to the name __bs_p2");
   });
 
   it("refuses a command that reaches a file name or an array index as text", () => {

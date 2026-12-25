@@ -213,7 +213,7 @@ function escapeJsonValue(value: string, reference: string, state: ShellQuoteTrac
   return literal;
 }
 
-const NUMBER_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM"]);
+const NUMBER_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM", "let"]);
 /** These read a number only in an array index, or with an option such as `declare -i`. */
 const NAME_COMMANDS = new Set(["declare", "local", "read", "readonly", "typeset", "unset", "wait"]);
 
@@ -224,22 +224,21 @@ const joinWords = (script: string): string => script.replace(/(?<!\\)((?:\\\\)*)
 function readsNumberOrName(script: string, readsNames = true): boolean {
   const code = script.replace(/\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]/g, "");
   const text = code.replace(/["'\\]/g, "");
-  const sets = text.replace(/\[\d+\]/g, "");
   const words = text.split(/[^\w./-]+/);
   return /\(\(|\$\[/.test(code) ||
-    /(?<![\w./-])let\s+(?![a-z]+\s+[a-z])/i.test(text) ||
     /\[\[[\s(](?:(?!\s\]\]).)*\s-(?:eq|ne|lt|le|gt|ge)\b/s.test(text) ||
-    /[\w}]\[[^[\]]*\]+\+?=/.test(sets) || (sets.includes("=(") && /\]\+?=/.test(sets)) ||
+    /\]\+?=/.test(text.replace(/\[\d+\]/g, "")) ||
     words.some((word) => NUMBER_COMMANDS.has(word) || (readsNames && NAME_COMMANDS.has(word))) ||
     (readsNames && /(?:\bprintf\s+|=)-v|\btest\s[^;&|\n]*-v\b|\[[\s(][^\];]*(?<!grep\s)-v\b/.test(text));
 }
 
 /** The variable that bash changes when it reads the value as a number, as in `dry=0`, `dry++` or `--dry`. */
 function findAssignedName(value: string, names: Set<string>): string | undefined {
-  // In an array index, bash first drops quotes and empty variables.
-  const number = value.replace(/["'\\]|\$(?:\d|[a-z_]\w*|[@*#?!$-])?/gi, "").replace(/(?<![<>])[=!<>]=|=>/g, "<");
+  // In an array index, bash first drops quotes and fills in variables. Most are empty, but after a = one can be a number.
+  const filled = value.replace(/["'\\]/g, "").replace(/(=?)\$(?:\d|[a-z_]\w*|[@*#?!$-])?/gi, (_, sign: string) => (sign ? "=0," : ""));
+  const number = filled.replace(/(?<![<>])[=!<>]=|=>/g, "<");
   // It stops at the first text that is not a number, but after a [ it can skip that text.
-  const end = number.search(/(?:^\s*\/)|\/\/|[^\w\s@#+*/%<>=!&|^~?:,()\]-]/);
+  const end = number.search(/(?:^|=)\s*\/|\/\/|(?<=\w)\s+(?=\w)|[^\w\s@#+*/%<>=!&|^~?:,()\]-]/);
   const isText = end >= 0 && number[end] !== "[";
   const parts = (isText ? number.slice(0, end) : number).replace(/\s/g, "").split(/\b/);
   const last = parts.map((part) => /=|\+\+|--/.test(part)).lastIndexOf(true);
@@ -249,15 +248,24 @@ function findAssignedName(value: string, names: Set<string>): string | undefined
       (index < last && parts[index + 1]?.startsWith("["))));
 }
 
+/** Where a script reads a variable: `$n`, `((n > 1))`, `[[ n -gt 1 ]]`, `$[n]`, `let` and `export`. */
+const READ_VARIABLES = [/\$\w+/g, /\(\((?:(?!\)\)(?!.*\)\)))[^])*/g, /\[\[(?:(?!\]\])[^])*/g, /\$\[[^\]]*/g, /\b(?:let|export|declare\s+-\w*x)\s[^\n;&|]*/g];
+
+/** Whether the script gives an array index to a command that reads a name, as in `read "a[$n]"`. */
+function namesArrayIndex(text: string): boolean {
+  return text.split(/[\n;&|]/).some((command) => /[\w}]\[(?!\d+\]|[\]*@^:])/.test(command) &&
+    command.split(/[^\w./-]+/).some((word) => NAME_COMMANDS.has(word) || word.startsWith("-v")));
+}
+
 function requireNoAssignment(state: ShellQuoteTracker, script: string): void {
-  const values = [...state.variables.values()].map(({ value }) => value);
+  const variables = [...state.variables.values()];
+  const values = variables.map(({ value }) => value);
   const text = script.replace(/["'\\]/g, "");
-  const readsNames = /[\w}]\[(?!\d+\]|[\]*@^:]|[0a]-[9z])/i.test(text) || values.some((value) => value.includes("[")) ||
+  const readsNames = namesArrayIndex(text) || values.some((value) => value.includes("[")) ||
     /\b(?:declare|local|readonly|typeset)(?:\s+-\w+)*\s+-\w*i/.test(text);
   if (!readsNumberOrName(script, readsNames)) return;
-  // Only a variable that the script reads matters, as in $n, ((n > 1)) or [[ n -gt 1 ]].
-  const uses = script.match(/\$\w+|(?:\(\(|\[\[)(?:(?!\)\)|\]\]).)*|\bexport\s+\w+/gs) ?? [];
-  const names = new Set(["IFS", "PATH", ...(uses.join(" ").match(/[a-z_]\w*/gi) ?? [])]);
+  const reads = READ_VARIABLES.flatMap((pattern) => script.match(pattern) ?? []).join(" ").match(/[a-z_]\w*/gi) ?? [];
+  const names = new Set(["GLOBIGNORE", "HOME", "IFS", "PATH", ...variables.map(({ name }) => name), ...reads]);
   for (const value of values) {
     const name = findAssignedName(value, names);
     if (name !== undefined) {
@@ -271,7 +279,7 @@ function requireNoIndexCommand(state: ShellQuoteTracker): void {
   const script = joinWords(state.template);
   const hasCommand = inValues(/\$[[({\\]|[<>](?:\\\n)*\(|`/) ||
     (inValues(/\$$/) && inValues(/^[[({]/)) || (inValues(/[<>]$/) && inValues(/^\(/));
-  const outputs = script.replace(/>& *[12-](?![\w-])/g, "").match(/>&[ \t]*(?:\\[^]|[^\s\\;&|()<>"']|'[^']*'|"[^"]*")+/g) ?? [];
+  const outputs = script.replace(/>&[ \t]*(?:\d+|-)(?=["']?(?:[\s;&|()<>`]|$))/g, "").match(/>&[ \t]*(?:\\[^]|[^\s\\;&|()<>"']|'[^']*'|"[^"]*")+/g) ?? [];
   if (hasCommand && outputs.some((output) => /[$`]/.test(output))) {
     throw new ShellParameterRefusal("Shell parameter values must not contain $(, ${, <( or a ` in a script that redirects with >& to a name in a variable. Bash runs a command there. Use > file 2>&1 instead.");
   }
@@ -309,7 +317,8 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
   if (process.platform === "darwin" && endsSubstitution(state.substitutedText)) {
     throw new ShellParameterRefusal("Shell parameters cannot follow a ) without a ( in a heredoc inside $(...) on macOS. Its shell ends the $(...) there. Remove the ) from the text.");
   }
-  const [index = ""] = /[\w(]\s*\\?\[(?!\s)[^[\]]*$/.exec(state.template.slice(0, state.placeholder.start)) ?? [];
+  const before = state.template.slice(0, state.placeholder.start).replace(/\[[^[\]]*\]/g, "");
+  const [index = ""] = /(?:\w|\(\s*)\\?\[[^[\]]*$/.exec(before) ?? [];
   if ((/single/i.test(frame.quote) ? /[$<>]\(|`/ : /\\[$`]|[<>]\(/).test(index) && readsNumberOrName(state.template)) {
     throw new ShellParameterRefusal("Shell parameters cannot be used in a command that the script writes as text in an array index, as in 'a[$({{x}})]'. Bash reads that text again.");
   }
