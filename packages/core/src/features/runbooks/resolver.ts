@@ -123,6 +123,13 @@ interface QuotedWord {
   shellNames: number;
 }
 
+/** The open quotes and brackets in quoted text, and how many there were at the last `v=`. */
+interface Nesting {
+  characters: RegExp;
+  open: string[];
+  assignedAt?: number;
+}
+
 /** What the check needs to know of a command. It reads each character once, so the time grows with the size of the script. */
 interface ShellCommand {
   /** The first three words, from the command name on. */
@@ -143,9 +150,8 @@ interface ShellCommand {
   quotedWord: QuotedWord;
   /** Whether its quoted text has an eval or `sh -c` before this place. */
   quotesCode: boolean;
-  /** The quotes and brackets that are open in quoted text, and how many there were at the last `v=`. */
-  open: string[];
-  assignedAt?: number;
+  /** Without and with single quotes and `[`, because one in a comment opens nothing. */
+  nestings: Nesting[];
   /** Whether quoted text has a `v=` with no quote or operator after it. */
   isAfterEquals: boolean;
   hasIn?: boolean;
@@ -193,7 +199,7 @@ interface ShellQuoteTracker {
   /** Where the current placeholder or text starts and ends in the template. */
   placeholder: { start: number; end: number };
   /** The variables that the script reads its values from. */
-  variables: Map<string, { name: string; value: string }>;
+  variables: Map<string, { name: string; value: string; isPlain: boolean }>;
   /** The values that the shown command must not have. */
   hidden: Set<string>;
   /** What the shown command has in place of the current value. */
@@ -435,7 +441,8 @@ const startQuotedWord = (): QuotedWord => ({ text: "", isFile: false, shellNames
 
 const startCommand = (): ShellCommand => ({
   words: [], count: 0, word: startWord(), tail: "", isFileNext: false, isPrint: false, toolIndex: 0, setsLoginShell: false,
-  shells: [-1, -1], quotedWord: startQuotedWord(), quotesCode: false, open: [], isAfterEquals: false,
+  shells: [-1, -1], quotedWord: startQuotedWord(), quotesCode: false, isAfterEquals: false,
+  nestings: [/["`(){}]/, /["'`(){}[\]]/].map((characters) => ({ characters, open: [] })),
 });
 
 function readWord(word: ShellWord, character: string, before: string): void {
@@ -517,7 +524,7 @@ function endsWithCode(word: QuotedWord, character: string): boolean {
   // Any option can have a value, as in `fish -d 3 -c`.
   if (/sh$|\$\{?(?:SHELL|BASH)\}?$/.test(text)) word.shellNames = 0;
   else if (!isFile) word.shellNames = shellNames < 0 || names < 0 ? Math.max(shellNames - 1, -1) : Math.max(shellNames + names, 1);
-  return /(?:(?<![a-z])|\$\w*)eval$/.test(text) || read.endsWith("\neval") || (shellNames >= 0 && /^[-+]\w*c/.test(text));
+  return [text, read].some((part) => /(?:(?<![a-z])|\$\w*)eval(?:\n|$)/.test(part)) || (shellNames >= 0 && /^[-+]\w*c/.test(text));
 }
 
 const isEscapedAfter = ({ tail }: ShellCommand): boolean => CONTINUED_LINE.test(tail);
@@ -525,10 +532,10 @@ const isEscapedAfter = ({ tail }: ShellCommand): boolean => CONTINUED_LINE.test(
 const OPENED_BY = new Map([['"', '"'], ["'", "'"], ["`", "`"], [")", "("], ["}", "{"], ["]", "["]]);
 
 /** Follows the quotes and brackets of a script in quoted text. In double quotes, that script has its own quotes after a backslash. */
-function followNesting(command: ShellCommand, character: string, quote: ShellQuoteState): void {
-  const { open, tail } = command;
+function followNesting(command: ShellCommand, { characters, open }: Nesting, character: string, quote: ShellQuoteState): void {
+  const { tail } = command;
   const last = open.at(-1);
-  if (!/["'`(){}[\]]/.test(character) || (last === "'" && character !== "'")) return;
+  if (!characters.test(character) || (last === "'" && character !== "'")) return;
   let isRead = !isEscapedAfter(command);
   if (character === "'") isRead = last !== '"' && !/single|none/i.test(quote);
   else if (/["`]/.test(character) && quote !== "single") isRead = !isRead;
@@ -538,14 +545,26 @@ function followNesting(command: ShellCommand, character: string, quote: ShellQuo
   else if (/["'`({[]/.test(character)) open.push(character);
 }
 
+/** Follows each `v=` in quoted text until its value ends. */
+function followAssignment(command: ShellCommand, character: string, quote: ShellQuoteState): void {
+  const { tail, quotedWord, nestings } = command;
+  const isAssignment = character === "=" && quotedWord.text !== "" && /[\w:+\]]["'\\]*$/.test(tail);
+  const isEnd = /[\s<>;&|]/.test(character) && !isEscapedAfter(command);
+  if (!isAssignment && !isEnd && /[^"'`(){}[\]]/.test(character)) return;
+  for (const nesting of nestings) {
+    followNesting(command, nesting, character, quote);
+    const { length } = nesting.open;
+    if (isAssignment) nesting.assignedAt = Math.min(nesting.assignedAt ?? length, length);
+    else if (isEnd && length <= (nesting.assignedAt ?? -1)) nesting.assignedAt = undefined;
+  }
+}
+
 /** Text in quotes can be a script of its own, as in `trap 'v="$w"; sh -c "$v"' EXIT`. */
 function readQuotedScript(command: ShellCommand, character: string, quote: ShellQuoteState): void {
-  followNesting(command, character, quote);
-  const { tail, open, quotedWord, assignedAt = -1 } = command;
+  const { tail, quotedWord } = command;
+  followAssignment(command, character, quote);
   if (character === "=" && /\w$/.test(tail)) command.isAfterEquals = true;
   else if (/[;&|]/.test(character) || (character === '"' && !tail.endsWith("="))) command.isAfterEquals = false;
-  if (character === "=" && quotedWord.text !== "" && /[\w:+\]]["'\\]*$/.test(tail)) command.assignedAt = Math.min(command.assignedAt ?? open.length, open.length);
-  else if (/[\s<>;&|]/.test(character) && open.length <= assignedAt && !isEscapedAfter(command)) command.assignedAt = undefined;
   if (character === "\n" && isEscapedAfter(command)) quotedWord.text += "\n";
   else if (/none|backtick/.test(quote) && /[\s<>]/.test(character)) command.quotedWord = startQuotedWord();
   else if (endsWithCode(quotedWord, character)) command.quotesCode = true;
@@ -623,13 +642,12 @@ function refuseInCode(values: string[]): never {
   throw new ShellParameterRefusal(`Shell parameter values in the text of eval, trap or sh -c can only have letters, numbers and _@%+=:,./- because the shell reads that text again as code.${lineBreak} Keep the value out of the text, as in v={{x}}; trap 'rm "$v"' EXIT or sh -c 'df "$1"' _ {{x}}.`);
 }
 
-function followValue(state: ShellQuoteTracker, value: string): void {
-  spend(state, value.length / 10);
+function followValue(state: ShellQuoteTracker, reference: string, value: string): void {
   if (state.inComment || !state.runsText) return;
   const frame = enterFrame(state);
-  const isPlain = PLAIN_VALUE.test(value);
-  spend(state, (isPlain ? 10 : 1) * value.length);
-  if (!isPlain) {
+  const isPlain = state.variables.get(reference)?.isPlain ?? PLAIN_VALUE.test(value);
+  if (isPlain) spend(state, 10 * value.length);
+  else {
     if (isInCode(frame)) refuseInCode([value]);
     for (const name of targetsOf(frame)) state.unsafeNames.add(name);
   }
@@ -639,11 +657,10 @@ function followValue(state: ShellQuoteTracker, value: string): void {
 function followVariable(state: ShellQuoteTracker, frame: ShellContextFrame, script: string, index: number): void {
   const text = script.slice(index + 1);
   const read = /^(?:\\\n|[\w{!:=])*/.exec(text)?.[0].replace(/\\\n/g, "") ?? "";
-  // ${!list[@]} gives the keys of the list, and ${!name} the value of another variable.
-  const name = /^\{!(\w+)\[[@*]\]/.exec(text)?.[1] ?? /^(?:\{!|\{?\w*)/.exec(read)?.[0].replace("{", "") ?? "";
+  const name = /^(?:\{!|\{?\w*)/.exec(read)?.[0].replace("{", "") ?? "";
   const assigned = /^\{(\w+):?=/.exec(read)?.[1];
   // In ${w:=$v}, w can get any value.
-  if (assigned !== undefined && !/^[^=]*=(?:[^$`{}"'\\]|"[^$`{}"\\]*"|'[^'{}]*')*\}/.test(text)) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
+  if (assigned !== undefined && !/^[^=]*=(?:[^$`{}"'\\]|"[^$`{}"\\]*"|'[^$`{}"'\\]*')*\}/.test(text)) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
   if (!readsVariable(state, frame, index)) return;
   if (isInCode(frame)) state.namesInCode.add(name);
   addCopy(state, frame, name);
@@ -668,7 +685,7 @@ function shellVariableFor(state: ShellQuoteTracker, reference: string, value: st
   spend(state, value.length);
   state.prefix ??= `${longestRun(state.template)}_bs_p`;
   const name = `${state.prefix}${String(state.variables.size + 1)}`;
-  state.variables.set(reference, { name, value });
+  state.variables.set(reference, { name, value, isPlain: PLAIN_VALUE.test(value) });
   return name;
 }
 
@@ -681,7 +698,7 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
   if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
   if (process.platform === "darwin") requireNoEarlyEnd(state);
   requireNoIndexText(state, frame.quote);
-  followValue(state, value);
+  followValue(state, reference, value);
   state.atWordStart = false;
   if (frame.arithmetic !== undefined) return requireWholeNumber(value);
   const variable = `\${${shellVariableFor(state, reference, value)}}`;
@@ -990,8 +1007,8 @@ function advanceJsonQuotes(state: ShellQuoteTracker, text: string): void {
 /** Text in single quotes and a `\$` are safe, but not when the text calls eval or `sh -c` itself, as in `trap 'eval "$v"' EXIT`. */
 function readsVariable({ escaped, lastCodeInText }: ShellQuoteTracker, frame: ShellContextFrame, index: number): boolean {
   if (frame.quote !== "single" && !escaped) return !/quoted/i.test(frame.quote);
-  const { quotesCode, assignedAt, isAfterEquals } = frame.command ?? startCommand();
-  return quotesCode || ((assignedAt !== undefined || isAfterEquals) && index < lastCodeInText && isInCode(frame));
+  const { quotesCode, nestings, isAfterEquals } = frame.command ?? startCommand();
+  return quotesCode || ((isAfterEquals || nestings.some(({ assignedAt }) => assignedAt !== undefined)) && index < lastCodeInText && isInCode(frame));
 }
 
 /** Where a text last has an eval or `sh -c`. */
@@ -1127,6 +1144,7 @@ export class TemplateResolver {
     const shellRules = options.shellQuote === true ? shellPlatform : null;
     const quoteRules = options.jsonBody === true ? "json" : shellRules;
 
+    const defaults = new Map<string, string>();
     const replaceLookup = (
       match: string,
       reference: string,
@@ -1149,8 +1167,12 @@ export class TemplateResolver {
       let value = resolvedReplacement(reference, lookup, "raw");
       let shown = resolvedReplacement(reference, lookup, secureValueMode);
       if (lookup.fromDefaultValue === true) {
-        const expand = (mode: TemplateSecureValueMode) =>
-          this.expandDefaultValueGlobals(lookup.value ?? "", { preserveMissing, secureValueMode: mode, references, secureReferences, missing });
+        const expand = (mode: TemplateSecureValueMode) => {
+          const text = defaults.get(`${mode} ${reference}`) ??
+            this.expandDefaultValueGlobals(lookup.value ?? "", { preserveMissing, secureValueMode: mode, references, secureReferences, missing });
+          defaults.set(`${mode} ${reference}`, text);
+          return text;
+        };
         const isShown = shown === value;
         value = expand("raw");
         if (isShown) shown = secureValueMode === "raw" ? value : expand(secureValueMode);

@@ -378,6 +378,9 @@ describe("shell refusals", () => {
     "v={{x}}; trap 'c=echo; c+=\" $v\"; eval \"$c\"' EXIT",
     "v={{x}}; trap '\"eval\" \"echo $v\"' EXIT",
     "v={{x}}; trap 'echo a >/dev/null;eval \"echo $v\"' EXIT",
+    'v={{x}}; trap "echo it\\\'s; c=\\"echo a; echo \\$v\\"; eval \\"\\$c\\"" EXIT',
+    'v={{x}}; : "{{ ${w:=\'$v\'} }}"; eval "echo $w"',
+    'm[{{x}}]=1; for i in {{ "${!m[@]}" }}; do eval "echo $i"; done',
   ])("refuses a value that the shell reads again as code in %j", (template) => {
     for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
     expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
@@ -396,6 +399,7 @@ describe("shell refusals", () => {
     ["variables before a trap", `echo ${"$a ".repeat(7000)}; trap - EXIT`],
     ["line breaks", `trap - EXIT${"\n".repeat(150_000)}`],
     ["values of 100 KB", "sh -c true; echo {{x}} {{x}}", "a".repeat(100_000)],
+    ["uses of a 5 MB output", "grep -c error <<< {{x}}; ".repeat(1000), `${"a".repeat(5_000_000)}\n`],
   ])("checks a long step with many %s quickly", (_name, script, value = "a b") => {
     const start = performance.now();
     resolve(`${script}\necho {{x}}`, value);
