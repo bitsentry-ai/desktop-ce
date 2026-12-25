@@ -2041,8 +2041,8 @@ describe('incident chat runbook journeys', () => {
     await runToEnd(service, { ...input, prompt: 'Run Check Service Status', incidentThreadId: 'incident-file-host' })
     expect(getRunbookStartCalls(runbooks.start)).toHaveLength(0)
 
-    await runToEnd(service, { ...input, prompt: 'Run Check Service Status for host web01.example.com.', incidentThreadId: 'incident-typed-host' })
-    expect(getRunbookStartCalls(runbooks.start).map(([, options]) => options.parameterValues)).toEqual([{ host: 'web01.example.com' }])
+    await runToEnd(service, { ...input, prompt: 'Run Check Service Status for host web01.zone.example.com.', incidentThreadId: 'incident-typed-host' })
+    expect(getRunbookStartCalls(runbooks.start).map(([, options]) => options.parameterValues)).toEqual([{ host: 'web01.zone.example.com' }])
   })
 
   it('evaluates runbook consent only against typed engineer text and skips direct execution on decline', async () => {
