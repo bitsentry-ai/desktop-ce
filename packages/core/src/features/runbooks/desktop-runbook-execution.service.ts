@@ -1833,6 +1833,8 @@ export class RunbookExecutionService {
       value,
       parameters,
       "raw",
+      undefined,
+      { jsonBody: isJsonBodyTemplate(value ?? "", "application/json") },
     );
     if (resolved === undefined) {
       return undefined;
