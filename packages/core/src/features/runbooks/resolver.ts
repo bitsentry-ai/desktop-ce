@@ -82,11 +82,6 @@ interface LookupResult {
   missingReference?: string;
 }
 
-interface DefaultValueExpansion {
-  value: string;
-  hasSecurePlaceholder: boolean;
-}
-
 const DEFAULT_VALUE_GLOBAL_PATTERN = /\$\{\s*globals\.([^}]*)\}/g;
 
 type ShellQuoteState = "none" | "single" | "double" | "ansiSingle" | "backtick" | "heredoc" | "quotedHeredoc";
@@ -110,6 +105,7 @@ interface ShellWord {
   isRedirect: boolean;
   hasParen: boolean;
   isName: boolean;
+  hasPlus: boolean;
   isOption: boolean;
   /** Whether it is an option with a c, as in `-ec`. */
   takesCode: boolean;
@@ -134,7 +130,10 @@ interface ShellCommand {
   setsLoginShell: boolean;
   /** How many option names can still come after a shell without and with a `-c`. Below 0, there is no such shell. */
   shells: [number, number];
-  inShellOptions: boolean;
+  /** What can come next after a shell in quoted text. */
+  afterShell?: "option" | "value";
+  /** The current word of quoted text. */
+  shellWord: string;
   /** Whether its quoted text has an eval or `sh -c` before this place. */
   quotesCode: boolean;
   inAssignment: boolean;
@@ -170,12 +169,14 @@ interface ShellQuoteTracker {
   copies: Map<string, Set<string>>;
   /** The variables that the script reads in text that a shell reads again as code. */
   namesInCode: Set<string>;
-  /** Where the template last has an eval or a shell with an option, and the same for the text that is read now. */
+  /** Where the template last has an eval or `sh -c`, and the same for the text that is read now. */
   lastCode: number;
   lastCodeInText: number;
   outputs: number;
   /** Whether the script reads a number or a variable name. */
   readsName?: boolean;
+  /** What the name of each variable starts with. */
+  prefix?: string;
   /** How many characters the checks have read. */
   work: number;
   /** Where the current placeholder or text starts and ends in the template. */
@@ -293,7 +294,7 @@ const joinWords = (script: string): string => script.replace(/(?<!\\)((?:\\\\)*)
 function readsNumberOrName(script: string): boolean {
   const code = script.replace(/\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]|\b(?:grep|ls)(?:\s+-\w+)+/g, "");
   const text = code.replace(/["'\\]/g, "");
-  return /\(\(|\$\[/.test(code) ||
+  return /\(\(|\$\[|\$\{!/.test(code) ||
     /-(?:eq|ne|lt|le|gt|ge|v)\b|\bprintf\s+-v/.test(text) ||
     /\]\+?=/.test(text.replace(/\[\d+\]/g, "")) ||
     text.split(/[^\w./-]+/).some((word) => NUMBER_OR_NAME_COMMANDS.has(word));
@@ -302,8 +303,11 @@ function readsNumberOrName(script: string): boolean {
 /** A division without a number before it, two words in a row, and a character that no number has. */
 const NUMBER_ENDS = [/(?:^|=)\s*\/|\/\//, /(?<=\w)\s+(?=\w)/, /(?<=(?<![\w#@])[a-z_]\w*\s*(?:\+\+|--))\s*(?=\w)/i, /[^\w\s@#+*/%<>=!&|^~?:,()\]-]/];
 
+/** A $ word can be a digit of a name, as in `z[k$[8]s=0]`. */
+const withoutDigits = (name: string): string => name.replace(/\d/g, "");
+
 /** The variable that bash changes when it reads the value as a number, as in `dry=0`, `dry++` or `--dry`. */
-function findAssignedName(value: string, names: Set<string>): string | undefined {
+function findAssignedName(value: string, names: Map<string, string>): string | undefined {
   // In an array index, bash first drops quotes and fills in variables. Most are empty, but after a = or before a / one can be a number.
   const plain = value.replace(/\$(?:\d|[a-z_]\w*|[@*#?!$-]|\[[\d\s+*/%-]*\])/gi, "$$").replace(/["'\\]/g, "");
   const filled = plain.replace(/(=?)\$(?=\s*(\/)?)/g, (_, sign: string, slash?: string) => (slash ? `${sign}0` : sign && "=0,"));
@@ -314,13 +318,13 @@ function findAssignedName(value: string, names: Set<string>): string | undefined
   const isText = !/^[\w\s]*\[/.test(number.slice(end));
   const parts = (isText ? number.slice(0, end) : number).replace(/\s/g, "").split(/\b/);
   const last = parts.map((part) => /=|\+\+|--/.test(part)).lastIndexOf(true);
-  // A $ word can be a digit of the name, as in `z[k$[8]s=0]`.
-  const nameOf = (text: string) => (value.includes("$") ? text.replace(/\d/g, "") : text);
-  const known = new Set([...names].map(nameOf));
-  return parts.find((part, index) => known.has(nameOf(part)) &&
+  const nameOf = (text: string) => names.get(value.includes("$") ? withoutDigits(text) : text);
+  const assigned = parts.find((part, index) => nameOf(part) !== undefined &&
     (/^(?:[-+*/%&|^]|<<|>>)?=|^(?:\+\+|--)/.test(parts[index + 1] ?? "") ||
       /(?:\+\+|--)$/.test(parts[index - 1] ?? "") ||
       (index < last && parts[index + 1]?.startsWith("["))));
+  // The message shows the name in the script, because the value can be secret.
+  return assigned === undefined ? undefined : nameOf(assigned);
 }
 
 const LET = /(?:^|[\n;&|(){!]|\b(?:then|do|else|elif|if|while|until|command|builtin|time))[ \t]*let\s[^\n;&|]*/g;
@@ -342,7 +346,7 @@ function namesArrayIndex(text: string): boolean {
 /** Some checks read text again at each value. This stops them before a very long step can block the app. */
 function spend(state: ShellQuoteTracker, characters: number): void {
   state.work += characters;
-  if (state.work > 50_000_000) throw new ShellParameterRefusal("This step is too long to check with its Shell parameter values. Split it into smaller steps.");
+  if (state.work > 10_000_000) throw new ShellParameterRefusal("This step is too long to check with its Shell parameter values. Split it into smaller steps.");
 }
 
 function requireNoAssignment(state: ShellQuoteTracker, script: string): void {
@@ -353,9 +357,11 @@ function requireNoAssignment(state: ShellQuoteTracker, script: string): void {
     (values.some((value) => value.includes("[")) && readsNumberOrName(script));
   if (!readsNumber) return;
   const reads = READ_VARIABLES.flatMap((pattern) => script.match(pattern) ?? []).join(" ").match(/[a-z_]\w*/gi) ?? [];
-  const names = new Set(["GLOBIGNORE", "HOME", "IFS", "PATH", "TMPDIR", ...variables.map(({ name }) => name), ...reads]);
+  const names = [...new Set(["GLOBIGNORE", "HOME", "IFS", "PATH", "TMPDIR", ...variables.map(({ name }) => name), ...reads])];
+  const known = new Map(names.map((name) => [name, name]));
+  const knownWithoutDigits = new Map(names.map((name) => [withoutDigits(name), name]));
   for (const value of values) {
-    const name = findAssignedName(value, names);
+    const name = findAssignedName(value, value.includes("$") ? knownWithoutDigits : known);
     if (name !== undefined) {
       throw new ShellParameterRefusal(`Shell parameter values must not contain =, ++ or -- next to the name ${name}. The script uses that name and reads a number, as in $((n)), [[ $n -gt 3 ]] or a[$n]=1, so bash could change ${name} there.`);
     }
@@ -409,24 +415,27 @@ const SETS_VARIABLES = new Set([undefined, "export", "declare", "local", "readon
 
 const SHELLS = new Set(["sh", "ash", "bash", "csh", "dash", "fish", "ksh", "mksh", "rbash", "tcsh", "zsh", "$SHELL", "$BASH"]);
 
-const startWord = (): ShellWord => ({ text: "", isDigits: true, isRedirect: false, hasParen: false, isName: true, isOption: false, takesCode: false });
+const startWord = (): ShellWord => ({ text: "", isDigits: true, isRedirect: false, hasParen: false, isName: true, hasPlus: false, isOption: false, takesCode: false });
 
 const startCommand = (): ShellCommand => ({
   words: [], count: 0, word: startWord(), tail: "", isFileNext: false, isPrint: false, toolIndex: 0, setsLoginShell: false,
-  shells: [-1, -1], inShellOptions: false, quotesCode: false, inAssignment: false,
+  shells: [-1, -1], shellWord: "", quotesCode: false, inAssignment: false,
 });
 
-function readWord(word: ShellWord, character: string): void {
+function readWord(word: ShellWord, character: string, before: string): void {
   const isWordCharacter = /\w/.test(character);
   word.hasParen ||= character === "(";
   word.isRedirect ||= word.isDigits && /[<>]/.test(character);
   word.isDigits &&= /[\d&]/.test(character);
   if (/["'\\]/.test(character)) return;
+  // The $ of $'eval' and $"eval" is not a part of the word.
+  if (before === "$") word.text += before;
   if (word.isName && character === "=" && word.text !== "") word.sets = word.text.replace("+", "");
-  word.isName &&= isWordCharacter ? !word.text.endsWith("+") : character === "+" && word.text !== "";
+  word.isName &&= !word.hasPlus && (isWordCharacter || (character === "+" && word.text !== ""));
+  word.hasPlus ||= character === "+";
   word.takesCode ||= word.isOption && character === "c";
-  word.isOption = word.text === "" ? character === "-" : word.isOption && isWordCharacter;
-  word.text += character;
+  word.isOption = word.text === "" ? /[-+]/.test(character) : word.isOption && isWordCharacter;
+  if (character !== "$") word.text += character;
 }
 
 /** As in `sudo -n useradd -s /bin/bash`. But `sudo -s bash` and `sudo -u useradd -s bash` run the shell. */
@@ -472,13 +481,28 @@ function endWord(command: ShellCommand): void {
 
 const isBetweenWords = ({ tail }: ShellCommand): boolean => tail === "" || /\s$/.test(tail);
 
+/** Whether a word is the `-c` of a shell. */
+const isShellCode = ({ afterShell }: Pick<ShellCommand, "afterShell">, word: string): boolean => afterShell !== undefined && /^[-+]\w*c/.test(word);
+
+/** What can follow a word after a shell. An option can have a value, as in `bash -o pipefail -c`. */
+function followShellWord({ afterShell }: Pick<ShellCommand, "afterShell">, word: string): ShellCommand["afterShell"] {
+  if (afterShell !== undefined && /^[-+]/.test(word)) return "value";
+  return afterShell === "value" ? "option" : undefined;
+}
+
 /** Text in quotes can be a script of its own, as in `trap 'v="$w"; sh -c "$v"' EXIT`. */
 function readQuotedScript(command: ShellCommand, character: string): void {
-  const { tail, inShellOptions } = command;
-  if (character === "=" && /\w$/.test(tail)) command.inAssignment = true;
-  else if (/[;&|]/.test(character) || (character === '"' && !tail.endsWith("="))) command.inAssignment = false;
-  if (character === "_") command.quotesCode ||= /(?:^|[^a-z])eval$/.test(tail) || (inShellOptions && tail.endsWith("c"));
-  command.inShellOptions = inShellOptions ? /[\w+-]/.test(character) : tail.endsWith("sh_") && /[-+]/.test(character);
+  const { tail } = command;
+  if (character === "=" && /[\w:]$/.test(tail)) command.inAssignment = true;
+  else if (/[;&|]/.test(character) || (character === "_" && /[^=]"$/.test(tail))) command.inAssignment = false;
+  if (character !== "_") {
+    command.shellWord += character;
+    return;
+  }
+  if (tail.endsWith("_")) return;
+  command.quotesCode ||= /(?:^|[^a-z])eval$/.test(tail) || isShellCode(command, command.shellWord);
+  command.afterShell = tail.endsWith("sh") ? "option" : followShellWord(command, command.shellWord);
+  command.shellWord = "";
 }
 
 /** Adds text to the current command. */
@@ -489,8 +513,8 @@ function readCommand(frame: ShellContextFrame, text: string): void {
     if (!isBetweenWords(command) && (/\s/.test(character) || (/[<>]/.test(character) && /[^\d&<>]$/.test(tail)))) endWord(command);
     if (/[&{]/.test(character)) command.isPrint = false;
     readQuotedScript(command, character);
-    command.tail = (tail + character).slice(-6);
-    if (!/\s/.test(character)) readWord(command.word, character);
+    if (!(tail + character).endsWith("__")) command.tail = (tail + character).slice(-6);
+    if (!/\s/.test(character)) readWord(command.word, character, tail.slice(-1));
   }
 }
 
@@ -555,6 +579,7 @@ function followValue(state: ShellQuoteTracker, value: string): void {
   if (state.inComment || !state.runsText) return;
   const frame = enterFrame(state);
   const isPlain = PLAIN_VALUE.test(value);
+  spend(state, (isPlain ? 10 : 1) * value.length);
   if (!isPlain) {
     if (isInCode(frame)) refuseInCode([value]);
     for (const name of targetsOf(frame)) state.unsafeNames.add(name);
@@ -562,7 +587,12 @@ function followValue(state: ShellQuoteTracker, value: string): void {
   readCommand(frame, isPlain ? value || '""' : "_");
 }
 
-function followVariable(state: ShellQuoteTracker, frame: ShellContextFrame, name: string): void {
+function followVariable(state: ShellQuoteTracker, frame: ShellContextFrame, text: string): void {
+  const read = /^(?:\\\n|[\w{!:=])*/.exec(text)?.[0].replace(/\\\n/g, "") ?? "";
+  const name = /^(?:\{!|\{?\w*)/.exec(read)?.[0].replace("{", "") ?? "";
+  const assigned = /^\{(\w+):?=/.exec(read)?.[1];
+  // In ${w:=$v}, w can get any value.
+  if (assigned !== undefined) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
   if (isInCode(frame)) state.namesInCode.add(name);
   addCopy(state, frame, name);
 }
@@ -574,13 +604,17 @@ function requireWholeNumber(value: string): string {
   return value;
 }
 
+/** The longest _ before a bs_p of the script, or one _. */
+function longestRun(template: string): string {
+  return (template.match(/(?<!_)_+(?=bs_p)/g) ?? []).reduce((longest, run) => (run.length > longest.length ? run : longest), "_");
+}
+
 /** Shells never read the value of a variable as code, so the script gets each value through one. */
 function shellVariableFor(state: ShellQuoteTracker, reference: string, value: string): string {
   const known = state.variables.get(reference);
   if (known !== undefined) return known.name;
-  let prefix = "__bs_p";
-  while (state.template.includes(prefix)) prefix = `_${prefix}`;
-  const name = `${prefix}${String(state.variables.size + 1)}`;
+  state.prefix ??= `${longestRun(state.template)}_bs_p`;
+  const name = `${state.prefix}${String(state.variables.size + 1)}`;
   state.variables.set(reference, { name, value });
   return name;
 }
@@ -635,6 +669,7 @@ const UNCLEAR_SYNTAX: [RegExp, string][] = [
   [/=~(?:(?!\]\]|=~).)*(?:[\s;&|()<>]#|<<)/, COMMENT_SIGN_IN_PATTERN],
   [/(?:^|[[\n])(?:(?!=~)[^[\n])*=~[^[\n]*\s\]\][^[\n]*\s\]\]/, "Shell parameters cannot be used in a script with a ]] in a pattern. Put the pattern in a variable."],
   [/[?*+@!]\([^()\n]*\)?(?:(?<=[\s;&|()<>])#|<<)/, COMMENT_SIGN_IN_PATTERN],
+  [/[\w\]@*]@P\}/, "Shell parameters cannot be used in a script with ${name@P}, because bash runs the commands in the text of that variable."],
   [/(?<![\w./-])(?:declare|export|typeset)\s+-\w*f/, "Shell parameters cannot be used in a script that hands a function to another shell with declare -f or export -f. Pass the value as an argument instead."],
 ];
 
@@ -897,9 +932,19 @@ function readsVariable(state: ShellQuoteTracker, frame: ShellContextFrame, index
   return frame.command?.quotesCode === true || (frame.command?.inAssignment === true && index < state.lastCodeInText && isInCode(frame));
 }
 
-/** Where a text last has an eval or a shell with an option. */
+/** Where a text last has an eval or `sh -c`. */
 function findLastCode(text: string): number {
-  return [...text.matchAll(/(?<![a-z])eval\s|sh\s+[-+]/g)].at(-1)?.index ?? -1;
+  let last = -1;
+  let shell = -1;
+  let after: Pick<ShellCommand, "afterShell"> = {};
+  for (const { 0: word, index } of text.matchAll(/\S+/g)) {
+    const end = index + word.length;
+    if (isShellCode(after, word)) last = shell;
+    if (/(?<![a-z])eval$/.test(word) && end < text.length) last = end - 4;
+    after = { afterShell: /(?<!s)sh$/.test(word) ? "option" : followShellWord(after, word) };
+    if (after.afterShell === "option" && word.endsWith("sh")) shell = end - 2;
+  }
+  return last;
 }
 
 /** Whether a line break can come before the `in` of a `for v in`. */
@@ -917,24 +962,41 @@ function goesOn({ command }: ShellContextFrame, text: string, index: number): bo
   return (character === "&" && text[index + 1] === ">") || (/^[&|]$/.test(character) && /[<>]$/.test(command.tail));
 }
 
+function dropBackslash(command: ShellCommand | undefined): void {
+  if (command !== undefined) command.tail = command.tail.slice(0, -1);
+}
+
 /** Reads one step, and keeps what the check needs of the command that it is in. */
 function advanceCommand(state: ShellQuoteTracker, text: string, index: number): number {
   const frame = enterFrame(state);
   const { quote } = frame;
   const { escaped, inComment } = state;
   if (text[index] === "$" && !escaped && !inComment && readsVariable(state, frame, index)) {
-    followVariable(state, frame, /^(?:\{!|\{?\w*)/.exec(text.slice(index + 1))?.[0].replace("{", "") ?? "");
+    followVariable(state, frame, text.slice(index + 1));
   }
   const length = advanceQuoteStep(state, text, index);
   const read = text.slice(index, index + length);
   const isPlain = /none|backtick/.test(quote) && !escaped;
   if (state.inComment || (isPlain && /^[\n;&|()]$/.test(read) && !goesOn(frame, text, index))) frame.command = undefined;
-  else if (escaped && read === "\n") frame.command = frame.command && { ...frame.command, tail: frame.command.tail.slice(0, -1) };
+  else if (escaped && read === "\n") dropBackslash(frame.command);
   else if (!/heredoc/i.test(quote)) readCommand(frame, isPlain ? read : read.replace(/[\s<>]/g, "_"));
   return length;
 }
 
+/** Follows the variables in a `${...}` that stays in the script. It can have quotes of its own, so they do not count. After a backslash it is plain text. */
+function readMissing(state: ShellQuoteTracker, text: string): void {
+  if (state.escaped || state.inComment) advanceQuoteStateOverText(state, text);
+  else if (state.runsText) followMissing(state, text);
+}
+
+function followMissing(state: ShellQuoteTracker, text: string): void {
+  const frame = enterFrame(state);
+  state.lastCodeInText = state.lastCode >= state.placeholder.end ? text.length : -1;
+  for (const { index } of text.matchAll(/\$/g)) if (readsVariable(state, frame, index)) followVariable(state, frame, text.slice(index + 1));
+}
+
 function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): string {
+  spend(state, 10 * text.length);
   if (state.platform === "json") {
     advanceJsonQuotes(state, text);
     return text;
@@ -943,7 +1005,6 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
     advanceCmdQuotes(state, text);
     return text;
   }
-  spend(state, 10 * text.length);
   if (state.runsText) state.lastCodeInText = state.lastCode >= state.placeholder.end ? text.length : findLastCode(text);
   let index = 0;
   while (index < text.length) {
@@ -1026,7 +1087,8 @@ export class TemplateResolver {
       if (!lookup.resolved && (quoteRules !== "json" || lookup.json === undefined)) {
         addUnique(missing, lookup.missingReference ?? reference);
         const kept = missingReplacement(match, preserveMissing);
-        return quoteRules === null ? kept : advanceQuoteStateOverText(quoteTracker, kept);
+        if (quoteRules === "posix") readMissing(quoteTracker, kept);
+        return kept;
       }
 
       if (lookup.secure) {
@@ -1035,19 +1097,16 @@ export class TemplateResolver {
 
       let value = resolvedReplacement(reference, lookup, "raw");
       let shown = resolvedReplacement(reference, lookup, secureValueMode);
-      let isHidden = lookup.secure && secureValueMode === "placeholder";
       if (lookup.fromDefaultValue === true) {
         const expand = (mode: TemplateSecureValueMode) =>
           this.expandDefaultValueGlobals(lookup.value ?? "", { preserveMissing, secureValueMode: mode, references, secureReferences, missing });
-        value = expand("raw").value;
-        const expanded = expand(secureValueMode);
-        if (!isHidden) {
-          shown = expanded.value;
-          isHidden = expanded.hasSecurePlaceholder;
-        }
+        const isShown = shown === value;
+        value = expand("raw");
+        if (isShown) shown = secureValueMode === "raw" ? value : expand(secureValueMode);
       }
       if (quoteRules === null) return shown;
       // The checks read the real value, so the shown command is refused only when the real one is.
+      const isHidden = shown !== value;
       if (isHidden) quoteTracker.hidden.add(reference);
       const text = lookup.raw === true ? advanceQuoteStateOverText(quoteTracker, value) : shellQuoteForContext(value, reference, quoteTracker, lookup.json);
       quoteTracker.shown = isHidden ? shown : null;
@@ -1218,12 +1277,8 @@ export class TemplateResolver {
       secureReferences: string[];
       missing: string[];
     },
-  ): DefaultValueExpansion {
-    if (!defaultValue.includes("${")) {
-      return { value: defaultValue, hasSecurePlaceholder: false };
-    }
-    let hasSecurePlaceholder = false;
-    const value = defaultValue.replace(
+  ): string {
+    return defaultValue.replace(
       DEFAULT_VALUE_GLOBAL_PATTERN,
       (match, rawKey: string) => {
         const key = rawKey.trimEnd();
@@ -1234,16 +1289,10 @@ export class TemplateResolver {
           addUnique(options.missing, lookup.missingReference ?? reference);
           return missingReplacement(match, options.preserveMissing);
         }
-        if (lookup.secure) {
-          addUnique(options.secureReferences, reference);
-          if (options.secureValueMode === "placeholder") {
-            hasSecurePlaceholder = true;
-          }
-        }
+        if (lookup.secure) addUnique(options.secureReferences, reference);
         return resolvedReplacement(reference, lookup, options.secureValueMode);
       },
     );
-    return { value, hasSecurePlaceholder };
   }
 
   private lookupParam(key: string): LookupResult {
