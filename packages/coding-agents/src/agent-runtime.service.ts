@@ -86,6 +86,7 @@ import {
   type HostToolEvent,
   type StoredAgentQueue,
   hideUrlSecrets,
+  modelVisibleSteps,
 } from '@bitsentry-ce/core/features/agent-runtime'
 import {
   approveRunbookAuthoringProposal,
@@ -1404,7 +1405,8 @@ function findLastCompletedOutputStep(steps: readonly RunbookExecutionStepRecord[
   return undefined
 }
 
-export function summarizeRunbookExecutionForToolOutput(execution: RunbookExecutionRecord): JsonObject {
+export function summarizeRunbookExecutionForToolOutput(run: RunbookExecutionRecord): JsonObject {
+  const execution = { ...run, steps: modelVisibleSteps(run.steps) }
   const completedStepCount = execution.steps.filter((step) => step.status === 'completed').length
   const failedStepCount = execution.steps.filter((step) => step.status === 'failed').length
   const actionableJournalTimeWindows = extractActionableJournalTimeWindowsFromExecution(execution)

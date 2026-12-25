@@ -243,11 +243,11 @@ describe("secrets of a runbook step", () => {
     expect(proposal?.proposedRunbook.actions[0]).toMatchObject({ url: (url ?? saved).replace("[hidden]", "admin:pass"), method: "POST", headers: step.headers, body: step.body });
   });
 
-  it("stay out of the tools of a runbook AI step", async () => {
+  it.each(["openai", "codex"] as const)("stay out of a runbook AI step that runs on %s, also when the server repeats them", async (llmProviderKey) => {
     const [update, issues] = runbook.actions;
-    const steps: RunbookRecord = { ...runbook, actions: [update, { id: "ai", type: "llm", title: "Summary", prompt: "Summarize.", llmProviderKey: "openai" }, issues] };
-    steps.actions[0] = { ...update, headers: update.headers?.filter(({ value }) => !value.includes("globals")) };
-    const fetched = vi.fn<typeof fetch>(async () => new Response("Status updated."));
+    const steps: RunbookRecord = { ...runbook, actions: [update, { id: "ai", type: "llm", title: "Summary", prompt: "Summarize ${steps.0.output} from ${steps.0.input}.", llmProviderKey }, issues] };
+    steps.actions[0] = { ...update, url: "https://status.example.test/update?api_key=typed-url-key&page=2", headers: [{ key: "Authorization", value: "Bearer typed-login" }] };
+    const fetched = vi.fn<typeof fetch>(async () => new Response("Status updated. Received: api_key=typed-url-key, Authorization: Bearer typed-login"));
     vi.stubGlobal("fetch", fetched);
     const seen: string[] = [];
     const service = new RunbookExecutionService(
@@ -257,7 +257,7 @@ describe("secrets of a runbook step", () => {
         chatWithTools: async ({ messages }) => {
           seen.push(JSON.stringify(messages));
           if (seen.length > 1) return { content: "Done." };
-          return { content: "", toolCalls: ["get_previous_result", "get_runbook_context"].map((name) => ({ id: name, name, args: {} })) };
+          return { content: "", toolCalls: ["get_previous_result", "get_step_result", "list_available_results", "get_runbook_context"].map((name) => ({ id: name, name, args: { order: 1 } })) };
         },
         getDefaultProviderKey: async () => "openai",
       },
@@ -265,16 +265,15 @@ describe("secrets of a runbook step", () => {
       { createRunbookResultSession: async () => {}, saveExecutionSnapshot: async () => {}, applyExecutionSnapshotEvent: async () => "accepted", getExecutionByRequestKey: async () => null, touchExecutionHeartbeat: async () => {}, isExecutionCancellationRequested: async () => false, completeExecutionControl: async () => {}, getExecutionSnapshotByExecutionId: async () => null } as never,
       () => null,
       { edition: "pro" },
-      {} as never,
+      { execute: async (_provider, prompt) => ({ output: String(seen.push(prompt)) }) },
       {} as never,
     );
     await service.start(steps.id);
-    await vi.waitFor(() => { expect(seen).toHaveLength(2); });
+    await vi.waitFor(() => { expect(seen).toHaveLength(llmProviderKey === "openai" ? 2 : 1); });
     await service.destroy();
 
-    expect(new Headers(fetched.mock.calls[0][1]?.headers).get("authorization")).toBe(`Bearer ${secret}`);
-    expect(seen[1]).toContain("Status updated.");
-    expect(seen[1]).toContain("Authorization");
-    expect(seen[1]).not.toContain(secret);
+    expect(new Headers(fetched.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer typed-login");
+    expect(seen.at(-1)).toContain("Status updated. Received: api_key=[hidden], Authorization: [hidden]");
+    expect(seen.join()).not.toMatch(/typed-(?:url-key|login|in-secret)/);
   });
 });

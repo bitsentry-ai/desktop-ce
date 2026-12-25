@@ -27,7 +27,7 @@ import {
 } from "./execution";
 import { applyRunbookLogFilter, RunbookLogFilterError } from "./log-filter";
 import { SecureRedactor } from "./redactor";
-import { stringifyForModel } from "./hidden-values";
+import { hideUrlSecrets, modelVisibleSteps, stringifyForModel } from "./hidden-values";
 import {
   isJsonBodyTemplate,
   TemplateResolver,
@@ -1547,7 +1547,7 @@ export class RunbookExecutionService {
     try {
       return new URL(rawUrl);
     } catch {
-      throw new Error(`HTTP action URL is invalid: ${rawUrl}`);
+      throw new Error(`HTTP action URL is invalid: ${hideUrlSecrets(rawUrl)}`);
     }
   }
 
@@ -1706,7 +1706,11 @@ export class RunbookExecutionService {
         continue;
       }
 
-      normalized.append(resolvedHeader.header.key, resolvedHeader.header.value);
+      try {
+        normalized.append(resolvedHeader.header.key, resolvedHeader.header.value);
+      } catch {
+        throw new Error("An HTTP header of this step is invalid. Remove line breaks and special characters from its name and value.");
+      }
       snapshotHeaders.push(resolvedHeader.header);
       warnings.push(...resolvedHeader.warnings);
     }
@@ -2337,7 +2341,7 @@ export class RunbookExecutionService {
     actionIndex: number,
     contextLines: string[],
   ): void {
-    const priorSteps = session.snapshot.steps
+    const priorSteps = modelVisibleSteps(session.snapshot.steps)
       .slice(0, actionIndex)
       .filter((step) => step.status === "completed");
     if (priorSteps.length === 0) {
@@ -2455,11 +2459,11 @@ export class RunbookExecutionService {
     toolName: string,
     args: JsonInputObject,
   ): string {
+    const completedSteps = modelVisibleSteps(snapshot.steps)
+      .slice(0, actionIndex)
+      .filter((step) => step.status === "completed");
     switch (toolName) {
       case "get_previous_result": {
-        const completedSteps = snapshot.steps
-          .slice(0, actionIndex)
-          .filter((step) => step.status === "completed");
         const previous = completedSteps[completedSteps.length - 1];
         if (previous === undefined) {
           return JSON.stringify(
@@ -2480,14 +2484,11 @@ export class RunbookExecutionService {
         if (typeof args.actionId === "string") {
           actionId = args.actionId;
         }
-        const result = snapshot.steps
-          .slice(0, actionIndex)
-          .find(
-            (step) =>
-              step.status === "completed" &&
-              ((actionId.length > 0 && step.actionId === actionId) ||
-                (Number.isFinite(order) && step.order === order)),
-          );
+        const result = completedSteps.find(
+          (step) =>
+            (actionId.length > 0 && step.actionId === actionId) ||
+            (Number.isFinite(order) && step.order === order),
+        );
         if (result === undefined) {
           return JSON.stringify(
             {
@@ -2504,16 +2505,13 @@ export class RunbookExecutionService {
       case "list_available_results":
         return JSON.stringify(
           {
-            results: snapshot.steps
-              .slice(0, actionIndex)
-              .filter((step) => step.status === "completed")
-              .map((step) => ({
-                actionId: step.actionId,
-                order: step.order,
-                type: step.type,
-                title: step.title,
-                outputPreview: (step.output ?? "").slice(0, 240),
-              })),
+            results: completedSteps.map((step) => ({
+              actionId: step.actionId,
+              order: step.order,
+              type: step.type,
+              title: step.title,
+              outputPreview: (step.output ?? "").slice(0, 240),
+            })),
           },
           null,
           2,
@@ -3078,6 +3076,8 @@ export class RunbookExecutionService {
     parameterValuesOverride?: RunbookParameterValues,
     templateOptions?: { shellQuote?: boolean; jsonBody?: boolean; wrapStepValue?: (value: string) => string; wrapParamValue?: (value: string) => string },
   ): TemplateResolutionResult {
+    let { steps } = session.snapshot;
+    if (templateOptions?.wrapStepValue !== undefined) steps = modelVisibleSteps(steps);
     return new TemplateResolver({
       params: parameterValuesOverride ?? session.parameterValues,
       globals: session.globals,
@@ -3085,7 +3085,7 @@ export class RunbookExecutionService {
       globalDefinitions: session.globalDefinitions,
       secureParams: session.secureParameterKeys,
       secureGlobals: session.secureGlobalKeys,
-      steps: buildSharedExecutionContextFromSnapshot(session.snapshot),
+      steps: buildSharedExecutionContextFromSnapshot({ ...session.snapshot, steps }),
       wrapStepValue: templateOptions?.wrapStepValue,
       wrapParamValue: templateOptions?.wrapParamValue,
     }).resolve(template, {
