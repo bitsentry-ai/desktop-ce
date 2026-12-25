@@ -97,11 +97,11 @@ function buildBashTraceForms(value: string): string[] {
   ];
 }
 
-/** The other forms in which a secret can stand in output: in a URL, a shell command, bash trace output or JSON. */
+/** The other forms in which a secret can stand in output: in a URL, a shell command, bash trace output or JSON, or without the line break around it. */
 export function buildDerivedSecureValues(value: string): string[] {
   const inJson = JSON.stringify(value).slice(1, -1);
   // A result can hold JSON as text inside other JSON.
-  const derived = new Set([inJson, JSON.stringify(inJson).slice(1, -1), value.replaceAll("'", "'\"'\"'"), ...buildBashTraceForms(value)]);
+  const derived = new Set([value.trim(), inJson, JSON.stringify(inJson).slice(1, -1), value.replaceAll("'", "'\"'\"'"), ...buildBashTraceForms(value)]);
 
   for (const encode of [encodeURIComponent, encodeURI]) {
     try {

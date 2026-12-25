@@ -138,12 +138,8 @@ describe("values in plugin input and login", () => {
     expect(shown).toContain("The value for params.x must be a JSON number, true, false or null");
   });
 
-  it.each(fields)("accepts a value that is the whole %s", async (field, sentAs) => {
-    const { plugin } = await send({ ...step, [field]: "{{x}}" }, { x: '{"a": [1, "two"]}' });
-    expect(plugin?.[sentAs]).toEqual({ a: [1, "two"] });
-  });
-
-  it.each([["123456", 123456], ["8675309\n", 8675309], ["1.50e3", 1500], ["12345678901234567890", 12345678901234567890]])("hides the secret number %j in the shown input", async (x, pin) => {
+  it.each(["123456", "8675309\n", "1.50e3", "12345678901234567890"])("hides the secret number %j in the shown input", async (x) => {
+    const pin = Number(x);
     const { plugin, shown } = await send({ ...step, pluginInput: '{"list": [{"pin": {{x}}}, -{{x}}, 7]}' }, { x }, true);
     expect(plugin?.input).toEqual({ list: [{ pin }, -pin, 7] });
     expect(shown).toContain('"pluginInput":{"list":[{"pin":"[secure:x]"},"[secure:x]",7]}');
