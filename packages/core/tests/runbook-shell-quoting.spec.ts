@@ -377,6 +377,7 @@ describe("shell refusals", () => {
     "v={{x}}; trap 'c=$(echo echo $v); eval \"$c\"' EXIT",
     "v={{x}}; trap 'c=echo; c+=\" $v\"; eval \"$c\"' EXIT",
     "v={{x}}; trap '\"eval\" \"echo $v\"' EXIT",
+    "v={{x}}; trap 'echo a >/dev/null;eval \"echo $v\"' EXIT",
   ])("refuses a value that the shell reads again as code in %j", (template) => {
     for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
     expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
@@ -445,8 +446,12 @@ describe("shell refusals", () => {
     };
     const template = "login {{login}} $(echo {{host}})";
     const options = { shellQuote: true, shellPlatform: "posix" } as const;
-    expect(resolveRequiredRunbookTemplate(template, context, options)).toContain("s3cret");
-    expect(resolveRequiredRunbookTemplate(template, context, { ...options, secureValueMode: "placeholder" })).toBe("__bs_p2='web 01'\nlogin it's [secure-global:token] $(echo \"${__bs_p2}\")");
+    const real = resolveRequiredRunbookTemplate(template, context, options);
+    expect(real).toContain("s3cret");
+    const shown = resolveRequiredRunbookTemplate(template, context, { ...options, secureValueMode: "placeholder" });
+    expect(shown).toContain("it's [secure-global:token]");
+    expect(shown).not.toContain("s3cret");
+    expect(shown.slice(shown.indexOf("$("))).toBe(real.slice(real.indexOf("$(")));
   });
 
   it("does not show a part of a secure value in a message", () => {

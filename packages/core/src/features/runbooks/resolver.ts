@@ -115,7 +115,9 @@ interface ShellWord {
 
 /** The current word of a script in quoted text, without quotes and backslashes. */
 interface QuotedWord {
+  /** With a line break where a backslash joins two lines. */
   text: string;
+  /** Whether it can be the file of a redirect. */
   isFile: boolean;
   /** How many words can still come between a shell and its `-c`. Below 0, there is no shell. */
   shellNames: number;
@@ -199,7 +201,7 @@ interface ShellQuoteTracker {
 }
 
 function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQuoteTracker {
-  const runsText = /eval|trap|sh(?:ell)?\b|-\w*c/i.test(template.replace(/["'\\\n]/g, ""));
+  const runsText = /eval|trap|sh(?:ell)?\b|[-+]\w*c/i.test(template.replace(/["'\\\n]/g, ""));
   return {
     platform,
     template,
@@ -303,7 +305,7 @@ const joinWords = (script: string): string => script.replace(/(?<!\\)((?:\\\\)*)
 function readsNumberOrName(script: string): boolean {
   const code = script.replace(/\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]|\b(?:grep|ls)(?:\s+-\w+)+/g, "");
   const text = code.replace(/["'\\]/g, "");
-  return /\(\(|\$\[|\$\{!/.test(code) ||
+  return /\(\(|\$\[|\$\{!(?!\w+\[[@*]\]\})/.test(code) ||
     /-(?:eq|ne|lt|le|gt|ge|v)\b|\bprintf\s+-v/.test(text) ||
     /\]\+?=/.test(text.replace(/\[\d+\]/g, "")) ||
     text.split(/[^\w./-]+/).some((word) => NUMBER_OR_NAME_COMMANDS.has(word));
@@ -505,31 +507,35 @@ function endsWithCode(word: QuotedWord, character: string): boolean {
     if (!/["'\\]/.test(character)) word.text += character;
     return false;
   }
-  const { text, isFile, shellNames } = word;
+  const { text: read, isFile, shellNames } = word;
+  const text = read.replace(/\n/g, "");
   const isRedirect = /[<>]/.test(character);
   word.text = "";
   word.isFile = isRedirect || (isFile && text === "");
-  if (isFile || text === "" || (isRedirect && /^[\d&]+$/.test(text))) return false;
+  if (text === "" || (isRedirect && /^[\d&]+$/.test(text))) return false;
   const names = countNames(text);
   // Any option can have a value, as in `fish -d 3 -c`.
-  word.shellNames = shellNames < 0 || names < 0 ? Math.max(shellNames - 1, -1) : Math.max(shellNames + names, 1);
   if (/sh$|\$\{?(?:SHELL|BASH)\}?$/.test(text)) word.shellNames = 0;
-  return /(?<![a-z])eval$/.test(text) || (shellNames >= 0 && /^[-+]\w*c/.test(text));
+  else if (!isFile) word.shellNames = shellNames < 0 || names < 0 ? Math.max(shellNames - 1, -1) : Math.max(shellNames + names, 1);
+  return /(?:(?<![a-z])|\$\w*)eval$/.test(text) || read.endsWith("\neval") || (shellNames >= 0 && /^[-+]\w*c/.test(text));
 }
 
 const isEscapedAfter = ({ tail }: ShellCommand): boolean => CONTINUED_LINE.test(tail);
 
-const OPENED_BY = new Map([['"', '"'], ["`", "`"], [")", "("], ["}", "{"]]);
+const OPENED_BY = new Map([['"', '"'], ["'", "'"], ["`", "`"], [")", "("], ["}", "{"], ["]", "["]]);
 
 /** Follows the quotes and brackets of a script in quoted text. In double quotes, that script has its own quotes after a backslash. */
 function followNesting(command: ShellCommand, character: string, quote: ShellQuoteState): void {
-  if (!/["`(){}]/.test(character)) return;
-  const isSkipped = /["`]/.test(character) && quote !== "single" ? !isEscapedAfter(command) : isEscapedAfter(command);
-  if (isSkipped) return;
   const { open, tail } = command;
+  const last = open.at(-1);
+  if (!/["'`(){}[\]]/.test(character) || (last === "'" && character !== "'")) return;
+  let isRead = !isEscapedAfter(command);
+  if (character === "'") isRead = last !== '"' && !/single|none/i.test(quote);
+  else if (/["`]/.test(character) && quote !== "single") isRead = !isRead;
+  if (!isRead) return;
   const opener = OPENED_BY.get(character);
-  if (opener !== undefined && opener === open.at(-1) && !(character === '"' && tail.endsWith("="))) open.pop();
-  else if (/["`({]/.test(character)) open.push(character);
+  if (opener !== undefined && opener === last && !(/["']/.test(character) && tail.endsWith("="))) open.pop();
+  else if (/["'`({[]/.test(character)) open.push(character);
 }
 
 /** Text in quotes can be a script of its own, as in `trap 'v="$w"; sh -c "$v"' EXIT`. */
@@ -540,7 +546,8 @@ function readQuotedScript(command: ShellCommand, character: string, quote: Shell
   else if (/[;&|]/.test(character) || (character === '"' && !tail.endsWith("="))) command.isAfterEquals = false;
   if (character === "=" && quotedWord.text !== "" && /[\w:+\]]["'\\]*$/.test(tail)) command.assignedAt = Math.min(command.assignedAt ?? open.length, open.length);
   else if (/[\s<>;&|]/.test(character) && open.length <= assignedAt && !isEscapedAfter(command)) command.assignedAt = undefined;
-  if (/none|backtick/.test(quote) && /[\s<>]/.test(character)) command.quotedWord = startQuotedWord();
+  if (character === "\n" && isEscapedAfter(command)) quotedWord.text += "\n";
+  else if (/none|backtick/.test(quote) && /[\s<>]/.test(character)) command.quotedWord = startQuotedWord();
   else if (endsWithCode(quotedWord, character)) command.quotesCode = true;
 }
 
@@ -632,10 +639,11 @@ function followValue(state: ShellQuoteTracker, value: string): void {
 function followVariable(state: ShellQuoteTracker, frame: ShellContextFrame, script: string, index: number): void {
   const text = script.slice(index + 1);
   const read = /^(?:\\\n|[\w{!:=])*/.exec(text)?.[0].replace(/\\\n/g, "") ?? "";
-  const name = /^(?:\{!|\{?\w*)/.exec(read)?.[0].replace("{", "") ?? "";
+  // ${!list[@]} gives the keys of the list, and ${!name} the value of another variable.
+  const name = /^\{!(\w+)\[[@*]\]/.exec(text)?.[1] ?? /^(?:\{!|\{?\w*)/.exec(read)?.[0].replace("{", "") ?? "";
   const assigned = /^\{(\w+):?=/.exec(read)?.[1];
   // In ${w:=$v}, w can get any value.
-  if (assigned !== undefined && !/^[^=]*=[\w@%+:,./ -]*\}/.test(text)) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
+  if (assigned !== undefined && !/^[^=]*=(?:[^$`{}"'\\]|"[^$`{}"\\]*"|'[^'{}]*')*\}/.test(text)) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
   if (!readsVariable(state, frame, index)) return;
   if (isInCode(frame)) state.namesInCode.add(name);
   addCopy(state, frame, name);
@@ -657,6 +665,7 @@ function longestRun(template: string): string {
 function shellVariableFor(state: ShellQuoteTracker, reference: string, value: string): string {
   const known = state.variables.get(reference);
   if (known !== undefined) return known.name;
+  spend(state, value.length);
   state.prefix ??= `${longestRun(state.template)}_bs_p`;
   const name = `${state.prefix}${String(state.variables.size + 1)}`;
   state.variables.set(reference, { name, value });
@@ -763,9 +772,10 @@ function requireNoEarlyEnd(state: ShellQuoteTracker): void {
 function openNextHeredoc(state: ShellQuoteTracker): void {
   const next = state.pendingHeredocs.shift();
   state.lineBuffer = "";
-  state.substitutedText += "\n";
   state.activeHeredoc = next === undefined ? null : { ...next, frameDepth: state.frames.length };
-  if (next !== undefined) state.frames.push({ quote: next.quoted ? "quotedHeredoc" : "heredoc", parenDepth: 0 });
+  if (next === undefined) return;
+  state.substitutedText += "\n";
+  state.frames.push({ quote: next.quoted ? "quotedHeredoc" : "heredoc", parenDepth: 0 });
 }
 
 function advanceNewlineState(state: ShellQuoteTracker): void {
@@ -977,9 +987,9 @@ function advanceJsonQuotes(state: ShellQuoteTracker, text: string): void {
   }
 }
 
-/** Text in single quotes and a `\$` in double quotes are safe, but not when the text calls eval or `sh -c` itself, as in `trap 'eval "$v"' EXIT`. */
+/** Text in single quotes and a `\$` are safe, but not when the text calls eval or `sh -c` itself, as in `trap 'eval "$v"' EXIT`. */
 function readsVariable({ escaped, lastCodeInText }: ShellQuoteTracker, frame: ShellContextFrame, index: number): boolean {
-  if (frame.quote !== "single" && !(escaped && frame.quote === "double")) return !escaped && !/quoted/i.test(frame.quote);
+  if (frame.quote !== "single" && !escaped) return !/quoted/i.test(frame.quote);
   const { quotesCode, assignedAt, isAfterEquals } = frame.command ?? startCommand();
   return quotesCode || ((assignedAt !== undefined || isAfterEquals) && index < lastCodeInText && isInCode(frame));
 }
@@ -988,7 +998,10 @@ function readsVariable({ escaped, lastCodeInText }: ShellQuoteTracker, frame: Sh
 function findLastCode(text: string): number {
   const word = startQuotedWord();
   let last = -1;
-  for (let index = 0; index < text.length; index += 1) if (endsWithCode(word, text[index] ?? "")) last = index;
+  for (const { 0: character, index } of text.matchAll(/\\\n|[^]/g)) {
+    if (character.length > 1) word.text += "\n";
+    else if (endsWithCode(word, character)) last = index;
+  }
   return last;
 }
 
