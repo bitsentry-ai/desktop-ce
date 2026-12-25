@@ -65,8 +65,10 @@ function markEmptyCells(row: HastNode, hidden: ReadonlySet<number>): void {
   });
 }
 
+type NodeSignature = string | undefined | (NodeSignature | HastProperties)[];
+
 /** All that a node shows and points to, so only rows that are the same in every part fold together. */
-function signatureOf(node: HastNode): unknown {
+function signatureOf(node: HastNode): NodeSignature {
   return node.children === undefined ? node.value : [node.tagName, node.properties, ...node.children.map(signatureOf)];
 }
 
