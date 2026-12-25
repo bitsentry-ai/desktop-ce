@@ -360,7 +360,7 @@ describe("shell refusals", () => {
     'v={{x}}; trap "echo $v" EXIT',
     'sh -c "echo {{x}}"',
     "/usr/bin/env bash -eo pipefail -c  'echo {{x}}' _ a",
-    'sh -coe errexit 2>&1 "echo {{x}}"',
+    '"/bin/sh" -coe errexit 2>&1 "echo {{x}}"',
   ])("refuses a value that the shell reads again as code in %j", (template) => {
     for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
     expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
