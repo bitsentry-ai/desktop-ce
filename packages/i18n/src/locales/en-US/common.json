@@ -386,7 +386,7 @@
   "common.incidentArtifactsRail.proposal.risk.webhook": "Calls a webhook.",
   "common.incidentArtifactsRail.proposal.risk.externalSource": "Reads from an external data source.",
   "common.incidentArtifactsRail.proposal.risk.secretConsuming": "Uses stored credentials.",
-  "common.incidentArtifactsRail.proposal.risk.raw": "Puts a parameter value into a command exactly as typed, so the value can run as a command.",
+  "common.incidentArtifactsRail.proposal.risk.raw": "Uses a parameter value exactly as typed, so the value can run as a command or add or change fields in what a step sends.",
   "common.incidentArtifactsRail.proposal.risk.remoteAi": "Sends data to {{provider}}, a remote AI provider.",
   "common.incidentArtifactsRail.proposal.risk.openAiCompatible": "Sends data to the OpenAI-compatible server in Settings, which may be remote.",
   "common.incidentArtifactsRail.proposal.risk.defaultAi": "Sends data to the default AI provider in Settings, which may be remote.",

@@ -1,3 +1,4 @@
+import { takesRawValue } from "@bitsentry-ce/core/features/runbooks/runbooks.schemas";
 import { Trash2 } from "../../icons";
 import type {
   GlobalVariable,
@@ -265,7 +266,7 @@ export function RunbookActionParametersSection({
                         />
                         {t("runbooks.runbook.secureValue")}
                       </label>
-                      {action.type === "shell" && (
+                      {(action.type === "shell" || takesRawValue({ type: action.type, parameters: [parameter] })) && (
                         <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                           <input
                             type="checkbox"
@@ -300,7 +301,7 @@ export function RunbookActionParametersSection({
                       {t("runbooks.runbook.secureValuesAreAvailableDuring")}
                     </p>
                   )}
-                  {action.type === "shell" && parameter.raw === true && (
+                  {takesRawValue({ type: action.type, parameters: [parameter] }) && (
                     <p role="note" className="text-xs text-destructive">
                       {t("runbooks.runbook.rawValuesCanRunAsCommands")}
                     </p>

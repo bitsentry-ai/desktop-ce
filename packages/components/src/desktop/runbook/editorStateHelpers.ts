@@ -1,3 +1,4 @@
+import { takesRawValue } from "@bitsentry-ce/core/features/runbooks/runbooks.schemas";
 import { getSharedI18nInstance } from "@bitsentry-ce/i18n";
 import { getActionMeta } from "./actionHelpers";
 import type { RuntimeParameterDefinition, TranslationFn } from "./types";
@@ -146,7 +147,7 @@ function mergeRuntimeParameter(
     ),
     required: getMergedRuntimeParameterRequired(existing, parameter),
     secure,
-    raw: existing?.raw === true || (action.type === "shell" && parameter.raw === true),
+    raw: existing?.raw === true || takesRawValue({ type: action.type, parameters: [parameter] }),
     actionTitles: getMergedRuntimeParameterActionTitles(
       existing,
       getRuntimeParameterActionTitle(action, translateActionType),

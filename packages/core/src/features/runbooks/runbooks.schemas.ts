@@ -86,9 +86,9 @@ export const runbookActionParameterSchema = z
     }
   });
 
-/** Whether a step puts a parameter value into its command as typed, so that the value can run. */
+/** Whether a step puts a parameter value in as typed, so that the value can run in its command or change the JSON it sends. */
 export function takesRawValue(action: { type: string; parameters?: ReadonlyArray<{ raw?: boolean }> }): boolean {
-  return action.type === "shell" && action.parameters?.some((parameter) => parameter.raw === true) === true;
+  return ["shell", "http", "plugin"].includes(action.type) && action.parameters?.some((parameter) => parameter.raw === true) === true;
 }
 
 const logFilterNamedGroupPattern = /\(\?<[$A-Z_a-z][$\w]*>/;

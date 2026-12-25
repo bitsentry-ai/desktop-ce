@@ -166,7 +166,7 @@
   "runbooks.runbook.secureValue": "安全值",
   "runbooks.runbook.secureValuesAreAvailableDuring": "安全值在执行期间可用，但对历史记录、日志、agent 及 LLM 上下文不可见。",
   "runbooks.runbook.rawValue": "原始值",
-  "runbooks.runbook.rawValuesCanRunAsCommands": "此值会原样插入命令，因此可能作为命令运行。",
+  "runbooks.runbook.rawValuesCanRunAsCommands": "此值会原样插入，因此可能作为命令运行，或在步骤发送的数据中添加或更改字段。",
   "runbooks.runbook.secureValuesAreHiddenFrom": "安全值对已保存的结果不可见。",
   "runbooks.runbook.shortSecureValuesCanRedact": "过短的安全值可能会遮盖无关文本。",
   "runbooks.runbook.show": "显示",

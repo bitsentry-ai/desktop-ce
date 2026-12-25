@@ -63,11 +63,14 @@ describe('raw runbook parameters', () => {
     expect(screen.getByRole('status').textContent).toContain('"raw":false')
   })
 
-  it('shows a raw parameter that came from an agent proposal', () => {
-    renderEditor('shell', true)
-
+  it.each(['http', 'plugin'] as const)('shows a raw %s parameter that came from an agent proposal, and lets the author turn it off', (type) => {
+    renderEditor(type, true)
     expect(rawToggle()?.checked).toBe(true)
     expect(warning()).not.toBeNull()
+
+    fireEvent.click(rawToggle()!)
+    expect(warning()).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain('"raw":false')
   })
 
   it('offers raw only where the value goes into a shell command', () => {
@@ -79,8 +82,9 @@ describe('raw runbook parameters', () => {
   it.each([
     [[step('shell', true)], true],
     [[step('shell', true), step('http', false)], true],
-    [[step('http', true), step('shell', false)], false],
-  ])('warns in the run dialog when a shell step takes the value as typed', (actions, warns) => {
+    [[step('http', true)], true],
+    [[step('llm', true), step('shell', false)], false],
+  ])('warns in the run dialog when a step takes the value as typed', (actions, warns) => {
     render(
       <RunbookRunDialog
         open
@@ -99,9 +103,9 @@ describe('raw runbook parameters', () => {
   })
 
   it('warns at the raw steps that a run approval lists', () => {
-    render(<StepList actions={[step('shell', true), step('shell', false), step('http', true)]} revision={1} />)
+    render(<StepList actions={[step('shell', true), step('http', true), step('plugin', true), step('http', false), step('llm', true)]} revision={1} />)
 
-    expect(stepWarnings()).toHaveLength(1)
+    expect(stepWarnings()).toHaveLength(3)
   })
 
   it('warns in a proposal that leaves a raw step unchanged', () => {
