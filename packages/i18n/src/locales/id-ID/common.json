@@ -629,6 +629,7 @@
   "common.results.formatText": "Teks",
   "common.results.showAllLines": "Tampilkan semua ({{count}} baris)",
   "common.results.showFewerLines": "Tampilkan lebih sedikit baris",
+  "common.results.windowsOneLineCommand": "Tidak ada yang dijalankan karena perintah ini lebih dari satu baris. Di Windows, cmd.exe hanya menjalankan baris pertama. Gabungkan perintah dalam satu baris dengan &&, atau buat langkah tersendiri untuk setiap perintah.",
   "common.results.outputTruncatedRunning": "Hanya menampilkan {{maxChars}} karakter output terbaru saat langkah ini berjalan.",
   "common.results.outputTruncatedCompleted": "Hanya menampilkan {{maxChars}} karakter output terbaru.",
   "common.results.input": "Input",

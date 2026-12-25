@@ -629,6 +629,7 @@
   "common.results.formatText": "Texte",
   "common.results.showAllLines": "Tout afficher ({{count}} lignes)",
   "common.results.showFewerLines": "Afficher moins de lignes",
+  "common.results.windowsOneLineCommand": "Rien n’a été exécuté, car cette commande contient plusieurs lignes. Sous Windows, cmd.exe n’exécute que la première ligne. Réunissez les commandes sur une seule ligne avec &&, ou donnez à chacune sa propre étape.",
   "common.results.outputTruncatedRunning": "Seuls les {{maxChars}} derniers caractères de sortie sont affichés pendant l'exécution de cette étape.",
   "common.results.outputTruncatedCompleted": "Seuls les {{maxChars}} derniers caractères de sortie sont affichés.",
   "common.results.input": "Entrée",
