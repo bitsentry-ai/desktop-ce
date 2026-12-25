@@ -199,6 +199,7 @@
   "incidents.integrationWrites.policyDenied": "Dilarang oleh kebijakan",
   "incidents.runApproval.title": "Jalankan “{{title}}”?",
   "incidents.runApproval.reason": "Belum ada yang dijalankan. Mode Alat Aman bertanya dulu karena proses ini dapat mengubah sesuatu atau memakai nilai yang tidak Anda ketik. Periksa langkah dan nilainya.",
+  "incidents.runApproval.authFields": "Field autentikasi",
   "incidents.runApproval.approve": "Setujui dan jalankan",
   "incidents.runApproval.failed": "Runbook tidak berjalan. Runbook sudah berubah atau permintaan ini terlalu lama. Minta agen menjalankannya lagi.",
   "incidents.runApproval.approvedMessage": "Saya menyetujui “{{title}}”. Runbook sudah berjalan. Beri tahu saya hasilnya.",
