@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createExecutionSessionState } from "../src/features/runbooks/execution/session";
-import { resolveRequiredRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
+import { resolveRequiredRunbookTemplate, resolveRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
 
 const SHELLS = ["/bin/sh", "/bin/bash", "/bin/dash"].filter((shell) => existsSync(shell));
 
@@ -364,9 +364,32 @@ describe("shell refusals", () => {
     'echo waiting for db\neval "echo {{x}}"',
     'sudo -u git -H bash -c "echo {{x}}"',
     'v={{x}}; c=\'sh -c "echo $v"\'; eval "$c"',
+    "v={{x}}; trap 'bash --norc -c \"echo $v\"' EXIT",
+    'for v\n\nin {{x}}; do eval "echo $v"; done',
+    'v={{x}}; eval "echo {{ ${v} }}"',
   ])("refuses a value that the shell reads again as code in %j", (template) => {
     for (const value of ["$(touch ran)", "a;touch ran"]) expect(() => resolve(template, value)).toThrow("reads that text again as code");
     expect(() => resolve(template, "/var/log/app-1.log")).not.toThrow();
+  });
+
+  it.each(["${v}", "${v:-a}", "${v%a}", "${v#a}", "${v/a/b}", "${v:0:9}", "${none:-$v}", "${none:-${v}}", "${!name}"])("refuses a value that %s reads in code", (read) => {
+    const resolveRead = (script: string) => () => resolveRunbookTemplate(script, { params: { x: "$(touch ran)" } }, { shellQuote: true, shellPlatform: "posix" });
+    for (const script of [`eval "echo ${read}"`, `sh -c "echo ${read}"`, `trap "echo ${read}" EXIT`, `w="${read}"; eval "echo $w"`, `trap 'c="echo ${read}"; eval "$c"' EXIT`]) {
+      expect(resolveRead(`name=v; v={{x}}; ${script}`)).toThrow("reads that text again as code");
+    }
+    for (const script of [`echo "${read}"`, `trap 'echo "${read}"' EXIT`]) expect(resolveRead(`name=v; v={{x}}; ${script}`)).not.toThrow();
+  });
+
+  it.each([
+    ["shell names and variables", `: ${"sh ".repeat(3000)}"${"$a".repeat(5000)}"`],
+    ["variables before a trap", `echo ${"$a ".repeat(7000)}; trap - EXIT`],
+    ["a shell in a variable", "$BASH ".repeat(3500)],
+    ["line breaks", `trap - EXIT${"\n".repeat(150_000)}`],
+    ["patterns", `${"=~ ".repeat(35_000)}\n${"[[ ".repeat(35_000)}`],
+  ])("checks a long step with many %s quickly", (_name, script) => {
+    const start = performance.now();
+    resolve(`${script}\necho {{x}}`, "a b");
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
@@ -402,6 +425,19 @@ describe("shell refusals", () => {
     const context = { params: { host: "web-01", token: "s3cret" }, parameterDefinitions: [{ key: "token", secure: true }] };
     const shown = resolveRequiredRunbookTemplate("login {{host}} {{token}}", context, { shellQuote: true, shellPlatform: "posix", secureValueMode: "placeholder" });
     expect(shown).toBe("__bs_p1='web-01'\nlogin \"${__bs_p1}\" [secure:token]");
+  });
+
+  it("shows a command that it runs, also when a secure value has a quote", () => {
+    const context = {
+      params: { host: "web 01" },
+      globals: { token: "s3cret" },
+      parameterDefinitions: [{ key: "login", defaultValue: "it's ${globals.token}" }],
+      globalDefinitions: [{ key: "token", secure: true }],
+    };
+    const template = "login {{login}} $(echo {{host}})";
+    const options = { shellQuote: true, shellPlatform: "posix" } as const;
+    expect(resolveRequiredRunbookTemplate(template, context, options)).toContain("s3cret");
+    expect(resolveRequiredRunbookTemplate(template, context, { ...options, secureValueMode: "placeholder" })).toBe("__bs_p2='web 01'\nlogin it's [secure-global:token] $(echo \"${__bs_p2}\")");
   });
 
   it("does not reuse a variable name of the script", () => {
