@@ -32,7 +32,7 @@ function readRunRequests(message: ChatMessage | undefined): RunRequest[] {
 
 /** Everything the step does. Header and login values stay hidden, because they often hold a credential. A login's placeholders show, because their values decide where the saved login goes. */
 function withFullDetail(action: RunbookRecord["actions"][number], loginLabel: string): RunbookRecord["actions"][number] {
-  const loginFields = [...(action.pluginAuth ?? "").matchAll(/"([^"]+)"\s*:\s*("(?:[^"\\]|\\.)*"|(?:\{\{[^{}]*\}\}|[^",}])*)/g)]
+  const loginFields = [...(action.pluginAuth ?? "").matchAll(/"([^"]+)"\s*:\s*("(?:[^"\\]|\\.)*"|[^",]*)/g)]
     .map(([, key, value]) => `${key} = ${value.match(/\{\{[^{}]*\}\}|\$\{[^{}]*\}/g)?.join(" ") ?? "••••••"}`);
   const login = loginFields.length > 0 && `${loginLabel}: ${loginFields.join(", ")}`;
   const headers = action.headers?.map((header) => `${header.key}: ••••••`) ?? [];
