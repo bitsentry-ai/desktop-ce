@@ -1270,7 +1270,7 @@ export class RunbookExecutionService {
       pluginActionId,
       hasPluginAuth: action.pluginAuth !== undefined,
       pluginInputTemplate: action.pluginInput,
-      pluginInput: input?.value,
+      pluginInput: session.redactor.redactWithNumbers(input?.value),
       parameterValues: session.redactedParameterValues,
     });
     addSharedStepTemplateWarnings(
@@ -1833,6 +1833,8 @@ export class RunbookExecutionService {
       value,
       parameters,
       "raw",
+      undefined,
+      { jsonBody: isJsonBodyTemplate(value ?? "", "application/json") },
     );
     if (resolved === undefined) {
       return undefined;

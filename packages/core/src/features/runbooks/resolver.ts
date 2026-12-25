@@ -184,15 +184,18 @@ function escapeWindowsCmdValue(value: string, state: ShellQuoteTracker, wasEscap
   return inQuotes ? escaped : `"${escaped}"`;
 }
 
-/** Whether an HTTP step sends JSON. A value that is the whole body has no text around it to change, so it needs no quotes. */
+/** Whether a template is JSON text. A value that is the whole template has no text around it to change, so it needs no quotes. */
 export function isJsonBodyTemplate(template: string, contentType?: string | null): boolean {
   if (/^\s*(?:\{\{[^{}]*\}\}|\$\{[^{}]*\})\s*$/.test(template)) return false;
-  return /json/i.test(contentType ?? "") || /^\s*(?:\{(?!\{)|\[(?!\s*[A-Za-z]))/.test(template);
+  if (/json/i.test(contentType ?? "")) return true;
+  // Text after the list, as in "[critical] Host is down", cannot be JSON.
+  if (/^\s*\[[^[\]"]*\](?:[ \t]|\{\{[^{}]*\}\}|\$\{[^{}]*\})*[^\s[{$]/.test(template)) return false;
+  return /^\s*(?:\{(?!\{)|\[\s*(?:[^\sA-Za-z]|(?:true|false|null)\s*,))/.test(template);
 }
 
 function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
   if (wasEscaped) {
-    throw new ShellParameterRefusal(`The value for ${reference} cannot directly follow a \\ in a JSON body.`);
+    throw new ShellParameterRefusal(`The value for ${reference} cannot directly follow a \\ in JSON.`);
   }
   if (currentShellFrame(state).quote === "double") return JSON.stringify(value).slice(1, -1);
   if (json !== undefined) return json;
@@ -613,7 +616,7 @@ export class TemplateResolver {
     ) => {
       addUnique(references, reference);
 
-      if (!lookup.resolved) {
+      if (!lookup.resolved && (quoteRules !== "json" || lookup.json === undefined)) {
         addUnique(missing, lookup.missingReference ?? reference);
         return missingReplacement(match, preserveMissing);
       }
@@ -991,7 +994,7 @@ function resolvedReplacement(
     return lookup.marker ?? `[secure:${reference}]`;
   }
 
-  return lookup.value ?? "";
+  return lookup.value ?? lookup.json ?? "";
 }
 
 function compareRunbookOrder(

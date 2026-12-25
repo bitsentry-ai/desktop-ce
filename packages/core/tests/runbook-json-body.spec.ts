@@ -6,10 +6,11 @@ import { resolveRequiredRunbookTemplate } from "../src/features/runbooks/resolve
 
 const PAYLOAD = 'x", "admin": true, "y": "';
 
-/** Runs one HTTP step and returns the body it sent and the step as a person sees it. */
+/** Runs one HTTP or plugin step and returns what it sent and the step as a person sees it. */
 async function send(action: Partial<RunbookActionRecord>, parameterValues: Record<string, string>, secure = false) {
   const fetchMock = vi.fn((_url: string, _init: { body?: string }) => Promise.resolve(new Response("ok")));
   vi.stubGlobal("fetch", fetchMock);
+  const executeAction = vi.fn((_request: { auth: unknown; input: unknown }) => Promise.resolve({ ok: true, status: 200, data: {}, summary: "ok" }));
   const parameters = Object.keys(parameterValues).map((key) => ({ id: key, key, secure }));
   const runbook = {
     id: randomUUID(),
@@ -28,7 +29,7 @@ async function send(action: Partial<RunbookActionRecord>, parameterValues: Recor
   const service = new RunbookExecutionService(
     { getRunbookOrThrow: async () => runbook } as never,
     { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
-    {} as never, {} as never, resultStore as never, () => null, { edition: "ce" }, undefined as never, {} as never,
+    {} as never, {} as never, resultStore as never, () => null, { edition: "ce" }, undefined as never, { executeAction } as never,
   );
   const finished = new Promise<string>((resolve) => {
     service.subscribe(({ execution }) => {
@@ -38,7 +39,7 @@ async function send(action: Partial<RunbookActionRecord>, parameterValues: Recor
   await service.start(runbook.id, { parameterValues });
   const shown = await finished;
   await service.destroy();
-  return { body: fetchMock.mock.calls[0]?.[1].body, sent: fetchMock.mock.calls.length, shown };
+  return { body: fetchMock.mock.calls[0]?.[1].body, sent: fetchMock.mock.calls.length, plugin: executeAction.mock.calls[0]?.[0], shown };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -65,7 +66,7 @@ describe("values in a JSON request body", () => {
     expect(shown).toContain("The value for params.x must be a JSON number, true, false or null");
   });
 
-  it.each([PAYLOAD, "42", 42, false, { host: PAYLOAD }, [PAYLOAD, 1]])("sends the structured step output %j outside quotes as JSON", (name) => {
+  it.each([PAYLOAD, "42", 42, false, null, { host: PAYLOAD }, [PAYLOAD, 1]])("sends the structured step output %j outside quotes as JSON", (name) => {
     const steps = [{ order: 0, status: "completed", structuredOutput: { name } }];
     const body = resolveRequiredRunbookTemplate('{"name": ${steps.0.structuredOutput.name}, "end": 1}', { steps }, { jsonBody: true });
     expect(JSON.parse(body)).toEqual({ name, end: 1 });
@@ -87,7 +88,12 @@ describe("values in a JSON request body", () => {
     expect(JSON.parse(body ?? "")).toBe(PAYLOAD);
   });
 
-  it.each(["Host {{x}} is down", "[ALERT] Host {{x}} is down", '{{x}}: "{{x}}"', "name={{x}}"])("leaves the text body %j unchanged", async (template) => {
+  it.each(["true", "false", "null"])("keeps a value inside its field in a list that starts with %s", async (first) => {
+    const { body } = await send({ body: `[${first}, {"name": "{{x}}"}]` }, { x: PAYLOAD });
+    expect(JSON.parse(body ?? "")).toEqual([JSON.parse(first), { name: PAYLOAD }]);
+  });
+
+  it.each(["Host {{x}} is down", "[ALERT] Host {{x}} is down", "[null] Host {{x}} is down", "[{{x}}] Host {{x}} is down", "[1/3] {{x}} is down", '{{x}}: "{{x}}"', "name={{x}}"])("leaves the text body %j unchanged", async (template) => {
     const { body } = await send({ body: template }, { x: PAYLOAD });
     expect(body).toBe(template.replaceAll("{{x}}", PAYLOAD));
   });
@@ -108,5 +114,34 @@ describe("values in a JSON request body", () => {
     expect(JSON.parse(body ?? "")).toEqual({ token: 'demo"secret\\1' });
     expect(shown).toContain("[secure:x]");
     expect(shown).not.toMatch(/demo|secret\\/);
+  });
+
+  it("hides a secret number with a line break in the shown body", async () => {
+    const { body, shown } = await send({ body: '{"pin": {{x}}}' }, { x: "8675309\n" }, true);
+    expect(JSON.parse(body ?? "")).toEqual({ pin: 8675309 });
+    expect(shown).not.toContain("8675309");
+  });
+});
+
+describe("values in plugin input and login", () => {
+  const step = { type: "plugin", pluginId: "demo", pluginActionId: "run", pluginInput: "{}", pluginAuth: "{}" } as const;
+  const fields = [["pluginInput", "input"], ["pluginAuth", "auth"]] as const;
+
+  it.each(fields)("keeps a value inside its field in %s", async (field, sentAs) => {
+    const { plugin } = await send({ ...step, [field]: '{"a": "{{x}}"}' }, { x: PAYLOAD });
+    expect(plugin?.[sentAs]).toEqual({ a: PAYLOAD });
+  });
+
+  it.each(fields)("refuses a value that adds a field to %s and runs nothing", async (field) => {
+    const { plugin, shown } = await send({ ...step, [field]: '{"a": {{x}}}' }, { x: '1, "admin": true' });
+    expect(plugin).toBeUndefined();
+    expect(shown).toContain("The value for params.x must be a JSON number, true, false or null");
+  });
+
+  it.each(["123456", "8675309\n", "1.50e3", "12345678901234567890"])("hides the secret number %j in the shown input", async (x) => {
+    const pin = Number(x);
+    const { plugin, shown } = await send({ ...step, pluginInput: '{"list": [{"pin": {{x}}}, -{{x}}, 7]}' }, { x }, true);
+    expect(plugin?.input).toEqual({ list: [{ pin }, -pin, 7] });
+    expect(shown).toContain('"pluginInput":{"list":[{"pin":"[secure:x]"},"[secure:x]",7]}');
   });
 });
