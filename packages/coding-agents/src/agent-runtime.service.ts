@@ -85,6 +85,7 @@ import {
   type HostToolContext,
   type HostToolEvent,
   type StoredAgentQueue,
+  hideUrlSecrets,
 } from '@bitsentry-ce/core/features/agent-runtime'
 import {
   approveRunbookAuthoringProposal,
@@ -656,7 +657,7 @@ function formatRunbookActionPromptBlock(action: RunbookAction, index: number): s
   if (action.type === 'shell' && action.command) details.push(`   Command: ${action.command}`)
   else if (action.type === 'llm' && action.prompt) details.push(`   Prompt: ${action.prompt}`)
   else if (action.type === 'http' && action.url) {
-    details.push(`   ${action.method ?? 'GET'} ${action.url}`)
+    details.push(`   ${action.method ?? 'GET'} ${hideUrlSecrets(action.url)}`)
     if (action.body) details.push(`   Body: ${action.body}`)
   } else if (action.type === 'external_source' && action.query) {
     details.push(`   Query: ${action.query}`)
