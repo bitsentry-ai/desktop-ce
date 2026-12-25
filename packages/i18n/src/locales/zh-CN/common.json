@@ -629,6 +629,7 @@
   "common.results.formatText": "文本",
   "common.results.showAllLines": "显示全部（{{count}} 行）",
   "common.results.showFewerLines": "收起",
+  "common.results.windowsOneLineCommand": "未执行任何命令，因为此命令包含多行。在 Windows 上，cmd.exe 只执行第一行。请用 && 将命令合并到一行，或为每条命令单独创建一个步骤。",
   "common.results.outputTruncatedRunning": "此步骤运行期间仅显示最近 {{maxChars}} 个字符的输出。",
   "common.results.outputTruncatedCompleted": "仅显示最近 {{maxChars}} 个字符的输出。",
   "common.results.input": "输入",

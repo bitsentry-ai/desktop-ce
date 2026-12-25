@@ -419,6 +419,33 @@ async function assertEnvironmentSanitizedExecution(
   )
 }
 
+/** Windows runs one line only, so it must refuse the step. A step must never succeed with a line that did not run. */
+async function assertMultiLineExecution(
+  context: CliTestContext,
+  tempRoot: string,
+): Promise<void> {
+  const refused = process.platform === 'win32'
+  const userDataDir = path.join(tempRoot, 'multi-line-user-data')
+  const runbookId = await context.importSingleRunbook(userDataDir, tempRoot, 'multi-line', {
+    title: 'multi-line',
+    actions: [{ type: 'shell', title: 'multi-line', command: 'echo line-one\necho line-two' }],
+  })
+  const payload = asCliJson(
+    await context.runCliJson(userDataDir, ['runbooks', 'execute', '--runbook-id', runbookId, '--wait'], refused ? 2 : 0),
+    'Multi-line execution response',
+  )
+  const execution = getObjectField(payload, 'execution', 'Multi-line execution response')
+  if (refused) {
+    const [step] = getStepRecords(execution)
+    if (execution.status !== 'failed' || !getStringField(step, 'error').startsWith('Nothing ran')) {
+      throw new Error(`Expected a refused multi-line step, received ${JSON.stringify(step)}`)
+    }
+    return
+  }
+  assertCompletedExecution(execution, 'Multi-line execution')
+  assertExecutionOutputIncludes(execution, 'line-two', 'Multi-line execution did not run every line')
+}
+
 async function startDetachedExecution(
   context: CliTestContext,
   userDataDir: string,
@@ -645,6 +672,7 @@ export async function runCliSmokeTest(desktopDir: string): Promise<void> {
     await assertParameterizedExecution(context, userDataDir, runbookIds.parameterizedRunbookId)
     await assertTimedOutExecution(context, userDataDir, runbookIds.timeoutRunbookId, tempRoot)
     await assertEnvironmentSanitizedExecution(context, userDataDir, runbookIds.envSanitizedRunbookId)
+    await assertMultiLineExecution(context, tempRoot)
     await assertDetachedExecutionFlow(context, userDataDir, runbookIds)
     await assertForceKilledExecution(context, tempRoot)
     await deleteImportedRunbooks(context, userDataDir, runbookIds)

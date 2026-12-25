@@ -59,6 +59,10 @@ export const AI_PROVIDER_FAILED =
 /** Shown below an answer whose text stops before its end. */
 export const ANSWER_CUT_MESSAGE = 'This answer was cut off before the end. Ask the agent to continue.'
 
+/** Shown when a shell command for Windows has a line break. */
+export const WINDOWS_ONE_LINE_COMMAND_MESSAGE =
+  'Nothing ran, because this command has more than one line. On Windows, cmd.exe runs only the first line. Join the commands with && on one line, or give each one its own step.'
+
 /**
  * Base agent event structure.
  */

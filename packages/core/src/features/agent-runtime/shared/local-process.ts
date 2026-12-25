@@ -4,6 +4,7 @@ import { Writable } from 'stream'
 import type { Readable } from 'stream'
 import { Effect } from 'effect'
 import type { Scope } from 'effect'
+import { WINDOWS_ONE_LINE_COMMAND_MESSAGE } from '../types'
 
 const DEFAULT_PROCESS_TERMINATION_GRACE_MS = 2_000
 const DEFAULT_PROCESS_FORCE_KILL_WAIT_MS = 2_000
@@ -257,11 +258,13 @@ export function spawnOwnedShell(
   env: NodeJS.ProcessEnv,
   spawnProcess: typeof spawn = spawn,
 ): OwnedShellProcess {
-  const ownedEnv = { ...env, [OWNED_COMMAND_ENV]: command }
   // Detached on Windows: the small parent is not ended together with the app.
   if (process.platform === 'win32') {
+    // Cmd.exe stops at the first line break, also one before the command, and then reports success.
+    const [line = ' ', ...otherLines] = command.split(/[\r\n]/).filter((text) => text.trim() !== '')
+    if (otherLines.length > 0) throw new Error(WINDOWS_ONE_LINE_COMMAND_MESSAGE)
     return spawnProcess(process.execPath, ['-e', WINDOWS_OWNED_SHELL], {
-      env: { ...ownedEnv, ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...env, [OWNED_COMMAND_ENV]: line, ELECTRON_RUN_AS_NODE: '1' },
       detached: true,
       windowsHide: true,
       stdio: 'pipe',
@@ -269,7 +272,7 @@ export function spawnOwnedShell(
   }
   // Detached on POSIX: a new session keeps /dev/tty prompts from attaching to the desktop process terminal.
   return spawnProcess('/bin/sh', ['-c', POSIX_OWNED_SHELL], {
-    env: ownedEnv,
+    env: { ...env, [OWNED_COMMAND_ENV]: command },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
   }) as OwnedShellProcess
