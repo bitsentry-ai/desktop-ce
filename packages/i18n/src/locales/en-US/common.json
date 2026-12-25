@@ -629,6 +629,7 @@
   "common.results.formatText": "Text",
   "common.results.showAllLines": "Show all ({{count}} lines)",
   "common.results.showFewerLines": "Show fewer lines",
+  "common.results.windowsOneLineCommand": "Nothing ran, because this command has more than one line. On Windows, cmd.exe runs only the first line. Join the commands with && on one line, or give each one its own step.",
   "common.results.outputTruncatedRunning": "Showing only the most recent {{maxChars}} characters of output while this step is running.",
   "common.results.outputTruncatedCompleted": "Showing only the most recent {{maxChars}} characters of output.",
   "common.results.input": "Input",
