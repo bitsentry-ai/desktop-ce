@@ -174,6 +174,75 @@ describe("secrets of a runbook step", () => {
     expect(context.session.runbookAuthoringProposals ?? []).toHaveLength(0);
   });
 
+  const status = "https://status.example.test/update?api_key=pass-4711";
+  it.each([
+    [status, "https://other.example.test/update"],
+    [status, "https://status.example.test:8443/update"],
+    [status, "http://status.example.test/update"],
+    [status, "https://other.example.test\\@status.example.test/update"],
+    [status, "https://status.example.test@other.example.test/update"],
+    [status, "https://${globals.target}@status.example.test/update"],
+    [status, "https:///other.example.test/update"],
+    ["https://${globals.host}/update?api_key=pass-4711", "https://${globals.other}/update"],
+    ["https://${globals.host}/update?api_key=pass-4711", "https://${globals.host}.example.test/update"],
+    ["${globals.base}/update?api_key=pass-4711", "${globals.base}//other.example.test/update"],
+    ["${globals.base}/update?api_key=pass-4711", "${globals.base}/\t/other.example.test/update"],
+    ["${globals.base}/update?api_key=pass-4711", "https:x@${globals.base}/update"],
+    ["${globals.scheme}:\t/status.example.test/update?api_key=pass-4711", "${globals.scheme}:\t/other.example.test/update"],
+    ["${globals.scheme}://status.example.test/update?api_key=pass-4711", "${globals.scheme}:/other.example.test/update"],
+    ["${globals.scheme}//status.example.test/update?api_key=pass-4711", "${globals.scheme}/other.example.test/update"],
+    ["https://status.example.test/update?from=https://${globals.target}@git.example.test", "https://[hidden]@status.example.test/update"],
+    ["https://admin:pass-4711@status.example.test/a", "https://[hidden]@other.example.test/a"],
+    ["https://hooks.slack.com/services/T0/B0/pass-4711", "https://other.example.test/hooks.slack.com/services/[hidden]"],
+    ["https://discord.com/api/webhooks/42/pass-4711", "https://other.example.test/discord.com/api/webhooks/[hidden]"],
+    ["https://api.telegram.org/bot42:pass-4711/getMe", "https://other.example.test/bot[hidden]/getMe"],
+  ])("never move from %s to %s", async (saved, url) => {
+    const step = { ...runbook.actions[0], url: saved };
+    const update = { id: step.id, type: step.type, title: step.title, method: step.method, url };
+    const attempts = [
+      { ...update, headers: [] },
+      { ...update, body: "" },
+      { ...update, headers: [{ key: "Authorization", value: "[hidden]" }], body: "" },
+      { ...update, url: url.includes("[hidden]") ? url : `${url}?api_key=[hidden]`, headers: [], body: "" },
+    ];
+    for (const action of attempts) {
+      const context = editContext();
+      context.gateway.listExecutable = async () => [{ ...structuredClone(runbook), actions: [step] }];
+      const edited = await editStep(context, action);
+      const draftRunbook = { title: "Draft", description: "", actions: [step] };
+      await executeHostTool(context, "propose_runbook_create", { prompt: "Draft it.", draftRunbook });
+      const parentProposalId = context.session.runbookAuthoringProposals?.at(-1)?.id;
+      const revised = await executeHostTool(context, "propose_runbook_create", { prompt: "Change it.", parentProposalId, draftRunbook: { ...draftRunbook, actions: [action] } });
+
+      expect(edited.result?.error).toContain("another scheme, host or port");
+      expect(revised?.error).toContain("another scheme, host or port");
+      expect(context.session.runbookAuthoringProposals).toHaveLength(1);
+    }
+  });
+
+  it("do not block a move to another server that sends everything again", async () => {
+    const moved = { headers: [{ key: "Authorization", value: "Bearer ${globals.other}" }], body: "", url: "https://other.example.test/update" };
+    const { proposal } = await editStep(editContext(), { ...runbook.actions[0], ...moved });
+
+    expect(proposal?.proposedRunbook.actions[0]).toMatchObject(moved);
+  });
+
+  it.each([
+    ["https://status.example.test/update", "https://status.example.test/v2?page=3"],
+    ["https://admin:pass@status.example.test:8443/update", "https://[hidden]@status.example.test:8443/v2"],
+    ["${globals.status_url}/update", "${globals.status_url}/v2"],
+    ["${globals.scheme}://status.example.test/update", "${globals.scheme}://status.example.test/v2"],
+    ["https:/status.example.test/update", undefined],
+  ])("stay in a step that moves from %s to %s", async (saved, url) => {
+    const context = editContext();
+    const step = { ...runbook.actions[0], url: saved };
+    context.gateway.listExecutable = async () => [{ ...structuredClone(runbook), actions: [step] }];
+    const { id, type, title } = step;
+    const { proposal } = await editStep(context, { id, type, title, ...(url === undefined ? {} : { url }) });
+
+    expect(proposal?.proposedRunbook.actions[0]).toMatchObject({ url: (url ?? saved).replace("[hidden]", "admin:pass"), method: "POST", headers: step.headers, body: step.body });
+  });
+
   it("stay out of the tools of a runbook AI step", async () => {
     const [update, issues] = runbook.actions;
     const steps: RunbookRecord = { ...runbook, actions: [update, { id: "ai", type: "llm", title: "Summary", prompt: "Summarize.", llmProviderKey: "openai" }, issues] };

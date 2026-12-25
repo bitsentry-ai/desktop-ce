@@ -20,6 +20,8 @@ const SECRET_URL_PARTS = [
   /(?<=\/bot)(?:\d+:[^/?#]+|\[hidden\])/g,
 ];
 
+const URL_ADDRESS = /^(?<scheme>[^\\/?#]*:\/\/)?(?:(?<login>[^\\/?#]*)@)?(?<host>[^\\/?#@]+)(?<slashes>[\\/]\s*[\\/])?/;
+
 function holdsSecret(header: unknown): header is { key: string; value: string } {
   return isJsonInputObject(header) && typeof header.key === "string" && typeof header.value === "string" &&
     !HARMLESS_HEADER_NAME.test(header.key) && !REFERENCE_ONLY.test(header.value.trim());
@@ -45,10 +47,22 @@ export function stringifyForModel(value: unknown): string {
   }, 2);
 }
 
+/** Whether a request still goes to the server that the saved secrets are for. Compares text, so an address that is not clear counts as another one. */
+function keepsAddress(proposed = "", saved = ""): boolean {
+  if (proposed === saved) return true;
+  const next = URL_ADDRESS.exec(proposed)?.groups;
+  const before = URL_ADDRESS.exec(saved)?.groups;
+  if (next?.scheme !== before?.scheme || next?.host === undefined || next.host !== before?.host) return false;
+  if (next.host.split("{").length !== next.host.split("}").length) return false;
+  const sameLogin = next.login === before.login;
+  if (next.scheme !== undefined) return sameLogin || !next.login?.includes("{");
+  return sameLogin && /^[{$].*[^:\s]$/.test(next.host) && next.slashes === undefined && before.slashes === undefined;
+}
+
 function keptFields(proposed: RunbookActionRecord, earlier: RunbookActionRecord | undefined): Partial<RunbookActionRecord> {
   if (proposed.type === "http" && earlier?.type === "http") {
-    const sendsBody = (proposed.method ?? "GET") !== "GET";
-    return { headers: earlier.headers, body: sendsBody ? earlier.body : undefined };
+    const sendsBody = (proposed.method ?? earlier.method ?? "GET") !== "GET";
+    return { url: earlier.url, method: earlier.method, headers: earlier.headers, body: sendsBody ? earlier.body : undefined };
   }
   if (proposed.type !== "plugin" || earlier?.pluginId !== proposed.pluginId || earlier?.pluginActionId !== proposed.pluginActionId) return {};
   return { pluginInput: earlier?.pluginInput, pluginAuth: earlier?.pluginAuth };
@@ -57,7 +71,9 @@ function keptFields(proposed: RunbookActionRecord, earlier: RunbookActionRecord 
 /** Puts back what `stringifyForModel` hid or a model left out, when a model sends a step back. The first of `versions` that has the step decides. Refuses instead of guessing. */
 export function restoreHiddenValues(proposed: RunbookActionRecord, stepId: string, versions: Array<RunbookRecord | undefined>): RunbookActionRecord {
   const earlier = versions.map((version) => version?.actions.find(({ id }) => id === stepId)).find((step) => step !== undefined);
-  const action = { ...keptFields(proposed, earlier), ...withoutHiddenCharacters(proposed) };
+  const kept = keptFields(proposed, earlier);
+  const action = { ...kept, ...withoutHiddenCharacters(proposed) };
+  const leavesOut = (proposed.headers === undefined && kept.headers?.length) || (proposed.body === undefined && kept.body);
   const restore = (field: string, value: string, original: string | undefined): string => {
     if (!HIDDEN_MARK.test(value)) return value;
     if (value === HIDDEN && original !== undefined) return original;
@@ -75,6 +91,11 @@ export function restoreHiddenValues(proposed: RunbookActionRecord, stepId: strin
     return text.replace(part, (value) => restore("URL", value, saved?.length === 1 ? saved[0] : undefined));
   }, withParameters);
   if (url !== undefined) restore("URL", url, undefined);
+  if (earlier !== undefined && !keepsAddress(url, earlier.url) && (leavesOut || HIDDEN_MARK.test(JSON.stringify([action.url, action.headers])))) {
+    throw new RunbookProposalValidationError(
+      `Step "${action.title}" goes to another scheme, host or port than before, or has a new variable in front of the host. Its saved headers, body and "${HIDDEN}" values are not kept, because they must not go to another server. Write the start of the URL exactly as before, or send the headers, the body and the secret parts of the URL again, with [] or "" for none. For a secret, use a global variable or a secure parameter.`,
+    );
+  }
   const headers = action.headers?.map((header, _index, all) => {
     const sameName = ({ key }: { key: string }) => key.toLowerCase() === header.key.toLowerCase();
     const marks = all.filter((other) => sameName(other) && other.value === HIDDEN);
