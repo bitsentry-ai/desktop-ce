@@ -660,13 +660,14 @@ function followVariable(state: ShellQuoteTracker, frame: ShellContextFrame, scri
   const name = /^(?:\{!|\{?\w*)/.exec(read)?.[0].replace("{", "") ?? "";
   const assigned = /^\{(\w+):?=/.exec(read)?.[1];
   // In ${w:=$v}, w can get any value.
-  if (assigned !== undefined && !/^[^=]*=(?:[^$`{}"'\\]|"[^$`{}"\\]*"|'[^$`{}"'\\]*')*\}/.test(text)) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
+  if (assigned !== undefined && !/^[^=]*=(?:[^$`{}"'\\~]|"[^$`{}"\\]*"|'[^$`{}"'\\]*')*\}/.test(text)) state.copies.set("!", (state.copies.get("!") ?? new Set()).add(assigned));
   if (!readsVariable(state, frame, index)) return;
   if (isInCode(frame)) state.namesInCode.add(name);
   addCopy(state, frame, name);
 }
 
-function requireWholeNumber(value: string): string {
+function requireWholeNumber(state: ShellQuoteTracker, value: string): string {
+  spend(state, value.length);
   if (!/^-?(?:0|[1-9]\d*)$/.test(value)) {
     throw new ShellParameterRefusal("Shell parameter value in arithmetic must be a whole number without leading zeros.");
   }
@@ -700,7 +701,7 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
   requireNoIndexText(state, frame.quote);
   followValue(state, reference, value);
   state.atWordStart = false;
-  if (frame.arithmetic !== undefined) return requireWholeNumber(value);
+  if (frame.arithmetic !== undefined) return requireWholeNumber(state, value);
   const variable = `\${${shellVariableFor(state, reference, value)}}`;
   if (state.activeHeredoc !== null) state.lineBuffer += variable;
   return (wasEscaped ? "\\" : "") + quoteVariable(variable, state.inComment ? "none" : frame.quote);
@@ -1111,6 +1112,7 @@ export class TemplateResolutionError extends Error {
 }
 
 export class TemplateResolver {
+  private readonly lookups = new Map<string, LookupResult>();
   private readonly parameterDefinitions: Map<string, TemplateParameterDefinition>;
   private readonly globalDefinitions: Map<string, TemplateGlobalDefinition>;
   private readonly secureParams: Set<string>;
@@ -1231,12 +1233,9 @@ export class TemplateResolver {
     }
 
     if (isExecutionContextReference(reference)) {
-      return replaceLookup(
-        match,
-        reference,
-        this.lookupReference(reference),
-        quoteState,
-      );
+      const lookup = this.lookups.get(reference) ?? this.lookupReference(reference);
+      this.lookups.set(reference, lookup);
+      return replaceLookup(match, reference, lookup, quoteState);
     }
 
     return addText(match);

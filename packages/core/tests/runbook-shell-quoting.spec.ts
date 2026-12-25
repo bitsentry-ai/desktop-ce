@@ -406,6 +406,15 @@ describe("shell refusals", () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 
+  it("checks a long number and a big JSON output quickly when a step uses them many times", () => {
+    const start = performance.now();
+    expect(() => resolve(`echo${' "" $(({{x}}+a))'.repeat(2000)}`, "1".repeat(100_000))).toThrow("too long to check");
+    const steps = [{ order: 0, status: "completed", structuredOutput: { rows: Array.from({ length: 25_000 }, (_, id) => ({ id, text: "a (b) and c d" })) } }];
+    const template = "echo ${steps.0.structuredOutput}; ".repeat(1000);
+    expect(resolveRunbookTemplate(template, { steps }, { shellQuote: true, shellPlatform: "posix" }).ok).toBe(true);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
     const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
     try {
