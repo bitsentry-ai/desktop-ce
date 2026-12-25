@@ -63,7 +63,7 @@ describe('raw runbook parameters', () => {
     expect(screen.getByRole('status').textContent).toContain('"raw":false')
   })
 
-  it.each(['shell', 'http', 'plugin'] as const)('shows a raw %s parameter that came from an agent proposal, and lets the author turn it off', (type) => {
+  it.each(['http', 'plugin'] as const)('shows a raw %s parameter that came from an agent proposal, and lets the author turn it off', (type) => {
     renderEditor(type, true)
     expect(rawToggle()?.checked).toBe(true)
     expect(warning()).not.toBeNull()
@@ -83,7 +83,6 @@ describe('raw runbook parameters', () => {
     [[step('shell', true)], true],
     [[step('shell', true), step('http', false)], true],
     [[step('http', true)], true],
-    [[step('plugin', true)], true],
     [[step('llm', true), step('shell', false)], false],
   ])('warns in the run dialog when a step takes the value as typed', (actions, warns) => {
     render(

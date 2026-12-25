@@ -1,7 +1,7 @@
 import { searchKnowledge, knowledgeSearchSchema, selectedKnowledge, knowledgeReferences, readSelectedKnowledge, draftOutlinePostmortem, postmortemDraftSchema } from "./knowledge-tools";
 import { ticketOperation, ticketOperationToolSchema, type TicketOperationInput } from "./ticket-tools";
 import { integrationActionToolSchema, runIntegrationTool, type IntegrationToolsPort, type IntegrationActionInput } from "./integration-tools";
-import { runbookActionParameterSchema, telemetryActionConfigWithCliSchema } from "../runbooks/runbooks.schemas";
+import { runbookActionParameterSchema, takesRawValue, telemetryActionConfigWithCliSchema } from "../runbooks/runbooks.schemas";
 import { z } from 'zod'
 import { ticketDeadlineStatus } from '../plugins/ticket-deadlines'
 import type { CustomerReportIntakeStart } from '../plugins/customer-report-intake'
@@ -794,9 +794,10 @@ function applySafeToolsWarning(
   return proposal
 }
 
-/** Whether no step can change anything. A GET request can, so only step types and plugin actions known to read count. */
+/** Whether no step can change anything. A GET request can, so only step types and plugin actions known to read count. A raw value can change where a plugin sends its login. */
 function onlyReads(context: HostToolContext, runbook: Pick<RunbookRecord, 'actions'>): boolean {
   return runbook.actions.every((action) => {
+    if (takesRawValue(action)) return false
     if (action.type !== 'plugin') return action.type === 'llm' || action.type === 'external_source'
     const plugin = context.pluginRuntime?.listPlugins().find((row) => row.id === action.pluginId?.trim())
     return plugin?.actions.find((row) => row.id === action.pluginActionId?.trim())?.riskLevel === 'read'
@@ -1070,7 +1071,7 @@ function summarizeAuthoringProposal(proposal: RunbookAuthoringProposal) {
     targetRunbookId: proposal.kind === 'edit_existing_runbook' ? proposal.targetRunbookId : undefined,
     targetRevisionNumber: proposal.kind === 'edit_existing_runbook' ? proposal.targetRevisionNumber : undefined,
     supportsOperationApproval: proposal.operations !== undefined && proposal.originalRunbook !== undefined,
-    proposedRunbook: { id: proposal.proposedRunbook.id, title: proposal.proposedRunbook.title, description: proposal.proposedRunbook.description, ...(proposal.kind === 'edit_existing_runbook' ? { revisionNumber: proposal.proposedRunbook.revisionNumber } : {}), actionCount: proposal.proposedRunbook.actions.length, actions: proposal.proposedRunbook.actions.map((action) => ({ id: action.id, type: action.type, title: action.title })) },
+    proposedRunbook: { id: proposal.proposedRunbook.id, title: proposal.proposedRunbook.title, description: proposal.proposedRunbook.description, ...(proposal.kind === 'edit_existing_runbook' ? { revisionNumber: proposal.proposedRunbook.revisionNumber } : {}), actionCount: proposal.proposedRunbook.actions.length, actions: proposal.proposedRunbook.actions.map((action) => ({ id: action.id, type: action.type, title: action.title, raw: takesRawValue(action) })) },
     validation: proposal.validation, operationDiffs: proposal.operationDiffs,
     nextStep: 'Show this proposal to the operator. Do not claim it was saved; it requires explicit approve, deny, or revise action. Report artifactVersion as the version. Do not report revisionNumber; it is the saved runbook revision.',
   }

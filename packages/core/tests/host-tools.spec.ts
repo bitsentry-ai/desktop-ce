@@ -1432,6 +1432,32 @@ describe('host tools', () => {
     expect(context.gateway.start).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])('asks before a read-only plugin run only when it takes a raw value: %s', async (raw) => {
+    const context = createContext()
+    context.requestRunApproval = vi.fn()
+    context.pluginRuntime = {
+      listPlugins: () => [{
+        id: 'ops', name: 'Ops', version: '1.0.0', type: 'data_source', description: 'Ops', auth: { fields: [] },
+        actions: [{ id: 'read', title: 'Read', description: 'Read', riskLevel: 'read', fields: [] }],
+      }],
+    }
+    const runbook = makeRunbook({
+      actions: [{
+        id: 'step-1', type: 'plugin', title: 'Read', pluginId: 'ops', pluginActionId: 'read',
+        pluginAuth: '{"token": "${globals.token}", "team": {{team}}}',
+        parameters: [{ id: 'p-1', key: 'team', required: true, raw }],
+      }],
+    })
+    vi.mocked(context.gateway.listExecutable).mockResolvedValue([runbook])
+    vi.mocked(context.gateway.start).mockResolvedValue({
+      executionId: '11111111-1111-4111-8111-111111111111', resultId: 'res-1', deduplicated: false, execution: makeExecution({ runbookId: runbook.id }),
+    })
+
+    await executeHostTool(context, 'execute_runbook', { runbookId: runbook.id, parameterValues: { team: '7' } })
+
+    expect(vi.mocked(context.gateway.start).mock.calls).toHaveLength(raw ? 0 : 1)
+  })
+
   it('refuses execute_runbook when supplied parameter values violate enum, pattern, null-byte, or declared-key schemas', async () => {
     const context = createContext()
     const constrained = makeRunbook({
