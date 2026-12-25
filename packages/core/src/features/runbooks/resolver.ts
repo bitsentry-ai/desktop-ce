@@ -367,6 +367,11 @@ function spend(state: ShellQuoteTracker, characters: number): void {
   if (state.work > 10_000_000) throw new ShellParameterRefusal("This step is too long to check with its Shell parameter values. Split it into smaller steps.");
 }
 
+/** A value can be in many places, and each place holds a copy. This stops them before they fill the memory. */
+function requireFits(length: number): void {
+  if (length > 10_000_000) throw new ShellParameterRefusal("This step is larger than 10 MB with its values filled in. Use the values in fewer places, or use shorter values.");
+}
+
 function requireNoAssignment(state: ShellQuoteTracker, script: string): void {
   const variables = [...state.variables.values()];
   const values = variables.map(({ value }) => value);
@@ -1258,6 +1263,7 @@ export class TemplateResolver {
     const add = (text: string) => {
       result += text;
       shown += quoteState.shown ?? text;
+      requireFits(Math.max(result.length, shown.length));
       quoteState.shown = null;
     };
     const addLiteral = (start: number, end: number) => {
@@ -1350,6 +1356,7 @@ export class TemplateResolver {
       missing: string[];
     },
   ): string {
+    let { length } = defaultValue;
     return defaultValue.replace(
       DEFAULT_VALUE_GLOBAL_PATTERN,
       (match, rawKey: string) => {
@@ -1362,7 +1369,10 @@ export class TemplateResolver {
           return missingReplacement(match, options.preserveMissing);
         }
         if (lookup.secure) addUnique(options.secureReferences, reference);
-        return resolvedReplacement(reference, lookup, options.secureValueMode);
+        const text = resolvedReplacement(reference, lookup, options.secureValueMode);
+        length += text.length;
+        requireFits(length);
+        return text;
       },
     );
   }
