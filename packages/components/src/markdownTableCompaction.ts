@@ -3,7 +3,7 @@ import { markHiddenCharacters } from './lib/mark-hidden-characters'
 /**
  * A rehype pass that keeps long chat tables readable: columns with no value in any row are marked so the inline table
  * hides them (and named on the table so the reply can say so; the full-table view still shows them), runs of identical
- * rows (same text and same link targets) fold into their first row with a "×N" count, and rows past
+ * rows (same text, formatting and addresses) fold into their first row with a "×N" count, and rows past
  * the first few are marked so the table can start collapsed. Expanded, every row shows again in its original order.
  * Kept free of React so the rules are testable alone.
  */
@@ -47,8 +47,8 @@ function childElements(node: HastNode, tagName?: string): HastNode[] {
 }
 
 function textOf(node: HastNode): string {
-  if (node.type === "text") return node.value ?? "";
-  return (node.children ?? []).map(textOf).join("");
+  const alt = node.properties?.alt;
+  return node.value ?? (typeof alt === "string" ? alt : (node.children ?? []).map(textOf).join(""));
 }
 
 function cellsOf(row: HastNode): HastNode[] {
@@ -56,7 +56,7 @@ function cellsOf(row: HastNode): HastNode[] {
 }
 
 function isEmptyCell(cell: HastNode | undefined): boolean {
-  return cell === undefined || EMPTY_CELL.test(textOf(cell).trim());
+  return cell === undefined || EMPTY_CELL.test(markHiddenCharacters(textOf(cell)).trim());
 }
 
 function markEmptyCells(row: HastNode, hidden: ReadonlySet<number>): void {
@@ -65,12 +65,11 @@ function markEmptyCells(row: HastNode, hidden: ReadonlySet<number>): void {
   });
 }
 
-/** Text plus every link target, so two rows that read the same but point to different places never fold together. */
-function signatureOf(node: HastNode): string {
-  if (node.type === "text") return node.value ?? "";
-  const href = node.properties?.href;
-  const target = typeof href === "string" ? `\u0001${href}\u0001` : "";
-  return target + (node.children ?? []).map(signatureOf).join("");
+type NodeSignature = string | undefined | (NodeSignature | HastProperties)[];
+
+/** All that a node shows and points to, so only rows that are the same in every part fold together. */
+function signatureOf(node: HastNode): NodeSignature {
+  return node.children === undefined ? node.value : [node.tagName, node.properties, ...node.children.map(signatureOf)];
 }
 
 function compactTable(table: HastNode): void {
@@ -93,7 +92,7 @@ function compactTable(table: HastNode): void {
     // A table with nothing in any column keeps its columns, so it still reads as the (empty) table it is.
     if (hidden.size > 0 && hidden.size < headers.length) {
       properties[HIDDEN_COLUMNS_PROPERTY] = JSON.stringify(
-        [...hidden].map((column) => textOf(headers[column]).trim()).filter((name) => name.length > 0),
+        [...hidden].map((column) => textOf(headers[column])).filter((name) => markHiddenCharacters(name).trim() !== ""),
       );
       markEmptyCells(headRow, hidden);
       rows.forEach((row) => {
@@ -118,9 +117,7 @@ function compactTable(table: HastNode): void {
 }
 
 function rowKey(row: HastNode): string {
-  return cellsOf(row)
-    .map((cell) => signatureOf(cell).trim())
-    .join("\u0000");
+  return JSON.stringify(cellsOf(row).map(signatureOf));
 }
 
 /**
@@ -128,12 +125,12 @@ function rowKey(row: HastNode): string {
  * Returns whether any row was folded.
  */
 function foldRepeatedRows(rows: HastNode[]): boolean {
+  const keys = rows.map(rowKey);
   let folded = false;
   let start = 0;
   while (start < rows.length) {
-    const key = rowKey(rows[start]);
     let end = start + 1;
-    while (end < rows.length && rowKey(rows[end]) === key) end += 1;
+    while (end < rows.length && keys[end] === keys[start]) end += 1;
     const count = end - start;
     if (count > 1) {
       folded = true;
