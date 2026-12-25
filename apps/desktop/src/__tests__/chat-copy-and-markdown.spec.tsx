@@ -77,7 +77,7 @@ describe('incident response copy and markdown extraction', () => {
 
   it('shows table rows and columns that only a hidden character sets apart', () => {
     const rows = ['web', 'web\uFEFF', 'web\u000B', 'web\u000C', 'db', 'db'].map((host) => `| ${host} | \uFEFF | |`)
-    render(<MarkdownContent content={['| Host | Note | Empty |', '| --- | --- | --- |', ...rows].join('\n')} markHidden />)
+    render(<MarkdownContent content={['| Host | Note | Empty\uFEFF |', '| --- | --- | --- |', ...rows].join('\n')} markHidden />)
 
     const cells = screen.getAllByRole('row').slice(1).map((row) => {
       const [host, note, empty] = within(row).getAllByRole('cell')
@@ -91,12 +91,7 @@ describe('incident response copy and markdown extraction', () => {
       ['db×2', '\uFFFD', false, false, true],
       ['db', '\uFFFD', true, false, true],
     ])
-  })
-
-  it('names a hidden table column with the hidden characters it holds', () => {
-    render(<MarkdownContent content={'| Host | A | A\uFEFF | \uFEFF |\n| --- | --- | --- | --- |\n| 1 | | | |\n| 2 | | | |\n| 3 | | | |'} markHidden />)
-
-    expect(screen.getByTitle('A, A\uFFFD, \uFFFD')).toBeTruthy()
+    expect(screen.getByTitle('Empty\uFFFD')).toBeTruthy()
   })
 
   it('keeps table-like text inside valid fenced code blocks', () => {

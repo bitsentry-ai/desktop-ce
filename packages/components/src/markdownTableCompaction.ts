@@ -56,9 +56,7 @@ function cellsOf(row: HastNode): HastNode[] {
 }
 
 function isEmptyCell(cell: HastNode | undefined): boolean {
-  if (cell === undefined) return true;
-  const text = textOf(cell);
-  return EMPTY_CELL.test(text.trim()) && markHiddenCharacters(text) === text;
+  return cell === undefined || EMPTY_CELL.test(markHiddenCharacters(textOf(cell)).trim());
 }
 
 function markEmptyCells(row: HastNode, hidden: ReadonlySet<number>): void {
@@ -95,7 +93,7 @@ function compactTable(table: HastNode): void {
     // A table with nothing in any column keeps its columns, so it still reads as the (empty) table it is.
     if (hidden.size > 0 && hidden.size < headers.length) {
       properties[HIDDEN_COLUMNS_PROPERTY] = JSON.stringify(
-        [...hidden].map((column) => textOf(headers[column])).filter((name) => name.length > 0),
+        [...hidden].map((column) => textOf(headers[column])).filter((name) => markHiddenCharacters(name).trim() !== ""),
       );
       markEmptyCells(headRow, hidden);
       rows.forEach((row) => {
