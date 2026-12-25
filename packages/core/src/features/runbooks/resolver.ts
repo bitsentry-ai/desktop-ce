@@ -190,17 +190,26 @@ export function isJsonBodyTemplate(template: string, contentType?: string | null
   return /json/i.test(contentType ?? "") || /^\s*(?:\{(?!\{)|\[\s*(?:[^\sA-Za-z]|(?:true|false|null)\s*,))/.test(template);
 }
 
+function isJsonScalar(value: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed === null || typeof parsed === "number" || typeof parsed === "boolean";
+  } catch {
+    return false;
+  }
+}
+
 function escapeJsonValue(value: string, reference: string, state: ShellQuoteTracker, wasEscaped: boolean, json?: string): string {
   if (wasEscaped) {
     throw new ShellParameterRefusal(`The value for ${reference} cannot directly follow a \\ in JSON.`);
   }
   if (currentShellFrame(state).quote === "double") return JSON.stringify(value).slice(1, -1);
   if (json !== undefined) return json;
-  const literal = value.trim();
-  if (!["true", "false", "null"].includes(literal) && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) {
+  // Not trimmed: the redactor looks for the whole secret.
+  if (!isJsonScalar(value)) {
     throw new ShellParameterRefusal(`The value for ${reference} must be a JSON number, true, false or null, because its placeholder is not in quotes. Put the placeholder in quotes to send text.`);
   }
-  return literal;
+  return value;
 }
 
 const NUMBER_OR_NAME_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM", "declare", "let", "local", "read", "readonly", "typeset", "unset", "wait"]);

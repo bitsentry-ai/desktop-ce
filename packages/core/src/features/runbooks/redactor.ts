@@ -100,12 +100,27 @@ export class SecureRedactor {
   }
 
   redact<T>(value: T): T {
-    return this.redactValue(value, new WeakMap());
+    return this.redactValue(value, new WeakMap(), false);
   }
 
-  private redactValue<T>(value: T, seen: WeakMap<object, unknown>): T {
+  /** Also hides numbers that hold a secret. Not for whole records: a short secret can equal a step order or an exit code. */
+  redactWithNumbers<T>(value: T): T {
+    return this.redactValue(value, new WeakMap(), true);
+  }
+
+  private redactNumber(value: number): number | string {
+    const secret = this.replacements.find((replacement) =>
+      String(value).includes(replacement.value) || Math.abs(Number(replacement.value)) === Math.abs(value));
+    return secret?.redaction ?? value;
+  }
+
+  private redactValue<T>(value: T, seen: WeakMap<object, unknown>, numbers: boolean): T {
     if (typeof value === "string") {
       return this.redactString(value) as T;
+    }
+
+    if (numbers && typeof value === "number") {
+      return this.redactNumber(value) as T;
     }
 
     if (Array.isArray(value)) {
@@ -116,7 +131,7 @@ export class SecureRedactor {
       const redacted: unknown[] = [];
       seen.set(value, redacted);
       for (const item of value) {
-        redacted.push(this.redactValue(item, seen));
+        redacted.push(this.redactValue(item, seen, numbers));
       }
       return redacted as T;
     }
@@ -141,7 +156,7 @@ export class SecureRedactor {
         configurable: true,
         enumerable: true,
         writable: true,
-        value: this.redactValue(item, seen),
+        value: this.redactValue(item, seen, numbers),
       });
     }
 
