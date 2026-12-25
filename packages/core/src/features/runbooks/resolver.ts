@@ -116,6 +116,10 @@ interface ShellQuoteTracker {
   pendingHeredocs: ShellHeredoc[];
   activeHeredoc: (ShellHeredoc & { frameDepth: number }) | null;
   lineBuffer: string;
+  /** The heredoc text inside `$(...)` and `<(...)`, in which bash 3.2 also counts each `(` and `)`. */
+  substitutedText: string;
+  /** Whether a placeholder stands in a command that the script writes as text in an array index, as in `'a[$({{x}})]'`. */
+  inIndexCommand: boolean;
   /** Where the current placeholder starts and ends in the template. */
   placeholder: { start: number; end: number };
   /** The variables that the script reads its values from. */
@@ -130,10 +134,12 @@ function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQ
     escaped: false,
     inComment: false,
     atWordStart: true,
-    refusal: platform === "posix" ? (UNCLEAR_SYNTAX.find(([pattern]) => pattern.test(template))?.[1] ?? null) : null,
+    refusal: platform === "posix" ? (UNCLEAR_SYNTAX.find(([pattern]) => pattern.test(joinWords(template)))?.[1] ?? null) : null,
     pendingHeredocs: [],
     activeHeredoc: null,
     lineBuffer: "",
+    substitutedText: "",
+    inIndexCommand: false,
     placeholder: { start: 0, end: 0 },
     variables: new Map(),
   };
@@ -212,17 +218,45 @@ function escapeJsonValue(value: string, reference: string, state: ShellQuoteTrac
 
 const NUMBER_OR_NAME_COMMANDS = new Set(["HISTCMD", "OPTIND", "RANDOM", "SRANDOM", "declare", "let", "local", "read", "readonly", "typeset", "unset", "wait"]);
 
+/** Joins a word that a line break or empty quotes split, as in `decl''are`. */
+const joinWords = (script: string): string => script.replace(/(?<!\\)((?:\\\\)*)\\\n|''|""/g, "$1");
+
 /** Whether bash reads a text as a number or a variable name. It then runs the commands in an array index, as in `a[$(id)]`. */
 function readsNumberOrName(script: string): boolean {
-  return /\(\(|\$\[|-(?:eq|ne|lt|le|gt|ge|v)\b/.test(script) ||
+  return /\(\(|\$\[|(?:\bprintf\s|\btest\s|\[[\s(])[^]*-(?:eq|ne|lt|le|gt|ge|v)\b/.test(script) ||
     /\]["']?\+?=/.test(script.replace(/\[\d+\]/g, "")) ||
-    script.split(/[^\w./-]+/).some((word) => NUMBER_OR_NAME_COMMANDS.has(word));
+    script.replace(/["'\\]/g, "").split(/[^\w./-]+/).some((word) => NUMBER_OR_NAME_COMMANDS.has(word));
+}
+
+/** Bash also carries out an assignment, such as `dry=0`, in a value that it reads as a number. */
+function requireNoAssignment(state: ShellQuoteTracker, script: string): void {
+  for (const { name, value } of state.variables.values()) {
+    if (!/=|\+\+|--/.test(value)) continue;
+    const holders = [...script.matchAll(new RegExp(`(\\w+)\\+?=\\S*\\$\\{${name}\\}`, "g"))].map(([, holder]) => holder);
+    const operand = `\\b(?:${[name, ...holders].join("|")})\\b`;
+    const places = [
+      `\\(\\((?:(?!\\)\\)).)*${operand}`,
+      `\\$\\[[^\\]]*${operand}`,
+      `${operand}\\S*\\s+-(?:eq|ne|lt|le|gt|ge)\\b`,
+      `-(?:eq|ne|lt|le|gt|ge)\\s+\\S*${operand}`,
+      `\\b(?:let|(?:declare|local|readonly|typeset)\\s[^;\\n]*-\\w*i\\w*)\\s[^;\\n]*${operand}`,
+      `\\b(?:HISTCMD|OPTIND|RANDOM|SRANDOM)=\\S*${operand}`,
+      // The index of an associative array is a text.
+      ...(/\s-\w*A/.test(script) ? [] : [`[\\w(]\\[[^\\]]*${operand}[^\\]]*\\]["']*\\+?=`, `\\b(?:printf|read)\\s[^;\\n]*\\w\\[[^\\]]*${operand}`]),
+    ];
+    if (new RegExp(places.join("|"), "s").test(script)) {
+      throw new ShellParameterRefusal("Shell parameter values must not contain =, ++ or -- where bash reads a number, as in [[ $x -gt 3 ]], let or a[$x]=1. Bash could change a variable of the script there.");
+    }
+  }
 }
 
 function requireNoIndexCommand(state: ShellQuoteTracker): void {
   const inValues = (pattern: RegExp) => [...state.variables.values()].some(({ value }) => pattern.test(value));
-  const script = state.template.replace(/\\\n|\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]/g, "");
-  const hasCommand = inValues(/\$[({\\]|`/) || (inValues(/\$$/) && inValues(/^[({]/));
+  const script = joinWords(state.template).replace(/\$\(\([\d\s+*/%-]*\)\)|\$\[[\d\s+*/%-]*\]/g, "");
+  const hasCommand = state.inIndexCommand || inValues(/\$[({\\]|`/) || (inValues(/\$$/) && inValues(/^[({]/));
+  if (hasCommand && />&[ \t]*(?!\d+`)[^\s;&|()<>]*[$`]/.test(script)) {
+    throw new ShellParameterRefusal("Shell parameter values must not contain $(, ${ or a ` in a script that redirects with >& to a name in a variable. Bash runs a command there. Use > file 2>&1 instead.");
+  }
   const hasIndex = inValues(/\[|^\s*\(/) || /[^\s[]\[|\[[^\s[]|=["']?\(/.test(script);
   if (hasCommand && hasIndex && readsNumberOrName(script)) {
     throw new ShellParameterRefusal("Shell parameter values must not contain $(, ${ or a ` when the script and the values can build an array index, as in a[$(x)]. Bash runs a command there.");
@@ -254,6 +288,12 @@ function shellQuoteForContext(value: string, reference: string, state: ShellQuot
   if (state.platform === "json") return escapeJsonValue(value, reference, state, wasEscaped, json);
   if (state.platform === "win32") return escapeWindowsCmdValue(value, state, wasEscaped);
   if (state.refusal !== null) throw new ShellParameterRefusal(state.refusal);
+  if (process.platform === "darwin" && endsSubstitution(state.substitutedText)) {
+    throw new ShellParameterRefusal("Shell parameters cannot follow a ) without a ( in a heredoc inside $(...) on macOS. Its shell ends the $(...) there. Remove the ) from the text.");
+  }
+  const before = state.template.slice(0, state.placeholder.start);
+  const index = before.indexOf("[", before.lastIndexOf("]") + 1);
+  state.inIndexCommand ||= index !== -1 && (frame.quote === "single" ? /\$\(|`/ : /\\(?:\$\\?\(|`)/).test(before.slice(index));
   state.atWordStart = false;
   if (frame.arithmetic !== undefined) return requireWholeNumber(value);
   const variable = `\${${shellVariableFor(state, reference, value)}}`;
@@ -283,7 +323,7 @@ function quoteVariable(variable: string, quote: ShellQuoteState): string {
 const WORD_BOUNDARY_CHARS = new Set([" ", "\t", "\n", ";", "|", "&", "(", ")", "<", ">"]);
 
 /** Shells do not agree on these, or read them in ways that depend on more than quotes. */
-const SPLIT_OPERATOR = /^(?:\$(?:\\\n)+(?:[$('[{]|$)|<(?:\\\n)+<|\((?:\\\n)+\()/;
+const SPLIT_OPERATOR = /^(?:\$(?:\\\n)+(?:[$('[{]|$)|<(?:\\\n)+<|[<>(](?:\\\n)+\()/;
 /** Bash expands such a file name twice, and the second time it runs the commands in a value. */
 const JOINED_OUTPUT = /^>(?:\\\n)*&(?![ \t]*[\w./-]+[\s;&|()<>])/;
 const COMMENT_SIGN_IN_PATTERN = "Shell parameters cannot be used in a script with a # or << in a pattern. Put the pattern in a variable.";
@@ -318,6 +358,17 @@ function refuseJoinedEndWord(state: ShellQuoteTracker): void {
   const heredoc = state.activeHeredoc;
   if (heredoc === null || heredoc.frameDepth === 1 || !state.lineBuffer.trimStart().startsWith(heredoc.delimiter)) return;
   state.refusal = "Shell parameters cannot follow a heredoc end word and a ) on the same line. Put the ) on the next line.";
+}
+
+/** Whether bash 3.2 finds the end of the `$(...)` in this heredoc text. It skips quoted text. */
+function endsSubstitution(text: string): boolean {
+  let depth = 0;
+  for (const [part] of text.matchAll(/\\.|'[^']*(?:'|$)|"(?:\\.|[^"\\])*(?:"|$)|[()]/gs)) {
+    if (part === "(") depth += 1;
+    else if (part === ")") depth -= 1;
+    if (depth < 0) return true;
+  }
+  return false;
 }
 
 function openNextHeredoc(state: ShellQuoteTracker): void {
@@ -444,6 +495,7 @@ function advanceUnquotedChar(state: ShellQuoteTracker, text: string, index: numb
     state.inComment = true;
     return 1;
   }
+  if (frame.arithmetic === undefined && /^[<>]\((?!\()/.test(text.slice(index, index + 3))) return openParens(state);
   const pairAdvance = tryAdvanceUnquotedSpecialPair(state, frame, text, index);
   if (pairAdvance !== null) return pairAdvance;
   if (character === "'" || character === '"') {
@@ -549,6 +601,7 @@ function advanceQuoteStateOverText(state: ShellQuoteTracker, text: string): stri
     index += advanceQuoteStep(state, text, index);
     const consumed = text.slice(start, index);
     if (state.activeHeredoc !== null && consumed !== "\n") state.lineBuffer += consumed;
+    if ((state.activeHeredoc?.frameDepth ?? 1) > 1) state.substitutedText += consumed;
     if (consumed === ")") refuseJoinedEndWord(state);
   }
   return text;
@@ -755,6 +808,7 @@ export class TemplateResolver {
     }
 
     requireNoIndexCommand(quoteState);
+    requireNoAssignment(quoteState, joinWords(result));
     const assignments = [...quoteState.variables.values()].map(({ name, value }) => `${name}=${shellEscape(value)}\n`);
     return assignments.join("") + result;
   }

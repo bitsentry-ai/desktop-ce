@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createExecutionSessionState } from "../src/features/runbooks/execution/session";
 import { resolveRequiredRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
 
@@ -110,6 +110,9 @@ const REFUSED = [
   ["cat <<'EOF'\n{{x}}\nEOF", "Remove the quotes, and put a \\ before each $, ` and \\"],
   ['f() { printf %s {{x}}; }; sh -c "$(declare -f f); f"', "hands a function to another shell"],
   ["f() { printf %s {{x}}; }; export -f f; sh -c f", "hands a function to another shell"],
+  ['f() { printf %s {{x}}; }; sh -c "$(decl\'\'are -f f); f"', "hands a function to another shell"],
+  ['[[ a =\\\n~ (#) ]] || true; "\\\n{{x}}"', "a # or << in a pattern"],
+  ["diff <(sort <<EOF\na\nEOF) f; find . -name {{x}}", "a ) on the same line"],
 ] as const;
 
 const INDEX_COMMAND = "a[$(touch ran)]";
@@ -146,6 +149,22 @@ const READS_NUMBERS_OR_NAMES = [
   "SRANDOM={{x}}",
   "printf -v {{x}} a",
   "[[ (-v {{x}}) ]]",
+  "l\\et {{x}}",
+];
+
+/** Bash reads the value as a number here, and then also carries out an assignment in it. */
+const ASSIGNS = [
+  "[[ {{x}} -gt 3 ]]",
+  '[[ 3 -lt "{{x}}" ]]',
+  "let n={{x}}",
+  'let "n = {{x}}"',
+  "declare -i n={{x}}",
+  "declare -i n; n={{x}}",
+  "n={{x}}; echo $((n+1))",
+  "n={{x}}; if [[ $n -gt 3 ]]; then true; fi",
+  "a[{{x}}]=1",
+  "a=([{{x}}]=1)",
+  "read 'a[{{x}}]' <<< 1",
 ];
 
 /** Common scripts with values that look a little like the refused ones. */
@@ -165,6 +184,13 @@ const NOT_REFUSED = [
   // A known limit: the value names a variable of the script, and bash then reads the text in that variable as a number.
   ["y=$(date +%s); n={{x}}; echo $((n+1))", "y"],
   ["cat > a.py <<EOF\ncfg[\"{{x}}\"] = 1\nEOF", "web-01"],
+  ["grep -v '^#' f | grep '[0-9]'; echo {{x}}", "a `word`"],
+  ["ls -lt | grep '[0-9]'; echo {{x}}", "a `word`"],
+  ["log=a.log; echo {{x}} >&\"$log\"", "env=prod"],
+  ["for ((i=0;i<2;i++)); do curl -H {{x}} example.test; done", "env=prod"],
+  ["echo $((1+1)) {{x}}", "--env=prod"],
+  ["[[ 1 -eq 1 && {{x}} == a ]]", "env=prod"],
+  ["declare -A m; m[{{x}}]=1", "env=prod"],
 ] as const;
 
 const HEREDOC_VALUES = [
@@ -300,6 +326,28 @@ describe("shell refusals", () => {
   it.each(READS_NUMBERS_OR_NAMES)("refuses a command in an array index in %j", (template) => {
     for (const value of INDEX_COMMANDS) expect(() => resolve(template, value)).toThrow("can build an array index");
     for (const value of ["5", "$5", "a[0]", "^[0-9]+$"]) expect(resolve(template, value)).toContain(`'${value}'`);
+  });
+
+  it.each(ASSIGNS)("refuses an assignment in a number in %j", (template) => {
+    for (const value of ["flag=0", "5,flag=0", "flag--"]) expect(() => resolve(template, value)).toThrow("where bash reads a number");
+  });
+
+  it("refuses a command that reaches a file name or an array index as text", () => {
+    expect(() => resolve('log={{x}}; true >&"$log"', "$(touch ran)")).toThrow("redirects with >&");
+    expect(() => resolve("read 'a[$({{x}})]' <<< 1", "touch ran")).toThrow("array index");
+    expect(() => resolve('read "a[\\$({{x}})]" <<< 1', "touch ran")).toThrow("array index");
+  });
+
+  it("refuses a value after a heredoc that ends a command substitution early on macOS", () => {
+    const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+    try {
+      expect(() => resolve("r=$(cat <<EOF\n:)\nfind . -name {{x}}", ". -exec id ;")).toThrow("on macOS");
+      expect(resolve('r=$(cat <<EOF\n(1) "2)" {{x}}\nEOF\n)\necho {{x}}', "a")).toContain("'a'");
+      platform.mockReturnValue("linux");
+      expect(resolve("r=$(cat <<EOF\n1) {{x}}\nEOF\n)\necho {{x}}", "a")).toContain("'a'");
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   it.each(NOT_REFUSED)("allows a harmless value in %j: %j", (template, value) => {
