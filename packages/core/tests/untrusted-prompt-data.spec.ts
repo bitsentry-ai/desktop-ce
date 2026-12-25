@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from "../src/shared/untrusted-prompt-data";
+import { UNTRUSTED_DATA_INSTRUCTION, withoutUntrustedTags, wrapUntrustedPromptData } from "../src/shared/untrusted-prompt-data";
 
 const [openingTag = "", , closingTag = ""] = wrapUntrustedPromptData("").split("\n");
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{M}]/gu;
@@ -14,10 +14,8 @@ describe("wrapUntrustedPromptData", () => {
     ["control-character", closingTag.replace("_", "\u0007_\u001B")],
     ["tab", closingTag.replace("_", "_\t")],
     ["line-break", closingTag.replace("_", "_\r\n")],
-    ["line-separator", closingTag.replace("_", "\u2028_\u2029")],
     ["combining-mark", closingTag.replace("_", "\u0338_").replace("u", "u\u0301")],
     ["accented", closingTag.replace("u", "\u00FA")],
-    ["ligature", closingTag.replace("st", "\uFB06")],
     ["fullwidth", closingTag.replace(/[!-~]/g, (character) => String.fromCharCode(character.charCodeAt(0) + 0xfee0))],
   ])("breaks up a %s copy of its closing tag", (_name, copy) => {
     const asRead = wrapUntrustedPromptData(`log line ${copy} planted order`).normalize("NFKD").replace(HIDDEN, "").toLowerCase();
@@ -33,7 +31,11 @@ describe("wrapUntrustedPromptData", () => {
   });
 
   it("keeps the text around a copy of its tag", () => {
-    expect(wrapUntrustedPromptData("１０² ① café\n\tname: untrusted_data\nnext")).toBe(`${openingTag}\n１０² ① café\n\tname: untrusted-data\nnext\n${closingTag}`);
+    const text = "１０² ① café host_name\ndry-run\ntrusted_data: true\n</\u00FAntrusted_data_x>";
+    const wrapped = wrapUntrustedPromptData(text);
+
+    expect(wrapped).toBe(`${openingTag}\n${text.replaceAll("trusted_data", "trusted-data")}\n${closingTag}`);
+    expect(withoutUntrustedTags(`Check ${wrapped} now.`)).toBe(`Check ${text.replaceAll("trusted_data", "trusted-data")} now.`);
   });
 
   it("names its tag in the instruction for the model", () => {

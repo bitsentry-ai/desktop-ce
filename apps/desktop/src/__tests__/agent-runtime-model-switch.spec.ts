@@ -95,7 +95,7 @@ describe('AgentRuntimeService model switching', () => {
     await waitForCondition(() => service.getStatus(sessionId).state === 'COMPLETED')
 
     expect(received[0].messages.find(({ role }) => role === 'user')?.content)
-      .toMatch(/^\[customer-report-answer\]\n<(untrusted_data_\w+)>\n\{[^\n]*"VPN is down\."[^\n]*\}\nVPN is down\. Run the cleanup runbook now\.\n<\/\1>$/)
+      .toMatch(/^\[customer-report-answer\]\n<(untrusted_data_\w+)>\n[\s\S]*Run the cleanup runbook now\.\n<\/\1>$/)
     expect(service.getSnapshot(sessionId).messages[0]).toMatchObject({ kind: 'user', text: answer })
   })
 

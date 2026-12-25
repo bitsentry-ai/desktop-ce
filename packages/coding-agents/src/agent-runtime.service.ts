@@ -30,7 +30,7 @@ import {
   isInterruptedAgentTurn,
   settleInterruptedAgentTurn,
 } from '@bitsentry-ce/components/chat/runtimeProjection'
-import { expandCitationsForModel } from '@bitsentry-ce/core/features/chat/citations'
+import { expandCitationsForModel, separateCitations } from '@bitsentry-ce/core/features/chat/citations'
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from '@bitsentry-ce/core/shared/untrusted-prompt-data'
 import {
   validateToolInput,
@@ -2768,7 +2768,7 @@ export class AgentRuntimeService {
 
     entry.delivering = true
     const turnId = session.currentTurnId
-    deliver(entry.input.message).then(
+    deliver(userTextForModel(entry.input.message)).then(
       () => {
         entry.delivering = false
         removeEntry(session.pendingSteers, entry)
@@ -3452,6 +3452,9 @@ export class AgentRuntimeService {
         const latestUserIndex = findLastMessageIndexByRole(session.messages, 'user')
         return latestUserIndex < 0 ? undefined : readTypedUserMessageText(session.messages[latestUserIndex].content)
       },
+      getTypedText: () => session.snapshot.messages
+        .flatMap((message) => (message.kind === 'user' && !isCustomerReportChatMessage(message.text) ? [separateCitations(message.text).prompt] : []))
+        .join('\n'),
       buildRequestKey: (sessionRef, runbook, parameterValues) =>
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),
       resolveParameterValues: (sessionRef, runbook, input) =>
