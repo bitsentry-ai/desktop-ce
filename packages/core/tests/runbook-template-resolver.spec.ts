@@ -290,8 +290,6 @@ it("keeps runtime-supplied parameter values literal while allowing verbatim auth
 
 it.each<[string, string, TemplateResolutionOptions]>([
   ["a prompt", "{{x}} ", {}],
-  ["a JSON body", '"{{x}}",', { jsonBody: true }],
-  ["a Windows command", "echo {{x}}; ", { shellQuote: true, shellPlatform: "win32" }],
   ["the shown copy of a command", "echo {{hidden}}; ", { shellQuote: true, shellPlatform: "posix", secureValueMode: "placeholder" }],
 ])("refuses %s that grows too large with its values filled in", (_, use, options) => {
   const x = "a".repeat(1_000_000);

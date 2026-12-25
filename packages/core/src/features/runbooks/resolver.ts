@@ -1174,15 +1174,16 @@ export class TemplateResolver {
       let value = resolvedReplacement(reference, lookup, "raw");
       let shown = resolvedReplacement(reference, lookup, secureValueMode);
       if (lookup.fromDefaultValue === true) {
+        const isShown = shown === value;
         const expand = (mode: TemplateSecureValueMode) => {
           const text = defaults.get(`${mode} ${reference}`) ??
             this.expandDefaultValueGlobals(lookup.value ?? "", { preserveMissing, secureValueMode: mode, references, secureReferences, missing });
-          defaults.set(`${mode} ${reference}`, text);
+          // A hidden default without quote rules is read only for its globals, so no copy of it stays in memory.
+          defaults.set(`${mode} ${reference}`, quoteRules === null && !isShown ? "" : text);
           return text;
         };
-        const isShown = shown === value;
-        value = expand("raw");
-        if (isShown) shown = secureValueMode === "raw" ? value : expand(secureValueMode);
+        value = expand(quoteRules === null ? secureValueMode : "raw");
+        if (isShown) shown = expand(secureValueMode);
       }
       if (quoteRules === null) return shown;
       // The checks read the real value, so the shown command is refused only when the real one is.
@@ -1370,7 +1371,7 @@ export class TemplateResolver {
         }
         if (lookup.secure) addUnique(options.secureReferences, reference);
         const text = resolvedReplacement(reference, lookup, options.secureValueMode);
-        length += text.length;
+        length += text.length - match.length;
         requireFits(length);
         return text;
       },
