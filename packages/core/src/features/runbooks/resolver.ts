@@ -42,6 +42,8 @@ export interface TemplateResolverContext {
   secureParams?: Iterable<string>;
   secureGlobals?: Iterable<string>;
   wrapStepValue?: (value: string) => string;
+  /** Wraps a value given for the run; the author's default stays as written. */
+  wrapParamValue?: (value: string) => string;
 }
 export const templateSecureValueModeSchema = z.enum([
   "raw",
@@ -844,7 +846,7 @@ export class TemplateResolver {
       (runtimeValue === undefined || runtimeValue === definition.defaultValue);
 
     return this.lookupScalarValue({
-      value,
+      value: value === undefined || value === "" || matchesAuthorDefault ? value : (this.context.wrapParamValue?.(value) ?? value),
       secure,
       raw: definition?.raw === true,
       fromDefaultValue: matchesAuthorDefault,
