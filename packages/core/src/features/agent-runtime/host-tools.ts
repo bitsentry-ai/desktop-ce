@@ -1091,7 +1091,7 @@ function summarizeAuthoringProposal(proposal: RunbookAuthoringProposal) {
     supportsOperationApproval: proposal.operations !== undefined && proposal.originalRunbook !== undefined,
     proposedRunbook: { id: proposal.proposedRunbook.id, title: proposal.proposedRunbook.title, description: proposal.proposedRunbook.description, ...(proposal.kind === 'edit_existing_runbook' ? { revisionNumber: proposal.proposedRunbook.revisionNumber } : {}), actionCount: proposal.proposedRunbook.actions.length, actions: proposal.proposedRunbook.actions.map((action) => ({ id: action.id, type: action.type, title: action.title, raw: takesRawValue(action) })) },
     validation: proposal.validation, operationDiffs: proposal.operationDiffs,
-    nextStep: 'Show this proposal to the operator. Do not claim it was saved; it requires explicit approve, deny, or revise action. Report artifactVersion as the version. Do not report revisionNumber; it is the saved runbook revision. To keep a "[hidden]" value of a step, send exactly "[hidden]"; it keeps the value of the latest version of the step.',
+    nextStep: 'Show this proposal to the operator. Do not claim it was saved; it requires explicit approve, deny, or revise action. Report artifactVersion as the version. Do not report revisionNumber; it is the saved runbook revision. To change this proposal, pass its proposalId as parentProposalId. To keep a "[hidden]" value of a step, send exactly "[hidden]"; it keeps the value of the latest version of the step.',
   }
 }
 
@@ -1101,6 +1101,7 @@ function resolveProposalLineage(
   parentProposalId: string | undefined,
   targetRunbookId?: string,
 ): Pick<RunbookAuthoringProposal, 'artifactId' | 'artifactVersion' | 'parentProposalId'> | undefined {
+  if (kind === 'create_new_runbook' && parentProposalId === undefined) return undefined
   const proposals = session.runbookAuthoringProposals ?? []
   const compatible = proposals.filter((proposal) =>
     proposal.kind === kind &&
@@ -1225,9 +1226,8 @@ async function proposeRunbookCreate(context: HostToolContext, input: ProposeRunb
   input = { ...input, draftRunbook: { ...input.draftRunbook, description: input.draftRunbook.description + knowledgeReferences(await selectedKnowledge(context)) } }
   const lineage = resolveProposalLineage(context.session, 'create_new_runbook', normalizeEditParentProposalId(input.parentProposalId))
   const parentProposal = findCreateProposal(context.session, lineage?.parentProposalId)
-  const revises = normalizeEditParentProposalId(input.parentProposalId) !== undefined
   const actions = (input.draftRunbook.actions as RunbookActionRecord[]).map((action) =>
-    restoreHiddenValues(action, action.id, revises ? [parentProposal?.proposedRunbook] : []))
+    restoreHiddenValues(action, action.id, [parentProposal?.proposedRunbook]))
   const proposal = createRunbookCreationProposal({ ...lineage, parentRunbook: parentProposal?.proposedRunbook, incidentThreadId: context.session.incidentThreadId, prompt: input.prompt, draftRunbook: { ...input.draftRunbook, actions }, sourceAttachmentId: context.session.sourceAttachmentId, sourceMessageId: context.session.sourceMessageId, normalizedFindings: context.session.normalizedFindings })
   applyPluginAuthValidation(proposal, context)
   applySafeToolsWarning(proposal, context)

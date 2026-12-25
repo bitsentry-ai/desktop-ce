@@ -1092,6 +1092,28 @@ describe('AgentRuntimeService runbook authoring approvals', () => {
     expect(secondResult.savedRunbook?.actions[0]?.id).not.toBe('update-claude-code')
   })
 
+  it('approves two new runbooks proposed in one chat', async () => {
+    const { store } = createInMemoryAuthoringStore()
+    const propose = (title: string) => ({
+      content: `I will draft ${title}.`,
+      toolCalls: [tool(`call-${title}`, 'propose_runbook_create', { prompt: `Create ${title}.`, draftRunbook: { title, description: 'Collect status.', actions: [{ id: 'step-1', type: 'shell', title: `Check ${title}`, command: 'uptime' }] } })],
+    })
+    const service = createRuntime({
+      llmAdapter: scriptedLlm(propose('First'), propose('Second'), { content: 'Both drafts require approval.' }),
+      runbookStore: store,
+      runbookExecutionService: executionService(),
+    })
+    const sessionId = await runToEnd(service, { prompt: 'Create two runbooks.', incidentThreadId: 'incident-authoring' })
+    const proposals = await service.listRunbookAuthoringProposals({ sessionId })
+
+    for (const title of ['First', 'Second']) {
+      const proposal = proposals.find(({ proposedRunbook }) => proposedRunbook.title === title)!
+      await expect(service.approveRunbookAuthoringProposal({ sessionId, proposalId: proposal.proposalId })).resolves.toMatchObject({
+        savedRunbook: { title, actions: [{ title: `Check ${title}` }] },
+      })
+    }
+  })
+
   it('purges a failed create attempt and lets the same pending approval converge on retry', async () => {
     const { store, rows } = createInMemoryAuthoringStore({ failAfterActionWriteCount: 1 })
     const pending = await createPendingRunbookAuthoringProposal(store, 'Retry status runbook')
