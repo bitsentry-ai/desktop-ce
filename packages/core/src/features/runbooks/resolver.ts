@@ -122,8 +122,6 @@ interface ShellQuoteTracker {
   substitutedText: string;
   /** Whether the script can have text that a shell reads again as code. */
   runsText: boolean;
-  /** Whether the script has a function or a loop, so that a line can run after a later line. */
-  runsLater: boolean;
   /** The variables that the script sets from a value with special characters. */
   unsafeNames: Set<string>;
   /** Each variable that the script sets, with a variable in its value. */
@@ -150,7 +148,6 @@ function createShellQuoteTracker(platform: QuoteRules, template: string): ShellQ
     lineBuffer: "",
     substitutedText: "",
     runsText: /eval|trap|sh(?:ell)?\b|-\w*c/i.test(template.replace(/["'\\\n]/g, "")),
-    runsLater: /\(\s*\)|\b(?:function|while|until|for|foreach|repeat|select)\b/.test(joinWords(template)),
     unsafeNames: new Set(),
     copies: [],
     namesInCode: new Set(),
@@ -342,19 +339,22 @@ function currentCommands(state: ShellQuoteTracker): { command: string; words: st
     const isRedirect = all.map((word, index) => /^[\d&]*[<>]/.test(word) || /[<>][&|]?$/.test(all[index - 1] ?? ""));
     const words = all.filter((_, index) => !isRedirect[index]).map((word) => word.replace(/["'\\]/g, ""));
     const start = words.findIndex((word) => !BEFORE_COMMAND.has(word) && !/^-(?!\w*v)|^\w+\+?=/i.test(word));
-    return isRedirect.at(-1) === true ? { command, words: [], last: "" } : { command, words: start < 0 ? [] : words.slice(start), last: words.at(-1) ?? "" };
+    // In `v=ok > {{x}}` the value is only the file. In `v=<(true){{x}}` it is a part of v.
+    const isFile = isRedirect.at(-1) === true && all.at(-1)?.includes("(") !== true;
+    return { command, words: start < 0 || isRedirect.at(-1) === true ? [] : words.slice(start), last: isFile ? "" : (words.at(-1) ?? "") };
   });
 }
 
 const SHELLS = new Set(["sh", "ash", "bash", "csh", "dash", "fish", "ksh", "mksh", "rbash", "tcsh", "zsh", "$SHELL", "$BASH"]);
 
-/** As in `useradd -s /bin/bash`. But `sudo -s bash` and `sudo -u app -s bash` run the shell. */
+/** As in `sudo -n useradd -s /bin/bash`. But `sudo -s bash` and `sudo -u useradd -s bash` run the shell. */
 function isLoginShell(words: string[], index: number): boolean {
-  const before = ` ${words.slice(0, index - 1).join(" ")} `;
-  const [, sudoOptions = "none"] = /[ /](?:sudo|doas)( .*)$/.exec(before) ?? [];
-  if (/[ /](?:su|runuser) /.test(before) || /^(?: -\S*[aeghmprtuCDRTU] [^- ]\S*| -\S+)* $/.test(sudoOptions)) return false;
-  const option = words[index - 1] ?? "";
-  return option === "-s" || (/^(?:-\w*s|--shell)$/.test(option) && /[ /](?:user(?:add|mod)|adduser|chsh) /.test(before));
+  const before = words.slice(0, index - 1);
+  let tool = 0;
+  while (tool > 0 ? before[tool]?.startsWith("-") : /^(?:.*\/)?(?:sudo|doas)$/.test(before[0] ?? "")) {
+    tool += /^-.*[aeghmprtuCDRTU]$/.test(before[tool]) ? 2 : 1;
+  }
+  return /^(?:.*\/)?(?:user(?:add|mod)|adduser|chsh)$/.test(before[tool] ?? "") && /^(?:-\w*s|--shell)$/.test(words[index - 1] ?? "");
 }
 
 /** Where the options of a shell end. A name can follow an option with an `o`, as in `-eo pipefail`. */
@@ -422,26 +422,8 @@ function followValue(state: ShellQuoteTracker, frame: ShellContextFrame, value: 
 }
 
 function followVariable(state: ShellQuoteTracker, name: string): void {
-  const isUnsafe = state.unsafeNames.has(name);
-  if (!isUnsafe && !state.runsLater) return;
   if (isInCode(state)) state.namesInCode.add(name);
-  for (const assigned of assignedNames(state)) {
-    if (isUnsafe) state.unsafeNames.add(assigned);
-    else state.copies.push([assigned, name]);
-  }
-}
-
-/** Text in single quotes is safe, but not when it calls eval or `sh -c` itself, as in `trap 'eval "$v"' EXIT`. */
-function followInnerText(state: ShellQuoteTracker, chunk: string, index: number): void {
-  const end = chunk.indexOf("'", index + 1);
-  let text = chunk.slice(index + 1, end < 0 ? undefined : end);
-  if (end < 0 && state.template.startsWith(chunk, state.placeholder.end)) [text = ""] = state.template.slice(state.placeholder.end + index + 1).split("'", 1);
-  const inner = { ...createShellQuoteTracker("posix", text), runsLater: true };
-  if (!inner.runsText || !isInCode(state)) return;
-  advanceQuoteStateOverText(inner, text);
-  const isLater = state.runsLater || currentCommands(state).some(({ words }) => words[0] === "trap");
-  for (const name of inner.namesInCode) if (isLater || state.unsafeNames.has(name)) state.namesInCode.add(name);
-  if (inner.namesInCode.size > 0) state.copies.push(...inner.copies);
+  for (const assigned of assignedNames(state)) state.copies.push([assigned, name]);
 }
 
 function requireWholeNumber(value: string): string {
@@ -767,13 +749,21 @@ function advanceJsonQuotes(state: ShellQuoteTracker, text: string): void {
   }
 }
 
+/** Text in single quotes is safe, but not when it calls eval or `sh -c` itself, as in `trap 'eval "$v"' EXIT`. */
+function readsVariable(state: ShellQuoteTracker, text: string, index: number): boolean {
+  const { quote, command = "" } = currentShellFrame(state);
+  if (quote !== "single") return !/quoted/i.test(quote);
+  if (/(?:(?:^|[^a-z])eval|sh(?:_-\w+)*_-\w*c)_/.test(command)) return true;
+  const rest = () => text.slice(index) + state.template.slice(state.placeholder.end + text.length);
+  return /\w="?[^";&|]*$/.test(command) && isInCode(state) && /(?:^|[^a-z])eval\s|sh\s(?:-\w+\s)*-\w*c/.test(rest());
+}
+
 /** Reads one step, and keeps the text of the command that it is in. */
 function advanceCommand(state: ShellQuoteTracker, text: string, index: number): number {
   const frame = currentShellFrame(state);
   const { quote } = frame;
   const { escaped, inComment } = state;
-  if (text[index] === "$" && !escaped && !inComment && !/single|quoted/i.test(quote)) followVariable(state, /^\w*/.exec(text.slice(index + 1))?.[0] ?? "");
-  if (text[index] === "'" && !escaped && !inComment && /none|backtick/.test(quote)) followInnerText(state, text, index);
+  if (text[index] === "$" && !escaped && !inComment && readsVariable(state, text, index)) followVariable(state, /^\w*/.exec(text.slice(index + 1))?.[0] ?? "");
   const length = advanceQuoteStep(state, text, index);
   const read = text.slice(index, index + length);
   const isPlain = /none|backtick/.test(quote) && !escaped;
