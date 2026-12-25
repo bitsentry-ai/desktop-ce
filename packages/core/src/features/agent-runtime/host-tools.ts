@@ -26,10 +26,12 @@ import {
 import { declinesRunbookExecution } from './execution-consent'
 import { resolveRunbookMatch, type MatchableRunbook, unresolvedRunbookMessage } from '../../shared/runbook-match'
 import type { RunbookGateway } from '../runbooks/runbook.gateway'
+import { restoreHiddenValues, stringifyForModel } from '../runbooks/hidden-values'
 import {
   createRunbookCreationProposal,
   createRunbookCreationRevisionProposal,
   createRunbookEditProposal,
+  getRunbookAuthoringRevisionHash,
   formatUnknownRunbookTemplatePlaceholderMessage,
   getUnknownRunbookTemplatePlaceholders,
   normalizeStepOutputPlaceholders,
@@ -69,9 +71,10 @@ function normalizeEditParentProposalId(parentProposalId: string | null | undefin
 }
 
 const authoringParentProposalIdSchema = z.string().nullish().describe(
-  'Exact proposalId only when revising a pending proposal. For a new proposal, omit this field or pass null. Never pass the saved runbook ID here.',
+  'Exact proposalId only when revising a pending proposal. For a new proposal, omit this field or pass null. Never pass the saved runbook ID here. In a revision and in update_action, headers, body, pluginInput and pluginAuth that a step leaves out keep their value. An empty one clears it, and a headers list that you send replaces the whole list.',
 )
 
+export { hideUrlSecrets } from '../runbooks/hidden-values'
 export const listRunbooksHostToolSchema = z.object({}).strict()
 export const listPluginsHostToolSchema = z.object({}).strict()
 export const listModelsHostToolSchema = z.object({}).strict()
@@ -1088,7 +1091,7 @@ function summarizeAuthoringProposal(proposal: RunbookAuthoringProposal) {
     supportsOperationApproval: proposal.operations !== undefined && proposal.originalRunbook !== undefined,
     proposedRunbook: { id: proposal.proposedRunbook.id, title: proposal.proposedRunbook.title, description: proposal.proposedRunbook.description, ...(proposal.kind === 'edit_existing_runbook' ? { revisionNumber: proposal.proposedRunbook.revisionNumber } : {}), actionCount: proposal.proposedRunbook.actions.length, actions: proposal.proposedRunbook.actions.map((action) => ({ id: action.id, type: action.type, title: action.title, raw: takesRawValue(action) })) },
     validation: proposal.validation, operationDiffs: proposal.operationDiffs,
-    nextStep: 'Show this proposal to the operator. Do not claim it was saved; it requires explicit approve, deny, or revise action. Report artifactVersion as the version. Do not report revisionNumber; it is the saved runbook revision.',
+    nextStep: 'Show this proposal to the operator. Do not claim it was saved; it requires explicit approve, deny, or revise action. Report artifactVersion as the version. Do not report revisionNumber; it is the saved runbook revision. To keep a "[hidden]" value of a step, send exactly "[hidden]"; it keeps the value of the latest version of the step.',
   }
 }
 
@@ -1158,10 +1161,12 @@ function resolveProposalLineage(
 }
 
 async function proposeRunbookEdit(context: HostToolContext, input: ProposeRunbookEditHostToolInput): Promise<ToolResult> {
-  const operations = input.operations.map((operation) => ({
-    ...operation,
-    action: operation.action as RunbookActionRecord | undefined,
-  })) as RunbookAuthoringOperation[]
+  const restoreOperations = (...versions: Array<RunbookRecord | undefined>) => input.operations.map((operation) => {
+    const action = operation.action as RunbookActionRecord | undefined
+    if (!action) return operation
+    if (operation.type === 'add_action') return { ...operation, action: restoreHiddenValues(action, action.id, versions.slice(0, 1)) }
+    return { ...operation, action: restoreHiddenValues(action, operation.actionId ?? action.id, versions) }
+  }) as RunbookAuthoringOperation[]
   const parentProposalId = normalizeEditParentProposalId(input.parentProposalId)
   const unpersistedCreate = findUnpersistedCreateProposal(
     context.session,
@@ -1180,7 +1185,7 @@ async function proposeRunbookEdit(context: HostToolContext, input: ProposeRunboo
       incidentThreadId: context.session.incidentThreadId,
       prompt: input.prompt,
       targetRunbook: unpersistedCreate.proposedRunbook,
-      operations,
+      operations: restoreOperations(unpersistedCreate.proposedRunbook),
       sourceAttachmentId: context.session.sourceAttachmentId,
       sourceMessageId: context.session.sourceMessageId,
       normalizedFindings: context.session.normalizedFindings,
@@ -1193,12 +1198,16 @@ async function proposeRunbookEdit(context: HostToolContext, input: ProposeRunboo
       parentProposalId,
       targetRunbook.id,
     )
+    const targetRevisionHash = getRunbookAuthoringRevisionHash(targetRunbook)
+    const undecidedParent = context.session.runbookAuthoringProposals?.find((proposal) =>
+      proposal.id === lineage?.parentProposalId && proposal.status !== 'approved' && proposal.status !== 'rejected' &&
+      proposal.kind === 'edit_existing_runbook' && proposal.targetRevisionHash === targetRevisionHash)
     proposal = createRunbookEditProposal({
       ...lineage,
       incidentThreadId: context.session.incidentThreadId,
       prompt: input.prompt,
       targetRunbook,
-      operations,
+      operations: restoreOperations(undecidedParent?.proposedRunbook, targetRunbook),
       sourceAttachmentId: context.session.sourceAttachmentId,
       sourceMessageId: context.session.sourceMessageId,
       normalizedFindings: context.session.normalizedFindings,
@@ -1209,20 +1218,23 @@ async function proposeRunbookEdit(context: HostToolContext, input: ProposeRunboo
   context.session.runbookAuthoringProposals ??= []
   context.session.runbookAuthoringProposals.push(proposal)
   await context.saveRunbookAuthoringProposal?.(proposal)
-  return { output: JSON.stringify(summarizeAuthoringProposal(proposal), null, 2) }
+  return { output: stringifyForModel(summarizeAuthoringProposal(proposal)) }
 }
 
 async function proposeRunbookCreate(context: HostToolContext, input: ProposeRunbookCreateHostToolInput): Promise<ToolResult> {
   input = { ...input, draftRunbook: { ...input.draftRunbook, description: input.draftRunbook.description + knowledgeReferences(await selectedKnowledge(context)) } }
   const lineage = resolveProposalLineage(context.session, 'create_new_runbook', normalizeEditParentProposalId(input.parentProposalId))
   const parentProposal = findCreateProposal(context.session, lineage?.parentProposalId)
-  const proposal = createRunbookCreationProposal({ ...lineage, parentRunbook: parentProposal?.proposedRunbook, incidentThreadId: context.session.incidentThreadId, prompt: input.prompt, draftRunbook: { ...input.draftRunbook, actions: input.draftRunbook.actions as RunbookActionRecord[] }, sourceAttachmentId: context.session.sourceAttachmentId, sourceMessageId: context.session.sourceMessageId, normalizedFindings: context.session.normalizedFindings })
+  const revises = normalizeEditParentProposalId(input.parentProposalId) !== undefined
+  const actions = (input.draftRunbook.actions as RunbookActionRecord[]).map((action) =>
+    restoreHiddenValues(action, action.id, revises ? [parentProposal?.proposedRunbook] : []))
+  const proposal = createRunbookCreationProposal({ ...lineage, parentRunbook: parentProposal?.proposedRunbook, incidentThreadId: context.session.incidentThreadId, prompt: input.prompt, draftRunbook: { ...input.draftRunbook, actions }, sourceAttachmentId: context.session.sourceAttachmentId, sourceMessageId: context.session.sourceMessageId, normalizedFindings: context.session.normalizedFindings })
   applyPluginAuthValidation(proposal, context)
   applySafeToolsWarning(proposal, context)
   context.session.runbookAuthoringProposals ??= []
   context.session.runbookAuthoringProposals.push(proposal)
   await context.saveRunbookAuthoringProposal?.(proposal)
-  return { output: JSON.stringify(summarizeAuthoringProposal(proposal), null, 2) }
+  return { output: stringifyForModel(summarizeAuthoringProposal(proposal)) }
 }
 
 export const hostTools = [

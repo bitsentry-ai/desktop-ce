@@ -27,6 +27,7 @@ import {
 } from "./execution";
 import { applyRunbookLogFilter, RunbookLogFilterError } from "./log-filter";
 import { SecureRedactor } from "./redactor";
+import { stringifyForModel } from "./hidden-values";
 import {
   isJsonBodyTemplate,
   TemplateResolver,
@@ -2471,14 +2472,7 @@ export class RunbookExecutionService {
           );
         }
 
-        return JSON.stringify(
-          {
-            found: true,
-            result: previous,
-          },
-          null,
-          2,
-        );
+        return stringifyForModel({ found: true, result: previous });
       }
       case "get_step_result": {
         const order = Number(args.order);
@@ -2505,14 +2499,7 @@ export class RunbookExecutionService {
           );
         }
 
-        return JSON.stringify(
-          {
-            found: true,
-            result,
-          },
-          null,
-          2,
-        );
+        return stringifyForModel({ found: true, result });
       }
       case "list_available_results":
         return JSON.stringify(
@@ -2532,7 +2519,7 @@ export class RunbookExecutionService {
           2,
         );
       case "get_runbook_context":
-        return JSON.stringify(buildRunbookContext(runbook, [], runbook.description || runbook.title), null, 2);
+        return stringifyForModel(buildRunbookContext(runbook, [], runbook.description || runbook.title));
       default:
         return JSON.stringify(
           {

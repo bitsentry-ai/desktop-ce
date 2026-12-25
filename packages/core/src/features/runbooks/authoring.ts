@@ -477,7 +477,7 @@ function createAuthoringId(): string {
 
 const HIDDEN_CHARACTERS = /(?![\uFE0F\u200C\u200D])\p{Default_Ignorable_Code_Point}/gu;
 
-function withoutHiddenCharacters<T>(value: T): T {
+export function withoutHiddenCharacters<T>(value: T): T {
   return JSON.parse(JSON.stringify(value).replace(HIDDEN_CHARACTERS, "")) as T;
 }
 
