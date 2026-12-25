@@ -3,7 +3,7 @@ import { markHiddenCharacters } from './lib/mark-hidden-characters'
 /**
  * A rehype pass that keeps long chat tables readable: columns with no value in any row are marked so the inline table
  * hides them (and named on the table so the reply can say so; the full-table view still shows them), runs of identical
- * rows (same text and same link targets) fold into their first row with a "×N" count, and rows past
+ * rows (same text, formatting and addresses) fold into their first row with a "×N" count, and rows past
  * the first few are marked so the table can start collapsed. Expanded, every row shows again in its original order.
  * Kept free of React so the rules are testable alone.
  */
@@ -47,8 +47,8 @@ function childElements(node: HastNode, tagName?: string): HastNode[] {
 }
 
 function textOf(node: HastNode): string {
-  if (node.type === "text") return node.value ?? "";
-  return (node.children ?? []).map(textOf).join("");
+  const alt = node.properties?.alt;
+  return node.value ?? (typeof alt === "string" ? alt : (node.children ?? []).map(textOf).join(""));
 }
 
 function cellsOf(row: HastNode): HastNode[] {
@@ -65,12 +65,9 @@ function markEmptyCells(row: HastNode, hidden: ReadonlySet<number>): void {
   });
 }
 
-/** Text plus every link target, so two rows that read the same but point to different places never fold together. */
-function signatureOf(node: HastNode): string {
-  if (node.type === "text") return node.value ?? "";
-  const href = node.properties?.href;
-  const target = typeof href === "string" ? `\u0001${href}\u0001` : "";
-  return target + (node.children ?? []).map(signatureOf).join("");
+/** All that a node shows and points to, so only rows that are the same in every part fold together. */
+function signatureOf(node: HastNode): unknown {
+  return node.children === undefined ? node.value : [node.tagName, node.properties, ...node.children.map(signatureOf)];
 }
 
 function compactTable(table: HastNode): void {
@@ -118,9 +115,7 @@ function compactTable(table: HastNode): void {
 }
 
 function rowKey(row: HastNode): string {
-  return cellsOf(row)
-    .map((cell) => signatureOf(cell))
-    .join("\u0000");
+  return JSON.stringify(cellsOf(row).map(signatureOf));
 }
 
 /**

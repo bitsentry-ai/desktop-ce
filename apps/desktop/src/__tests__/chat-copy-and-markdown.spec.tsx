@@ -94,6 +94,17 @@ describe('incident response copy and markdown extraction', () => {
     expect(screen.getByTitle('Empty\uFFFD')).toBeTruthy()
   })
 
+  it('folds only table rows that are the same in text, formatting and addresses', () => {
+    const hosts = ['![web](a)', '![db](a)', '![db](b)', '![db](b)', '[db](b)', '\u0001b\u0001db', 'db', '~~db~~', '<db-1>', '<db-2>']
+    render(<MarkdownContent content={['| Host | State | Logo |', '| --- | --- | --- |', ...hosts.map((host) => `| ${host} | <up> | ![logo](c) |`)].join('\n')} />)
+
+    const rows = screen.getAllByRole('row').slice(1)
+    const folded = rows.filter((row) => row.hasAttribute('data-repeat-row'))
+    expect(folded).toEqual([rows[3]])
+    expect(within(rows[2]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['db×2', '<up>', 'logo'])
+    expect(document.querySelector('[data-empty-column]')).toBeNull()
+  })
+
   it('keeps table-like text inside valid fenced code blocks', () => {
     render(
       <TooltipProvider>
