@@ -62,7 +62,7 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
       </div>
       <div className="max-h-[30vh] space-y-3 overflow-y-auto">
         {Object.entries(shown.parameterValues).map(([key, value]) => <p key={key} className="break-all font-mono text-xs">{key} = {value}</p>)}
-        {sameRevision && <StepList actions={saved.data?.actions.map((action) => withFullDetail(action, t("runbooks.runbook.pluginAuthFields"))) ?? []} revision={request.revisionNumber} />}
+        {sameRevision && <StepList actions={saved.data?.actions.map((action) => withFullDetail(action, t("incidents.runApproval.authFields"))) ?? []} revision={request.revisionNumber} />}
       </div>
       {(decision.isError || (!saved.isPending && !sameRevision)) && <p role="alert" className="text-sm text-destructive">{t("incidents.runApproval.failed")}</p>}
       <div className="flex gap-2">
