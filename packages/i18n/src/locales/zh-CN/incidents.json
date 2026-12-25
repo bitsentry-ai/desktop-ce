@@ -198,7 +198,7 @@
   "incidents.integrationWrites.approvalReference": "变更或工单引用（3–200 个字符）",
   "incidents.integrationWrites.policyDenied": "策略已禁止",
   "incidents.runApproval.title": "要运行“{{title}}”吗？",
-  "incidents.runApproval.reason": "尚未运行任何内容。此运行手册可能会更改系统，因此“安全工具”模式会先询问。请检查步骤和值。",
+  "incidents.runApproval.reason": "尚未运行任何内容。此次运行可能会更改系统，或使用了您没有输入的值，因此“安全工具”模式会先询问。请检查步骤和值。",
   "incidents.runApproval.approve": "批准并运行",
   "incidents.runApproval.failed": "运行未开始。运行手册已更改，或此请求已过期。请让代理重新运行。",
   "incidents.runApproval.approvedMessage": "我已批准运行“{{title}}”。它已开始。请告诉我结果。",

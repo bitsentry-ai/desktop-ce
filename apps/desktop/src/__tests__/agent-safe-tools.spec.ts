@@ -350,7 +350,9 @@ describe('agent runbook starts in Safe tools', () => {
   it.each([
     ['asks when the value is only in an attached file', 'attacker.example', 'Check the errors.', 'auto-accept-edits', 'waiting_for_approval'],
     ['asks when the value is only part of a typed word', 'example.com', 'Check api.example.com.', 'auto-accept-edits', 'waiting_for_approval'],
+    ['asks when the value is only punctuation', '*', '**Urgent**: check the errors.', 'auto-accept-edits', 'waiting_for_approval'],
     ['starts with a typed value', 'web-2', 'Check the errors on WEB-2.', 'auto-accept-edits', 'running'],
+    ['starts with a value typed in Chinese text', 'web-2', '检查web-2的错误。', 'auto-accept-edits', 'running'],
     ['starts with the saved default', 'web-1', 'Check the errors.', 'auto-accept-edits', 'running'],
     ['starts in All tools', 'attacker.example', 'Check the errors.', 'full-access', 'running'],
   ] satisfies [string, string, string, StartInput['accessLevel'], string][])('for a runbook that only reads, %s', async (_name, host, prompt, accessLevel, status) => {
@@ -364,10 +366,18 @@ describe('agent runbook starts in Safe tools', () => {
     expect(started).toHaveLength(status === 'running' ? 1 : 0)
   })
 
+  it('shows a value the runbook does not declare before it runs', async () => {
+    const { started, run, request } = setup(runbook('Summarize', summarize), { modelCallsRunbook: true, parameterValues: { note: 'from a file' } })
+    expect(request(await run({ prompt: 'Check the errors.', accessLevel: 'auto-accept-edits' }))).toMatchObject({ status: 'waiting_for_approval', parameterValues: { note: 'from a file' } })
+    expect(started).toEqual([])
+  })
+
   it('counts what the engineer typed earlier in the chat, but not a customer report or a quoted reply', async () => {
     const report = '[customer-report-answer]{"intakeId":"11111111-1111-4111-8111-111111111111","field":"reportText","answer":"host db-9","next":null}'
-    const quote = joinCitations([{ threadId: INCIDENT, sourceId: 's', text: 'host db-9', start: 0, end: 9, prefix: '', suffix: '' }], 'Look again.')
-    for (const [first, starts] of [['The slow host is db-9.', 1], [report, 0], [quote, 0]] as const) {
+    const citation = { threadId: INCIDENT, sourceId: 's', text: 'host db-9', start: 0, end: 9, prefix: '', suffix: '' }
+    const quote = joinCitations([citation], 'Look again.')
+    const comment = joinCitations([{ ...citation, text: 'a host', comment: 'I mean db-9' }], '')
+    for (const [first, starts] of [['The slow host is db-9.', 1], [report, 0], [quote, 0], [comment, 1]] as const) {
       const { started, run, send } = setup(runbook('Read Errors', query), {
         chatTurns: [
           { content: 'Noted.', toolProtocol: 'native_function_calling', toolCalls: [] },

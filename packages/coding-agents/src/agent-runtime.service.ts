@@ -3453,7 +3453,11 @@ export class AgentRuntimeService {
         return latestUserIndex < 0 ? undefined : readTypedUserMessageText(session.messages[latestUserIndex].content)
       },
       getTypedText: () => session.snapshot.messages
-        .flatMap((message) => (message.kind === 'user' && !isCustomerReportChatMessage(message.text) ? [separateCitations(message.text).prompt] : []))
+        .flatMap((message) => {
+          if (message.kind !== 'user' || isCustomerReportChatMessage(message.text)) return []
+          const { citations, prompt } = separateCitations(message.text)
+          return [prompt, ...citations.map((citation) => citation.comment ?? '')]
+        })
         .join('\n'),
       buildRequestKey: (sessionRef, runbook, parameterValues) =>
         buildGatewayRunbookRequestKey(sessionRef as AgentSession, runbook, parameterValues),

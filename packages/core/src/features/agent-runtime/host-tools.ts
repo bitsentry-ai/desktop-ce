@@ -366,7 +366,7 @@ export interface HostToolContext {
   pluginRuntime?: Pick<DesktopPluginRuntimeService, 'listPlugins'>
   enabledApiProviders?: string
   getLatestUserPrompt?: () => string | undefined
-  /** Everything the engineer typed in this chat, without files, quoted replies or customer reports. */
+  /** Everything the engineer typed in this chat, with quote comments, without files, quoted replies or customer reports. */
   getTypedText?: () => string
   /** Keeps a run that needs a yes in Safe Tools mode; the host calls `start` once the engineer approves it. */
   requestRunApproval?: (approvalId: string, start: () => Promise<ToolResult>) => void
@@ -812,9 +812,10 @@ function startsWithoutApproval(context: HostToolContext, runbook: RunbookRecord,
   const declared = runbook.actions.flatMap((action) => action.parameters ?? [])
   const typed = context.getTypedText?.() ?? ''
   return Object.entries(values).every(([key, value]) => {
-    if (declared.some((row) => row.key === key && (row.defaultValue ?? '') === value)) return true
-    const literal = value.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return literal !== '' && new RegExp(`(?<![\\p{L}\\p{N}_-]|[\\p{L}\\p{N}]\\.)${literal}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'iu').test(typed)
+    const defaults = declared.flatMap((row) => (row.key === key && row.defaultValue !== undefined ? [row.defaultValue] : []))
+    if ((defaults.length > 0 ? defaults : ['']).every((saved) => saved === value)) return true
+    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return /[\p{L}\p{N}]/u.test(value) && new RegExp(`(?<![\\p{LC}\\p{N}_-]|[\\p{LC}\\p{N}]\\.)${literal}(?![\\p{LC}\\p{N}_-]|\\.[\\p{LC}\\p{N}])`, 'iu').test(typed)
   })
 }
 
@@ -824,7 +825,7 @@ function startsWithoutApproval(context: HostToolContext, runbook: RunbookRecord,
  */
 function describeRunForApproval(approvalId: string, runbook: RunbookRecord, values: RunbookParameterValues = {}): JsonObject {
   const declared = runbook.actions.flatMap((action) => action.parameters ?? [])
-  const shown = [...collectKnownRunbookParameterKeys(runbook)].map((key) => {
+  const shown = [...new Set([...collectKnownRunbookParameterKeys(runbook), ...Object.keys(values)])].map((key) => {
     const rows = declared.filter((row) => row.key === key)
     if (rows.some((row) => row.secure === true)) return [key, '••••••']
     return [key, values[key] ?? [...new Set(rows.map((row) => row.defaultValue ?? ''))].join(', ')]

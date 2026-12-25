@@ -70,7 +70,7 @@ function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided
   );
 }
 
-/** Asks before each run that can change something. The agent hears the answers once all of them are given. */
+/** Asks before each run that Safe Tools does not start by itself. The agent hears the answers once all of them are given. */
 export function RunbookRunApproval({ message, onDecided }: { message: ChatMessage | undefined; onDecided: (text: string) => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const requests = readRunRequests(message);
