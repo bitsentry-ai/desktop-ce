@@ -75,6 +75,30 @@ describe('incident response copy and markdown extraction', () => {
     expect(screen.getByText('| fenced || true |')).toBeTruthy()
   })
 
+  it('shows table rows and columns that only a hidden character sets apart', () => {
+    const rows = ['web', 'web\uFEFF', 'web\u000B', 'web\u000C', 'db', 'db'].map((host) => `| ${host} | \uFEFF | |`)
+    render(<MarkdownContent content={['| Host | Note | Empty |', '| --- | --- | --- |', ...rows].join('\n')} markHidden />)
+
+    const cells = screen.getAllByRole('row').slice(1).map((row) => {
+      const [host, note, empty] = within(row).getAllByRole('cell')
+      return [host.textContent, note.textContent, row.hasAttribute('data-repeat-row'), note.hasAttribute('data-empty-column'), empty.hasAttribute('data-empty-column')]
+    })
+    expect(cells).toEqual([
+      ['web', '\uFFFD', false, false, true],
+      ['web\uFFFD', '\uFFFD', false, false, true],
+      ['web\uFFFD', '\uFFFD', false, false, true],
+      ['web\uFFFD', '\uFFFD', false, false, true],
+      ['db×2', '\uFFFD', false, false, true],
+      ['db', '\uFFFD', true, false, true],
+    ])
+  })
+
+  it('names a hidden table column with the hidden characters it holds', () => {
+    render(<MarkdownContent content={'| Host | A | A\uFEFF | \uFEFF |\n| --- | --- | --- | --- |\n| 1 | | | |\n| 2 | | | |\n| 3 | | | |'} markHidden />)
+
+    expect(screen.getByTitle('A, A\uFFFD, \uFFFD')).toBeTruthy()
+  })
+
   it('keeps table-like text inside valid fenced code blocks', () => {
     render(
       <TooltipProvider>
