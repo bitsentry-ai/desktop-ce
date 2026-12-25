@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { createExecutionSessionState } from "../src/features/runbooks/execution/session";
 import { resolveRequiredRunbookTemplate, ShellParameterRefusal } from "../src/features/runbooks/resolver";
 
 const SHELLS = ["/bin/sh", "/bin/bash", "/bin/dash"].filter((shell) => existsSync(shell));
@@ -359,6 +360,21 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
 
   it("does not pass a value on to the environment of programs", () => {
     expect(run(shell, "true {{x}}\nenv", "only-here").stdout).not.toContain("only-here");
+  });
+
+  it.each(["Q\u0002'Q", "Q\u0002\u001bQ", "Q\u20ac\u00edQ", "Q\u00e9 'Q", "Q\nQ\\Q", "Q-Q.Q$Q|Q"])("hides the secure value %j in set -x output", (token) => {
+    const parameterDefinitions = [{ key: "token", secure: true }];
+    const { redactor } = createExecutionSessionState({
+      executionId: "e", runbookId: "r", runbookRevisionNumber: 1, runbookTitle: "", status: "running", startedAt: "", source: "manual",
+      actions: [], globals: {}, globalDefinitions: [], parameterValues: { token }, parameterDefinitions,
+    });
+    const template = 'set -x; v={{token}}; echo {{token}} "--token={{token}}"; [[ a == {{token}} ]]; [[ a =~ {{token}} ]]; {{token}}';
+    const script = resolveRequiredRunbookTemplate(template, { params: { token }, parameterDefinitions }, { shellQuote: true, shellPlatform: "posix" });
+    for (const LC_ALL of ["C", "en_US.UTF-8", "C.UTF-8"]) {
+      const { stdout, stderr } = spawnSync(shell, ["-c", script], { encoding: "utf8", env: { PATH: process.env.PATH, LC_ALL } });
+      expect(stderr).toContain("Q");
+      expect(redactor.redactString(stdout + stderr)).not.toContain("Q");
+    }
   });
 
   it("puts a whole number in arithmetic", () => {
