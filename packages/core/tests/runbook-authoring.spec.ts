@@ -1159,7 +1159,11 @@ describe("runbook authoring", () => {
     ]);
   });
 
-  it("warns the reviewer when a shell parameter skips quoting", () => {
+  it.each([
+    { type: "shell", command: "systemctl restart {{service}}" },
+    { type: "http", method: "POST", url: "https://example.test", body: '{"service": {{service}}}' },
+    { type: "plugin", pluginId: "demo", pluginActionId: "run", pluginInput: '{"service": {{service}}}' },
+  ] as const)("warns the reviewer when a $type parameter skips quoting", (step) => {
     const riskLabels = (raw: boolean) => createRunbookCreationProposal({
       id: "proposal-raw-parameter",
       prompt: "Create a runbook that restarts a service.",
@@ -1169,16 +1173,15 @@ describe("runbook authoring", () => {
         description: "Restart the named service.",
         actions: [{
           id: "action-raw-parameter",
-          type: "shell",
+          ...step,
           title: "Restart",
-          command: "systemctl restart {{service}}",
           parameters: [{ id: "param-service", key: "service", required: true, raw }],
         }],
       },
     }).operationDiffs[0]?.riskLabels;
 
-    expect(riskLabels(true)).toEqual(["raw", "shell"]);
-    expect(riskLabels(false)).toEqual(["shell"]);
+    expect(riskLabels(true)).toContain("raw");
+    expect(riskLabels(false)).not.toContain("raw");
   });
 
   it.each(["(", "a)|(b"])("refuses a proposal with the broken parameter pattern %s", (pattern) => {

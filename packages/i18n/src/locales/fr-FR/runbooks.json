@@ -166,7 +166,7 @@
   "runbooks.runbook.secureValue": "Valeur sécurisée",
   "runbooks.runbook.secureValuesAreAvailableDuring": "Les valeurs sécurisées sont disponibles pendant l'exécution, mais masquées dans l'historique, les journaux, les agents et le contexte LLM.",
   "runbooks.runbook.rawValue": "Valeur brute",
-  "runbooks.runbook.rawValuesCanRunAsCommands": "Cette valeur est insérée telle quelle dans la commande : elle peut donc s'exécuter comme une commande.",
+  "runbooks.runbook.rawValuesCanRunAsCommands": "Cette valeur est insérée telle quelle : elle peut donc s'exécuter comme une commande ou modifier ce que l'étape envoie.",
   "runbooks.runbook.secureValuesAreHiddenFrom": "Les valeurs sécurisées sont masquées dans les résultats enregistrés.",
   "runbooks.runbook.shortSecureValuesCanRedact": "Les valeurs sécurisées courtes peuvent masquer du texte sans rapport.",
   "runbooks.runbook.show": "Afficher",
