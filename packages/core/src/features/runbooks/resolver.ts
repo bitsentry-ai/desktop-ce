@@ -229,27 +229,30 @@ function readsNumberOrName(script: string): boolean {
 }
 
 /** A division without a number before it, two words in a row, and a character that no number has. */
-const NUMBER_ENDS = [/(?:^|=)\s*\/|\/\//, /(?<=\w)\s+(?=\w)/, /(?<=\b[a-z_]\w*\s*(?:\+\+|--))\s*(?=\w)/i, /[^\w\s@#+*/%<>=!&|^~?:,()\]-]/];
+const NUMBER_ENDS = [/(?:^|=)\s*\/|\/\//, /(?<=\w)\s+(?=\w)/, /(?<=(?<![\w#@])[a-z_]\w*\s*(?:\+\+|--))\s*(?=\w)/i, /[^\w\s@#+*/%<>=!&|^~?:,()\]-]/];
 
 /** The variable that bash changes when it reads the value as a number, as in `dry=0`, `dry++` or `--dry`. */
 function findAssignedName(value: string, names: Set<string>): string | undefined {
   // In an array index, bash first drops quotes and fills in variables. Most are empty, but after a = or before a / one can be a number.
-  const plain = value.replace(/\$(?:\d|[a-z_]\w*|[@*#?!$-])/gi, "$$").replace(/["'\\]/g, "");
+  const plain = value.replace(/\$(?:\d|[a-z_]\w*|[@*#?!$-]|\[[\d\s+*/%-]*\])/gi, "$$").replace(/["'\\]/g, "");
   const filled = plain.replace(/(=?)\$(?=\s*(\/)?)/g, (_, sign: string, slash?: string) => (slash ? `${sign}0` : sign && "=0,"));
   const number = filled.replace(/(?<![<>])[=!<>]=|=>/g, "<").replace(/^([^?:[]*):/, "$1.");
-  // It stops at the first text that is not a number, as in `-q --dry` or `host:80`, but it reads the index after a word, and there it can skip text.
+  // It stops at the first text that is not a number, as in `-q --dry` or `host:80`, but it reads the index after words, and there it can skip text.
   const ends = NUMBER_ENDS.map((pattern) => number.search(pattern)).filter((index) => index >= 0);
   const end = Math.min(...ends, number.length);
-  const isText = !/^\s*\w*\[/.test(number.slice(end));
+  const isText = !/^[\w\s]*\[/.test(number.slice(end));
   const parts = (isText ? number.slice(0, end) : number).replace(/\s/g, "").split(/\b/);
   const last = parts.map((part) => /=|\+\+|--/.test(part)).lastIndexOf(true);
-  return parts.find((part, index) => names.has(part) &&
+  // A $ word can be a digit of the name, as in `z[k$[8]s=0]`.
+  const nameOf = (text: string) => (value.includes("$") ? text.replace(/\d/g, "") : text);
+  const known = new Set([...names].map(nameOf));
+  return parts.find((part, index) => known.has(nameOf(part)) &&
     (/^(?:[-+*/%&|^]|<<|>>)?=|^(?:\+\+|--)/.test(parts[index + 1] ?? "") ||
       /(?:\+\+|--)$/.test(parts[index - 1] ?? "") ||
       (index < last && parts[index + 1]?.startsWith("["))));
 }
 
-const LET = /(?:^|[\n;&|({!]|\b(?:then|do|else|if|while|until|command|builtin))[ \t]*let\s[^\n;&|]*/g;
+const LET = /(?:^|[\n;&|(){!]|\b(?:then|do|else|elif|if|while|until|command|builtin|time))[ \t]*let\s[^\n;&|]*/g;
 /** Where a script reads a variable: `$n`, `((n > 1))`, `n -gt 1`, `$[n]`, `let` and `export`. */
 const READ_VARIABLES = [/\$\w+/g, /\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)/g, /\b[a-z_]\w*(?=\s{1,9}-(?:eq|ne|lt|le|gt|ge)\b)/gi, /-(?:eq|ne|lt|le|gt|ge)\s+\S+/g, /\$\[[^\]]*/g, LET, /\b(?:export|declare\s+-\w*x)\s[^\n;&|]*/g];
 const NUMBER_PLACES = [

@@ -325,7 +325,7 @@ describe("shell refusals", () => {
     expect(() => resolve(`flag=1; ${template}; echo $flag`, "flag=0")).toThrow("next to the name flag");
   });
 
-  it.each(["5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "z[flag=$-=7]", "1||z[.],flag=0", "z[$$/1,flag=0]", "z[fl\"$x\"ag=0]", "1 z[flag=0]"])("refuses the hidden assignment %j", (value) => {
+  it.each(["5,flag[0] += 1", "--flag", 'z[fl""ag-$@-]', "z[flag=$-=7]", "1||z[.],flag=0", "z[$$/1,flag=0]", "z[fl\"$x\"ag=0]", "1 y z[flag=0]", "16#a--2,flag=0", "z[fl$[1]ag=0]"])("refuses the hidden assignment %j", (value) => {
     expect(() => resolve("flag=1; [[ {{x}} -gt 3 ]]; echo $flag", value)).toThrow("next to the name flag");
   });
 
