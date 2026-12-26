@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { customerReportDisplayText } from '../plugins/customer-reports'
 import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
@@ -183,6 +184,19 @@ interface DesktopProductStateSnapshot {
   resultTraces: Record<string, ResultTraceMemory>
 }
 
+type RunListEntry =
+  & Omit<StoredRunResult, 'status'>
+  & Pick<RunbookExecutionRecord, 'status'>
+  & Partial<Pick<RunbookExecutionRecord, 'completionReason' | 'idleTimeoutMinutes' | 'triggerContext'>>
+  & { stepCount?: number; completedStepCount?: number }
+
+interface DesktopStartSnapshot {
+  runbooks: RunbookRecord[]
+  results: RunListEntry[]
+  resultTraces: Record<string, Pick<ResultTraceMemory, 'execution'>>
+  windowStorage?: JsonObject
+}
+
 interface DesktopStatePayload extends Partial<DesktopProductStateSnapshot> {
   windowStorage?: JsonObject
   investigations?: unknown[]
@@ -192,6 +206,8 @@ interface DesktopStatePayload extends Partial<DesktopProductStateSnapshot> {
 const PHASE1_IMPORT_KEY = 'phase1.localstorage.bootstrap'
 const WINDOW_STORAGE_KEY = 'window-storage'
 const WINDOW_STORAGE_EMPTIED = 'bitsentry.windowStorageEmptied'
+const RUN_LIST_KEY = 'run-list'
+const RUN_LIST_BATCH = 50
 
 function parseTimestamp(value: unknown): number | undefined {
   if (value instanceof Date) return value.getTime()
@@ -692,50 +708,6 @@ function addRunbookAction(
   actionsByRunbookId.set(runbookId, list)
 }
 
-function addEmptyTrace(resultTraces: Record<string, ResultTraceMemory>, rawResult: unknown): void {
-  const result = asObject(rawResult)
-  resultTraces[asString(result.id)] = emptyTrace()
-}
-
-function setTraceText(resultTraces: Record<string, ResultTraceMemory>, rawTrace: unknown): void {
-  const trace = asObject(rawTrace)
-  const resultId = asString(trace.investigationSessionId)
-  if (resultId.length === 0) return
-
-  const entry = resultTraces[resultId] ?? emptyTrace()
-  entry.text = asString(trace.content)
-  resultTraces[resultId] = entry
-}
-
-function addTraceToolRun(resultTraces: Record<string, ResultTraceMemory>, rawRun: unknown): void {
-  const run = asObject(rawRun)
-  const resultId = asString(run.investigationSessionId)
-  if (resultId.length === 0) return
-
-  const entry = resultTraces[resultId] ?? emptyTrace()
-  const step = normalizeToolStep({
-    toolCallId: run.toolCallId,
-    toolName: run.toolName,
-    state: run.state,
-    output: run.output,
-    error: run.error,
-  })
-  if (step !== null) {
-    entry.toolSteps.push(step)
-  }
-  resultTraces[resultId] = entry
-}
-
-function setTraceReport(resultTraces: Record<string, ResultTraceMemory>, rawReport: unknown): void {
-  const report = asObject(rawReport)
-  const resultId = asString(report.investigationSessionId)
-  if (resultId.length === 0) return
-
-  const entry = resultTraces[resultId] ?? emptyTrace()
-  entry.report = asString(report.content)
-  resultTraces[resultId] = entry
-}
-
 function normalizeIncidentRow(rawIncident: unknown): IncidentThreadRecord {
   const incident = asObject(rawIncident)
   const id = asString(incident.id)
@@ -754,45 +726,20 @@ function normalizeIncidentRow(rawIncident: unknown): IncidentThreadRecord {
   }
 }
 
-function parseResultExecutionSnapshot(
-  resultRowsById: Map<string, JsonObject>,
-  resultId: string,
-): RunbookExecutionRecord | null {
-  const row = resultRowsById.get(resultId)
-  const executionSnapshotJson = asOptionalString(row?.executionSnapshotJson)
-  if (executionSnapshotJson !== undefined && executionSnapshotJson.length > 0) {
-    return parseExecutionSnapshot(executionSnapshotJson)
-  }
-
-  return null
-}
-
-function normalizeResultTraceEntries(
-  resultRows: unknown[],
-  resultTraces: Record<string, ResultTraceMemory>,
-): Record<string, ResultTraceMemory> {
-  const resultRowsById = new Map<string, JsonObject>()
-  for (const rawRow of resultRows) {
-    const row = asObject(rawRow)
-    const id = asString(row.id)
-    if (id.length > 0) resultRowsById.set(id, row)
-  }
-
-  return Object.fromEntries(
-    Object.entries(resultTraces).map(([resultId, trace]) => [
-      resultId,
-      {
-        ...trace,
-        execution: parseResultExecutionSnapshot(resultRowsById, resultId),
-      },
-    ]),
-  )
+/** Reads a run's row as the run list shows it. The run's snapshot, when it has one, knows its status and steps best. */
+function toRunListEntry(row: DesktopStateRow): RunListEntry | null {
+  const result = normalizeResult({ ...row, runbookContextJson: undefined })
+  const execution = parseExecutionSnapshot(asString(row.executionSnapshotJson))
+  if (result === null || execution === null) return result
+  const { status, completedAt, completionReason, idleTimeoutMinutes, triggerContext, steps } = execution
+  const completedStepCount = steps.filter((step) => step.status === 'completed').length
+  return { ...result, status, completedAt, completionReason, idleTimeoutMinutes, triggerContext, stepCount: steps.length, completedStepCount }
 }
 
 class DesktopStateStore {
   constructor(private readonly db: DesktopStateDatabase) {}
 
-  async bootstrap(payload: DesktopStatePayload): Promise<DesktopProductStateSnapshot & { windowStorage?: JsonObject }> {
+  async bootstrap(payload: DesktopStatePayload): Promise<DesktopStartSnapshot> {
     const runbooks = normalizeRunbooksList(payload.runbooks)
     const results = normalizeResultsList(payloadResults(payload))
     const resultTraces = normalizeResultTraces(payloadResultTraces(payload))
@@ -1158,18 +1105,15 @@ class DesktopStateStore {
     }
   }
 
-  private async readSnapshot(): Promise<DesktopProductStateSnapshot> {
-    const [runbooks, runbookActions, resultRows, traceEntries, toolRuns, reports] =
+  private async readSnapshot(): Promise<DesktopStartSnapshot> {
+    const [runbooks, runbookActions, results] =
       await Promise.all([
         this.db.runbook.findMany({
           where: { deletedAt: null },
           orderBy: { createdAt: 'desc' },
         }),
         this.db.runbookAction.findMany({ orderBy: { sortOrder: 'asc' } }),
-        this.db.investigationSession.findMany({ orderBy: { startedAt: 'desc' } }),
-        this.db.investigationTraceEntry.findMany({}),
-        this.db.investigationToolRun.findMany({ orderBy: { sortOrder: 'asc' } }),
-        this.db.investigationReport.findMany({}),
+        this.readRunList(),
       ])
 
     const runbookActionsByRunbookId = new Map<string, RunbookActionRecord[]>()
@@ -1177,28 +1121,56 @@ class DesktopStateStore {
       addRunbookAction(runbookActionsByRunbookId, rawAction)
     }
 
-    const resultTraces: Record<string, ResultTraceMemory> = {}
-    for (const rawResult of resultRows) {
-      addEmptyTrace(resultTraces, rawResult)
-    }
-
-    for (const rawTrace of traceEntries) {
-      setTraceText(resultTraces, rawTrace)
-    }
-
-    for (const rawRun of toolRuns) {
-      addTraceToolRun(resultTraces, rawRun)
-    }
-
-    for (const rawReport of reports) {
-      setTraceReport(resultTraces, rawReport)
-    }
-
     return {
       runbooks: normalizeRunbooksList(runbooks).map((runbook) => ({ ...runbook, actions: runbookActionsByRunbookId.get(runbook.id) ?? [] })),
-      results: normalizeResultsList(resultRows),
-      resultTraces: normalizeResultTraceEntries(resultRows, resultTraces),
+      results,
+      resultTraces: await this.readUnaddressableTraces(results),
     }
+  }
+
+  /**
+   * All runs without their transcripts, newest first. Only a row that changed since the last start is read in full,
+   * because a transcript can be megabytes. The rest comes from the list that the last start saved.
+   */
+  private async readRunList(): Promise<RunListEntry[]> {
+    const rows = await this.db.$queryRawUnsafe<{ id: string; updatedAt: string }>(
+      'SELECT "id", "updatedAt" FROM "InvestigationSession" ORDER BY "startedAt" DESC',
+    )
+    const where = { key: RUN_LIST_KEY }
+    const saved = await this.db.legacyImportLedger.findUnique({ where })
+    const known = new Map(safeJsonParse<[string, { updatedAt: string; run: RunListEntry }][]>(saved?.payloadJson, []))
+    const changed = new Map(rows.filter(({ id, updatedAt }) => known.get(id)?.updatedAt !== updatedAt).map(({ id, updatedAt }) => [id, updatedAt]))
+    const changedIds = [...changed.keys()]
+    for (let start = 0; start < changedIds.length; start += RUN_LIST_BATCH) {
+      const ids = changedIds.slice(start, start + RUN_LIST_BATCH)
+      for (const row of await this.db.investigationSession.findMany({ where: { id: { in: ids } } })) {
+        const run = toRunListEntry(row)
+        if (run !== null) known.set(run.id, { updatedAt: changed.get(run.id) ?? '', run })
+      }
+    }
+    const list = rows.flatMap(({ id }) => {
+      const entry = known.get(id)
+      return entry === undefined ? [] : [[id, entry] as const]
+    })
+    if (changed.size > 0) {
+      const row = { ...where, importedAt: new Date().toISOString(), payloadJson: JSON.stringify(list) }
+      try {
+        await this.db.legacyImportLedger.upsert({ where, update: row, create: row })
+        // Without it, SQLite reads past every transcript to find "updatedAt".
+        await this.db.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "InvestigationSession_run_list_idx" ON "InvestigationSession"("startedAt" DESC, "id", "updatedAt")')
+      } catch (error) {
+        console.warn('[desktop-state] run list not saved, so the next start reads these runs again:', error)
+      }
+    }
+    return list.map(([, { run }]) => run)
+  }
+
+  /** The window asks for a transcript by execution id. Old imported runs can lack a usable one, so theirs are sent along. */
+  private async readUnaddressableTraces(runs: RunListEntry[]): Promise<DesktopStartSnapshot['resultTraces']> {
+    const ids = runs.filter((run) => !z.uuidv4().safeParse(run.executionId).success).map((run) => run.id)
+    if (ids.length === 0) return {}
+    const rows = await this.db.investigationSession.findMany({ where: { id: { in: ids } } })
+    return Object.fromEntries(rows.map((row) => [asString(row.id), { execution: parseExecutionSnapshot(asString(row.executionSnapshotJson)) }]))
   }
 }
 

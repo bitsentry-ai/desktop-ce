@@ -18,6 +18,10 @@ export interface StoredRunResult {
   startedAt: string;
   completedAt?: string;
   completionReason?: RunbookExecutionRecord["completionReason"];
+  idleTimeoutMinutes?: number;
+  triggerContext?: RunbookExecutionRecord["triggerContext"];
+  stepCount?: number;
+  completedStepCount?: number;
 }
 
 interface ResultTraceMemory {
@@ -29,7 +33,10 @@ interface ResultHistorySnapshot {
   traceMap: Record<string, ResultTraceMemory>;
 }
 
-/** The history as the database hands it over at startup, and as window storage keeps it for a start without one. */
+/**
+ * The history as the database hands it over at startup, and as window storage keeps it for a start without one.
+ * `resultTraces` has only the transcripts that `getExecution` cannot find. The others are read when a run is opened.
+ */
 export interface StoredRunHistory {
   results: unknown[];
   resultTraces: JsonObject;
@@ -68,6 +75,10 @@ function readOptionalString(record: JsonObject, key: string): string | undefined
   return typeof value === "string" ? value : undefined;
 }
 
+function isTriggerContext(value: unknown): value is NonNullable<RunbookExecutionRecord["triggerContext"]> {
+  return typeof asObjectRecord(value)?.entrypoint === "string";
+}
+
 function normalizeStoredResult(value: unknown): StoredRunResult | null {
   const record = asObjectRecord(value);
   if (record === null) return null;
@@ -96,6 +107,11 @@ function normalizeStoredResult(value: unknown): StoredRunResult | null {
   if (contextJson !== undefined) result.runbookContextJson = contextJson;
   const completionReason = readOptionalString(record, "completionReason");
   if (completionReason !== undefined) result.completionReason = completionReason as RunbookExecutionRecord["completionReason"];
+  for (const key of ["idleTimeoutMinutes", "stepCount", "completedStepCount"] as const) {
+    const count = record[key];
+    if (typeof count === "number") result[key] = count;
+  }
+  if (isTriggerContext(record.triggerContext)) result.triggerContext = record.triggerContext;
   return result;
 }
 
@@ -145,8 +161,8 @@ export function getRunbookResultHistory(): ResultHistorySnapshot {
 export function replaceRunbookResultHistory(stored: StoredRunHistory): void {
   history = toHistorySnapshot(stored);
   try {
-    localStorage.setItem(RESULTS_KEY, JSON.stringify(stored.results));
     localStorage.setItem(RESULT_TRACES_KEY, JSON.stringify(stored.resultTraces));
+    localStorage.setItem(RESULTS_KEY, JSON.stringify(stored.results));
   } catch (error) {
     console.warn("[desktop-state] run history not kept in window storage:", error);
   }

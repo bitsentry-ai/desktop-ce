@@ -15,7 +15,7 @@ import { safeJsonParse } from '@bitsentry-ce/core/shared/values'
 /** Text that an older version could have copied a step login into. */
 const HISTORY_TABLES = [
   'InvestigationSession', 'InvestigationTraceEntry', 'InvestigationToolRun', 'InvestigationReport',
-  'IncidentThread', 'IncidentMessage', 'AgentQueuedMessage',
+  'IncidentThread', 'IncidentMessage', 'AgentQueuedMessage', 'LegacyImportLedger',
 ]
 const NEWER_VERSION =
   'This BitSentry profile was updated by a newer version. Nothing was changed. Install the latest BitSentry to open it.'
