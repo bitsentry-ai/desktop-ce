@@ -315,8 +315,8 @@ function getMarkdownTableLines(
     if (
       protectedLines.has(index) ||
       protectedLines.has(index - 1) ||
-      !hasTableSeparator(lines[index - 1]) ||
-      !isMarkdownTableDelimiter(lines[index])
+      !isMarkdownTableDelimiter(lines[index]) ||
+      !hasTableSeparator(lines[index - 1])
     ) {
       index += 1;
       continue;
@@ -469,12 +469,9 @@ function normalizeLineBreaks(content: string): string {
   return normalized;
 }
 
-// Only a pipe inside inline code of a table row needs a change, so text without this is returned as it is.
-const CODE_BEFORE_PIPE = /`[^`\n]*\|/;
-
 export function normalizeMarkdownContent(content: string): string {
   const withBreaks = normalizeLineBreaks(content);
-  if (!CODE_BEFORE_PIPE.test(withBreaks)) return withBreaks;
+  if (!withBreaks.includes("|")) return withBreaks;
   const lines = withBreaks.split("\n");
   const protectedLines = getProtectedMarkdownLines(lines);
   const tableInfo = getMarkdownTableLines(lines, protectedLines);
@@ -520,10 +517,11 @@ export function paragraphizePlainTextSoftBreaks(content: string): string {
     .replace(/\r\n/g, "\n")
     .replace(HTML_BREAK_TAG_REGEX, "\n");
   const lines = normalized.split("\n");
+  const protectedLines = getProtectedMarkdownLines(lines);
 
   if (
     lines.some(isMarkdownStructuralLine) ||
-    getMarkdownTableLines(lines, getProtectedMarkdownLines(lines)).lines.size > 0 ||
+    getMarkdownTableLines(lines, protectedLines).lines.size > 0 ||
     lines.filter((line) => line.trim().length > 0).length < 2
   ) {
     return normalized;
@@ -821,206 +819,117 @@ const MARKDOWN_COMPONENTS = {
   },
 } satisfies Components;
 
-const LINE_END = /\r\n?|\n|$/g;
-const NOT_BLANK = /[^ \t\r\n]/;
-const AFTER_INDENT = /[^ \t]/;
-const AFTER_CONTAINERS = /[^\s>*+\-\d.)]/;
-// `[label]:` or the end of a label from the line above; a label has at most 999 characters.
-const DEFINITION = /^\[?(?:\\[^]|[^[\]\\]){0,999}\]:/;
-// Raw HTML blocks that run past a blank line. Others end at one, so placeholders such as <host> keep splitting.
-const RAW_HTML = /^<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/i;
-// With a known tag name, the lines up to the next blank line are HTML for certain.
-const HTML_BLOCK = /^<\/?(?!(?:pre|script|style)\b)[a-z\d]+[ \t/>]/i;
-// Outside lists and HTML, a line that starts like this is always text.
-const PLAIN_TEXT = /^[^\s\d<>#`~*+-]/;
-const THEMATIC_BREAK = /^([-*])(?:[ \t]*\1){2,}[ \t]*$/;
-// The list markers that can end a paragraph without a blank line.
-const INTERRUPTING_MARKER = /^(?:[-*+]|1[.)])/;
+// Syntax that reaches across blocks (definitions, footnotes) or can hide a blank line: display math and the raw HTML
+// blocks that run past one. Other HTML blocks end at a blank line, so placeholders such as <host> keep splitting.
+const CROSS_BLOCK_SYNTAX = /\]:|\[\^|\$\$|^ {0,3}<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/im;
+const FENCE_START = /^( *)(`{3,}|~{3,})/;
 // A whole document puts a newline between top-level blocks; joined streamed blocks match it.
 const BLOCK_SEPARATOR = "\n";
 // After a blank line these may still belong to the block above: indented content, list items, quotes.
 const MAY_CONTINUE_BLOCK = /^(\s|[-*+](\s|$)|\d{1,9}[.)](\s|$)|>)/;
 
-interface StreamedFence extends Pick<MarkdownFence, "marker" | "length"> {
-  indent: number;
-  /** The content column of the list item around the fence, 0 outside lists; null when it is not certain. */
-  column: number | null;
-  /** The fence may be text of an HTML block, which ends at a blank line. */
-  inHtml: boolean;
+type Fence = { indent: number; marker: string; rest: string };
+
+function readFence(line: string): Fence | null {
+  const match = FENCE_START.exec(line);
+  if (match === null) return null;
+  const rest = line.slice(match[0].length);
+  // A backtick fence's info string has no backticks; with one, the line is inline code.
+  if (match[2].startsWith("`") && rest.includes("`")) return null;
+  return { indent: match[1].length, marker: match[2], rest };
 }
 
-/** What the lines read so far leave open. */
-interface OpenBlocks {
-  /** The content columns of the open list items. */
-  columns: number[];
-  /** `columns` may be wrong, for example after text that may or may not continue a list item. */
-  unsure: boolean;
-  paragraph: boolean;
-  /** The last text was indented code. After it, also below a blank line, only a list that starts at 1 can open. */
-  indentedCode: boolean;
-  /** A "block" lasts to the next blank line, and "raw" can run past it; lines after "maybe" can also be Markdown. */
-  html: "none" | "maybe" | "block" | "raw";
-  fence: StreamedFence | null;
+/** Whether `line` closes `open`; null for a fence line left of `open`, which may end a list item around it. */
+function closesFence(open: Fence, line: Fence): boolean | null {
+  if (line.indent < open.indent) return null;
+  return line.indent === open.indent && line.marker[0] === open.marker[0] && line.marker.length >= open.marker.length && line.rest.trim() === "";
 }
 
-type LineKind = "code" | "text" | "unclear";
-
-function columnAt(line: string, index: number): number {
-  const before = line.slice(0, index);
-  return before.includes("\t") ? getIndentColumns(before.replace(/[^\t ]/g, " ")) : index;
+function startsBlock(lines: string[], index: number): boolean {
+  return index > 0 && lines[index - 1].trim() === "" && lines[index].trim() !== "" && !MAY_CONTINUE_BLOCK.test(lines[index]);
 }
 
-function parentColumn(open: OpenBlocks, column: number): number {
-  return Math.max(0, ...open.columns.filter((item) => item <= column));
+// For text with CROSS_BLOCK_SYNTAX: what really reaches across blocks once list and quote markers are removed.
+const LINE_PREFIX = /^[\s>*+\-\d.)]*/;
+const DEFINITION = /^\[?(?:\\[^]|[^[\]\\]){0,999}\]:/;
+const RAW_HTML = /^<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/i;
+// Space that JavaScript trims but Markdown reads as text, or a lone carriage return, which ends a line in Markdown.
+const UNCLEAR_SPACE = /^[ \t]*[^\S \t]|[^\S \t][ \t]*$|\r/;
+
+/** Whether a line outside fences stops the split. A fence that `readFence` misses or that may be HTML does too. */
+function stopsSplit(line: string, inHtml: boolean): boolean {
+  const text = line.replace(LINE_PREFIX, "");
+  if (DEFINITION.test(text) || RAW_HTML.test(text)) return true;
+  const isMissed = readFence(line) === null && !line.slice(0, line.length - text.length).includes(">");
+  return (inHtml || isMissed) && readFence(text) !== null;
 }
 
-/** Closes the list items right of `column`. Text after a paragraph may instead continue the innermost one. */
-function leaveListItems(open: OpenBlocks, column: number, startsBlock: boolean): boolean {
-  const kept = open.columns.filter((item) => item <= column);
-  const left = kept.length < open.columns.length;
-  if (left && open.paragraph && !startsBlock) {
-    open.unsure = true;
-  } else if (left) {
-    open.columns = kept;
-    if (!open.unsure) open.html = "none";
+/** Whether a line that does not close `open` may still end it: left of the fence, or a closing fence elsewhere. */
+function mayEndFence(open: Fence, line: string): boolean {
+  const text = line.trim();
+  const end = readFence(text);
+  return text !== "" && (getIndentColumns(line) < open.indent || (end?.rest === "" && end.marker.startsWith(open.marker)));
+}
+
+/** Whether there is no CROSS_BLOCK_SYNTAX outside code fences, and it is certain where each fence starts and ends. */
+function canSplit(markdown: string, lines: string[]): boolean {
+  if (!CROSS_BLOCK_SYNTAX.test(markdown)) return true;
+  if (lines.some((line) => UNCLEAR_SPACE.test(line))) return false;
+  let fence: Fence | null = null;
+  let inHtml = false;
+  for (const line of lines) {
+    const lineFence = readFence(line);
+    if (fence === null) {
+      if (stopsSplit(line, inHtml)) return false;
+      inHtml = line.trim() !== "" && (inHtml || line.replace(LINE_PREFIX, "").startsWith("<"));
+      fence = lineFence;
+    } else if (lineFence !== null && closesFence(fence, lineFence)) {
+      fence = null;
+    } else if (mayEndFence(fence, line)) {
+      return false;
+    }
   }
-  if (open.columns.length === 0) open.unsure = false;
-  return left;
+  return true;
 }
 
-/** Opens the list items that start on `line` and returns the index of the text after their markers. */
-function enterListItems(open: OpenBlocks, line: string, start: number): number {
-  let index = start;
-  while (index < line.length) {
-    const content = readListContentStart(`${line} `, index);
-    const column = columnAt(line, index);
-    if (content === undefined || column - parentColumn(open, column) > 3 || THEMATIC_BREAK.test(line.slice(index))) break;
-    const left = leaveListItems(open, column, true);
-    const interrupts = index === start && (open.paragraph || open.indentedCode) && !left && !INTERRUPTING_MARKER.test(line.slice(index));
-    const isEmpty = content >= line.length;
-    if (interrupts || isEmpty || open.html !== "none") open.unsure = true;
-    const markerEnd = columnAt(line, index + line.slice(index, content).trimEnd().length);
-    const contentColumn = columnAt(line, content);
-    open.columns.push(isEmpty || contentColumn - markerEnd > 4 ? markerEnd + 1 : contentColumn);
-    index = content;
-  }
-  return index;
-}
-
-function openFence(open: OpenBlocks, { marker, length }: MarkdownFence, indent: number): void {
-  const parent = parentColumn(open, indent);
-  const column = open.unsure || indent - parent > 3 ? null : parent;
-  open.fence = { marker, length, indent, column, inHtml: open.html !== "none" };
-  open.paragraph = false;
-  open.indentedCode = false;
-}
-
-function openHtml(open: OpenBlocks, line: string, isBlock: boolean): void {
-  const text = line.slice(Math.max(line.search(AFTER_CONTAINERS), 0));
-  if (open.html === "raw" || !text.startsWith("<")) return;
-  if (RAW_HTML.test(text)) open.html = "raw";
-  else open.html = isBlock && !open.unsure ? "block" : "maybe";
-}
-
-function readTextLine(open: OpenBlocks, line: string): LineKind {
-  if (open.columns.length === 0 && open.html === "none" && PLAIN_TEXT.test(line)) {
-    open.paragraph = true;
-    open.indentedCode = false;
-    return "text";
-  }
-  const start = line.search(AFTER_INDENT);
-  if (open.html === "block" && open.columns.every((item) => item <= columnAt(line, start))) return "text";
-  const index = enterListItems(open, line, start);
-  const isItem = index > start;
-  const column = columnAt(line, index);
-  const text = line.slice(index);
-  const isIndentedCode = column - parentColumn(open, column) > 3;
-  const isHtml = !isIndentedCode && HTML_BLOCK.test(text) && isMarkdownHtmlBlockLine(text);
-  const fence = isIndentedCode && !open.unsure ? undefined : readFenceAt(line, index);
-  if (!isItem) leaveListItems(open, column, isHtml || fence !== undefined);
-  if (fence !== undefined) {
-    openFence(open, fence, column);
-    return isItem && open.unsure ? "unclear" : "text";
-  }
-  if (!isItem && column <= 3 && RAW_HTML.test(text)) return "unclear";
-  openHtml(open, line, isHtml);
-  open.paragraph = open.html !== "block";
-  open.indentedCode = isIndentedCode;
-  return "text";
-}
-
-/** Reads a line below an open fence; null when the line is outside, because it ends the list item around the fence. */
-function readFencedLine(open: OpenBlocks, fence: StreamedFence, line: string): LineKind | null {
-  if (!NOT_BLANK.test(line)) return fence.inHtml ? "unclear" : "code";
-  const start = line.search(AFTER_INDENT);
-  if (fence.column === 0 && line[start] !== fence.marker) return "code";
-  const indent = columnAt(line, start);
-  if (indent < (fence.column ?? fence.indent)) {
-    open.fence = null;
-    return fence.column === null ? "unclear" : null;
-  }
-  const end = readFenceAt(line, start);
-  if (end?.marker !== fence.marker || end.length < fence.length || NOT_BLANK.test(line.slice(start + end.length))) return "code";
-  if (indent > (fence.column ?? fence.indent) + 3) return "code";
-  if (fence.column === null && indent > fence.indent) return "unclear";
-  open.fence = null;
-  return "code";
-}
-
-function readStreamedLine(open: OpenBlocks, line: string, startsBlock: boolean): LineKind {
-  const fenced = open.fence === null ? null : readFencedLine(open, open.fence, line);
-  if (fenced !== null) return fenced;
-  if (!NOT_BLANK.test(line)) {
-    open.paragraph = false;
-    if (open.html !== "raw") open.html = "none";
-    return "text";
-  }
-  if (startsBlock) open.html = "none";
-  return readTextLine(open, line);
-}
-
-function isDefinition(line: string): boolean {
-  return line.includes("]:") && DEFINITION.test(line.slice(line.search(AFTER_CONTAINERS)));
-}
-
-/**
- * Splits at blank lines that always end a block, outside code fences. From a line on where that is not certain, the
- * rest stays one block. Null when a link or footnote definition, which works across blocks, needs the whole document.
- */
+/** Splits at blank lines that always end a block, outside code fences; null when a split could change the output. */
 function splitMarkdownBlocks(markdown: string): string[] | null {
-  const open: OpenBlocks = { columns: [], unsure: false, paragraph: false, indentedCode: false, html: "none", fence: null };
+  const lines = markdown.split("\n");
+  if (!canSplit(markdown, lines)) return null;
   const blocks: string[] = [];
   let start = 0;
-  // A byte order mark is not part of the first line.
-  let offset = markdown.startsWith("\uFEFF") ? 1 : 0;
-  let afterBlank = false;
-  let kind: LineKind = "text";
-  for (const lineEnd of markdown.matchAll(LINE_END)) {
-    const line = markdown.slice(offset, lineEnd.index);
-    const startsBlock = afterBlank && NOT_BLANK.test(line) && !MAY_CONTINUE_BLOCK.test(line);
-    if (kind !== "unclear") kind = readStreamedLine(open, line, startsBlock);
-    if (kind !== "code" && isDefinition(line)) return null;
-    if (kind === "text" && startsBlock) {
-      blocks.push(markdown.slice(start, offset - 1));
-      start = offset;
+  let fence: Fence | null = null;
+  for (const [index, line] of lines.entries()) {
+    const lineFence = readFence(line);
+    if (fence !== null) {
+      const closes = lineFence === null ? false : closesFence(fence, lineFence);
+      if (closes === null) return null;
+      if (closes) fence = null;
+      continue;
     }
-    offset = lineEnd.index + lineEnd[0].length;
-    afterBlank = !NOT_BLANK.test(line);
+    if (startsBlock(lines, index)) {
+      blocks.push(lines.slice(start, index).join("\n"));
+      start = index;
+    }
+    fence = lineFence;
   }
-  blocks.push(markdown.slice(start));
-  return blocks.filter((block) => NOT_BLANK.test(block));
+  blocks.push(lines.slice(start).join("\n"));
+  return blocks.filter((block) => block.trim() !== "");
 }
 
 const MarkdownBlock = memo(function MarkdownBlock({
   source,
+  normalize = false,
   markHidden,
 }: {
   source: string;
+  normalize?: boolean;
   markHidden: boolean;
 }) {
+  const rendered = normalize ? normalizeMarkdownContent(source) : source;
   return (
     <ReactMarkdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={markHidden ? MARKING_REHYPE_PLUGINS : MARKDOWN_REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>
-      {source}
+      {rendered}
     </ReactMarkdown>
   );
 });
@@ -1034,9 +943,9 @@ function MarkdownContentBlocks({
   fallbackContent: string;
   markHidden: boolean;
 }) {
-  if (blocks === null) return <MarkdownBlock source={fallbackContent} markHidden={markHidden} />;
+  if (blocks === null) return <MarkdownBlock source={normalizeMarkdownContent(fallbackContent)} markHidden={markHidden} />;
   return blocks.map((block, index) => (
-    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} markHidden={markHidden} /></Fragment>
+    <Fragment key={index}>{index > 0 && BLOCK_SEPARATOR}<MarkdownBlock source={block} normalize markHidden={markHidden} /></Fragment>
   ));
 }
 
@@ -1057,7 +966,7 @@ export const MarkdownContent = memo(function MarkdownContent({
     collapsedJsonLabel,
     renderJsonBlock,
   };
-  const prepared = normalizeMarkdownContent(paragraphizeSoftBreaks ? paragraphizePlainTextSoftBreaks(content) : content);
+  const prepared = paragraphizeSoftBreaks ? paragraphizePlainTextSoftBreaks(content) : normalizeLineBreaks(content);
   const blocks = streaming ? splitMarkdownBlocks(prepared) : null;
 
   return (
