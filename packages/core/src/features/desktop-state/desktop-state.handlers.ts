@@ -3,6 +3,7 @@ import { customerReportDisplayText } from '../plugins/customer-reports'
 import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
 import { isJsonInputObject } from '../../shared/json'
+import { getLatestStep } from '../../shared/get-latest-step'
 import {
   asIsoString,
   asNullableIsoString,
@@ -188,7 +189,7 @@ type RunListEntry =
   & Omit<StoredRunResult, 'status'>
   & Pick<RunbookExecutionRecord, 'status'>
   & Partial<Pick<RunbookExecutionRecord, 'completionReason' | 'idleTimeoutMinutes' | 'triggerContext'>>
-  & { stepCount?: number; completedStepCount?: number }
+  & { stepCount?: number; completedStepCount?: number; latestStep?: Pick<RunbookExecutionRecord['steps'][number], 'order' | 'title' | 'status'> }
 
 interface DesktopStartSnapshot {
   runbooks: RunbookRecord[]
@@ -208,6 +209,10 @@ const WINDOW_STORAGE_KEY = 'window-storage'
 const WINDOW_STORAGE_EMPTIED = 'bitsentry.windowStorageEmptied'
 const RUN_LIST_KEY = 'run-list'
 const RUN_LIST_BATCH = 50
+const savedRunListSchema = z.array(z.tuple([z.string(), z.object({
+  updatedAt: z.string(),
+  run: z.custom<RunListEntry>((run) => normalizeResult(run) !== null),
+})])).catch([])
 
 function parseTimestamp(value: unknown): number | undefined {
   if (value instanceof Date) return value.getTime()
@@ -733,7 +738,9 @@ function toRunListEntry(row: DesktopStateRow): RunListEntry | null {
   if (result === null || execution === null) return result
   const { status, completedAt, completionReason, idleTimeoutMinutes, triggerContext, steps } = execution
   const completedStepCount = steps.filter((step) => step.status === 'completed').length
-  return { ...result, status, completedAt, completionReason, idleTimeoutMinutes, triggerContext, stepCount: steps.length, completedStepCount }
+  const latest = getLatestStep(steps)
+  const latestStep = latest && { order: latest.order, title: latest.title, status: latest.status }
+  return { ...result, status, completedAt, completionReason, idleTimeoutMinutes, triggerContext, stepCount: steps.length, completedStepCount, latestStep }
 }
 
 class DesktopStateStore {
@@ -1134,11 +1141,11 @@ class DesktopStateStore {
    */
   private async readRunList(): Promise<RunListEntry[]> {
     const rows = await this.db.$queryRawUnsafe<{ id: string; updatedAt: string }>(
-      'SELECT "id", "updatedAt" FROM "InvestigationSession" ORDER BY "startedAt" DESC',
+      'SELECT "id", "updatedAt" FROM "InvestigationSession" ORDER BY "startedAt" DESC, rowid',
     )
     const where = { key: RUN_LIST_KEY }
     const saved = await this.db.legacyImportLedger.findUnique({ where })
-    const known = new Map(safeJsonParse<[string, { updatedAt: string; run: RunListEntry }][]>(saved?.payloadJson, []))
+    const known = new Map(savedRunListSchema.parse(safeJsonParse(saved?.payloadJson, [])))
     const changed = new Map(rows.filter(({ id, updatedAt }) => known.get(id)?.updatedAt !== updatedAt).map(({ id, updatedAt }) => [id, updatedAt]))
     const changedIds = [...changed.keys()]
     for (let start = 0; start < changedIds.length; start += RUN_LIST_BATCH) {

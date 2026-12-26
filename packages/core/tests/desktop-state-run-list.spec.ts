@@ -10,7 +10,7 @@ import { createDesktopStateHandlers } from "../src/features/desktop-state/deskto
 const startedAt = "2026-10-01T10:00:00.000Z";
 const empty = { runbooks: [], results: [] };
 
-it("keeps the run list right on later starts, with the transcript of a run that has no execution id", async () => {
+it("keeps the run list right on later starts, also from a broken saved list, with the transcript of a run that has no execution id", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "run-list-"));
   const db = new DbClient({ datasources: { db: { url: `file:${path.join(directory, "profile.db")}` } } });
   await db.$executeRawUnsafe(`
@@ -45,6 +45,9 @@ it("keeps the run list right on later starts, with the transcript of a run that 
     ]);
     expect(Object.keys(resultTraces)).toEqual(["imported"]);
     expect(resultTraces.imported.execution?.steps[0]?.output).toBe("output of imported");
+
+    await db.$executeRawUnsafe(`UPDATE "LegacyImportLedger" SET "payloadJson" = '{}' WHERE "key" = 'run-list'`);
+    expect((await start()).results).toEqual(results);
   } finally {
     await db.$disconnect();
     await rm(directory, { recursive: true, force: true });
