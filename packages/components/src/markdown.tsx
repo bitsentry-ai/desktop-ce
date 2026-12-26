@@ -517,11 +517,10 @@ export function paragraphizePlainTextSoftBreaks(content: string): string {
     .replace(/\r\n/g, "\n")
     .replace(HTML_BREAK_TAG_REGEX, "\n");
   const lines = normalized.split("\n");
-  const protectedLines = getProtectedMarkdownLines(lines);
 
   if (
     lines.some(isMarkdownStructuralLine) ||
-    getMarkdownTableLines(lines, protectedLines).lines.size > 0 ||
+    getMarkdownTableLines(lines, getProtectedMarkdownLines(lines)).lines.size > 0 ||
     lines.filter((line) => line.trim().length > 0).length < 2
   ) {
     return normalized;
@@ -819,10 +818,15 @@ const MARKDOWN_COMPONENTS = {
   },
 } satisfies Components;
 
-// Syntax that reaches across blocks (definitions, footnotes) or can hide a blank line: display math and the raw HTML
-// blocks that run past one. Other HTML blocks end at a blank line, so placeholders such as <host> keep splitting.
-const CROSS_BLOCK_SYNTAX = /\]:|\[\^|\$\$|^ {0,3}<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/im;
-const FENCE_START = /^( *)(`{3,}|~{3,})/;
+// The indent, list markers and quote markers that a line may start with.
+const CONTAINER_PREFIX = /^[\s>*+\-\d.)]*/;
+// `[label]:` or the end of a label from the line above: a link or footnote definition works across blocks.
+const DEFINITION = /^\[?(?:\\.|[^[\]\\])*\]:/;
+// Raw HTML blocks that run past a blank line. Others end at one, so placeholders such as <host> keep splitting.
+const RAW_HTML = /^<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/i;
+const LIST_MARKER_END = /[*+\-.)]\s+$/;
+const FENCE_START = /^[ \t]*(`{3,}|~{3,})/;
+const BLANK = /^[ \t\n]*$/;
 // A whole document puts a newline between top-level blocks; joined streamed blocks match it.
 const BLOCK_SEPARATOR = "\n";
 // After a blank line these may still belong to the block above: indented content, list items, quotes.
@@ -835,43 +839,62 @@ function readFence(line: string): Fence | null {
   if (match === null) return null;
   const rest = line.slice(match[0].length);
   // A backtick fence's info string has no backticks; with one, the line is inline code.
-  if (match[2].startsWith("`") && rest.includes("`")) return null;
-  return { indent: match[1].length, marker: match[2], rest };
+  if (match[1].startsWith("`") && rest.includes("`")) return null;
+  return { indent: getIndentColumns(line), marker: match[1], rest };
 }
 
-/** Whether `line` closes `open`; null for a fence line left of `open`, which may end a list item around it. */
-function closesFence(open: Fence, line: Fence): boolean | null {
-  if (line.indent < open.indent) return null;
-  return line.indent === open.indent && line.marker[0] === open.marker[0] && line.marker.length >= open.marker.length && line.rest.trim() === "";
+/** Whether `line` closes `open`; null when that depends on the list item around the fence. */
+function closesFence(open: Fence, line: string): boolean | null {
+  if (BLANK.test(line)) return false;
+  if (getIndentColumns(line) < open.indent) return null;
+  const fence = readFence(line);
+  if (fence === null || !fence.marker.startsWith(open.marker) || !BLANK.test(fence.rest)) return false;
+  return fence.indent === open.indent ? true : null;
+}
+
+/** Whether a line outside fenced code makes a split unsafe, also when it is unclear if it opens a fence. */
+function reachesAcrossBlocks(line: string, maybeHtml: boolean): boolean {
+  const text = line.replace(CONTAINER_PREFIX, "");
+  if (DEFINITION.test(text) || RAW_HTML.test(text)) return true;
+  const unclearFence = maybeHtml || LIST_MARKER_END.test(line.slice(0, line.length - text.length));
+  return unclearFence && readFence(text) !== null;
+}
+
+/** Whether a fence below `line` may be part of an HTML block, which lasts up to a blank line. */
+function mayBeInHtml(line: string, wasInHtml: boolean): boolean {
+  return !BLANK.test(line) && (wasInHtml || line.replace(CONTAINER_PREFIX, "").startsWith("<"));
 }
 
 function startsBlock(lines: string[], index: number): boolean {
-  return index > 0 && lines[index - 1].trim() === "" && lines[index].trim() !== "" && !MAY_CONTINUE_BLOCK.test(lines[index]);
+  return index > 0 && BLANK.test(lines[index - 1]) && !BLANK.test(lines[index]) && !MAY_CONTINUE_BLOCK.test(lines[index]);
 }
 
 /** Splits at blank lines that always end a block, outside code fences; null when a split could change the output. */
 function splitMarkdownBlocks(markdown: string): string[] | null {
-  if (CROSS_BLOCK_SYNTAX.test(markdown)) return null;
+  // A lone carriage return also ends a line in Markdown.
+  if (markdown.includes("\r")) return null;
   const lines = markdown.split("\n");
   const blocks: string[] = [];
   let start = 0;
   let fence: Fence | null = null;
+  let maybeHtml = false;
   for (const [index, line] of lines.entries()) {
-    const lineFence = readFence(line);
     if (fence !== null) {
-      const closes = lineFence === null ? false : closesFence(fence, lineFence);
+      const closes = closesFence(fence, line);
       if (closes === null) return null;
       if (closes) fence = null;
       continue;
     }
+    if (reachesAcrossBlocks(line, maybeHtml)) return null;
     if (startsBlock(lines, index)) {
       blocks.push(lines.slice(start, index).join("\n"));
       start = index;
     }
-    fence = lineFence;
+    maybeHtml = mayBeInHtml(line, maybeHtml);
+    fence = readFence(line);
   }
   blocks.push(lines.slice(start).join("\n"));
-  return blocks.filter((block) => block.trim() !== "");
+  return blocks.filter((block) => !BLANK.test(block));
 }
 
 const MarkdownBlock = memo(function MarkdownBlock({
