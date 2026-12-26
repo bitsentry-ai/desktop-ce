@@ -1094,8 +1094,8 @@ export function useRunbookResults({
           execution,
           latestStep: getLatestStep(execution),
           completedStepCount:
-            execution === null ? 0 : execution.steps.filter((step) => step.status === "completed").length,
-          stepCount: execution?.steps.length ?? 0,
+            execution?.steps.filter((step) => step.status === "completed").length ?? fallbackResult?.completedStepCount ?? 0,
+          stepCount: execution?.steps.length ?? fallbackResult?.stepCount ?? 0,
           hasStoredSummary: fallbackResult !== null,
         };
       }),
