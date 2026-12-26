@@ -22,6 +22,7 @@ export interface StoredRunResult {
   triggerContext?: RunbookExecutionRecord["triggerContext"];
   stepCount?: number;
   completedStepCount?: number;
+  latestStep?: Pick<RunbookExecutionRecord["steps"][number], "order" | "title" | "status">;
 }
 
 interface ResultTraceMemory {
@@ -79,6 +80,11 @@ function isTriggerContext(value: unknown): value is NonNullable<RunbookExecution
   return typeof asObjectRecord(value)?.entrypoint === "string";
 }
 
+function isLatestStep(value: unknown): value is NonNullable<StoredRunResult["latestStep"]> {
+  const step = asObjectRecord(value);
+  return typeof step?.order === "number" && typeof step.title === "string" && typeof step.status === "string";
+}
+
 function normalizeStoredResult(value: unknown): StoredRunResult | null {
   const record = asObjectRecord(value);
   if (record === null) return null;
@@ -112,6 +118,7 @@ function normalizeStoredResult(value: unknown): StoredRunResult | null {
     if (typeof count === "number") result[key] = count;
   }
   if (isTriggerContext(record.triggerContext)) result.triggerContext = record.triggerContext;
+  if (isLatestStep(record.latestStep)) result.latestStep = record.latestStep;
   return result;
 }
 
