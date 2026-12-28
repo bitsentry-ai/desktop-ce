@@ -1111,7 +1111,7 @@ export function useRunbookResults({
             t("common.incidentArtifactsRail.fallbackRunbookExecution"),
           status,
           toolState: reference.toolState,
-          startedAt: execution?.startedAt ?? fallbackResult?.startedAt,
+          startedAt: fallbackResult?.startedAt ?? execution?.startedAt,
           completedAt: execution?.completedAt ?? fallbackResult?.completedAt,
           execution,
           latestStep: (execution === null ? fallbackResult?.latestStep : getLatestStep(execution.steps)) ?? null,
