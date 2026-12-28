@@ -49,7 +49,7 @@ function Harness({ onRender, onAnalytics }: { onRender?: () => void; onAnalytics
       {createPortal(<div data-testid="portal-outside">Portal outside</div>, document.body)}
       <div>
       <div data-testid="outside">outside</div>
-      <button type="button" onClick={() => flow.handleAddActionAt(1)}>
+      <button type="button" onClick={() => flow.handleAddActionAt(1, "shell")}>
         Add
       </button>
       <button type="button" onClick={() => flow.handleActionCardClick("a")}>

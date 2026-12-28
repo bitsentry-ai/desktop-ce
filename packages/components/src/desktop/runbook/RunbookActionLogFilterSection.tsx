@@ -1,6 +1,8 @@
 import { previewRunbookLogFilter } from "@bitsentry-ce/core";
 
 import type { RunbookActionRecord } from "../../services";
+import { cn } from "../../lib/utils";
+import { STEP_LINK_CLASS, STEP_ROW_CLASS } from "./RunbookActionFieldShared";
 import type { TranslationFn } from "./types";
 
 type RunbookActionLogFilterSectionProps = {
@@ -27,11 +29,9 @@ export function RunbookActionLogFilterSection({
   const logFilter = action.logFilter;
 
   return (
-    <div className="space-y-3">
+    <div className={cn(STEP_ROW_CLASS, "space-y-3")}>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-muted-foreground">
-          {t("runbooks.runbook.logFilter")}
-        </span>
+        <span>{t("runbooks.runbook.logFilter")}</span>
         <button
           type="button"
           onClick={() => {
@@ -40,7 +40,7 @@ export function RunbookActionLogFilterSection({
               logFilter: logFilter === undefined ? { pattern: "", match: "first" } : undefined,
             });
           }}
-          className="shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          className={STEP_LINK_CLASS}
         >
           {logFilterToggleText}
         </button>

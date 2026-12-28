@@ -79,7 +79,6 @@ function Editor() {
     errorSourceCount={0}
     validErrorSourceIds={new Set()}
     pluginDescriptors={[]}
-    pluginOptions={[]}
     pluginsLoading={false}
     validPluginActionIdsByPluginId={new Map()}
     llmProviderLabelsByKey={{}}
@@ -91,6 +90,7 @@ function Editor() {
     onActionDragEnd={() => undefined}
     onActionCardClick={flow.handleActionCardClick}
     onAddActionAt={flow.handleAddActionAt}
+    onRequestAddAction={flow.handleRequestAdd}
     onDeleteAction={() => undefined}
     onLogFilterSampleChange={flow.handleLogFilterSampleChange}
     onSaveAction={(actionId) => { void flow.handleSaveAction(actionId); }}

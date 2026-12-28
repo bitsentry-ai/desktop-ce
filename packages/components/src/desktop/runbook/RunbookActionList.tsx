@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 
 import { Plus } from "../../icons";
 import { cn } from "../../lib/utils";
-import type { RunbookActionRecord } from "../../services";
+import type { PluginDescriptor, RunbookActionRecord, RunbookActionType } from "../../services";
 import { useRunbookPermissions } from "../../services/context";
 import { RUNBOOK_ADD_ACTION_BUTTON_CLASS } from "./runbookButtonStyles";
+import { NewStepCard, type StepTypeOption } from "./RunbookStepTypePicker";
 import type { TranslationFn } from "./types";
 
 export type SortableItemOptions = {
@@ -51,7 +52,13 @@ type RunbookActionListProps = {
       isDropTarget: boolean;
     },
   ) => ReactNode;
-  onAddActionAt: (index: number) => void;
+  /** What an empty runbook shows, with the function that starts its first step. */
+  renderEmpty: (onAdd: () => void) => ReactNode;
+  typeOptions: readonly StepTypeOption[];
+  plugins: readonly PluginDescriptor[];
+  /** Closes the open step so that a new one can start; false when it has unsaved changes and stays open. */
+  onRequestAdd: () => boolean;
+  onAddActionAt: (index: number, type: RunbookActionType) => void;
   className?: string;
   t: TranslationFn;
 };
@@ -62,6 +69,10 @@ export function RunbookActionList({
   isExpanded,
   renderExpandedCard,
   renderCollapsedCard,
+  renderEmpty,
+  typeOptions,
+  plugins,
+  onRequestAdd,
   onAddActionAt,
   className,
   t,
@@ -72,69 +83,100 @@ export function RunbookActionList({
   // working fields, so a detached element takes those labels instead of the step.
   const [detachedHandle] = useState(() => document.createElement("span"));
 
+  const listRef = useRef<HTMLDivElement>(null);
+  const [newStepAt, setNewStepAt] = useState<number | null>(null);
+  const hasOpenStep = actions.some(isExpanded);
+  if (newStepAt !== null && hasOpenStep) setNewStepAt(null);
+
+  const startStepAt = (index: number) => {
+    if (onRequestAdd()) setNewStepAt(index);
+  };
+  const newStepCard = newStepAt !== null && (
+    <NewStepCard
+      index={newStepAt}
+      options={typeOptions}
+      plugins={plugins}
+      onChoose={(type) => {
+        setNewStepAt(null);
+        onAddActionAt(newStepAt, type);
+      }}
+      onCancel={() => {
+        setNewStepAt(null);
+        listRef.current?.focus({ preventScroll: true });
+      }}
+      t={t}
+    />
+  );
+
   return (
     <div
+      ref={listRef}
+      tabIndex={-1}
       data-tour="runbooks-actions-list"
-      className={cn("max-w-2xl", className)}
+      className={cn("max-w-2xl outline-none", className)}
     >
+      {actions.length === 0 && newStepAt === null && renderEmpty(() => { startStepAt(0); })}
       {actions.map((action, index) => {
         const expanded = isExpanded(action);
         const disabled = expanded || !canWrite;
 
         return (
-          <SortableItem
-            key={action.id}
-            id={action.id}
-            index={index}
-            disabled={disabled}
-            group="runbook-actions"
-            type="runbook-action"
-            accept="runbook-action"
-            handle={disabled ? detachedHandle : undefined}
-          >
-            {({ ref, isDragging, isDragSource, isDropTarget }) => (
-              <div
-                // A new element: dnd-kit never takes the drag labels off the old one.
-                key={String(expanded)}
-                ref={ref}
-                data-runbook-action-id={action.id}
-                className={cn(
-                  "transition-[padding,margin] duration-150 ease-out",
-                  index < actions.length - 1 && !(expanded && canWrite) && "pb-2",
-                  isDropTarget && !isDragSource && "py-5",
-                )}
-              >
-                {expanded && renderExpandedCard(action, index)}
-                {!expanded && renderCollapsedCard(action, index, { isDragging, isDragSource, isDropTarget })}
-                {expanded && canWrite && (
-                  <div className="flex py-3">
-                    <button
-                      type="button"
-                      data-tour="runbooks-add-action"
-                      // A press outside the step closes it, and the button would move away before the click.
-                      onMouseDown={(event) => { event.stopPropagation(); }}
-                      onClick={() => {
-                        onAddActionAt(index + 1);
-                      }}
-                      disabled={action.title.trim().length === 0}
-                      className={RUNBOOK_ADD_ACTION_BUTTON_CLASS}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      {t("runbooks.runbook.addActionHere")}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </SortableItem>
+          <Fragment key={action.id}>
+            {newStepAt === index && newStepCard}
+            <SortableItem
+              id={action.id}
+              index={index}
+              disabled={disabled}
+              group="runbook-actions"
+              type="runbook-action"
+              accept="runbook-action"
+              handle={disabled ? detachedHandle : undefined}
+            >
+              {({ ref, isDragging, isDragSource, isDropTarget }) => (
+                <div
+                  // A new element: dnd-kit never takes the drag labels off the old one.
+                  key={String(expanded)}
+                  ref={ref}
+                  data-runbook-action-id={action.id}
+                  className={cn(
+                    "transition-[padding,margin] duration-150 ease-out",
+                    (index < actions.length - 1 || newStepAt !== null) && !(expanded && canWrite) && "pb-2",
+                    isDropTarget && !isDragSource && "py-5",
+                  )}
+                >
+                  {expanded && renderExpandedCard(action, index)}
+                  {!expanded && renderCollapsedCard(action, index, { isDragging, isDragSource, isDropTarget })}
+                  {expanded && canWrite && (
+                    <div className="flex py-3">
+                      <button
+                        type="button"
+                        data-tour="runbooks-add-action"
+                        // A press outside the step closes it, and the button would move away before the click.
+                        onMouseDown={(event) => { event.stopPropagation(); }}
+                        onClick={() => {
+                          startStepAt(index + 1);
+                        }}
+                        disabled={action.title.trim().length === 0}
+                        className={RUNBOOK_ADD_ACTION_BUTTON_CLASS}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        {t("runbooks.runbook.addActionHere")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </SortableItem>
+          </Fragment>
         );
       })}
-      {canWrite && actions.length > 0 && !actions.some(isExpanded) && (
+      {newStepAt !== null && newStepAt >= actions.length && newStepCard}
+      {canWrite && actions.length > 0 && !hasOpenStep && newStepAt === null && (
         <div className="mt-3 flex">
           <button
             type="button"
             onClick={() => {
-              onAddActionAt(actions.length);
+              startStepAt(actions.length);
             }}
             className={RUNBOOK_ADD_ACTION_BUTTON_CLASS}
           >

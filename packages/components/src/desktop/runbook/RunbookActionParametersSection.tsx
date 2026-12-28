@@ -10,6 +10,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "../../ui/tooltip";
+import { cn } from "../../lib/utils";
+import { STEP_LINK_CLASS, STEP_ROW_CLASS } from "./RunbookActionFieldShared";
 import type { TranslationFn } from "./types";
 
 const SINCE_PLACEHOLDER = "{{since}}";
@@ -75,14 +77,12 @@ export function RunbookActionParametersSection({
   };
 
   return (
-    <>
+    <div className={cn(STEP_ROW_CLASS, "space-y-2")}>
       <div
         data-tour="runbook-create-parameters"
-        className="mb-1.5 flex items-center justify-between"
+        className="flex items-center justify-between gap-3"
       >
-        <label className="text-xs font-medium text-muted-foreground">
-          {t("runbooks.runbook.parameters")}
-        </label>
+        <span>{t("runbooks.runbook.parameters")}</span>
         <button
           type="button"
           onClick={() => {
@@ -91,7 +91,7 @@ export function RunbookActionParametersSection({
               createEmptyActionParameter(),
             ]);
           }}
-          className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+          className={STEP_LINK_CLASS}
         >
           {t("runbooks.runbook.addParameter")}
         </button>
@@ -99,7 +99,7 @@ export function RunbookActionParametersSection({
 
       {definedKeys.length > 0 && (
         <>
-          <p className="mb-2 text-xs text-muted-foreground/60">
+          <p className="text-xs text-muted-foreground/60">
             {t("runbooks.runbook.placeholdersForTarget", { target })}{" "}
             {definedKeys.map((key, index) => (
               <span key={`${key}:${String(index)}`}>
@@ -115,7 +115,7 @@ export function RunbookActionParametersSection({
           {globalVariables.length > 0 && (
             <p
               data-tour="runbook-create-global-reference"
-              className="mb-2 text-xs text-muted-foreground/60"
+              className="text-xs text-muted-foreground/60"
             >
               {t("runbooks.runbook.availableGlobals")}
               {globalVariables.slice(0, 6).map((globalVariable, index) => (
@@ -133,165 +133,163 @@ export function RunbookActionParametersSection({
         </>
       )}
 
-      <div className="space-y-2">
-        {parameters.length > 0 && (
-          <>
-            {parameters.map((parameter, parameterIndex) => {
-              let defaultValuePlaceholder = t("runbooks.runbook.eG1h");
-              if (parameter.secure === true) {
-                defaultValuePlaceholder = t(
-                  "runbooks.runbook.enteredAtRunTime",
-                );
-              }
+      {parameters.length > 0 && (
+        <>
+          {parameters.map((parameter, parameterIndex) => {
+            let defaultValuePlaceholder = t("runbooks.runbook.eG1h");
+            if (parameter.secure === true) {
+              defaultValuePlaceholder = t(
+                "runbooks.runbook.enteredAtRunTime",
+              );
+            }
 
-              return (
-                <div
-                  key={parameter.id}
-                  className="space-y-2 rounded-lg border border-border px-3 py-2.5"
-                >
-                  <div className="flex items-end gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
-                            {t("runbooks.runbook.key")}
-                          </label>
-                        </TooltipTrigger>
-                        <TooltipContent
-                          side="top"
-                          className="max-w-56 text-xs"
-                        >
-                          {t("runbooks.runbook.thePlaceholderNameUsedIn")}{" "}
-                          <code>{SINCE_PLACEHOLDER}</code>.
-                        </TooltipContent>
-                      </Tooltip>
-                      <input
-                        value={parameter.key}
-                        onChange={(event) => {
-                          patchParameter(parameterIndex, { key: event.target.value });
-                        }}
-                        placeholder={t("runbooks.runbook.eGSince")}
-                        className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 font-mono text-xs outline-none transition-colors focus:border-primary/50"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
-                            {t("runbooks.runbook.default")}
-                          </label>
-                        </TooltipTrigger>
-                        <TooltipContent
-                          side="top"
-                          className="max-w-56 text-xs"
-                        >
-                          {t(
-                            "runbooks.runbook.optionalFallbackValueInjectedAutomatically",
-                          )}
-                        </TooltipContent>
-                      </Tooltip>
-                      <input
-                        value={parameter.defaultValue ?? ""}
-                        onChange={(event) => {
-                          if (parameter.secure === true) {
-                            return;
-                          }
-
-                          patchParameter(parameterIndex, { defaultValue: event.target.value });
-                        }}
-                        disabled={parameter.secure === true}
-                        placeholder={defaultValuePlaceholder}
-                        className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs outline-none transition-colors focus:border-primary/50 disabled:cursor-not-allowed disabled:opacity-60"
-                      />
-                    </div>
-                    <div className="flex shrink-0 flex-col gap-1 pb-1.5">
-                      <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <input
-                          type="checkbox"
-                          checked={parameter.required !== false}
-                          onChange={(event) => {
-                            patchParameter(parameterIndex, { required: event.target.checked });
-                          }}
-                          className="size-3 rounded border-border"
-                        />
-                        {t("runbooks.runbook.required")}
-                      </label>
-                      <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <input
-                          type="checkbox"
-                          checked={parameter.secure === true}
-                          onChange={(event) => {
-                            const secure = event.target.checked;
-                            patchParameter(parameterIndex, { secure, defaultValue: secure ? undefined : parameter.defaultValue });
-                          }}
-                          className="size-3 rounded border-border"
-                        />
-                        {t("runbooks.runbook.secureValue")}
-                      </label>
-                      {(action.type === "shell" || takesRawValue({ type: action.type, parameters: [parameter] })) && (
-                        <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <input
-                            type="checkbox"
-                            checked={parameter.raw === true}
-                            onChange={(event) => {
-                              patchParameter(parameterIndex, { raw: event.target.checked });
-                            }}
-                            className="size-3 rounded border-border"
-                          />
-                          {t("runbooks.runbook.rawValue")}
-                        </label>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => { removeParameter(parameterIndex); }}
-                      className="shrink-0 pb-1.5 text-muted-foreground/40 transition-colors hover:text-destructive"
-                      title={t("runbooks.runbook.removeParameter")}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-                  {parameter.secure === true && (
-                    <p className="text-xs text-muted-foreground/60">
-                      {t("runbooks.runbook.secureValuesAreAvailableDuring")}
-                    </p>
-                  )}
-                  {takesRawValue({ type: action.type, parameters: [parameter] }) && (
-                    <p role="note" className="text-xs text-destructive">
-                      {t("runbooks.runbook.rawValuesCanRunAsCommands")}
-                    </p>
-                  )}
-                  <div>
+            return (
+              <div
+                key={parameter.id}
+                className="space-y-2 rounded-lg border border-border px-3 py-2.5"
+              >
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
-                          {t("runbooks.runbook.description")}
+                          {t("runbooks.runbook.key")}
                         </label>
                       </TooltipTrigger>
-                      <TooltipContent side="top" className="max-w-56 text-xs">
-                        {t("runbooks.runbook.explainWhatThisParameterMeans")}
+                      <TooltipContent
+                        side="top"
+                        className="max-w-56 text-xs"
+                      >
+                        {t("runbooks.runbook.thePlaceholderNameUsedIn")}{" "}
+                        <code>{SINCE_PLACEHOLDER}</code>.
                       </TooltipContent>
                     </Tooltip>
                     <input
-                      value={parameter.description ?? ""}
+                      value={parameter.key}
                       onChange={(event) => {
-                        patchParameter(parameterIndex, { description: event.target.value.length > 0 ? event.target.value : undefined });
+                        patchParameter(parameterIndex, { key: event.target.value });
                       }}
-                      placeholder={t("runbooks.runbook.explainWhatThisValueMeans")}
-                      className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs outline-none transition-colors focus:border-primary/50"
+                      placeholder={t("runbooks.runbook.eGSince")}
+                      className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 font-mono text-xs outline-none transition-colors focus:border-primary/50"
                     />
                   </div>
+                  <div className="min-w-0 flex-1">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
+                          {t("runbooks.runbook.default")}
+                        </label>
+                      </TooltipTrigger>
+                      <TooltipContent
+                        side="top"
+                        className="max-w-56 text-xs"
+                      >
+                        {t(
+                          "runbooks.runbook.optionalFallbackValueInjectedAutomatically",
+                        )}
+                      </TooltipContent>
+                    </Tooltip>
+                    <input
+                      value={parameter.defaultValue ?? ""}
+                      onChange={(event) => {
+                        if (parameter.secure === true) {
+                          return;
+                        }
+
+                        patchParameter(parameterIndex, { defaultValue: event.target.value });
+                      }}
+                      disabled={parameter.secure === true}
+                      placeholder={defaultValuePlaceholder}
+                      className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs outline-none transition-colors focus:border-primary/50 disabled:cursor-not-allowed disabled:opacity-60"
+                    />
+                  </div>
+                  <div className="flex shrink-0 flex-col gap-1 pb-1.5">
+                    <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={parameter.required !== false}
+                        onChange={(event) => {
+                          patchParameter(parameterIndex, { required: event.target.checked });
+                        }}
+                        className="size-3 rounded border-border"
+                      />
+                      {t("runbooks.runbook.required")}
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={parameter.secure === true}
+                        onChange={(event) => {
+                          const secure = event.target.checked;
+                          patchParameter(parameterIndex, { secure, defaultValue: secure ? undefined : parameter.defaultValue });
+                        }}
+                        className="size-3 rounded border-border"
+                      />
+                      {t("runbooks.runbook.secureValue")}
+                    </label>
+                    {(action.type === "shell" || takesRawValue({ type: action.type, parameters: [parameter] })) && (
+                      <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={parameter.raw === true}
+                          onChange={(event) => {
+                            patchParameter(parameterIndex, { raw: event.target.checked });
+                          }}
+                          className="size-3 rounded border-border"
+                        />
+                        {t("runbooks.runbook.rawValue")}
+                      </label>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { removeParameter(parameterIndex); }}
+                    className="shrink-0 pb-1.5 text-muted-foreground/40 transition-colors hover:text-destructive"
+                    title={t("runbooks.runbook.removeParameter")}
+                  >
+                    <Trash2 size={11} />
+                  </button>
                 </div>
-              );
-            })}
-            {parameterErrors.length > 0 && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                {parameterErrors.join(" ")}
+                {parameter.secure === true && (
+                  <p className="text-xs text-muted-foreground/60">
+                    {t("runbooks.runbook.secureValuesAreAvailableDuring")}
+                  </p>
+                )}
+                {takesRawValue({ type: action.type, parameters: [parameter] }) && (
+                  <p role="note" className="text-xs text-destructive">
+                    {t("runbooks.runbook.rawValuesCanRunAsCommands")}
+                  </p>
+                )}
+                <div>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
+                        {t("runbooks.runbook.description")}
+                      </label>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-56 text-xs">
+                      {t("runbooks.runbook.explainWhatThisParameterMeans")}
+                    </TooltipContent>
+                  </Tooltip>
+                  <input
+                    value={parameter.description ?? ""}
+                    onChange={(event) => {
+                      patchParameter(parameterIndex, { description: event.target.value.length > 0 ? event.target.value : undefined });
+                    }}
+                    placeholder={t("runbooks.runbook.explainWhatThisValueMeans")}
+                    className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs outline-none transition-colors focus:border-primary/50"
+                  />
+                </div>
               </div>
-            )}
-          </>
-        )}
-      </div>
-    </>
+            );
+          })}
+          {parameterErrors.length > 0 && (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              {parameterErrors.join(" ")}
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

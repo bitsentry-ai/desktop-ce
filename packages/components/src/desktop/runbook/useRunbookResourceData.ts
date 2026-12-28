@@ -153,15 +153,6 @@ export function useRunbookResourceData({
     return options;
   }, [selectableLlmProviders]);
 
-  const pluginOptions = useMemo(
-    () =>
-      pluginDescriptors.map((plugin) => ({
-        id: plugin.id,
-        label: plugin.name,
-      })),
-    [pluginDescriptors],
-  );
-
   const validPluginActionIdsByPluginId = useMemo(
     () =>
       new Map(
@@ -185,7 +176,6 @@ export function useRunbookResourceData({
     errorSourceCount: errorSources.length,
     validErrorSourceIds,
     pluginDescriptors,
-    pluginOptions,
     pluginsLoading,
     validPluginActionIdsByPluginId,
     llmProviderLabelsByKey,

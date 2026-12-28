@@ -75,7 +75,6 @@ type RunbookEditorViewProps = {
   errorSourceCount: number;
   validErrorSourceIds: Set<string>;
   pluginDescriptors: PluginDescriptor[];
-  pluginOptions: Array<{ id: string; label: string }>;
   pluginsLoading: boolean;
   validPluginActionIdsByPluginId: Map<string, Set<string>>;
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
@@ -86,7 +85,8 @@ type RunbookEditorViewProps = {
   onActionDragStart: () => void;
   onActionDragEnd: (event: DesktopDragEndEvent) => void;
   onActionCardClick: (actionId: string) => void;
-  onAddActionAt: (index: number) => void;
+  onAddActionAt: (index: number, type: RunbookActionType) => void;
+  onRequestAddAction: () => boolean;
   onDeleteAction: (actionId: string) => void;
   onLogFilterSampleChange: (actionId: string, value: string) => void;
   onSaveAction: (actionId: string) => void;
@@ -140,7 +140,6 @@ export function RunbookEditorView({
   errorSourceCount,
   validErrorSourceIds,
   pluginDescriptors,
-  pluginOptions,
   pluginsLoading,
   validPluginActionIdsByPluginId,
   llmProviderLabelsByKey,
@@ -152,6 +151,7 @@ export function RunbookEditorView({
   onActionDragEnd,
   onActionCardClick,
   onAddActionAt,
+  onRequestAddAction,
   onDeleteAction,
   onLogFilterSampleChange,
   onSaveAction,
@@ -173,6 +173,7 @@ export function RunbookEditorView({
   t,
 }: RunbookEditorViewProps) {
   const currentTimeoutMinutes = resolvedIdleTimeoutMinutes(runbook);
+  const typeOptions = ACTION_TYPES.map((type) => ({ type, label: t(ACTION_META[type].labelKey), icon: ACTION_META[type].icon }));
   const currentTimeoutLabel =
     idleTimeoutPresets.find((preset) => preset.value === currentTimeoutMinutes)
       ?.label ?? t("runbooks.runbooks.idleTimeoutMinutesShort", { count: currentTimeoutMinutes });
@@ -217,161 +218,156 @@ export function RunbookEditorView({
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
-        {runbook.actions.length === 0 && (
-          <RunbookEmptyState
-            icon={<BookOpen />}
-            title={t("runbooks.runbook.noActionsYetTitle")}
-            description={t("runbooks.runbook.noActionsYetDescription")}
-            actions={
-              <Button
-                type="button"
-                onClick={() => {
-                  onAddActionAt(0);
-                }}
-                className="max-sm:h-11"
-              >
-                <Plus aria-hidden="true" />
-                {t("runbooks.runbook.addFirstAction")}
-              </Button>
-            }
+        <DragDropProvider
+          onDragStart={onActionDragStart}
+          onDragEnd={onActionDragEnd}
+        >
+          <RunbookActionList
+            key={`${runbook.id}:${String(actionOrderRevision)}`}
+            className="max-w-[960px]"
+            actions={runbook.actions}
+            SortableItem={SortableItem}
+            isExpanded={(action) => expandedId === action.id}
+            renderExpandedCard={(action, index) => {
+              const {
+                canSaveAction,
+                headers,
+                httpBodyPlaceholder,
+                httpBodyValue,
+                isGetHttpMethod,
+                isMissingErrorSource,
+                llmProviderHint,
+                logFilterErrors,
+                logFilterPreview,
+                logFilterSample,
+                logFilterToggleText,
+                modelBorderClass,
+                parameterErrors,
+                parameters,
+                sourceHelpClass,
+                sourceHelpText,
+                sourcePlaceholderText,
+                sourceSelectClass,
+                sourceSelectValue,
+              } = getRunbookActionRenderState({
+                action,
+                modelDropdownOpen,
+                validErrorSourceIds,
+                validPluginActionIdsByPluginId,
+                llmModelOptions,
+                selectableLlmProviderCount,
+                llmProviderLabelsByKey,
+                errorSourcesLoading,
+                errorSourceCount,
+                logFilterSamples,
+                t,
+              });
+
+              return (
+                <RunbookExpandedActionCard
+                  action={action}
+                  index={index}
+                  expandedCardRef={expandedCardRef}
+                  typeOptions={typeOptions}
+                  actionMeta={ACTION_META}
+                  titlePlaceholder={getActionMeta(action.type).placeholderKey}
+                  canSaveAction={canSaveAction}
+                  headers={headers}
+                  httpMethods={["GET", "POST", "PUT", "PATCH", "DELETE"]}
+                  httpBodyPlaceholder={httpBodyPlaceholder}
+                  httpBodyValue={httpBodyValue}
+                  isGetHttpMethod={isGetHttpMethod}
+                  llmModelOptions={llmModelOptions}
+                  llmProviderHint={llmProviderHint}
+                  llmProviderLabelsByKey={llmProviderLabelsByKey}
+                  modelBorderClass={modelBorderClass}
+                  modelDropdownOpen={modelDropdownOpen}
+                  modelDropdownRef={modelDropdownRef}
+                  onModelDropdownOpenChange={onModelDropdownOpenChange}
+                  errorSourceOptions={errorSourceOptions}
+                  errorSourcesLoading={errorSourcesLoading}
+                  pluginDescriptors={pluginDescriptors}
+                  pluginsLoading={pluginsLoading}
+                  isMissingErrorSource={isMissingErrorSource}
+                  sourceHelpClass={sourceHelpClass}
+                  sourceHelpText={sourceHelpText}
+                  sourcePlaceholderText={sourcePlaceholderText}
+                  sourceSelectClass={sourceSelectClass}
+                  sourceSelectValue={sourceSelectValue}
+                  parameters={parameters}
+                  parameterErrors={parameterErrors}
+                  globalVariables={globalVariables}
+                  logFilterErrors={logFilterErrors}
+                  logFilterPreview={logFilterPreview}
+                  logFilterSample={logFilterSample}
+                  logFilterToggleText={logFilterToggleText}
+                  onCollapse={onCollapse}
+                  draftDirty={draftDirty}
+                  unsavedNudge={unsavedNudge}
+                  saving={savingStep}
+                  onDiscardDraft={onDiscardDraft}
+                  onActionChange={onUpdateActionDraft}
+                  onLogFilterSampleChange={(value) => {
+                    onLogFilterSampleChange(action.id, value);
+                  }}
+                  onDeleteAction={onDeleteAction}
+                  onSaveAction={onSaveAction}
+                  t={t}
+                />
+              );
+            }}
+            renderEmpty={(onAdd) => (
+              <RunbookEmptyState
+                icon={<BookOpen />}
+                title={t("runbooks.runbook.noActionsYetTitle")}
+                description={t("runbooks.runbook.noActionsYetDescription")}
+                actions={
+                  <Button type="button" onClick={onAdd} className="max-sm:h-11">
+                    <Plus aria-hidden="true" />
+                    {t("runbooks.runbook.addFirstAction")}
+                  </Button>
+                }
+              />
+            )}
+            renderCollapsedCard={(action, index, sortableApi) => {
+              const collapsedActionTitle = getRunbookCollapsedActionTitle(
+                action,
+                t,
+              );
+
+              return (
+                <RunbookCollapsedActionCard
+                  index={index}
+                  collapsedActionTitle={collapsedActionTitle}
+                  actionType={action.type}
+                  summary={actionSummary(
+                    action,
+                    errorSourceLabelsById,
+                    llmProviderLabelsByKey,
+                    pluginDescriptors,
+                    t,
+                  )}
+                  isDragging={sortableApi.isDragging}
+                  isDragSource={sortableApi.isDragSource}
+                  isDropTarget={sortableApi.isDropTarget}
+                  onClick={() => {
+                    onActionCardClick(action.id);
+                  }}
+                  onDelete={() => {
+                    onDeleteAction(action.id);
+                  }}
+                  deleteTitle={t("runbooks.runbook.deleteAction_2")}
+                  renderTypeBadge={renderActionTypeBadge}
+                />
+              );
+            }}
+            typeOptions={typeOptions}
+            plugins={pluginDescriptors}
+            onRequestAdd={onRequestAddAction}
+            onAddActionAt={onAddActionAt}
+            t={t}
           />
-        )}
-        {runbook.actions.length > 0 && (
-          <DragDropProvider
-            onDragStart={onActionDragStart}
-            onDragEnd={onActionDragEnd}
-          >
-            <RunbookActionList
-              key={actionOrderRevision}
-              className="max-w-[960px]"
-              actions={runbook.actions}
-              SortableItem={SortableItem}
-              isExpanded={(action) => expandedId === action.id}
-              renderExpandedCard={(action) => {
-                const {
-                  canSaveAction,
-                  headers,
-                  httpBodyPlaceholder,
-                  httpBodyValue,
-                  isGetHttpMethod,
-                  isMissingErrorSource,
-                  llmProviderHint,
-                  logFilterErrors,
-                  logFilterPreview,
-                  logFilterSample,
-                  logFilterToggleText,
-                  modelBorderClass,
-                  parameterErrors,
-                  parameters,
-                  sourceHelpClass,
-                  sourceHelpText,
-                  sourcePlaceholderText,
-                  sourceSelectClass,
-                  sourceSelectValue,
-                } = getRunbookActionRenderState({
-                  action,
-                  modelDropdownOpen,
-                  validErrorSourceIds,
-                  validPluginActionIdsByPluginId,
-                  llmModelOptions,
-                  selectableLlmProviderCount,
-                  llmProviderLabelsByKey,
-                  errorSourcesLoading,
-                  errorSourceCount,
-                  logFilterSamples,
-                  t,
-                });
-
-                return (
-                  <RunbookExpandedActionCard
-                    action={action}
-                    expandedCardRef={expandedCardRef}
-                    actionTypes={ACTION_TYPES}
-                    actionMeta={ACTION_META}
-                    titlePlaceholder={getActionMeta(action.type).placeholderKey}
-                    canSaveAction={canSaveAction}
-                    headers={headers}
-                    httpMethods={["GET", "POST", "PUT", "PATCH", "DELETE"]}
-                    httpBodyPlaceholder={httpBodyPlaceholder}
-                    httpBodyValue={httpBodyValue}
-                    isGetHttpMethod={isGetHttpMethod}
-                    llmModelOptions={llmModelOptions}
-                    llmProviderHint={llmProviderHint}
-                    llmProviderLabelsByKey={llmProviderLabelsByKey}
-                    modelBorderClass={modelBorderClass}
-                    modelDropdownOpen={modelDropdownOpen}
-                    modelDropdownRef={modelDropdownRef}
-                    onModelDropdownOpenChange={onModelDropdownOpenChange}
-                    errorSourceOptions={errorSourceOptions}
-                    errorSourcesLoading={errorSourcesLoading}
-                    pluginDescriptors={pluginDescriptors}
-                    pluginOptions={pluginOptions}
-                    pluginsLoading={pluginsLoading}
-                    isMissingErrorSource={isMissingErrorSource}
-                    sourceHelpClass={sourceHelpClass}
-                    sourceHelpText={sourceHelpText}
-                    sourcePlaceholderText={sourcePlaceholderText}
-                    sourceSelectClass={sourceSelectClass}
-                    sourceSelectValue={sourceSelectValue}
-                    parameters={parameters}
-                    parameterErrors={parameterErrors}
-                    globalVariables={globalVariables}
-                    logFilterErrors={logFilterErrors}
-                    logFilterPreview={logFilterPreview}
-                    logFilterSample={logFilterSample}
-                    logFilterToggleText={logFilterToggleText}
-                    onCollapse={onCollapse}
-                    draftDirty={draftDirty}
-                    unsavedNudge={unsavedNudge}
-                    saving={savingStep}
-                    onDiscardDraft={onDiscardDraft}
-                    onActionChange={onUpdateActionDraft}
-                    onLogFilterSampleChange={(value) => {
-                      onLogFilterSampleChange(action.id, value);
-                    }}
-                    onDeleteAction={onDeleteAction}
-                    onSaveAction={onSaveAction}
-                    t={t}
-                  />
-                );
-              }}
-              renderCollapsedCard={(action, index, sortableApi) => {
-                const collapsedActionTitle = getRunbookCollapsedActionTitle(
-                  action,
-                  t,
-                );
-
-                return (
-                  <RunbookCollapsedActionCard
-                    index={index}
-                    collapsedActionTitle={collapsedActionTitle}
-                    actionType={action.type}
-                    summary={actionSummary(
-                      action,
-                      errorSourceLabelsById,
-                      llmProviderLabelsByKey,
-                      pluginDescriptors,
-                      t,
-                    )}
-                    isDragging={sortableApi.isDragging}
-                    isDragSource={sortableApi.isDragSource}
-                    isDropTarget={sortableApi.isDropTarget}
-                    onClick={() => {
-                      onActionCardClick(action.id);
-                    }}
-                    onDelete={() => {
-                      onDeleteAction(action.id);
-                    }}
-                    deleteTitle={t("runbooks.runbook.deleteAction_2")}
-                    renderTypeBadge={renderActionTypeBadge}
-                  />
-                );
-              }}
-              onAddActionAt={onAddActionAt}
-              t={t}
-            />
-          </DragDropProvider>
-        )}
+        </DragDropProvider>
       </div>
       <RunbookRunDialog
         open={runDialogOpen}

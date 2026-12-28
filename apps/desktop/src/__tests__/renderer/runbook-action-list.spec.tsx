@@ -153,7 +153,6 @@ function DesktopDragRevalidationHarness() {
     errorSourceCount={0}
     validErrorSourceIds={new Set()}
     pluginDescriptors={[]}
-    pluginOptions={[]}
     pluginsLoading={false}
     validPluginActionIdsByPluginId={new Map()}
     llmProviderLabelsByKey={{}}
@@ -168,6 +167,7 @@ function DesktopDragRevalidationHarness() {
     }}
     onActionCardClick={flow.handleActionCardClick}
     onAddActionAt={flow.handleAddActionAt}
+    onRequestAddAction={flow.handleRequestAdd}
     onDeleteAction={() => undefined}
     onLogFilterSampleChange={flow.handleLogFilterSampleChange}
     onSaveAction={() => undefined}
@@ -219,6 +219,10 @@ describe("RunbookActionList render outcomes", () => {
             {action.title}
           </div>
         )}
+        renderEmpty={() => null}
+        typeOptions={[]}
+        plugins={[]}
+        onRequestAdd={() => true}
         onAddActionAt={() => undefined}
         t={(key) => Object.entries(translations).find(([name]) => name === key)?.[1] ?? key}
       />,
