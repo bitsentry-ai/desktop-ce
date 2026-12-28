@@ -19,6 +19,7 @@ import {
   normalizeRunbookIdleTimeout,
 } from '../runbooks/desktop-runbook.types'
 import { parseExecutionSnapshot } from '../runbooks/desktop-runbook-result.store'
+import { isTerminalExecutionStatus } from '../runbooks/execution/reducer'
 import { toStoredRunbookActionData } from '../runbooks/desktop-runbook.store'
 import { sealLogin, withoutLogins, type RunbookSecretVault } from '../runbooks/runbook-secrets'
 
@@ -207,12 +208,25 @@ interface DesktopStatePayload extends Partial<DesktopProductStateSnapshot> {
 const PHASE1_IMPORT_KEY = 'phase1.localstorage.bootstrap'
 const WINDOW_STORAGE_KEY = 'window-storage'
 const WINDOW_STORAGE_EMPTIED = 'bitsentry.windowStorageEmptied'
-const RUN_LIST_KEY = 'run-list'
+const RUN_LIST_KEY = 'run-list-v2'
 const RUN_LIST_BATCH = 50
-const savedRunListSchema = z.array(z.tuple([z.string(), z.object({
+const savedRunSchema = z.object({
+  id: z.string().min(1),
+  runbookId: z.string(),
+  runbookTitle: z.string(),
+  status: z.string(),
+  startedAt: z.string(),
+  executionId: z.string().optional(),
+  incidentThreadId: z.string().optional(),
+  completedAt: z.string().optional(),
+  stepCount: z.number().optional(),
+  completedStepCount: z.number().optional(),
+  latestStep: z.object({ order: z.number(), title: z.string(), status: z.string() }).optional(),
+})
+const savedRunListSchema = z.array(z.object({
   updatedAt: z.string(),
-  run: z.custom<RunListEntry>((run) => normalizeResult(run) !== null),
-})])).catch([])
+  run: z.custom<RunListEntry>((run) => savedRunSchema.safeParse(run).success),
+})).catch([])
 
 function parseTimestamp(value: unknown): number | undefined {
   if (value instanceof Date) return value.getTime()
@@ -733,7 +747,7 @@ function normalizeIncidentRow(rawIncident: unknown): IncidentThreadRecord {
 
 /** Reads a run's row as the run list shows it. The run's snapshot, when it has one, knows its status and steps best. */
 function toRunListEntry(row: DesktopStateRow): RunListEntry | null {
-  const result = normalizeResult({ ...row, runbookContextJson: undefined })
+  const result = normalizeResult({ ...row, runbookContextJson: undefined, prompt: undefined })
   const execution = parseExecutionSnapshot(asString(row.executionSnapshotJson))
   if (result === null || execution === null) return result
   const { status, completedAt, completionReason, idleTimeoutMinutes, triggerContext, steps } = execution
@@ -1136,8 +1150,9 @@ class DesktopStateStore {
   }
 
   /**
-   * All runs without their transcripts, newest first. Only a row that changed since the last start is read in full,
-   * because a transcript can be megabytes. The rest comes from the list that the last start saved.
+   * All runs without their transcripts, newest first. Only an unfinished run, or a row that changed since the last start,
+   * is read in full, because a transcript can be megabytes. The rest comes from the list that the last start saved. No
+   * list is saved until the logins in the history are sealed, so that it cannot keep a copy of one.
    */
   private async readRunList(): Promise<RunListEntry[]> {
     const rows = await this.db.$queryRawUnsafe<{ id: string; updatedAt: string }>(
@@ -1145,39 +1160,42 @@ class DesktopStateStore {
     )
     const where = { key: RUN_LIST_KEY }
     const saved = await this.db.legacyImportLedger.findUnique({ where })
-    const known = new Map(savedRunListSchema.parse(safeJsonParse(saved?.payloadJson, [])))
-    const changed = new Map(rows.filter(({ id, updatedAt }) => known.get(id)?.updatedAt !== updatedAt).map(({ id, updatedAt }) => [id, updatedAt]))
-    const changedIds = [...changed.keys()]
-    for (let start = 0; start < changedIds.length; start += RUN_LIST_BATCH) {
-      const ids = changedIds.slice(start, start + RUN_LIST_BATCH)
-      for (const row of await this.db.investigationSession.findMany({ where: { id: { in: ids } } })) {
-        const run = toRunListEntry(row)
-        if (run !== null) known.set(run.id, { updatedAt: changed.get(run.id) ?? '', run })
-      }
-    }
-    const list = rows.flatMap(({ id }) => {
+    const known = new Map(savedRunListSchema.parse(safeJsonParse(saved?.payloadJson, [])).map((entry) => [entry.run.id, entry]))
+    const isCurrent = ({ id, updatedAt }: { id: string; updatedAt: string }) => {
       const entry = known.get(id)
-      return entry === undefined ? [] : [[id, entry] as const]
-    })
-    if (changed.size > 0) {
+      return entry?.updatedAt === updatedAt && isTerminalExecutionStatus(entry.run.status)
+    }
+    const changed = new Map(rows.filter((row) => !isCurrent(row)).map(({ id, updatedAt }) => [id, updatedAt]))
+    for await (const row of this.readRuns([...changed.keys()])) {
+      const run = toRunListEntry(row)
+      if (run !== null) known.set(run.id, { updatedAt: changed.get(run.id) ?? '', run })
+    }
+    const list = rows.flatMap(({ id }) => known.get(id) ?? [])
+    const loginsAreSealed = this.db.clearWindowStorage !== undefined
+    if (loginsAreSealed && (changed.size > 0 || list.length < known.size)) {
       const row = { ...where, importedAt: new Date().toISOString(), payloadJson: JSON.stringify(list) }
       try {
-        await this.db.legacyImportLedger.upsert({ where, update: row, create: row })
-        // Without it, SQLite reads past every transcript to find "updatedAt".
         await this.db.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "InvestigationSession_run_list_idx" ON "InvestigationSession"("startedAt" DESC, "id", "updatedAt")')
+        await this.db.legacyImportLedger.upsert({ where, update: row, create: row })
       } catch (error) {
         console.warn('[desktop-state] run list not saved, so the next start reads these runs again:', error)
       }
     }
-    return list.map(([, { run }]) => run)
+    return list.map(({ run }) => run)
+  }
+
+  private async *readRuns(ids: string[]): AsyncGenerator<DesktopStateRow> {
+    for (let start = 0; start < ids.length; start += RUN_LIST_BATCH) {
+      yield* await this.db.investigationSession.findMany({ where: { id: { in: ids.slice(start, start + RUN_LIST_BATCH) } } })
+    }
   }
 
   /** The window asks for a transcript by execution id. Old imported runs can lack a usable one, so theirs are sent along. */
   private async readUnaddressableTraces(runs: RunListEntry[]): Promise<DesktopStartSnapshot['resultTraces']> {
     const ids = runs.filter((run) => !z.uuidv4().safeParse(run.executionId).success).map((run) => run.id)
-    if (ids.length === 0) return {}
-    const rows = await this.db.investigationSession.findMany({ where: { id: { in: ids } } })
-    return Object.fromEntries(rows.map((row) => [asString(row.id), { execution: parseExecutionSnapshot(asString(row.executionSnapshotJson)) }]))
+    const traces: DesktopStartSnapshot['resultTraces'] = {}
+    for await (const row of this.readRuns(ids)) traces[asString(row.id)] = { execution: parseExecutionSnapshot(asString(row.executionSnapshotJson)) }
+    return traces
   }
 }
 

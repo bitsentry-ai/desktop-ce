@@ -15,7 +15,7 @@ import { safeJsonParse } from '@bitsentry-ce/core/shared/values'
 /** Text that an older version could have copied a step login into. */
 const HISTORY_TABLES = [
   'InvestigationSession', 'InvestigationTraceEntry', 'InvestigationToolRun', 'InvestigationReport',
-  'IncidentThread', 'IncidentMessage', 'AgentQueuedMessage', 'LegacyImportLedger',
+  'IncidentThread', 'IncidentMessage', 'AgentQueuedMessage',
 ]
 const NEWER_VERSION =
   'This BitSentry profile was updated by a newer version. Nothing was changed. Install the latest BitSentry to open it.'
@@ -107,11 +107,12 @@ async function refuseOlderVersions(client: DbClient): Promise<void> {
 
 /**
  * Seals the runbook logins and secret variables of a database from before they were sealed, and takes the logins out of
- * its history. All of it is one transaction: a crash leaves the old data, and running it again changes nothing more.
+ * its history. The saved run list copies that history, so it is removed and the next start builds it again. All of it is one transaction: a crash leaves the old data, and running it again changes nothing more.
  */
 export async function sealStoredRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await client.$transaction(async () => {
     await redactHistory(client, await sealSecrets(client, vault))
+    if ((await textColumns(client, 'LegacyImportLedger')).length > 0) await client.$executeRawUnsafe(`DELETE FROM "LegacyImportLedger" WHERE "key" LIKE 'run-list%'`)
     if ((await textColumns(client, '_MigrationLedger')).length > 0) await refuseOlderVersions(client)
   })
 }

@@ -32,6 +32,7 @@ import { detectRunOutputFormat, parseJsonContainer, type JsonContainer } from ".
 import { readableKey } from "../runbook/recordTable";
 import { ExecutionErrorBanner } from "../runbook/results/ResultsStates";
 import type {
+  BitsentryServicePorts,
   RunbookActionType,
   RunbookAuthoringProposalKind,
   RunbookAuthoringProposalReview,
@@ -41,6 +42,7 @@ import type {
   RunbookParameterValues,
 } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
+import { getDesktopApi } from "../services/desktop-api";
 import { loadNamespaces, useTranslation } from "@bitsentry-ce/i18n";
 import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "./RunbookProposalArtifact";
@@ -117,8 +119,7 @@ const EXECUTION_STATUSES = new Set<string>([
   "failed",
   "cancelled",
 ]);
-// The app refuses more than 240 transcripts a minute, so an incident with hundreds of runs must not ask for all of them.
-const MAX_LOADED_TRANSCRIPTS = 20;
+const MAX_LOADED_DESKTOP_TRANSCRIPTS = 20;
 const RUNBOOK_TOOL_NAMES = new Set(["execute_runbook", "continue_diagnosis_runbook", "get_runbook_execution"]);
 
 const ACTION_ICONS: Partial<Record<RunbookActionType, LucideIcon>> = {
@@ -665,7 +666,6 @@ function mergeStoredResultsIntoReferences(
     const key = adopted?.key ?? `result:${result.id}`;
     const previous = adopted ?? merged.get(key);
     const snapshot = previous?.snapshot ?? null;
-    // The chat can hold the snapshot of a run from before it finished.
     const isOutdated = snapshot !== null && !isFinishedStatus(snapshot.status) && isFinishedStatus(result.status);
     merged.set(key, {
       key,
@@ -950,6 +950,15 @@ function reconcileProposalSelection(proposals: RunbookAuthoringProposalReview[],
   if (viewingHistory) setViewingHistory(false);
 }
 
+async function loadTranscript(runbooks: BitsentryServicePorts["runbooks"], id: string) {
+  try {
+    return await runbooks.getExecution(id);
+  } catch (error) {
+    await loadNamespaces(["runbooks"]).catch(() => undefined);
+    throw error;
+  }
+}
+
 export function useRunbookResults({
   messages,
   incidentId,
@@ -1011,19 +1020,19 @@ export function useRunbookResults({
     [incidentStoredResults, messages],
   );
 
+  const hasRunList = getDesktopApi() !== undefined;
   const trackedExecutionIds = useMemo(() => {
     const ids = new Set<string>();
     const isSelected = (reference: IncidentArtifactReference) => reference.key === selectedKey;
     for (const reference of [...references.filter(isSelected), ...references]) {
       const storedResult = findStoredResult(reference, incidentStoredResults);
-      // The run list already has all that the row of a finished run shows.
       const isListed = storedResult?.stepCount !== undefined && isFinishedStatus(storedResult.status);
       if (isListed && !isSelected(reference)) continue;
       if (isUuid(reference.executionId)) ids.add(reference.executionId);
       if (isUuid(storedResult?.executionId)) ids.add(storedResult.executionId);
     }
-    return [...ids].slice(0, MAX_LOADED_TRANSCRIPTS);
-  }, [incidentStoredResults, references, selectedKey]);
+    return hasRunList ? [...ids].slice(0, MAX_LOADED_DESKTOP_TRANSCRIPTS) : [...ids];
+  }, [hasRunList, incidentStoredResults, references, selectedKey]);
 
   const inlineExecutionMap = useMemo(
     () => new Map<string, RunbookExecutionRecord>(
@@ -1041,9 +1050,8 @@ export function useRunbookResults({
   const { executionMap, loads } = useQueries({
     queries: trackedExecutionIds.map((id) => ({
       queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", id],
-      // The reason of a failed load is shown with a text of this namespace.
-      queryFn: () => runbooks.getExecution(id).finally(() => loadNamespaces(["runbooks"])),
-      retry: false,
+      queryFn: () => loadTranscript(runbooks, id),
+      ...(hasRunList && { retry: false }),
       enabled: Boolean(runbooks),
       staleTime: (query: { state: { data?: RunbookExecutionRecord | null } }) => {
         const record = query.state.data;
@@ -1052,7 +1060,7 @@ export function useRunbookResults({
       },
     })),
     combine: (results) => ({
-      executionMap: results.flatMap(({ data }) => (data ? [[data.executionId, data] as const] : [])),
+      executionMap: results.flatMap(({ data }, index) => (data ? [[trackedExecutionIds[index], data] as const] : [])),
       loads: results.map(({ error, isPending, refetch }): TranscriptLoad => ({ error, isPending, refetch })),
     }),
   });

@@ -13,6 +13,7 @@ const empty = { runbooks: [], results: [] };
 it("keeps the run list right on later starts, also from a broken saved list, with the transcript of a run that has no execution id", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "run-list-"));
   const db = new DbClient({ datasources: { db: { url: `file:${path.join(directory, "profile.db")}` } } });
+  db.clearWindowStorage = () => Promise.resolve();
   await db.$executeRawUnsafe(`
     CREATE TABLE "LegacyImportLedger" ("key" TEXT PRIMARY KEY, "importedAt" TEXT, "payloadJson" TEXT);
     CREATE TABLE "Runbook" ("id" TEXT PRIMARY KEY, "title" TEXT, "description" TEXT, "idleTimeout" INTEGER, "revisionNumber" INTEGER,
@@ -46,7 +47,7 @@ it("keeps the run list right on later starts, also from a broken saved list, wit
     expect(Object.keys(resultTraces)).toEqual(["imported"]);
     expect(resultTraces.imported.execution?.steps[0]?.output).toBe("output of imported");
 
-    await db.$executeRawUnsafe(`UPDATE "LegacyImportLedger" SET "payloadJson" = '{}' WHERE "key" = 'run-list'`);
+    await db.$executeRawUnsafe(`UPDATE "LegacyImportLedger" SET "payloadJson" = '{}' WHERE "key" LIKE 'run-list%'`);
     expect((await start()).results).toEqual(results);
   } finally {
     await db.$disconnect();
