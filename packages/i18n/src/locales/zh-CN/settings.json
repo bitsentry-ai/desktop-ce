@@ -258,9 +258,9 @@
   "settings.integrationConnections.noConnections": "暂无连接。",
   "settings.integrationConnections.addHeading": "添加连接",
   "settings.integrationConnections.editHeading": "编辑连接",
-  "settings.integrationConnections.credentialHint": "保存时不会测试。将凭据留空即可保留原值。",
+  "settings.integrationConnections.credentialHint": "保存时不会测试。",
+  "settings.integrationConnections.keepCredentialHint": "将凭据留空即可保留原值。",
   "settings.integrationConnections.advanced": "高级",
-  "settings.globalVariables.emptyDescription": "添加变量，即可在任意运行手册中复用某个值或密钥。",
   "settings.pluginsEmpty.hint": "请安装或启用一个声明了错误来源的代码插件。",
   "settings.sectionNav.label": "分区",
   "settings.pluginsEmpty.availableSources": "可用的插件数据源：{{sources}}。"

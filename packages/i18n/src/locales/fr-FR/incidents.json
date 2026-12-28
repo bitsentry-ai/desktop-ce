@@ -170,7 +170,6 @@
   "incidents.artifactsPanel.needsYouTitle": "À votre attention",
   "incidents.artifactsPanel.review": "Examiner",
   "incidents.artifactsPanel.viewRun": "Afficher",
-  "incidents.artifactsPanel.pendingApproval": "En attente de validation",
   "incidents.artifactsPanel.empty": "Rien pour le moment.",
   "incidents.artifactsPanel.runSavedRunbook": "Exécuter un runbook enregistré",
   "incidents.artifactsPanel.eventId": "ID d’événement",

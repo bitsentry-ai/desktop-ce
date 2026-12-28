@@ -170,7 +170,6 @@
   "incidents.artifactsPanel.needsYouTitle": "Perlu tindakan Anda",
   "incidents.artifactsPanel.review": "Tinjau",
   "incidents.artifactsPanel.viewRun": "Lihat",
-  "incidents.artifactsPanel.pendingApproval": "Menunggu persetujuan",
   "incidents.artifactsPanel.empty": "Belum ada apa pun di sini.",
   "incidents.artifactsPanel.runSavedRunbook": "Jalankan runbook tersimpan",
   "incidents.artifactsPanel.eventId": "ID peristiwa",

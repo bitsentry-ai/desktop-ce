@@ -258,9 +258,9 @@
   "settings.integrationConnections.noConnections": "Aucune connexion pour l’instant.",
   "settings.integrationConnections.addHeading": "Ajouter une connexion",
   "settings.integrationConnections.editHeading": "Modifier la connexion",
-  "settings.integrationConnections.credentialHint": "Non testé à l’enregistrement. Laissez un identifiant vide pour le conserver.",
+  "settings.integrationConnections.credentialHint": "Non testé à l’enregistrement.",
+  "settings.integrationConnections.keepCredentialHint": "Laissez un identifiant vide pour le conserver.",
   "settings.integrationConnections.advanced": "Avancé",
-  "settings.globalVariables.emptyDescription": "Ajoutez une variable pour réutiliser une valeur ou un secret dans n’importe quel runbook.",
   "settings.pluginsEmpty.hint": "Installez ou activez un plugin de code qui déclare une source d’erreurs.",
   "settings.sectionNav.label": "Section",
   "settings.pluginsEmpty.availableSources": "Sources disponibles via des plugins : {{sources}}."

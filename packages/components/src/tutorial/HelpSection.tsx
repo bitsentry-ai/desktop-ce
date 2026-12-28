@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from "react";
-import { Check } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import { getTours, tourIdSchema, type TourDefinition, type TourId } from "./tour-definitions";
 import {
   completedTourIds,
@@ -35,7 +35,7 @@ const TourRow: React.FC<TourRowProps> = ({ tour, completed, navigate }) => {
         type="button"
         onClick={handleClick}
         aria-label={`${t(completed ? "common.helpSection.replay" : "common.helpSection.start")}: ${tour.label}`}
-        className="flex min-h-11 w-full items-center gap-4 px-4 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+        className="flex min-h-11 w-full items-center gap-4 px-6 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
       >
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-foreground">{tour.label}</span>
@@ -49,6 +49,7 @@ const TourRow: React.FC<TourRowProps> = ({ tour, completed, navigate }) => {
             {t("common.helpSection.done")}
           </span>
         )}
+        <Play size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
       </button>
     </li>
   );

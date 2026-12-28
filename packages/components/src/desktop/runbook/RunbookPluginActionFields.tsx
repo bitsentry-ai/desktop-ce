@@ -1,8 +1,9 @@
 import type { JsonObject, JsonValue } from '../../json.types'
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import type { PluginActionDefinition, PluginFieldDefinition } from "../../services";
 import type { RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
+import { StepDisclosure } from "./StepDisclosure";
 
 type RunbookPluginActionFieldsProps = Pick<
   RunbookActionTypeFieldsProps,
@@ -11,7 +12,8 @@ type RunbookPluginActionFieldsProps = Pick<
 
 const FIELD_INPUT_CLASS =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50";
-const LABEL_CLASS = "block text-xs font-medium text-muted-foreground/60";
+const LABEL_CLASS = "block text-xs font-medium text-muted-foreground";
+const GROUP_HEADING_CLASS = "text-sm font-medium text-foreground";
 const DEFAULT_REQUIRED_VALUE = new Map<string, JsonValue>([
   ["number", 0],
   ["boolean", false],
@@ -44,6 +46,18 @@ function parseJsonObject(raw: string | undefined): ParsedJsonObject {
   } catch {
     return { value: null, error: true };
   }
+}
+
+function hasOnlyBlankFields(fields: PluginFieldDefinition[], rawJson: string | undefined): boolean {
+  const { value } = parseJsonObject(rawJson);
+  if (value === null) return false;
+  return Object.entries(value).every(([key, item]) => {
+    if (item === "") return true;
+    const field = fields.find((candidate) => candidate.key === key);
+    if (field === undefined) return false;
+    const blank = field.defaultValue ?? DEFAULT_REQUIRED_VALUE.get(field.type);
+    return JSON.stringify(item) === JSON.stringify(blank);
+  });
 }
 
 function serializeJsonObject(value: JsonObject): string | undefined {
@@ -128,6 +142,7 @@ function structuredFieldFormatHelp(
 
 function StructuredFieldInput({
   field,
+  description,
   fieldValue,
   inputId,
   parsedValue,
@@ -135,6 +150,7 @@ function StructuredFieldInput({
   onJsonChange,
 }: {
   field: PluginFieldDefinition;
+  description: string | undefined;
   fieldValue: string;
   inputId: string;
   parsedValue: JsonObject | null;
@@ -176,7 +192,7 @@ function StructuredFieldInput({
     );
   }
   if (field.type === "string_array" || field.type === "json") {
-    const placeholder = field.placeholder ?? (field.type === "string_array" ? "value-a\nvalue-b" : "{}");
+    const placeholder = field.placeholder ?? description ?? (field.type === "string_array" ? "value-a\nvalue-b" : "{}");
     return (
       <textarea
         id={inputId}
@@ -191,7 +207,7 @@ function StructuredFieldInput({
   }
   // A saved secret shows as an empty field with dots, so that typing replaces it and never adds to it.
   const savedSecret = fieldValue.startsWith("keyring:v1:");
-  const example = field.placeholder ?? (field.type === "number" ? "0" : undefined);
+  const example = field.placeholder ?? description ?? (field.type === "number" ? "0" : undefined);
   let inputType = "text";
   if (field.secret === true) inputType = "password";
   else if (field.type === "number") inputType = "number";
@@ -219,6 +235,7 @@ function PluginJsonSection({
   pluginId,
   template,
   footer,
+  collapsible = false,
   t,
   onJsonChange,
 }: {
@@ -231,15 +248,14 @@ function PluginJsonSection({
   pluginId: string;
   template: string | undefined;
   footer?: ReactNode;
+  collapsible?: boolean;
   t: RunbookPluginActionFieldsProps["t"];
   onJsonChange: (nextValue: string | undefined) => void;
 }) {
   const parsed = fields.length > 0 ? parseJsonObject(jsonValue) : null;
-  const [jsonOpen, setJsonOpen] = useState(parsed?.error ?? (jsonValue ?? "").length > 0);
 
-  return (
-    <div className="space-y-3">
-      <p className={LABEL_CLASS}>{fieldsLabel}</p>
+  const content = (
+    <>
       {parsed?.error === true && (
         <p className="text-xs text-foreground">{t("runbooks.runbook.pluginStructuredFieldsInvalidJson")}</p>
       )}
@@ -247,12 +263,13 @@ function PluginJsonSection({
         const inputId = `plugin-structured-${fieldsLabel}-${field.key}`;
         const fieldText = (part: "label" | "description", defaultValue: string) =>
           pluginId.length === 0 ? defaultValue : t(`common.dataSourceFields.${pluginId}.${field.key}.${part}`, { defaultValue });
+        const description = field.description === undefined ? undefined : fieldText("description", field.description);
         const formatHelp = structuredFieldFormatHelp(field, t);
         return (
           <div key={field.key} className="space-y-1.5">
             <label
               htmlFor={inputId}
-              title={field.description === undefined ? undefined : fieldText("description", field.description)}
+              title={description}
               className={LABEL_CLASS}
             >
               {fieldText("label", field.label)}
@@ -260,6 +277,7 @@ function PluginJsonSection({
             </label>
             <StructuredFieldInput
               field={field}
+              description={description}
               fieldValue={parsed.value === null ? "" : readStructuredFieldStringValue(parsed.value, field)}
               inputId={inputId}
               parsedValue={parsed.value}
@@ -271,10 +289,11 @@ function PluginJsonSection({
         );
       })}
       {footer}
-      <details open={jsonOpen} onToggle={(event) => { setJsonOpen(event.currentTarget.open); }}>
-        <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-          {t("runbooks.runbook.editAsJson")}
-        </summary>
+      <StepDisclosure
+        label={jsonLabel}
+        labelClassName="text-xs font-medium text-muted-foreground hover:text-foreground"
+        initiallyOpen={parsed?.error ?? (jsonValue ?? "").length > 0}
+      >
         <textarea
           aria-label={jsonLabel}
           value={jsonValue ?? ""}
@@ -295,7 +314,21 @@ function PluginJsonSection({
             </button>
           )}
         </div>
-      </details>
+      </StepDisclosure>
+    </>
+  );
+
+  if (collapsible) {
+    return (
+      <StepDisclosure label={fieldsLabel} labelClassName={GROUP_HEADING_CLASS} initiallyOpen={!hasOnlyBlankFields(fields, jsonValue)}>
+        <div className="mt-3 space-y-3">{content}</div>
+      </StepDisclosure>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <p className={GROUP_HEADING_CLASS}>{fieldsLabel}</p>
+      {content}
     </div>
   );
 }
@@ -324,6 +357,10 @@ export function RunbookPluginActionFields({
   const selectedAction = pluginActions.find((pluginAction) => pluginAction.id === action.pluginActionId);
   const authFields = selectedPlugin?.auth.fields ?? [];
   const inputFields = selectedAction?.fields ?? [];
+
+  const authNotes: string[] = [];
+  if (authFields.length > 0) authNotes.push(t("runbooks.runbook.savedPluginAuthMergedAtExecution"));
+  if (action.pluginAuth?.includes("keyring:v1:") === true) authNotes.push(t("runbooks.runbook.savedSecretHelp"));
 
   let pluginPlaceholder = t("runbooks.runbook.selectAPlugin");
   if (pluginsLoading) pluginPlaceholder = t("runbooks.runbook.loadingPlugins");
@@ -407,7 +444,8 @@ export function RunbookPluginActionFields({
 
       {(selectedPlugin !== undefined || action.pluginAuth !== undefined) && (
         <PluginJsonSection
-          key={`auth:${action.pluginId ?? ""}`}
+          key={`auth:${selectedPlugin?.id ?? ""}`}
+          collapsible
           fields={authFields}
           jsonValue={action.pluginAuth}
           fieldsLabel={t("runbooks.runbook.pluginAuthFields")}
@@ -418,12 +456,7 @@ export function RunbookPluginActionFields({
           template={buildFieldTemplateJson(authFields)}
           t={t}
           onJsonChange={(nextValue) => { onActionChange({ ...action, pluginAuth: nextValue }); }}
-          footer={
-            <p className="text-xs text-muted-foreground/60">
-              {authFields.length > 0 && t("runbooks.runbook.savedPluginAuthMergedAtExecution")}{" "}
-              {action.pluginAuth?.includes("keyring:v1:") === true && t("runbooks.runbook.savedSecretHelp")}
-            </p>
-          }
+          footer={authNotes.length > 0 && <p className="text-xs text-muted-foreground">{authNotes.join(" ")}</p>}
         />
       )}
 

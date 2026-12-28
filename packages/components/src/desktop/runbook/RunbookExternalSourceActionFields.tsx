@@ -37,7 +37,7 @@ export function RunbookExternalSourceActionFields({
   return (
     <div className="space-y-3">
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.externalSource")}
         </label>
         <select
@@ -82,7 +82,7 @@ export function RunbookExternalSourceActionFields({
         </p>
       </div>
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
           {t(actionMeta.external_source.fieldLabelKey)}
         </label>
         <input

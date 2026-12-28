@@ -156,7 +156,6 @@ export default function IncidentArtifactsDrawer({
                 subtitle={[
                   t(draft.kind === "create_new_runbook" ? "common.incidentArtifactsRail.proposal.newRunbook" : "common.incidentArtifactsRail.proposal.runbookUpdate"),
                   t("common.incidentArtifactsRail.proposal.versionOption", { version: draft.version }),
-                  t("incidents.artifactsPanel.pendingApproval"),
                 ].join(" · ")}
               />
             ))}

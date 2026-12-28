@@ -70,17 +70,15 @@ function ResultRow({
         className="flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left focus-visible:outline-none"
       >
         <RunStatusGlyph status={result.status} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium text-foreground">
-            {markHiddenCharacters(result.runbookTitle)}
-          </div>
-          {duration !== null && (
-            <div className="mt-0.5 truncate text-[13px] text-muted-foreground">
-              {formatRunDuration(duration, t)}
-            </div>
-          )}
+        <div className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {markHiddenCharacters(result.runbookTitle)}
         </div>
         <ResultStatus status={result.status} />
+        {duration !== null && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {formatRunDuration(duration, t)}
+          </span>
+        )}
         <ResultStartedAt formatDateTime={formatDateTime} result={result} />
       </button>
     </div>

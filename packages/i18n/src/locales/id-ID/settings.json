@@ -258,9 +258,9 @@
   "settings.integrationConnections.noConnections": "Belum ada koneksi.",
   "settings.integrationConnections.addHeading": "Tambahkan koneksi",
   "settings.integrationConnections.editHeading": "Edit koneksi",
-  "settings.integrationConnections.credentialHint": "Tidak diuji saat disimpan. Kosongkan kredensial untuk mempertahankannya.",
+  "settings.integrationConnections.credentialHint": "Tidak diuji saat disimpan.",
+  "settings.integrationConnections.keepCredentialHint": "Kosongkan kredensial untuk mempertahankannya.",
   "settings.integrationConnections.advanced": "Lanjutan",
-  "settings.globalVariables.emptyDescription": "Tambahkan variabel untuk memakai ulang nilai atau rahasia di runbook mana pun.",
   "settings.pluginsEmpty.hint": "Pasang atau aktifkan plugin kode yang mendeklarasikan sumber error.",
   "settings.sectionNav.label": "Bagian",
   "settings.pluginsEmpty.availableSources": "Sumber berbasis plugin yang tersedia: {{sources}}."

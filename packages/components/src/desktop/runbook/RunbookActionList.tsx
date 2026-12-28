@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import { ArrowDown, Plus } from "../../icons";
+import { Plus } from "../../icons";
 import { cn } from "../../lib/utils";
 import type { RunbookActionRecord } from "../../services";
 import { useRunbookPermissions } from "../../services/context";
@@ -93,8 +93,6 @@ export function RunbookActionList({
             handle={disabled ? detachedHandle : undefined}
           >
             {({ ref, isDragging, isDragSource, isDropTarget }) => (
-              // The connector arrow lives inside the sortable element so it moves with its card while dnd-kit reorders
-              // the DOM; a sibling connector would be left behind mid-drag and cards would pile up between stale arrows.
               <div
                 // A new element: dnd-kit never takes the drag labels off the old one.
                 key={String(expanded)}
@@ -102,6 +100,7 @@ export function RunbookActionList({
                 data-runbook-action-id={action.id}
                 className={cn(
                   "transition-[padding,margin] duration-150 ease-out",
+                  index < actions.length - 1 && !(expanded && canWrite) && "pb-2",
                   isDropTarget && !isDragSource && "py-5",
                 )}
               >
@@ -123,17 +122,6 @@ export function RunbookActionList({
                       <Plus size={14} aria-hidden="true" />
                       {t("runbooks.runbook.addActionHere")}
                     </button>
-                  </div>
-                )}
-                {!expanded && index < actions.length - 1 && (
-                  <div
-                    aria-hidden="true"
-                    className={cn(
-                      "pointer-events-none flex h-7 items-center justify-center text-muted-foreground/50",
-                      (isDragSource || isDragging) && "opacity-0",
-                    )}
-                  >
-                    <ArrowDown size={15} strokeWidth={1.8} />
                   </div>
                 )}
               </div>

@@ -170,7 +170,6 @@
   "incidents.artifactsPanel.needsYouTitle": "Needs you",
   "incidents.artifactsPanel.review": "Review",
   "incidents.artifactsPanel.viewRun": "View",
-  "incidents.artifactsPanel.pendingApproval": "Pending approval",
   "incidents.artifactsPanel.empty": "Nothing here yet.",
   "incidents.artifactsPanel.runSavedRunbook": "Run a saved runbook",
   "incidents.artifactsPanel.eventId": "Event ID",

@@ -80,7 +80,7 @@ export function RunbookActionParametersSection({
         data-tour="runbook-create-parameters"
         className="mb-1.5 flex items-center justify-between"
       >
-        <label className="text-xs font-medium text-muted-foreground/60">
+        <label className="text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.parameters")}
         </label>
         <button

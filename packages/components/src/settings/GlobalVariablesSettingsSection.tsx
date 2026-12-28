@@ -448,9 +448,9 @@ export function GlobalVariablesSettingsSection({
   } else if (sortedGlobals.length === 0 && !creating) {
     globalsContent = (
       <SettingsEmptyState
+        className="border-0 [&>div:first-child]:bg-transparent"
         icon={Braces}
         title={t("common.globalVariablesSettingsSection.noGlobalVariablesSavedYet")}
-        description={t("settings.globalVariables.emptyDescription")}
       />
     );
   } else {

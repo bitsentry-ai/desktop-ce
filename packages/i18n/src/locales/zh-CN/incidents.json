@@ -170,7 +170,6 @@
   "incidents.artifactsPanel.needsYouTitle": "待您处理",
   "incidents.artifactsPanel.review": "审查",
   "incidents.artifactsPanel.viewRun": "查看",
-  "incidents.artifactsPanel.pendingApproval": "等待批准",
   "incidents.artifactsPanel.empty": "暂无内容。",
   "incidents.artifactsPanel.runSavedRunbook": "执行已保存的运行手册",
   "incidents.artifactsPanel.eventId": "事件 ID",

@@ -75,7 +75,7 @@ export function RunbookHttpActionFields({
       </div>
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <label className="text-xs font-medium text-muted-foreground/60">
+          <label className="text-xs font-medium text-muted-foreground">
             {t("runbooks.runbook.headers")}
           </label>
           <button
@@ -129,7 +129,7 @@ export function RunbookHttpActionFields({
         </div>
       </div>
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.body")}
         </label>
         <textarea

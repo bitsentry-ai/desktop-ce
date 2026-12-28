@@ -417,7 +417,7 @@ export function RunbookExpandedActionCard({
           t={t}
         />
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+          <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
             {t("runbooks.runbook.title")}
           </label>
           <input

@@ -138,7 +138,7 @@ export function RunbookProposalListItem({
       type="button"
       onClick={onSelect}
       aria-current={isSelected ? "true" : undefined}
-      className={`w-full px-3 py-3 text-left transition-colors ${isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "hover:bg-muted/40"}`}
+      className={`w-full px-3 py-3 text-left transition-colors ${isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "rounded-lg hover:bg-muted/40"}`}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">

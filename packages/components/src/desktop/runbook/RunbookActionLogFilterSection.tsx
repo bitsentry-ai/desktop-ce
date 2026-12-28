@@ -29,7 +29,7 @@ export function RunbookActionLogFilterSection({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-muted-foreground/60">
+        <span className="text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.logFilter")}
         </span>
         <button
@@ -49,7 +49,7 @@ export function RunbookActionLogFilterSection({
       {logFilter !== undefined && (
         <div className="space-y-3">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
               {t("runbooks.runbook.pattern")}
             </label>
             <input
@@ -76,7 +76,7 @@ export function RunbookActionLogFilterSection({
 
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+              <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
                 {t("runbooks.runbook.matchMode")}
               </label>
               <select
@@ -105,7 +105,7 @@ export function RunbookActionLogFilterSection({
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+              <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
                 {t("runbooks.runbook.flags")}
               </label>
               <input
@@ -150,7 +150,7 @@ export function RunbookActionLogFilterSection({
             </label>
             {(logFilter.match ?? "first") === "all" && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+                <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
                   {t("runbooks.runbook.maxMatches")}
                 </label>
                 <input
@@ -180,7 +180,7 @@ export function RunbookActionLogFilterSection({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
               {t("runbooks.runbook.sampleOutputPreview")}
             </label>
             <textarea
