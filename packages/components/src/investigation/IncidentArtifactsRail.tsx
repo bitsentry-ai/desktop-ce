@@ -440,12 +440,19 @@ function ExecutionParameters({ values }: { values: RunbookParameterValues | unde
   );
 }
 
+/** The stored runs of an incident: those it started, and those that its chat refers to. */
 function filterStoredResultsForIncident(
   storedResults: StoredRunResult[],
+  references: IncidentArtifactReference[],
   incidentId?: string | null,
 ): StoredRunResult[] {
   if (incidentId === undefined || incidentId === null || incidentId.length === 0) return [];
-  return storedResults.filter((result) => result.incidentThreadId === incidentId);
+  const referencedIds = new Set(references.flatMap(({ resultId, executionId }) => [resultId, executionId]));
+  return storedResults.filter((result) =>
+    result.incidentThreadId === incidentId ||
+    referencedIds.has(result.id) ||
+    (result.executionId !== undefined && referencedIds.has(result.executionId)),
+  );
 }
 
 function normalizedRunbookTitle(title?: string | null): string | null {
@@ -686,7 +693,7 @@ export function countIncidentArtifacts(messages: IncidentArtifactsMessage[], inc
   const keys = new Set<string>();
   const references = collectArtifactReferences(messages);
   const hasIncidentId = incidentId !== undefined && incidentId !== null && incidentId.length > 0;
-  const merged = hasIncidentId ? mergeStoredResultsIntoReferences(references, filterStoredResultsForIncident(getRunbookResultHistory().results, incidentId)) : references;
+  const merged = hasIncidentId ? mergeStoredResultsIntoReferences(references, filterStoredResultsForIncident(getRunbookResultHistory().results, references, incidentId)) : references;
   for (const reference of merged) keys.add(runbookIdentityKey(reference));
   for (const proposal of collectRunbookProposalArtifacts(messages)) keys.add(`proposal:${proposal.artifactId}`);
   return keys.size;
@@ -919,12 +926,13 @@ export function useRunbookResultsSelection(incidentId?: string | null) {
 
 type RunbookResultsSelection = ReturnType<typeof useRunbookResultsSelection>;
 
-function reconcileRunSelection(artifacts: IncidentArtifactEntry[], { selectedKey, setSelectedKey, artifactKeys, setArtifactKeys }: RunbookResultsSelection) {
+function reconcileRunSelection(artifacts: IncidentArtifactEntry[], loadedExecutionIds: Set<string | null>, { selectedKey, setSelectedKey, artifactKeys, setArtifactKeys }: RunbookResultsSelection) {
   const keys = artifacts.map((artifact) => artifact.key).join("\n");
   if (keys !== artifactKeys) setArtifactKeys(keys);
   const current = artifacts.find((artifact) => artifact.key === selectedKey);
   const isActiveRun = (row: IncidentArtifactEntry) => row.status === "queued" || row.status === "running" || row.status === "pending";
-  const preferred = artifacts.find(isActiveRun) ?? artifacts[0];
+  const isKnown = (row: IncidentArtifactEntry) => row.execution !== null || row.hasStoredSummary || loadedExecutionIds.has(row.executionId);
+  const preferred = artifacts.find((row) => isActiveRun(row) && isKnown(row)) ?? artifacts[0];
   if (current === undefined || (keys !== artifactKeys && !isActiveRun(current))) {
     const nextKey = preferred?.key ?? null;
     if (selectedKey !== nextKey) setSelectedKey(nextKey);
@@ -1011,27 +1019,33 @@ export function useRunbookResults({
 
   reconcileProposalSelection(proposals, selection);
 
+  const messageReferences = useMemo(() => collectArtifactReferences(messages), [messages]);
   const incidentStoredResults = useMemo(
-    () => filterStoredResultsForIncident(storedResults, incidentId),
-    [incidentId, storedResults],
+    () => filterStoredResultsForIncident(storedResults, messageReferences, incidentId),
+    [incidentId, messageReferences, storedResults],
   );
   const references = useMemo(
-    () => mergeStoredResultsIntoReferences(collectArtifactReferences(messages), incidentStoredResults),
-    [incidentStoredResults, messages],
+    () => mergeStoredResultsIntoReferences(messageReferences, incidentStoredResults),
+    [incidentStoredResults, messageReferences],
   );
 
   const hasRunList = getDesktopApi() !== undefined;
-  const trackedExecutionIds = useMemo(() => {
+  // The selection decides only which runs load, never which ones are read. If it changed what a run shows, the run list and the selection could change each other without end.
+  const { trackedExecutionIds, loadedExecutionIds } = useMemo(() => {
     const ids = new Set<string>();
+    const loadedIds = new Set<string | null>();
     const isSelected = (reference: IncidentArtifactReference) => reference.key === selectedKey;
     for (const reference of [...references.filter(isSelected), ...references]) {
       const storedResult = findStoredResult(reference, incidentStoredResults);
       const isListed = storedResult?.stepCount !== undefined && isFinishedStatus(storedResult.status);
-      if (isListed && !isSelected(reference)) continue;
-      if (isUuid(reference.executionId)) ids.add(reference.executionId);
-      if (isUuid(storedResult?.executionId)) ids.add(storedResult.executionId);
+      for (const id of [reference.executionId, storedResult?.executionId]) {
+        if (!isUuid(id)) continue;
+        ids.add(id);
+        if (isListed && !isSelected(reference)) continue;
+        if (!hasRunList || loadedIds.size < MAX_LOADED_DESKTOP_TRANSCRIPTS) loadedIds.add(id);
+      }
     }
-    return hasRunList ? [...ids].slice(0, MAX_LOADED_DESKTOP_TRANSCRIPTS) : [...ids];
+    return { trackedExecutionIds: [...ids], loadedExecutionIds: loadedIds };
   }, [hasRunList, incidentStoredResults, references, selectedKey]);
 
   const inlineExecutionMap = useMemo(
@@ -1052,7 +1066,7 @@ export function useRunbookResults({
       queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", id],
       queryFn: () => loadTranscript(runbooks, id),
       ...(hasRunList && { retry: false }),
-      enabled: Boolean(runbooks),
+      enabled: Boolean(runbooks) && loadedExecutionIds.has(id),
       staleTime: (query: { state: { data?: RunbookExecutionRecord | null } }) => {
         const record = query.state.data;
         if (record !== undefined && record !== null && isFinishedStatus(record.status)) return Number.POSITIVE_INFINITY;
@@ -1125,7 +1139,7 @@ export function useRunbookResults({
   );
 
   const artifacts = useMemo(() => collapseArtifactsByRunbook(rawArtifacts), [rawArtifacts]);
-  reconcileRunSelection(artifacts, selection);
+  reconcileRunSelection(artifacts, loadedExecutionIds, selection);
 
   const selectedArtifact = artifacts.find((artifact) => artifact.key === selectedKey) ?? null;
   const selectedLoad: TranscriptLoad | undefined = loads[trackedExecutionIds.indexOf(selectedArtifact?.executionId ?? "")];
