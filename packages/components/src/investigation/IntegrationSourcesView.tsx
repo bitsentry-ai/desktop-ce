@@ -138,7 +138,7 @@ function ResourceCard({ row: stored, disabled, onToggle, onRefresh }: { row: Int
   const shownFacts = facts.filter(([, value]) => value !== "");
   const deleted = row.state.deleted === true;
   const stale = !deleted && now - Date.parse(row.observedAt) > STALE_AFTER_MS;
-  const details = shownFacts.map(([label, value]) => `${label}: ${value}`).join("\n");
+  const details = [referenceLine, ...shownFacts.map(([label, value]) => `${label}: ${value}`)].join("\n");
   return <article aria-label={row.title} className="flex min-w-0 items-start gap-3 py-3">
     <Icon size={15} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
     <div className="min-w-0 flex-1 space-y-1">
@@ -146,7 +146,7 @@ function ResourceCard({ row: stored, disabled, onToggle, onRefresh }: { row: Int
         <a href={stored.url} target="_blank" rel="noopener noreferrer" title={openLabel} className="min-w-0 truncate rounded-sm text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{row.title}</a>
         {badge !== null && <Badge variant={badge.variant} className="shrink-0 capitalize">{badge.label}</Badge>}
       </div>
-      <p className="truncate text-xs text-muted-foreground" title={`${referenceLine}\n${details}`.trim()}>
+      <p className="truncate text-xs text-muted-foreground" title={details}>
         <span>{row.connectionName}</span> · <span>{referenceLine}</span> · <time dateTime={row.observedAt} title={t("incidents.integrationResources.observedAt", { time: new Date(row.observedAt).toLocaleString(getCurrentLocale()) })}>{relativeTime(row.observedAt, now)}</time>
       </p>
       {deleted && <p role="status" className="text-xs font-medium text-foreground">{t("incidents.integrationRecovery.deleted")}</p>}
