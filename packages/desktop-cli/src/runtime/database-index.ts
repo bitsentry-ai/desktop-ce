@@ -238,7 +238,12 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE TABLE IF NOT EXISTS "Setting" (
         "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
         "key" TEXT NOT NULL,
-        "value" TEXT NOT NULL
+        "value" TEXT NOT NULL,
+        "type" TEXT NOT NULL DEFAULT 'string',
+        "description" TEXT,
+        "userId" INTEGER,
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
       )
     `)
     await getDb().$executeRawUnsafe(`
@@ -254,26 +259,13 @@ async function migrateCoreSchema(): Promise<void> {
       )
     `)
 
-    // Phase 3: Security operations tables
-
-    // Phase 4: Extend Setting table with new columns (ALTER TABLE ADD COLUMN is safe to retry)
-    const settingAlterColumns = [
-      { name: 'type', sql: `ALTER TABLE "Setting" ADD COLUMN "type" TEXT NOT NULL DEFAULT 'string'` },
-      { name: 'description', sql: `ALTER TABLE "Setting" ADD COLUMN "description" TEXT` },
-      { name: 'userId', sql: `ALTER TABLE "Setting" ADD COLUMN "userId" INTEGER` },
-      { name: 'createdAt', sql: `ALTER TABLE "Setting" ADD COLUMN "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` },
-      { name: 'updatedAt', sql: `ALTER TABLE "Setting" ADD COLUMN "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` },
-    ]
-    for (const col of settingAlterColumns) {
-      try {
-        await getDb().$executeRawUnsafe(col.sql)
-      } catch (error) {
-        // Column already exists — ignore duplicate column errors
-        if (error instanceof DatabaseUnavailableError) throw error
-      }
-    }
-
-    // Phase 4: Integration tables
+    // SQLite refuses to add a column with a CURRENT_TIMESTAMP default to a table that has rows.
+    const settingColumns = await getTableColumns('Setting')
+    await addColumnIfMissing(settingColumns, 'Setting', 'type', `"type" TEXT NOT NULL DEFAULT 'string'`)
+    await addColumnIfMissing(settingColumns, 'Setting', 'description', '"description" TEXT')
+    await addColumnIfMissing(settingColumns, 'Setting', 'userId', '"userId" INTEGER')
+    await addColumnIfMissing(settingColumns, 'Setting', 'createdAt', `"createdAt" DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'`)
+    await addColumnIfMissing(settingColumns, 'Setting', 'updatedAt', `"updatedAt" DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'`)
 
     // Phase 5: Error source integration tables
     await getDb().$executeRawUnsafe(`
@@ -762,9 +754,7 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
     await migrateInvestigationRecordSchema()
     await markBaseMigrationsApplied(appliedVersions)
     await migrateCompactExternalSourcePayloads(appliedVersions)
-    if (!appliedVersions.has(16)) {
-      await markMigrationApplied(16, 'runbook_execution_control_plane')
-    }
+    await markMigrationApplied(16, 'runbook_execution_control_plane')
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "RunbookExecutionEventJournal" (
         "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -780,15 +770,11 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
       CREATE UNIQUE INDEX IF NOT EXISTS "RunbookExecutionEventJournal_execution_event_key"
       ON "RunbookExecutionEventJournal"("executionId", "eventId")
     `)
-    if (!appliedVersions.has(17)) {
-      await markMigrationApplied(17, 'runbook_execution_event_journal')
-    }
+    await markMigrationApplied(17, 'runbook_execution_event_journal')
     await getDb().retireLegacyTables(archiveRetiredDesktopData)
     if (!appliedVersions.has(19)) await markMigrationApplied(19, 'remove_retired_persistence')
     await ensureIntegrationStorageSchema(getDb())
-    if (!appliedVersions.has(18)) {
-      await markMigrationApplied(18, 'generic_integration_storage')
-    }
+    await markMigrationApplied(18, 'generic_integration_storage')
     await markMigrationApplied(20, 'incident_messages_and_agent_queue')
     if (!appliedVersions.has(21)) {
       await purgeFailedRunbookAuthoringAttempts()
@@ -822,18 +808,7 @@ export async function resetDatabase(): Promise<void> {
       AND "name" != '_MigrationLedger'
     ORDER BY "name" ASC
   `)
-  const tableNames = tableRows.flatMap((row: { name?: string }) => {
-    if (row.name === undefined) {
-      return []
-    }
-
-    const name = row.name.trim()
-    if (name.length === 0) {
-      return []
-    }
-
-    return [name]
-  })
+  const tableNames = tableRows.map((row) => (row.name ?? '').trim()).filter((name) => name !== '')
 
   await client.$executeRawUnsafe('PRAGMA foreign_keys = OFF')
   try {

@@ -6,14 +6,12 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import { getDesktopApi, type DesktopUpdaterState } from "../services/desktop-api";
 
 type UpdateBannerContentProps = {
-  state: UpdaterState;
+  state: DesktopUpdaterState;
   busy: boolean;
   onStartDownload: () => void;
   onInstallNow: () => void;
   onRetry: () => void;
 };
-
-type UpdaterState = DesktopUpdaterState;
 
 function DownloadingUpdateContent({
   availableVersion,

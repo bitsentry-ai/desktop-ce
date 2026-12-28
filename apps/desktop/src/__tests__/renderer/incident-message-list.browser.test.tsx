@@ -121,7 +121,6 @@ describe("incident message list", () => {
     await vi.waitFor(() => { expect(atBottom(list.viewport())).toBe(true); });
 
     const mounted = mountedRows().length;
-    console.info(`mounted rows for 500 messages: ${String(mounted)}`);
     expect(mounted).toBeGreaterThan(0);
     expect(mounted).toBeLessThan(60);
   });

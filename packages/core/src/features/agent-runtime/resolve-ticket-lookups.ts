@@ -9,7 +9,7 @@ const LOOKUP_CLASSES = new Map([
   ["service_id", "Service"], ["servicesubcategory_id", "ServiceSubcategory"],
 ]);
 const MAX_CANDIDATES = 5;
-const attributeName = /^[A-Za-z]\w*$/;
+export const attributeName = /^[A-Za-z]\w*$/;
 
 type Lookup = Array<[string, string | number]>;
 type Match = { id: number; fields: JsonObject };
@@ -25,7 +25,7 @@ function lookupOf(value: JsonValue): Lookup | undefined {
   return criteria.length === 0 ? undefined : criteria;
 }
 
-function oqlString(value: string): string {
+export function oqlString(value: string): string {
   return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 

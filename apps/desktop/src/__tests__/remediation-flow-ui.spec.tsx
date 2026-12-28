@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import type { ComposerRemediationFlow } from "@bitsentry-ce/components/chat/RemediationQuestionPanel";
+import { createComposerProps } from "./helpers/createComposerProps";
 import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
 spyOnTranslation((key) => key);
@@ -42,33 +43,7 @@ function Page({ steps }: { steps: Step[] }) {
   };
   return (
     <QueryClientProvider client={queryClient}>
-    <Composer
-      prompt=""
-      onPromptChange={vi.fn()}
-      onSend={vi.fn()}
-      onCancel={vi.fn()}
-      isProcessing={false}
-      isBlocked={false}
-      isArchived={false}
-      composerImages={[]}
-      onRemoveImage={vi.fn()}
-      onPickImages={vi.fn()}
-      onPickFiles={vi.fn()}
-      onImageFilesSelected={vi.fn()}
-      onPaste={vi.fn()}
-      imageInputRef={React.createRef<HTMLInputElement>()}
-      fileInputRef={React.createRef<HTMLInputElement>()}
-      selectedProviderKey={null}
-      selectedModelId=""
-      onSelectProvider={vi.fn()}
-      onSelectModel={vi.fn()}
-      configuredProviderKeys={[]}
-      providerConfigs={{}}
-      selectedModelCapability={undefined}
-      thinkingEnabled={false}
-      onThinkingToggle={vi.fn()}
-      remediationFlow={flow}
-    />
+      <Composer {...createComposerProps()} remediationFlow={flow} />
     </QueryClientProvider>
   );
 }

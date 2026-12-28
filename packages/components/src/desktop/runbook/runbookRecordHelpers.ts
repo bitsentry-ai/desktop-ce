@@ -1,7 +1,5 @@
 import type {
   RunbookActionRecord,
-  RunbookHttpMethod,
-  RunbookLlmProviderKey,
   RunbookRecord,
 } from "../../services";
 
@@ -10,26 +8,7 @@ export type RunbookMetaPatch = Partial<
 >;
 
 export function cloneRunbook(runbook: RunbookRecord | null): RunbookRecord | null {
-  if (runbook === null) {
-    return null;
-  }
-
-  return {
-    ...runbook,
-    actions: runbook.actions.map((action) => {
-      const clonedAction = { ...action };
-      if (action.headers !== undefined) {
-        clonedAction.headers = action.headers.map((header) => ({ ...header }));
-      }
-      if (action.parameters !== undefined) {
-        clonedAction.parameters = action.parameters.map((parameter) => ({ ...parameter }));
-      }
-      if (action.logFilter !== undefined) {
-        clonedAction.logFilter = { ...action.logFilter };
-      }
-      return clonedAction;
-    }),
-  };
+  return structuredClone(runbook);
 }
 
 export function toErrorMessage(error: unknown): string {
@@ -102,27 +81,12 @@ export function summarizeRunbookForTelemetry(runbook: RunbookRecord) {
 }
 
 export function summarizeRunbookActionForTelemetry(action: RunbookActionRecord) {
-  let method: RunbookHttpMethod | undefined;
-  if ("method" in action) {
-    method = action.method;
-  }
-
-  let provider: RunbookLlmProviderKey | undefined;
-  if ("llmProviderKey" in action) {
-    provider = action.llmProviderKey;
-  }
-
-  let sourceConnected: boolean | undefined;
-  if ("sourceId" in action) {
-    sourceConnected = action.sourceId !== undefined && action.sourceId.length > 0;
-  }
-
   return {
     runbook_action_id: action.id,
     runbook_action_type: action.type,
-    runbook_action_method: method,
-    runbook_action_provider: provider,
-    runbook_action_source_connected: sourceConnected,
+    runbook_action_method: action.method,
+    runbook_action_provider: action.llmProviderKey,
+    runbook_action_source_connected: "sourceId" in action ? action.sourceId !== undefined && action.sourceId.length > 0 : undefined,
     runbook_action_parameter_count: action.parameters?.length ?? 0,
     runbook_action_has_log_filter: action.logFilter !== undefined,
   };

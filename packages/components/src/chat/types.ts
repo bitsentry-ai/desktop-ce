@@ -4,32 +4,11 @@ import type { JsonInputObject } from '../json.types'
  * Extracted from packages/components/src/investigation/Incidents.tsx
  */
 
-import type { SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
+import type { AgentActivityPhase, AgentSessionState, SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
 import { z } from "zod";
 
-export const agentSessionStateSchema = z.enum([
-  "IDLE",
-  "RUNNING",
-  "COMPLETED",
-  "FAILED",
-  "CANCELLED",
-]);
+export type { AgentActivityPhase, AgentSessionState };
 
-export type AgentSessionState =
-  z.infer<typeof agentSessionStateSchema>;
-export const agentActivityPhaseSchema = z.enum([
-  "asking_model",
-  "running_runbook",
-  "waiting_for_summary",
-]);
-
-export type AgentActivityPhase =
-  z.infer<typeof agentActivityPhaseSchema>;
-
-export type DesktopIpcError = {
-  code?: string;
-  message?: string;
-};
 export const threadStatusSchema = z.enum([
   "idle",
   "blocked_no_runbook",
@@ -222,10 +201,6 @@ export const accessLevelSchema = z.enum([
   "full-access",
 ]);
 
-// ---------------------------------------------------------------------------
-// Access Level
-// ---------------------------------------------------------------------------
-
 /**
  * Controls how much autonomy the agent has when executing tool calls.
  *
@@ -249,10 +224,6 @@ export const ACCESS_LEVEL_DESCRIPTIONS: Record<AccessLevel, string> = {
   'full-access': 'common.accessSelector.allowsCommandExecutionAndAll',
 }
 
-// ---------------------------------------------------------------------------
-// Interaction Mode
-// ---------------------------------------------------------------------------
-
 /**
  * Controls whether the agent operates in standard mode or planning mode.
  *
@@ -261,14 +232,3 @@ export const ACCESS_LEVEL_DESCRIPTIONS: Record<AccessLevel, string> = {
  */
 export type InteractionMode = z.infer<typeof interactionModeSchema>
 export const DEFAULT_INTERACTION_MODE: InteractionMode = 'default'
-
-// ---------------------------------------------------------------------------
-// Option Descriptors — re-exported from modelCatalog to avoid duplication
-// ---------------------------------------------------------------------------
-
-export type {
-  ComposerSelectChoice as SelectOptionChoice,
-  ComposerSelectOption as SelectOptionDescriptor,
-  ComposerBooleanOption as BooleanOptionDescriptor,
-  ComposerOptionDescriptor as OptionDescriptor,
-} from '@bitsentry-ce/core/features/llm/modelCatalog'

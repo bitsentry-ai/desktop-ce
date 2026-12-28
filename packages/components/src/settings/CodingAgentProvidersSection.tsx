@@ -473,7 +473,7 @@ function ProviderDetail({
   accountSlot: AccountSlotProps
   usageAccessSlot: UsageAccessSlotProps
   onSetPrimary: () => void
-  onSave: (state: CodingAgentProviderState) => Promise<void> | void
+  onSave: (state: CodingAgentProviderState) => Promise<void>
   onDetect: () => Promise<string | null>
   onProbe: (state: CodingAgentProviderState) => Promise<void> | void
   onSyncModels: () => Promise<number>
@@ -490,7 +490,8 @@ function ProviderDetail({
   const saveNow = () => {
     if (status !== 'pending') return
     cancel()
-    void onSave(state)
+    // onSave already shows its failure.
+    onSave(state).catch(() => undefined)
   }
   const editProvider: ProviderStateSetter = (action) => {
     const next = typeof action === 'function' ? action(state) : action
@@ -817,9 +818,15 @@ export function CodingAgentProvidersSection({
   })
 
   const handleSave = useCallback(async (provider: ProviderId, state: CodingAgentProviderState) => {
-    await getDesktopLlmApi().local.saveSettings(getCodingAgent(provider).toSettingsPatch(state))
+    try {
+      await getDesktopLlmApi().local.saveSettings(getCodingAgent(provider).toSettingsPatch(state))
+    } catch (error) {
+      const title = t('settings.localCliProviders.error')
+      toast({ title, description: getErrorMessage(error, title), variant: 'destructive' })
+      throw error
+    }
     void refreshDesktopProviderConfigs(queryClient)
-  }, [queryClient])
+  }, [queryClient, t, toast])
 
   const handleDetect = useCallback(async (provider: ProviderId, preferredBinaryPath: string) => {
     const llmApi = getDesktopLlmApi()
@@ -885,9 +892,9 @@ export function CodingAgentProvidersSection({
       modelSyncError = error
       captureRendererException(error, { provider, operation: 'listModels' })
     }
-    const currentModel = states[provider].model
+    const { model: currentModel, availableModels: savedModels } = states[provider]
     const candidateModels =
-      detectedModels.length > 0 ? detectedModels : [...getCodingAgent(provider).defaultModels, currentModel]
+      detectedModels.length > 0 ? detectedModels : [...new Set([...savedModels, ...getCodingAgent(provider).defaultModels, currentModel])]
     const models = filterSelectableModelIds(provider, candidateModels)
     if (detectedModels.length > 0) publishDiscoveredModels(provider, models)
     const nextModel = resolveSyncedDefaultModel(currentModel, models)

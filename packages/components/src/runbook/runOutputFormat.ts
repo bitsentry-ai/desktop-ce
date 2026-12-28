@@ -11,16 +11,12 @@ import type { JsonObject } from '../json.types'
  * Display only: the stored output is never rewritten.
  */
 
-import { expandJsonWhitespaceEscapes } from "../lib/jsonDisplay";
-
 export type RunOutputFormat =
   | { kind: "empty" }
   | {
       kind: "json";
       /** Prose that came before the JSON payload, if any. */
       lead: string;
-      /** Pretty-printed JSON with string escapes expanded into real whitespace. */
-      display: string;
       /** Valid pretty-printed JSON (plus the lead) for the clipboard. */
       copyText: string;
       /** The parsed payload. */
@@ -154,7 +150,6 @@ function jsonFormat(lead: string, value: unknown): RunOutputFormat {
   return {
     kind: "json",
     lead,
-    display: expandJsonWhitespaceEscapes(pretty),
     copyText: lead.length > 0 ? `${lead}\n\n${pretty}` : pretty,
     value,
   };

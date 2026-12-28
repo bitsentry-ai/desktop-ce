@@ -140,18 +140,10 @@ it("extracts first, all, multiline and missing log filter matches", () => {
     "log filter should report explicit no-match metadata",
   ).toBe(true);
 
-  let invalidFilterError: unknown;
-  try {
-    applyRunbookLogFilter("value=1", {
-      pattern: "(?<broken>\\d+",
-    });
-  } catch (error) {
-    invalidFilterError = error;
-  }
   expect(
-    invalidFilterError instanceof RunbookLogFilterError,
+    () => applyRunbookLogFilter("value=1", { pattern: "(?<broken>\\d+" }),
     "invalid log filter config should throw a typed runtime error",
-  ).toBe(true);
+  ).toThrow(RunbookLogFilterError);
 
   const validationErrors = validateRunbookLogFilterConfig({
     pattern: "(\\d+)",

@@ -43,13 +43,7 @@ function createRuntime(adapter: AgentRuntimeLlmAdapter, store: AgentQueuePersist
   )
 }
 
-async function waitFor(predicate: () => boolean): Promise<void> {
-  const startedAt = Date.now()
-  while (!predicate()) {
-    if (Date.now() - startedAt > 2_000) throw new Error('Timed out waiting for condition')
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-}
+const waitFor = (predicate: () => boolean) => vi.waitUntil(predicate, { timeout: 2_000, interval: 10 })
 
 const storedQueue: StoredAgentQueue = {
   held: false,
@@ -113,5 +107,20 @@ describe('agent runtime queue persistence', () => {
     expect(llm.calls).toHaveLength(1)
     expect(runtime.getSnapshot(sessionId).queueHeld).toBe(true)
     expect(queues.get('incident-1')?.messages).toHaveLength(2)
+  })
+
+  it('keeps the saved messages when the first read of the queue fails', async () => {
+    const llm = createScriptedLlm()
+    const { store, queues } = createMemoryStore({ 'incident-1': storedQueue })
+    vi.spyOn(store, 'load').mockRejectedValueOnce(new Error('database is busy'))
+    const runtime = createRuntime(llm.adapter, store)
+
+    const sessionId = await runtime.start({ prompt: 'Start over.', llm: DIRECT_API, incidentThreadId: 'incident-1' })
+    await waitFor(() => llm.calls.length === 1)
+    await runtime.send({ sessionId, message: 'And one more.' })
+    await waitFor(() => queues.get('incident-1')?.messages.length === 3)
+
+    expect(queues.get('incident-1')?.messages.map((message) => message.input.message)).toEqual(['Then check memory.', 'Then check load.', 'And one more.'])
+    expect(runtime.getSnapshot(sessionId).queueHeld).toBe(true)
   })
 })

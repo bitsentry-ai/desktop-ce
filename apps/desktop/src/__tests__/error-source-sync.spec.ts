@@ -14,6 +14,7 @@ import {
 } from "@bitsentry-ce/core/features/plugins";
 import { createDesktopNodePluginRuntimeService } from "@bitsentry-ce/core/features/plugins/node";
 import path from "path";
+import { createProviderAction, makeSource } from "./helpers/errorSourceFixtures";
 
 class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   readonly executeActionMock =
@@ -42,18 +43,6 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   ): Promise<DesktopPluginExecutionResult> {
     return this.executeActionMock(input, options);
   }
-}
-
-function createProviderAction(
-  id: string,
-): DesktopPluginDescriptor["actions"][number] {
-  return {
-    id,
-    title: id,
-    description: `${id} action.`,
-    riskLevel: "read",
-    fields: [],
-  };
 }
 
 function createPostHogPluginDescriptor(): DesktopPluginDescriptor {
@@ -132,59 +121,29 @@ function createSentryPluginDescriptor(): DesktopPluginDescriptor {
   };
 }
 
-function makeSource(overrides: Partial<ErrorSource> = {}): ErrorSource {
-  return {
-    id: "source-sentry",
-    sourceType: "sentry",
-    name: "Jagad",
-    accessTokenRef: "token",
-    refreshTokenRef: null,
-    expiresAt: null,
-    grantedScopes: [],
-    configuration: {
-      orgSlug: "jagad",
-      projectIds: ["4504367120777216"],
-    },
-    logLevelThreshold: "error",
-    additionalMetadata: null,
-    syncEnabled: true,
-    autoDiagnosisEnabled: false,
-    lastSyncAt: null,
-    lastSyncStatus: null,
-    lastSyncError: null,
-    createdAt: "2026-06-01T00:00:00.000Z",
-    updatedAt: "2026-06-01T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
-function nullable<T>(value: T | null | undefined): T | null {
-  return value ?? null;
-}
-
 function makeIssue(input: UpsertErrorIssueInput): ErrorIssue {
   return {
     id: `local-${input.externalIssueId}`,
     sourceId: input.sourceId,
     externalIssueId: input.externalIssueId,
-    externalShortId: nullable(input.externalShortId),
+    externalShortId: input.externalShortId ?? null,
     title: input.title,
-    culprit: nullable(input.culprit),
-    type: nullable(input.type),
-    metadata: nullable(input.metadata),
-    projectIdentifier: nullable(input.projectIdentifier),
+    culprit: input.culprit ?? null,
+    type: input.type ?? null,
+    metadata: input.metadata ?? null,
+    projectIdentifier: input.projectIdentifier ?? null,
     level: input.level,
     status: input.status,
-    isUnhandled: nullable(input.isUnhandled),
+    isUnhandled: input.isUnhandled ?? null,
     firstSeen: input.firstSeen,
     lastSeen: input.lastSeen,
     eventCount: input.eventCount,
-    userCount: nullable(input.userCount),
-    tags: nullable(input.tags),
-    environment: nullable(input.environment),
-    release: nullable(input.release),
-    platform: nullable(input.platform),
-    additionalMetadata: nullable(input.additionalMetadata),
+    userCount: input.userCount ?? null,
+    tags: input.tags ?? null,
+    environment: input.environment ?? null,
+    release: input.release ?? null,
+    platform: input.platform ?? null,
+    additionalMetadata: input.additionalMetadata ?? null,
     diagnosisStatus: null,
     diagnosisResult: null,
     createdAt: "2026-06-01T00:00:00.000Z",
@@ -206,14 +165,13 @@ function createSync(initial: ErrorSource, runtime: DesktopPluginRuntimeService) 
       update: async (changes) => Object.assign(source, changes),
     },
     {
-      upsert: async (input) => {
-        const issue = makeIssue(input);
-        issues.push(issue);
-        return issue;
+      upsertMany: async (inputs) => {
+        const page = inputs.map(makeIssue);
+        issues.push(...page);
+        return page;
       },
     },
     {
-      upsert: vi.fn(),
       upsertMany: async (inputs) => {
         eventIds.push(...inputs.map((input) => input.externalEventId));
       },

@@ -19,17 +19,20 @@ const HOST_HANDOFF_RETRY_WINDOW_MS = 1_000
 const HOST_ACQUISITION_TIMEOUT_MS = 30_000
 const EXECUTION_HANDOFF_GRACE_MS = 1_000
 
-type HostMethod =
-  | 'ping'
-  | 'listRunbooks'
-  | 'deleteRunbook'
-  | 'exportRunbooks'
-  | 'exportRunbooksToFile'
-  | 'importRunbooksFromFile'
-  | 'executeRunbook'
-  | 'getExecution'
-  | 'cancelExecution'
-  | 'waitForExecution'
+const HOST_METHODS = [
+  'ping',
+  'listRunbooks',
+  'deleteRunbook',
+  'exportRunbooks',
+  'exportRunbooksToFile',
+  'importRunbooksFromFile',
+  'executeRunbook',
+  'getExecution',
+  'cancelExecution',
+  'waitForExecution',
+] as const
+
+type HostMethod = (typeof HOST_METHODS)[number]
 
 type HostRequest = {
   version: number
@@ -113,16 +116,7 @@ function createToken(): string {
 }
 
 function isHostMethod(value: unknown): value is HostMethod {
-  return value === 'ping' ||
-    value === 'listRunbooks' ||
-    value === 'deleteRunbook' ||
-    value === 'exportRunbooks' ||
-    value === 'exportRunbooksToFile' ||
-    value === 'importRunbooksFromFile' ||
-    value === 'executeRunbook' ||
-    value === 'getExecution' ||
-    value === 'cancelExecution' ||
-    value === 'waitForExecution'
+  return new Set<unknown>(HOST_METHODS).has(value)
 }
 
 function parseRequest(raw: string): HostRequest | null {

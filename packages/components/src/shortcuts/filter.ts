@@ -7,12 +7,10 @@ import { scoreRunbookMatch } from "@bitsentry-ce/core/shared/runbook-match";
  * then letters in order.
  */
 
-/** 0 when `text` does not match `query`; higher is a better match. An empty query matches everything with 1. */
-export function scoreText(query: string, text: string): number {
-  return scoreRunbookMatch(query, { title: text });
-}
-
-/** Score of `query` against a label and its keywords (descriptions, aliases); a label match ranks above a keyword one. */
+/**
+ * Score of `query` against a label and its keywords (descriptions, aliases); a label match ranks above a keyword one.
+ * 0 is no match, and an empty query matches everything with 1.
+ */
 export function scoreItem(query: string, label: string, keywords: readonly string[] = []): number {
   return scoreRunbookMatch(query, { title: label, description: keywords.join(" ") });
 }

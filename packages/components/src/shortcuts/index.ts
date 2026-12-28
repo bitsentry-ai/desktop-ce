@@ -27,7 +27,7 @@ export {
   type ShortcutGroup,
   type ShortcutIcon,
 } from "./registry";
-export { filterByQuery, scoreItem, scoreText } from "./filter";
+export { filterByQuery, scoreItem } from "./filter";
 export { readShortcutContext, installGlobalShortcuts } from "./useGlobalShortcuts";
 export { Kbd, Keycap, keyGlyph, type KbdProps } from "./Kbd";
 export {

@@ -138,11 +138,6 @@ export class StoredIntegrationResources implements IntegrationResourceStore {
 
 export const linkedResourceInputSchema = integrationResourceSchema.pick({ threadId: true, connectionId: true, resourceType: true, externalId: true }).strict();
 export type LinkedResourceInput = z.infer<typeof linkedResourceInputSchema>;
-/**
- * Reads the exact linked resource again. A card is only ever replaced by what the remote system returned for that same resource.
- * When the remote system says the resource is gone, the last known data is kept and only marked as deleted, so nothing the
- * engineer already saw or selected is lost.
- */
 type RefreshRuntime = import("./integration-operations").IntegrationWriteRuntime;
 
 /** The read action the plugin declares for a resource type; the first-party iTop and Outline names stay as the fallback. */

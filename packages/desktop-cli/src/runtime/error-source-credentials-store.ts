@@ -6,17 +6,15 @@ import {
   type ErrorSourceCredentials,
   type ErrorSourceCredentialsStore as ErrorSourceCredentialsStoreContract,
 } from "@bitsentry-ce/core/features/error-sources";
+import { safeJsonParse } from "@bitsentry-ce/core/shared/values";
 import type { DbClient, DbRow, SqliteCellValue } from "@bitsentry-ce/core/features/desktop/desktop-database-client";
+import { isRecord } from "@bitsentry-ce/core/shared/values";
 
 type StoredCredential = { encryptedValue: string };
 type CredentialsFile = { version: 1; sources: Record<string, StoredCredential> };
 
 const STORE_DISPLAY_PATH = "auth/error-sources.json";
 const RECONNECT_HINT = "Reconnect the data source to save new tokens.";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function readErrorCode(error: unknown): string | undefined {
   if (!isRecord(error)) return undefined;
@@ -220,23 +218,27 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
         `Saved tokens for this data source are unreadable. ${RECONNECT_HINT}`,
       );
     }
-    return {
+    const credentials: ErrorSourceCredentials = {
       accessToken: normalizeToken(parsed.accessToken),
       refreshToken: normalizeToken(parsed.refreshToken),
     };
+    const clientSecret = normalizeToken(parsed.clientSecret);
+    if (clientSecret !== null) credentials.clientSecret = clientSecret;
+    return credentials;
   }
 
   async set(sourceId: string, credentials: ErrorSourceCredentials): Promise<void> {
     const accessToken = normalizeToken(credentials.accessToken);
     const refreshToken = normalizeToken(credentials.refreshToken);
-    if (accessToken === null && refreshToken === null) {
+    const clientSecret = normalizeToken(credentials.clientSecret) ?? undefined;
+    if (accessToken === null && refreshToken === null && clientSecret === undefined) {
       await this.clear(sourceId);
       return;
     }
     this.assertEncryptionAvailable();
     let encryptedValue: string;
     try {
-      encryptedValue = this.encryption.encryptString(JSON.stringify({ accessToken, refreshToken })).toString("base64");
+      encryptedValue = this.encryption.encryptString(JSON.stringify({ accessToken, refreshToken, clientSecret })).toString("base64");
     } catch (error) {
       throw new ErrorSourceCredentialsKeychainError(
         "Encrypted credential storage could not encrypt the tokens. Unlock your system keychain and try again.",
@@ -271,7 +273,21 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-type LegacyTokenRow = { id: string; accessToken: string | null; refreshToken: string | null };
+type LegacyTokenRow = {
+  id: string;
+  accessToken: string | null;
+  refreshToken: string | null;
+  clientSecret: string | null;
+  /** The configuration without the client secret, set only when the row had one. */
+  configuration?: string;
+};
+
+function readLegacyClientSecret(value: SqliteCellValue | undefined): Pick<LegacyTokenRow, "clientSecret" | "configuration"> {
+  const configuration = safeJsonParse<unknown>(typeof value === "string" ? value : null, null);
+  if (!isRecord(configuration) || !Object.hasOwn(configuration, "oauthClientSecret")) return { clientSecret: null };
+  const { oauthClientSecret, ...rest } = configuration;
+  return { clientSecret: normalizeToken(oauthClientSecret), configuration: JSON.stringify(rest) };
+}
 
 function collectLegacyRows(rows: DbRow[]): LegacyTokenRow[] {
   const legacyRows: LegacyTokenRow[] = [];
@@ -279,8 +295,9 @@ function collectLegacyRows(rows: DbRow[]): LegacyTokenRow[] {
     const id = row.id;
     const accessToken = nonEmptyToken(row.accessTokenRef);
     const refreshToken = nonEmptyToken(row.refreshTokenRef);
-    if (typeof id !== "string" || (accessToken === null && refreshToken === null)) continue;
-    legacyRows.push({ id, accessToken, refreshToken });
+    const { clientSecret, configuration } = readLegacyClientSecret(row.configuration);
+    if (typeof id !== "string" || (accessToken === null && refreshToken === null && configuration === undefined)) continue;
+    legacyRows.push({ id, accessToken, refreshToken, clientSecret, configuration });
   }
   return legacyRows;
 }
@@ -288,21 +305,25 @@ function collectLegacyRows(rows: DbRow[]): LegacyTokenRow[] {
 async function migrateLegacyRow(
   db: LegacyErrorSourceCredentialsDatabase,
   credentialsStore: LegacyErrorSourceCredentialsTarget,
-  { id, accessToken, refreshToken }: LegacyTokenRow,
+  { id, accessToken, refreshToken, clientSecret, configuration }: LegacyTokenRow,
 ): Promise<void> {
   const existing = await credentialsStore.get(id);
-  if (existing.accessToken === null || existing.refreshToken === null) {
+  const existingSecret = existing.clientSecret ?? null;
+  if (existing.accessToken === null || existing.refreshToken === null || existingSecret === null) {
     await credentialsStore.set(id, {
       accessToken: existing.accessToken ?? accessToken,
       refreshToken: existing.refreshToken ?? refreshToken,
+      clientSecret: existingSecret ?? clientSecret,
     });
   }
-  await db.errorSource.update({ where: { id }, data: { accessTokenRef: null, refreshTokenRef: null } });
+  const data: DbRow = { accessTokenRef: null, refreshTokenRef: null };
+  if (configuration !== undefined) data.configuration = configuration;
+  await db.errorSource.update({ where: { id }, data });
 }
 
 /**
- * Moves plaintext error-source tokens from SQLite into the encrypted store, and clears a row only after its
- * tokens are stored encrypted. A row that fails stays intact and is reported through `onRowError`. A keychain
+ * Moves plaintext error-source tokens and OAuth client secrets from SQLite into the encrypted store, and clears a
+ * row only after they are stored encrypted. A row that fails stays intact and is reported through `onRowError`. A keychain
  * failure stops the migration so a locked keychain is not prompted once per row.
  */
 export async function migrateLegacySqliteErrorSourceCredentials(
@@ -311,8 +332,7 @@ export async function migrateLegacySqliteErrorSourceCredentials(
   options: { onRowError?: (error: unknown, sourceId: string) => void } = {},
 ): Promise<void> {
   const rows = await db.errorSource.findMany({
-    where: { OR: [{ accessTokenRef: { not: null } }, { refreshTokenRef: { not: null } }] },
-    select: { id: true, accessTokenRef: true, refreshTokenRef: true },
+    select: { id: true, accessTokenRef: true, refreshTokenRef: true, configuration: true },
   });
   const legacyRows = collectLegacyRows(rows);
 

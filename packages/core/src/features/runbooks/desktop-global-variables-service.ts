@@ -104,10 +104,6 @@ function hasText(value: string | undefined): value is string {
   return value !== undefined && value.trim().length > 0
 }
 
-function generateUuid(): string {
-  return globalThis.crypto.randomUUID()
-}
-
 export class DesktopGlobalVariablesService {
   constructor(protected readonly db: DesktopGlobalVariablesDb) {}
 
@@ -162,7 +158,7 @@ export class DesktopGlobalVariablesService {
     }
     const created = await this.db.globalVariable.create({
       data: {
-        id: generateUuid(),
+        id: globalThis.crypto.randomUUID(),
         key: parsed.key,
         value: value ?? null,
         description: parsed.description ?? null,

@@ -98,16 +98,3 @@ export const runbookWorkerExecutionContextResponseV2Schema =
         slots.add(key);
       }
     });
-
-export type RunbookWorkerExecutionContextResponseV2 = z.infer<
-  typeof runbookWorkerExecutionContextResponseV2Schema
->;
-export type RunbookWorkerClaimNextExecutionRequestV2 = z.infer<
-  typeof runbookWorkerClaimNextExecutionRequestV2Schema
->;
-export type RunbookWorkerHeartbeatRequestV2 = z.infer<
-  typeof runbookWorkerHeartbeatRequestV2Schema
->;
-export type RunbookWorkerSnapshotUpdateRequestV2 = z.infer<
-  typeof runbookWorkerSnapshotUpdateRequestV2Schema
->;

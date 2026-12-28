@@ -145,7 +145,7 @@ function getNextExpiresAt(
   return currentExpiresAt;
 }
 
-function getNextGrantedScopes(
+export function getNextGrantedScopes(
   currentScopes: string[],
   scope: unknown,
 ): string[] {
@@ -310,9 +310,12 @@ async function performTokenRefresh<
   const oauthClientId =
     readOptionalString(config.oauthClientId) ??
     getRequiredEnv(effectiveProviderConfig.envClientIdName);
+  const storedClientSecret = (await input.credentialsStore?.get(source.id))
+    ?.clientSecret;
   const oauthClientSecret = getClientSecret(
     effectiveProviderConfig,
-    config.oauthClientSecret,
+    // A row that could not move to the credentials store yet still has its secret here.
+    storedClientSecret ?? config.oauthClientSecret,
   );
 
   const refreshed = await refreshPluginAccessToken({
@@ -336,6 +339,7 @@ async function performTokenRefresh<
     await input.credentialsStore.set(source.id, {
       accessToken: nextAccessToken,
       refreshToken: nextRefreshToken,
+      clientSecret: storedClientSecret,
     });
   }
   const updated = await sourcesRepository.update({

@@ -30,13 +30,7 @@ function createScriptedLlm({ rejectOnAbort = true } = {}) {
   return { adapter, calls }
 }
 
-async function waitFor(predicate: () => boolean): Promise<void> {
-  const startedAt = Date.now()
-  while (!predicate()) {
-    if (Date.now() - startedAt > 2_000) throw new Error('Timed out waiting for condition')
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-}
+const waitFor = (predicate: () => boolean) => vi.waitUntil(predicate, { timeout: 2_000, interval: 10 })
 
 function userTexts(messages: LlmChatRequest['messages']): string[] {
   return messages.flatMap((message) => message.role === 'user' && typeof message.content === 'string' ? [message.content] : [])

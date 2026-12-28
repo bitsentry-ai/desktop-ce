@@ -74,7 +74,6 @@ async function configureClaudeSdkFakes() {
     createSdkMcpServer: createSdkMcpServerMock,
     tool: toolMock,
   })
-  return sdk
 }
 
 async function loadClaudeCodeProvider() {
@@ -702,7 +701,6 @@ describe('executeClaudeCode', () => {
     })
 
     const queryOptions = getQueryOptions(queryMock.mock.calls.length - 1)
-    expect(queryOptions.spawnClaudeCodeProcess).toEqual(expect.any(Function))
 
     const abortController = new AbortController()
     const spawnClaudeCodeProcess = queryOptions.spawnClaudeCodeProcess

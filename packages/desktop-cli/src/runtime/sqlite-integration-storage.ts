@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import log from 'electron-log'
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import type { DesktopIntegrationStorage } from '@bitsentry-ce/core/features/plugins/desktop-plugin-runtime.node'
 import { describeIntegrationConnection, integrationConnectionInputSchema, keepStoredCredentials, validateIntegrationConnection, type IntegrationConnectionInput } from '@bitsentry-ce/core/features/plugins/integration-connections'
@@ -18,6 +19,7 @@ const now = () => new Date().toISOString()
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
 const resourceId = (row: Pick<IntegrationResource, 'connectionId' | 'resourceType' | 'externalId'>) => hash([row.connectionId, row.resourceType, row.externalId])
 const actor = 'local-profile'
+const CREDENTIAL_PREFIX = 'bitsentry.connection:'
 
 /** Credentials remain in the OS-keychain-backed store; SQLite carries references only. */
 export class SqliteIntegrationConnections implements IntegrationConnectionStorage {
@@ -27,6 +29,11 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
   private async toInput(row: Row): Promise<IntegrationConnectionInput> {
     const config: unknown = JSON.parse(await this.secrets.openPayload(`connection:${String(row.id)}`, String(row.configCiphertext)))
     const auth = row.credentialRef === null ? {} : await this.secrets.get(String(row.credentialRef))
+    if (row.credentialRef !== null && Object.keys(auth).length === 0) {
+      // A save that finished after this row was read has deleted the credentials that the row names.
+      const current = (await this.db.$queryRaw<Row>('SELECT * FROM "IntegrationConnection" WHERE id=? AND "deletedAt" IS NULL', row.id))[0]
+      if (current && current.credentialRef !== row.credentialRef) return this.toInput(current)
+    }
     return integrationConnectionInputSchema.parse({ ...(config as Row), id: row.id, name: row.name, pluginId: row.pluginId, enabled: row.status === 'active', auth, revision: String(row.revision) })
   }
 
@@ -45,7 +52,7 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
     if (sameName.length > 0) throw new Error('A connection with that name already exists.')
     const target = describeIntegrationConnection(connection, plugin).target
     if (old && (old.deletedAt !== null || old.pluginId !== connection.pluginId || old.target !== target)) throw new Error('Create a new connection to change its identity.')
-    const reference = `bitsentry.connection:${connection.id}:${randomUUID()}`
+    const reference = `${CREDENTIAL_PREFIX}${connection.id}:${randomUUID()}`
     // Immutable credential generations prevent a concurrent save from changing
     // credentials without also changing the row revision used by approval.
     await this.secrets.set(reference, connection.auth)
@@ -54,11 +61,39 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,"nameKey"=excluded."nameKey","configCiphertext"=excluded."configCiphertext","configVersion"=excluded."configVersion","credentialRef"=excluded."credentialRef",status=excluded.status,"updatedAt"=excluded."updatedAt"
       WHERE "IntegrationConnection"."deletedAt" IS NULL AND "IntegrationConnection"."pluginId"=excluded."pluginId" AND "IntegrationConnection".target=excluded.target`, parameters: [connection.id, connection.pluginId, connection.name, nameKey, target, config, connection.configVersion ?? 1, reference, connection.enabled ? 'active' : 'disabled', now(), now()] }])
     const saved = (await this.db.$queryRaw<Row>('SELECT "credentialRef",target,"pluginId" FROM "IntegrationConnection" WHERE id=? AND "deletedAt" IS NULL', connection.id))[0]
-    if (!saved || saved.target !== target || saved.pluginId !== connection.pluginId) throw new Error('Connection was removed or its identity changed during save.')
+    if (!saved || saved.target !== target || saved.pluginId !== connection.pluginId) {
+      await this.deleteCredentials(reference)
+      throw new Error('Connection was removed or its identity changed during save.')
+    }
+    if (old && old.credentialRef !== saved.credentialRef) await this.deleteCredentials(old.credentialRef)
   }
 
   async remove(id: string): Promise<void> {
     await this.db.$executeBatch([{ sql: 'UPDATE "IntegrationConnection" SET status=\'disabled\',"deletedAt"=?,"updatedAt"=? WHERE id=? AND "deletedAt" IS NULL', parameters: [now(), now(), id] }])
+    const removed = (await this.db.$queryRaw<Row>('SELECT "credentialRef" FROM "IntegrationConnection" WHERE id=? AND "deletedAt" IS NOT NULL', id))[0]
+    if (removed) await this.deleteCredentials(removed.credentialRef)
+  }
+
+  /** The row is already saved or removed, so a failure here must not fail that. The next start deletes what is left. */
+  private async deleteCredentials(reference: string | number | null): Promise<void> {
+    if (reference === null) return
+    try {
+      await this.secrets.clear(String(reference))
+    } catch (error) {
+      log.warn('[integrations] Failed to delete replaced connection credentials', error)
+    }
+  }
+
+  /** Deletes the credentials of removed connections and earlier saves that are still in the store. */
+  async deleteUnusedCredentials(): Promise<void> {
+    try {
+      await this.secrets.deleteUnused(CREDENTIAL_PREFIX, async () => {
+        const rows = await this.db.$queryRaw<Row>('SELECT "credentialRef" FROM "IntegrationConnection" WHERE "deletedAt" IS NULL')
+        return new Set(rows.map(row => String(row.credentialRef)))
+      })
+    } catch (error) {
+      log.warn('[integrations] Failed to delete unused connection credentials', error)
+    }
   }
 }
 
@@ -208,9 +243,9 @@ export class SqliteCustomerReportIntakes implements CustomerReportIntakeStore {
 }
 
 export function createDesktopIntegrationStorage(db: DbClient, secrets: LocalPluginCredentialsStore): DesktopIntegrationStorage {
-  const ready = backfillDesktopIntegrationStorage(db, secrets)
-  void ready.catch(() => {}) // Surface failures through the requesting integration UI.
   const connections = new SqliteIntegrationConnections(db, secrets)
+  const ready = backfillDesktopIntegrationStorage(db, secrets).then(() => connections.deleteUnusedCredentials())
+  void ready.catch(() => {}) // Surface failures through the requesting integration UI.
   const resources = new SqliteIntegrationResources(db, secrets)
   const operations = new SqliteIntegrationOperations(db, secrets)
   const customerReports = new SqliteCustomerReports(db, secrets)

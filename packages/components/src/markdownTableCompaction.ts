@@ -101,11 +101,10 @@ function compactTable(table: HastNode): void {
     }
   }
 
-  const bodyRows = childElements(body, "tr");
-  const folded = foldRepeatedRows(bodyRows);
+  const folded = foldRepeatedRows(rows);
   let distinct = 0;
   let overflow = false;
-  bodyRows.forEach((row) => {
+  rows.forEach((row) => {
     if (row.properties?.[REPEAT_ROW_PROPERTY] !== undefined) return;
     distinct += 1;
     if (rows.length > COLLAPSE_ROWS_OVER && distinct > COLLAPSED_ROW_COUNT) {

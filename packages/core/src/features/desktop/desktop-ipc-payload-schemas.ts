@@ -346,6 +346,7 @@ export function createDesktopIpcPayloadValidator(
       syncEnabled: z.boolean().optional(),
       autoDiagnosisEnabled: z.boolean().optional(),
     }),
+    "errorSources:delete": idSchema,
     "errorSources:testConnection": idSchema,
     "errorSources:probeConnection": z.object({
       pluginId: z.string().min(1),
@@ -509,34 +510,13 @@ export function createDesktopIpcPayloadValidator(
     "desktopState:bootstrap": optionalLooseObjectSchema,
     "desktopState:syncRunbooks": optionalLooseObjectSchema,
     "desktopState:syncResults": optionalLooseObjectSchema,
+    "plugins:list": optionalLooseObjectSchema,
+    "plugins:listConnections": optionalLooseObjectSchema,
+    "settings:getGeneral": optionalLooseObjectSchema,
+    "settings:getSecurity": optionalLooseObjectSchema,
+    "globals:list": optionalLooseObjectSchema,
+    "errorSources:getAll": optionalLooseObjectSchema,
   };
-
-  const noPayloadChannels: DesktopRpcChannel[] = [
-    "plugins:list",
-    "plugins:listConnections",
-    "settings:getGeneral",
-    "settings:getSecurity",
-    "globals:list",
-  ];
-
-  for (const channel of noPayloadChannels) {
-    schemaOverrides[channel] = optionalLooseObjectSchema;
-  }
-
-  const idOnlyChannels: DesktopRpcChannel[] = [
-    "errorSources:delete",
-    "errorSources:testConnection",
-  ];
-
-  for (const channel of idOnlyChannels) {
-    schemaOverrides[channel] = idSchema;
-  }
-
-  const optionalQueryChannels: DesktopRpcChannel[] = ["errorSources:getAll"];
-
-  for (const channel of optionalQueryChannels) {
-    schemaOverrides[channel] = optionalLooseObjectSchema;
-  }
 
   const payloadSchemaByChannel = new Map<DesktopRpcChannel, z.ZodType<object>>();
 

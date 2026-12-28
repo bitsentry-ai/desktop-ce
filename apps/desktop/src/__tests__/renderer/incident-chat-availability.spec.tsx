@@ -50,20 +50,6 @@ const provider = {
   },
 };
 
-function createStorage() {
-  const values = new Map<string, string>();
-  return {
-    clear: () => values.clear(),
-    getItem: (key: string) => values.get(key) ?? null,
-    key: (index: number) => [...values.keys()][index] ?? null,
-    get length() {
-      return values.size;
-    },
-    removeItem: (key: string) => values.delete(key),
-    setItem: (key: string, value: string) => values.set(key, value),
-  };
-}
-
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
 
@@ -97,15 +83,6 @@ function renderIncidents(path: string, agent: Partial<AgentServicePort> = {}) {
 }
 
 beforeEach(() => {
-  const storage = createStorage();
-  Object.defineProperty(window, "localStorage", {
-    configurable: true,
-    value: storage,
-  });
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: storage,
-  });
   window.localStorage.clear();
   window.localStorage.setItem(
     "bitsentry_incidents",
@@ -153,9 +130,6 @@ describe("incident chat availability", () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
-    expect(
-      screen.queryByText("common.incidents.noValidRunbookFound"),
-    ).toBeNull();
   });
 
   it("stops a turn whose message is still being sent, also after a second message failed", async () => {

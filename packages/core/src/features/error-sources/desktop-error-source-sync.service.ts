@@ -1,4 +1,5 @@
 import type { JsonInputObject, JsonObject, JsonValue } from "../../shared/json";
+import { getErrorMessage } from "../../shared/errors";
 import log from "electron-log";
 import {
   SqliteErrorEventsRepositoryAdapter,
@@ -40,10 +41,8 @@ type ErrorSourcesRepository = Pick<
   SqliteErrorSourcesRepositoryAdapter,
   "findById" | "findSyncEnabled" | "update" | "updateSyncStatus"
 >;
-type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsert"> &
-  Partial<Pick<SqliteErrorIssuesRepositoryAdapter, "upsertMany">>;
-type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsert"> &
-  Partial<Pick<SqliteErrorEventsRepositoryAdapter, "upsertMany">>;
+type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsertMany">;
+type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsertMany">;
 
 interface CustomPluginSyncCapabilities {
   issueAction: "listIssues" | "queryIssues";
@@ -402,15 +401,11 @@ export class ErrorSourceSyncService {
         const result = await this.syncSource(source, signal);
         results.push(result);
       } catch (error) {
-        let message = String(error);
-        if (error instanceof Error) {
-          message = error.message;
-        }
         results.push({
           sourceId: source.id,
           syncedIssues: 0,
           syncedEvents: 0,
-          error: message,
+          error: getErrorMessage(error),
         });
       }
     }
@@ -436,10 +431,7 @@ export class ErrorSourceSyncService {
     try {
       return await this.syncCustomPluginSource(source, signal);
     } catch (error) {
-      let message = String(error);
-      if (error instanceof Error) {
-        message = error.message;
-      }
+      const message = getErrorMessage(error);
       log.error("[sync] failed", {
         id: source.id,
         elapsedMs: formatElapsedMs(syncStartMs),
@@ -449,6 +441,8 @@ export class ErrorSourceSyncService {
         id: source.id,
         lastSyncStatus: "failed",
         lastSyncError: message,
+      }).catch((updateError: unknown) => {
+        log.error("[sync] could not save the failed status", { id: source.id }, updateError);
       });
       throw error;
     }
@@ -619,13 +613,7 @@ export class ErrorSourceSyncService {
       .filter((item): item is NonNullable<typeof item> => item !== null);
     if (prepared.length === 0) return [];
 
-    let issues: ErrorIssue[];
-    if (this.issuesRepository.upsertMany !== undefined) {
-      issues = await this.issuesRepository.upsertMany(prepared.map((item) => item.input));
-    } else {
-      issues = [];
-      for (const item of prepared) issues.push(await this.issuesRepository.upsert(item.input));
-    }
+    const issues = await this.issuesRepository.upsertMany(prepared.map((item) => item.input));
 
     return prepared.map((item, index) => ({
       issueContext: {
@@ -829,12 +817,7 @@ export class ErrorSourceSyncService {
   }
 
   private async persistEventsBatch(inputs: readonly UpsertErrorEventInput[]): Promise<void> {
-    if (inputs.length === 0) return;
-    if (this.eventsRepository.upsertMany !== undefined) {
-      await this.eventsRepository.upsertMany(inputs);
-      return;
-    }
-    for (const input of inputs) await this.eventsRepository.upsert(input);
+    if (inputs.length > 0) await this.eventsRepository.upsertMany(inputs);
   }
 
   private async syncCustomPluginEventPage(
@@ -1008,14 +991,6 @@ export class ErrorSourceSyncService {
       );
       for (const entry of syncedPageIssues) {
         collectedIssues.set(entry.issueContext.externalIssueId, entry);
-      }
-
-      if (
-        page.nextCursor === undefined &&
-        !page.hasMore &&
-        page.issues.length < MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE
-      ) {
-        hasMore = false;
       }
     }
 

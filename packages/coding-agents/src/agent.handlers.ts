@@ -111,6 +111,15 @@ export type DesktopAgentHandlers = {
   'agent:decideRunbookRun'(payload: unknown): Promise<void>
 }
 
+function nullWhenSessionMissing<T>(read: () => T): Promise<T | null> {
+  try {
+    return Promise.resolve(read())
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Session not found:')) return Promise.resolve(null)
+    throw error
+  }
+}
+
 export function createDesktopAgentHandlers(
   dependencies: AgentHandlerDependencies,
 ): DesktopAgentHandlers {
@@ -177,34 +186,14 @@ export function createDesktopAgentHandlers(
       payload: unknown,
     ): Promise<AgentSessionStatus | null> => {
       const input = payload as { sessionId: string }
-      try {
-        return Promise.resolve(agentRuntime.getStatus(input.sessionId))
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message.startsWith('Session not found:')
-        ) {
-          return Promise.resolve(null)
-        }
-        throw error
-      }
+      return nullWhenSessionMissing(() => agentRuntime.getStatus(input.sessionId))
     },
 
     'agent:getSnapshot': (
       payload: unknown,
     ): Promise<AgentSnapshotReply | null> => {
       const input = payload as { sessionId: string }
-      try {
-        return Promise.resolve(agentRuntime.getSnapshot(input.sessionId))
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message.startsWith('Session not found:')
-        ) {
-          return Promise.resolve(null)
-        }
-        throw error
-      }
+      return nullWhenSessionMissing(() => agentRuntime.getSnapshot(input.sessionId))
     },
     'agent:listRunbookAuthoringProposals': (payload: unknown): Promise<RunbookAuthoringProposalReview[]> => agentRuntime.listRunbookAuthoringProposals(payload as { sessionId?: string; incidentThreadId?: string }),
     'agent:approveRunbookAuthoringProposal': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.approveRunbookAuthoringProposal(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string; approvedOperationIds?: string[] }),

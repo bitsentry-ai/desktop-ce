@@ -255,14 +255,16 @@ describe("DbClient model delegates", () => {
     ]).then(() => {
       batchFinishedBeforeOuter = true;
     });
+    const concurrentWrite = db.globalVariable.create({ data: { id: "surviving-write", key: "write-k", value: "ok", secure: false } });
     await Promise.resolve();
     expect(batchFinishedBeforeOuter).toBe(false);
     releaseOuter();
     await expect(outerTx).rejects.toThrow("outer failed");
-    await concurrentBatch;
+    await Promise.all([concurrentBatch, concurrentWrite]);
     expect(await db.globalVariable.findUnique({ where: { id: "outer-tx" } })).toBeNull();
     expect(await db.globalVariable.findUnique({ where: { id: "surviving-batch" } }))
       .toMatchObject({ id: "surviving-batch", value: "ok" });
+    expect(await db.globalVariable.findUnique({ where: { id: "surviving-write" } })).toMatchObject({ value: "ok" });
   });
 
   it("rejects non-SQLite object or array values on write instead of coercing to NULL", async () => {

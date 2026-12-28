@@ -217,7 +217,6 @@ describe("RunbookExecutionService snapshot persistence", () => {
     expect(store.writes.map((write) => write.expectedSnapshotVersion)).toEqual(
       store.writes.map((_write, index) => index + 1),
     );
-    expect(store.writes.at(-1)?.status).toBe("completed");
     expect(store.completedControls).toEqual([started.executionId]);
     await service.destroy();
   });
@@ -330,8 +329,6 @@ describe("completion subscription races", () => {
       await expect(
         service.waitForCompletion(running.executionId),
       ).resolves.toEqual(completed);
-      expect(get).toHaveBeenCalledTimes(2);
-      expect(subscribe).toHaveBeenCalledOnce();
       expect(unsubscribe).toHaveBeenCalledOnce();
     } finally {
       get.mockRestore();

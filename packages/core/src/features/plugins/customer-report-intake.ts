@@ -42,7 +42,6 @@ export const customerReportIntakeAnswersSchema = z.object({
 export type CustomerReportIntakeAnswers = z.infer<typeof customerReportIntakeAnswersSchema>;
 
 export const customerReportIntakeStatuses = ["open", "dismissed", "saved"] as const;
-export type CustomerReportIntakeStatus = (typeof customerReportIntakeStatuses)[number];
 
 export const customerReportIntakeSchema = z.object({
   id: z.uuid(),

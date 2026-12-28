@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
+import { collectFiles, writeJson } from "./shared.mjs";
 
 const __filename = url.fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,22 +94,18 @@ async function main() {
   for (const f of sourceFiles) {
     const before = fs.readFileSync(f, "utf8");
     let after = before;
+    let n = 0;
     for (const [oldK, newK] of entries) {
       const escapedOld = oldK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       // Match t("oldKey"), t('oldKey'), t(`oldKey`)
       const rx = new RegExp(`t\\((\\s*)(["'\`])${escapedOld}\\2(\\s*[,)])`, "g");
-      after = after.replace(rx, (_m, pre, q, post) => `t(${pre}${q}${newK}${q}${post}`);
+      after = after.replace(rx, (_m, pre, q, post) => {
+        n += 1;
+        return `t(${pre}${q}${newK}${q}${post}`;
+      });
     }
     if (after !== before) {
       stats.filesTouched.add(f);
-      const matchCount = (before.match(/t\(["'`]/g) || []).length - (after.match(/t\(["'`]/g) || []).length;
-      // Better: count specific replacements
-      let n = 0;
-      for (const [oldK] of entries) {
-        const escapedOld = oldK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const rx = new RegExp(`t\\((\\s*)(["'\`])${escapedOld}\\2(\\s*[,)])`, "g");
-        n += (before.match(rx) || []).length;
-      }
       stats.refsRewritten += n;
       if (MODE === "apply") fs.writeFileSync(f, after, "utf8");
     }
@@ -130,43 +127,11 @@ function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8") || "{}");
 }
 
-function writeJson(p, obj) {
-  const sorted = {};
-  for (const k of Object.keys(obj).sort()) sorted[k] = obj[k];
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(sorted, null, 2) + "\n", "utf8");
-}
-
-function collectFiles(roots, pattern) {
-  /** @type {string[]} */
-  const out = [];
-  const walk = (dir) => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        if (e.name === "node_modules" || e.name === "dist" || e.name.startsWith(".")) continue;
-        walk(full);
-      } else if (e.isFile() && pattern.test(e.name)) {
-        out.push(full);
-      }
-    }
-  };
-  for (const root of roots) walk(root);
-  return out;
-}
-
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--apply") out.apply = true;
-    else if (a === "--dry") out.dry = true;
     else if (a === "--map") out.map = argv[++i];
   }
   return out;

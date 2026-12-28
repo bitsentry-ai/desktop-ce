@@ -32,12 +32,10 @@ import type {
   DesktopPluginStoredAuthStore,
   DesktopPluginStoredAuthValue,
 } from '@bitsentry-ce/core/features/plugins'
+import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 
 import { LocalPluginCredentialsStore } from '../runtime/plugin-credentials-store'
 import { getRuntimeUserDataPath } from '../runtime/runtime-paths'
-
-type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject
-type JsonObject = { [key: string]: JsonValue }
 
 export type RunbookCliCredentialOptions = {
   createPluginCredentialsStore?: (
@@ -632,28 +630,6 @@ async function handleImportCommand({
   printOutput(summary, asJson)
 }
 
-function resolveConfiguredPluginDirectory(args: ParsedArgs): string | undefined {
-  const explicitPluginDirectory = getFlag(args, 'plugin-dir')
-  if (
-    explicitPluginDirectory !== undefined &&
-    explicitPluginDirectory !== '' &&
-    explicitPluginDirectory !== 'true'
-  ) {
-    return path.resolve(explicitPluginDirectory)
-  }
-
-  const userDataDirectory = getFlag(args, 'user-data-dir')
-  if (
-    userDataDirectory !== undefined &&
-    userDataDirectory !== '' &&
-    userDataDirectory !== 'true'
-  ) {
-    return path.join(path.resolve(userDataDirectory), 'plugins')
-  }
-
-  return undefined
-}
-
 function resolveConfiguredUserDataDirectory(args: ParsedArgs): string | undefined {
   const userDataDirectory = getFlag(args, 'user-data-dir')
   if (
@@ -668,9 +644,13 @@ function resolveConfiguredUserDataDirectory(args: ParsedArgs): string | undefine
 }
 
 function resolveUserPluginDirectory(args: ParsedArgs): string {
-  const configuredPluginDirectory = resolveConfiguredPluginDirectory(args)
-  if (configuredPluginDirectory !== undefined) {
-    return configuredPluginDirectory
+  const explicitPluginDirectory = getFlag(args, 'plugin-dir')
+  if (
+    explicitPluginDirectory !== undefined &&
+    explicitPluginDirectory !== '' &&
+    explicitPluginDirectory !== 'true'
+  ) {
+    return path.resolve(explicitPluginDirectory)
   }
 
   const userDataDirectory = resolveConfiguredUserDataDirectory(args)
@@ -850,10 +830,6 @@ async function handlePluginInstallCommand({ args, asJson }: PluginCommandContext
   printOutput(await installPluginFromIndex(args, readPluginName(args)), asJson)
 }
 
-async function handlePluginUpdateCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  printOutput(await installPluginFromIndex(args, readPluginName(args)), asJson)
-}
-
 async function handlePluginRemoveCommand({ args, asJson }: PluginCommandContext): Promise<void> {
   const pluginId = readPluginName(args)
   const { authStore, installRoot } = createPluginRuntime(args)
@@ -931,7 +907,7 @@ const pluginCommandHandlers = new Map<string, PluginCommandHandler>([
   ['list', handlePluginListCommand],
   ['info', handlePluginInfoCommand],
   ['install', handlePluginInstallCommand],
-  ['update', handlePluginUpdateCommand],
+  ['update', handlePluginInstallCommand],
   ['remove', handlePluginRemoveCommand],
   ['configure', handlePluginConfigureCommand],
   ['show-config', handlePluginShowConfigCommand],

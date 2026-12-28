@@ -29,10 +29,6 @@
       "types": "./dist/features/agent-runtime/shared/effect-orchestration.d.ts",
       "default": "./dist/features/agent-runtime/shared/effect-orchestration.js"
     },
-    "./features/agent-runtime/shared/local-process": {
-      "types": "./dist/features/agent-runtime/shared/local-process.d.ts",
-      "default": "./dist/features/agent-runtime/shared/local-process.js"
-    },
     "./features/agent-runtime/shared/ssh-journal-query-builder": {
       "types": "./dist/features/agent-runtime/shared/ssh-journal-query-builder.d.ts",
       "default": "./dist/features/agent-runtime/shared/ssh-journal-query-builder.js"
@@ -88,6 +84,14 @@
     "./features/desktop/query-read-only-sqlite": {
       "types": "./dist/features/desktop/query-read-only-sqlite.d.ts",
       "default": "./dist/features/desktop/query-read-only-sqlite.js"
+    },
+    "./features/desktop/shutdown-coordinator": {
+      "types": "./dist/features/desktop/shutdown-coordinator.d.ts",
+      "default": "./dist/features/desktop/shutdown-coordinator.js"
+    },
+    "./features/desktop/summarizeTelemetryShape": {
+      "types": "./dist/features/desktop/summarizeTelemetryShape.d.ts",
+      "default": "./dist/features/desktop/summarizeTelemetryShape.js"
     },
     "./features/llm/modelCatalog": {
       "types": "./dist/features/llm/modelCatalog.d.ts",

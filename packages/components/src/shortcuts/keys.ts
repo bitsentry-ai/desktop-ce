@@ -44,7 +44,7 @@ export interface MatchableShortcut {
 
 export const SEQUENCE_TIMEOUT_MS = 1000;
 
-const MODIFIER_TOKENS = new Set(["mod", "shift", "alt", "option", "ctrl", "control", "meta", "cmd", "command"]);
+export const MODIFIER_TOKENS = new Set(["mod", "shift", "alt", "option", "ctrl", "control", "meta", "cmd", "command"]);
 const MODIFIER_EVENT_KEYS = new Set(["shift", "alt", "control", "meta", "os", "altgraph", "capslock", "fn"]);
 const IGNORED_EVENT_KEYS = new Set(["process", "dead", "unidentified"]);
 

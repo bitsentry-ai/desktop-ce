@@ -5,11 +5,10 @@ import {
   type OpenCode2TransportMode,
 } from '@bitsentry-ce/agent-providers/opencode'
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
-import type { AccessLevel } from '@bitsentry-ce/agent-providers'
+import type { AccessLevel, ProviderDebugRecorder } from '@bitsentry-ce/agent-providers'
 import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint } from './host-mcp-server.service.js'
 import './logger.js'
 import { runbookScopeFormatter } from './runbook-only-scope.js'
-import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 
 export { createOpenCodePermissionEnv, type OpenCode2TransportMode }
@@ -26,7 +25,7 @@ export interface OpenCodeExecutionOptions {
   mcpEndpoint?: HostMcpEndpoint
   transport?: OpenCode2TransportMode
   onDelta?: (delta: LocalAiStreamDelta) => void
-  debug?: CodingAgentsDebugRecorder
+  debug?: ProviderDebugRecorder
 }
 
 export function getOpenCodeHostToolPermissions(): Record<string, 'allow'> {

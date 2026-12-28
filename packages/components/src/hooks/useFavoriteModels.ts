@@ -62,5 +62,5 @@ export function useFavoriteModels() {
     });
   };
 
-  return { favorites, isFavorite, toggleFavorite };
+  return { isFavorite, toggleFavorite };
 }

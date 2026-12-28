@@ -206,7 +206,7 @@ export function DesktopAppSettingsScaffold({
           description={t("settings.appSettings.themeLanguageAndConnectionStatus")}
         />
         <AppearanceSettingsSection
-          extraRows={<UpdateSettingsSection mode="row" scrollOnMount={targetId === "updates"} />}
+          extraRows={<UpdateSettingsSection scrollOnMount={targetId === "updates"} />}
         />
       </section>,
     ],
@@ -280,7 +280,7 @@ export function DesktopAppSettingsScaffold({
   }));
 
   return (
-    <DashboardLayout appSettingsExtraSections={appSettingsExtraSections} mainClassName="px-4 pt-4 md:px-6">
+    <DashboardLayout mainClassName="px-4 pt-4 md:px-6">
       <div className="flex scroll-mt-3 flex-col gap-6 min-[900px]:flex-row min-[900px]:gap-8">
         <SettingsSectionNav
           items={navItems}

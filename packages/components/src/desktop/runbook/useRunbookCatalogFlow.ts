@@ -11,7 +11,6 @@ import {
 
 import { getSharedI18nInstance } from "@bitsentry-ce/i18n";
 import { preserveDraftActions } from "@bitsentry-ce/core";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type { RunbookRecord } from "../../services/contracts";
 import { getActiveEditingRunbook, cloneRunbook } from "./runbookRecordHelpers";
 import {
@@ -20,6 +19,7 @@ import {
   RUNBOOKS_KEY,
 } from "./storageHelpers";
 import { publishRunbookCatalogUpdate, subscribeToRunbookCatalogUpdates } from "./runbookCatalogUpdates";
+import type { DesktopIpcInvoke } from "./types";
 import { z } from "zod";
 
 const draftReconcileModeSchema = z.enum([
@@ -38,11 +38,6 @@ const draftReconcileModeSchema = z.enum([
  * save that changes only the runbook's metadata.
  */
 export type DraftReconcileMode = z.infer<typeof draftReconcileModeSchema>;
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,

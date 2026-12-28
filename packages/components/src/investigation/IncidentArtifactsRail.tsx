@@ -987,7 +987,7 @@ export function useRunbookResults({
   const proposalKey = collectedProposals.map((proposal) => `${proposal.proposalId}@${String(proposal.artifactVersion)}`).join("|");
   const [keyedProposals, setKeyedProposals] = useState({ key: proposalKey, proposals: collectedProposals });
   if (keyedProposals.key !== proposalKey) setKeyedProposals({ key: proposalKey, proposals: collectedProposals });
-  const messageProposals = keyedProposals.key === proposalKey ? keyedProposals.proposals : collectedProposals;
+  const messageProposals = keyedProposals.proposals;
 
   const proposalsQuery = useQuery({
     queryKey: [CE_QUERY_KEY_PREFIX, "runbook-proposals", incidentId, sessionId, proposalKey],

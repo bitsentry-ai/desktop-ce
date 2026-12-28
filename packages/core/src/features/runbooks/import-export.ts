@@ -66,24 +66,11 @@ function collectActionGlobalReferences(
 export function normalizeRunbookImportOptions(
   options?: RunbookImportOptions,
 ): NormalizedRunbookImportOptions {
-  if (options === undefined) {
-    return defaultRunbookImportOptions();
-  }
-
   return {
-    conflictPolicy: options.conflictPolicy ?? "duplicate",
-    preserveIds: options.preserveIds ?? false,
-    includeGlobals: options.includeGlobals ?? false,
-    dryRun: options.dryRun ?? false,
-  };
-}
-
-function defaultRunbookImportOptions(): NormalizedRunbookImportOptions {
-  return {
-    conflictPolicy: "duplicate",
-    preserveIds: false,
-    includeGlobals: false,
-    dryRun: false,
+    conflictPolicy: options?.conflictPolicy ?? "duplicate",
+    preserveIds: options?.preserveIds ?? false,
+    includeGlobals: options?.includeGlobals ?? false,
+    dryRun: options?.dryRun ?? false,
   };
 }
 

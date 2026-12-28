@@ -10,8 +10,6 @@ const NOOP_LOGGER: AgentProvidersLogger = {
   error: () => {},
 }
 
-let activeLogger: AgentProvidersLogger = NOOP_LOGGER
-
 type AgentProvidersLoggerGlobal = typeof globalThis & {
   __BITSENTRY_AGENT_PROVIDERS_LOGGER__?: AgentProvidersLogger
 }
@@ -21,12 +19,11 @@ function readGlobalLogger(): AgentProvidersLogger | undefined {
 }
 
 export function getAgentProvidersLogger(): AgentProvidersLogger {
-  return readGlobalLogger() ?? activeLogger
+  return readGlobalLogger() ?? NOOP_LOGGER
 }
 
 export function setAgentProvidersLogger(logger: AgentProvidersLogger): void {
-  activeLogger = logger
-  ;(globalThis as AgentProvidersLoggerGlobal).__BITSENTRY_AGENT_PROVIDERS_LOGGER__ = logger
+  (globalThis as AgentProvidersLoggerGlobal).__BITSENTRY_AGENT_PROVIDERS_LOGGER__ = logger
 }
 
 export const agentProvidersLogger: AgentProvidersLogger = {

@@ -44,7 +44,33 @@ type CliInvocation = {
   shell?: boolean
 }
 
-async function waitForExitCode(child: ReturnType<typeof spawn>): Promise<number | null> {
+export function isCliJson(value: CliValue): value is CliJson {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function asCliJson(value: CliValue, context: string): CliJson {
+  if (!isCliJson(value)) {
+    throw new Error(`${context} did not return an object`)
+  }
+
+  return value
+}
+
+export function getStringField(value: CliJson, key: string): string {
+  const field = value[key]
+  if (typeof field !== 'string') {
+    return ''
+  }
+
+  return field
+}
+
+export function getStepRecords(execution: CliJson): CliJson[] {
+  const { steps } = execution
+  return Array.isArray(steps) ? steps.filter(isCliJson) : []
+}
+
+export async function waitForExitCode(child: ReturnType<typeof spawn>): Promise<number | null> {
   return new Promise((resolve) => {
     child.once('close', (code) => {
       resolve(code)
@@ -71,10 +97,6 @@ function getErrorCode(error: unknown): string {
   }
 
   return code
-}
-
-function isCliJson(value: CliValue): value is CliJson {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function createCliTestContext(desktopDir: string) {
@@ -355,5 +377,31 @@ export async function removeTempDirWithRetry(
 
       await new Promise((resolve) => setTimeout(resolve, delayMs * attempt))
     }
+  }
+}
+
+/** Cancels a detached execution. Another process can record the request, or the execution can finish first. */
+export async function cancelDetachedExecution(
+  context: ReturnType<typeof createCliTestContext>,
+  userDataDir: string,
+  executionId: string,
+): Promise<void> {
+  let cancellation: CliValue
+  try {
+    cancellation = await context.runCliJson(userDataDir, ['runbooks', 'cancel', '--execution-id', executionId])
+  } catch (error) {
+    const message = getErrorMessage(error)
+    if (
+      message.includes(
+        `Cancellation was recorded for runbook execution '${executionId}', but no live execution session is available`,
+      ) ||
+      message.includes(`Runbook execution '${executionId}' is no longer cancellable`)
+    ) {
+      return
+    }
+    throw new Error(`Detached cancellation failed unexpectedly: ${String(error)}`, { cause: error })
+  }
+  if (!isCliJson(cancellation) || cancellation.executionId !== executionId) {
+    throw new Error('Detached cancellation response did not include the expected execution id')
   }
 }

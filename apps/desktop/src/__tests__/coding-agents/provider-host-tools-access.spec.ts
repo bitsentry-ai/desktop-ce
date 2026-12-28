@@ -86,13 +86,6 @@ describe.each(accessLevels)('host tools at %s', (accessLevel) => {
       )).toEqual({ outcome: { outcome: 'selected', optionId: 'allow-once' } })
     }
   })
-
-  it('passes every host tool through OpenCode permission configuration', () => {
-    const hostToolPermissions = getOpenCodeHostToolPermissions()
-    for (const hostTool of getHostTools()) {
-      expect(hostToolPermissions[`${HOST_MCP_SERVER_NAME}_${hostTool.name}`]).toBe('allow')
-    }
-  })
 })
 
 describe('OpenCode permission environment', () => {

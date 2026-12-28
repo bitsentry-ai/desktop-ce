@@ -109,15 +109,7 @@ export interface SandboxTokenBudgetMetadata {
 
 interface TokenUsageEvent extends AgentEvent {
   type: 'token_usage'
-  tokenUsage: {
-    kind?: 'estimate' | 'actual'
-    observedAt?: string
-    inputTokens: number
-    outputTokens: number
-    contextTokens?: number
-    contextLimit?: number
-    sandboxTokenBudget?: SandboxTokenBudgetMetadata
-  }
+  tokenUsage: AgentThreadTokenUsage
 }
 
 /**
@@ -534,7 +526,6 @@ type JournalctlPriority = 'emerg' | 'alert' | 'crit' | 'err' | 'warning' | 'noti
  * SSH journal query tool input (strictly typed).
  */
 export interface SshJournalQueryInput {
-  sourceId?: string  // Future: reference to saved source
   host: string
   username: string
   port?: number

@@ -7,17 +7,3 @@ export class CoreError extends Error {
     this.code = code;
   }
 }
-
-export class NotFoundCoreError extends CoreError {
-  constructor(entity: string, id: string | number) {
-    super('NOT_FOUND', `${entity} with id ${String(id)} was not found`);
-    this.name = 'NotFoundCoreError';
-  }
-}
-
-export class ValidationCoreError extends CoreError {
-  constructor(message: string) {
-    super('VALIDATION_ERROR', message);
-    this.name = 'ValidationCoreError';
-  }
-}

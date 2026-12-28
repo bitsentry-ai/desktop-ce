@@ -28,15 +28,12 @@ interface AccessSelectorProps {
   value: AccessLevel;
   onChange: (level: AccessLevel) => void;
   disabled?: boolean;
-  /** Subset of levels to show. Defaults to both levels. */
-  levels?: AccessLevel[];
 }
 
 export function AccessSelector({
   value,
   onChange,
   disabled,
-  levels = ACCESS_LEVELS,
 }: AccessSelectorProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -64,7 +61,7 @@ export function AccessSelector({
 
       {open && (
         <div className="absolute bottom-full left-0 mb-2 min-w-[220px] rounded-xl border border-border bg-popover p-1.5 shadow-lg">
-          {levels.map((level) => {
+          {ACCESS_LEVELS.map((level) => {
             const LevelIcon = ACCESS_ICONS[level];
             const isSelected = value === level;
             let iconClassName = "text-muted-foreground";

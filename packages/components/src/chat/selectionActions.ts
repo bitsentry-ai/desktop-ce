@@ -47,9 +47,7 @@ export function isSelectionRectVisible(rect: SelectionRect, clips: readonly Sele
 }
 
 export interface SelectionActions {
-  readonly pending: boolean;
   cancel: () => void;
-  selectionChanged: () => void;
   dispose: () => void;
 }
 
@@ -198,11 +196,7 @@ export function observeSelectionActions({
   view.addEventListener("resize", dismiss);
 
   return {
-    get pending() {
-      return timer !== null || frame !== null;
-    },
     cancel,
-    selectionChanged,
     dispose() {
       cancel();
       document.removeEventListener("pointerdown", onPointerDown, true);

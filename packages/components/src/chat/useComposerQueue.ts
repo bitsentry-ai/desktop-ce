@@ -90,19 +90,22 @@ export function useComposerQueue(input: {
   const editingId = edit?.sessionId === sessionId ? edit.id : null;
 
   const update = async (request: Parameters<NonNullable<AgentServicePort["updateQueue"]>>[0]) => {
-    if (agent.updateQueue === undefined) return;
+    if (agent.updateQueue === undefined) return false;
     try {
       await agent.updateQueue(request);
+      return true;
     } catch (error) {
       // The runtime already ran or removed the message; the next snapshot shows the queue as it is.
       console.warn("Queued message update failed:", error);
+      return false;
     }
   };
 
   const saveEdit = async (text: string, editedImages: ComposerAttachment[]) => {
     if (sessionId === null || editingId === null) return;
-    await update({ sessionId, action: "edit", messageId: editingId, message: text, attachments: editedImages });
-    if (editor.getSnapshot() === edit) editor.cancel();
+    const saved = await update({ sessionId, action: "edit", messageId: editingId, message: text, attachments: editedImages });
+    // After a failure the edited text stays in the composer, so the engineer can send it again.
+    if (saved && editor.getSnapshot() === edit) editor.cancel();
   };
 
   const resume = async () => {
@@ -129,9 +132,9 @@ export function useComposerQueue(input: {
       setImages(message.attachments ?? []);
     },
     onCancelEdit: editor.cancel,
-    onRemove: (id) => update({ sessionId, action: "remove", messageId: id }),
-    onSteer: (id) => update({ sessionId, action: "steer", messageId: id }),
-    onReorder: (id, beforeId) => update({ sessionId, action: "reorder", messageId: id, beforeMessageId: beforeId }),
+    onRemove: async (id) => { await update({ sessionId, action: "remove", messageId: id }); },
+    onSteer: async (id) => { await update({ sessionId, action: "steer", messageId: id }); },
+    onReorder: async (id, beforeId) => { await update({ sessionId, action: "reorder", messageId: id, beforeMessageId: beforeId }); },
   };
 
   return { composerQueue, editingId, saveEdit, resume };

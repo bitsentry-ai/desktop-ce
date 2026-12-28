@@ -14,31 +14,9 @@ import { setRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtim
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
 import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
-type BetterSqlite3Constructor = typeof import('better-sqlite3')
-
+const { default: Database } = await import('better-sqlite3')
 const CURRENT_SCHEMA_VERSION = 23
 const tempDirectories: string[] = []
-let Database: BetterSqlite3Constructor | undefined
-let nativeModuleWarning: string | undefined
-
-try {
-  ({ default: Database } = await import('better-sqlite3'))
-  const probe = new Database(':memory:')
-  probe.close()
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error)
-  if (!/NODE_MODULE_VERSION|was compiled against a different Node\.js version/i.test(message)) {
-    throw error
-  }
-
-  nativeModuleWarning = [
-    'Skipping desktop SQLite migration specs because better-sqlite3 was built for Electron, not the Node runtime used by Vitest.',
-    'Fix with: pnpm rebuild better-sqlite3',
-    `Native loader error: ${message}`,
-  ].join('\n')
-  console.warn(nativeModuleWarning)
-  Database = undefined
-}
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -55,7 +33,7 @@ function configureNoopSeeders(): void {
 }
 
 function prepareOldestSupportedFixture(databasePath: string): void {
-  const sqlite = newDatabase(databasePath)
+  const sqlite = new Database(databasePath)
   sqlite.exec(`
     CREATE TABLE "Setting" (
       "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -68,16 +46,9 @@ function prepareOldestSupportedFixture(databasePath: string): void {
   sqlite.close()
 }
 
-function newDatabase(databasePath: string): InstanceType<BetterSqlite3Constructor> {
-  if (Database === undefined) {
-    throw new Error(nativeModuleWarning ?? 'better-sqlite3 failed to load')
-  }
-  return new Database(databasePath)
-}
-
 /** A database whose first migration step fails ("Setting" has no "key"), with its rows still in the write-ahead log. */
-function openUnmigratable(databasePath: string): InstanceType<BetterSqlite3Constructor> {
-  const sqlite = newDatabase(databasePath)
+function openUnmigratable(databasePath: string): InstanceType<typeof Database> {
+  const sqlite = new Database(databasePath)
   sqlite.pragma('journal_mode = WAL')
   sqlite.exec(`
     CREATE TABLE "Setting" ("id" INTEGER PRIMARY KEY);
@@ -88,7 +59,7 @@ function openUnmigratable(databasePath: string): InstanceType<BetterSqlite3Const
 }
 
 function readDatabase(databasePath: string) {
-  const sqlite = newDatabase(databasePath)
+  const sqlite = new Database(databasePath)
   const kept = sqlite.prepare('SELECT "value" FROM "Kept"').pluck().all()
   const migrated = sqlite.prepare(`SELECT count(*) FROM sqlite_master WHERE "name" = '_MigrationLedger'`).pluck().get()
   sqlite.close()
@@ -116,7 +87,7 @@ afterEach(async () => {
   })))
 })
 
-describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
+describe('desktop SQLite upgrades', () => {
   it('upgrades the oldest supported fixture, preserves data, and reopens idempotently', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
     prepareOldestSupportedFixture(databasePath)
@@ -133,6 +104,8 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     )
 
     expect(retainedRows).toEqual([{ value: 'retained-value' }])
+    await getDatabase().setting.upsert({ where: { key: 'retained.setting' }, update: { value: 'changed' }, create: { key: 'retained.setting', value: 'changed' } })
+    expect(await getDatabase().setting.findUnique({ where: { key: 'retained.setting' } })).toMatchObject({ value: 'changed' })
     expect(firstVersions).toEqual(Array.from({ length: CURRENT_SCHEMA_VERSION }, (_, index) => index + 1))
     expect(firstUserVersion[0]?.user_version).toBe(CURRENT_SCHEMA_VERSION)
     expect(await getDatabase().$queryRawUnsafe(`
@@ -180,7 +153,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await initializeDatabase()
     await closeDatabase()
 
-    const sqlite = newDatabase(databasePath)
+    const sqlite = new Database(databasePath)
     sqlite.exec(`
       DROP TABLE "IntegrationDelivery";
       DROP TABLE "IntegrationOperation";
@@ -212,7 +185,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await initializeDatabase()
     await closeDatabase()
 
-    const sqlite = newDatabase(databasePath)
+    const sqlite = new Database(databasePath)
     sqlite.exec(`
       INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt", "deletedAt") VALUES
         ('failed-authoring-shell', 'Failed authoring shell', '', 1, '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:01.000Z', '2026-08-01T00:00:01.000Z'),
@@ -254,7 +227,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     await initializeDatabase()
     await closeDatabase()
 
-    const sqlite = newDatabase(databasePath)
+    const sqlite = new Database(databasePath)
     sqlite.exec(`
       CREATE TABLE "JobRun" ("id" TEXT NOT NULL PRIMARY KEY, "status" TEXT NOT NULL);
       CREATE TABLE "JobSchedule" ("id" TEXT NOT NULL PRIMARY KEY, "cron" TEXT NOT NULL);
@@ -320,7 +293,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     const proposalLogin = JSON.stringify({ privateKey: 'fake-login-2\nsecond "line"' })
     const proposal = JSON.stringify({ targetRevisionHash: JSON.stringify({ actions: [{ pluginAuth: login }] }), proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
     const onlyInMessage = JSON.stringify({ actions: [{ pluginAuth: '{"password":"fake-login-3"}' }] })
-    const sqlite = newDatabase(databasePath)
+    const sqlite = new Database(databasePath)
     sqlite.exec(`
       DROP TRIGGER IF EXISTS "refuse_older_versions";
       INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt") VALUES ('r1', 'Runbook', '', 1, '2026-08-01', '2026-08-01');
@@ -357,8 +330,8 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     expect(JSON.parse(url)).toEqual({ host: 'db.example.test', password: 'keyring:v1:c2VhbGVk' })
     const [saved] = await getDatabase().$queryRawUnsafe<{ proposalJson: string }>('SELECT "proposalJson" FROM "RunbookAuthoringProposal"')
     expect((JSON.parse(saved.proposalJson) as { targetRevisionHash: string }).targetRevisionHash).toBe(JSON.stringify({ actions: [{ pluginAuth: url }] }))
-    expect(() => getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
-      .toThrow()
+    await expect(getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
+      .rejects.toThrow()
     await closeDatabase()
     seal.mockRestore()
 
@@ -368,7 +341,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
 
   it('fails closed and releases the database client when migration initialization fails', async () => {
     const { directory, databasePath } = await makeDatabaseDirectory()
-    const sqlite = newDatabase(databasePath)
+    const sqlite = new Database(databasePath)
     sqlite.exec('CREATE TABLE "Setting" ("id" INTEGER PRIMARY KEY);')
     sqlite.close()
     configureNoopSeeders()
@@ -392,7 +365,7 @@ describe.skipIf(Database === undefined)('desktop SQLite upgrades', () => {
     `)
     await closeDatabase()
     await expect(initializeDatabase()).rejects.toThrow()
-    const sqlite = newDatabase(databasePath)
+    const sqlite = new Database(databasePath)
     sqlite.exec('DROP TRIGGER "CutOff"')
     sqlite.close()
 

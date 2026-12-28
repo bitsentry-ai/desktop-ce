@@ -29,10 +29,6 @@ in_publish && /^  url:/ {
   next
 }
 
-in_publish && /^npmRebuild: false$/ {
-  next
-}
-
 in_publish && /^[^[:space:]#]/ {
   in_publish = 0
 }

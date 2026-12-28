@@ -124,8 +124,7 @@ export function SettingsMasterDetail({
   const listRef = useRef<HTMLElement | null>(null);
   const headingIdPrefix = useId();
   const ids = flattenIds(groups);
-  let tabStopId = ids[0] ?? null;
-  if (selectedId !== null && ids.includes(selectedId)) tabStopId = selectedId;
+  const tabStopId = resolveSettingsSelection(groups, selectedId, null);
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
     const nextId = nextIdForKey(ids, tabStopId, event.key);

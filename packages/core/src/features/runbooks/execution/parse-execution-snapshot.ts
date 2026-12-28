@@ -110,12 +110,6 @@ function normalizeStreamDeltaKind(value: unknown): StreamDeltaKind | undefined {
   return undefined;
 }
 
-function normalizedIncidentThreadId(
-  parsed: JsonObject,
-): string | undefined {
-  return stringValue(parsed.incidentThreadId);
-}
-
 export function parseExecutionSnapshot(
   value: string | null | undefined,
 ): RunbookExecutionRecord | null {
@@ -131,7 +125,7 @@ export function parseExecutionSnapshot(
 
     const normalized = {
       ...rawParsed,
-      incidentThreadId: normalizedIncidentThreadId(rawParsed),
+      incidentThreadId: stringValue(rawParsed.incidentThreadId),
       source: rawParsed.source ?? "manual",
       parameterValues: normalizeStringRecord(rawParsed.parameterValues),
       triggerContext: normalizeTriggerContext(rawParsed.triggerContext),

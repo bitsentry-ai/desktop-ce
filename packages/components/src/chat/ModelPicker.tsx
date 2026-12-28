@@ -253,25 +253,6 @@ export function ModelPicker({
         selectedProviderKey === panelProvider && selectedModelId === modelId;
       const starred = isFavorite(panelProvider, modelId);
 
-      let shortcut: string | null = null;
-      if (idx < 5) {
-        shortcut = `⌘${String(idx + 1)}`;
-      }
-
-      let rowClassName = "text-muted-foreground";
-      if (isSelected) {
-        rowClassName = "text-foreground";
-      }
-
-      let shortcutContent: ReactNode = null;
-      if (shortcut !== null) {
-        shortcutContent = (
-          <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-xs font-mono text-muted-foreground">
-            {shortcut}
-          </span>
-        );
-      }
-
       let starClassName =
         "opacity-0 group-hover:opacity-100 text-muted-foreground/40 hover:text-foreground";
       let starTitle = t("common.modelPicker.addToFavorites");
@@ -287,7 +268,7 @@ export function ModelPicker({
           key={modelId}
           className={cn(
             "group flex w-full items-center gap-2 px-3 py-2 transition-colors hover:bg-accent",
-            rowClassName,
+            isSelected ? "text-foreground" : "text-muted-foreground",
           )}
         >
           <button
@@ -303,7 +284,11 @@ export function ModelPicker({
               {getModelDisplayName(panelProvider, modelId)}
             </span>
           </button>
-          {shortcutContent}
+          {idx < 5 && (
+            <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-xs font-mono text-muted-foreground">
+              ⌘{idx + 1}
+            </span>
+          )}
           <button
             type="button"
             onClick={(e) => {

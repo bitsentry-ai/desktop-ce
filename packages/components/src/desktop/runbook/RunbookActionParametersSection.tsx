@@ -68,6 +68,12 @@ export function RunbookActionParametersSection({
     updateParameters((current) => current.filter((_item, index) => index !== parameterIndex));
   };
 
+  const patchParameter = (parameterIndex: number, patch: Partial<RunbookActionParameter>) => {
+    updateParameters((current) => current.map((item, index) => (
+      index === parameterIndex ? { ...item, ...patch } : item
+    )));
+  };
+
   return (
     <>
       <div
@@ -172,14 +178,7 @@ export function RunbookActionParametersSection({
                       <input
                         value={parameter.key}
                         onChange={(event) => {
-                          updateParameters((current) => {
-                            const nextParameters = [...current];
-                            nextParameters[parameterIndex] = {
-                              ...parameter,
-                              key: event.target.value,
-                            };
-                            return nextParameters;
-                          });
+                          patchParameter(parameterIndex, { key: event.target.value });
                         }}
                         placeholder={t("runbooks.runbook.eGSince")}
                         className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 font-mono text-xs outline-none transition-colors focus:border-primary/50"
@@ -208,14 +207,7 @@ export function RunbookActionParametersSection({
                             return;
                           }
 
-                          updateParameters((current) => {
-                            const nextParameters = [...current];
-                            nextParameters[parameterIndex] = {
-                              ...parameter,
-                              defaultValue: event.target.value,
-                            };
-                            return nextParameters;
-                          });
+                          patchParameter(parameterIndex, { defaultValue: event.target.value });
                         }}
                         disabled={parameter.secure === true}
                         placeholder={defaultValuePlaceholder}
@@ -228,14 +220,7 @@ export function RunbookActionParametersSection({
                           type="checkbox"
                           checked={parameter.required !== false}
                           onChange={(event) => {
-                            updateParameters((current) => {
-                              const nextParameters = [...current];
-                              nextParameters[parameterIndex] = {
-                                ...parameter,
-                                required: event.target.checked,
-                              };
-                              return nextParameters;
-                            });
+                            patchParameter(parameterIndex, { required: event.target.checked });
                           }}
                           className="size-3 rounded border-border"
                         />
@@ -247,20 +232,7 @@ export function RunbookActionParametersSection({
                           checked={parameter.secure === true}
                           onChange={(event) => {
                             const secure = event.target.checked;
-                            let defaultValue = parameter.defaultValue;
-                            if (secure) {
-                              defaultValue = undefined;
-                            }
-
-                            updateParameters((current) => {
-                              const nextParameters = [...current];
-                              nextParameters[parameterIndex] = {
-                                ...parameter,
-                                secure,
-                                defaultValue,
-                              };
-                              return nextParameters;
-                            });
+                            patchParameter(parameterIndex, { secure, defaultValue: secure ? undefined : parameter.defaultValue });
                           }}
                           className="size-3 rounded border-border"
                         />
@@ -272,14 +244,7 @@ export function RunbookActionParametersSection({
                             type="checkbox"
                             checked={parameter.raw === true}
                             onChange={(event) => {
-                              updateParameters((current) => {
-                                const nextParameters = [...current];
-                                nextParameters[parameterIndex] = {
-                                  ...parameter,
-                                  raw: event.target.checked,
-                                };
-                                return nextParameters;
-                              });
+                              patchParameter(parameterIndex, { raw: event.target.checked });
                             }}
                             className="size-3 rounded border-border"
                           />
@@ -320,19 +285,7 @@ export function RunbookActionParametersSection({
                     <input
                       value={parameter.description ?? ""}
                       onChange={(event) => {
-                        let description: string | undefined = event.target.value;
-                        if (description.length === 0) {
-                          description = undefined;
-                        }
-
-                        updateParameters((current) => {
-                          const nextParameters = [...current];
-                          nextParameters[parameterIndex] = {
-                            ...parameter,
-                            description,
-                          };
-                          return nextParameters;
-                        });
+                        patchParameter(parameterIndex, { description: event.target.value.length > 0 ? event.target.value : undefined });
                       }}
                       placeholder={t("runbooks.runbook.explainWhatThisValueMeans")}
                       className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs outline-none transition-colors focus:border-primary/50"

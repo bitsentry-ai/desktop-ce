@@ -10,7 +10,6 @@
     "skipLibCheck": true,
     "types": ["vite/client"],
     "paths": {
-      "@/*": ["./src/renderer/src/*"],
       "zod": ["./node_modules/zod"],
       "zod/*": ["./node_modules/zod/*"],
       "@bitsentry-ce/components": ["../../packages/components/src/index.ts"],

@@ -3,7 +3,6 @@ import { getStaticValue } from "@eslint-community/eslint-utils";
 
 const hooks = new Set(["Effect", "LayoutEffect", "InsertionEffect", "EffectEvent", "ImperativeHandle"].map((suffix) => `use${suffix}`));
 const hookDeclaration = /^use\w*Effect(Event)?$/;
-const importedHookDeclaration = /^use\w*Effect(Event)?$/;
 const classLifecycles = new Set(["componentDidMount", "componentDidUpdate", "componentWillUnmount", "componentDidCatch", "getSnapshotBeforeUpdate", "shouldComponentUpdate"]);
 const transparentExpressions = new Set([
   "TSAsExpression",
@@ -231,11 +230,6 @@ function isLoadedReactNamespace(sourceCode, node, seen = new Set()) {
   return node.type === "MemberExpression" && memberName(node) === "default" && isLoadedReactNamespace(sourceCode, node.object, seen);
 }
 
-function isNamespaceBinding(sourceCode, node) {
-  if (node.type !== "Identifier") return false;
-  return bindingOf(sourceCode, node)?.defs.some((definition) => definition.type === "ImportBinding" && definition.node.type === "ImportNamespaceSpecifier") === true;
-}
-
 function staticStringValue(sourceCode, node) {
   const evaluated = getStaticValue(node, sourceCode.getScope(node));
   return typeof evaluated?.value === "string" ? evaluated.value : undefined;
@@ -264,7 +258,7 @@ function isTestDataStringAllowed(sourceCode, node, filename) {
     return true;
   }
   if (node.parent.type !== "CallExpression" || !node.parent.arguments.includes(node)) return false;
-  if (isObjectExpression(sourceCode, node.parent.callee) || isReflectExpression(sourceCode, node.parent.callee)) return false;
+  if (isBuiltinGlobalExpression(sourceCode, node.parent.callee, "Object") || isBuiltinGlobalExpression(sourceCode, node.parent.callee, "Reflect")) return false;
   const call = resolveBuiltinCall(sourceCode, node.parent);
   return call?.owner !== "Object" && call?.owner !== "Reflect";
 }
@@ -376,34 +370,22 @@ function isPrototypeExpression(sourceCode, node, seen = new Set()) {
   return isPrototypeExpression(sourceCode, definition.node.init, seen);
 }
 
-function isObjectExpression(sourceCode, node, seen = new Set()) {
-  if (node.type === "MemberExpression" && memberName(node) === "Object" && node.object.type === "Identifier" && (node.object.name === "globalThis" || node.object.name === "window")) return true;
+function isBuiltinGlobalExpression(sourceCode, node, globalName, seen = new Set()) {
+  if (node.type === "MemberExpression" && memberName(node) === globalName && node.object.type === "Identifier" && (node.object.name === "globalThis" || node.object.name === "window")) return true;
   if (node.type !== "Identifier") return false;
   const binding = bindingOf(sourceCode, node);
-  if (node.name === "Object" && (binding === undefined || binding.defs.length === 0)) return true;
-  if (seen.has(node.name)) return false;
-  seen.add(node.name);
-  const definition = bindingOf(sourceCode, node)?.defs[0];
-  if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
-  return isObjectExpression(sourceCode, definition.node.init, seen);
-}
-
-function isReflectExpression(sourceCode, node, seen = new Set()) {
-  if (node.type === "MemberExpression" && memberName(node) === "Reflect" && node.object.type === "Identifier" && (node.object.name === "globalThis" || node.object.name === "window")) return true;
-  if (node.type !== "Identifier") return false;
-  const binding = bindingOf(sourceCode, node);
-  if (node.name === "Reflect" && (binding === undefined || binding.defs.length === 0)) return true;
+  if (node.name === globalName && (binding === undefined || binding.defs.length === 0)) return true;
   if (seen.has(node.name)) return false;
   seen.add(node.name);
   const definition = binding?.defs[0];
   if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return false;
-  return isReflectExpression(sourceCode, definition.node.init, seen);
+  return isBuiltinGlobalExpression(sourceCode, definition.node.init, globalName, seen);
 }
 
 function resolveBuiltinMethod(sourceCode, node, seen = new Set()) {
   if (node.type === "SequenceExpression") return resolveBuiltinMethod(sourceCode, node.expressions[node.expressions.length - 1], seen);
   if (node.type === "MemberExpression") {
-    const owner = isObjectExpression(sourceCode, node.object) ? "Object" : isReflectExpression(sourceCode, node.object) ? "Reflect" : undefined;
+    const owner = isBuiltinGlobalExpression(sourceCode, node.object, "Object") ? "Object" : isBuiltinGlobalExpression(sourceCode, node.object, "Reflect") ? "Reflect" : undefined;
     const method = node.computed ? staticStringValue(sourceCode, node.property) ?? memberName(node) : memberName(node);
     if (owner === undefined || method === undefined) return undefined;
     return { owner, method, reportNode: node.property };
@@ -414,7 +396,7 @@ function resolveBuiltinMethod(sourceCode, node, seen = new Set()) {
   if (definition?.type !== "Variable" || definition.node.init === null || definition.node.init === undefined) return undefined;
   if (definition.node.init.type === "MemberExpression") return resolveBuiltinMethod(sourceCode, definition.node.init, seen);
   if (definition.node.id.type !== "ObjectPattern") return undefined;
-  const owner = isObjectExpression(sourceCode, definition.node.init) ? "Object" : isReflectExpression(sourceCode, definition.node.init) ? "Reflect" : undefined;
+  const owner = isBuiltinGlobalExpression(sourceCode, definition.node.init, "Object") ? "Object" : isBuiltinGlobalExpression(sourceCode, definition.node.init, "Reflect") ? "Reflect" : undefined;
   if (owner === undefined) return undefined;
   for (const property of definition.node.id.properties) {
     if (property.type !== "Property" || property.value.type !== "Identifier" || property.value.name !== node.name) continue;
@@ -712,7 +694,7 @@ export const noReactEffectsRule = {
         if (node.parent.source.value === "@dnd-kit/react/hooks") return;
         const imported = staticName(node.imported);
         const local = staticName(node.local);
-        if (hooks.has(imported) || hooks.has(local) || importedHookDeclaration.test(imported ?? "") || importedHookDeclaration.test(local ?? "") || imported === "useOnValueChange" || local === "useOnValueChange") report(node);
+        if (hooks.has(imported) || hooks.has(local) || hookDeclaration.test(imported ?? "") || hookDeclaration.test(local ?? "") || imported === "useOnValueChange" || local === "useOnValueChange") report(node);
       },
       ExportAllDeclaration(node) {
         if (node.source.value === "react") report(node);
@@ -751,7 +733,7 @@ export const noReactEffectsRule = {
         if (isPrototypeExpression(sourceCode, node.value)) report(node.value);
         const name = staticName(node.key);
         if (node.parent.type === "ObjectExpression" && isBannedClassLifecycle(name)) report(node.key);
-        if (node.parent.type === "ObjectPattern" && (hooks.has(name) || importedHookDeclaration.test(name ?? "") || name === "useOnValueChange")) report(node.key);
+        if (node.parent.type === "ObjectPattern" && (hooks.has(name) || hookDeclaration.test(name ?? "") || name === "useOnValueChange")) report(node.key);
         if (node.parent.type === "ObjectExpression" && (node.method || node.value.type === "FunctionExpression" || node.value.type === "ArrowFunctionExpression")) checkName(node.key, true);
       },
       MethodDefinition: checkClassMember,
@@ -778,14 +760,14 @@ export const noReactEffectsRule = {
         if (hasDynamicMemberKey(node) && !isParameterBinding(sourceCode, node.property) && isClassBinding(sourceCode, node.object)) report(node);
         const name = node.computed ? staticStringValue(sourceCode, node.property) ?? memberName(node) : memberName(node);
         if ((name === "getPrototypeOf" || name === "getOwnPropertyDescriptor" || name === "getOwnPropertyDescriptors") &&
-          (!(isObjectExpression(sourceCode, node.object) || isReflectExpression(sourceCode, node.object)) || !isBuiltinReferenceAllowed(node))) report(node);
+          (!(isBuiltinGlobalExpression(sourceCode, node.object, "Object") || isBuiltinGlobalExpression(sourceCode, node.object, "Reflect")) || !isBuiltinReferenceAllowed(node))) report(node);
         if ((memberName(node) === "call" || memberName(node) === "apply")) {
           const referenced = resolveBuiltinMethod(sourceCode, node.object);
           if (referenced !== undefined && (referenced.method === "getPrototypeOf" || referenced.method === "getOwnPropertyDescriptor" || referenced.method === "getOwnPropertyDescriptors") &&
             !(node.parent.type === "CallExpression" && node.parent.callee === node)) report(node);
         }
         if (hooks.has(name) || isBannedClassLifecycle(name)) report(node.property);
-        if (importedHookDeclaration.test(name ?? "") || name === "useOnValueChange") report(node.property);
+        if (hookDeclaration.test(name ?? "") || name === "useOnValueChange") report(node.property);
         if ((name === undefined || name.startsWith("__")) && isLoadedReactNamespace(sourceCode, node.object)) report(node.property);
         const reactDomObject = isReactNamespaceExpression(sourceCode, node.object, isReactDomModule);
         if (reactDomObject && name?.startsWith("__") === true) report(node.property);

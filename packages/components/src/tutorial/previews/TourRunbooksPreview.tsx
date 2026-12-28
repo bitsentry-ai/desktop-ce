@@ -2,7 +2,8 @@
 import { Fragment, useState } from "react";
 import { Download, GripVertical, History, Play, SquarePen, Trash2 } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import { getTourActionMeta, TourActionTypeGrid, TourField, TourPreviewShell } from "./TourPreviewShell";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
+import { getTourActionMeta, TourActionTypeGrid, TourField } from "./TourPreviewShell";
 
 type ActionType = Parameters<typeof getTourActionMeta>[0];
 
@@ -45,7 +46,7 @@ export default function TourRunbooksPreview() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
-    <TourPreviewShell>
+    <PageShell>
       <div className="flex flex-1 flex-col overflow-hidden">
         <div
           data-tour="runbooks-editor-header"
@@ -186,6 +187,6 @@ export default function TourRunbooksPreview() {
           </div>
         </div>
       </div>
-    </TourPreviewShell>
+    </PageShell>
   );
 }

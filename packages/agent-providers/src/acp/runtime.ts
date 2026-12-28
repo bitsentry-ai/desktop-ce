@@ -157,7 +157,6 @@ export class AcpSessionRuntime {
 
   private configOptions: AcpConfigOption[] = []
   private initPromise: Promise<AcpInitializeResult> | null = null
-  private initResult: AcpInitializeResult | null = null
   private authenticated = false
   private latestContextUsed: number | undefined
   private latestContextLimit: number | undefined
@@ -175,10 +174,6 @@ export class AcpSessionRuntime {
     }
     this.client.on('notification', this.notificationListener)
     this.client.setServerRequestHandler((request) => this.handleServerRequest(request))
-  }
-
-  get initializeResult(): AcpInitializeResult | null {
-    return this.initResult
   }
 
   private handleNotification(notification: AcpNotificationMessage): void {
@@ -262,16 +257,13 @@ export class AcpSessionRuntime {
         version: asString(agentInfoRecord.version),
       }
     }
-    const parsed: AcpInitializeResult = {
+    return {
       protocolVersion: asFiniteNumber(record.protocolVersion) ?? SUPPORTED_PROTOCOL_VERSION,
       agentInfo,
       agentCapabilities: parseAgentCapabilities(record.agentCapabilities ?? record.capabilities),
       authMethods: parseAuthMethods(record.authMethods),
       raw: record,
     }
-
-    this.initResult = parsed
-    return parsed
   }
 
   async authenticate(methodId?: string): Promise<void> {

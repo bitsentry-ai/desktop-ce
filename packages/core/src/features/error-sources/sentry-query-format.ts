@@ -1,29 +1,17 @@
 import type { JsonObject } from "../../shared/json";
+import {
+  countLabel,
+  formatDate,
+  formatOptionalPair,
+  formatReturnedLine,
+  primitiveString,
+  pushLine,
+  toCount,
+  unknownRecord,
+} from "./external-source-query-format";
 import { DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT } from "./external-source-query.schemas";
 
 type SentryIssueRecord = JsonObject;
-
-function unknownRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-
-  return value as JsonObject;
-}
-
-function primitiveString(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed !== "") return trimmed;
-    return null;
-  }
-
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return null;
-}
 
 function parseIssueTags(tags: unknown) {
   const output: JsonObject = {};
@@ -78,15 +66,6 @@ export function extractIssueField(
   return extractTagValue(parsedTags, tagKey);
 }
 
-function formatDate(value: unknown): string | null {
-  const normalized = primitiveString(value);
-  if (normalized === null) return null;
-
-  const parsed = new Date(normalized);
-  if (Number.isFinite(parsed.getTime())) return parsed.toISOString();
-  return normalized;
-}
-
 function formatIssueIdentifier(issue: SentryIssueRecord): string {
   const shortId = primitiveString(issue.shortId);
   if (shortId !== null) return shortId;
@@ -95,41 +74,6 @@ function formatIssueIdentifier(issue: SentryIssueRecord): string {
   if (issueId !== null) return issueId;
 
   return "(unknown issue id)";
-}
-
-function formatOptionalPair(
-  label: string,
-  left: string | null,
-  right: string | null,
-): string | null {
-  if (left !== null && right !== null) return `${label}: ${left} / ${right}`;
-  if (left !== null) return `${label}: ${left}`;
-  if (right !== null) return `${label}: ${right}`;
-  return null;
-}
-
-function toCount(value: unknown): number | null {
-  const parsed = Number(value);
-  if (Number.isFinite(parsed)) return parsed;
-  return null;
-}
-
-function countLabel(value: number | null): string | null {
-  if (value === null) return null;
-  return String(value);
-}
-
-function formatReturnedLine(
-  issueCount: number,
-  hasMore: boolean,
-  limit: number,
-): string {
-  let suffix = "";
-  if (hasMore) {
-    suffix = ` (showing first ${String(limit)}; more available)`;
-  }
-
-  return `Returned: ${String(issueCount)} issue(s)${suffix}`;
 }
 
 function sentryIssueRecord(value: unknown): SentryIssueRecord {
@@ -146,10 +90,6 @@ function issueTitle(issue: SentryIssueRecord): string {
     primitiveString(issue.culprit) ??
     "Untitled issue"
   );
-}
-
-function pushLine(lines: string[], line: string | null): void {
-  if (line !== null) lines.push(line);
 }
 
 function formatSentryIssue(issue: SentryIssueRecord, index: number): string {

@@ -14,9 +14,7 @@ const desktopSentryRendererRuntime: DesktopSentryRuntimeModule = {
     browserProfilingIntegration: Sentry.browserProfilingIntegration,
     setTag: Sentry.setTag,
     setContext: Sentry.setContext,
-    setUser: Sentry.setUser,
     captureException: Sentry.captureException,
-    captureMessage: Sentry.captureMessage,
     getClient: Sentry.getClient,
     startBrowserTracingNavigationSpan(client, span, context) {
       Sentry.startBrowserTracingNavigationSpan(

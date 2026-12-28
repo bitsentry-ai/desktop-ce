@@ -51,7 +51,7 @@ const GENERIC_SEGMENTS = new Set([
 
 type PlainObject = JsonObject;
 
-function isPlainObject(value: unknown): value is PlainObject {
+export function isPlainObject(value: unknown): value is PlainObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

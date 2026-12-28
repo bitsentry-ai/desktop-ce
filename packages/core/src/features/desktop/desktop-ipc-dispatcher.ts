@@ -6,6 +6,7 @@ import {
   DESKTOP_RPC_CHANNELS,
   type DesktopRpcChannel,
 } from "./desktop-ipc-contract";
+import { summarizeTelemetryShape } from "./summarizeTelemetryShape";
 
 export interface DesktopIpcError {
   code: string;
@@ -131,7 +132,7 @@ export class DesktopIpcDispatcher {
     this.options.logger.error(`[ipc] Unhandled error on channel ${channel}:`, error);
     this.options.captureException(error, {
       channel,
-      ...summarizePayloadForTelemetry(payload),
+      ...summarizeTelemetryShape(payload, "payload"),
     });
 
     return new DesktopIpcDispatchError({
@@ -188,103 +189,4 @@ function isCoreError(error: unknown): error is CoreError {
   if (!isRecord(error)) return false;
 
   return typeof error.code === "string";
-}
-
-const SENSITIVE_KEY_TERMS = [
-  "password", "secret", "token", "apikey", "authorization", "cookie",
-  "credential", "privatekey", "prompt", "content", "body", "text",
-  "code", "script", "command", "stdout", "stderr", "input", "output",
-];
-const SAFE_SCALAR_KEY_NAMES = new Set([
-  "id", "type", "mode", "format", "provider", "method", "status",
-  "source", "enabled", "success", "count", "path", "name",
-]);
-const SAFE_SCALAR_KEY_SUFFIXES = ["Id", "Type", "Mode", "Format", "Provider", "Method", "Status", "Source", "Enabled", "Success", "Count", "Path", "Name"];
-
-function isSensitiveTelemetryKey(key: string): boolean {
-  const normalizedKey = key.toLowerCase().replaceAll("_", "").replaceAll("-", "");
-  return SENSITIVE_KEY_TERMS.some((term) => normalizedKey.includes(term));
-}
-
-function isSafeTelemetryScalarKey(key: string): boolean {
-  return SAFE_SCALAR_KEY_NAMES.has(key.toLowerCase()) ||
-    SAFE_SCALAR_KEY_SUFFIXES.some((suffix) => key.endsWith(suffix));
-}
-
-function summarizePayloadForTelemetry(payload: unknown) {
-  if (payload === null || payload === undefined) {
-    return {};
-  }
-
-  if (Array.isArray(payload)) {
-    return {
-      payload_kind: "array",
-      payload_count: payload.length,
-    };
-  }
-
-  if (!isRecord(payload)) {
-    return {
-      payload_kind: typeof payload,
-    };
-  }
-
-  const keys = Object.keys(payload);
-  const summary: JsonObject = {
-    payload_kind: "object",
-    payload_key_count: keys.length,
-  };
-
-  for (const [key, value] of Object.entries(payload)) {
-    const entry = summarizeTelemetryEntry(key, value);
-    if (entry !== null) {
-      summary[entry.key] = entry.value;
-    }
-  }
-
-  return summary;
-}
-
-function summarizeTelemetryEntry(
-  key: string,
-  value: unknown,
-): { key: string; value: JsonValue } | null {
-  if (isSensitiveTelemetryKey(key)) return null;
-
-  const telemetryKey = toTelemetryKey(key);
-  if (typeof value === "boolean") {
-    return { key: `payload_${telemetryKey}`, value };
-  }
-
-  if (Array.isArray(value)) {
-    return { key: `payload_${telemetryKey}_count`, value: value.length };
-  }
-
-  if (!isSafeTelemetryScalarKey(key)) return null;
-
-  if (typeof value === "number") {
-    return { key: `payload_${telemetryKey}`, value };
-  }
-
-  if (typeof value === "string") {
-    return { key: `payload_${telemetryKey}`, value: value.slice(0, 80) };
-  }
-
-  return null;
-}
-
-function toTelemetryKey(value: string): string {
-  const normalized = value
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[^a-zA-Z0-9]+/g, "_")
-    .toLowerCase();
-  return trimCharacter(normalized, "_");
-}
-
-function trimCharacter(value: string, character: string): string {
-  let start = 0;
-  let end = value.length;
-  while (value[start] === character) start += 1;
-  while (end > start && value[end - 1] === character) end -= 1;
-  return value.slice(start, end);
 }

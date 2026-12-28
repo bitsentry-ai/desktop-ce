@@ -125,16 +125,14 @@ function keyedOptions(flow: ComposerRemediationFlow): number[] {
 }
 
 /** ArrowUp and ArrowDown move the pick through the options with a number key, in the compact layout. */
-export function moveRemediationSelection(flow: ComposerRemediationFlow, key: string, onSelected?: (index: number) => void): boolean {
+export function moveRemediationSelection(flow: ComposerRemediationFlow, key: string): boolean {
   if (flow.optionLayout !== "compact" || flow.submitting || (key !== "ArrowUp" && key !== "ArrowDown")) return false;
   const keyed = keyedOptions(flow);
   if (keyed.length === 0) return false;
   const at = flow.selected === undefined ? -1 : keyed.indexOf(flow.selected);
   let next = Math.min(keyed.length - 1, at + 1);
   if (key === "ArrowUp") next = at < 0 ? 0 : Math.max(0, at - 1);
-  const selected = keyed[next];
-  flow.select(selected);
-  onSelected?.(selected);
+  flow.select(keyed[next]);
   return true;
 }
 

@@ -76,6 +76,7 @@ export interface DesktopStateDatabase {
   $queryRawUnsafe<T = DbRow>(query: string): Promise<T[]>
   $executeRawUnsafe(query: string): Promise<null>
   $executeBatch(statements: BatchStatement[]): Promise<void>
+  $transaction<T>(operation: () => Promise<T>): Promise<T>
   $queryRawInWorker<T = DbRow>(query: string, ...parameters: (string | number)[]): Promise<T[]>
 }
 
@@ -305,11 +306,7 @@ function normalizeRunbookHeaders(value: unknown): Array<{ key: string; value: st
     })
   }
 
-  if (headers.length > 0) {
-    return headers
-  }
-
-  return undefined
+  return headers.length > 0 ? headers : undefined
 }
 
 function normalizeRunbookParameter(raw: unknown): RunbookParameterRecord | null {
@@ -356,11 +353,7 @@ function normalizeRunbookParameters(
     }
   }
 
-  if (parameters.length > 0) {
-    return parameters
-  }
-
-  return undefined
+  return parameters.length > 0 ? parameters : undefined
 }
 
 function normalizeRunbookLogFilter(value: unknown): RunbookActionRecord['logFilter'] | undefined {
@@ -421,11 +414,7 @@ function normalizeChatMessage(raw: unknown): IncidentChatMessage | null {
 function normalizePreviewText(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
   const normalized = customerReportDisplayText(value).replace(/\s+/g, ' ').trim()
-  if (normalized.length > 0) {
-    return normalized
-  }
-
-  return null
+  return normalized.length > 0 ? normalized : null
 }
 
 function getIncidentPreviewFromMessages(messages: IncidentChatMessage[]): string | null {
@@ -932,12 +921,14 @@ class DesktopStateStore {
    */
   private async replaceRunbooksForLegacyImport(runbooks: RunbookRecord[]): Promise<void> {
     const sealed = await Promise.all(runbooks.map((runbook) => this.withSealedLogins(runbook)))
-    await this.db.runbookAction.deleteMany({})
-    await this.db.runbook.deleteMany({})
+    await this.db.$transaction(async () => {
+      await this.db.runbookAction.deleteMany({})
+      await this.db.runbook.deleteMany({})
 
-    for (const runbook of sealed) {
-      await this.replaceRunbook(runbook)
-    }
+      for (const runbook of sealed) {
+        await this.replaceRunbook(runbook)
+      }
+    })
   }
 
   private async withSealedLogins(runbook: RunbookRecord): Promise<RunbookRecord> {
@@ -978,11 +969,13 @@ class DesktopStateStore {
         continue
       }
 
-      await this.replaceRunbook(await this.withSealedLogins(runbook))
+      const sealed = await this.withSealedLogins(runbook)
+      await this.db.$transaction(() => this.replaceRunbook(sealed))
       existingById.set(runbook.id, { updatedAt: runbook.updatedAt })
     }
   }
 
+  /** Run this in a transaction: a failure halfway would leave a runbook without some of its steps. */
   private async replaceRunbook(runbook: RunbookRecord): Promise<void> {
     const data = {
       id: runbook.id,

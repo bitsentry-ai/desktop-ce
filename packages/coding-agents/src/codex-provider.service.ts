@@ -4,12 +4,11 @@ import {
   normalizeCodexExecutionError,
 } from '@bitsentry-ce/agent-providers/codex'
 import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
-import type { AccessLevel } from '@bitsentry-ce/agent-providers'
+import type { AccessLevel, ProviderDebugRecorder } from '@bitsentry-ce/agent-providers'
 import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint } from './host-mcp-server.service.js'
 import { codingAgentsLogger as log } from './logger.js'
 import { buildRunbookOnlyScope } from './runbook-only-scope.js'
 import type { JsonObject } from './json.types.js'
-import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 
 export {
@@ -28,7 +27,7 @@ export interface CodexExecutionOptions {
   codexArgs?: string[]
   mcpEndpoint?: HostMcpEndpoint
   onDelta?: (delta: LocalAiStreamDelta) => void
-  debug?: CodingAgentsDebugRecorder
+  debug?: ProviderDebugRecorder
   systemPrompt?: string
 }
 

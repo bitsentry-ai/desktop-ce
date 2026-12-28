@@ -3,7 +3,6 @@ import {
   executeHostTool,
   getHostTools,
   type HostToolContext,
-  type HostToolEvent,
   type HostToolSpec,
 } from '@bitsentry-ce/core/features/agent-runtime'
 import { wrapUntrustedPromptData } from '@bitsentry-ce/core/shared/untrusted-prompt-data'
@@ -24,7 +23,6 @@ export interface HostToolCore {
 
 export function createHostToolCore(
   context: HostToolContext,
-  onToolEvent?: (event: HostToolEvent) => void,
   contextId?: string,
 ): HostToolCore {
   const contextIdSchema = z.string().min(1).describe(
@@ -43,14 +41,8 @@ export function createHostToolCore(
     inputSchemaFor,
     async call(name: string, args: unknown): Promise<HostToolCallResult> {
       const tool = getHostTools().find((candidate) => candidate.name === name)
-      let argsRecord: JsonObject | null = null
-      if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
-        argsRecord = args as JsonObject
-      }
-      let suppliedContextId: unknown
-      if (argsRecord !== null) {
-        suppliedContextId = argsRecord.contextId
-      }
+      const argsRecord = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as JsonObject) : null
+      const suppliedContextId = argsRecord?.contextId
       if (contextId !== undefined && tool !== undefined && suppliedContextId !== undefined && suppliedContextId !== contextId) {
         return {
           content: [{
@@ -69,13 +61,7 @@ export function createHostToolCore(
           Object.entries(argsRecord).filter(([key]) => key !== 'contextId'),
         )
       }
-      const result = await executeHostTool({
-        ...context,
-        onToolEvent: (event) => {
-          onToolEvent?.(event)
-          context.onToolEvent?.(event)
-        },
-      }, name, toolArgs)
+      const result = await executeHostTool(context, name, toolArgs)
       const rawText = result?.error ?? result?.output ?? 'Host tool completed without output.'
       let text = rawText
       if (contextId !== undefined) {

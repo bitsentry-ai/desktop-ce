@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle } from "lucide-react";
 import { useFormatters, useTranslation } from "@bitsentry-ce/i18n";
-import Navbar from "../layout/Navbar";
-import TopBar from "../layout/TopBar";
+import { PageShell } from "../investigation/incidents/IncidentChrome";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import { useActionPermissions } from "../services/context";
@@ -18,18 +17,6 @@ const UUID_PATTERN =
 
 function isUuid(value: string | undefined): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
-}
-
-function DesktopResultsShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex h-screen overflow-hidden">
-      <Navbar />
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <TopBar />
-        {children}
-      </div>
-    </div>
-  );
 }
 
 function CancelError({ message }: { message: string | null }) {
@@ -110,7 +97,7 @@ function DesktopResults({ activeId }: { activeId: string | null }) {
 
   return (
     <ResultsView
-      Shell={DesktopResultsShell}
+      Shell={PageShell}
       activeRunId={activeId}
       runbookFilter={searchParams.get("runbook")}
       showHistory={searchParams.get("view") === "history"}

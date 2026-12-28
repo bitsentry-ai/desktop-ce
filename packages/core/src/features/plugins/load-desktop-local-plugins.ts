@@ -55,25 +55,10 @@ export function readPluginFile(entryPath: string): pluginSdk.DesktopCodePlugin {
 }
 
 function readPluginExport(moduleExports: unknown): pluginSdk.DesktopCodePlugin {
-  if (
-    moduleExports !== null &&
-    typeof moduleExports === "object" &&
-    "default" in moduleExports
-  ) {
-    const defaultExport = (moduleExports as { default?: unknown }).default;
-    if (defaultExport !== undefined) {
-      return pluginSdk.desktopCodePluginSchema.parse(defaultExport);
-    }
-  }
-
-  if (
-    moduleExports !== null &&
-    typeof moduleExports === "object" &&
-    "plugin" in moduleExports
-  ) {
-    const namedExport = (moduleExports as { plugin?: unknown }).plugin;
-    if (namedExport !== undefined) {
-      return pluginSdk.desktopCodePluginSchema.parse(namedExport);
+  if (moduleExports !== null && typeof moduleExports === "object") {
+    for (const key of ["default", "plugin"] as const) {
+      const value = (moduleExports as { default?: unknown; plugin?: unknown })[key];
+      if (value !== undefined) return pluginSdk.desktopCodePluginSchema.parse(value);
     }
   }
 

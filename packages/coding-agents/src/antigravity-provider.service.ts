@@ -9,7 +9,6 @@ import type { AccessLevel } from '@bitsentry-ce/agent-providers'
 import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint } from './host-mcp-server.service.js'
 import { codingAgentsLogger as log } from './logger.js'
 import { runbookScopeFormatter } from './runbook-only-scope.js'
-import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 
 export interface AntigravityExecutionOptions {
@@ -22,7 +21,6 @@ export interface AntigravityExecutionOptions {
   traitValues?: Record<string, string | boolean>
   mcpEndpoint?: HostMcpEndpoint
   onDelta?: (delta: LocalAiStreamDelta) => void
-  debug?: CodingAgentsDebugRecorder
 }
 
 const HOST_TOOL_NAMES: ReadonlySet<string> = new Set(getHostTools().map((tool) => tool.name))
@@ -61,6 +59,5 @@ export async function executeAntigravity(
     isAllowedHostToolCall: isAntigravityHostToolCall,
     formatPrompt: runbookScopeFormatter(options.mcpEndpoint),
     onDelta: options.onDelta,
-    debug: options.debug,
   })
 }

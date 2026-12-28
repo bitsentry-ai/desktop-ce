@@ -72,8 +72,6 @@ export function StatusPill({ state, interrupted = false, quiet = false, scoped =
   );
 }
 
-export { EditableTitle } from "./EditableTitle";
-
 // ─── Shell shared by both views ───────────────────────────────────────────────
 
 export function PageShell({ children }: { children: React.ReactNode }) {

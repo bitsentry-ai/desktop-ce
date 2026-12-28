@@ -1,4 +1,3 @@
-import type { JsonObject } from '../json.types'
 import { z } from "zod";
 
 export interface User {
@@ -23,54 +22,6 @@ export interface CurrentUser extends User {
   totpEnabled?: boolean;
   emailOtpEnabled?: boolean;
   passkeyEnabled?: boolean;
-}
-
-// Magic Link types
-export interface MagicLinkRequest {
-  email: string;
-}
-
-export interface MagicLinkResponse {
-  success: boolean;
-  message: string;
-  expiresInSeconds?: number;
-}
-
-export interface MagicLinkVerifyRequest {
-  token: string;
-}
-
-export interface MagicLinkVerifyResponse {
-  token: string;
-  refreshToken: string;
-  tokenExpires: number;
-  user: User;
-  rememberMeExpiryHours?: number;
-}
-
-// Email OTP types
-export interface EmailOtpRequest {
-  email: string;
-}
-
-export interface EmailOtpResponse {
-  success: boolean;
-  message: string;
-  otpId?: string;
-  expiresAt?: string;
-}
-
-export interface EmailOtpVerifyRequest {
-  email: string;
-  otp: string;
-}
-
-export interface EmailOtpVerifyResponse {
-  success: boolean;
-  message: string;
-  token?: string;
-  requiresPassword?: boolean;
-  user?: User;
 }
 
 export const providerKeySchema = z.enum([
@@ -180,28 +131,4 @@ export interface TestConnectionResponse {
   latencyMs: number;
   responseText: string;
   requestId: string;
-}
-
-// Audit Logs
-export interface AuditLog {
-  id: string;
-  action: string;
-  resource: string;
-  resourceId?: string;
-  userId?: number;
-  userEmail?: string;
-  ipAddress?: string;
-  userAgent?: string;
-  metadata?: JsonObject;
-  createdAt: string;
-}
-
-export interface AuditLogQuery {
-  action?: string;
-  resource?: string;
-  userId?: number;
-  startDate?: string;
-  endDate?: string;
-  page?: number;
-  limit?: number;
 }

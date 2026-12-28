@@ -84,7 +84,7 @@ async function readMcpRequestBody(request: IncomingMessage): Promise<JsonValue |
 
 function createSessionServer(session: HostMcpSession): McpServer {
   const server = new McpServer({ name: 'bitsentry-host-tools', version: '1.0.0' })
-  const hostTools = createHostToolCore(session.context, undefined, session.contextId)
+  const hostTools = createHostToolCore(session.context, session.contextId)
   for (const hostTool of hostTools.tools) {
     server.registerTool(hostTool.name, {
       description: hostTool.description,

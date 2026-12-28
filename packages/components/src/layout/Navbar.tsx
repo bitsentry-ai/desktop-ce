@@ -490,7 +490,7 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete, onRetry }: {
           to={`/runbooks?id=${runbook.id}`}
           title={runbook.title}
           active={currentId === runbook.id}
-          trailing={runbook.actions.length > 0 ? <SidebarCount count={runbook.actions.length} label={t("navigation.navbar.actionCount", { count: runbook.actions.length })} /> : undefined}
+          trailing={runbook.actions.length > 0 ? <SidebarCount label={t("navigation.navbar.actionCount", { count: runbook.actions.length })} /> : undefined}
           hoverAction={canWrite ? <SidebarHoverButton tone="danger" label={t("common.navbar.deleteRunbook")} onClick={() => { onDelete(runbook); }}><Trash2 size={12} /></SidebarHoverButton> : undefined}
         />
       ))}
@@ -585,10 +585,6 @@ function UpdateIslandButton() {
   );
 }
 
-interface NavbarProps {
-  appSettingsExtraSections?: readonly SettingsSectionLink[];
-}
-
 function useRailEscapeRef(setRailOpenFor: (path: string | null) => void) {
   return useCallback((rail: HTMLElement | null) => {
     if (rail === null) return;
@@ -639,7 +635,7 @@ function getNavHeaderClass(isDesktop: boolean, isDesktopMac: boolean): string {
   return cn("drag-region h-12 flex items-center pr-4", isDesktopMac ? "pl-[100px]" : "pl-4");
 }
 
-const Navbar: React.FC<NavbarProps> = () => {
+const Navbar: React.FC = () => {
   if (!navbarInstalled) throw new Error("installNavbar(queryClient, services) must run at app startup before Navbar renders");
   const { t } = useTranslation();
   const formatters = useFormatters();
@@ -714,7 +710,6 @@ const Navbar: React.FC<NavbarProps> = () => {
   });
 
   const incidentStatuses = buildIncidentStatuses(shownIncidents, currentIncidentId, needsInput, unseenOutcomes);
-  const handleArchiveIncidentNavItem = (incidentId: string) => archiveIncidentNavItem(services, isDesktop, incidentId);
 
   const { data: resultItems = [] } = useQuery({
     ...queryOptions,
@@ -804,7 +799,7 @@ const Navbar: React.FC<NavbarProps> = () => {
                   formatters={formatters}
                   t={t}
                   onArchive={async (incidentId, shouldNavigate) => {
-                    await handleArchiveIncidentNavItem(incidentId);
+                    await archiveIncidentNavItem(services, isDesktop, incidentId);
                     if (shouldNavigate) navigate("/incidents");
                   }}
                   onRetry={incidentsFailed ? () => { loadNavbarIncidents?.(currentPath); } : undefined}

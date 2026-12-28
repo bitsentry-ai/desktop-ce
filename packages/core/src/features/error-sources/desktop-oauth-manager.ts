@@ -7,8 +7,10 @@ import { createDesktopNodePluginRuntimeService } from "../plugins/node";
 import {
   buildPluginAuthorizeUrl,
   exchangePluginCodeForToken,
+  readOptionalString,
   resolvePluginOAuthConfig,
 } from "./desktop-plugin-oauth-actions";
+import { getNextGrantedScopes } from "./refresh-source-access-token";
 
 export interface DesktopOAuthSettingsDatabase {
   setting: Pick<DbClient['setting'], 'upsert' | 'findUnique' | 'findMany' | 'delete'>;
@@ -154,14 +156,6 @@ function isExpired(createdAt: string): boolean {
   const createdAtMs = new Date(createdAt).getTime();
   if (!Number.isFinite(createdAtMs)) return true;
   return Date.now() - createdAtMs > OAUTH_STATE_TTL_MS;
-}
-
-function readBaseUrl(input: { baseUrl?: string } | undefined): string | undefined {
-  const raw = input?.baseUrl?.trim() ?? "";
-  if (raw.length === 0) {
-    return undefined;
-  }
-  return raw;
 }
 
 function parsePendingOauthState(value: unknown): PendingOauthState {
@@ -378,7 +372,7 @@ export class DesktopOauthManagerService {
       createHash("sha256").update(codeVerifier).digest(),
     );
 
-    const providerBaseUrl = readBaseUrl(input);
+    const providerBaseUrl = readOptionalString(input?.baseUrl);
     const authUrl = await buildPluginAuthorizeUrl({
       runtime: this.pluginRuntime,
       sourceType,
@@ -445,7 +439,7 @@ export class DesktopOauthManagerService {
         effectivePluginId,
       );
       const pendingBaseUrl = pending.providerBaseUrl;
-      const requestedBaseUrl = readBaseUrl(input);
+      const requestedBaseUrl = readOptionalString(input?.baseUrl);
       if (
         pendingBaseUrl !== undefined &&
         requestedBaseUrl !== undefined &&
@@ -493,10 +487,7 @@ export class DesktopOauthManagerService {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken ?? null,
         expiresAt,
-        scopes: (tokens.scope ?? "")
-          .split(/\s+/)
-          .map((scope) => scope.trim())
-          .filter((scope) => scope.length > 0),
+        scopes: getNextGrantedScopes([], tokens.scope),
       };
     } finally {
       await this.deletePendingState(key);

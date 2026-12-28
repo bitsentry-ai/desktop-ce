@@ -8,15 +8,9 @@ import {
   isRuntimeParameterMissing,
 } from "./editorStateHelpers";
 import { toErrorMessage } from "./runbookRecordHelpers";
-import type { TranslationFn } from "./types";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
+import type { DesktopIpcInvoke, TranslationFn } from "./types";
 import type { RunbookRecord } from "../../services/contracts";
 import { toast } from "../../hooks/use-toast";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,

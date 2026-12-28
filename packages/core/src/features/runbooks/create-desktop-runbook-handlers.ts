@@ -18,6 +18,7 @@ import {
   runbookExportArtifactV1Schema,
   runbookImportOptionsSchema,
 } from "./export.schemas";
+import { runbookExecutionAccessLevelSchema } from "./runbooks.schemas";
 import type { z } from "zod";
 
 const SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS = {
@@ -42,9 +43,6 @@ const SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS = {
 } as const;
 /** Providers that still import so old runbooks keep loading; execution refuses their steps with a way forward. */
 const RETIRED_RUNBOOK_IMPORT_LLM_PROVIDERS = ["cursor"] as const;
-const ALL_SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS = [
-  ...SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS.pro,
-] as const;
 
 type RunbookImportIssue = z.core.$ZodIssue;
 export type DesktopRunbookImportEdition =
@@ -115,14 +113,7 @@ export interface DesktopRunbookHandlerDependencies {
 function asAccessLevel(
   value: unknown,
 ): "auto-accept-edits" | "full-access" | undefined {
-  if (
-    value === "auto-accept-edits" ||
-    value === "full-access"
-  ) {
-    return value;
-  }
-
-  return undefined;
+  return runbookExecutionAccessLevelSchema.safeParse(value).data;
 }
 
 function firstNonEmptyString(...values: unknown[]): string {
@@ -251,7 +242,7 @@ function formatRunbookImportValidationError(
       asObject(actionContext.action.telemetryConfig).llmProviderKey,
     );
     if (provider.length > 0) {
-      return `Runbook "${actionContext.runbookTitle}" action "${actionContext.actionTitle}" uses unsupported LLM provider "${provider}". Supported providers: ${ALL_SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS.join(", ")}.`;
+      return `Runbook "${actionContext.runbookTitle}" action "${actionContext.actionTitle}" uses unsupported LLM provider "${provider}". Supported providers: ${SUPPORTED_RUNBOOK_IMPORT_LLM_PROVIDERS.pro.join(", ")}.`;
     }
   }
 
@@ -470,19 +461,8 @@ export function createDesktopRunbookHandlers(
         throw new Error("Unsupported runbook trigger context");
       }
       const runbookId = asString(input.runbookId);
-      const explicitIncidentThreadId = asString(input.incidentThreadId);
-      let incidentThreadId: string | undefined;
-      if (explicitIncidentThreadId.length > 0) {
-        incidentThreadId = explicitIncidentThreadId;
-      }
-      if (
-        incidentThreadId === undefined &&
-        triggerContext !== undefined &&
-        triggerContext.incidentThreadId !== undefined &&
-        triggerContext.incidentThreadId.length > 0
-      ) {
-        incidentThreadId = triggerContext.incidentThreadId;
-      }
+      const incidentThreadId = [asString(input.incidentThreadId), triggerContext?.incidentThreadId]
+        .find((id) => id !== undefined && id.length > 0);
       if (input.expectedRevisionNumber !== undefined && runbookGateway === undefined) {
         // Without a gateway the stored revision is the only thing to check: a run must be the one that was reviewed.
         const current = await store.getRunbookOrThrow(runbookId);

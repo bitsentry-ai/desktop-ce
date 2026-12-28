@@ -71,37 +71,12 @@ export interface SaveDesktopProviderSettingsOptions {
   includeBaseUrl?: boolean
 }
 
-const LOCAL_PROVIDER_SETTINGS = [
-  {
-    key: 'claude_code',
-    isEnabled: (
-      settings: ReturnType<DesktopLocalAiProviderPort['getSettings']>,
-    ): boolean => settings.claudeCode.enabled,
-  },
-  {
-    key: 'codex',
-    isEnabled: (
-      settings: ReturnType<DesktopLocalAiProviderPort['getSettings']>,
-    ): boolean => settings.codex.enabled,
-  },
-  {
-    key: 'opencode',
-    isEnabled: (
-      settings: ReturnType<DesktopLocalAiProviderPort['getSettings']>,
-    ): boolean => settings.opencode.enabled,
-  },
-  {
-    key: 'antigravity',
-    isEnabled: (
-      settings: ReturnType<DesktopLocalAiProviderPort['getSettings']>,
-    ): boolean => settings.antigravity.enabled,
-  },
-] as const satisfies ReadonlyArray<{
-  key: DesktopLocalAiProviderKey
-  isEnabled: (
-    settings: ReturnType<DesktopLocalAiProviderPort['getSettings']>,
-  ) => boolean
-}>
+const LOCAL_PROVIDER_SETTINGS_KEYS = {
+  claude_code: 'claudeCode',
+  codex: 'codex',
+  opencode: 'opencode',
+  antigravity: 'antigravity',
+} as const satisfies Record<DesktopLocalAiProviderKey, string>
 
 export function isDesktopLocalAiProviderKey(
   providerKey: string,
@@ -132,14 +107,14 @@ export async function buildDesktopLocalProviderRecords(
   const result: Record<string, DesktopProviderRecord> = {}
   const settings = localAiProvider.getSettings()
 
-  for (const providerMeta of LOCAL_PROVIDER_SETTINGS) {
-    if (!providerMeta.isEnabled(settings)) continue
+  for (const key of DESKTOP_LOCAL_AI_PROVIDER_KEYS) {
+    if (!settings[LOCAL_PROVIDER_SETTINGS_KEYS[key]].enabled) continue
 
-    const isReady = localAiProvider.isReady(providerMeta.key)
+    const isReady = localAiProvider.isReady(key)
     let models: string[]
     try {
       models = await options.resolveAvailableModels(
-        providerMeta.key,
+        key,
         isReady,
         localAiProvider,
       )
@@ -149,17 +124,17 @@ export async function buildDesktopLocalProviderRecords(
       models = []
     }
     if (isReady && models.length === 0) {
-      models = await options.readAvailableModels(providerMeta.key)
+      models = await options.readAvailableModels(key)
     }
 
-    const rawModel = await options.readModelSetting(providerMeta.key)
-    result[providerMeta.key] = {
+    const rawModel = await options.readModelSetting(key)
+    result[key] = {
       hasApiKey: isReady,
       baseUrl: '',
-      model: options.normalizeModel?.(providerMeta.key, rawModel) ?? rawModel,
+      model: options.normalizeModel(key, rawModel),
       availableModels: models,
       isSelectable: isReady,
-      isPrimary: options.primaryProviderKey === providerMeta.key,
+      isPrimary: options.primaryProviderKey === key,
     }
   }
 

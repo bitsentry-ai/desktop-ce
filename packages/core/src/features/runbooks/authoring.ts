@@ -512,6 +512,23 @@ export function normalizeStepOutputPlaceholders(
   return actions.map((action) => normalizeActionStepOutputPlaceholders(action, actionIndexes));
 }
 
+function mapActionTemplateValues(
+  action: RunbookActionRecord,
+  normalizeValue: (value: string | undefined) => string | undefined,
+): RunbookActionRecord {
+  const normalized = cloneAction(action);
+  if (action.logFilter === undefined) delete normalized.logFilter;
+  if (action.telemetryConfig === undefined) delete normalized.telemetryConfig;
+  for (const field of RUNBOOK_TEMPLATE_FIELDS) {
+    normalized[field] = normalizeValue(normalized[field]);
+  }
+  normalized.headers = normalized.headers?.map((header) => ({
+    key: normalizeValue(header.key) ?? header.key,
+    value: normalizeValue(header.value) ?? header.value,
+  }));
+  return normalized;
+}
+
 function normalizeActionStepOutputPlaceholders(
   action: RunbookActionRecord,
   actionIndexes: Map<string, number>,
@@ -533,17 +550,7 @@ function normalizeActionStepOutputPlaceholders(
       return `\${steps.${String(referencedIndex)}.output}`;
     });
 
-  const normalized = cloneAction(action);
-  if (action.logFilter === undefined) delete normalized.logFilter;
-  if (action.telemetryConfig === undefined) delete normalized.telemetryConfig;
-  for (const field of RUNBOOK_TEMPLATE_FIELDS) {
-    normalized[field] = normalizeValue(normalized[field]);
-  }
-  normalized.headers = normalized.headers?.map((header) => ({
-    key: normalizeValue(header.key) ?? header.key,
-    value: normalizeValue(header.value) ?? header.value,
-  }));
-  return normalized;
+  return mapActionTemplateValues(action, normalizeValue);
 }
 
 function reconcileStepOutputPlaceholders(
@@ -579,17 +586,7 @@ function reconcileStepOutputPlaceholders(
         return `\${steps.${String(referencedIndex)}.output}`;
       });
 
-    const normalized = cloneAction(action);
-    if (action.logFilter === undefined) delete normalized.logFilter;
-    if (action.telemetryConfig === undefined) delete normalized.telemetryConfig;
-    for (const field of RUNBOOK_TEMPLATE_FIELDS) {
-      normalized[field] = normalizeValue(normalized[field]);
-    }
-    normalized.headers = normalized.headers?.map((header) => ({
-      key: normalizeValue(header.key) ?? header.key,
-      value: normalizeValue(header.value) ?? header.value,
-    }));
-    return normalized;
+    return mapActionTemplateValues(action, normalizeValue);
   });
 }
 

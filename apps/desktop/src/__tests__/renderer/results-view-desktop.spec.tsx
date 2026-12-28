@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ResultsPage from "@bitsentry-ce/components/runbook/ResultsPage";
-import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
-import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type { RunbookExecutionRecord } from "@bitsentry-ce/components/services/contracts";
-import { createRunbookServices } from "../helpers/createRunbookServices";
+import { openResults } from "../helpers/openResults";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
@@ -55,24 +50,6 @@ function store(
   );
 }
 
-function open(entry: string) {
-  const runbooks = createRunbookServices({
-    onExecutionEvent: () => () => undefined,
-  });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const stop = installRunbookExecutionEvents(runbooks, queryClient);
-  render(
-    <QueryClientProvider client={queryClient}>
-      <BitsentryServicesProvider services={{ runbooks }}>
-        <MemoryRouter initialEntries={[entry]}>
-          <ResultsPage />
-        </MemoryRouter>
-      </BitsentryServicesProvider>
-    </QueryClientProvider>,
-  );
-  return stop;
-}
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -91,7 +68,7 @@ describe("Desktop Results on the shared view", () => {
         ],
       }),
     });
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
     expect(screen.getByTitle("Clean tmp").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTitle("Read df").getAttribute("aria-pressed")).toBe("false");
     expect(screen.getAllByText("No space left on device")).toHaveLength(2);

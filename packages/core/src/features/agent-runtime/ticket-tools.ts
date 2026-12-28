@@ -5,12 +5,10 @@ import type { HostToolContext } from "./host-tools";
 import { runIntegrationTool } from "./integration-tools";
 import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
 import { readItopTicketState } from "../plugins/read-itop-ticket-state";
-import { resolveTicketLookups } from "./resolve-ticket-lookups";
+import { attributeName, oqlString, resolveTicketLookups } from "./resolve-ticket-lookups";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
 import type { ToolResult } from "./types";
 import type { IntegrationResource } from "../plugins/integration-resources";
-
-const itopAttributeName = /^[A-Za-z]\w*$/;
 
 export const ticketOperationToolSchema = z.object({
   connectionId: z.uuid(),
@@ -33,9 +31,6 @@ function stateUnavailable(cause: string): ToolResult {
   return { error: JSON.stringify({ code: "TICKET_STATE_UNAVAILABLE", cause, message: "Could not read the ticket's current state, so no proposal was created. Check the connection and ticket ID, then retry." }) };
 }
 type TicketMutation = { actionId: string; input: JsonObject; allowedStates?: string[] };
-function oqlString(value: string): string {
-  return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-}
 function readRequest(input: TicketOperationInput, mapping: ItopTicketMapping) {
   const common = { class: mapping.className, outputFields: "*" };
   if (input.operation === "read" && /^\d+$/.test(input.ticketId ?? "")) {
@@ -67,7 +62,7 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
   if (input.operation === "search" || input.operation === "read") return clarification("Use a read operation.");
   // Defaults describe a new ticket; a log entry or lifecycle change must not overwrite fields of an existing one.
   const supplied = input.operation === "create" ? { ...mapping.defaults, ...input.fields } : { ...input.fields };
-  const unknown = Object.keys(supplied).filter((key) => !Object.hasOwn(mapping.fields, key) && !itopAttributeName.test(key));
+  const unknown = Object.keys(supplied).filter((key) => !Object.hasOwn(mapping.fields, key) && !attributeName.test(key));
   if (unknown.length > 0) return clarification("These are not iTop attribute names. Use the attribute names iTop shows for the class.", unknown);
   const attribute = (key: string) => Object.hasOwn(mapping.fields, key) ? mapping.fields[key] : key;
   const fields = Object.fromEntries(Object.entries(supplied).map(([key, value]) => [attribute(key), value]));

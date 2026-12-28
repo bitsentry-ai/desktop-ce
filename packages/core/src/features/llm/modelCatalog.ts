@@ -47,7 +47,6 @@ export const providerTypeSchema = z.enum([
 /** Provider type: 'api' for cloud LLMs, 'cli' for local CLI agents */
 export type ProviderType = z.infer<typeof providerTypeSchema>
 
-export const DESKTOP_ENABLED_API_PROVIDERS_ENV = 'BITSENTRY_ENABLED_API_PROVIDERS'
 export const DEFAULT_DESKTOP_ENABLED_API_PROVIDERS = ['openai'] as const
 
 declare const __BITSENTRY_ENABLED_API_PROVIDERS__: string | undefined
@@ -128,10 +127,6 @@ export interface ModelCatalogEntry {
   displayName: string
   /** User-facing aliases accepted by Incident runbook authoring. */
   aliases?: string[]
-  /** Runtime model identifier used by the provider for named variants. */
-  runtimeModelId?: string
-  /** Provider traits implied by this catalog entry at execution time. */
-  runtimeTraitValues?: Record<string, string | boolean>
   supportsImageInput: boolean
   supportsAudioInput: boolean
   supportsVideoInput: boolean
@@ -545,72 +540,6 @@ export function getCatalogModelIds(
   )
 }
 
-export interface CatalogModelRuntimeSelection {
-  modelId: string | undefined
-  traitValues: Record<string, string | boolean>
-}
-
-const LEGACY_RUNTIME_SELECTIONS: Partial<Record<
-  ModelCatalogProviderKey,
-  Record<string, CatalogModelRuntimeSelection>
->> = {
-  claude_code: {
-    // Keep existing saved sessions runnable without exposing the old variant
-    // as a selectable catalog model.
-    'claude-opus-4-8-fast': {
-      modelId: 'claude-opus-4-8',
-      traitValues: { fastMode: true },
-    },
-  },
-}
-
-function legacyRuntimeSelection(
-  providerKey: ModelCatalogProviderKey,
-  modelId: string | undefined,
-) {
-  if (modelId === undefined) return undefined
-  return LEGACY_RUNTIME_SELECTIONS[providerKey]?.[modelId]
-}
-
-/**
- * Resolve a UI catalog selection into the provider-facing model and traits.
- * Explicit runtime traits override catalog defaults so user controls remain
- * authoritative without changing the saved model selection.
- */
-export function resolveCatalogModelRuntimeSelection(
-  providerKey: ModelCatalogProviderKey,
-  modelId: string | undefined,
-  traitValues: Record<string, string | boolean> = {},
-): CatalogModelRuntimeSelection {
-  const model = getCatalogModel(providerKey, modelId)
-  const legacySelection = legacyRuntimeSelection(providerKey, modelId)
-  return {
-    modelId: model?.runtimeModelId ?? legacySelection?.modelId ?? modelId,
-    traitValues: {
-      ...model?.runtimeTraitValues,
-      ...legacySelection?.traitValues,
-      ...traitValues,
-    },
-  }
-}
-
-export function filterChatModelIds(
-  providerKey: ModelCatalogProviderKey,
-  modelIds: string[],
-): string[] {
-  const seen = new Set<string>()
-  const filtered: string[] = []
-
-  for (const modelId of modelIds) {
-    const resolved = resolveCatalogModelId(providerKey, modelId)
-    if (resolved === null || seen.has(resolved)) continue
-    seen.add(resolved)
-    filtered.push(resolved)
-  }
-
-  return filtered
-}
-
 /**
  * Returns the effective composer option descriptors for a model.
  *
@@ -744,14 +673,6 @@ export function isCliProvider(providerKey: ModelCatalogProviderKey): boolean {
 }
 
 /**
- * Get provider type from the catalog entry, defaulting to 'api'.
- */
-export function getProviderType(providerKey: ModelCatalogProviderKey): ProviderType {
-  const provider = providerCatalogByKey.get(providerKey)
-  return provider?.providerType ?? 'api'
-}
-
-/**
  * Check whether a provider supports Plan mode.
  */
 export function providerSupportsPlanMode(providerKey: ModelCatalogProviderKey): boolean {
@@ -880,20 +801,4 @@ export function getModelDisplayName(
   modelId: string,
 ): string {
   return getCatalogModel(providerKey, modelId)?.displayName ?? formatModelDisplayName(modelId)
-}
-
-export function getCapabilityBadges(model: ModelCatalogEntry): string[] {
-  const badges = ['text']
-  if (model.supportsImageInput) badges.push('image')
-  if (model.supportsAudioInput) badges.push('audio')
-  if (model.supportsVideoInput) badges.push('video')
-  if (model.supportsPdfInput) badges.push('pdf')
-  if (model.supportsThinking) {
-    if (model.thinkingMode === 'always_on') {
-      badges.push('thinking on')
-    } else {
-      badges.push('thinking')
-    }
-  }
-  return badges
 }

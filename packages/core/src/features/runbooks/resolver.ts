@@ -1106,10 +1106,6 @@ export function isGoTemplateKeyword(key: string): boolean {
   return GO_TEMPLATE_KEYWORDS.has(key);
 }
 
-function isExecutionContextReference(value: string): boolean {
-  return value !== "" && value[0]?.trim() !== "";
-}
-
 export class TemplateResolutionError extends Error {
   constructor(readonly missing: string[]) {
     super(`Runbook template is missing values for: ${missing.join(", ")}`);
@@ -1239,7 +1235,7 @@ export class TemplateResolver {
       return addText(match);
     }
 
-    if (isExecutionContextReference(reference)) {
+    if (reference !== "") {
       const lookup = this.lookups.get(reference) ?? this.lookupReference(reference);
       this.lookups.set(reference, lookup);
       return replaceLookup(match, reference, lookup, quoteState);

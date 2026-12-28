@@ -380,14 +380,10 @@ export const updateRunbookMetadataInputSchema = z.object({
   idleTimeout: runbookIdleTimeoutSchema.optional(),
 });
 
-export const updateRunbookMetadataOutputSchema = runbookRecordSchema.nullable();
-
 export const updateRunbookActionsInputSchema = z.object({
   id: z.string(),
   actions: z.array(runbookActionInputSchema),
 });
-
-export const updateRunbookActionsOutputSchema = runbookRecordSchema.nullable();
 
 export const saveRunbookActionInputSchema = z.object({
   runbookId: z.string(),
@@ -396,21 +392,15 @@ export const saveRunbookActionInputSchema = z.object({
   }),
 });
 
-export const saveRunbookActionOutputSchema = runbookRecordSchema.nullable();
-
 export const deleteRunbookActionInputSchema = z.object({
   runbookId: z.string(),
   actionId: z.string(),
 });
 
-export const deleteRunbookActionOutputSchema = runbookRecordSchema.nullable();
-
 export const reorderRunbookActionsInputSchema = z.object({
   runbookId: z.string(),
   actionIdsInOrder: z.array(z.string()),
 });
-
-export const reorderRunbookActionsOutputSchema = runbookRecordSchema.nullable();
 
 export const deleteRunbookInputSchema = z.object({
   id: z.string(),
@@ -532,15 +522,6 @@ export const executionDetailSchema = z.object({
   steps: z.array(executionStepSchema),
 });
 
-// Execute runbook input schema
-export const executeRunbookInputSchema = z.object({
-  runbookId: z.string(),
-  parameterValues: z.record(z.string(), z.string()).optional(),
-  incidentThreadId: z.string().optional(),
-  accessLevel: runbookExecutionAccessLevelSchema.optional(),
-  triggerContext: runbookTriggerContextSchema.optional(),
-});
-
 // Execute runbook output schema
 export const executeRunbookOutputSchema = z.object({
   executionId: z.string(),
@@ -565,16 +546,6 @@ export const getExecutionInputSchema = z.object({
 
 // Get execution output schema
 export const getExecutionOutputSchema = executionDetailSchema.nullable();
-
-// Cancel execution input schema
-export const cancelExecutionInputSchema = z.object({
-  executionId: z.string(),
-});
-
-// Cancel execution output schema
-export const cancelExecutionOutputSchema = z.object({
-  cancelled: z.boolean(),
-});
 
 // List executions input schema (with optional filters)
 export const listExecutionsInputSchema = z.object({

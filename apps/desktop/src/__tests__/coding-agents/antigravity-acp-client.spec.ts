@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile, chmod } from 'fs/promises'
 import os from 'os'
 import path from 'path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { jsonValueSchema, type JsonObject, type JsonValue } from '@bitsentry-ce/core/shared/json'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { jsonValueSchema, type JsonValue } from '@bitsentry-ce/core/shared/json'
+import { isRecord } from '@bitsentry-ce/core/shared/values'
 import { AntigravityAcpClient } from '@bitsentry-ce/agent-providers/antigravity'
 
 const tmpDirs: string[] = []
@@ -27,12 +28,6 @@ interface LoggedAcpMessage {
 
 function parseJsonLine(line: string): JsonValue {
   return jsonValueSchema.parse(JSON.parse(line))
-}
-
-function isRecord(value: JsonValue): value is JsonObject;
-function isRecord(value: unknown): value is Record<string, unknown>;
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object'
 }
 
 function isAcpNotification(value: unknown): value is AcpNotification {
@@ -208,23 +203,7 @@ async function readLoggedMessages(logPath: string): Promise<LoggedAcpMessage[]> 
     .map((line) => parseLoggedAcpMessage(line))
 }
 
-async function waitFor(
-  assertion: () => Promise<void> | void,
-  timeoutMs = 3000,
-): Promise<void> {
-  const startedAt = Date.now()
-  let lastError: unknown
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      await assertion()
-      return
-    } catch (err) {
-      lastError = err
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-  }
-  throw lastError
-}
+const waitFor = (assertion: () => Promise<void> | void) => vi.waitFor(assertion, 3_000)
 
 function geminiDirFor(cwd: string): string {
   return path.join(cwd, 'gemini')
@@ -373,6 +352,22 @@ describe('AntigravityAcpClient', () => {
         'Antigravity ACP RPC test/hang timed out after 0.1s',
       )
       await expect(client.sendRequest('test/fast-second')).resolves.toEqual({ request: 'fast-second' })
+    } finally {
+      await client.kill()
+    }
+  })
+
+  it('keeps a restarted client running when the old process ends later', async () => {
+    const mock = await createMockAntigravity()
+    const client = new AntigravityAcpClient(mock.binaryPath, mock.cwd, { geminiDir: geminiDirFor(mock.cwd) })
+
+    try {
+      await client.start()
+      const oldProcessEnded = client.kill()
+      await client.start()
+      await oldProcessEnded
+      await expect(client.sendRequest('test/fast-second')).resolves.toEqual({ request: 'fast-second' })
+      expect(client.isRunning).toBe(true)
     } finally {
       await client.kill()
     }

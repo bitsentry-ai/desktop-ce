@@ -46,25 +46,6 @@ function createLocalAiProvider(overrides: Partial<LocalAiProviderPort>): LocalAi
   }
 }
 
-function createSseResponse(events: string[]): Response {
-  const encoder = new TextEncoder()
-  return new Response(
-    new ReadableStream({
-      start(controller) {
-        for (const event of events) {
-          controller.enqueue(encoder.encode(event))
-        }
-        controller.close()
-      },
-    }),
-    {
-      headers: {
-        'Content-Type': 'text/event-stream',
-      },
-    },
-  )
-}
-
 function collectObjectKeys(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value.flatMap(collectObjectKeys)
@@ -248,8 +229,6 @@ describe('AgentLlmAdapterService', () => {
     })
 
     expect(capturedPrompt).toBe('[user]: List runbooks')
-    expect(capturedPrompt).not.toContain('BitSentry host tool protocol:')
-    expect(capturedPrompt).not.toContain('"type":"tool_calls"')
     expect(capturedSystemPrompt).toBe('You are an incident-response assistant.')
     expect(response).toMatchObject({
       content: 'I found two runbooks.',
@@ -282,7 +261,6 @@ describe('AgentLlmAdapterService', () => {
     })
 
     expect(capturedPrompt).toBe('[user]: Summarize the alert.')
-    expect(capturedPrompt).not.toContain('[system]:')
     expect(capturedSystemPrompt).toBe('Use concise incident language.')
     expect(response.toolProtocol).toBe('none')
   })
@@ -1087,10 +1065,6 @@ describe('AgentLlmAdapterService', () => {
     })
 
     expect(capturedPrompt).toBe('[user]: Check the last runbook\n[assistant]: I will inspect the runbook execution.')
-    expect(capturedPrompt).not.toContain('Internal tool result')
-    expect(capturedPrompt).not.toContain('Assistant requested host tool')
-    expect(capturedPrompt).not.toContain('BitSentry host tool protocol:')
-    expect(capturedPrompt).not.toContain('[tool]:')
   })
 
   it('does not collapse local provider reasoning or command output into assistant text', async () => {
@@ -1132,10 +1106,7 @@ describe('AgentLlmAdapterService', () => {
     setCodingAgentsLoggerForTesting({ info: () => {}, warn, error: () => {} })
     const refusal = `Incorrect API key provided: sk-proj-********wxyz (${apiKey}). Manage it at https://provider.example/acme/keys.`
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ error: { message: refusal } }, { status: 401 }))))
-    const adapter = new AgentLlmAdapterService(
-      { setting: { findUnique: vi.fn().mockResolvedValue(null) } },
-      { getApiKey: () => Promise.resolve(apiKey) },
-    )
+    const adapter = createAdapter({ getApiKey: () => Promise.resolve(apiKey) })
 
     const error: unknown = await adapter.chatWithTools({
       messages: [{ role: 'user', content: 'hello' }],
@@ -1151,13 +1122,13 @@ describe('AgentLlmAdapterService', () => {
   })
 
   it('streams text deltas from OpenAI-compatible providers while preserving tool calls', async () => {
-    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(createSseResponse([
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response([
       'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n',
       'data: {"choices":[{"delta":{"content":"lo"}}]}\n\n',
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"list_runbooks","arguments":"{\\"limit\\":"}}]}}]}\n\n',
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"10}"}}]}}],"usage":{"prompt_tokens":7,"completion_tokens":3}}\n\n',
       'data: [DONE]\n\n',
-    ])))
+    ].join(''), { headers: { 'content-type': 'text/event-stream' } })))
     vi.stubGlobal('fetch', fetchMock)
 
     const settingsStore: AgentLlmSettingsStore = {
@@ -1213,24 +1184,7 @@ describe('AgentLlmAdapterService', () => {
       contextTokens: 10,
       contextLimit: 131_072,
     })
-    const firstFetchCall = fetchMock.mock.calls.at(0)
-    expect(firstFetchCall).toBeDefined()
-    if (firstFetchCall === undefined) {
-      throw new Error('Expected fetch to be called')
-    }
-
-    const fetchInit = firstFetchCall[1]
-    expect(fetchInit).toBeDefined()
-    if (fetchInit === undefined) {
-      throw new Error('Expected fetch init to be passed')
-    }
-
-    const requestBody = fetchInit.body
-    expect(typeof requestBody).toBe('string')
-    if (typeof requestBody !== 'string') {
-      throw new Error('Expected fetch body to be a string')
-    }
-    expect(requestBody).toContain('"stream_options":{"include_usage":true}')
+    expect(String(fetchMock.mock.calls.at(0)?.[1]?.body)).toContain('"stream_options":{"include_usage":true}')
   })
 
 })

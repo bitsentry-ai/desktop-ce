@@ -2,8 +2,7 @@ import { useContext } from "react";
 import type * as React from "react";
 import { ThemeContext } from "../theme/ThemeContext";
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
-import { Toaster as Sonner } from "sonner";
-import type { ToasterProps } from "./sonner.types";
+import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 /**
  * Every toast sits on the popover surface with foreground text, so titles and
@@ -64,5 +63,3 @@ const Toaster = ({ ...props }: ToasterProps) => {
 };
 
 export { Toaster };
-export { toast } from "sonner";
-export type { ToasterProps } from "sonner";

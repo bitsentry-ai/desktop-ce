@@ -4,40 +4,12 @@ import {
   RunbookExecutionService,
   type LocalAiExecutionResult,
 } from "../src/features/runbooks/desktop-runbook-execution.service";
-import type { RunbookResultPersistence } from "../src/features/runbooks/desktop-runbook-result.store";
 import type {
   RunbookExecutionRecord,
   RunbookRecord,
 } from "../src/features/runbooks/desktop-runbook.types";
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedPromptData } from "../src/shared/untrusted-prompt-data";
-
-function createResultStore(): RunbookResultPersistence {
-  let snapshot: RunbookExecutionRecord | null = null;
-  return {
-    createRunbookResultSession: async (input) => {
-      snapshot = structuredClone(input.snapshot);
-    },
-    saveExecutionSnapshot: async (_resultId, nextSnapshot) => {
-      snapshot = structuredClone(nextSnapshot);
-    },
-    applyExecutionSnapshotEvent: async (_resultId, input) => {
-      snapshot = structuredClone(input.snapshot);
-      return "accepted";
-    },
-    getExecutionSnapshotByExecutionId: async () =>
-      snapshot === null ? null : structuredClone(snapshot),
-    getExecutionSnapshotByResultId: async () =>
-      snapshot === null ? null : structuredClone(snapshot),
-    getExecutionByRequestKey: async () => null,
-    getLatestExecutionSnapshotByIncidentThreadId: async () => null,
-    getLatestExecutionByIncidentThreadId: async () => null,
-    touchExecutionHeartbeat: async () => {},
-    requestExecutionCancellation: async () => false,
-    isExecutionCancellationRequested: async () => false,
-    completeExecutionControl: async () => {},
-    markStaleRunningSessionsFailed: async () => 0,
-  };
-}
+import { createResultStore } from "./support/runbook-execution-harness";
 
 async function executeLocalAiStep(
   result: LocalAiExecutionResult,

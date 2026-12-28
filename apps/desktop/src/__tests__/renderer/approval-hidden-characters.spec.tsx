@@ -1,39 +1,22 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "@bitsentry-ce/components/investigation/RunbookProposalArtifact";
 import { AttentionRow, DeliveryItemCard } from "@bitsentry-ce/components/investigation/IntegrationArtifactCards";
 import { IntegrationDeliveriesView, type IntegrationDelivery } from "@bitsentry-ce/components/investigation/IntegrationDeliveriesView";
 import { KnowledgeExecutionPanel } from "@bitsentry-ce/components/investigation/KnowledgeExecutionPanel";
 import { RunbookRunApproval } from "@bitsentry-ce/components/investigation/incidents/RunbookRunApproval";
-import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
 import type {
-  AgentServicePort,
   RunbookAuthoringProposalReview,
   RunbookRecord,
-  RunbooksServicePort,
 } from "@bitsentry-ce/components/services/contracts";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import { expectMarked, show } from "../helpers/hiddenCharacters";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 spyOnTranslation((key, options) => [key, ...Object.values(options ?? {}).filter((value) => typeof value === "string")].join(" "));
-
-function show(ui: ReactNode, agent: AgentServicePort, runbooks: Partial<RunbooksServicePort> = {}) {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <BitsentryServicesProvider services={{ runbooks: createRunbookServices(runbooks), agent }}>{ui}</BitsentryServicesProvider>
-    </QueryClientProvider>,
-  );
-}
-
-function expectMarked(texts: string[]) {
-  for (const text of texts) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
-  for (const hidden of ["\u200B", "\u202E"]) expect(document.body.innerHTML).not.toContain(hidden);
-}
 
 afterEach(cleanup);
 
@@ -70,8 +53,10 @@ describe("hidden characters on approval screens", () => {
         }}
         onDecided={onDecided}
       />,
-      createAgentServicePort({ decideRunbookRun }),
-      { get: () => Promise.resolve(runbook) },
+      {
+        agent: createAgentServicePort({ decideRunbookRun }),
+        runbooks: createRunbookServices({ get: () => Promise.resolve(runbook) }),
+      },
     );
 
     expect(await screen.findByText("systemctl stop\uFFFD nginx")).toBeTruthy();
@@ -127,7 +112,7 @@ describe("hidden characters on approval screens", () => {
           onRefresh={() => Promise.resolve()}
         />
       </>,
-      agent,
+      { agent },
     );
 
     expect(screen.getAllByText("Restart \uFFFDtsoh tset")).toHaveLength(4);
@@ -175,7 +160,7 @@ describe("hidden characters on approval screens", () => {
         <IntegrationDeliveriesView {...shared} rows={[held, uncertain]} failed={false} />
         <DeliveryItemCard {...shared} row={finished} open onToggle={() => undefined} />
       </>,
-      createAgentServicePort({}),
+      { agent: createAgentServicePort({}) },
     );
 
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "A real new ticket" } });
@@ -207,17 +192,20 @@ describe("hidden characters on approval screens", () => {
     };
     const execute = vi.fn(() => Promise.resolve({ executionId: "execution-1", resultId: "result-1" }))
       .mockRejectedValueOnce(Object.assign(new Error("Not\u202E allowed"), { data: { code: "FORBIDDEN" } }));
-    show(<KnowledgeExecutionPanel threadId="thread-1" disabled={false} />, createAgentServicePort({}), {
-      list: () => Promise.resolve([runbook]),
-      execute,
-      getExecution: () => Promise.resolve({
-        executionId: "execution-1",
-        runbookId: runbook.id,
-        runbookTitle: "Result \u202Etsoh tset",
-        status: "completed",
-        startedAt: "2026-12-01T10:00:00.000Z",
-        source: "manual",
-        steps: [{ actionId: "a", order: 1, type: "shell", title: "Stop\u200B nginx", status: "failed", output: "is\u202E down", error: "exit\u200B 1" }],
+    show(<KnowledgeExecutionPanel threadId="thread-1" disabled={false} />, {
+      agent: createAgentServicePort({}),
+      runbooks: createRunbookServices({
+        list: () => Promise.resolve([runbook]),
+        execute,
+        getExecution: () => Promise.resolve({
+          executionId: "execution-1",
+          runbookId: runbook.id,
+          runbookTitle: "Result \u202Etsoh tset",
+          status: "completed",
+          startedAt: "2026-12-01T10:00:00.000Z",
+          source: "manual",
+          steps: [{ actionId: "a", order: 1, type: "shell", title: "Stop\u200B nginx", status: "failed", output: "is\u202E down", error: "exit\u200B 1" }],
+        }),
       }),
     });
 

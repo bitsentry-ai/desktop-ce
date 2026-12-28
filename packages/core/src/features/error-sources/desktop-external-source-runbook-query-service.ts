@@ -230,63 +230,44 @@ async function executeCustomPluginQuery(args: {
     limit,
   });
 
-  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.queryIssues)) {
-    const request = {
-      pluginId,
-      actionId: resolveErrorSourceProviderActionId({
-        runtime: pluginRuntime,
+  const runAction = async (
+    action: "queryIssues" | "searchAlerts",
+    label: string,
+  ) => {
+    const result = await pluginRuntime.executeAction(
+      {
         pluginId,
-        sourceType: source.sourceType,
-        action: "queryIssues",
-      }),
-      auth,
-      input,
+        actionId: resolveErrorSourceProviderActionId({
+          runtime: pluginRuntime,
+          pluginId,
+          sourceType: source.sourceType,
+          action,
+        }),
+        auth,
+        input,
+      },
+      signal === undefined ? undefined : { signal },
+    );
+    if (!result.ok) {
+      throw new Error(
+        `Plugin "${pluginId}" failed to ${label} for external source "${source.name}": ${result.summary}`,
+      );
+    }
+    return result.data;
+  };
+
+  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.queryIssues)) {
+    const data = await runAction("queryIssues", "query issues");
+    const page = readPluginIssueBatch(data);
+    return {
+      output: readOptionalPluginOutput(data),
+      issues: page?.issues,
+      hasMore: page?.hasMore,
     };
-    const operation = signal === undefined ? undefined : { signal }
-    const execution = pluginRuntime.executeAction(request, operation)
-
-    return execution.then((result) => {
-      if (!result.ok) {
-        throw new Error(
-          `Plugin "${pluginId}" failed to query issues for external source "${source.name}": ${result.summary}`,
-        )
-      }
-
-      const page = readPluginIssueBatch(result.data);
-      return {
-        output: readOptionalPluginOutput(result.data),
-        issues: page?.issues,
-        hasMore: page?.hasMore,
-      };
-    });
   }
 
   if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.searchAlerts)) {
-    const request = {
-      pluginId,
-      actionId: resolveErrorSourceProviderActionId({
-        runtime: pluginRuntime,
-        pluginId,
-        sourceType: source.sourceType,
-        action: "searchAlerts",
-      }),
-      auth,
-      input,
-    };
-    const operation = signal === undefined ? undefined : { signal }
-    const execution = pluginRuntime.executeAction(request, operation)
-
-    return execution.then((result) => {
-      if (!result.ok) {
-        throw new Error(
-          `Plugin "${pluginId}" failed to search alerts for external source "${source.name}": ${result.summary}`,
-        )
-      }
-
-      return {
-        output: readPluginOutput(result.data),
-      };
-    });
+    return { output: readPluginOutput(await runAction("searchAlerts", "search alerts")) };
   }
 
   throw new Error(

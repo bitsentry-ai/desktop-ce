@@ -95,7 +95,8 @@ export function useIncidentPersistence(activeId: string | null) {
     void loadDesktopIncidentMessages(incidentId, cursor.before)
       .then(({ messages: older, before }) => {
         if (useIncidentSessionStore.getState().applySnapshot !== session) return;
-        if (messagesMap[incidentId]?.[0]?.id !== cursor.firstId) return;
+        const latest = useIncidentSessionStore.getState().messagesMap[incidentId] ?? messagesMap[incidentId];
+        if (latest?.[0]?.id !== cursor.firstId) return;
         setOlderPages((previous) => {
           const next = new Map(previous);
           if (before === null) next.delete(incidentId);

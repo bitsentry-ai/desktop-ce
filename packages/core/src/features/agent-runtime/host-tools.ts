@@ -9,6 +9,7 @@ import { REQUEST_CUSTOMER_REPORT_INPUT_DESCRIPTION, requestCustomerReportInput, 
 import type { RunbookContext, ToolResult } from './types'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
 import { isJsonInputObject } from '../../shared/json'
+import { isRecord } from '../../shared/values'
 import type {
   RunbookActionRecord,
   RunbookActionParameter,
@@ -46,7 +47,6 @@ import {
   type DesktopPluginRuntimeService,
 } from '../plugins'
 import {
-  type ModelCatalogEntry,
   filterSelectableModelIds,
   getModelCatalogProviders,
   resolveCatalogModel,
@@ -205,10 +205,6 @@ export const proposeRunbookEditHostToolSchema = z.object({
 const runbookCreateHostToolBaseSchema = createRunbookCreateHostToolSchema(runbookActionProposalSchema)
 const runbookCreateHostToolProviderSchema = createRunbookCreateHostToolSchema(runbookProviderActionProposalSchema)
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 type HostToolObject = { [key: string]: HostToolArgs | undefined }
 type HostToolArgs = null | boolean | number | string | HostToolArgs[] | HostToolObject | undefined
 
@@ -226,7 +222,7 @@ function isHostToolObject(value: HostToolArgs): value is HostToolObject {
 }
 
 function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionRecord {
-  if (!isObjectRecord(value)) return false
+  if (!isRecord(value)) return false
 
   for (const field of ['command', 'prompt', 'url', 'body', 'pluginInput', 'pluginAuth', 'query']) {
     if (value[field] !== undefined && typeof value[field] !== 'string') return false
@@ -235,7 +231,7 @@ function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionR
   if (value.headers !== undefined && (
     !Array.isArray(value.headers) ||
     !value.headers.every((header) =>
-      isObjectRecord(header) &&
+      isRecord(header) &&
       typeof header.key === 'string' &&
       typeof header.value === 'string',
     )
@@ -244,7 +240,7 @@ function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionR
   if (value.parameters !== undefined && (
     !Array.isArray(value.parameters) ||
     !value.parameters.every((parameter) =>
-      isObjectRecord(parameter) &&
+      isRecord(parameter) &&
       (parameter.key === undefined || typeof parameter.key === 'string'),
     )
   )) return false
@@ -324,8 +320,6 @@ export interface AgentSessionRef {
   runbookId?: string
   runbookContext?: RunbookContext
   latestRunbookExecutionId?: string
-  latestRunbookResultId?: string
-  latestRunbookTitle?: string
   latestJournalTimeWindowParameters?: RunbookParameterValues
   currentTurnRunbookExecutionLookups?: Set<string>
   currentTurnStartedRunbookExecutionIds?: Set<string>
@@ -629,20 +623,6 @@ type CatalogParameter = {
   defaultValue?: string
 }
 
-type CatalogModelTokenLimits = Partial<
-  Pick<ModelCatalogEntry, "contextWindowTokens" | "maxOutputTokens">
->
-
-function modelContextWindow(model: ModelCatalogEntry): CatalogModelTokenLimits {
-  if (model.contextWindowTokens === undefined) return {}
-  return { contextWindowTokens: model.contextWindowTokens }
-}
-
-function modelMaxOutputTokens(model: ModelCatalogEntry): CatalogModelTokenLimits {
-  if (model.maxOutputTokens === undefined) return {}
-  return { maxOutputTokens: model.maxOutputTokens }
-}
-
 function publicCatalogParameterMetadata(parameter: RunbookActionParameter): Partial<CatalogParameter> {
   if (parameter.secure === true) return {}
 
@@ -754,8 +734,8 @@ async function listModels(context: HostToolContext): Promise<ToolResult> {
           models: provider.models.filter((model) => selectableModelIds.has(model.id)).map((model) => ({
           modelId: model.id,
           displayName: model.displayName,
-          ...modelContextWindow(model),
-          ...modelMaxOutputTokens(model),
+          contextWindowTokens: model.contextWindowTokens,
+          maxOutputTokens: model.maxOutputTokens,
           })),
         }
       }),
@@ -938,8 +918,6 @@ async function startRunbook(
     accessLevel: context.session.accessLevel,
   })
   context.session.latestRunbookExecutionId = execution.executionId
-  context.session.latestRunbookResultId = execution.resultId
-  context.session.latestRunbookTitle = runbook.title
   context.session.currentTurnStartedRunbookExecutionIds?.add(execution.executionId)
 
   return {
@@ -989,7 +967,6 @@ async function getRunbookExecution(
   if (input.waitForCompletion === true) {
     execution = await waitForExecutionCompletion(context, execution)
     context.session.latestRunbookExecutionId = execution.executionId
-    context.session.latestRunbookTitle = execution.runbookTitle
     context.rememberExecution?.(context.session, execution)
     return {
       output: JSON.stringify({
@@ -1012,7 +989,6 @@ async function getRunbookExecution(
   }
   context.session.currentTurnRunbookExecutionLookups = lookups
   context.session.latestRunbookExecutionId = execution.executionId
-  context.session.latestRunbookTitle = execution.runbookTitle
   context.rememberExecution?.(context.session, execution)
   return { output: JSON.stringify((context.summarizeExecution ?? summarizeExecution)(execution), null, 2) }
 }

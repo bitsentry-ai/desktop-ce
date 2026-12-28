@@ -68,17 +68,12 @@ export class SqliteErrorSourcesRepositoryAdapter {
   async update(input: UpdateErrorSourceInput): Promise<ErrorSource | null> {
     const { id, ...changes } = input;
 
-    const data = this.toUpdateData(changes);
-
-    try {
-      const row = await this.db.errorSource.update({
-        where: { id },
-        data,
-      });
-      return this.toDomain(row);
-    } catch {
-      return null;
-    }
+    if ((await this.findById(id)) === null) return null;
+    const row = await this.db.errorSource.update({
+      where: { id },
+      data: this.toUpdateData(changes),
+    });
+    return this.toDomain(row);
   }
 
   async updateSyncStatus(

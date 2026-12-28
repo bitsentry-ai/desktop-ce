@@ -1,8 +1,6 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
 import type { ReactNode } from "react";
 import { AlertCircle, Bot, Globe, Terminal, type LucideIcon } from "lucide-react";
-import Navbar from "../../layout/Navbar";
-import TopBar from "../../layout/TopBar";
 import { cn } from "../../lib/utils";
 
 type TourActionType = "shell" | "llm" | "http" | "external_source";
@@ -23,18 +21,6 @@ export function getTourActionMeta(type: TourActionType): TourActionMeta {
 }
 
 const TOUR_ACTION_TYPES: readonly TourActionType[] = ["shell", "llm", "http", "external_source"];
-
-export function TourPreviewShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex h-screen overflow-hidden">
-      <Navbar />
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <TopBar />
-        {children}
-      </div>
-    </div>
-  );
-}
 
 export function TourActionTypeGrid({
   selected,

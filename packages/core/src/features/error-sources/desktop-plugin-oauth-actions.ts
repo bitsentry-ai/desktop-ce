@@ -21,7 +21,7 @@ const oauthTokenResponseSchema = z.object({
   scope: z.string().optional(),
 });
 
-function readOptionalString(value: unknown): string | undefined {
+export function readOptionalString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
@@ -80,12 +80,11 @@ export function resolvePluginOAuthConfig(input: {
   const pluginId = resolveErrorSourcePluginId(input);
   const plugin = input.runtime.getPlugin(pluginId);
   if (plugin?.metadata?.dataSource?.sourceType !== input.sourceType) {
-    return { pluginId, plugin };
+    return { pluginId };
   }
 
   return {
     pluginId,
-    plugin,
     oauth: plugin.metadata.dataSource.oauth,
   };
 }

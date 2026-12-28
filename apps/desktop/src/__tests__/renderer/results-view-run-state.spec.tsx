@@ -2,16 +2,9 @@
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ResultsPage from "@bitsentry-ce/components/runbook/ResultsPage";
-import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
-import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
-import type {
-  RunbookExecutionRecord,
-  RunbooksServicePort,
-} from "@bitsentry-ce/components/services/contracts";
-import { createRunbookServices } from "../helpers/createRunbookServices";
+import type { RunbookExecutionRecord } from "@bitsentry-ce/components/services/contracts";
+import { openResults } from "../helpers/openResults";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import { SidebarRow } from "@bitsentry-ce/components/layout/SidebarRows";
 import * as TopBarModule from "@bitsentry-ce/components/layout/TopBar";
@@ -57,25 +50,6 @@ function store(status: string, trace: RunbookExecutionRecord | null): void {
   localStorage.setItem("bitsentry_result_traces", JSON.stringify(traces));
 }
 
-function open(entry: string, overrides: Partial<RunbooksServicePort> = {}) {
-  const runbooks = createRunbookServices({
-    onExecutionEvent: () => () => undefined,
-    ...overrides,
-  });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const stop = installRunbookExecutionEvents(runbooks, queryClient);
-  render(
-    <QueryClientProvider client={queryClient}>
-      <BitsentryServicesProvider services={{ runbooks }}>
-        <MemoryRouter initialEntries={[entry]}>
-          <ResultsPage />
-        </MemoryRouter>
-      </BitsentryServicesProvider>
-    </QueryClientProvider>,
-  );
-  return stop;
-}
-
 function stepNumbers(): string[] {
   return Array.from(document.querySelectorAll("button[aria-pressed] span:first-child"))
     .map((span) => span.textContent ?? "")
@@ -100,7 +74,7 @@ describe("Results run state", () => {
         { actionId: "c", order: 3, type: "shell", title: "", status: "completed" },
       ],
     }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
     expect(stepNumbers()).toEqual(["1 ·", "2 ·", "3 ·"]);
     expect(screen.getAllByText('common.incidentArtifactsRail.stepNumber {"order":3}').length).toBeGreaterThan(0);
     const selected = document.querySelector('button[aria-pressed="true"] span')?.textContent?.replace(" ·", "");
@@ -117,7 +91,7 @@ describe("Results run state", () => {
         { actionId: "b", order: 1, type: "shell", title: "Clean tmp", status: "completed" },
       ],
     }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
     expect(stepNumbers()).toEqual(["1 ·", "2 ·"]);
     expect(screen.getAllByText('common.incidentArtifactsRail.stepNumber {"order":1}').length).toBeGreaterThan(0);
     stop();
@@ -125,7 +99,7 @@ describe("Results run state", () => {
 
   it("shows the fetched run's status when this window holds no trace of it", async () => {
     store("running", null);
-    const stop = open(`/results?id=${resultId}`, {
+    const stop = openResults(`/results?id=${resultId}`, {
       getExecution: async () =>
         execution({
           status: "completed",
@@ -148,7 +122,7 @@ describe("Results run state", () => {
       idleTimeoutMinutes: 15,
       steps: [{ actionId: "a", order: 1, type: "shell", title: "Tail log", status: "cancelled" }],
     }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
     expect(screen.getByText('common.results.outcomeCancelledIdle {"count":15}')).toBeTruthy();
     stop();
   });
@@ -159,7 +133,7 @@ describe("Results run state", () => {
       completionReason: "idle_timeout",
       steps: [{ actionId: "a", order: 1, type: "shell", title: "Tail log", status: "cancelled" }],
     }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
     expect(screen.getByText('common.results.outcomeCancelled {"completed":0,"count":1}')).toBeTruthy();
     stop();
   });
@@ -186,7 +160,7 @@ describe("Results run state", () => {
         { actionId: "b", order: 2, type: "shell", title: "Decode", status: "pending", output: String.raw`{"note":"Esc\u202Eaped"}` },
       ],
     }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
 
     const step = screen.getByTitle("Restart \uFFFDtsoh tset");
     expect(step.getAttribute("aria-pressed")).toBe("true");
@@ -210,14 +184,14 @@ describe("Results run state", () => {
 
   it("opens a run whose trigger has no name", () => {
     store("completed", execution({ status: "completed", triggerContext: { entrypoint: "runbooks", sourceType: "runbook_trigger" } }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
     expect(screen.getByText(/^runbooks\.triggers\.startedBy/)).toBeTruthy();
     stop();
   });
 
   it("marks the hidden characters of a failed cancel", async () => {
     store("running", execution({}));
-    const stop = open(`/results?id=${resultId}`, { cancelExecution: () => Promise.reject(new Error("Refused\u202E here")) });
+    const stop = openResults(`/results?id=${resultId}`, { cancelExecution: () => Promise.reject(new Error("Refused\u202E here")) });
     fireEvent.click(screen.getByRole("button", { name: "common.actions.cancel" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Refused\uFFFD here");
     stop();
@@ -236,7 +210,7 @@ describe("Results run state", () => {
         { actionId: "b", order: 2, type: "shell", title: "List", status: "completed", output: JSON.stringify({ items: [...items, "end"] }) },
       ],
     }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
 
     fireEvent.click(screen.getByTitle("Table"));
     expect(screen.getAllByRole("columnheader").map((cell) => cell.title)).toEqual(["name", "ho\uFFFDst", "ho\uFFFDst\uFFFD"]);
@@ -260,7 +234,7 @@ describe("Results run state", () => {
       "| b | |",
     ].join("\n");
     store("completed", execution({ status: "completed", steps: [{ actionId: "a", order: 1, type: "shell", title: "Report", status: "completed", output }] }));
-    const stop = open(`/results?id=${resultId}`);
+    const stop = openResults(`/results?id=${resultId}`);
 
     expect(screen.getByRole("heading", { name: "Report\uFFFD done \u26A0\uFE0F \u{1F469}\u200D\u{1F4BB}" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "web\uFFFD-01" }).title).toBe("Open\uFFFD it");
@@ -273,7 +247,7 @@ describe("Results run state", () => {
 
   it("lists a runbook's runs when the link carries an empty run id", () => {
     store("completed", null);
-    const stop = open("/results?runbook=runbook-1&id=");
+    const stop = openResults("/results?runbook=runbook-1&id=");
     expect(screen.getByRole("heading", { level: 1, name: "runbooks.results.resultsFor Disk check" })).toBeTruthy();
     expect(screen.queryByText("runbooks.results.selectAResultOrRun")).toBeNull();
     stop();

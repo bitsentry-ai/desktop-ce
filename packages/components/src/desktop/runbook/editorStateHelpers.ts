@@ -133,79 +133,17 @@ function mergeRuntimeParameter(
   if (key.length === 0) return;
 
   const existing = byKey.get(key);
-  const secure = getMergedRuntimeParameterSecure(existing, parameter);
+  const secure = existing?.secure === true || parameter.secure === true;
 
   byKey.set(key, {
-    id: getMergedRuntimeParameterId(existing, parameter),
+    id: existing?.id ?? parameter.id,
     key,
-    label: getMergedRuntimeParameterLabel(existing, parameter, key),
-    description: getMergedRuntimeParameterDescription(existing, parameter),
-    defaultValue: getMergedRuntimeParameterDefaultValue(
-      existing,
-      parameter,
-      secure,
-    ),
-    required: getMergedRuntimeParameterRequired(existing, parameter),
+    label: existing?.label ?? parameter.label ?? key,
+    description: existing?.description ?? parameter.description,
+    defaultValue: secure ? undefined : existing?.defaultValue ?? parameter.defaultValue,
+    required: existing?.required === true || parameter.required !== false,
     secure,
     raw: existing?.raw === true || takesRawValue({ type: action.type, parameters: [parameter] }),
-    actionTitles: getMergedRuntimeParameterActionTitles(
-      existing,
-      getRuntimeParameterActionTitle(action, translateActionType),
-    ),
+    actionTitles: [...(existing?.actionTitles ?? []), getRuntimeParameterActionTitle(action, translateActionType)],
   });
-}
-
-function getMergedRuntimeParameterId(
-  existing: RuntimeParameterDefinition | undefined,
-  parameter: RunbookActionParameter,
-): string {
-  return existing?.id ?? parameter.id;
-}
-
-function getMergedRuntimeParameterLabel(
-  existing: RuntimeParameterDefinition | undefined,
-  parameter: RunbookActionParameter,
-  key: string,
-): string {
-  return existing?.label ?? parameter.label ?? key;
-}
-
-function getMergedRuntimeParameterDescription(
-  existing: RuntimeParameterDefinition | undefined,
-  parameter: RunbookActionParameter,
-): string | undefined {
-  return existing?.description ?? parameter.description;
-}
-
-function getMergedRuntimeParameterSecure(
-  existing: RuntimeParameterDefinition | undefined,
-  parameter: RunbookActionParameter,
-): boolean {
-  return existing?.secure === true || parameter.secure === true;
-}
-
-function getMergedRuntimeParameterRequired(
-  existing: RuntimeParameterDefinition | undefined,
-  parameter: RunbookActionParameter,
-): boolean {
-  return existing?.required === true || parameter.required !== false;
-}
-
-function getMergedRuntimeParameterDefaultValue(
-  existing: RuntimeParameterDefinition | undefined,
-  parameter: RunbookActionParameter,
-  secure: boolean,
-): string | undefined {
-  if (secure) {
-    return undefined;
-  }
-
-  return existing?.defaultValue ?? parameter.defaultValue;
-}
-
-function getMergedRuntimeParameterActionTitles(
-  existing: RuntimeParameterDefinition | undefined,
-  actionTitle: string,
-): string[] {
-  return [...(existing?.actionTitles ?? []), actionTitle];
 }

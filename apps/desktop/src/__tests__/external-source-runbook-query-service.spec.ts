@@ -2,7 +2,6 @@ import { jsonObjectSchema, type JsonInputObject } from "@bitsentry-ce/core/share
 import { describe, expect, it, vi } from 'vitest'
 
 import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/error-sources'
-import type { ErrorSource } from '@bitsentry-ce/core/features/error-sources/desktop-error-sources.types'
 import {
   DesktopPluginRuntimeService,
   type DesktopPluginDataSourceRecord,
@@ -10,44 +9,7 @@ import {
   type DesktopPluginExecutionRequest,
   type DesktopPluginExecutionResult,
 } from '@bitsentry-ce/core/features/plugins'
-
-function makeSentrySource(overrides: Partial<ErrorSource> = {}): ErrorSource {
-  return {
-    id: 'source-sentry',
-    sourceType: 'sentry',
-    name: 'Sentry',
-    accessTokenRef: 'sentry-secret',
-    refreshTokenRef: null,
-    expiresAt: null,
-    grantedScopes: [],
-    configuration: {
-      orgSlug: 'bitsentry',
-      projectIds: ['101', '102'],
-    },
-    logLevelThreshold: 'error',
-    additionalMetadata: null,
-    syncEnabled: true,
-    autoDiagnosisEnabled: false,
-    lastSyncAt: null,
-    lastSyncStatus: null,
-    lastSyncError: null,
-    createdAt: '2026-06-01T00:00:00.000Z',
-    updatedAt: '2026-06-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function createProviderAction(
-  id: string,
-): DesktopPluginDescriptor['actions'][number] {
-  return {
-    id,
-    title: id,
-    description: `${id} action.`,
-    riskLevel: 'read',
-    fields: [],
-  }
-}
+import { createProviderAction, makeSource } from './helpers/errorSourceFixtures'
 
 function createSentryDescriptor(): DesktopPluginDescriptor {
   return {
@@ -141,7 +103,7 @@ function buildSentryAuth(
 
 describe('ExternalSourceRunbookQueryService code plugin queries', () => {
   it('answers Sentry runbook queries with the issues the plugin found', async () => {
-    const source = makeSentrySource({
+    const source = makeSource({
       configuration: {
         orgSlug: 'bitsentry',
         projectIds: ['101', '102'],
@@ -180,7 +142,7 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
   })
 
   it('fails Sentry runbook queries when plugin issue queries return ok false', async () => {
-    const source = makeSentrySource()
+    const source = makeSource({ name: 'Sentry' })
     const sourcesRepository = {
       findById: vi.fn().mockResolvedValue(source),
       update: vi.fn(),

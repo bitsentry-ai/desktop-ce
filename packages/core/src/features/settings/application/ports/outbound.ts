@@ -20,5 +20,4 @@ export interface SettingsRepositoryPort {
     }>,
   ): Promise<SettingRecord[]>;
   remove(key: string): Promise<void>;
-  removeByKeyPrefix(prefix: string): Promise<void>;
 }

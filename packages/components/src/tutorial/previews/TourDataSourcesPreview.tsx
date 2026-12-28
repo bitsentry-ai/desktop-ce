@@ -1,13 +1,14 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
 import { Check, DatabaseZap, Play } from "lucide-react";
 import { cn } from "../../lib/utils";
-import { TourActionTypeGrid, TourField, TourPreviewShell } from "./TourPreviewShell";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
+import { TourActionTypeGrid, TourField } from "./TourPreviewShell";
 
 const PROVIDER_CARDS = ["GitHub Issues", "Error Events", "Alert Index"];
 
 export default function TourDataSourcesPreview() {
   return (
-    <TourPreviewShell>
+    <PageShell>
       <main className="flex-1 overflow-y-auto">
         <div className="grid min-h-full grid-cols-1 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1fr)]">
           <section className="border-b border-border px-6 py-6 lg:border-b-0 lg:border-r">
@@ -115,6 +116,6 @@ export default function TourDataSourcesPreview() {
           </section>
         </div>
       </main>
-    </TourPreviewShell>
+    </PageShell>
   );
 }

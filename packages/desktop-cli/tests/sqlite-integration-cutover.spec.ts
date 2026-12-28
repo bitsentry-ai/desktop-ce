@@ -102,6 +102,19 @@ describe('SQLite integration runtime cutover', () => {
       expect((await storage.operations.list('thread'))[0].status).toBe('proposed')
     } finally { await f.close() }
   })
+  it('leaves no token of a replaced or removed connection behind', async () => {
+    const f = await fixture()
+    try {
+      const storage = createDesktopIntegrationStorage(f.db, f.secrets)
+      const savedRecords = async () => Object.keys((JSON.parse(await readFile(path.join(f.directory, 'auth/plugins.json'), 'utf8')) as { plugins: object }).plugins).filter(key => key.startsWith('bitsentry.connection:'))
+      await storage.connections.save(connection)
+      await storage.connections.save({ ...connection, auth: { ...connection.auth, accessToken: 'replacement-token' } })
+      expect((await storage.connections.list())[0].auth.accessToken).toBe('replacement-token')
+      expect(await savedRecords()).toHaveLength(1)
+      await storage.connections.remove(connection.id)
+      expect(await savedRecords()).toEqual([])
+    } finally { await f.close() }
+  })
   it('keeps several selected sources, across refreshes and a reopen', async () => {
     const f = await fixture()
     try {

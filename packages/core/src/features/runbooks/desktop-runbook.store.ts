@@ -547,21 +547,6 @@ function isTelemetryActionType(type: RunbookActionType): boolean {
   );
 }
 
-const TELEMETRY_LLM_PROVIDER_KEYS = new Set<
-  NonNullable<TelemetryActionConfig["llmProviderKey"]>
->(["groq", "kilocode", "openai", "anthropic", "gemini", "openrouter"]);
-
-function isTelemetryLlmProviderKey(
-  value: unknown,
-): value is NonNullable<TelemetryActionConfig["llmProviderKey"]> {
-  return (
-    typeof value === "string" &&
-    TELEMETRY_LLM_PROVIDER_KEYS.has(
-      value as NonNullable<TelemetryActionConfig["llmProviderKey"]>,
-    )
-  );
-}
-
 function normalizePositiveIntegerArray(value: unknown): number[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -617,7 +602,8 @@ function copyTelemetryValidatedFields(
   if (telemetryEntryIds !== undefined) normalized.telemetryEntryIds = telemetryEntryIds;
   const diagnosisEntryIds = normalizePositiveIntegerArray(config.diagnosisEntryIds);
   if (diagnosisEntryIds !== undefined) normalized.diagnosisEntryIds = diagnosisEntryIds;
-  if (isTelemetryLlmProviderKey(config.llmProviderKey)) normalized.llmProviderKey = config.llmProviderKey;
+  const llmProviderKey = parseRunbookLlmProviderKey(config.llmProviderKey);
+  if (llmProviderKey !== undefined) normalized.llmProviderKey = llmProviderKey;
   const entrypoint = runbookTriggerSurfaceSchema.safeParse(config.entrypoint);
   if (entrypoint.success) normalized.entrypoint = entrypoint.data;
 }
@@ -848,7 +834,7 @@ function toRunbookAction(raw: DbRow): DesktopRunbookActionRecord {
     llmModel: asOptionalString(raw.llmModel),
     url,
     method: parseRunbookHttpMethod(raw.method),
-    headers: parseRunbookHeaders(raw.headersJson ?? raw.headers),
+    headers: parseRunbookHeaders(raw.headersJson),
     body,
     pluginId,
     pluginActionId,
@@ -856,12 +842,9 @@ function toRunbookAction(raw: DbRow): DesktopRunbookActionRecord {
     pluginAuth,
     query,
     sourceId,
-    parameters: parseRunbookParameters(raw.parametersJson ?? raw.parameters),
-    logFilter: parseRunbookLogFilter(raw.logFilterJson ?? raw.logFilter),
-    telemetryConfig: parseTelemetryConfig(
-      type,
-      raw.body ?? raw.telemetryConfig,
-    ),
+    parameters: parseRunbookParameters(raw.parametersJson),
+    logFilter: parseRunbookLogFilter(raw.logFilterJson),
+    telemetryConfig: parseTelemetryConfig(type, raw.body),
   });
 }
 
@@ -1746,10 +1729,6 @@ export class DesktopRunbookStore {
   ): Promise<RunbookImportSummary> {
     const artifact = payload.artifact;
     const normalizedOptions = normalizeRunbookImportOptions(payload.options);
-
-    if (artifact === undefined) {
-      throw new Error("Runbook import artifact is required");
-    }
 
     if (normalizedOptions.conflictPolicy === "overwrite") {
       throw new Error(

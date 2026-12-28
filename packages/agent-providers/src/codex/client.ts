@@ -83,11 +83,6 @@ function readJsonRpcId(value: unknown): JsonRpcId | undefined {
   return undefined
 }
 
-function readPositiveTimeout(value: number | undefined): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined
-  return value
-}
-
 function correlationKey(id: JsonRpcId): string {
   return typeof id === 'number' ? `n:${String(id)}` : `s:${id}`
 }
@@ -116,7 +111,7 @@ export class CodexAppServerClient extends EventEmitter {
     options: CodexAppServerClientOptions = {},
   ) {
     super()
-    this.explicitTimeoutMs = readPositiveTimeout(options.requestTimeoutMs)
+    this.explicitTimeoutMs = options.requestTimeoutMs
     this.home = options.home
     this.env = options.env
     this.clientInfo = options.clientInfo ?? {
@@ -376,29 +371,18 @@ function parseCodexModelEntry(raw: unknown): CodexListedModel | null {
   }
 }
 
-interface CodexModelListParams {
-  includeHidden?: true
-  cursor?: string
-}
-
 /**
  * Fetches all Codex models via cursor-paginated `model/list` RPC calls
  * (matching T3 Code `CodexAppServerClient.listModels`).
  */
-export async function listCodexModels(
-  client: CodexAppServerClient,
-  options: { includeHidden?: boolean; maxPages?: number } = {},
-): Promise<CodexListedModel[]> {
-  const maxPages = options.maxPages ?? 20
+export async function listCodexModels(client: CodexAppServerClient): Promise<CodexListedModel[]> {
+  const maxPages = 20
   const models: CodexListedModel[] = []
   const seenIds = new Set<string>()
   let cursor: string | undefined
 
   for (let page = 0; page < maxPages; page += 1) {
-    const params: CodexModelListParams = {
-      ...(options.includeHidden === true ? { includeHidden: true } : {}),
-      ...(cursor === undefined ? {} : { cursor }),
-    }
+    const params = cursor === undefined ? {} : { cursor }
     const response = asRecord(await client.sendRequest('model/list', params))
     const data = Array.isArray(response?.data) ? response.data : []
     for (const raw of data) {

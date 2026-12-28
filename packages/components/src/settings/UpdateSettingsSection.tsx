@@ -5,13 +5,12 @@ import { RefreshCw } from '@bitsentry-ce/components/icons'
 import { useToast } from '@bitsentry-ce/components/hooks/use-toast'
 import { useTranslation } from '@bitsentry-ce/i18n'
 import { getDesktopApi, type DesktopUpdaterState } from '../services/desktop-api'
-import { SettingsRow, scrollSettingsTarget, settingsLabelClass, settingsSectionTitleClass } from './SettingsRow'
+import { SettingsRow, scrollSettingsTarget } from './SettingsRow'
 
 type UpdaterState = DesktopUpdaterState
 type Translate = ReturnType<typeof useTranslation>['t']
 
 interface UpdateSettingsSectionProps {
-  mode?: 'card' | 'row'
   scrollOnMount?: boolean
 }
 
@@ -154,15 +153,6 @@ function isActionDisabled(state: UpdaterState | null, busy: boolean): boolean {
   return disabledActionStatuses.has(state.status)
 }
 
-function getDescriptionClass(status: UpdaterState['status'], size: string): string {
-  let tone = 'text-muted-foreground'
-  if (status === 'error') {
-    tone = 'text-destructive'
-  }
-
-  return `mt-1 ${size} ${tone}`
-}
-
 function renderLastCheckedLabel(
   status: UpdaterState['status'],
   checkedAtLabel: string | null,
@@ -181,7 +171,7 @@ function renderLastCheckedLabel(
   )
 }
 
-export function UpdateSettingsSection({ mode = 'card', scrollOnMount = false }: UpdateSettingsSectionProps) {
+export function UpdateSettingsSection({ scrollOnMount = false }: UpdateSettingsSectionProps) {
   const { t } = useTranslation()
   const { toast } = useToast()
   const { state, error } = useDesktopUpdaterState()
@@ -236,7 +226,6 @@ export function UpdateSettingsSection({ mode = 'card', scrollOnMount = false }: 
   const buttonLabel = formatButtonLabel(status, t)
   const disabled = isActionDisabled(state, busy)
   const descriptionTone = status === 'error' ? 'text-destructive' : undefined
-  const cardDescriptionClass = getDescriptionClass(status, 'text-[13px] leading-5')
   const lastCheckedLabel = renderLastCheckedLabel(
     status,
     checkedAtLabel,
@@ -244,58 +233,23 @@ export function UpdateSettingsSection({ mode = 'card', scrollOnMount = false }: 
     t,
   )
 
-  if (mode === 'row') {
-    const rowProps: Omit<ComponentProps<typeof SettingsRow>, 'children'> = {
-      id: 'updates',
-      label: t('settings.updateSettingsSection.updates'),
-      description,
-      descriptionClassName: descriptionTone,
-      details: lastCheckedLabel,
-      controlLayout: 'compact',
-    }
-    const control = <Button
-      variant="outline"
-      size="sm"
-      onClick={handleActionClick}
-      disabled={disabled}
-      className="h-8 min-w-[140px] text-xs"
-    >
-      <RefreshCw className="mr-1.5" size={12} />
-      {buttonLabel}
-    </Button>
-    return <SettingsRow {...rowProps} rowRef={scrollOnMount ? scrollSettingsTarget : undefined}>{control}</SettingsRow>
+  const rowProps: Omit<ComponentProps<typeof SettingsRow>, 'children'> = {
+    id: 'updates',
+    label: t('settings.updateSettingsSection.updates'),
+    description,
+    descriptionClassName: descriptionTone,
+    details: lastCheckedLabel,
+    controlLayout: 'compact',
   }
-
-  return (
-    <section id="updates">
-      <div className="mb-4">
-        <h2 className={settingsSectionTitleClass}>
-          {t('settings.updateSettingsSection.updates')}
-        </h2>
-      </div>
-      <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <div className="min-w-0 sm:flex-1">
-            <h3 className={settingsLabelClass}>
-              {t('settings.updateSettingsSection.desktopAppUpdates')}
-            </h3>
-            <p className={cardDescriptionClass}>
-              {description}
-            </p>
-            {lastCheckedLabel}
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleActionClick}
-            disabled={disabled}
-            className="h-8 min-w-[140px] text-xs"
-          >
-            <RefreshCw className="mr-1.5" size={12} />
-            {buttonLabel}
-          </Button>
-        </div>
-      </div>
-    </section>
-  )
+  const control = <Button
+    variant="outline"
+    size="sm"
+    onClick={handleActionClick}
+    disabled={disabled}
+    className="h-8 min-w-[140px] text-xs"
+  >
+    <RefreshCw className="mr-1.5" size={12} />
+    {buttonLabel}
+  </Button>
+  return <SettingsRow {...rowProps} rowRef={scrollOnMount ? scrollSettingsTarget : undefined}>{control}</SettingsRow>
 }

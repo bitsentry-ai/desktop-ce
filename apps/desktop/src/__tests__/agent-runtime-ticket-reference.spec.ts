@@ -2,7 +2,7 @@ import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   AgentRuntimeService,
@@ -87,15 +87,6 @@ function toolResult(llmAdapter: RecordingLlmAdapter): string {
   return typeof content === 'string' ? content : JSON.stringify(content)
 }
 
-async function waitFor(predicate: () => boolean): Promise<void> {
-  const timeoutAt = Date.now() + 5_000
-  while (Date.now() < timeoutAt) {
-    if (predicate()) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('Timed out waiting for agent runtime')
-}
-
 const tempRoots: string[] = []
 const originalItopAllowlist = process.env.ITOP_ALLOWED_BASE_URLS
 afterEach(async () => {
@@ -120,7 +111,7 @@ async function setup() {
     const llmAdapter = ticketTurn(args)
     const service = createRuntime(llmAdapter, pluginRuntime)
     const sessionId = await service.start({ prompt: 'Continue.', llm: { providerKey: 'anthropic', model: 'model-a' }, incidentThreadId: threadId })
-    await waitFor(() => service.getStatus(sessionId).state === 'COMPLETED')
+    await vi.waitUntil(() => service.getStatus(sessionId).state === 'COMPLETED', 5_000)
     return toolResult(llmAdapter)
   }
   return { pluginRuntime, turn }

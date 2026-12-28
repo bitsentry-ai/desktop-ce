@@ -397,16 +397,6 @@ function handleAssistantContentBlock(
       state.toolNamesById.set(toolUseId, toolName)
     }
     onDelta?.({ type: 'tool_start', toolName, status: 'started' })
-    return
-  }
-  if (block.type === 'tool_result') {
-    const toolUseId = asString(block.tool_use_id)
-    const toolName = toolUseId === undefined ? undefined : state.toolNamesById.get(toolUseId)
-    onDelta?.({
-      type: 'tool_end',
-      ...(toolName === undefined ? {} : { toolName }),
-      status: block.is_error === true ? 'failed' : 'completed',
-    })
   }
 }
 

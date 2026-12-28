@@ -91,16 +91,16 @@ describe('ticket resources for a custom ticket mapping', () => {
   })
 })
 
-describe('observations that arrive out of order', () => {
-  const memory = () => {
-    const data = new Map<string, DesktopPluginStoredAuthRecord>()
-    return { get: async (id: string) => data.get(id) ?? {}, set: async (id: string, value: DesktopPluginStoredAuthRecord) => { data.set(id, value); return value }, clear: async (id: string) => { data.delete(id) } }
-  }
-  const observed = (status: string, observedAt: string) => ({
-    ...extractIntegrationResources('thread', connection, { objects: { 'UserRequest::42': { class: 'UserRequest', key: '42', fields: { title: 'Outage', status } } } })[0]!,
-    observedAt,
-  })
+const memory = () => {
+  const data = new Map<string, DesktopPluginStoredAuthRecord>()
+  return { get: async (id: string) => data.get(id) ?? {}, set: async (id: string, value: DesktopPluginStoredAuthRecord) => { data.set(id, value); return value }, clear: async (id: string) => { data.delete(id) } }
+}
+const observed = (status: string, observedAt: string) => ({
+  ...extractIntegrationResources('thread', connection, { objects: { 'UserRequest::42': { class: 'UserRequest', key: '42', fields: { title: 'Outage', status } } } })[0]!,
+  observedAt,
+})
 
+describe('observations that arrive out of order', () => {
   it('does not let an older observation replace a newer one', async () => {
     const store = new StoredIntegrationResources(memory())
     await store.save([observed('resolved', '2026-09-30T10:00:00.000Z')])
@@ -132,18 +132,9 @@ describe('observations that arrive out of order', () => {
 })
 
 describe('selecting linked resources as knowledge', () => {
-  const memory = () => {
-    const data = new Map<string, DesktopPluginStoredAuthRecord>()
-    return { get: async (id: string) => data.get(id) ?? {}, set: async (id: string, value: DesktopPluginStoredAuthRecord) => { data.set(id, value); return value }, clear: async (id: string) => { data.delete(id) } }
-  }
-  const card = (status: string, observedAt: string, threadId = 'thread') => ({
-    ...extractIntegrationResources(threadId, connection, { objects: { 'UserRequest::42': { class: 'UserRequest', key: '42', fields: { title: 'Outage', status } } } })[0]!,
-    observedAt,
-  })
-
   it('changes only the selection and leaves the rest of the stored card alone', async () => {
     const store = new StoredIntegrationResources(memory())
-    await store.save([card('new', '2026-09-30T09:00:00.000Z')])
+    await store.save([observed('new', '2026-09-30T09:00:00.000Z')])
 
     await store.select('thread', connection.id, 'ticket', '42', true)
 
@@ -152,11 +143,11 @@ describe('selecting linked resources as knowledge', () => {
 
   it('keeps a newer observation that lands while the selection is being saved', async () => {
     const store = new StoredIntegrationResources(memory())
-    await store.save([card('new', '2026-09-30T09:00:00.000Z')])
+    await store.save([observed('new', '2026-09-30T09:00:00.000Z')])
 
     await Promise.all([
       store.select('thread', connection.id, 'ticket', '42', true),
-      store.save([card('resolved', '2026-09-30T10:00:00.000Z')]),
+      store.save([observed('resolved', '2026-09-30T10:00:00.000Z')]),
     ])
 
     expect((await store.list('thread'))[0]).toMatchObject({ selected: true, observedAt: '2026-09-30T10:00:00.000Z', state: { status: 'resolved' } })
@@ -164,17 +155,17 @@ describe('selecting linked resources as knowledge', () => {
 
   it('keeps a selection when the same resource is observed again', async () => {
     const store = new StoredIntegrationResources(memory())
-    await store.save([card('new', '2026-09-30T09:00:00.000Z')])
+    await store.save([observed('new', '2026-09-30T09:00:00.000Z')])
     await store.select('thread', connection.id, 'ticket', '42', true)
 
-    await store.save([card('assigned', '2026-09-30T10:00:00.000Z')])
+    await store.save([observed('assigned', '2026-09-30T10:00:00.000Z')])
 
     expect((await store.list('thread'))[0]).toMatchObject({ selected: true, state: { status: 'assigned' } })
   })
 
   it('can clear a selection, and refuses a resource that is not linked to that conversation', async () => {
     const store = new StoredIntegrationResources(memory())
-    await store.save([card('new', '2026-09-30T09:00:00.000Z')])
+    await store.save([observed('new', '2026-09-30T09:00:00.000Z')])
     await store.select('thread', connection.id, 'ticket', '42', true)
 
     await store.select('thread', connection.id, 'ticket', '42', false)

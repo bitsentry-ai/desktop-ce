@@ -44,6 +44,7 @@ function createDesktopStateDatabase() {
     $queryRawUnsafe: vi.fn().mockResolvedValue([]),
     $executeRawUnsafe: vi.fn().mockResolvedValue(undefined),
     $executeBatch: vi.fn().mockResolvedValue(undefined),
+    $transaction: <T>(operation: () => Promise<T>) => operation(),
     $queryRawInWorker: vi.fn().mockResolvedValue([]),
   } satisfies DesktopStateDatabase;
 
