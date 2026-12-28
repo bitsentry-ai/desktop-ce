@@ -363,7 +363,7 @@
   "common.incidentArtifactsRail.proposal.artifactVersion": "Artifact version",
   "common.incidentArtifactsRail.proposal.latestSuffix": " · Latest",
   "common.incidentArtifactsRail.proposal.newRunbook": "New runbook",
-  "common.incidentArtifactsRail.proposal.stepAdded": "New",
+  "common.incidentArtifactsRail.proposal.stepAdded": "Added",
   "common.incidentArtifactsRail.proposal.stepChanged": "Changed",
   "common.incidentArtifactsRail.proposal.stepRemoved": "Removed",
   "common.incidentArtifactsRail.proposal.proposedChanges": "Proposed changes",

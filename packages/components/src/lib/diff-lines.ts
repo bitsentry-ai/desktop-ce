@@ -1,5 +1,3 @@
-import { splitChangedLines } from "./split-changed-lines";
-
 export interface LineRun {
   kind: "same" | "removed" | "added";
   lines: string[];
@@ -47,13 +45,17 @@ function compareMiddle(old: string[], next: string[]): LineRun[] {
   return runs;
 }
 
-/** Two texts as runs of shared, removed and added lines, in reading order. */
-export function diffLines(before: string, after: string): LineRun[] {
-  const { lines } = splitChangedLines(before, after);
+/** Two lists of lines as runs of shared, removed and added lines, in reading order. */
+export function diffLines(before: string[], after: string[]): LineRun[] {
+  const shortest = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < shortest && before[head] === after[head]) head += 1;
+  let tail = 0;
+  while (tail < shortest - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
   const runs: LineRun[] = [
-    { kind: "same", lines: lines.head },
-    ...compareMiddle(lines.before, lines.after),
-    { kind: "same", lines: lines.tail },
+    { kind: "same", lines: before.slice(0, head) },
+    ...compareMiddle(before.slice(head, before.length - tail), after.slice(head, after.length - tail)),
+    { kind: "same", lines: before.slice(before.length - tail) },
   ];
   return runs.filter((run) => run.lines.length > 0);
 }

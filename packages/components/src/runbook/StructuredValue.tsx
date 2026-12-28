@@ -7,8 +7,11 @@ import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../li
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
 import { ExactText } from "./ExactText";
-import { findRecordTable, isPlainObject, readableKey } from "./recordTable";
+import { findRecordTable, isPlainObject, pairLine, readableKey } from "./recordTable";
 import { RecordTableView } from "./RecordTableView";
+
+/** The label of a stored field, or undefined for a field that shows its readable key. */
+export type FieldLabel = (field: string) => string | undefined;
 
 /** Objects nested deeper than this show as a one-line summary instead of more indented rows. */
 const MAX_DEPTH = 3;
@@ -92,15 +95,15 @@ const LIST_TOGGLE_CLASS =
 
 /**
  * A list of records or mixed values. Folded, runs of identical items show once marked "×N" and a long list shows its
- * first {@link LIST_PREVIEW} entries; "Show all" lists every item, numbered, in its original order.
+ * first {@link LIST_PREVIEW} entries; "Show all" lists every item, numbered, in its original order. `complete` never folds.
  */
 function RecordList({ items, depth, complete }: { items: unknown[]; depth: number; complete: boolean }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const entries = groupIdenticalItems(items);
-  const grouped = entries.length < items.length;
+  const grouped = !complete && entries.length < items.length;
   // Hiding a single entry behind a button saves nothing.
-  const capped = entries.length > LIST_PREVIEW + 1;
+  const capped = !complete && entries.length > LIST_PREVIEW + 1;
   const folded = (grouped || capped) && !showAll;
   const foldedCount = capped ? LIST_PREVIEW : entries.length;
   let visible: ListEntry[];
@@ -141,12 +144,6 @@ function RecordList({ items, depth, complete }: { items: unknown[]; depth: numbe
       )}
     </div>
   );
-}
-
-/** A `{ key, value }` pair of texts, such as an HTTP header, as one line; null for anything else. */
-function pairLine(item: unknown): string | null {
-  if (!isPlainObject(item) || Object.keys(item).length !== 2) return null;
-  return typeof item.key === "string" && typeof item.value === "string" ? `${item.key}: ${item.value}` : null;
 }
 
 function ListValue({ items, depth, complete, name }: { items: unknown[]; depth: number; complete: boolean; name?: string }) {
@@ -225,7 +222,7 @@ function FieldValue({ value, depth, complete, name }: { value: unknown; depth: n
   );
 }
 
-function ObjectRows({ value, depth, limit, labelPrefix, complete }: { value: JsonObject; depth: number; limit?: number; labelPrefix?: string; complete: boolean }) {
+function ObjectRows({ value, depth, limit, labelPrefix, fieldLabel, complete }: { value: JsonObject; depth: number; limit?: number; labelPrefix?: string; fieldLabel?: FieldLabel; complete: boolean }) {
   const { t } = useTranslation();
   const entries = Object.entries(value);
   const markName = useContext(NameMarkerContext) ?? createNameMarker();
@@ -241,7 +238,7 @@ function ObjectRows({ value, depth, limit, labelPrefix, complete }: { value: Jso
           return (
             <div key={key} className="contents">
               <dt className={cn("max-w-[11rem] text-muted-foreground", complete ? "[overflow-wrap:anywhere]" : "truncate")} title={name}>
-                {labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) })}
+                {fieldLabel?.(key) ?? (labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) }))}
               </dt>
               <dd className="m-0 min-w-0 text-foreground">
                 <FieldValue value={field} depth={depth} complete={complete} name={key} />
@@ -271,9 +268,9 @@ function ObjectRows({ value, depth, limit, labelPrefix, complete }: { value: Jso
  * value as text. `limit` shows that many top-level fields first, with the rest one click away. `labelPrefix` names the
  * translation keys of the top-level labels; a field without a translation keeps its readable key. `complete` is for a
  * reader who must approve the value: no field is summarized by depth or left out of a table, and text shows as stored.
- * `name` is the field that holds the value.
+ * `name` is the field that holds the value. `fieldLabel` names the top-level fields it knows.
  */
-export function StructuredValue({ value, depth = 0, limit, labelPrefix, complete = false, name }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string; complete?: boolean; name?: string }) {
+export function StructuredValue({ value, depth = 0, limit, labelPrefix, fieldLabel, complete = false, name }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string; fieldLabel?: FieldLabel; complete?: boolean; name?: string }) {
   const shared = useContext(NameMarkerContext);
   const pair = complete ? pairLine(value) : null;
   let content = (
@@ -282,7 +279,7 @@ export function StructuredValue({ value, depth = 0, limit, labelPrefix, complete
     </span>
   );
   if (Array.isArray(value)) content = <ListValue items={value} depth={depth} complete={complete} name={name} />;
-  else if (pair === null && isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} complete={complete} />;
+  else if (pair === null && isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} fieldLabel={fieldLabel} complete={complete} />;
   if (shared !== null) return content;
   return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }

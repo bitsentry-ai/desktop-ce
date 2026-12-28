@@ -363,7 +363,7 @@
   "common.incidentArtifactsRail.proposal.artifactVersion": "Versi artefak",
   "common.incidentArtifactsRail.proposal.latestSuffix": " · Terbaru",
   "common.incidentArtifactsRail.proposal.newRunbook": "Runbook baru",
-  "common.incidentArtifactsRail.proposal.stepAdded": "Baru",
+  "common.incidentArtifactsRail.proposal.stepAdded": "Ditambahkan",
   "common.incidentArtifactsRail.proposal.stepChanged": "Diubah",
   "common.incidentArtifactsRail.proposal.stepRemoved": "Dihapus",
   "common.incidentArtifactsRail.proposal.proposedChanges": "Perubahan yang diusulkan",
