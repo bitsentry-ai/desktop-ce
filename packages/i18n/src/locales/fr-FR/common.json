@@ -969,6 +969,7 @@
   "common.structured.showFewer": "Afficher moins",
   "common.structured.verdictCount": "{{count}} {{verdict}}",
   "common.structured.showChange": "Voir la modification",
+  "common.structured.showFullChange": "Voir l’avant et l’après en entier",
   "common.structured.before": "Avant",
   "common.structured.after": "Après",
   "common.structured.data": "Données",

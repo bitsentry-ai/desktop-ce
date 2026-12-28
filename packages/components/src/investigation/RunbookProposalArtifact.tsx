@@ -11,9 +11,9 @@ import type {
 import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import { notifyIncidentAttentionChanged } from "../layout/incident-nav-status";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
+import { ProposedChange } from "./ProposedChange";
 import { savedRunbookNoteKey } from "./saved-runbook-note-key";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
-import { StructuredValue } from "../runbook/StructuredValue";
 import { readableKey } from "../runbook/recordTable";
 import {
   Select,
@@ -63,8 +63,6 @@ function RunbookProposalOperation({
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
-
-  const hasChange = hasValue(diff.before) || hasValue(diff.after);
   return (
     <div className="rounded-xl border border-border px-3 py-2">
       <label className="flex gap-2">
@@ -83,40 +81,7 @@ function RunbookProposalOperation({
           <span className="block text-xs text-muted-foreground">{readableKey(diff.type)}</span>
         </span>
       </label>
-      {hasChange && (
-        <details open className="mt-2 min-w-0 pl-6">
-          <summary className="cursor-pointer text-xs font-medium text-foreground/80 hover:text-foreground">
-            {t("common.structured.showChange")}
-          </summary>
-          <div className="mt-2 space-y-3">
-            {hasValue(diff.before) && (
-              <ChangeSide label={t("common.structured.before")} value={diff.before} />
-            )}
-            {hasValue(diff.after) && (
-              <ChangeSide label={t("common.structured.after")} value={diff.after} />
-            )}
-          </div>
-        </details>
-      )}
-    </div>
-  );
-}
-
-function hasValue(value: unknown): boolean {
-  if (value === null || value === undefined) return false;
-  if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === "object") return Object.keys(value).length > 0;
-  return true;
-}
-
-function ChangeSide({ label, value }: { label: string; value: unknown }) {
-  const { actions = [], ...rest } = value as { actions?: unknown[] };
-  return (
-    <div className="min-w-0 space-y-1">
-      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-      <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 px-3 py-2">
-        {[rest, ...actions].map((part, index) => <StructuredValue key={index} value={part} />)}
-      </div>
+      <ProposedChange before={diff.before} after={diff.after} />
     </div>
   );
 }

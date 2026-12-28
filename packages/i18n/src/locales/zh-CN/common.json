@@ -969,6 +969,7 @@
   "common.structured.showFewer": "收起",
   "common.structured.verdictCount": "{{count}} {{verdict}}",
   "common.structured.showChange": "查看变更",
+  "common.structured.showFullChange": "查看完整的变更前后内容",
   "common.structured.before": "变更前",
   "common.structured.after": "变更后",
   "common.structured.data": "数据",

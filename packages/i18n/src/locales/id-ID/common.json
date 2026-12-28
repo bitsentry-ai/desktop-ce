@@ -969,6 +969,7 @@
   "common.structured.showFewer": "Tampilkan lebih sedikit",
   "common.structured.verdictCount": "{{count}} {{verdict}}",
   "common.structured.showChange": "Lihat perubahan",
+  "common.structured.showFullChange": "Lihat versi lengkap sebelum dan sesudah",
   "common.structured.before": "Sebelum",
   "common.structured.after": "Sesudah",
   "common.structured.data": "Data",
