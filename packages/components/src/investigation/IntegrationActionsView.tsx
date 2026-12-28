@@ -101,7 +101,7 @@ function OperationListItem({ row, isSelected, onSelect }: { row: IntegrationOper
   const now = useNow();
   const Icon = row.ticketOperation === undefined ? FileText : Ticket;
   return <button type="button" aria-pressed={isSelected} onClick={onSelect}
-    className={cn("w-full rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "border-border bg-muted/10 hover:bg-muted/20")}>
+    className={cn("w-full p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "rounded-lg hover:bg-muted/40")}>
     <div className="flex items-start gap-3">
       <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background"><Icon size={15} className="text-muted-foreground" aria-hidden="true" /></div>
       <div className="min-w-0 flex-1">

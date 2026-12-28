@@ -158,7 +158,7 @@ function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove
         {t("settings.integrationConnections.addHeading")}
       </Button>}
     </div>
-    {rows.length === 0 && loaded && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.noConnections")}</p>}
+    {rows.length === 0 && loaded && !formOpen && <p className={settingsDescriptionClass}>{t("settings.integrationConnections.noConnections")}</p>}
     {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((stored) => ({ stored, row: markHiddenCharacters(stored) })).map(({ stored, row }) => <li key={stored.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2 text-sm font-medium leading-5 text-foreground">

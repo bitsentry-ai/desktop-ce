@@ -96,7 +96,7 @@ export const HelpSection: React.FC<HelpSectionProps> = ({ navigate, groups }) =>
             <h3 id={headingId} className="mb-1.5 text-xs font-medium text-muted-foreground">
               {group.title}
             </h3>
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
               {group.tours.map((tour) => (
                 <TourRow
                   key={tour.id}

@@ -235,7 +235,7 @@ function PluginJsonSection({
   pluginId,
   template,
   footer,
-  collapsible = false,
+  credentials = false,
   t,
   onJsonChange,
 }: {
@@ -248,7 +248,7 @@ function PluginJsonSection({
   pluginId: string;
   template: string | undefined;
   footer?: ReactNode;
-  collapsible?: boolean;
+  credentials?: boolean;
   t: RunbookPluginActionFieldsProps["t"];
   onJsonChange: (nextValue: string | undefined) => void;
 }) {
@@ -273,7 +273,7 @@ function PluginJsonSection({
               className={LABEL_CLASS}
             >
               {fieldText("label", field.label)}
-              {field.required && " *"}
+              {field.required && !credentials && " *"}
             </label>
             <StructuredFieldInput
               field={field}
@@ -318,7 +318,7 @@ function PluginJsonSection({
     </>
   );
 
-  if (collapsible) {
+  if (credentials) {
     return (
       <StepDisclosure label={fieldsLabel} labelClassName={GROUP_HEADING_CLASS} initiallyOpen={!hasOnlyBlankFields(fields, jsonValue)}>
         <div className="mt-3 space-y-3">{content}</div>
@@ -445,7 +445,7 @@ export function RunbookPluginActionFields({
       {(selectedPlugin !== undefined || action.pluginAuth !== undefined) && (
         <PluginJsonSection
           key={`auth:${selectedPlugin?.id ?? ""}`}
-          collapsible
+          credentials
           fields={authFields}
           jsonValue={action.pluginAuth}
           fieldsLabel={t("runbooks.runbook.pluginAuthFields")}

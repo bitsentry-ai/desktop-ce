@@ -731,7 +731,7 @@ function ArtifactListItem({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <div className="truncate text-sm font-medium">{markHiddenCharacters(artifact.runbookTitle)}</div>
-          <span className={cn(artifact.status === "completed" ? "sr-only" : "rounded-full px-2 py-0.5 text-xs font-medium", meta.cls)}>{t(meta.labelKey)}</span>
+          <span className={artifact.status === "completed" ? "sr-only" : cn("rounded-full px-2 py-0.5 text-xs font-medium", meta.cls)}>{t(meta.labelKey)}</span>
         </div>
         {summary !== null && <div className="mt-1 text-xs text-muted-foreground">{summary}</div>}
       </div>
@@ -783,12 +783,14 @@ function ArtifactDetails({ artifact, load }: { artifact: IncidentArtifactEntry |
     stepInputForDisplay(selectedStep, artifact?.execution?.parameterValues),
   );
   const selectedError = translateAgentError(selectedStep?.error ?? "", t);
-  const selectedOutput = selectedStep === null ? finalOutput(artifact?.execution ?? null) : (selectedStep.output ?? selectedError);
 
   if (artifact === null) return null;
 
   const parameterValues = artifact.execution?.parameterValues ?? {};
   const singleStep = hasSingleStep(artifact);
+  const singleStepError = singleStep ? selectedError : "";
+  const missingOutput = singleStep ? "" : selectedError;
+  const selectedOutput = selectedStep === null ? finalOutput(artifact.execution) : (selectedStep.output ?? missingOutput);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -853,8 +855,8 @@ function ArtifactDetails({ artifact, load }: { artifact: IncidentArtifactEntry |
       )}
 
       <div className="min-w-0 space-y-3 overflow-x-hidden">
-        {singleStep && selectedError !== selectedOutput && (
-          <p className="text-xs text-destructive">{markHiddenCharacters(selectedError)}</p>
+        {singleStepError !== "" && (
+          <p className="text-xs text-destructive">{markHiddenCharacters(singleStepError)}</p>
         )}
         {Object.keys(parameterValues).length > 0 && (
           <div>
@@ -872,7 +874,7 @@ function ArtifactDetails({ artifact, load }: { artifact: IncidentArtifactEntry |
             <OutputContent value={selectedInput} labelPrefix="common.stepInput" />
           </div>
         )}
-        {(selectedOutput.length > 0 || !isFinishedStatus(artifact.status)) && (
+        {(selectedOutput.length > 0 || (singleStepError === "" && !isFinishedStatus(artifact.status))) && (
           <div>
             <div className="mb-2 text-xs font-medium text-muted-foreground">
               {t("common.incidentArtifactsRail.output")}

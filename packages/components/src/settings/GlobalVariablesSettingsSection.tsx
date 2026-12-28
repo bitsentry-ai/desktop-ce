@@ -14,7 +14,7 @@ import { useToast } from "../hooks/use-toast";
 import { useDebouncedAutoSave, type AutoSaveStatus } from "../hooks/useDebouncedAutoSave";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { FetchErrorState } from "../runbook/results/ResultsStates";
-import { SettingsEmptyState } from "./SettingsEmptyState";
+import { EmptyState } from "../ui/empty-state";
 import {
   settingsDescriptionClass,
   settingsLabelClass,
@@ -447,8 +447,8 @@ export function GlobalVariablesSettingsSection({
     );
   } else if (sortedGlobals.length === 0 && !creating) {
     globalsContent = (
-      <SettingsEmptyState
-        className="border-0 [&>div:first-child]:bg-transparent"
+      <EmptyState
+        className="py-8"
         icon={Braces}
         title={t("common.globalVariablesSettingsSection.noGlobalVariablesSavedYet")}
       />
