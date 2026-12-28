@@ -243,6 +243,7 @@ function PluginFields({
                 onSelect={() => {
                   addedInputId.current = inputIdOf(field);
                   touch(field.key);
+                  if (field.type === "boolean" && record !== null) onJsonChange(serializeJsonObject(updateStructuredFieldRecord(record, field, false)));
                 }}
               >
                 {fieldText(field, "label", field.label)}
@@ -375,8 +376,8 @@ function IntegrationActionSelect({ action, pluginDescriptors, pluginsLoading, on
 
   return (
     <div>
-      <label htmlFor={selectId} className={`mb-1.5 ${LABEL_CLASS}`}>{t("runbooks.runbook.integrationAction")}</label>
-      <div className="flex items-center gap-3">
+      <label htmlFor={selectId} className={`mb-1.5 ${LABEL_CLASS}`}>{t("runbooks.runbook.pluginAction")}</label>
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
         <select
           id={selectId}
           title={selected?.pluginAction.description}
@@ -395,7 +396,7 @@ function IntegrationActionSelect({ action, pluginDescriptors, pluginsLoading, on
               pluginAuth,
             });
           }}
-          className={`${FIELD_INPUT_CLASS} min-w-0 flex-1`}
+          className={`${FIELD_INPUT_CLASS} w-full min-w-0 sm:w-auto sm:flex-1`}
         >
           {selected === undefined && <option value={value} disabled>{unselectedLabel}</option>}
           {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}

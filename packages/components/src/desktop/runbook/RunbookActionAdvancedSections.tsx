@@ -60,6 +60,8 @@ export function RunbookActionAdvancedSections({
   const inputFields = pluginAction?.fields ?? [];
   const inputJsonInvalid = showsInputJson && inputFields.length > 0 && parseJsonObject(action.pluginInput).error;
   const inputJsonOnly = showsInputJson && inputFields.length === 0 && (action.pluginInput ?? "").length > 0;
+  const inputHasUndeclaredKey =
+    showsInputJson && Object.keys(parseJsonObject(action.pluginInput).value ?? {}).some((key) => !inputFields.some((field) => field.key === key));
 
   const labels = hostRow === undefined ? [] : [hostRow.label];
   if (takesParameters) labels.push(t("runbooks.runbook.parameters"), t("runbooks.runbook.logFilter"));
@@ -71,7 +73,7 @@ export function RunbookActionAdvancedSections({
       label={t("runbooks.runbook.more")}
       hint={labels.join(", ")}
       labelClassName="text-[13px] font-medium text-foreground"
-      initiallyOpen={hostRow?.isSet === true || parameters.length > 0 || action.logFilter !== undefined || inputJsonOnly}
+      initiallyOpen={hostRow?.isSet === true || parameters.length > 0 || action.logFilter !== undefined || inputJsonOnly || inputHasUndeclaredKey}
       keepOpen={inputJsonInvalid || parameterErrors.length > 0 || logFilterErrors.length > 0}
     >
       <div className="mt-3">

@@ -87,6 +87,7 @@ export function RunbookActionList({
   const [newStepAt, setNewStepAt] = useState<number | null>(null);
   const hasOpenStep = actions.some(isExpanded);
   if (newStepAt !== null && hasOpenStep) setNewStepAt(null);
+  else if (newStepAt !== null && newStepAt > actions.length) setNewStepAt(actions.length);
 
   const startStepAt = (index: number) => {
     if (onRequestAdd()) setNewStepAt(index);
