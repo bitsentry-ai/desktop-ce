@@ -2,6 +2,7 @@ import { isJsonInputObject, type JsonInputObject } from "@bitsentry-ce/core/shar
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { splitChangedLines } from "../lib/split-changed-lines";
 import { readableKey } from "../runbook/recordTable";
 import { parseJsonContainer } from "../runbook/runOutputFormat";
 import { StructuredValue } from "../runbook/StructuredValue";
@@ -124,17 +125,29 @@ function ChangeRow({ label, value }: { label: string; value: unknown }) {
   );
 }
 
+function SharedLines({ text }: { text: string }) {
+  if (text === "") return null;
+  return <p className="whitespace-pre-line text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{markHiddenCharacters(text)}</p>;
+}
+
 function ChangedFields({ changes }: { changes: FieldChange[] }) {
   const { t } = useTranslation();
-  return changes.map(({ path, before, after }) => (
-    <div key={path} className="min-w-0 space-y-1">
-      <p className="text-xs font-medium text-foreground/80 [overflow-wrap:anywhere]">{readableKey(markHiddenCharacters(path))}</p>
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px] leading-5">
-        {before !== undefined && <ChangeRow label={t("common.structured.before")} value={before} />}
-        {after !== undefined && <ChangeRow label={t("common.structured.after")} value={after} />}
-      </dl>
-    </div>
-  ));
+  return changes.map(({ path, before, after }) => {
+    const split = typeof before === "string" && typeof after === "string" ? splitChangedLines(before, after) : null;
+    const lines = split !== null && (split.head !== "" || split.tail !== "") ? split : { head: "", before, after, tail: "" };
+    const shown = (side: unknown) => side !== undefined && !(lines === split && side === "");
+    return (
+      <div key={path} className="min-w-0 space-y-1">
+        <p className="text-xs font-medium text-foreground/80 [overflow-wrap:anywhere]">{readableKey(markHiddenCharacters(path))}</p>
+        <SharedLines text={lines.head} />
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px] leading-5">
+          {shown(lines.before) && <ChangeRow label={t("common.structured.before")} value={lines.before} />}
+          {shown(lines.after) && <ChangeRow label={t("common.structured.after")} value={lines.after} />}
+        </dl>
+        <SharedLines text={lines.tail} />
+      </div>
+    );
+  });
 }
 
 function StepOrder({ label, steps }: { label: string; steps: JsonInputObject[] }) {
