@@ -18,16 +18,14 @@ export type DesktopSavedLlmProviders = Partial<
   Record<string, DesktopSavedLlmProviderConfig>
 >;
 
-function createPlaceholderSavedProvider(
-  isPrimary: boolean,
-): DesktopSavedLlmProviderConfig {
+function createPlaceholderSavedProvider(): DesktopSavedLlmProviderConfig {
   return {
     hasApiKey: false,
     baseUrl: "",
     model: "",
     availableModels: [],
     isSelectable: true,
-    isPrimary,
+    isPrimary: false,
   };
 }
 
@@ -58,7 +56,7 @@ export function withPrimarySavedProvider(
     };
   }
   next[providerId] = {
-    ...(next[providerId] ?? createPlaceholderSavedProvider(false)),
+    ...(next[providerId] ?? createPlaceholderSavedProvider()),
     isPrimary: true,
   };
   return next;
@@ -110,22 +108,6 @@ export function useDesktopSavedLlmProviders() {
   let primaryAgent = primaryOverride;
   if (primaryAgent === undefined) primaryAgent = getPrimaryCodingAgentFromSavedProviders(query.data ?? {});
 
-  const loadSavedProvidersOnce = useCallback(async (): Promise<DesktopSavedLlmProviders | null> => {
-    try {
-      const saved = await queryClient.fetchQuery({
-        queryKey: savedProvidersKey,
-        queryFn: loadSavedProviders,
-        staleTime: Infinity,
-        retry: false,
-        networkMode: "always",
-      });
-      setPrimaryAgent(getPrimaryCodingAgentFromSavedProviders(saved));
-      return saved;
-    } catch {
-      return null;
-    }
-  }, [queryClient]);
-
   const setCachedPrimaryProvider = useCallback(
     (providerId: string): DesktopSavedLlmProviders | null => {
       const cached = queryClient.getQueryData<DesktopSavedLlmProviders>(savedProvidersKey) ?? null;
@@ -157,7 +139,6 @@ export function useDesktopSavedLlmProviders() {
   return {
     primaryAgent,
     setPrimaryAgent,
-    loadSavedProvidersOnce,
     setCachedPrimaryProvider,
     restoreCachedSavedProviders,
   };
@@ -187,7 +168,6 @@ export function useDesktopPrimaryAgentSelection({
   const {
     primaryAgent,
     setPrimaryAgent,
-    loadSavedProvidersOnce,
     setCachedPrimaryProvider,
     restoreCachedSavedProviders,
   } = useDesktopSavedLlmProviders();
@@ -257,7 +237,6 @@ export function useDesktopPrimaryAgentSelection({
   return {
     primaryAgent,
     setPrimaryAgent,
-    loadSavedProvidersOnce,
     isPrimarySelectionPending,
     beginPrimarySelection,
     endPrimarySelection,

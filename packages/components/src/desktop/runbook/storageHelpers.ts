@@ -92,13 +92,5 @@ export function summarizeImportResult(summary: RunbookImportSummary): string {
 }
 
 function toKebabCase(value: string): string {
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-");
-  let start = 0;
-  let end = normalized.length;
-  while (normalized[start] === "-") start += 1;
-  while (end > start && normalized[end - 1] === "-") end -= 1;
-  return normalized.slice(start, end);
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }

@@ -1,4 +1,5 @@
 import type { JsonObject } from "../../shared/json";
+import { asRecord } from "../../shared/values";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -135,14 +136,6 @@ function sourceRelativeUrl(source: string, relativeUrl: string): string {
   return path.resolve(path.dirname(path.resolve(source)), relativeUrl);
 }
 
-function readIndexEntryRecord(value: unknown): JsonObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-
-  return value as JsonObject;
-}
-
 function readIndexEntryName(
   fallbackName: string,
   record: JsonObject,
@@ -174,14 +167,6 @@ function readIndexEntryDescription(
   }
 
   return normalized;
-}
-
-function pluginIndexEntryList(entry: PluginIndexEntry | null): PluginIndexEntry[] {
-  if (entry === null) {
-    return [];
-  }
-
-  return [entry];
 }
 
 function readIndexEntrySha256(
@@ -225,7 +210,7 @@ function parsePluginIndexEntry(
   name: string,
   value: unknown,
 ): PluginIndexEntry | null {
-  const record = readIndexEntryRecord(value);
+  const record = asRecord(value);
   if ("version" in record || "versions" in record) {
     throw new Error("Plugin index must not include version fields in v1");
   }
@@ -247,24 +232,18 @@ function parsePluginIndexEntry(
 
 function parsePluginIndex(raw: string): PluginIndexEntry[] {
   const parsed = parseYaml(raw) as unknown;
-  const root = readIndexEntryRecord(parsed);
+  const root = asRecord(parsed);
   if ("version" in root || "versions" in root) {
     throw new Error("Plugin index must not include version fields in v1");
   }
 
   const plugins = root.plugins;
   if (Array.isArray(plugins)) {
-    return plugins.flatMap((entry) => {
-      const parsedEntry = parsePluginIndexEntry("", entry);
-      return pluginIndexEntryList(parsedEntry);
-    });
+    return plugins.flatMap((entry) => parsePluginIndexEntry("", entry) ?? []);
   }
 
-  const pluginRecord = readIndexEntryRecord(plugins);
-  return Object.entries(pluginRecord).flatMap(([name, entry]) => {
-    const parsedEntry = parsePluginIndexEntry(name, entry);
-    return pluginIndexEntryList(parsedEntry);
-  });
+  const pluginRecord = asRecord(plugins);
+  return Object.entries(pluginRecord).flatMap(([name, entry]) => parsePluginIndexEntry(name, entry) ?? []);
 }
 
 export async function fetchPluginIndex(explicitUrl?: string): Promise<{

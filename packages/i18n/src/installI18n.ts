@@ -16,7 +16,7 @@ interface LocaleOptions {
   loadResources?: (locale: SupportedLocale) => Promise<void>;
 }
 
-function resolveInitialLocale(
+export function resolveInitialLocale(
   locale: SupportedLocale | undefined,
   detectLocale: boolean,
 ): SupportedLocale {

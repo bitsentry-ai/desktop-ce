@@ -15,9 +15,7 @@ type DesktopSentryRuntime = {
   browserProfilingIntegration: () => DesktopSentryProfilingIntegration
   setTag: (key: string, value: string) => void
   setContext: (name: string, context: JsonInputObject) => void
-  setUser: (user: { id: string; email?: string } | null) => void
   captureException: (error: unknown, options?: { extra: JsonInputObject }) => void
-  captureMessage: (message: string, options: { level: 'info' | 'warning' | 'error'; extra?: JsonInputObject }) => void
   getClient: () => DesktopSentryClient
   startBrowserTracingNavigationSpan: (
     client: unknown,
@@ -28,9 +26,7 @@ type DesktopSentryRuntime = {
 
 export type DesktopSentryApi = {
   initSentryRenderer: () => Promise<void>
-  syncSentryUser: (user: { id: number; email: string | null } | null) => void
   captureRendererException: (error: unknown, context?: JsonInputObject) => void
-  captureRendererMessage: (message: string, level?: 'info' | 'warning' | 'error', context?: JsonInputObject) => void
   traceDesktopNavigation: (routeName: string) => void
 }
 
@@ -49,7 +45,6 @@ const PROFILE_SESSION_SAMPLE_RATE = 0.1
 
 let initialized = false
 let PRODUCT_NAME = 'bitsentry-desktop'
-let loadConfiguredSentryRuntime: (() => Promise<DesktopSentryRuntimeModule>) | null = null
 let configuredSentryRuntime: DesktopSentryRuntime | null = null
 
 export function configureDesktopSentryRuntime({
@@ -59,14 +54,11 @@ export function configureDesktopSentryRuntime({
   loadSentryRuntime: () => Promise<DesktopSentryRuntimeModule>
   productName?: string
 }): DesktopSentryApi {
-  loadConfiguredSentryRuntime = loadSentryRuntime
   configuredSentryRuntime = null
   if (typeof productName === 'string' && productName.trim().length > 0) PRODUCT_NAME = productName.trim()
   return {
-    initSentryRenderer,
-    syncSentryUser,
+    initSentryRenderer: () => initSentryRenderer(loadSentryRuntime),
     captureRendererException,
-    captureRendererMessage,
     traceDesktopNavigation,
   }
 }
@@ -93,12 +85,8 @@ function getDesktopSentryBridge(): DesktopSentryBridge {
   return bridge
 }
 
-async function initSentryRenderer(): Promise<void> {
+async function initSentryRenderer(loadSentryRuntime: () => Promise<DesktopSentryRuntimeModule>): Promise<void> {
   if (initialized) return
-  if (loadConfiguredSentryRuntime === null) {
-    warnSentryFailure('initialize renderer telemetry', new Error('Desktop Sentry runtime is unavailable'))
-    return
-  }
 
   try {
     const shouldInit = await getDesktopSentryBridge().sentry.rendererShouldInit()
@@ -124,7 +112,7 @@ async function initSentryRenderer(): Promise<void> {
   }
 
   try {
-    const { sentryRuntime, reactInit } = await loadConfiguredSentryRuntime()
+    const { sentryRuntime, reactInit } = await loadSentryRuntime()
     configuredSentryRuntime = sentryRuntime
     sentryRuntime.init(
       {
@@ -154,15 +142,6 @@ async function initSentryRenderer(): Promise<void> {
   }
 }
 
-function syncSentryUser(user: { id: number; email: string | null } | null): void {
-  if (!initialized || configuredSentryRuntime === null) return
-  try {
-    configuredSentryRuntime.setUser(user === null ? null : { id: String(user.id), email: user.email ?? undefined })
-  } catch (error: unknown) {
-    warnSentryFailure('sync user context', error)
-  }
-}
-
 export function captureRendererException(error: unknown, context?: JsonInputObject): void {
   try {
     captureDesktopAnalyticsException(error)
@@ -175,19 +154,6 @@ export function captureRendererException(error: unknown, context?: JsonInputObje
     else configuredSentryRuntime.captureException(error, { extra: context })
   } catch (captureError: unknown) {
     warnSentryFailure('capture renderer exception', captureError)
-  }
-}
-
-function captureRendererMessage(
-  message: string,
-  level: 'info' | 'warning' | 'error' = 'info',
-  context?: JsonInputObject,
-): void {
-  if (!initialized || configuredSentryRuntime === null) return
-  try {
-    configuredSentryRuntime.captureMessage(message, { level, extra: context })
-  } catch (captureError: unknown) {
-    warnSentryFailure('capture renderer message', captureError)
   }
 }
 

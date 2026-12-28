@@ -136,8 +136,6 @@ export const exportRunbooksInputSchema = z.object({
   includeGlobals: z.boolean().optional(),
 });
 
-export const exportRunbooksOutputSchema = runbookExportArtifactV1Schema;
-
 export const runbookImportOptionsSchema = z.object({
   conflictPolicy: z.enum(["duplicate", "skip", "overwrite"]).optional(),
   preserveIds: z.boolean().optional(),
@@ -169,9 +167,6 @@ export const runbookImportSummarySchema = z.object({
 export const importRunbooksOutputSchema = runbookImportSummarySchema;
 
 export type RunbookExportedBy = z.infer<typeof runbookExportedBySchema>;
-export type ExportedRunbookActionParameterV1 = z.infer<
-  typeof exportedRunbookActionParameterV1Schema
->;
 export type ExportedRunbookActionV1 = z.infer<
   typeof exportedRunbookActionV1Schema
 >;
@@ -179,16 +174,9 @@ export type ExportedRunbookV1 = z.infer<typeof exportedRunbookV1Schema>;
 export type ExportedGlobalVariableV1 = z.infer<
   typeof exportedGlobalVariableV1Schema
 >;
-export type ExportedExternalSourceCredentialsV1 = z.infer<
-  typeof exportedExternalSourceCredentialsV1Schema
->;
-export type ExportedExternalSourceV1 = z.infer<
-  typeof exportedExternalSourceV1Schema
->;
 export type RunbookExportArtifactV1 = z.infer<
   typeof runbookExportArtifactV1Schema
 >;
-export type ExportRunbooksInput = z.infer<typeof exportRunbooksInputSchema>;
 export type RunbookImportOptions = z.infer<typeof runbookImportOptionsSchema>;
 export type ImportRunbooksInput = z.infer<typeof importRunbooksInputSchema>;
 export type RunbookImportResult = z.infer<typeof runbookImportResultSchema>;

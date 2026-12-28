@@ -357,5 +357,3 @@ export function DesktopBetaFeedbackPrompts({
     </Dialog>
   );
 }
-
-export default DesktopBetaFeedbackPrompts;

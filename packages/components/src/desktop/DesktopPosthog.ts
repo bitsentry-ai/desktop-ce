@@ -2,22 +2,12 @@ import type { JsonInputObject } from '../json.types'
 
 type DesktopPosthogClient = {
   init: (apiKey: string, options: JsonInputObject) => void
-  identify: (distinctId: string, properties?: JsonInputObject) => void
   capture: (event: string, properties?: JsonInputObject) => void
   captureException?: (error: unknown) => void
 }
 
-export type DesktopAnalyticsUser = {
-  id: number | string
-  email?: string | null
-  firstName?: string | null
-  lastName?: string | null
-  totpEnabled?: boolean
-}
-
 export type DesktopPosthogApi = {
   initDesktopAnalytics: () => Promise<void>
-  syncDesktopAnalyticsUser: (user: DesktopAnalyticsUser | null) => void
   captureDesktopAnalyticsEvent: (event: string, properties?: JsonInputObject) => void
   captureDesktopAnalyticsException: (error: unknown) => void
   captureDesktopPageview: (path: string) => void
@@ -84,8 +74,6 @@ let analyticsContext: DesktopAnalyticsContext | null = null
 let telemetryEnabled: boolean | null = null
 const pendingEvents: AnalyticsEventEnvelope[] = []
 const pendingExceptions: unknown[] = []
-let lastIdentifyFingerprint: string | null = null
-let pendingIdentifyUser: DesktopAnalyticsUser | null = null
 
 function envString(value: string | undefined, fallback = ''): string {
   const trimmed = value?.trim() ?? ''
@@ -118,7 +106,6 @@ export function configureDesktopPosthogRuntime({
   PRODUCT_NAME = envString(productName, 'bitsentry-desktop')
   return {
     initDesktopAnalytics,
-    syncDesktopAnalyticsUser,
     captureDesktopAnalyticsEvent,
     captureDesktopAnalyticsException,
     captureDesktopPageview,
@@ -310,11 +297,6 @@ export async function initDesktopAnalytics(): Promise<void> {
       }
     }
 
-    if (pendingIdentifyUser !== null) {
-      const nextUser = pendingIdentifyUser
-      pendingIdentifyUser = null
-      syncDesktopAnalyticsUser(nextUser)
-    }
     flushPendingEvents()
     flushPendingExceptions()
   })().catch((error: unknown) => {
@@ -325,56 +307,6 @@ export async function initDesktopAnalytics(): Promise<void> {
   })
 
   return initPromise
-}
-
-export function syncDesktopAnalyticsUser(user: DesktopAnalyticsUser | null): void {
-  if (POSTHOG_KEY.length === 0 || telemetryEnabled === false) return
-  if (user === null) {
-    pendingIdentifyUser = null
-    lastIdentifyFingerprint = null
-    return
-  }
-  if (!initialized || analyticsContext === null) {
-    pendingIdentifyUser = user
-    void initDesktopAnalytics()
-    return
-  }
-  const distinctId = analyticsContext.installationId
-  if (distinctId === null) return
-
-  const fingerprint = JSON.stringify({
-    distinctId,
-    userId: String(user.id),
-    email: user.email ?? null,
-    firstName: user.firstName ?? null,
-    lastName: user.lastName ?? null,
-    totpEnabled: user.totpEnabled === true,
-  })
-  if (lastIdentifyFingerprint === fingerprint || configuredPosthogClient === null) return
-
-  try {
-    configuredPosthogClient.identify(distinctId, {
-      product: PRODUCT_NAME,
-      person_scope: 'installation',
-      local_user_id: String(user.id),
-      email: user.email ?? undefined,
-      first_name: user.firstName ?? undefined,
-      last_name: user.lastName ?? undefined,
-      totp_enabled: user.totpEnabled === true,
-      release_channel: analyticsContext.releaseChannel,
-      app_version: analyticsContext.appVersion,
-      platform: analyticsContext.platform,
-    })
-    lastIdentifyFingerprint = fingerprint
-    logPostHog('Identified desktop analytics person', {
-      distinctId,
-      localUserId: String(user.id),
-      hasEmail: user.email !== null && user.email !== undefined && user.email.length > 0,
-      releaseChannel: analyticsContext.releaseChannel,
-    })
-  } catch (error: unknown) {
-    warnPostHogFailure('identify desktop analytics user', error)
-  }
 }
 
 export function captureDesktopAnalyticsEvent(event: string, properties?: JsonInputObject): void {
@@ -395,9 +327,7 @@ export function captureDesktopAnalyticsEvent(event: string, properties?: JsonInp
   if (configuredPosthogClient === null) return
   try {
     for (const envelope of expandDesktopAnalyticsEvents(event, properties)) {
-      const payload = withDefaultProperties(envelope.properties)
-      configuredPosthogClient.capture(envelope.event, payload)
-      logPostHog('Captured desktop analytics event', { event: envelope.event, properties: payload })
+      configuredPosthogClient.capture(envelope.event, withDefaultProperties(envelope.properties))
     }
   } catch (error: unknown) {
     warnPostHogFailure(`capture ${event}`, error)

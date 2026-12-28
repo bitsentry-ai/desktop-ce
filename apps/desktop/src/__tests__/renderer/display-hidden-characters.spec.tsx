@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationConnection, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
@@ -21,12 +20,12 @@ import { useIncidentListStore } from "@bitsentry-ce/components/investigation/inc
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { FetchErrorState } from "@bitsentry-ce/components/runbook/results/ResultsStates";
-import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
-import type { BitsentryServicePorts, ErrorSourceRow, PluginDescriptor } from "@bitsentry-ce/components/services/contracts";
+import type { ErrorSourceRow, PluginDescriptor } from "@bitsentry-ce/components/services/contracts";
 import { IntegrationPermissions } from "@bitsentry-ce/components/settings/IntegrationPermissions";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import { expectMarked, show } from "../helpers/hiddenCharacters";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 spyOnTranslation((key, options) => {
@@ -63,19 +62,6 @@ const plugin: PluginDescriptor = {
   auth: { fields: [{ key: "key", label: "K\u202Eey", type: "string", required: true, secret: true }] },
   actions: [],
 };
-
-function show(ui: ReactNode, services: Partial<BitsentryServicePorts> = {}) {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <BitsentryServicesProvider services={{ runbooks: createRunbookServices({}), ...services }}>{ui}</BitsentryServicesProvider>
-    </QueryClientProvider>,
-  );
-}
-
-function expectMarked(texts: string[]) {
-  for (const text of texts) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
-  for (const hidden of ["\u200B", "\u202E"]) expect(document.body.innerHTML).not.toContain(hidden);
-}
 
 afterEach(cleanup);
 

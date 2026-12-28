@@ -12,9 +12,9 @@ import type {
   RunbookHttpHeader,
   RunbookLlmProviderKey,
 } from "../../services";
+import { MISSING_SOURCE_SELECT_VALUE } from "./RunbookActionFieldShared";
 import type { TranslationFn } from "./types";
 
-const MISSING_SOURCE_SELECT_VALUE = "__missing__";
 const MUTED_BADGE_CLASS = "border-border bg-muted/60 text-muted-foreground [&>svg]:text-muted-foreground";
 
 export type ActionMeta = {
@@ -111,7 +111,6 @@ export type RunbookActionRenderState = {
   sourcePlaceholderText: string;
   parameters: RunbookActionParameter[];
   logFilterToggleText: string;
-  collapsedActionTitle: ReactNode;
 };
 
 export function getActionMeta(type: RunbookActionType): ActionMeta {
@@ -397,6 +396,5 @@ export function getRunbookActionRenderState(input: {
     logFilterToggleText: t(
       action.logFilter !== undefined ? "runbooks.runbook.removeFilter" : "runbooks.runbook.addFilter",
     ),
-    collapsedActionTitle: getRunbookCollapsedActionTitle(action, t),
   };
 }

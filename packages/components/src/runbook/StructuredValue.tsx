@@ -6,7 +6,7 @@ import { ChevronRight } from "../icons";
 import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
-import { findRecordTable, readableKey } from "./recordTable";
+import { findRecordTable, isPlainObject, readableKey } from "./recordTable";
 import { RecordTableView } from "./RecordTableView";
 
 /** Objects nested deeper than this show as a one-line summary instead of more indented rows. */
@@ -14,10 +14,6 @@ const MAX_DEPTH = 3;
 
 /** A lower-case snake_case token such as `vendor_fix_pending`: a state name, which reads better as words. */
 const ENUM_VALUE = /^[a-z]+(?:_[a-z]+)+$/;
-
-function isObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isScalar(value: unknown): boolean {
   return value === null || value === undefined || typeof value !== "object";
@@ -42,7 +38,7 @@ function ScalarText({ value }: { value: unknown }) {
 
 function countLabel(value: unknown, t: ReturnType<typeof useTranslation>["t"]): string {
   if (Array.isArray(value)) return t("common.structured.items", { count: value.length });
-  if (isObject(value)) return t("common.structured.fields", { count: Object.keys(value).length });
+  if (isPlainObject(value)) return t("common.structured.fields", { count: Object.keys(value).length });
   return "";
 }
 
@@ -60,7 +56,7 @@ interface ListEntry {
 /** JSON with object keys sorted, so records that differ only in key order count as identical. */
 function stableKey(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableKey).join(",")}]`;
-  if (isObject(value)) {
+  if (isPlainObject(value)) {
     return `{${Object.keys(value)
       .sort()
       .map((key) => `${JSON.stringify(key)}:${stableKey(value[key])}`)
@@ -264,7 +260,7 @@ export function StructuredValue({ value, depth = 0, limit, labelPrefix }: { valu
     </span>
   );
   if (Array.isArray(value)) content = <ListValue items={value} depth={depth} />;
-  else if (isObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} />;
+  else if (isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} />;
   if (shared !== null) return content;
   return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }

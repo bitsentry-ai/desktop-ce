@@ -21,18 +21,13 @@ import {
   readStoredStepDraft,
   writeStoredStepDraft,
 } from "./stepDraftStore";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
   RunbookActionRecord,
   RunbookRecord,
 } from "../../services/contracts";
 import type { DraftReconcileMode } from "./useRunbookCatalogFlow";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
+import type { DesktopDragEndEvent, DesktopIpcInvoke } from "./types";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
@@ -42,13 +37,6 @@ type CaptureDesktopAnalyticsEvent = (
 type SortableSourceLike = {
   initialIndex: number;
   index: number;
-};
-
-type DesktopDragEndEvent = {
-  canceled?: boolean;
-  operation: {
-    source: unknown;
-  };
 };
 
 type UseRunbookActionEditorFlowOptions = {

@@ -24,7 +24,6 @@ line == "publish:" {
   print "publish:"
   print "  provider: generic"
   print "  url: " url
-  print "npmRebuild: false"
   next
 }
 skipping_publish && line ~ /^[^[:space:]#][^:]*:/ {

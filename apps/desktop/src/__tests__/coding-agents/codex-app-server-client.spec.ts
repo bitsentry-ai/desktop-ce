@@ -1,7 +1,8 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isRecord } from '@bitsentry-ce/core/shared/values'
 import { CodexAppServerClient } from '@bitsentry-ce/agent-providers/codex'
 
 const tmpDirs: string[] = []
@@ -20,10 +21,6 @@ interface MockCodexAppServer {
   logPath: string
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 async function readLoggedMessages(logPath: string): Promise<LoggedMessage[]> {
   const contents = await readFile(logPath, 'utf8').catch(() => '')
   return contents
@@ -39,25 +36,7 @@ async function readLoggedMessages(logPath: string): Promise<LoggedMessage[]> {
     })
 }
 
-async function waitFor(
-  assertion: () => Promise<void> | void,
-  timeoutMs = 3_000,
-): Promise<void> {
-  const startedAt = Date.now()
-  let lastError: unknown
-
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      await assertion()
-      return
-    } catch (error) {
-      lastError = error
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    }
-  }
-
-  throw lastError
-}
+const waitFor = (assertion: () => Promise<void> | void) => vi.waitFor(assertion, 3_000)
 
 async function createMockCodexAppServer(options?: {
   emitMalformedFrame?: boolean

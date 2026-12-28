@@ -9,7 +9,8 @@ import {
 } from "../../settings/SettingsMasterDetail";
 import { CODING_AGENTS } from "../../settings/codingAgentRegistry";
 import { Badge } from "../../ui/badge";
-import { TourField, TourPreviewShell } from "./TourPreviewShell";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
+import { TourField } from "./TourPreviewShell";
 
 const DEMO_AGENT_STATE = new Map<string, string>([
   ["codex", "Signed in · Pro"],
@@ -43,7 +44,7 @@ function SectionHeader({ title, description }: { title: string; description: str
 
 export default function TourSettingsPreview() {
   return (
-    <TourPreviewShell>
+    <PageShell>
       <main className="flex-1 overflow-y-auto px-8 py-8">
         <div className="mb-8">
           <h1 className="text-lg font-semibold text-foreground">Settings</h1>
@@ -177,6 +178,6 @@ export default function TourSettingsPreview() {
           </section>
         </div>
       </main>
-    </TourPreviewShell>
+    </PageShell>
   );
 }

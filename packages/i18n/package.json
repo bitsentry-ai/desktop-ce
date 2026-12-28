@@ -13,14 +13,6 @@
       "types": "./dist/backend.d.ts",
       "default": "./dist/backend.js"
     },
-    "./hooks": {
-      "types": "./dist/hooks.d.ts",
-      "default": "./dist/hooks.js"
-    },
-    "./provider": {
-      "types": "./dist/provider.d.ts",
-      "default": "./dist/provider.js"
-    },
     "./locales/*": "./dist/locales/*",
     "./*": {
       "types": "./dist/*.d.ts",

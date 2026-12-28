@@ -12,6 +12,7 @@ import {
   type ClaudeSdkQuery,
   type ClaudeSdkSession,
 } from '@bitsentry-ce/agent-providers/claude'
+import type { ProviderDebugRecorder } from '@bitsentry-ce/agent-providers'
 import type { ZodRawShape } from 'zod'
 import type { McpSdkServerConfigWithInstance, SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import type { JsonObject } from './json.types.js'
@@ -19,7 +20,6 @@ import {
   getHostTools,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
-import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
 import { HOST_MCP_SERVER_NAME } from './host-mcp-server.service.js'
 import { createHostToolCore } from './createHostToolCore.js'
 import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
@@ -55,7 +55,7 @@ export interface ClaudeCodeExecutionOptions {
   hostToolContext?: HostToolContext
   systemPrompt?: string
   onDelta?: (delta: LocalAiStreamDelta) => void
-  debug?: CodingAgentsDebugRecorder
+  debug?: ProviderDebugRecorder
 }
 
 export const CLAUDE_HOST_MCP_ALLOWED_TOOLS = getHostTools().map(

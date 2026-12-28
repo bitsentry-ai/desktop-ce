@@ -174,7 +174,3 @@ export class CodexTurnTokenUsageTracker {
     return next
   }
 }
-
-export function parseCodexTokenUsage(params: unknown): ProviderTokenUsage | undefined {
-  return new CodexTurnTokenUsageTracker().update(params)
-}

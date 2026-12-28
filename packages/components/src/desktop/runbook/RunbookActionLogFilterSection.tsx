@@ -41,17 +41,9 @@ export function RunbookActionLogFilterSection({
         <button
           type="button"
           onClick={() => {
-            let nextLogFilter: typeof logFilter | undefined;
-            if (logFilter === undefined) {
-              nextLogFilter = {
-                pattern: "",
-                match: "first" as const,
-              };
-            }
-
             onActionChange({
               ...action,
-              logFilter: nextLogFilter,
+              logFilter: logFilter === undefined ? { pattern: "", match: "first" } : undefined,
             });
           }}
           className="shrink-0 text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"

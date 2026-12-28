@@ -3,7 +3,7 @@ import { useFormatters } from "@bitsentry-ce/i18n";
 import type { RunbookExecutionRecord } from "../../services/contracts";
 import { ResultsView } from "../../runbook/results/ResultsView";
 import type { ResultsRunSummary } from "../../runbook/results/results-run-summary";
-import { TourPreviewShell } from "./TourPreviewShell";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
 
 const DEMO_RUN_ID = "__tour_demo__res-1";
 
@@ -64,7 +64,7 @@ export default function TourResultsPreview() {
   const { dateTime } = useFormatters();
   return (
     <ResultsView
-      Shell={TourPreviewShell}
+      Shell={PageShell}
       activeRunId={DEMO_RUN_ID}
       runbookFilter={null}
       showHistory={false}

@@ -29,7 +29,7 @@ function recordExternalTitleRef(ref: Ref<HTMLInputElement> | undefined, node: HT
   else if (ref !== undefined && ref !== null) ref.current = node;
 }
 
-function useTitleInputRef(externalRef: Ref<HTMLInputElement> | undefined) {
+function useTitleInputRef(externalRef?: Ref<HTMLInputElement>) {
   const internalRef = useRef<HTMLInputElement>(null);
   const ref = useCallback((node: HTMLInputElement | null) => {
     internalRef.current = node;
@@ -83,7 +83,6 @@ type RunbookExpandedActionCardProps = {
   actionTypes: readonly SupportedActionType[];
   actionMeta: Record<SupportedActionType, ActionMeta>;
   titlePlaceholder: string;
-  titleInputRef?: Ref<HTMLInputElement>;
   canSaveAction: boolean;
   headers: RunbookHttpHeader[];
   httpMethods: RunbookHttpMethod[];
@@ -365,7 +364,6 @@ export function RunbookExpandedActionCard({
   actionTypes,
   actionMeta,
   titlePlaceholder,
-  titleInputRef: externalTitleInputRef,
   canSaveAction,
   headers,
   httpMethods,
@@ -408,7 +406,7 @@ export function RunbookExpandedActionCard({
   onSaveAction,
   t,
 }: RunbookExpandedActionCardProps) {
-  const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef(externalTitleInputRef);
+  const { ref: titleInputRef, focus: focusTitle } = useTitleInputRef();
   return (
     <div
       data-tour="runbooks-action-card"

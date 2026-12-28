@@ -13,7 +13,7 @@ import { MarkdownContent } from "../../markdown";
 import { cn } from "../../lib/utils";
 import { OverlayDrawer } from "../../ui/overlay-drawer";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import { TourPreviewShell } from "./TourPreviewShell";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
 
 const DEMO_TITLE = "Suspicious outbound traffic on port 443";
 const DEMO_USER_MSG = "Investigate the spike in outbound HTTPS traffic from host db-prod-03.";
@@ -75,7 +75,7 @@ export default function TourIncidentsPreview() {
   const selected = DEMO_ARTIFACTS.find((item) => item.key === selectedArtifact);
 
   return (
-    <TourPreviewShell>
+    <PageShell>
       <div className="flex flex-1 flex-col overflow-hidden">
         <div
           className="bs-page-header flex min-h-[3.25rem] shrink-0 items-center gap-2 border-b border-border px-4 py-2"
@@ -261,6 +261,6 @@ export default function TourIncidentsPreview() {
           </OverlayDrawer>
         </div>
       </div>
-    </TourPreviewShell>
+    </PageShell>
   );
 }

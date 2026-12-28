@@ -3,7 +3,7 @@ import type { CLIProbeResult, LocalAiProviderKey, LocalAiSettings } from './type
 import type { DoctorResult } from './cli-probe.service.js'
 
 export type CodingAgentsHandlerProvider = {
-  getSettings(): LocalAiSettings
+  getEditableSettings(): Promise<LocalAiSettings>
   saveSettings(patch: Partial<LocalAiSettings>): Promise<LocalAiSettings>
   probe(provider: LocalAiProviderKey): Promise<CLIProbeResult>
   detect(provider: LocalAiProviderKey, preferredBinaryPath?: string): Promise<string | null>
@@ -34,8 +34,8 @@ export function registerCodingAgentsHandlers(
   ipcMain: CodingAgentsIpcMain,
   localAiProvider: CodingAgentsHandlerProvider,
 ): void {
-  ipcMain.handle('bitsentry:llm:local:getSettings', () => {
-    return localAiProvider.getSettings()
+  ipcMain.handle('bitsentry:llm:local:getSettings', async () => {
+    return localAiProvider.getEditableSettings()
   })
 
   ipcMain.handle('bitsentry:llm:local:saveSettings', async (_event, patch: unknown) => {

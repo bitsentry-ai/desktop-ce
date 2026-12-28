@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { cn } from "../lib/utils";
-import { isMacPlatform, normalizeKeyName, type ShortcutKeys } from "./keys";
+import { isMacPlatform, MODIFIER_TOKENS, normalizeKeyName, type ShortcutKeys } from "./keys";
 
 const MAC_GLYPHS = new Map<string, string>([
   ["mod", "⌘"],
@@ -49,8 +49,6 @@ function arrowIcon(token: string): ReactNode {
   }
 }
 
-const MODIFIER_TOKENS = new Set(["mod", "cmd", "command", "meta", "shift", "alt", "option", "ctrl", "control"]);
-
 /** The text drawn on a keycap for one token on this platform. */
 export function keyGlyph(token: string, isMac: boolean = isMacPlatform()): string {
   const lower = token.toLowerCase();
@@ -93,14 +91,12 @@ export interface KbdProps {
   /** Tokens such as `["mod", "k"]` (one chord) or `["g", "i"]` (press g, then i). */
   keys: ShortcutKeys;
   className?: string;
-  /** Overrides platform detection, for previews and tests. */
-  isMac?: boolean;
 }
 
 /** Keycaps for a shortcut with platform glyphs: ⌘ ⇧ ⌥ ⌃ on macOS, Ctrl Shift Alt elsewhere. */
-export function Kbd({ keys, className, isMac }: KbdProps) {
+export function Kbd({ keys, className }: KbdProps) {
   const { t } = useTranslation();
-  const mac = isMac ?? isMacPlatform();
+  const mac = isMacPlatform();
   const steps = splitSteps(keys);
   const label = steps.map((step) => step.map((token) => keyGlyph(token, mac)).join(mac ? "" : "+")).join(" ");
   return (

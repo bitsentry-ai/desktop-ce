@@ -38,18 +38,6 @@ function agentTurn(status: "streaming" | "error" | "cancelled", errorMsg?: strin
   };
 }
 
-function memoryStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    clear: () => { values.clear(); },
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
-    get length() { return values.size; },
-    removeItem: (key) => { values.delete(key); },
-    setItem: (key, value) => { values.set(key, value); },
-  };
-}
-
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
 
@@ -122,8 +110,7 @@ function headerStatus(): string {
 }
 
 beforeEach(() => {
-  Object.defineProperty(window, "localStorage", { configurable: true, value: memoryStorage() });
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
+  localStorage.clear();
 });
 
 afterEach(async () => {

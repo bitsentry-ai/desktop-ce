@@ -5,29 +5,17 @@ import type { ReactNode } from "react";
 
 import { formatStructuredValue } from "../lib/jsonDisplay";
 import { createNameMarker, markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { parseJsonContainer } from "./runOutputFormat";
 import { StructuredValue } from "./StructuredValue";
 
 // Past this many lines a value stops being a glanceable cell and starts pushing
 // the rest of the table off screen, so it scrolls within a fixed height instead.
 const SCROLLABLE_VALUE_LINE_THRESHOLD = 12;
 
-function parsedObject(value: unknown): object | null {
-  if (value !== null && typeof value === "object") return value;
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return parsed !== null && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 function StructuredValueCell({ value }: { value: unknown }) {
   const formatted = formatStructuredValue(markHiddenCharacters(value));
-  const nested = parsedObject(value);
-  if (nested !== null) {
+  const nested = typeof value === "string" ? parseJsonContainer(value) : value;
+  if (nested !== null && typeof nested === "object") {
     const long = formatted.split("\n").length > SCROLLABLE_VALUE_LINE_THRESHOLD;
     return (
       <div className={long ? "max-h-64 overflow-y-auto" : undefined}>
@@ -59,36 +47,15 @@ function getLogFilterMetadata(metadata: JsonObject | undefined): LogFilterMetada
     return null;
   }
 
-  let matchCount: number | undefined;
-  if ("matchCount" in raw && typeof raw.matchCount === "number") {
-    matchCount = raw.matchCount;
-  }
-
-  let groupNames: string[] = [];
-  if ("groupNames" in raw && Array.isArray(raw.groupNames)) {
-    groupNames = raw.groupNames.filter(
-      (item): item is string => typeof item === "string",
-    );
-  }
-
-  let error: string | undefined;
-  if ("error" in raw && typeof raw.error === "string") {
-    error = raw.error;
-  }
-
+  const matchCount = typeof raw.matchCount === "number" ? raw.matchCount : undefined;
+  const rawGroupNames = Array.isArray(raw.groupNames) ? raw.groupNames : [];
+  const groupNames = rawGroupNames.filter((item): item is string => typeof item === "string");
+  const error = typeof raw.error === "string" ? raw.error : undefined;
   if (matchCount === undefined && groupNames.length === 0 && error === undefined) {
     return null;
   }
 
-  const parsedMetadata: LogFilterMetadata = {
-    matchCount: matchCount ?? 0,
-    groupNames,
-  };
-  if (error !== undefined) {
-    parsedMetadata.error = error;
-  }
-
-  return parsedMetadata;
+  return { matchCount: matchCount ?? 0, groupNames, error };
 }
 
 export function StructuredOutputDisplay({

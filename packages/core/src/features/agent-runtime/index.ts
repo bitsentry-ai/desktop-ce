@@ -22,10 +22,7 @@ export type {
 } from "./types";
 export {
   agentToolCallSchema,
-  createAgentToolResultEnvelope,
   type AgentToolCall,
-  type AgentToolResult,
-  type AgentToolResultEnvelope,
   type AgentToolProtocol,
 } from './tool-protocol'
 export {

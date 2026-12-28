@@ -52,20 +52,6 @@ const plugins: PluginsServicePort = {
   execute: notUsed,
 };
 
-function createStorage() {
-  const values = new Map<string, string>();
-  return {
-    clear: () => { values.clear(); },
-    getItem: (key: string) => values.get(key) ?? null,
-    key: (index: number) => [...values.keys()][index] ?? null,
-    get length() {
-      return values.size;
-    },
-    removeItem: (key: string) => values.delete(key),
-    setItem: (key: string, value: string) => values.set(key, value),
-  };
-}
-
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
 
@@ -108,13 +94,10 @@ const artifactsButton = () => screen.findByRole("button", { name: /incidents\.ar
 const sourcesButton = () => screen.findByRole("button", { name: /incidents\.integrationRail\.sources/ });
 
 beforeEach(() => {
-  const storage = createStorage();
-  Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
-  storage.setItem("bitsentry_incidents", JSON.stringify([{
+  localStorage.setItem("bitsentry_incidents", JSON.stringify([{
     id: INCIDENT_ID, title: "Test incident", createdAt: "2026-09-28T00:00:00.000Z", prompt: "", state: "IDLE", archived: false,
   }]));
-  storage.setItem("bitsentry_results", JSON.stringify([{
+  localStorage.setItem("bitsentry_results", JSON.stringify([{
     id: "result-1", incidentThreadId: INCIDENT_ID, runbookId: "runbook-1", runbookTitle: "Check backend logs", status: "completed",
     startedAt: "2026-09-28T01:00:00.000Z", completedAt: "2026-09-28T01:00:00.000Z",
   }]));

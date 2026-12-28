@@ -1,39 +1,26 @@
 import { mkdtemp, readFile, writeFile } from 'fs/promises'
 import os from 'os'
 import path from 'path'
-import type { CliJson } from './cli-test-helpers.js'
-import { createCliTestContext, removeTempDirWithRetry } from './cli-test-helpers.js'
+import type { CliJson, CliValue, ExportedRunbookDefinition } from './cli-test-helpers.js'
+import {
+  asCliJson,
+  cancelDetachedExecution,
+  createCliTestContext,
+  getStepRecords,
+  getStringField,
+  isCliJson,
+  removeTempDirWithRetry,
+} from './cli-test-helpers.js'
 
 type CliTestContext = ReturnType<typeof createCliTestContext>
 
-interface SmokeRunbookIds {
+type SmokeRunbookIds = {
   fastRunbookId: string
   slowRunbookId: string
   cancellableRunbookId: string
   parameterizedRunbookId: string
   timeoutRunbookId: string
   envSanitizedRunbookId: string
-}
-
-function isCliJson(value: unknown): value is CliJson {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function asCliJson(value: unknown, context: string): CliJson {
-  if (!isCliJson(value)) {
-    throw new Error(`${context} did not return an object`)
-  }
-
-  return value
-}
-
-function getStringField(value: CliJson, key: string): string {
-  const field = value[key]
-  if (typeof field !== 'string') {
-    return ''
-  }
-
-  return field
 }
 
 function getRequiredStringField(value: CliJson, key: string, context: string): string {
@@ -52,20 +39,6 @@ function getObjectField(value: CliJson, key: string, context: string): CliJson {
   }
 
   return field
-}
-
-function getStepRecords(execution: CliJson): CliJson[] {
-  const { steps } = execution
-  if (!Array.isArray(steps)) {
-    return []
-  }
-
-  return steps.filter(
-    (step): step is CliJson =>
-      step !== null &&
-      typeof step === 'object' &&
-      !Array.isArray(step),
-  )
 }
 
 function getFirstStepOutput(execution: CliJson): string {
@@ -104,154 +77,76 @@ async function importSmokeRunbooks(
   userDataDir: string,
   tempRoot: string,
 ): Promise<SmokeRunbookIds> {
-  const fastRunbookId = await context.importSingleRunbook(
-    userDataDir,
-    tempRoot,
-    'fast-complete',
-    {
-      title: 'fast-complete',
-      actions: [{
-        type: 'shell',
-        title: 'fast-complete',
-        command: await context.createNodeCommand(
-          tempRoot,
-          'fast-complete',
-          "setTimeout(() => { console.log('fast-complete') }, 1200)\n",
-        ),
-      }],
-    },
-  )
-  const slowRunbookId = await context.importSingleRunbook(
-    userDataDir,
-    tempRoot,
-    'slow-concurrency',
-    {
-      title: 'slow-concurrency',
-      actions: [{
-        type: 'shell',
-        title: 'slow-concurrency',
-        command: await context.createNodeCommand(
-          tempRoot,
-          'slow-concurrency',
-          "setTimeout(() => { console.log('slow-finished') }, 4500)\n",
-        ),
-      }],
-    },
-  )
-  const cancellableRunbookId = await context.importSingleRunbook(
-    userDataDir,
-    tempRoot,
-    'slow-cancel',
-    {
-      title: 'slow-cancel',
-      actions: [{
-        type: 'shell',
-        title: 'slow-cancel',
-        command: await context.createNodeCommand(
-          tempRoot,
-          'slow-cancel',
-          "setTimeout(() => { console.log('should-not-print') }, 60000)\n",
-        ),
-      }],
-    },
-  )
-  const parameterizedRunbookId = await context.importSingleRunbook(
-    userDataDir,
-    tempRoot,
-    'param-equals',
-    {
-      title: 'param-equals',
-      actions: [{
-        type: 'shell',
-        title: 'param-equals',
-        command: await context.createNodeCommand(
-          tempRoot,
-          'param-equals',
-          "console.log(process.argv[2] ?? '')\n",
-          ['{{token}}'],
-        ),
-        parameters: [
-          {
-            key: 'token',
-            label: 'Token',
-            required: true,
-          },
-        ],
-      }],
-    },
-  )
-  const timeoutRunbookId = await context.importSingleRunbook(
-    userDataDir,
-    tempRoot,
-    'slow-timeout',
-    {
-      title: 'slow-timeout',
-      actions: [{
-        type: 'shell',
-        title: 'slow-timeout',
-        command: await context.createNodeCommand(
-          tempRoot,
-          'slow-timeout',
-          [
-            "const { existsSync } = require('node:fs')",
-            'const releaseFile = process.argv[2]',
-            'const watchdog = setTimeout(() => {',
-            "  console.error('Timeout fixture was not released')",
-            '  process.exit(1)',
-            '}, 60_000)',
-            'const poll = setInterval(() => {',
-            '  if (!existsSync(releaseFile)) return',
-            '  clearInterval(poll)',
-            '  clearTimeout(watchdog)',
-            "  console.log('timeout-finished')",
-            '}, 50)',
-          ].join('\n'),
-          [path.join(tempRoot, 'timeout-release')],
-        ),
-      }],
-    },
-  )
-  const envSanitizedRunbookId = await context.importSingleRunbook(
-    userDataDir,
-    tempRoot,
-    'env-sanitized',
-    {
-      title: 'env-sanitized',
-      actions: [{
-        type: 'shell',
-        title: 'env-sanitized',
-        command: await context.createNodeCommand(
-          tempRoot,
-          'env-sanitized',
-          [
-            "if (process.env.ELECTRON_RUN_AS_NODE) {",
-            "  console.error(`unexpected ELECTRON_RUN_AS_NODE=${process.env.ELECTRON_RUN_AS_NODE}`)",
-            '  process.exit(10)',
-            '}',
-            "const nodePath = process.env.NODE_PATH ?? ''",
-            "if (nodePath.includes('app.asar.unpacked')) {",
-            "  console.error(`unexpected NODE_PATH=${nodePath}`)",
-            '  process.exit(11)',
-            '}',
-            "if (nodePath === '') {",
-            "  console.log('env-sanitized:empty')",
-            "} else {",
-            "  console.log('env-sanitized:present')",
-            "}",
-            '',
-          ].join('\n'),
-        ),
-      }],
-    },
-  )
+  const importNodeRunbook = async (
+    title: string,
+    source: string,
+    args: string[] = [],
+    parameters?: ExportedRunbookDefinition['actions'][number]['parameters'],
+  ): Promise<string> => {
+    const command = await context.createNodeCommand(tempRoot, title, source, args)
+    return context.importSingleRunbook(userDataDir, tempRoot, title, {
+      title,
+      actions: [{ type: 'shell', title, command, ...(parameters === undefined ? {} : { parameters }) }],
+    })
+  }
 
   return {
-    fastRunbookId,
-    slowRunbookId,
-    cancellableRunbookId,
-    parameterizedRunbookId,
-    timeoutRunbookId,
-    envSanitizedRunbookId,
+    fastRunbookId: await importNodeRunbook(
+      'fast-complete',
+      "setTimeout(() => { console.log('fast-complete') }, 1200)\n",
+    ),
+    slowRunbookId: await importNodeRunbook(
+      'slow-concurrency',
+      "setTimeout(() => { console.log('slow-finished') }, 4500)\n",
+    ),
+    cancellableRunbookId: await importNodeRunbook(
+      'slow-cancel',
+      "setTimeout(() => { console.log('should-not-print') }, 60000)\n",
+    ),
+    parameterizedRunbookId: await importNodeRunbook(
+      'param-equals',
+      "console.log(process.argv[2] ?? '')\n",
+      ['{{token}}'],
+      [{ key: 'token', label: 'Token', required: true }],
+    ),
+    timeoutRunbookId: await importNodeRunbook(
+      'slow-timeout',
+      [
+        "const { existsSync } = require('node:fs')",
+        'const releaseFile = process.argv[2]',
+        'const watchdog = setTimeout(() => {',
+        "  console.error('Timeout fixture was not released')",
+        '  process.exit(1)',
+        '}, 60_000)',
+        'const poll = setInterval(() => {',
+        '  if (!existsSync(releaseFile)) return',
+        '  clearInterval(poll)',
+        '  clearTimeout(watchdog)',
+        "  console.log('timeout-finished')",
+        '}, 50)',
+      ].join('\n'),
+      [path.join(tempRoot, 'timeout-release')],
+    ),
+    envSanitizedRunbookId: await importNodeRunbook(
+      'env-sanitized',
+      [
+        "if (process.env.ELECTRON_RUN_AS_NODE) {",
+        "  console.error(`unexpected ELECTRON_RUN_AS_NODE=${process.env.ELECTRON_RUN_AS_NODE}`)",
+        '  process.exit(10)',
+        '}',
+        "const nodePath = process.env.NODE_PATH ?? ''",
+        "if (nodePath.includes('app.asar.unpacked')) {",
+        "  console.error(`unexpected NODE_PATH=${nodePath}`)",
+        '  process.exit(11)',
+        '}',
+        "if (nodePath === '') {",
+        "  console.log('env-sanitized:empty')",
+        "} else {",
+        "  console.log('env-sanitized:present')",
+        "}",
+        '',
+      ].join('\n'),
+    ),
   }
 }
 
@@ -300,6 +195,8 @@ async function assertForegroundExecution(
   context: CliTestContext,
   userDataDir: string,
   runbookId: string,
+  marker: string,
+  label: string,
 ): Promise<void> {
   const waited = await context.runCliJson(userDataDir, [
     'runbooks',
@@ -308,14 +205,9 @@ async function assertForegroundExecution(
     runbookId,
     '--wait',
   ])
-  const waitedPayload = asCliJson(waited, 'Foreground wait response')
-  const waitedExecution = getObjectField(waitedPayload, 'execution', 'Foreground wait response')
-  assertCompletedExecution(waitedExecution, 'Foreground wait execution')
-  assertExecutionOutputIncludes(
-    waitedExecution,
-    'fast-complete',
-    'Foreground wait execution did not record the expected shell output',
-  )
+  const execution = getObjectField(asCliJson(waited, `${label} response`), 'execution', `${label} response`)
+  assertCompletedExecution(execution, label)
+  assertExecutionOutputIncludes(execution, marker, `${label} did not record the expected shell output`)
 }
 
 async function assertParameterizedExecution(
@@ -353,7 +245,7 @@ async function assertTimedOutExecution(
 ): Promise<void> {
   // Keep the execution running until the CLI has returned its timeout snapshot.
   // A fixed sleep can finish before the wait starts on slower CI runners.
-  let timedOut: unknown
+  let timedOut: CliValue
   try {
     timedOut = await context.runCliJson(userDataDir, [
       'runbooks',
@@ -390,32 +282,6 @@ async function assertTimedOutExecution(
     resumedExecution,
     'timeout-finished',
     'Timed-out execution did not continue running after the CLI wait returned',
-  )
-}
-
-async function assertEnvironmentSanitizedExecution(
-  context: CliTestContext,
-  userDataDir: string,
-  runbookId: string,
-): Promise<void> {
-  const envSanitized = await context.runCliJson(userDataDir, [
-    'runbooks',
-    'execute',
-    '--runbook-id',
-    runbookId,
-    '--wait',
-  ])
-  const envSanitizedPayload = asCliJson(envSanitized, 'Environment sanitization response')
-  const envSanitizedExecution = getObjectField(
-    envSanitizedPayload,
-    'execution',
-    'Environment sanitization response',
-  )
-  assertCompletedExecution(envSanitizedExecution, 'Shell execution environment sanitization check')
-  assertExecutionOutputIncludes(
-    envSanitizedExecution,
-    'env-sanitized:',
-    'Shell execution environment sanitization check did not capture the expected output',
   )
 }
 
@@ -462,43 +328,6 @@ async function startDetachedExecution(
   return getRequiredStringField(payload, 'executionId', responseContext)
 }
 
-function assertDetachedCancellationOutcome(
-  cancellationResult: unknown,
-  cancellationError: unknown,
-  cancellableExecutionId: string,
-): void {
-  if (cancellationError === undefined) {
-    let cancellationPayload: CliJson | null = null
-    if (
-      cancellationResult !== null &&
-      typeof cancellationResult === 'object' &&
-      !Array.isArray(cancellationResult)
-    ) {
-      cancellationPayload = cancellationResult as CliJson
-    }
-    if (
-      cancellationPayload === null ||
-      cancellationPayload.executionId !== cancellableExecutionId
-    ) {
-      throw new Error('Detached cancellation response did not include the expected execution id')
-    }
-    return
-  }
-  if (
-    cancellationError instanceof Error &&
-    (cancellationError.message.includes(
-      `Cancellation was recorded for runbook execution '${cancellableExecutionId}', but no live execution session is available`,
-    ) || cancellationError.message.includes(
-      `Runbook execution '${cancellableExecutionId}' is no longer cancellable`,
-    ))
-  ) {
-    return
-  }
-  throw new Error(
-    `Detached cancellation failed unexpectedly: ${String(cancellationError)}`,
-  )
-}
-
 async function assertDetachedExecutionFlow(
   context: CliTestContext,
   userDataDir: string,
@@ -516,19 +345,7 @@ async function assertDetachedExecutionFlow(
     runbookIds.cancellableRunbookId,
     'Second detached execution response',
   )
-  let cancellationResult: unknown
-  let cancellationError: unknown
-  try {
-    cancellationResult = await context.runCliJson(userDataDir, [
-      'runbooks',
-      'cancel',
-      '--execution-id',
-      cancellableExecutionId,
-    ])
-  } catch (error) {
-    cancellationError = error
-  }
-  assertDetachedCancellationOutcome(cancellationResult, cancellationError, cancellableExecutionId)
+  await cancelDetachedExecution(context, userDataDir, cancellableExecutionId)
 
   const completedExecution = await context.waitForExecution(
     userDataDir,
@@ -631,16 +448,7 @@ async function deleteImportedRunbooks(
   userDataDir: string,
   runbookIds: SmokeRunbookIds,
 ): Promise<void> {
-  const ids = [
-    runbookIds.fastRunbookId,
-    runbookIds.slowRunbookId,
-    runbookIds.cancellableRunbookId,
-    runbookIds.parameterizedRunbookId,
-    runbookIds.timeoutRunbookId,
-    runbookIds.envSanitizedRunbookId,
-  ]
-
-  for (const runbookId of ids) {
+  for (const runbookId of Object.values(runbookIds)) {
     const deleted = await context.runCliJson(userDataDir, [
       'runbooks',
       'delete',
@@ -668,10 +476,16 @@ export async function runCliSmokeTest(desktopDir: string): Promise<void> {
     const runbookIds = await importSmokeRunbooks(context, userDataDir, tempRoot)
     await assertRunbooksListed(context, userDataDir)
     await assertExportWorks(context, userDataDir, tempRoot, runbookIds)
-    await assertForegroundExecution(context, userDataDir, runbookIds.fastRunbookId)
+    await assertForegroundExecution(context, userDataDir, runbookIds.fastRunbookId, 'fast-complete', 'Foreground wait execution')
     await assertParameterizedExecution(context, userDataDir, runbookIds.parameterizedRunbookId)
     await assertTimedOutExecution(context, userDataDir, runbookIds.timeoutRunbookId, tempRoot)
-    await assertEnvironmentSanitizedExecution(context, userDataDir, runbookIds.envSanitizedRunbookId)
+    await assertForegroundExecution(
+      context,
+      userDataDir,
+      runbookIds.envSanitizedRunbookId,
+      'env-sanitized:',
+      'Shell execution environment sanitization check',
+    )
     await assertMultiLineExecution(context, tempRoot)
     await assertDetachedExecutionFlow(context, userDataDir, runbookIds)
     await assertForceKilledExecution(context, tempRoot)

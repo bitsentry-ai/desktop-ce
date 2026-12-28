@@ -80,6 +80,20 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
     void move(id, queued[insertIndex]?.id ?? null);
   };
 
+  const removeButton = (id: string) => (
+    <QueueTooltip label={t("common.incidents.queue.removeTooltip")}>
+      <button
+        type="button"
+        aria-label={t("common.incidents.queue.remove")}
+        disabled={busyId !== null}
+        onClick={() => { void run(id, () => queue.onRemove(id)); }}
+        className={iconButtonClassName}
+      >
+        <X />
+      </button>
+    </QueueTooltip>
+  );
+
   let steerUnavailable = t("common.incidents.queue.cannotSteer");
   if (!queue.isRunning) steerUnavailable = t("common.incidents.queue.noActiveRun");
 
@@ -128,17 +142,7 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                 </span>
                 <QueuedRowText message={message} />
                 <span className="flex items-center justify-end gap-1">
-                  <QueueTooltip label={t("common.incidents.queue.removeTooltip")}>
-                    <button
-                      type="button"
-                      aria-label={t("common.incidents.queue.remove")}
-                      disabled={busyId !== null}
-                      onClick={() => { void run(message.id, () => queue.onRemove(message.id)); }}
-                      className={iconButtonClassName}
-                    >
-                      <X />
-                    </button>
-                  </QueueTooltip>
+                  {removeButton(message.id)}
                 </span>
               </li>
             ))}
@@ -252,17 +256,7 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                             </button>
                           </span>
                         </QueueTooltip>
-                        <QueueTooltip label={t("common.incidents.queue.removeTooltip")}>
-                          <button
-                            type="button"
-                            aria-label={t("common.incidents.queue.remove")}
-                            disabled={busyId !== null}
-                            onClick={() => { void run(message.id, () => queue.onRemove(message.id)); }}
-                            className={iconButtonClassName}
-                          >
-                            <X />
-                          </button>
-                        </QueueTooltip>
+                        {removeButton(message.id)}
                       </>
                     )}
                   </span>

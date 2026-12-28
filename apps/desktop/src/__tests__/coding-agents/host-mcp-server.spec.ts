@@ -1,5 +1,6 @@
 import type { JsonInputObject, JsonObject, JsonValue } from "@bitsentry-ce/core/shared/json";
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
+import { asRecord } from '@bitsentry-ce/core/shared/values'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
 import { Agent, request as createHttpRequest } from 'node:http'
@@ -12,13 +13,6 @@ import type { RunbookExecutionRecord } from '@bitsentry-ce/core/features/runbook
 
 const servers: HostMcpServerService[] = []
 const MCP_PROTOCOL_VERSION = '2026-07-28'
-
-function asRecord(value: unknown): JsonObject {
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      return value as JsonObject;
-    }
-    return {};
-}
 
 function modernMcpRequest(body: JsonObject, contextId: string): JsonObject {
   const params = asRecord(body.params)

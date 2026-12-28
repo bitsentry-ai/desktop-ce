@@ -333,8 +333,6 @@ describe('@bitsentry-ce/agent-providers ACP layer', () => {
         inputTokens: 100,
         outputTokens: 25,
         cachedInputTokens: 40,
-        reasoningTokens: undefined,
-        totalTokens: undefined,
       })
       expect(deltas).toContainEqual({
         type: 'tool_end',

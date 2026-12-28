@@ -51,8 +51,7 @@ afterEach(async () => {
 
 describe("ErrorSourceCredentialsStore", () => {
   it("serializes concurrent credential writes", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
-    temporaryDirectories.push(directory);
+    const directory = await createTemporaryDirectory();
     const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
 
     await Promise.all([
@@ -107,8 +106,7 @@ describe("ErrorSourceCredentialsStore", () => {
   });
 
   it("maps only ENOENT to an empty store and rethrows corrupt or non-ENOENT read errors", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
-    temporaryDirectories.push(directory);
+    const directory = await createTemporaryDirectory();
     const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
 
     await expect(credentialsStore.get("missing-source")).resolves.toEqual({
@@ -126,8 +124,7 @@ describe("ErrorSourceCredentialsStore", () => {
   });
 
   it("surfaces keychain unavailability and decryption failures distinctly", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
-    temporaryDirectories.push(directory);
+    const directory = await createTemporaryDirectory();
     const writableStore = new ErrorSourceCredentialsStore(directory, encryption);
     await writableStore.set("source-1", { accessToken: "secret", refreshToken: null });
 
@@ -151,8 +148,7 @@ describe("ErrorSourceCredentialsStore", () => {
   });
 
   it("cleans up temporary files when rename fails", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
-    temporaryDirectories.push(directory);
+    const directory = await createTemporaryDirectory();
     const authDir = path.join(directory, "auth");
     // Place a directory at error-sources.json so readStore fails with EISDIR or rename fails with EISDIR.
     await mkdir(path.join(authDir, "error-sources.json"), { recursive: true });
@@ -167,8 +163,7 @@ describe("ErrorSourceCredentialsStore", () => {
   });
 
   it("quarantines a corrupt JSON store on set so the user can recover", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "bitsentry-error-source-"));
-    temporaryDirectories.push(directory);
+    const directory = await createTemporaryDirectory();
     const authDir = path.join(directory, "auth");
     await mkdir(authDir, { recursive: true });
     await writeFile(path.join(authDir, "error-sources.json"), "{corrupt-json", "utf8");
@@ -315,20 +310,24 @@ describe("ErrorSourceCredentialsStore", () => {
 });
 
 describe("migrateLegacySqliteErrorSourceCredentials", () => {
-  it("moves plaintext SQLite tokens into the encrypted store and clears them", async () => {
+  it("moves plaintext SQLite tokens and client secrets into the encrypted store and clears them", async () => {
     const directory = await createTemporaryDirectory();
     const credentialsStore = new ErrorSourceCredentialsStore(directory, encryption);
+    await credentialsStore.set("source-3", { accessToken: "access-3", refreshToken: "refresh-3" });
     const rows: DbRow[] = [
       { id: "source-1", accessTokenRef: "access-1", refreshTokenRef: "refresh-1" },
       { id: "source-2", accessTokenRef: null, refreshTokenRef: null },
+      { id: "source-3", accessTokenRef: null, refreshTokenRef: null, configuration: JSON.stringify({ oauthClientId: "client", oauthClientSecret: "secret-3" }) },
     ];
 
     await migrateLegacySqliteErrorSourceCredentials(legacyDatabase(rows), credentialsStore);
 
     await expect(credentialsStore.get("source-1")).resolves.toEqual({ accessToken: "access-1", refreshToken: "refresh-1" });
+    await expect(credentialsStore.get("source-3")).resolves.toEqual({ accessToken: "access-3", refreshToken: "refresh-3", clientSecret: "secret-3" });
     expect(rows).toEqual([
       { id: "source-1", accessTokenRef: null, refreshTokenRef: null },
       { id: "source-2", accessTokenRef: null, refreshTokenRef: null },
+      { id: "source-3", accessTokenRef: null, refreshTokenRef: null, configuration: JSON.stringify({ oauthClientId: "client" }) },
     ]);
   });
 

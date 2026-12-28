@@ -3,8 +3,8 @@ import { RunbookExecutionService as SharedRunbookExecutionService } from '@bitse
 import type { AgentLlmAdapterService } from '@bitsentry-ce/coding-agents/agent-llm-adapter.service'
 import { CodingAgentsProviderService } from '@bitsentry-ce/desktop-cli/runtime/desktop-coding-agents'
 import { DesktopRunbookStore as RunbookStore } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.store'
-import type { ExternalSourceRunbookQueryExecutor } from './external-source-query.service'
-import type { RunbookResultPersistence } from '../stores/runbook-result.store'
+import type { ExternalSourceRunbookQueryExecutor } from '@bitsentry-ce/core/features/error-sources/desktop-external-source-runbook-query-service'
+import type { RunbookResultPersistence } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-result.store'
 import type { RunbookExecutionWindowPort } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-execution.service'
 import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
 

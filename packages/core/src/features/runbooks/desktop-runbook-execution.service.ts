@@ -259,15 +259,7 @@ const RETIRED_CURSOR_PROVIDER_REFUSAL =
 function isLocalLlmProviderKey(
   value: RunbookActionRecord["llmProviderKey"],
 ): value is LocalAiProviderKey {
-  switch (value) {
-    case "claude_code":
-    case "codex":
-    case "opencode":
-    case "antigravity":
-      return true;
-    default:
-      return false;
-  }
+  return localAiProviderKeySchema.safeParse(value).success;
 }
 
 /** Desktop cannot run a step pinned to a self-hosted OpenAI-compatible provider. */
@@ -320,21 +312,7 @@ function assertMatchingStartIncidentThreadIds(
   incidentThreadId: string | undefined,
   triggerIncidentThreadId: string | undefined,
 ): void {
-  if (incidentThreadId === undefined) {
-    return;
-  }
-
-  if (incidentThreadId.length === 0) {
-    return;
-  }
-
-  if (triggerIncidentThreadId === undefined) {
-    return;
-  }
-
-  if (triggerIncidentThreadId.length === 0) {
-    return;
-  }
+  if (!incidentThreadId || !triggerIncidentThreadId) return;
 
   if (incidentThreadId !== triggerIncidentThreadId) {
     throw new Error(
@@ -642,7 +620,7 @@ export class RunbookExecutionService {
     });
 
     this.sessions.set(executionId, session);
-    this.startIdleWatchdog(session);
+    this.resetIdleWatchdog(session);
     this.startExecutionHeartbeat(session);
     await this.emitSnapshot(session);
 
@@ -1684,19 +1662,11 @@ export class RunbookExecutionService {
     headers: RunbookHttpHeader[] | undefined,
     parameters: RunbookActionParameter[],
   ): ResolvedHttpHeaders {
-    if (headers === undefined || headers.length === 0) {
-      return {
-        requestHeaders: undefined,
-        snapshotHeaders: undefined,
-        warnings: [],
-      };
-    }
-
     const normalized = new Headers();
     const snapshotHeaders: RunbookHttpHeader[] = [];
     const warnings: string[] = [];
 
-    for (const header of headers) {
+    for (const header of headers ?? []) {
       const resolvedHeader = this.resolveHttpHeader(
         session,
         header,
@@ -1801,15 +1771,9 @@ export class RunbookExecutionService {
     contentType: string | null,
     body: string,
   ): string {
-    const trimmedContentType = contentType?.trim();
-    let contentTypeLabel = "(unknown)";
-    if (trimmedContentType !== undefined && trimmedContentType.length > 0) {
-      contentTypeLabel = trimmedContentType;
-    }
-
     return [
       `HTTP ${String(status)} ${statusText}`.trim(),
-      `Content-Type: ${contentTypeLabel}`,
+      `Content-Type: ${contentType?.trim() || "(unknown)"}`,
       "",
       body,
     ].join("\n");
@@ -2378,14 +2342,7 @@ export class RunbookExecutionService {
   private resolveLocalAiProviderKey(
     providerKey: RunbookActionRecord["llmProviderKey"],
   ): LocalAiProviderKey {
-    if (
-      providerKey === "claude_code" ||
-      providerKey === "codex" ||
-      providerKey === "opencode" ||
-      providerKey === "antigravity"
-    ) {
-      return providerKey;
-    }
+    if (isLocalLlmProviderKey(providerKey)) return providerKey;
 
     throw new Error(
       "Local AI provider is required for local runbook execution",
@@ -2564,14 +2521,6 @@ export class RunbookExecutionService {
       normalizeRunbookIdleTimeout(runbook.idleTimeout) ??
       DEFAULT_RUNBOOK_IDLE_TIMEOUT_MINUTES
     );
-  }
-
-  private startIdleWatchdog(session: RunbookExecutionSession): void {
-    if (session.idleTimeoutMs === undefined || session.idleTimeoutMs <= 0) {
-      return;
-    }
-
-    this.resetIdleWatchdog(session);
   }
 
   private resetIdleWatchdog(session: RunbookExecutionSession): void {

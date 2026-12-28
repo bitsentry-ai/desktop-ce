@@ -754,7 +754,6 @@ async function runDesktopLiveModel<TCase extends DesktopEvalCaseBase>(
 export function defineDesktopEvalSuite<TCase extends DesktopEvalCaseBase>(config: {
   name: string
   cases: TCase[]
-  qualityTarget?: number
   runCase: (
     item: TCase,
     model?: EvalModel,
@@ -764,7 +763,7 @@ export function defineDesktopEvalSuite<TCase extends DesktopEvalCaseBase>(config
   grade: (item: TCase, capture: DesktopTurnCapture) => EvalGrade
 }): void {
   const models = loadModelsFromFile()
-  const qualityTarget = config.qualityTarget ?? 0.95
+  const qualityTarget = 0.95
   if (models.length === 0) console.info(`[eval:${config.name}] EVAL_MODELS not set; skipping live desktop evals.`)
 
   describe.skipIf(models.length === 0)(`${config.name} live eval`, () => {

@@ -427,7 +427,7 @@ export default function DataSourcesManager({
   const [autoDiagnosisEnabledOnCreate, setAutoDiagnosisEnabledOnCreate] = useState(true);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [pendingSyncs, setPendingSyncs] = useState<Record<string, { name: string }>>({});
+  const [pendingSyncs, setPendingSyncs] = useState<Record<string, true>>({});
 
   const [editDialogSource, setEditDialogSource] = useState<ErrorSourceRow | null>(null);
   const [editName, setEditName] = useState("");
@@ -526,8 +526,9 @@ export default function DataSourcesManager({
     };
     try {
       const created = await createMutation.mutateAsync(input);
+      // Not awaited: the source exists now, so a failure here must not offer to create it again.
       if (lastUsedExternalSourceId.length === 0) {
-        await updateSystemSettingsMutation.mutateAsync({ data: { lastUsedExternalSourceId: created.id } });
+        updateSystemSettingsMutation.mutate({ data: { lastUsedExternalSourceId: created.id } });
       }
       resetCreateDialog();
       setAddDialogOpen(false);
@@ -597,7 +598,7 @@ export default function DataSourcesManager({
   };
 
   const runSync = (source: ErrorSourceRow) => {
-    setPendingSyncs((current) => ({ ...current, [source.id]: { name: source.name } }));
+    setPendingSyncs((current) => ({ ...current, [source.id]: true }));
     void refetchSources();
     syncMutation.mutate(
       { id: source.id, logLevelThreshold: source.logLevelThreshold ?? "error", syncEnabled: source.syncEnabled },

@@ -126,9 +126,6 @@ export const credentialRedemptionResponseSchema = z
 
 export type CredentialKind = z.infer<typeof credentialKindSchema>;
 export type CredentialBinding = z.infer<typeof credentialBindingSchema>;
-export type CredentialClaimIdentity = z.infer<
-  typeof credentialClaimIdentitySchema
->;
 export type CredentialGrantRequest = z.infer<
   typeof credentialGrantRequestSchema
 >;

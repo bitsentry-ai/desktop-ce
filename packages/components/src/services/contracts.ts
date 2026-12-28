@@ -8,32 +8,13 @@ import type {
   ComposerTextAttachmentMimeType,
   InteractionMode,
 } from "../chat/types";
-import type { SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
+import type { AgentChatAttachment, SandboxTokenBudgetMetadata } from "@bitsentry-ce/core/features/agent-runtime";
 import type {
-  AuditLog,
-  AuditLogQuery,
-  EmailOtpRequest,
-  EmailOtpResponse,
-  EmailOtpVerifyRequest,
-  EmailOtpVerifyResponse,
   GeneralSettingsDto,
-  MagicLinkRequest,
-  MagicLinkResponse,
-  MagicLinkVerifyRequest,
-  MagicLinkVerifyResponse,
   SecurityPolicyDto,
   User,
 } from "../types/api.types";
-import type { TotpSetupData } from "../types/auth.types";
 import { z } from "zod";
-
-export type {
-  AuditLogQuery,
-  EmailOtpRequest,
-  EmailOtpVerifyRequest,
-  MagicLinkRequest,
-  MagicLinkVerifyRequest,
-} from "../types/api.types";
 
 export interface StateHistoryItem {
   fromState: string | null;
@@ -91,42 +72,6 @@ export interface DiagnosisFilterOptions {
   date_to?: string;
   sort_by: "id" | "status" | "created_at";
   sort_order: "asc" | "desc";
-}
-
-export interface UsersQuery {
-  page?: number;
-  limit?: number;
-  search?: string;
-  role?: string;
-}
-
-export interface PaginatedUsers {
-  data: User[];
-  hasNextPage: boolean;
-  hasPreviousPage: boolean;
-}
-
-export interface AuditLogsResponse {
-  data: AuditLog[];
-  meta: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
-
-export interface UpdateUserInput {
-  id: string;
-  data: {
-    status?: { id: number };
-    role?: { id: number };
-  };
-}
-
-export interface AuditLogExportResponse {
-  data: string;
-  filename: string;
 }
 
 export interface PasskeyRecord {
@@ -252,26 +197,9 @@ export interface SettingsServicePort {
   ): Promise<SecurityPolicyDto>;
 }
 
-export interface UsersServicePort {
-  getUsers(params?: UsersQuery): Promise<PaginatedUsers>;
-  updateUser(input: UpdateUserInput): Promise<User>;
-}
-
-export interface AuditLogsServicePort {
-  getAuditLogs(params?: AuditLogQuery): Promise<AuditLogsResponse>;
-  exportAuditLogs(params?: AuditLogQuery): Promise<AuditLogExportResponse>;
-}
-
 export interface AuthServicePort {
   getCurrentUser(): Promise<CurrentUser | null>;
-  sendEmailOtp(input: EmailOtpRequest): Promise<EmailOtpResponse>;
-  verifyEmailOtp(input: EmailOtpVerifyRequest): Promise<EmailOtpVerifyResponse>;
-  sendMagicLink(input: MagicLinkRequest): Promise<MagicLinkResponse>;
-  verifyMagicLink(
-    input: MagicLinkVerifyRequest,
-  ): Promise<MagicLinkVerifyResponse>;
   verifyTotpFor2FA(input: { token: string; tempToken: string }): Promise<TotpFor2FAVerifyResponse>;
-  setupTotp(input: { password: string }): Promise<TotpSetupData>;
   enableTotp(input: TotpEnableInput): Promise<TotpEnableResponse>;
   getTotpStatus(): Promise<TotpStatusResponse>;
   generatePasskeyRegistrationOptions(input: {
@@ -1187,40 +1115,6 @@ export type AgentEvent =
       timestamp: string;
     };
 
-export interface AgentChatImageAttachment {
-  id: string;
-  type: "image";
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  dataUrl: string;
-}
-
-export interface AgentChatCsvAttachment {
-  id: string;
-  type: "csv";
-  name: string;
-  mimeType: "text/csv";
-  sizeBytes: number;
-  text: string;
-  rowCount: number;
-  totalRowCount: number;
-}
-
-export interface AgentChatTextAttachment {
-  id: string;
-  type: "text";
-  name: string;
-  mimeType: ComposerTextAttachmentMimeType;
-  sizeBytes: number;
-  text: string;
-}
-
-export type AgentChatAttachment =
-  | AgentChatImageAttachment
-  | AgentChatCsvAttachment
-  | AgentChatTextAttachment;
-
 export interface AgentLlmSelection {
   providerKey?:
     | "groq"
@@ -1236,28 +1130,6 @@ export interface AgentLlmSelection {
     | "antigravity";
   model?: string;
   thinkingEnabled?: boolean;
-}
-
-export interface AgentRunbookContext {
-  id: string;
-  title: string;
-  description: string;
-  actions: Array<{
-    id: string;
-    type: string;
-    title: string;
-    command?: string;
-    prompt?: string;
-    llmProviderKey?: RunbookLlmProviderKey;
-    llmModel?: string;
-    url?: string;
-    method?: string;
-    headers?: RunbookHttpHeader[];
-    query?: string;
-    body?: string;
-    parameters?: RunbookActionParameter[];
-    logFilter?: LogFilterConfig;
-  }>;
 }
 
 export interface AgentStartRequest {
@@ -1658,8 +1530,6 @@ export interface BitsentryServicePorts {
   diagnosis?: DiagnosisServicePort;
   settings?: SettingsServicePort;
   globalVariables?: GlobalVariablesServicePort;
-  users?: UsersServicePort;
-  auditLogs?: AuditLogsServicePort;
   auth?: AuthServicePort;
   runtime?: RuntimeServicePort;
   errorSources?: ErrorSourcesServicePort;

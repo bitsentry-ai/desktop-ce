@@ -12,6 +12,7 @@ import {
   listDatabaseCopies,
   restoreDatabaseSnapshot,
 } from './database-backups.js'
+import { clearStoredSourceSecrets } from './clearStoredSourceSecrets.js'
 import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
 import { clearWindowStorage } from './electron-app.js'
 import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
@@ -20,7 +21,8 @@ import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSec
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 23
+const DATABASE_SCHEMA_VERSION = 24
+const SOURCE_SECRETS_ERASED_KEY = 'error-source-secrets-erased'
 const DATABASE_LOCK_WAIT_MS = 30_000
 const DATABASE_LOCK_RETRY_DELAY_MS = 100
 
@@ -130,6 +132,8 @@ export async function initializeDatabase(): Promise<DbClient> {
       throw await restoreAfterFailedMigration(db, error, backupPath, databasePath)
     }
     if ((await getAppliedMigrationVersions()).has(22)) db.clearWindowStorage = clearWindowStorage
+    const client = db
+    client.eraseMovedSourceSecrets = () => eraseMovedSourceSecrets(client)
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
@@ -238,7 +242,12 @@ async function migrateCoreSchema(): Promise<void> {
       CREATE TABLE IF NOT EXISTS "Setting" (
         "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
         "key" TEXT NOT NULL,
-        "value" TEXT NOT NULL
+        "value" TEXT NOT NULL,
+        "type" TEXT NOT NULL DEFAULT 'string',
+        "description" TEXT,
+        "userId" INTEGER,
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
       )
     `)
     await getDb().$executeRawUnsafe(`
@@ -254,26 +263,13 @@ async function migrateCoreSchema(): Promise<void> {
       )
     `)
 
-    // Phase 3: Security operations tables
-
-    // Phase 4: Extend Setting table with new columns (ALTER TABLE ADD COLUMN is safe to retry)
-    const settingAlterColumns = [
-      { name: 'type', sql: `ALTER TABLE "Setting" ADD COLUMN "type" TEXT NOT NULL DEFAULT 'string'` },
-      { name: 'description', sql: `ALTER TABLE "Setting" ADD COLUMN "description" TEXT` },
-      { name: 'userId', sql: `ALTER TABLE "Setting" ADD COLUMN "userId" INTEGER` },
-      { name: 'createdAt', sql: `ALTER TABLE "Setting" ADD COLUMN "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` },
-      { name: 'updatedAt', sql: `ALTER TABLE "Setting" ADD COLUMN "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` },
-    ]
-    for (const col of settingAlterColumns) {
-      try {
-        await getDb().$executeRawUnsafe(col.sql)
-      } catch (error) {
-        // Column already exists — ignore duplicate column errors
-        if (error instanceof DatabaseUnavailableError) throw error
-      }
-    }
-
-    // Phase 4: Integration tables
+    // SQLite refuses to add a column with a CURRENT_TIMESTAMP default to a table that has rows.
+    const settingColumns = await getTableColumns('Setting')
+    await addColumnIfMissing(settingColumns, 'Setting', 'type', `"type" TEXT NOT NULL DEFAULT 'string'`)
+    await addColumnIfMissing(settingColumns, 'Setting', 'description', '"description" TEXT')
+    await addColumnIfMissing(settingColumns, 'Setting', 'userId', '"userId" INTEGER')
+    await addColumnIfMissing(settingColumns, 'Setting', 'createdAt', `"createdAt" DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'`)
+    await addColumnIfMissing(settingColumns, 'Setting', 'updatedAt', `"updatedAt" DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'`)
 
     // Phase 5: Error source integration tables
     await getDb().$executeRawUnsafe(`
@@ -721,27 +717,42 @@ async function addColumnIfMissing(
   }
 }
 
+/** Changes every copy of the database, and leaves nothing of the old text in it. */
+async function rewriteDatabaseCopies(rewrite: (copy: DbClient) => Promise<void>): Promise<void> {
+  for (const copy of await listDatabaseCopies(getDatabasePath())) {
+    const backup = new DbClient({ datasources: { db: { url: copy } } })
+    let damaged = false
+    try {
+      await rewrite(backup)
+      await eraseFreePages(backup)
+    } catch (error) {
+      if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
+      damaged = true
+    } finally {
+      await backup.$disconnect()
+    }
+    if (damaged) {
+      await unlink(copy)
+      log.warn('[database] Removed a damaged copy, because nobody can restore it:', copy)
+    }
+  }
+}
+
+/** Runs once, after the data source secrets moved to the credentials store. A start where it fails leaves it to the next one. */
+async function eraseMovedSourceSecrets(client: DbClient): Promise<void> {
+  const where = { key: SOURCE_SECRETS_ERASED_KEY }
+  if ((await client.legacyImportLedger.findUnique({ where })) !== null) return
+  await rewriteDatabaseCopies(clearStoredSourceSecrets)
+  await eraseFreePages(client)
+  const importedAt = new Date().toISOString()
+  await client.legacyImportLedger.upsert({ where, update: { importedAt }, create: { ...where, importedAt } })
+}
+
 async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   try {
     await sealStoredRunbookSecrets(client, vault)
     await eraseFreePages(client)
-    for (const copy of await listDatabaseCopies(getDatabasePath())) {
-      const backup = new DbClient({ datasources: { db: { url: copy } } })
-      let damaged = false
-      try {
-        await sealStoredRunbookSecrets(backup, vault)
-        await eraseFreePages(backup)
-      } catch (error) {
-        if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
-        damaged = true
-      } finally {
-        await backup.$disconnect()
-      }
-      if (damaged) {
-        await unlink(copy)
-        log.warn('[database] Removed a damaged copy, because nobody can restore it:', copy)
-      }
-    }
+    await rewriteDatabaseCopies((copy) => sealStoredRunbookSecrets(copy, vault))
     await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
   } catch (error) {
     // Without a key store, or while another process reads the database, the old data stays as it is and the next start
@@ -762,9 +773,7 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
     await migrateInvestigationRecordSchema()
     await markBaseMigrationsApplied(appliedVersions)
     await migrateCompactExternalSourcePayloads(appliedVersions)
-    if (!appliedVersions.has(16)) {
-      await markMigrationApplied(16, 'runbook_execution_control_plane')
-    }
+    await markMigrationApplied(16, 'runbook_execution_control_plane')
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "RunbookExecutionEventJournal" (
         "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -780,21 +789,19 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
       CREATE UNIQUE INDEX IF NOT EXISTS "RunbookExecutionEventJournal_execution_event_key"
       ON "RunbookExecutionEventJournal"("executionId", "eventId")
     `)
-    if (!appliedVersions.has(17)) {
-      await markMigrationApplied(17, 'runbook_execution_event_journal')
-    }
+    await markMigrationApplied(17, 'runbook_execution_event_journal')
     await getDb().retireLegacyTables(archiveRetiredDesktopData)
     if (!appliedVersions.has(19)) await markMigrationApplied(19, 'remove_retired_persistence')
     await ensureIntegrationStorageSchema(getDb())
-    if (!appliedVersions.has(18)) {
-      await markMigrationApplied(18, 'generic_integration_storage')
-    }
+    await markMigrationApplied(18, 'generic_integration_storage')
     await markMigrationApplied(20, 'incident_messages_and_agent_queue')
     if (!appliedVersions.has(21)) {
       await purgeFailedRunbookAuthoringAttempts()
       await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
-    await sealRunbookSecrets(client, vault)
+    if (!appliedVersions.has(23)) await sealRunbookSecrets(client, vault)
+    // Without 23 the next start must run this again to seal the secrets.
+    if ((await getAppliedMigrationVersions()).has(23)) await markMigrationApplied(24, 'repair_setting_columns')
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')
@@ -822,18 +829,7 @@ export async function resetDatabase(): Promise<void> {
       AND "name" != '_MigrationLedger'
     ORDER BY "name" ASC
   `)
-  const tableNames = tableRows.flatMap((row: { name?: string }) => {
-    if (row.name === undefined) {
-      return []
-    }
-
-    const name = row.name.trim()
-    if (name.length === 0) {
-      return []
-    }
-
-    return [name]
-  })
+  const tableNames = tableRows.map((row) => (row.name ?? '').trim()).filter((name) => name !== '')
 
   await client.$executeRawUnsafe('PRAGMA foreign_keys = OFF')
   try {

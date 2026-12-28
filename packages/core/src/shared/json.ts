@@ -60,11 +60,6 @@ export function isJsonValue(value: unknown): value is JsonValue {
   return validateJson(value, false)
 }
 
-function isJsonInputValue(value: unknown): value is JsonInputValue {
-  return validateJson(value, true)
-}
-
-export const jsonInputValueSchema = z.unknown().refine(isJsonInputValue)
 export const jsonValueSchema = z.unknown().refine(isJsonValue)
 export const jsonObjectSchema = z.unknown().refine(isJsonObject).meta({ type: 'object' })
 export const jsonInputObjectSchema = z.unknown().refine(isJsonInputObject).meta({ type: 'object' })

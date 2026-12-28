@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import { Project, SyntaxKind } from "ts-morph";
+import { collectFiles, isTestFile } from "./shared.mjs";
 
 const __filename = url.fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,7 +41,7 @@ async function main() {
     compilerOptions: { jsx: 4, target: 99, allowJs: true },
   });
 
-  const allFiles = ROOTS.flatMap(listTsxFiles);
+  const allFiles = collectFiles(ROOTS, /\.tsx?$/);
   const sourceFiles = allFiles
     .filter((f) => !isTestFile(f))
     .map((f) => project.addSourceFileAtPath(f));
@@ -196,37 +197,6 @@ function isCandidateText(text) {
     return false;
   }
   return true;
-}
-
-function isTestFile(filePath) {
-  return (
-    /\.(test|spec)\.tsx?$/.test(filePath) ||
-    filePath.includes(`${path.sep}__tests__${path.sep}`) ||
-    filePath.endsWith(".d.ts")
-  );
-}
-
-function listTsxFiles(root) {
-  const out = [];
-  const walk = (dir) => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        if (e.name === "node_modules" || e.name === "dist" || e.name.startsWith(".")) continue;
-        walk(full);
-      } else if (e.isFile() && /\.tsx?$/.test(e.name)) {
-        out.push(full);
-      }
-    }
-  };
-  walk(root);
-  return out;
 }
 
 function parseArgs(argv) {

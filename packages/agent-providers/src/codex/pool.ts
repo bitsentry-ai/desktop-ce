@@ -11,13 +11,12 @@ export interface CodexAppServerSpec {
   cwd: string
   args: string[] | undefined
   /**
-   * When set (or `isolatedHome: true`), runs the app-server with an isolated HOME
+   * When set, runs the app-server with an isolated HOME
    * that omits user `config.toml`. Concurrent isolated sessions share ONE pooled
    * app-server process (keyed on boolean isolation, NOT session ID) so symlinked
    * `auth.json` token refreshes cannot race across processes (T3 Code C3).
    */
   isolatedSessionId?: string
-  isolatedHome?: boolean
   clientInfo?: CodexClientInfo
 }
 
@@ -27,7 +26,7 @@ export interface PooledCodexAppServer {
 }
 
 function shouldIsolateHome(spec: CodexAppServerSpec): boolean {
-  return spec.isolatedHome === true || spec.isolatedSessionId !== undefined
+  return spec.isolatedSessionId !== undefined
 }
 
 /** Lends a running `codex app-server` per turn; concurrent turns share it. */

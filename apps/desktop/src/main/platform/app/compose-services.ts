@@ -1,4 +1,4 @@
-import type { DbClient } from '../storage/database/client'
+import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import {
   composeDesktopSettingsServices,
   type DesktopSettingsServices,

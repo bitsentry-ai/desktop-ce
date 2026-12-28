@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 import type {
   AgentLimitsReport,
   AgentProviderKey,
@@ -8,7 +5,6 @@ import type {
   AgentUsageSource,
   AgentUsageSummary,
 } from '@bitsentry-ce/core/features/agent-usage'
-import { spyOnTranslation } from './spyOnTranslation'
 
 export function usageBucket(overrides: Partial<AgentUsageBucket> & Pick<AgentUsageBucket, 'start' | 'provider' | 'model'>): AgentUsageBucket {
   return {
@@ -47,23 +43,4 @@ export function usageSummary(overrides: Partial<AgentUsageSummary> = {}): AgentU
 
 export function limitsReport(providers: AgentLimitsReport['providers']): AgentLimitsReport {
   return { checkedAt: '2026-12-14T15:28:00.000Z', providers }
-}
-
-function load(name: string): Record<string, string> {
-  return JSON.parse(readFileSync(resolve(process.cwd(), `../../packages/i18n/src/locales/en-US/${name}.json`), 'utf8')) as Record<string, string>
-}
-
-const english = { ...load('usage'), ...load('common'), ...load('navigation') }
-
-function fill(text: string, options: JsonObject): string {
-  return text.replace(/{{(\w+)}}/g, (_match, name: string) => String(options[name] ?? `{{${name}}}`))
-}
-
-/** Makes `useTranslation` return the real English Usage strings, with plurals and interpolation. */
-export function spyOnUsageTranslation(): void {
-  spyOnTranslation((key, options: JsonObject = {}) => {
-    const pluralForm = options.count === 1 ? 'one' : 'other'
-    const plural = typeof options.count === 'number' ? english[`${key}_${pluralForm}`] : undefined
-    return fill(plural ?? english[key] ?? key, options)
-  })
 }

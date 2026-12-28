@@ -1,16 +1,8 @@
 import type { JsonInputObject, JsonObject } from "../../shared/json";
 import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
+import type { OAuthCallbackPayload } from '../error-sources/desktop-oauth-callback'
 import { createAgentUsagePreloadBridge } from '../agent-usage/create-agent-usage-preload-bridge'
 const ELECTRON_TRPC_CHANNEL = 'electron-trpc'
-
-type OAuthCallbackPayload = {
-  url: string
-  code: string | null
-  state: string | null
-  valid: boolean
-  error?: string
-  receivedAt: string
-}
 
 type NativeDialogFilter = {
   name: string

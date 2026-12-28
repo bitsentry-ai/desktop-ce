@@ -49,6 +49,27 @@ describe("incident message persistence", () => {
     expect(result.current.messagesMap["incident-1"]?.map((message) => message.id)).toEqual(["previous", "failed"]);
   });
 
+  it("loads older messages page by page until the first one", async () => {
+    const page = (id: string, before: number | null) => ({ messages: [{ ...previous, id }], before });
+    const pages = new Map([[undefined, page("third", 2)], [2, page("second", 1)], [1, page("first", null)]]);
+    Object.defineProperty(window, "bitsentry", { configurable: true, value: { incidents: {
+      list: async () => [{ id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", state: "FAILED", lastMessagePreview: null }],
+      getThreadMessages: async (_id: string, before?: number) => pages.get(before),
+      saveThread: async () => undefined,
+    } } });
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    stopSessions = installIncidentSessions(createAgentServicePort(), client);
+    const { result } = renderHook(() => useIncidentPersistence("incident-1"), { wrapper });
+    const ids = () => result.current.messagesMap["incident-1"]?.map((message) => message.id);
+    await waitFor(() => { expect(ids()).toEqual(["third"]); });
+
+    act(() => { result.current.loadOlderMessages("incident-1"); });
+    await waitFor(() => { expect(ids()).toEqual(["second", "third"]); });
+    act(() => { result.current.loadOlderMessages("incident-1"); });
+    await waitFor(() => { expect(ids()).toEqual(["first", "second", "third"]); });
+  });
+
   it("saves a changed session id to the desktop store", async () => {
     let stored = { id: "incident-1", title: "Disk alert", createdAt: "2026-11-17T00:00:00.000Z", prompt: "", state: "IDLE", lastMessagePreview: null };
     Object.defineProperty(window, "bitsentry", { configurable: true, value: { incidents: {

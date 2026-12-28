@@ -62,11 +62,8 @@ import {
   resolveIncidentTitle,
   sendIncidentAgentMessage,
 } from "./incidentAgentRequest";
-import {
-  EditableTitle,
-  PageShell,
-  StatusPill,
-} from "./IncidentChrome";
+import { EditableTitle } from "./EditableTitle";
+import { PageShell, StatusPill } from "./IncidentChrome";
 import { shortRelativeTime } from "../../page/short-relative-time";
 import {
   captureIncidentException,
@@ -349,6 +346,12 @@ export default function IncidentsPage({
     setComposerImages(images);
   };
 
+  const llmSelection = (providerKey: ModelCatalogProviderKey): IncidentLlmSelection => ({
+    providerKey,
+    model: selectedModelId,
+    ...(selectedModelCapability?.supportsThinking === true && { thinkingEnabled }),
+  });
+
   /**
    * Sends the composer text, or `intakeText`: an answer to a customer report question, which leaves the engineer's
    * own draft and attachments in the composer.
@@ -374,9 +377,7 @@ export default function IncidentsPage({
     setComposerUnlessIntake(activeId, fromIntake, "", []);
 
     // Persist provider, model, and access level for this thread.
-    if (selectedProviderKey !== null) {
-      saveProviderLock(activeId, selectedProviderKey, selectedModelId, options?.accessLevel ?? selectedAccessLevel);
-    }
+    saveProviderLock(activeId, selectedProviderKey, selectedModelId, options?.accessLevel ?? selectedAccessLevel);
 
     // The preview follows the user's prompt now, and the agent's reply once the turn settles.
     useIncidentListStore.getState().patch(activeId, {
@@ -386,13 +387,7 @@ export default function IncidentsPage({
       ...(preview !== null && { lastMessagePreview: preview }),
     });
 
-    const llm: IncidentLlmSelection = {
-      providerKey: selectedProviderKey,
-      model: selectedModelId,
-    };
-    if (selectedModelCapability?.supportsThinking === true) {
-      llm.thinkingEnabled = thinkingEnabled;
-    }
+    const llm = llmSelection(selectedProviderKey);
     const sendInput = {
       continueSession: shouldContinueSession,
       text,
@@ -497,13 +492,7 @@ export default function IncidentsPage({
     const outgoingImages = composerImages;
     const delivery = options?.delivery ?? "queue";
     setComposerUnlessIntake(incidentId, false, "", []);
-    const llm: IncidentLlmSelection = {
-      providerKey: selectedProviderKey,
-      model: selectedModelId,
-    };
-    if (selectedModelCapability?.supportsThinking === true) {
-      llm.thinkingEnabled = thinkingEnabled;
-    }
+    const llm = llmSelection(selectedProviderKey);
     // Lives outside the try so the React Compiler can lower its conditionals.
     const handleQueueFailure = (err: unknown) => {
       // Nothing was queued: give the engineer their message back.

@@ -356,20 +356,7 @@ describe('runbook restart recovery', () => {
   it('commits a terminal snapshot and journal when persisted dates hydrate as Date values', async () => {
     const db = new EventJournalDatabase()
     const store = new SqliteRunbookResultStore(db)
-    const completed = {
-      ...makeRunningSnapshot(),
-      status: 'completed' as const,
-      completedAt: '2026-07-13T00:02:00.000Z',
-      completionReason: 'success' as const,
-      snapshotVersion: 5,
-      steps: [{
-        ...makeRunningSnapshot().steps[0],
-        status: 'completed' as const,
-        completedAt: '2026-07-13T00:02:00.000Z',
-        input: { command: 'journalctl --since today' },
-        output: 'found 3 entries',
-      }],
-    }
+    const completed = makeCompletedSnapshot()
 
     await expect(store.applyExecutionSnapshotEvent('result-1', {
       eventId: 'step-1-completed',
@@ -411,7 +398,7 @@ describe('runbook restart recovery', () => {
       completedAt: '2026-07-13T00:02:00.000Z',
     })
     expect(Date.parse(db.row.updatedAt)).toBeGreaterThan(
-      Date.parse(completed.completedAt),
+      Date.parse('2026-07-13T00:02:00.000Z'),
     )
     const refreshed = await store.getExecutionSnapshotByResultId('result-1')
     expect(refreshed?.steps[0]).toMatchObject({

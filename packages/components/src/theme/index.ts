@@ -1,5 +1,5 @@
 export { toggleTheme, ThemeProvider } from "./ThemeProvider";
-export { useOptionalTheme, useTheme } from "./useTheme";
+export { useTheme } from "./useTheme";
 export type {
   Theme,
   ThemeContextType,

@@ -19,6 +19,7 @@ import {
   type DesktopPluginExecutionResult,
   type DesktopPluginPersistedDataSourceSetup,
 } from "@bitsentry-ce/core/features/plugins";
+import { createProviderAction } from "./helpers/errorSourceFixtures";
 
 class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   readonly executeActionMock =
@@ -151,18 +152,6 @@ function buildPostHogAuth(
   }
 
   return auth;
-}
-
-function createProviderAction(
-  id: string,
-): DesktopPluginDescriptor["actions"][number] {
-  return {
-    id,
-    title: id,
-    description: `${id} action.`,
-    riskLevel: "read",
-    fields: [],
-  };
 }
 
 const posthogOauthConfig: OAuthProviderConfig = {
@@ -733,7 +722,7 @@ describe("desktop error source handlers", () => {
       accessToken: "existing-access-token",
       refreshToken: "new-refresh-token",
     });
-    expect(rows.get("source-1")?.refreshTokenRef).toBeNull();
+    expect(rows.get("source-1")).toMatchObject({ accessTokenRef: null, refreshTokenRef: null });
     expect(JSON.stringify(rows.get("source-1"))).not.toContain("new-refresh-token");
   });
 
@@ -838,6 +827,63 @@ describe("desktop error source handlers", () => {
       oauthClientId: "client-id",
       projectIds: ["999"],
     });
+  });
+
+  it("keeps the OAuth client secret out of SQLite", async () => {
+    vi.useFakeTimers();
+    const runtime = new TestPluginRuntimeService([
+      createPostHogPluginDescriptor(),
+    ]);
+    runtime.executeActionMock.mockResolvedValue({
+      pluginId: "posthog",
+      actionId: "exchange_code_for_token",
+      ok: true,
+      status: 200,
+      summary: "Exchanged OAuth code.",
+      data: { accessToken: "phx-oauth-token", refreshToken: "phr-oauth-refresh-token" },
+    });
+    const { db, rows } = createTestDb();
+    const { credentials, store } = createCredentialsStore();
+    const handlers = createDesktopErrorSourcesHandlers(db, {
+      OauthManagerService: createDesktopOauthManagerBindings().OauthManagerService,
+      pluginRuntime: runtime,
+      credentialsStore: store,
+    });
+
+    await handlers["errorSources:completeOAuth"]?.({
+      pluginId: "posthog",
+      sourceType: "posthog",
+      code: "code-1",
+      state: "state-1",
+      clientId: "client-id",
+      clientSecret: "own-app-secret",
+      name: "OAuth PostHog",
+      setupValues: { projectIds: ["999"] },
+    });
+
+    const row = rowNamed(rows, "OAuth PostHog");
+    expect(JSON.parse(String(row?.configuration))).toEqual({ oauthClientId: "client-id", projectIds: ["999"] });
+    expect(credentials.get(String(row?.id))).toEqual({
+      accessToken: "phx-oauth-token",
+      refreshToken: "phr-oauth-refresh-token",
+      clientSecret: "own-app-secret",
+    });
+
+    await handlers["errorSources:update"]?.({ id: String(row?.id), configuration: { oauthClientSecret: "rotated-secret" } });
+
+    expect(JSON.stringify(rows.get(String(row?.id)))).not.toContain("rotated-secret");
+    expect(credentials.get(String(row?.id))).toEqual({
+      accessToken: "phx-oauth-token",
+      refreshToken: "phr-oauth-refresh-token",
+      clientSecret: "rotated-secret",
+    });
+
+    vi.spyOn(db.errorSource, "update").mockRejectedValueOnce(new Error("database is locked"));
+    await expect(handlers["errorSources:update"]?.({
+      id: String(row?.id),
+      configuration: { oauthClientId: "other-client", oauthClientSecret: "other-secret" },
+    })).rejects.toThrow("database is locked");
+    expect(credentials.get(String(row?.id))?.clientSecret).toBe("rotated-secret");
   });
 
   it("persists custom plugin-owned configuration fields declared in setup metadata", async () => {

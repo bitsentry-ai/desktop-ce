@@ -63,6 +63,13 @@ function runbookRow(id: string, row: DbRow = {}): DbRow {
   };
 }
 
+function createImportHandlers(db: DbClient) {
+  return createRunbookHandlers(db, {
+    executionService: {} as never,
+    globalVariablesService: { list: async () => [] } as never,
+  });
+}
+
 async function storeRunbook(db: DbClient, runbook: DbRow, actions: DbRow[] = []): Promise<void> {
   await db.runbook.create({ data: runbook });
   for (const action of actions) {
@@ -731,18 +738,7 @@ describe("Runbook import handlers", () => {
   });
 
   it("imports antigravity CLI provider actions through the handler", async () => {
-    const db = await createDb();
-    const executionService = {};
-    const globalVariablesService = {
-      list: vi.fn(async () => []),
-    };
-    const handlers = createRunbookHandlers(
-      db,
-      {
-        executionService: executionService as never,
-        globalVariablesService: globalVariablesService as never,
-      },
-    );
+    const handlers = createImportHandlers(await createDb());
 
     await expect(
       handlers["runbooks:import"]({
@@ -775,18 +771,7 @@ describe("Runbook import handlers", () => {
   });
 
   it("still imports retired cursor actions so old exports keep loading", async () => {
-    const db = await createDb();
-    const executionService = {};
-    const globalVariablesService = {
-      list: vi.fn(async () => []),
-    };
-    const handlers = createRunbookHandlers(
-      db,
-      {
-        executionService: executionService as never,
-        globalVariablesService: globalVariablesService as never,
-      },
-    );
+    const handlers = createImportHandlers(await createDb());
 
     await expect(
       handlers["runbooks:import"]({

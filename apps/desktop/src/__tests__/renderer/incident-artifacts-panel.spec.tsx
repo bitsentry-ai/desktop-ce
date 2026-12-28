@@ -13,7 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spyOnEnglishTranslation } from '../helpers/spyOnEnglishTranslation'
 
-spyOnEnglishTranslation()
+spyOnEnglishTranslation('common', 'incidents')
 
 import IncidentArtifactsDrawer from '@bitsentry-ce/components/investigation/IncidentArtifactsDrawer'
 import { useIncidentArtifactsData } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'

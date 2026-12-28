@@ -1,10 +1,11 @@
 import type { JsonObject } from "@bitsentry-ce/core/shared/json";
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   refreshSourceAccessToken,
   type DesktopOAuthSource,
 } from '@bitsentry-ce/core/features/error-sources/refresh-source-access-token'
+import type { ErrorSourceCredentials, ErrorSourceCredentialsStore } from '@bitsentry-ce/core/features/error-sources/resolve-error-source-credentials'
 import {
   DesktopPluginRuntimeService,
   type DesktopPluginDescriptor,
@@ -98,6 +99,10 @@ function storeOf(source: DesktopOAuthSource) {
   }
 }
 
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
 describe('refreshSourceAccessToken', () => {
   it('uses stored OAuth tokens directly before deciding whether to refresh', async () => {
     const source = expiredSource({
@@ -159,6 +164,64 @@ describe('refreshSourceAccessToken', () => {
     })
   })
 
+  it('refreshes with the client secret from the credentials store and keeps it there', async () => {
+    const { runtime, received } = createOAuthPluginRuntime({
+      pluginId: 'posthog',
+      sourceType: 'posthog',
+      oauth: { envClientIdName: 'POSTHOG_CLIENT_ID', envClientSecretName: 'POSTHOG_CLIENT_SECRET', publicClient: false },
+      refreshResult: { accessToken: 'new-access', refreshToken: 'new-refresh' },
+    })
+    const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { pluginId: 'posthog' } })
+    let stored: ErrorSourceCredentials = { accessToken: 'stale', refreshToken: 'stored-refresh-token', clientSecret: 'own-app-secret' }
+    const credentialsStore: ErrorSourceCredentialsStore = {
+      get: () => Promise.resolve(stored),
+      set: (_id, next) => { stored = next; return Promise.resolve() },
+      clear: () => Promise.resolve(),
+    }
+
+    await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
+
+    expect(received[0]?.input).toMatchObject({ clientSecret: 'own-app-secret' })
+    expect(stored).toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'own-app-secret' })
+  })
+
+  it('keeps what the user changed before or while the provider answers', async () => {
+    const { runtime, received } = createOAuthPluginRuntime({
+      pluginId: 'posthog',
+      sourceType: 'posthog',
+      oauth: { envClientIdName: 'POSTHOG_CLIENT_ID', envClientSecretName: 'POSTHOG_CLIENT_SECRET', publicClient: false },
+      refreshResult: { accessToken: 'new-access', refreshToken: 'new-refresh' },
+    })
+    const login = { accessToken: 'stale', refreshToken: 'stored-refresh-token', clientSecret: 'old-secret' }
+    const refreshWhileUserSaves = async (saved: ErrorSourceCredentials, when: 'before' | 'during' = 'during') => {
+      const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { pluginId: 'posthog' } })
+      let stored: ErrorSourceCredentials = when === 'before' ? saved : login
+      const credentialsStore: ErrorSourceCredentialsStore = {
+        get: () => Promise.resolve(stored),
+        set: (_id, next) => { stored = next; return Promise.resolve() },
+        clear: () => Promise.resolve(),
+      }
+      const execute = runtime.executeAction.bind(runtime)
+      vi.spyOn(runtime, 'executeAction').mockImplementation((request) => { stored = saved; return execute(request) })
+      const token = await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
+        .catch((error: unknown) => String(error))
+      vi.restoreAllMocks()
+      return { stored, token }
+    }
+
+    expect(await refreshWhileUserSaves({ ...login, clientSecret: 'rotated-secret' }))
+      .toEqual({ stored: { accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'rotated-secret' }, token: 'new-access' })
+    const reconnected = { accessToken: 'reconnected', refreshToken: null }
+    const deleted = { accessToken: null, refreshToken: null }
+    const failed: unknown = expect.stringContaining('changed or removed')
+    expect(await refreshWhileUserSaves(reconnected)).toEqual({ stored: reconnected, token: 'reconnected' })
+    expect(await refreshWhileUserSaves(deleted)).toEqual({ stored: deleted, token: failed })
+    expect(await refreshWhileUserSaves(reconnected, 'before')).toEqual({ stored: reconnected, token: 'reconnected' })
+    expect(await refreshWhileUserSaves(deleted, 'before')).toEqual({ stored: deleted, token: failed })
+    // A login that changed before the refresh started never reaches the provider.
+    expect(received).toHaveLength(3)
+  })
+
   it('does not fall back to host-owned OAuth refresh config', async () => {
     const { runtime, received } = createOAuthPluginRuntime({
       pluginId: 'posthog',
@@ -177,63 +240,48 @@ describe('refreshSourceAccessToken', () => {
   })
 
   it('uses plugin-specific OAuth refresh env names for vendor PostHog sources', async () => {
-    const originalClientId = process.env.VENDOR_POSTHOG_OAUTH_CLIENT_ID
-    const originalClientSecret = process.env.VENDOR_POSTHOG_OAUTH_CLIENT_SECRET
-    process.env.VENDOR_POSTHOG_OAUTH_CLIENT_ID = 'vendor-client-id'
-    process.env.VENDOR_POSTHOG_OAUTH_CLIENT_SECRET = 'vendor-client-secret'
+    vi.stubEnv('VENDOR_POSTHOG_OAUTH_CLIENT_ID', 'vendor-client-id')
+    vi.stubEnv('VENDOR_POSTHOG_OAUTH_CLIENT_SECRET', 'vendor-client-secret')
 
-    try {
-      const { runtime, received } = createOAuthPluginRuntime({
-        pluginId: 'vendor-posthog',
-        sourceType: 'posthog',
-        oauth: {
-          envClientIdName: 'VENDOR_POSTHOG_OAUTH_CLIENT_ID',
-          envClientSecretName: 'VENDOR_POSTHOG_OAUTH_CLIENT_SECRET',
-          publicClient: false,
-        },
-        refreshResult: {
-          accessToken: 'refreshed-access-token',
-          refreshToken: 'refreshed-refresh-token',
-          expiresIn: 3600,
-          scope: 'projects:read vendor:events',
-        },
-      })
-      const source = expiredSource({
-        accessTokenRef: '',
-        refreshTokenRef: 'refresh-token-1',
-        grantedScopes: ['projects:read'],
-        additionalMetadata: { pluginId: 'vendor-posthog' },
-      })
+    const { runtime, received } = createOAuthPluginRuntime({
+      pluginId: 'vendor-posthog',
+      sourceType: 'posthog',
+      oauth: {
+        envClientIdName: 'VENDOR_POSTHOG_OAUTH_CLIENT_ID',
+        envClientSecretName: 'VENDOR_POSTHOG_OAUTH_CLIENT_SECRET',
+        publicClient: false,
+      },
+      refreshResult: {
+        accessToken: 'refreshed-access-token',
+        refreshToken: 'refreshed-refresh-token',
+        expiresIn: 3600,
+        scope: 'projects:read vendor:events',
+      },
+    })
+    const source = expiredSource({
+      accessTokenRef: '',
+      refreshTokenRef: 'refresh-token-1',
+      grantedScopes: ['projects:read'],
+      additionalMetadata: { pluginId: 'vendor-posthog' },
+    })
 
-      await expect(
-        refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
-      ).resolves.toBe('refreshed-access-token')
+    await expect(
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
+    ).resolves.toBe('refreshed-access-token')
 
-      expect(received).toMatchObject([
-        {
-          input: {
-            clientId: 'vendor-client-id',
-            clientSecret: 'vendor-client-secret',
-            refreshToken: 'refresh-token-1',
-          },
+    expect(received).toMatchObject([
+      {
+        input: {
+          clientId: 'vendor-client-id',
+          clientSecret: 'vendor-client-secret',
+          refreshToken: 'refresh-token-1',
         },
-      ])
-      expect(source).toMatchObject({
-        accessTokenRef: 'refreshed-access-token',
-        refreshTokenRef: 'refreshed-refresh-token',
-        grantedScopes: ['projects:read', 'vendor:events'],
-      })
-    } finally {
-      if (originalClientId == null) {
-        delete process.env.VENDOR_POSTHOG_OAUTH_CLIENT_ID
-      } else {
-        process.env.VENDOR_POSTHOG_OAUTH_CLIENT_ID = originalClientId
-      }
-      if (originalClientSecret == null) {
-        delete process.env.VENDOR_POSTHOG_OAUTH_CLIENT_SECRET
-      } else {
-        process.env.VENDOR_POSTHOG_OAUTH_CLIENT_SECRET = originalClientSecret
-      }
-    }
+      },
+    ])
+    expect(source).toMatchObject({
+      accessTokenRef: 'refreshed-access-token',
+      refreshTokenRef: 'refreshed-refresh-token',
+      grantedScopes: ['projects:read', 'vendor:events'],
+    })
   })
 })

@@ -2,7 +2,14 @@ import { mkdtemp } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import type { CliJson } from './cli-test-helpers.js'
-import { createCliTestContext, removeTempDirWithRetry } from './cli-test-helpers.js'
+import {
+  asCliJson,
+  cancelDetachedExecution,
+  createCliTestContext,
+  getStepRecords,
+  getStringField,
+  removeTempDirWithRetry,
+} from './cli-test-helpers.js'
 
 type CliTestContext = ReturnType<typeof createCliTestContext>
 
@@ -12,23 +19,6 @@ interface StartedExecution {
   executionId: string
 }
 
-function asCliJson(value: unknown, context: string): CliJson {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(`${context} did not return an object`)
-  }
-
-  return value as CliJson
-}
-
-function getStringField(value: CliJson, key: string): string {
-  const field = value[key]
-  if (typeof field !== 'string') {
-    return ''
-  }
-
-  return field
-}
-
 function formatStringField(value: CliJson, key: string, fallback: string): string {
   const field = getStringField(value, key)
   if (field === '') {
@@ -36,20 +26,6 @@ function formatStringField(value: CliJson, key: string, fallback: string): strin
   }
 
   return field
-}
-
-function getStepRecords(execution: CliJson): CliJson[] {
-  const { steps } = execution
-  if (!Array.isArray(steps)) {
-    return []
-  }
-
-  return steps.filter(
-    (step): step is CliJson =>
-      step !== null &&
-      typeof step === 'object' &&
-      !Array.isArray(step),
-  )
 }
 
 function getStepString(steps: CliJson[], key: string): string {
@@ -201,60 +177,6 @@ function assertUniqueExecutionIds(startedExecutions: StartedExecution[]): void {
   }
 }
 
-async function cancelExecution(
-  context: CliTestContext,
-  userDataDir: string,
-  execution: StartedExecution,
-): Promise<void> {
-  let cancellationResult: unknown
-  let cancellationError: unknown
-  try {
-    cancellationResult = await context.runCliJson(userDataDir, [
-      'runbooks',
-      'cancel',
-      '--execution-id',
-      execution.executionId,
-    ])
-  } catch (error) {
-    cancellationError = error
-  }
-  if (cancellationError === undefined) {
-    let cancellationPayload: CliJson | null = null
-    if (
-      cancellationResult !== null &&
-      typeof cancellationResult === 'object' &&
-      !Array.isArray(cancellationResult)
-    ) {
-      cancellationPayload = cancellationResult as CliJson
-    }
-    if (
-      cancellationPayload === null ||
-      cancellationPayload.executionId !== execution.executionId
-    ) {
-      throw new Error('Detached cancellation response did not include the expected execution id')
-    }
-  } else if (
-    cancellationError instanceof Error &&
-    cancellationError.message.includes(
-      `Cancellation was recorded for runbook execution '${execution.executionId}', but no live execution session is available`,
-    )
-  ) {
-    // Detached cancellation can persist the request from a separate process;
-    // the worker will observe it and finalize the execution asynchronously.
-  } else if (
-    cancellationError instanceof Error &&
-    cancellationError.message.includes(
-      `Runbook execution '${execution.executionId}' is no longer cancellable`,
-    )
-  ) {
-    // The execution may finish between start and cancel on slower CI hosts.
-  } else {
-    throw new Error(
-      `Detached cancellation failed unexpectedly: ${String(cancellationError)}`,
-    )
-  }
-}
-
 async function assertParallelExecutionsCompleted(
   context: CliTestContext,
   userDataDir: string,
@@ -362,7 +284,7 @@ export async function runCliStressTest(desktopDir: string): Promise<void> {
       'cancelled',
       60_000,
     )
-    await cancelExecution(context, userDataDir, cancellableExecution)
+    await cancelDetachedExecution(context, userDataDir, cancellableExecution.executionId)
     await assertParallelExecutionsCompleted(context, userDataDir, startedExecutions)
     await assertCancelledExecution(context, userDataDir, cancellableExecution.executionId)
     await assertExportDeleteAndCleanup(context, userDataDir, tempRoot, runbookId)

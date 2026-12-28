@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { RunbookExecutionService } from '../src/features/runbooks/desktop-runbook-execution.service'
 import type { RunbookActionRecord } from '../src/features/runbooks/desktop-runbook.types'
+import { createResultStore } from './support/runbook-execution-harness'
 
 const SECRET = 'Qz7-first-half-Xw9-second-tail'
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 300) })
@@ -17,17 +18,10 @@ async function runStep(action: Partial<RunbookActionRecord>, localAi?: unknown) 
     revisionNumber: 1,
     actions: [{ id: 'step', title: 'Step', parameters: [{ id: 'p', key: 'token', secure: true }], ...action }],
   }
-  const resultStore = {
-    createRunbookResultSession: async () => {},
-    applyExecutionSnapshotEvent: async () => 'accepted',
-    completeExecutionControl: async () => {},
-    touchExecutionHeartbeat: async () => {},
-    isExecutionCancellationRequested: async () => false,
-  }
   const service = new RunbookExecutionService(
     { getRunbookOrThrow: async () => runbook } as never,
     { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
-    {} as never, {} as never, resultStore as never, () => null, { edition: 'ce' }, localAi as never, {} as never,
+    {} as never, {} as never, createResultStore(), () => null, { edition: 'ce' }, localAi as never, {} as never,
   )
   const finished = new Promise<string | undefined>((resolve) => {
     service.subscribe(({ execution }) => {

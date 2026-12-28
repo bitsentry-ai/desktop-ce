@@ -21,38 +21,22 @@ const t = initTRPC.create({
   }),
 });
 
-function createDesktopQueryProcedure(
+function createDesktopProcedure(
   dispatcher: DesktopIpcDispatchLike,
   channel: DesktopRpcChannel,
 ) {
-  return t.procedure.input(z.unknown()).query(async ({ input }) => {
-    return dispatcher.dispatch(channel, input);
-  });
+  const procedure = t.procedure.input(z.unknown());
+  const dispatch = async ({ input }: { input: unknown }) =>
+    dispatcher.dispatch(channel, input);
+  if (isDesktopQueryChannel(channel)) return procedure.query(dispatch);
+  return procedure.mutation(dispatch);
 }
-
-function createDesktopMutationProcedure(
-  dispatcher: DesktopIpcDispatchLike,
-  channel: DesktopRpcChannel,
-) {
-  return t.procedure.input(z.unknown()).mutation(async ({ input }) => {
-    return dispatcher.dispatch(channel, input);
-  });
-}
-
-type DesktopProcedure =
-  | ReturnType<typeof createDesktopQueryProcedure>
-  | ReturnType<typeof createDesktopMutationProcedure>;
 
 export function createDesktopTrpcRouter(dispatcher: DesktopIpcDispatchLike) {
-  const procedures: Record<string, DesktopProcedure> = {};
+  const procedures: Record<string, ReturnType<typeof createDesktopProcedure>> = {};
 
   for (const channel of DESKTOP_RPC_CHANNELS) {
-    const path = desktopChannelToTrpcPath(channel);
-    if (isDesktopQueryChannel(channel)) {
-      procedures[path] = createDesktopQueryProcedure(dispatcher, channel);
-    } else {
-      procedures[path] = createDesktopMutationProcedure(dispatcher, channel);
-    }
+    procedures[desktopChannelToTrpcPath(channel)] = createDesktopProcedure(dispatcher, channel);
   }
 
   return t.router(procedures);

@@ -2,7 +2,7 @@ import type { JsonObject } from "./json.types.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { closePooledProcesses, createCodingAgentsProcessEnv, getAgentProcessRuntime, redactError, redactStderrSecrets } from "@bitsentry-ce/agent-providers/process";
 import { BinaryProbeCache, createCommandInvocation, resolveOpenCodeWindowsBinary } from "@bitsentry-ce/agent-providers/probe";
-import { asRecord } from "@bitsentry-ce/agent-providers";
+import { asRecord, type ProviderDebugRecorder } from "@bitsentry-ce/agent-providers";
 import { CodexAppServerClient, listCodexModels as fetchCodexModels } from "@bitsentry-ce/agent-providers/codex";
 import { getCatalogModelIds } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { HostToolContext } from "@bitsentry-ce/core/features/agent-runtime";
@@ -42,7 +42,6 @@ import {
   executeAntigravity,
   type AntigravityExecutionOptions,
 } from "./antigravity-provider.service.js";
-import type { CodingAgentsDebugRecorder } from "./coding-agents-debug-recorder.js";
 import {
   HostMcpServerService,
   type HostMcpEndpoint,
@@ -78,7 +77,7 @@ export interface CodingAgentsSettingsStore {
   };
 }
 
-export type { CodingAgentsDebugRecorder } from "./coding-agents-debug-recorder.js";
+export type { ProviderDebugRecorder as CodingAgentsDebugRecorder } from "@bitsentry-ce/agent-providers";
 
 export interface CodingAgentsErrorContext {
   provider: string;
@@ -97,7 +96,7 @@ export interface CodingAgentsProviderDependencies {
     options: OpenCodeExecutionOptions,
   ): Promise<LocalAiExecutionResult>;
   reportError(error: unknown, context: CodingAgentsErrorContext): void;
-  debugRecorder?: CodingAgentsDebugRecorder;
+  debugRecorder?: ProviderDebugRecorder;
   executeClaudeCode?: (
     options: ClaudeCodeExecutionOptions,
   ) => Promise<LocalAiExecutionResult>;
@@ -241,6 +240,8 @@ function probeResultsEqual(
 
 export class CodingAgentsProviderService {
   private settings: LocalAiSettings = createDefaultLocalAiSettings();
+  /** True after a failed read: `settings` holds the defaults then, and saving them would replace the stored ones. */
+  private storedSettingsUnread = false;
   private probeCache = new Map<LocalAiProviderKey, CLIProbeResult>();
   private readonly binaryProbeCache = new BinaryProbeCache();
   private readonly hostMcpServer = new HostMcpServerService();
@@ -257,9 +258,20 @@ export class CodingAgentsProviderService {
 
   async loadSettings(): Promise<LocalAiSettings> {
     try {
-      const row = await this.db.setting.findUnique({
-        where: { key: SETTINGS_KEY },
-      });
+      await this.readStoredSettings();
+    } catch (err) {
+      log.warn("[local-ai] Failed to load settings:", err);
+    }
+    return this.settings;
+  }
+
+  private async readStoredSettings(): Promise<void> {
+    this.storedSettingsUnread = true;
+    const row = await this.db.setting.findUnique({
+      where: { key: SETTINGS_KEY },
+    });
+    this.storedSettingsUnread = false;
+    try {
       if (row !== null && typeof row.value === "string") {
         const parsed: unknown = JSON.parse(row.value);
         const parsedRecord = asRecord(parsed);
@@ -281,9 +293,8 @@ export class CodingAgentsProviderService {
         };
       }
     } catch (err) {
-      log.warn("[local-ai] Failed to load settings:", err);
+      log.warn("[local-ai] Stored settings are damaged, using the defaults:", err);
     }
-    return this.settings;
   }
 
   private invalidateModelListCache(provider?: LocalAiProviderKey): void {
@@ -302,14 +313,29 @@ export class CodingAgentsProviderService {
   async saveSettings(
     patch: Partial<LocalAiSettings>,
   ): Promise<LocalAiSettings> {
+    if (this.storedSettingsUnread) {
+      // The patch comes from a screen that showed the defaults, so it would replace saved values that nobody saw.
+      throw new Error("The saved coding agent settings could not be read. Open the settings again before you change them.");
+    }
     const prev = this.settings;
     this.settings = this.mergeSettingsPatch(patch);
     this.clearStaleProbeStates(patch, prev);
-    await this.persistSettings("save settings");
+    try {
+      await this.persistSettings();
+    } catch (err) {
+      this.settings = prev;
+      throw err;
+    }
     return this.settings;
   }
 
   getSettings(): LocalAiSettings {
+    return this.settings;
+  }
+
+  /** The settings for a screen that can save them back, so it never gets the defaults of a failed read. */
+  async getEditableSettings(): Promise<LocalAiSettings> {
+    if (this.storedSettingsUnread) await this.readStoredSettings();
     return this.settings;
   }
 
@@ -485,20 +511,12 @@ export class CodingAgentsProviderService {
     return probe?.status === "ready" || probe?.status === "warning";
   }
 
-  isLocalProvider(providerKey: string): boolean {
-    return PROVIDER_CONFIGS.some((config) => config.provider === providerKey);
-  }
-
-  private async persistSettings(context: string): Promise<void> {
-    try {
-      await this.db.setting.upsert({
-        where: { key: SETTINGS_KEY },
-        create: { key: SETTINGS_KEY, value: JSON.stringify(this.settings) },
-        update: { value: JSON.stringify(this.settings) },
-      });
-    } catch (err) {
-      log.warn(`[local-ai] Failed to ${context}:`, err);
-    }
+  private async persistSettings(): Promise<void> {
+    await this.db.setting.upsert({
+      where: { key: SETTINGS_KEY },
+      create: { key: SETTINGS_KEY, value: JSON.stringify(this.settings) },
+      update: { value: JSON.stringify(this.settings) },
+    });
   }
 
   private async updateProbeState(
@@ -514,7 +532,10 @@ export class CodingAgentsProviderService {
     this.settings[settingsKey].lastProbe = result;
 
     if (forcePersist || changed) {
-      await this.persistSettings("persist probe state");
+      if (this.storedSettingsUnread) return;
+      await this.persistSettings().catch((err: unknown) => {
+        log.warn("[local-ai] Failed to persist probe state:", err);
+      });
     }
   }
 
@@ -576,7 +597,6 @@ export class CodingAgentsProviderService {
     const mcpEndpoint = await this.createHostMcpEndpoint(
       provider,
       probe,
-      accessLevel,
       hostToolContext,
     );
     const promptWithHostInstructions = prependHostSystemInstructions(
@@ -630,7 +650,6 @@ export class CodingAgentsProviderService {
           traitValues,
           mcpEndpoint,
           onDelta,
-          debug: this.dependencies.debugRecorder,
         });
       }
 
@@ -662,7 +681,6 @@ export class CodingAgentsProviderService {
   private async createHostMcpEndpoint(
     provider: LocalAiProviderKey,
     probe: CLIProbeResult,
-    _accessLevel: "auto-accept-edits" | "full-access" | undefined,
     context: HostToolContext | undefined,
   ): Promise<HostMcpEndpoint | undefined> {
     if (provider === "claude_code" || context === undefined) return undefined;

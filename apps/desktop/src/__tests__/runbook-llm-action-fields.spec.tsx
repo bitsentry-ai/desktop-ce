@@ -16,13 +16,11 @@ const modelOptions: LlmModelOption[] = [{
   label: 'GPT-5.6 Terra',
 }]
 
-const actionMeta = ACTION_META
-
 function renderFields(action: RunbookActionRecord, onActionChange = vi.fn()) {
   render(
     <RunbookLlmActionFields
       action={action}
-      actionMeta={actionMeta}
+      actionMeta={ACTION_META}
       llmModelOptions={modelOptions}
       llmProviderHint="Choose a configured model."
       llmProviderLabelsByKey={{ openai: 'OpenAI' }}

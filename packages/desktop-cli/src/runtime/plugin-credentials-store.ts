@@ -10,6 +10,7 @@ import type {
   DesktopPluginStoredAuthStore,
   DesktopPluginStoredAuthValue,
 } from '@bitsentry-ce/core/features/plugins'
+import { isRecord } from '@bitsentry-ce/core/shared/values'
 
 import { getRuntimeUserDataPath } from './runtime-paths'
 
@@ -25,6 +26,7 @@ type PluginCredentialsFile = {
 }
 
 const STORE_VERSION = 1 as const
+const UNUSED_RECORD_MIN_AGE_MS = 60 * 60 * 1000
 
 export interface PluginCredentialCipher {
   format?: 'keyring-v1'
@@ -119,30 +121,6 @@ function normalizeStoredAuthRecord(
   }
 
   return normalized
-}
-
-function removePluginRecord(
-  plugins: Record<string, PluginAuthRecord>,
-  pluginId: string,
-): Record<string, PluginAuthRecord> {
-  const next: Record<string, PluginAuthRecord> = Object.create(null) as Record<
-    string,
-    PluginAuthRecord
-  >
-
-  for (const [key, value] of Object.entries(plugins)) {
-    if (key === pluginId) {
-      continue
-    }
-
-    next[key] = value
-  }
-
-  return next
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 const UNREADABLE_STORE_MESSAGE =
@@ -350,8 +328,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       if (!Object.hasOwn(store.plugins, pluginId)) return {}
       const cipher = this.cipherFactory()
       if (this.migrate(store, cipher)) await writePrivateJsonFile(this.storePath, store, this.renameFile)
-      const record = store.plugins[pluginId]
-      return record === undefined ? {} : this.decode(record, cipher, pluginId)
+      return this.decode(store.plugins[pluginId], cipher, pluginId)
     })
   }
 
@@ -365,7 +342,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       const cipher = this.cipherFactory()
       this.migrate(store, cipher)
       if (Object.keys(normalized).length === 0) {
-        store.plugins = removePluginRecord(store.plugins, pluginId)
+        Reflect.deleteProperty(store.plugins, pluginId)
       } else {
         Object.defineProperty(store.plugins, pluginId, {
           value: this.encrypt(normalized, cipher, pluginId),
@@ -379,13 +356,31 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
     })
   }
 
+  /**
+   * Deletes the records with this prefix that nothing uses. Recent records stay, because another process saves a
+   * credential before it saves the row that uses it.
+   */
+  deleteUnused(prefix: string, findUsed: () => Promise<Set<string>>): Promise<void> {
+    return this.serial(async () => {
+      const store = await readStore(this.storePath)
+      const newest = Date.now() - UNUSED_RECORD_MIN_AGE_MS
+      const candidates = Object.entries(store.plugins).filter(([id, record]) => id.startsWith(prefix) && Date.parse(record.updatedAt) < newest)
+      if (candidates.length === 0) return
+      const used = await findUsed()
+      const unused = new Set(candidates.map(([id]) => id).filter((id) => !used.has(id)))
+      if (unused.size === 0) return
+      store.plugins = Object.fromEntries(Object.entries(store.plugins).filter(([id]) => !unused.has(id)))
+      await writePrivateJsonFile(this.storePath, store, this.renameFile)
+    })
+  }
+
   clear(pluginId: string): Promise<void> {
     return this.serial(async () => {
       const store = await readStore(this.storePath)
       if (!Object.hasOwn(store.plugins, pluginId)) return
       const cipher = this.cipherFactory()
       this.migrate(store, cipher)
-      store.plugins = removePluginRecord(store.plugins, pluginId)
+      Reflect.deleteProperty(store.plugins, pluginId)
       await writePrivateJsonFile(this.storePath, store, this.renameFile)
     })
   }

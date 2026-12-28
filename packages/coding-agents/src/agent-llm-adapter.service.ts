@@ -17,7 +17,6 @@ import {
   agentToolCallSchema,
   type AgentToolCall,
   type AgentToolProtocol,
-  type AgentToolResultEnvelope,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
 import { answerCutError, asRecord } from '@bitsentry-ce/agent-providers'
@@ -67,10 +66,11 @@ export type RawAgentLlmSettingsStore = {
   }
 }
 
-export function createAgentLlmSettingsStore(
+export function createDesktopAgentLlmAdapter(
   store: RawAgentLlmSettingsStore,
-): AgentLlmSettingsStore {
-  return {
+  llmProviderCredentialsStore?: AgentLlmCredentialsStore,
+): AgentLlmAdapterService {
+  const settingsStore: AgentLlmSettingsStore = {
     setting: {
       async findUnique(args) {
         const row = await store.setting.findUnique(args)
@@ -79,13 +79,7 @@ export function createAgentLlmSettingsStore(
       },
     },
   }
-}
-
-export function createDesktopAgentLlmAdapter(
-  store: RawAgentLlmSettingsStore,
-  llmProviderCredentialsStore?: AgentLlmCredentialsStore,
-): AgentLlmAdapterService {
-  return new AgentLlmAdapterService(createAgentLlmSettingsStore(store), llmProviderCredentialsStore)
+  return new AgentLlmAdapterService(settingsStore, llmProviderCredentialsStore)
 }
 
 export type AgentLlmCredentialsStore = {
@@ -140,7 +134,6 @@ export interface ChatMessage {
   content: string | ChatContentPart[]
   toolCallId?: string
   toolCalls?: ToolCall[]
-  toolResult?: AgentToolResultEnvelope
 }
 
 /**
@@ -432,7 +425,6 @@ function createNativeToolCall(value: unknown, providerLabel: string): ToolCall |
 }
 
 interface SseEvent {
-  event?: string
   data: string
 }
 
@@ -492,14 +484,9 @@ type OpenAiResponsesPayload = {
 }
 
 function parseSseEvent(rawEvent: string): SseEvent | null {
-  const dataLines: string[] = []
-  let event: string | undefined
-  for (const line of rawEvent.split('\n')) {
-    if (line.length === 0 || line.startsWith(':')) continue
-    if (line.startsWith('event:')) event = line.slice(6).trim()
-    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
-  }
-  return dataLines.length === 0 ? null : { event, data: dataLines.join('\n') }
+  const dataLines = rawEvent.split('\n').filter((line) => line.startsWith('data:'))
+  if (dataLines.length === 0) return null
+  return { data: dataLines.map((line) => line.slice(5).trimStart()).join('\n') }
 }
 
 async function* iterateSseEvents(stream: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
@@ -739,7 +726,7 @@ function sanitizeGeminiSchema(
     preserveObjectKeys = false,
   ): JsonValue => {
     if (Array.isArray(value)) {
-      return value.map((item) => visit(item, resolvingReferences) ?? null)
+      return value.map((item) => visit(item, resolvingReferences))
     }
 
     if (value === null || typeof value !== 'object') {
@@ -1242,10 +1229,6 @@ export class AgentLlmAdapterService {
     }
   }
 
-  /**
-   * Anthropic chat (Claude).
-   */
-
   private async chatAnthropic(input: ChatWithToolsInput & {
     apiKey: string
     baseUrl: string
@@ -1254,7 +1237,6 @@ export class AgentLlmAdapterService {
     const { messages, tools, signal, apiKey, baseUrl, model } = input
 
     // Anthropic uses a different message format
-    // Filter out system messages and tool result messages
     const systemMessages = messages.filter(m => m.role === 'system')
     const chatMessages = messages.filter(m => m.role !== 'system')
 
@@ -1374,10 +1356,6 @@ export class AgentLlmAdapterService {
     }
   }
 
-  /**
-   * Gemini chat.
-   */
-
   private async chatGemini(input: ChatWithToolsInput & {
     apiKey: string
     baseUrl: string
@@ -1386,7 +1364,7 @@ export class AgentLlmAdapterService {
     const { messages, tools, signal, apiKey, baseUrl, model } = input
 
     // Convert messages to Gemini format
-    const systemInstruction = normalizeTextContent(messages.find(m => m.role === 'system')?.content ?? '')
+    const systemInstruction = messages.filter(m => m.role === 'system').map(m => normalizeTextContent(m.content)).join('\n\n')
 
     const contents = messages
       .filter(m => m.role !== 'system')

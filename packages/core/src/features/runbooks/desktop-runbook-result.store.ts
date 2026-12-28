@@ -1,4 +1,5 @@
 import type { RunbookExecutionRecord, RunbookExecutionSnapshot } from './runbooks.schemas'
+import log from 'electron-log'
 import { z } from 'zod'
 import type { DbRow, FindManyArgs, WhereInput } from '../desktop/desktop-database-client'
 import { isProcessOwnerGone } from '../../shared/process-owner'
@@ -14,6 +15,10 @@ export const RUNBOOK_EXECUTION_INTERRUPTED_MESSAGE =
 export const DEFAULT_RUNBOOK_EXECUTION_HEARTBEAT_GRACE_MS = 60_000
 
 export const parseExecutionSnapshot = parseSharedExecutionSnapshot
+
+function logSkippedRecovery(error: unknown, context: { resultId: string; executionId: string }): void {
+  log.error('[runbooks] Stale-session recovery skipped result', context, error)
+}
 
 function snapshotSessionWhere(resultId: string, snapshot: RunbookExecutionSnapshot) {
   if (isTerminalExecutionStatus(snapshot.status)) {
@@ -139,6 +144,12 @@ function parseRowExecutionSnapshot(row: unknown): RunbookExecutionRecord | null 
   }
 
   return parseExecutionSnapshot(asString(row.executionSnapshotJson))
+}
+
+function parseStoredExecution(row: DbRow | null): { resultId: string; execution: RunbookExecutionRecord } | null {
+  const execution = parseRowExecutionSnapshot(row)
+  const resultId = asString(row?.id)
+  return execution === null || resultId.length === 0 ? null : { resultId, execution }
 }
 
 export interface CreateRunbookResultSessionInput {
@@ -450,17 +461,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
       where: { runbookId, runbookRequestKey: requestKey },
       orderBy: { createdAt: 'asc' },
     })
-    const execution = parseRowExecutionSnapshot(row)
-    if (execution === null || row === null) {
-      return null
-    }
-
-    const resultId = asString(row.id)
-    if (resultId.length === 0) {
-      return null
-    }
-
-    return { resultId, execution }
+    return parseStoredExecution(row)
   }
 
   async getLatestExecutionSnapshotByIncidentThreadId(
@@ -479,17 +480,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
       where: { incidentThreadId },
       orderBy: { startedAt: 'desc', updatedAt: 'desc' },
     })
-    const execution = parseRowExecutionSnapshot(row)
-    if (execution === null || row === null) {
-      return null
-    }
-
-    const resultId = asString(row.id)
-    if (resultId.length === 0) {
-      return null
-    }
-
-    return { resultId, execution }
+    return parseStoredExecution(row)
   }
 
   async touchExecutionHeartbeat(
@@ -582,6 +573,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
     const heartbeatGraceMs =
       options?.heartbeatGraceMs ?? DEFAULT_RUNBOOK_EXECUTION_HEARTBEAT_GRACE_MS
     const staleHeartbeatBefore = Date.now() - heartbeatGraceMs
+    const onRowError = options?.onRowError ?? logSkippedRecovery
 
     for (const row of rows) {
       if (!isRecord(row)) continue
@@ -624,7 +616,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
         })
         updatedCount += 1
       } catch (error) {
-        options?.onRowError?.(error, { resultId, executionId })
+        onRowError(error, { resultId, executionId })
       }
     }
 

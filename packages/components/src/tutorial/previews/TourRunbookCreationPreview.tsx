@@ -1,10 +1,11 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
 import { Check, History, Play, Plus, SquarePen } from "lucide-react";
-import { TourActionTypeGrid, TourField, TourPreviewShell } from "./TourPreviewShell";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
+import { TourActionTypeGrid, TourField } from "./TourPreviewShell";
 
 export default function TourRunbookCreationPreview() {
   return (
-    <TourPreviewShell>
+    <PageShell>
       <div className="flex flex-1 flex-col overflow-hidden">
         <div
           data-tour="runbook-create-header"
@@ -98,6 +99,6 @@ export default function TourRunbookCreationPreview() {
           </div>
         </div>
       </div>
-    </TourPreviewShell>
+    </PageShell>
   );
 }

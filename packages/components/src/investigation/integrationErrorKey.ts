@@ -5,13 +5,10 @@
  */
 const KEY_BY_CODE = {
   INTEGRATION_READ_CANCELLED: "incidents.integrationRecovery.cancelled",
-  INTEGRATION_READ_TIMEOUT: "incidents.integrationRecovery.timeout",
   DESTINATION_NOT_ALLOWED: "incidents.integrationRecovery.destinationBlocked",
   PLUGIN_UNAVAILABLE: "incidents.integrationRecovery.unavailable",
-  CONNECTION_UNAVAILABLE: "incidents.integrationRecovery.unavailable",
   CREDENTIALS_REJECTED: "incidents.integrationRecovery.credentials",
   STALE_RESOURCE: "incidents.integrationRecovery.stale",
-  RESOURCE_NOT_FOUND: "incidents.integrationRecovery.deleted",
 };
 const GENERIC_KEY = "incidents.integrationWrites.error";
 

@@ -128,7 +128,6 @@ export interface AcpPromptUsage {
   cachedInputTokens?: number
   reasoningTokens?: number
   totalTokens?: number
-  contextLimit?: number
 }
 
 export interface AcpPromptResult {

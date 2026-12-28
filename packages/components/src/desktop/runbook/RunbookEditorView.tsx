@@ -30,14 +30,7 @@ import { RunbookEditorHeader } from "./RunbookEditorHeader";
 import { RunbookEmptyState } from "./RunbookEmptyState";
 import { RunbookExpandedActionCard } from "./RunbookExpandedActionCard";
 import { RunbookRunDialog } from "./RunbookRunDialog";
-import type { IdleTimeoutPreset, RuntimeParameterDefinition, TranslationFn } from "./types";
-
-type DesktopDragEndEvent = {
-  canceled?: boolean;
-  operation: {
-    source: unknown;
-  };
-};
+import type { DesktopDragEndEvent, IdleTimeoutPreset, RuntimeParameterDefinition, TranslationFn } from "./types";
 
 // Module scope so every collapsed card gets the same function on every render.
 function renderActionTypeBadge(type: RunbookActionType) {

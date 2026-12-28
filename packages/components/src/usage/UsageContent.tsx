@@ -21,7 +21,7 @@ import { UsageSegmented } from "./UsageSegmented";
 import { UsageSpendSkeleton, UsageSpendView } from "./UsageSpendView";
 import { readUsageUrlState, writeUsageUrlState, type UsageMeasure, type UsageView } from "./usage-url-state";
 import { useNow } from "../hooks/useNow";
-import { AGENT_LIMITS_QUERY_KEY, anyUsageAccessOn, useAgentLimitsQuery, useAgentUsageAccessQuery } from "./agent-usage-queries";
+import { AGENT_LIMITS_QUERY_KEY, anyUsageAccessOn, requireUsage, useAgentLimitsQuery, useAgentUsageAccessQuery } from "./agent-usage-queries";
 
 const MINUTE_MS = 60_000;
 const RANGES = agentUsageRangeSchema.options;
@@ -70,11 +70,6 @@ function useInstalledProviders(accounts: AgentAccountsApi | undefined, enabled: 
       });
     },
   });
-}
-
-function requireUsage(usage: AgentUsageApi | undefined, message: string): AgentUsageApi {
-  if (usage === undefined) throw new Error(message);
-  return usage;
 }
 
 function useUsageData(usage: AgentUsageApi | undefined, accounts: AgentAccountsApi | undefined, view: UsageView, range: AgentUsageRange, timeZone: string) {

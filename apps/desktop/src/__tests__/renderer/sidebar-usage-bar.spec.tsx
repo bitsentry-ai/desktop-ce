@@ -6,9 +6,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentLimitsReport, AgentUsageAccess, AgentUsageApi } from '@bitsentry-ce/core/features/agent-usage'
 import { TooltipProvider } from '@bitsentry-ce/components/ui/tooltip'
-import { limitsReport, spyOnUsageTranslation, usageSummary } from '../helpers/agentUsageFixtures'
+import { limitsReport, usageSummary } from '../helpers/agentUsageFixtures'
+import { spyOnEnglishTranslation } from '../helpers/spyOnEnglishTranslation'
 
-spyOnUsageTranslation()
+spyOnEnglishTranslation('usage', 'common', 'navigation')
 
 import { SidebarUsageBar } from '@bitsentry-ce/components/usage/SidebarUsageBar'
 import { UsageContent } from '@bitsentry-ce/components/usage/UsageContent'

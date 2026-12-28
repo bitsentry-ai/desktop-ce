@@ -74,7 +74,6 @@ import { takesRawValue } from '@bitsentry-ce/core/features/runbooks/runbooks.sch
 import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
 import {
   CUSTOMER_REPORT_INTAKE_PROMPT,
-  createAgentToolResultEnvelope,
   executeHostTool,
   getHostTools,
   isHostToolName,
@@ -351,7 +350,7 @@ function normalizeGetRunbookExecutionArgs(args: JsonObject): JsonObject {
   return normalized
 }
 
-const sshJournalStringFields = new Set(['host', 'username', 'since', 'until', 'cursor', 'sourceId'])
+const sshJournalStringFields = new Set(['host', 'username', 'since', 'until', 'cursor'])
 const sshJournalNumberFields = new Set(['port', 'limit'])
 const sshJournalArrayFields = new Set(['units', 'priorities'])
 const sshJournalBooleanFields = new Set(['follow'])
@@ -422,8 +421,6 @@ interface AgentSession {
   traitValues?: Record<string, string | boolean>
   incidentThreadId?: string
   latestRunbookExecutionId?: string
-  latestRunbookResultId?: string
-  latestRunbookTitle?: string
   latestJournalTimeWindowParameters?: RunbookParameterValues
   currentTurnRunbookExecutionLookups?: Set<string>
   currentTurnStartedRunbookExecutionIds?: Set<string>
@@ -1561,12 +1558,6 @@ function readFirstStringProperty(
   return fallback
 }
 
-/**
- * Agent Runtime Service
- *
- * Manages agentic sessions with tool execution.
- * All execution happens in main process; renderer only receives events.
- */
 function formatVisibleRunbookListEntry(runbook: JsonObject) {
   const title = readFirstStringProperty([runbook], 'title', 'Untitled runbook')
   const actionCount = readNumberProperty(runbook, 'actionCount')
@@ -1602,6 +1593,8 @@ export class AgentRuntimeService {
 
   /** Per incident: the last queue written to the store, and the write in progress. Writes for one incident run in order. */
   private readonly queuePersistence = new Map<string, { signature: string; write: Promise<void> }>()
+  /** Incidents whose stored queue could not be read. Saving their queue now would delete the stored messages. */
+  private readonly unreadQueues = new Set<string>()
 
   /** Starts a run that waits for the engineer's yes, once, or drops it. */
   async decideRunbookRun({ approvalId, approved }: { approvalId: string; approved: boolean }): Promise<void> {
@@ -2390,7 +2383,6 @@ export class AgentRuntimeService {
     let result: ToolResult
     if (
       this.shouldDeferRunbookLookupInBatch(
-        session,
         toolCall,
         context.hasRunbookStartInBatch,
         context.runbookStartCompletedInBatch,
@@ -2523,12 +2515,11 @@ export class AgentRuntimeService {
     }
     // Some providers refuse a later request that has an empty message in its history.
     if (responseContent.trim() !== '' || assistantMessage.toolCalls !== undefined) session.messages.push(assistantMessage)
-    for (const { toolCall, result, modelContext } of observedHostToolCalls) {
+    for (const { toolCall, modelContext } of observedHostToolCalls) {
       session.messages.push({
         role: 'tool',
         content: modelContext,
         toolCallId: toolCall.id,
-        toolResult: createAgentToolResultEnvelope(toolCall, result),
       })
     }
     return toolCalls
@@ -2588,12 +2579,11 @@ export class AgentRuntimeService {
         state.awaitingRunbookSummary = true
       }
     }
-    for (const { toolCall, result, modelContext } of executedToolResults) {
+    for (const { toolCall, modelContext } of executedToolResults) {
       session.messages.push({
         role: 'tool',
         content: modelContext,
         toolCallId: toolCall.id,
-        toolResult: createAgentToolResultEnvelope(toolCall, result),
       })
     }
     if (session.abortController.signal.aborted) {
@@ -2947,25 +2937,40 @@ export class AgentRuntimeService {
     if (store === undefined || incidentThreadId === undefined || incidentThreadId.length === 0) {
       return
     }
-    const queue: StoredAgentQueue = {
+    const readQueue = (): StoredAgentQueue => ({
       held: session.queueHeld,
       messages: [...session.pendingSteers, ...session.queuedFollowUps].map((entry) => ({
         id: entry.id,
         input: entry.input,
         queuedAt: entry.queuedAt,
       })),
-    }
-    const signature = JSON.stringify(queue)
+    })
+    const signature = JSON.stringify(readQueue())
     const previous = this.queuePersistence.get(incidentThreadId)
     if (previous?.signature === signature) {
       return
     }
     const write = (previous?.write ?? Promise.resolve())
-      .then(() => store.save(incidentThreadId, queue))
+      .then(async () => {
+        if (this.unreadQueues.has(incidentThreadId)) await this.recoverUnreadQueue(session, incidentThreadId, store)
+        // Read here, because a recovery that ran before this write has added the stored messages.
+        await store.save(incidentThreadId, readQueue())
+      })
       .catch((error: unknown) => {
         log.warn(`[agent-runtime:${session.id}] Could not save the queue:`, getErrorMessage(error))
       })
     this.queuePersistence.set(incidentThreadId, { signature, write })
+  }
+
+  /** Puts the messages that the first read missed before the new ones, on hold like any stored queue. */
+  private async recoverUnreadQueue(session: AgentSession, incidentThreadId: string, store: AgentQueuePersistence): Promise<void> {
+    const stored = await store.load(incidentThreadId)
+    this.unreadQueues.delete(incidentThreadId)
+    if (stored === null) return
+    const added = session.queuedFollowUps
+    adoptStoredQueue(session, stored)
+    session.queuedFollowUps.push(...added)
+    this.publishQueue(session)
   }
 
   private async loadStoredQueue(incidentThreadId: string | undefined): Promise<StoredAgentQueue | null> {
@@ -2975,8 +2980,11 @@ export class AgentRuntimeService {
     // A write still in progress is newer than what the store holds.
     await this.queuePersistence.get(incidentThreadId)?.write
     try {
-      return await this.queueStore.load(incidentThreadId)
+      const queue = await this.queueStore.load(incidentThreadId)
+      this.unreadQueues.delete(incidentThreadId)
+      return queue
     } catch (error) {
+      this.unreadQueues.add(incidentThreadId)
       log.warn(`[agent-runtime] Could not load the queue for incident ${incidentThreadId}:`, getErrorMessage(error))
       return null
     }
@@ -3855,7 +3863,6 @@ export class AgentRuntimeService {
   }
 
   private shouldDeferRunbookLookupInBatch(
-    _session: AgentSession,
     toolCall: ToolCall,
     hasRunbookStartInBatch: boolean,
     runbookStartCompletedInBatch: boolean,

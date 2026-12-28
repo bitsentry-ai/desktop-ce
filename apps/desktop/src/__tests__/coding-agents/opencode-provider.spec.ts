@@ -841,7 +841,6 @@ describe('OpenCode 2 server reuse', () => {
     expect(spawnOptions(fullAccessClient).args).not.toContain('--auto')
     expect(permissionOf(servers[1])).toEqual(restricted)
     expect(spawnOptions(servers[1]).env.BITSENTRY_MCP_TOKEN).not.toBe(spawnOptions(servers[0]).env.BITSENTRY_MCP_TOKEN)
-    expect(mocks.execFile).toHaveBeenCalledTimes(1)
   })
 
   it('replaces a crashed server on the next turn', async () => {

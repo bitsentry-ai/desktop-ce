@@ -1,6 +1,7 @@
 import type {
   RunbookExecutionRecord,
   RunbookRecord,
+  RunbookTriggerContext,
 } from "./desktop-runbook.types";
 import type {
   RunbookExportArtifactV1,
@@ -8,26 +9,13 @@ import type {
   RunbookImportSummary,
 } from "./export.schemas";
 import type { DesktopPluginRuntimeService } from "../plugins/desktop-plugin-registry";
-import type { ErrorSourceType } from "../error-sources/desktop-error-sources.types";
 
 export interface ExecuteRunbookInput {
   runbookId: string;
   parameterValues?: Record<string, string>;
   incidentThreadId?: string;
   accessLevel?: "auto-accept-edits" | "full-access";
-  triggerContext?: {
-    entrypoint:
-      | "runbooks"
-      | "incident_detail"
-      | "incident_workspace"
-      | "diagnosis";
-    needId?: string;
-    needLabel?: string;
-    sourceId?: string;
-    sourceName?: string;
-    sourceType?: ErrorSourceType;
-    incidentThreadId?: string;
-  };
+  triggerContext?: RunbookTriggerContext;
 }
 
 interface WaitForExecutionOptions {
@@ -204,14 +192,6 @@ async function invokeHandler<T>(
 ): Promise<T> {
   const handler = handlers[channel];
   return (await handler(payload)) as T;
-}
-
-function findDatabasePath(rows: Array<{ path?: string }>): string {
-  const row = rows.find((candidate): boolean => {
-    return candidate.path !== undefined && candidate.path !== "";
-  });
-
-  return row?.path ?? "";
 }
 
 export function createDesktopEditionRunbookRuntimeBindings<
@@ -472,14 +452,6 @@ export class DesktopRunbookRuntimeBase {
     );
   }
 
-  async getRunbook(runbookId: string): Promise<RunbookRecord | null> {
-    return invokeHandler<RunbookRecord | null>(
-      this.dependencies.runbookHandlers,
-      "runbooks:get",
-      { id: runbookId },
-    );
-  }
-
   async deleteRunbook(runbookId: string): Promise<{ ok: true }> {
     return invokeHandler<{ ok: true }>(
       this.dependencies.runbookHandlers,
@@ -561,12 +533,5 @@ export class DesktopRunbookRuntimeBase {
       options,
     );
     return this.getExecution(executionId);
-  }
-
-  async getDatabasePath(): Promise<string> {
-    const rows = await this.dependencies.db.$queryRawUnsafe<
-      Array<{ path?: string }>
-    >("PRAGMA database_list");
-    return findDatabasePath(rows);
   }
 }

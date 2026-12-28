@@ -1,5 +1,5 @@
 import type { JsonInputObject, JsonObject } from '../json.types'
-import { desktopUpdaterStatusSchema, type DesktopCliProbeResult, type DesktopLocalLlmSettings } from "./desktop-api";
+import type { DesktopCliProbeResult, DesktopLocalLlmSettings, DesktopNativeDialogFilter, DesktopUpdaterStatus } from "./desktop-api";
 import { z } from "zod";
 import type { AgentAccountsApi, AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 
@@ -11,13 +11,6 @@ export interface DesktopOAuthCallbackPayload {
   error?: string;
   receivedAt: string;
 }
-
-export interface DesktopNativeDialogFilter {
-  name: string;
-  extensions: string[];
-}
-export type DesktopUpdaterStatus =
-  z.infer<typeof desktopUpdaterStatusSchema>;
 
 export interface DesktopUpdaterStateBase {
   status: DesktopUpdaterStatus;

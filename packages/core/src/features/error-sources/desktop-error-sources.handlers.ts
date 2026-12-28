@@ -3,7 +3,7 @@ import type { JsonInputObject, JsonObject } from "../../shared/json";
 import { randomUUID } from "crypto";
 import log from "electron-log";
 import { z } from "zod";
-import { errorSourceTypeSchema } from "./error-sources.schemas";
+import { errorSourceTypeSchema, logLevelThresholdSchema } from "./error-sources.schemas";
 import { getErrorMessage } from "../../shared/errors";
 import { SqliteErrorSourcesRepositoryAdapter, type ErrorSourceDatabase } from "./desktop-sqlite-error-sources.adapter";
 import { SqliteErrorIssuesRepositoryAdapter, type ErrorIssueDatabase } from "./desktop-sqlite-error-issues.adapter";
@@ -15,7 +15,7 @@ import type {
   ErrorSource,
   ErrorSourceConfiguration,
   ErrorSourceType,
-  LogLevelThreshold,
+  UpdateErrorSourceInput,
 } from "./desktop-error-sources.types";
 import type {
   DesktopPluginDataSourceSetupField,
@@ -39,6 +39,7 @@ import {
   readPluginIssueBatch,
   readSourcePluginId,
 } from "./desktop-error-source-plugin-helpers";
+import { withSourceCredentialsLock } from "./withSourceCredentialsLock";
 
 const INTERRUPTED_SYNC_MESSAGE =
   "Previous sync was interrupted before completion.";
@@ -51,7 +52,7 @@ const createErrorSourcePayloadSchema = z
     setupValues: handlerPayloadSchema.optional(),
     configuration: handlerPayloadSchema.optional(),
     additionalMetadata: handlerPayloadSchema.optional(),
-    logLevelThreshold: z.enum(["error", "warning", "info", "debug"]).optional(),
+    logLevelThreshold: logLevelThresholdSchema.optional(),
     syncEnabled: z.boolean().optional(),
     autoDiagnosisEnabled: z.boolean().optional(),
   })
@@ -64,7 +65,7 @@ const updateErrorSourcePayloadSchema = z
     setupValues: handlerPayloadSchema.optional(),
     configuration: handlerPayloadSchema.optional(),
     additionalMetadata: handlerPayloadSchema.optional(),
-    logLevelThreshold: z.enum(["error", "warning", "info", "debug"]).optional(),
+    logLevelThreshold: logLevelThresholdSchema.optional(),
     syncEnabled: z.boolean().optional(),
     autoDiagnosisEnabled: z.boolean().optional(),
   })
@@ -96,7 +97,7 @@ const completeOAuthPayloadSchema = z
     redirectUri: z.string().optional(),
     name: z.string().optional(),
     additionalMetadata: handlerPayloadSchema.optional(),
-    logLevelThreshold: z.enum(["error", "warning", "info", "debug"]).optional(),
+    logLevelThreshold: logLevelThresholdSchema.optional(),
     syncEnabled: z.boolean().optional(),
     autoDiagnosisEnabled: z.boolean().optional(),
   })
@@ -206,6 +207,15 @@ function readOAuthConfigurationOverrides(
   return overrides;
 }
 
+/** Splits the OAuth client secret from the configuration, which SQLite keeps as plain text. */
+function takeOAuthClientSecret(configuration: ErrorSourceConfiguration) {
+  const { oauthClientSecret, ...rest } = configuration;
+  return {
+    configuration: rest,
+    clientSecret: readOptionalTrimmed(oauthClientSecret),
+  };
+}
+
 function buildPluginOAuthConfiguration(input: {
   persistedSetup: DesktopPluginPersistedDataSourceSetup;
   oauthClientId?: string;
@@ -221,18 +231,6 @@ function buildPluginOAuthConfiguration(input: {
     oauthRedirectUri: input.oauthRedirectUri,
   });
   return configuration;
-}
-
-function toLogLevelThreshold(value: unknown): LogLevelThreshold {
-  let raw = "error";
-  if (typeof value === "string") {
-    raw = value;
-  }
-  const normalized = raw.trim().toLowerCase();
-  if (normalized === "debug") return "debug";
-  if (normalized === "info") return "info";
-  if (normalized === "warning") return "warning";
-  return "error";
 }
 
 function readOptionalTrimmed(value: unknown): string | undefined {
@@ -269,15 +267,6 @@ function readRequiredSourceType(
   return sourceType;
 }
 
-function readPluginId(value: unknown): string | undefined {
-  const normalized = readOptionalTrimmed(value);
-  if (normalized === undefined || normalized.length === 0) {
-    return undefined;
-  }
-
-  return normalized;
-}
-
 function readDelimitedStringArray(value: unknown): string[] {
   if (typeof value === "string") {
     return value
@@ -304,12 +293,7 @@ function readPluginSetupFieldValue(
     return items;
   }
 
-  const normalized = readOptionalTrimmed(rawValue);
-  if (normalized === undefined) {
-    return undefined;
-  }
-
-  return normalized;
+  return readOptionalTrimmed(rawValue);
 }
 
 function pluginSetupFieldConfigurationKeys(
@@ -409,7 +393,7 @@ function mergeErrorSourceAdditionalMetadata(
 }
 
 function toRendererErrorSource(source: ErrorSource) {
-  const pluginId = readPluginId(source.additionalMetadata?.pluginId);
+  const pluginId = readOptionalTrimmed(source.additionalMetadata?.pluginId);
   return {
     id: source.id,
     pluginId,
@@ -578,15 +562,34 @@ function buildTokenMetadataUpdate(
   return { credentialUpdate, tokenMetadataUpdate };
 }
 
-function buildPluginProbeAuth(input: {
-  pluginRuntime: DesktopPluginRuntimeService;
-  pluginId: string;
-  persistedSetup: DesktopPluginPersistedDataSourceSetup;
-}): Promise<JsonInputObject> {
-  return input.pluginRuntime.buildErrorSourceProbeAuth({
-    pluginId: input.pluginId,
-    persistedSetup: input.persistedSetup,
+/** Saves the credentials that an edit changes, and returns the earlier ones, or null when they could not be read. */
+async function replaceSourceCredentials(
+  credentialsStore: ErrorSourceCredentialsStore,
+  sourceId: string,
+  setup: DesktopPluginPersistedDataSourceSetup,
+  clientSecret: string | undefined,
+): Promise<ErrorSourceCredentials | null> {
+  const replacesLogin = setup.accessTokenRef !== undefined;
+  const previous = await credentialsStore.get(sourceId).catch((error: unknown) => {
+    // A new access token is how the user repairs credentials that can no longer be read.
+    if (replacesLogin) return null;
+    throw error;
   });
+  let accessToken = previous?.accessToken ?? null;
+  let refreshToken = previous?.refreshToken ?? null;
+  if (replacesLogin) {
+    accessToken = nullableNonEmptyString(setup.accessTokenRef ?? "");
+    refreshToken = null;
+  }
+  if (setup.refreshTokenRef !== undefined) {
+    refreshToken = nullableNonEmptyString(setup.refreshTokenRef ?? "");
+  }
+  await credentialsStore.set(sourceId, {
+    accessToken,
+    refreshToken,
+    clientSecret: clientSecret ?? previous?.clientSecret,
+  });
+  return previous;
 }
 
 function readPluginIssueCount(data: unknown): number {
@@ -613,10 +616,6 @@ function readConfiguredOrganizationCount(
   configuration: ErrorSourceConfiguration,
 ): number {
   return readOptionalTrimmed(configuration.orgSlug) === undefined ? 0 : 1;
-}
-
-function buildGenericPluginConnectionInput(source: ErrorSource): JsonObject {
-  return buildGenericPluginQueryInput({ source, query: "*", limit: 1 });
 }
 
 function isMissingPluginAuthError(error: unknown): boolean {
@@ -736,8 +735,7 @@ export function createDesktopErrorSourcesHandlers(
       }
 
       try {
-        const auth = await buildPluginProbeAuth({
-          pluginRuntime,
+        const auth = await pluginRuntime.buildErrorSourceProbeAuth({
           pluginId,
           persistedSetup,
         });
@@ -845,7 +843,7 @@ export function createDesktopErrorSourcesHandlers(
         );
       }
 
-      const customPluginConfiguration = {
+      let customPluginConfiguration: ErrorSourceConfiguration = {
           ...persistedSetup.configuration,
           ...readPayloadRecord(payload.configuration),
         };
@@ -856,7 +854,9 @@ export function createDesktopErrorSourcesHandlers(
           refreshToken: persistedSetup.refreshTokenRef ?? null,
         };
         if (credentialsStore !== undefined) {
-          await credentialsStore.set(sourceId, credentials);
+          const { configuration, clientSecret } = takeOAuthClientSecret(customPluginConfiguration);
+          customPluginConfiguration = configuration;
+          await credentialsStore.set(sourceId, { ...credentials, clientSecret });
         }
         try {
           const created = await sourcesRepository.create({
@@ -872,7 +872,7 @@ export function createDesktopErrorSourcesHandlers(
           expiresAt: persistedSetup.expiresAt ?? null,
           grantedScopes: persistedSetup.grantedScopes ?? [],
           configuration: customPluginConfiguration,
-          logLevelThreshold: toLogLevelThreshold(payload.logLevelThreshold),
+          logLevelThreshold: payload.logLevelThreshold ?? "error",
           syncEnabled: payload.syncEnabled !== false,
           autoDiagnosisEnabled: payload.autoDiagnosisEnabled === true,
           });
@@ -924,48 +924,40 @@ export function createDesktopErrorSourcesHandlers(
       });
       const { credentialUpdate, tokenMetadataUpdate } =
         buildTokenMetadataUpdate(persistedSetup);
-
-      if (credentialUpdate && credentialsStore !== undefined) {
-        let existingCredentials: ErrorSourceCredentials = {
-          accessToken: null,
-          refreshToken: null,
-        }
-        if (persistedSetup.accessTokenRef === undefined) {
-          existingCredentials = await credentialsStore.get(existing.id)
-        }
-        let accessToken: string | null
-        if (persistedSetup.accessTokenRef === undefined) {
-          accessToken = existingCredentials.accessToken
-        } else {
-          accessToken = nullableNonEmptyString(persistedSetup.accessTokenRef ?? "")
-        }
-        let refreshToken: string | null = null
-        if (persistedSetup.refreshTokenRef !== undefined) {
-          refreshToken = nullableNonEmptyString(persistedSetup.refreshTokenRef ?? "")
-        }
-        await credentialsStore.set(existing.id, {
-          accessToken,
-          refreshToken,
+      const saveRow = async (
+        changes: Pick<UpdateErrorSourceInput, "accessTokenRef" | "refreshTokenRef" | "configuration">,
+      ) => {
+        const updated = await sourcesRepository.update({
+          id: existing.id,
+          name: readOptionalTrimmed(payload.name),
+          additionalMetadata:
+            readPayloadRecord(payload.additionalMetadata) ?? undefined,
+          ...tokenMetadataUpdate,
+          ...changes,
+          logLevelThreshold: payload.logLevelThreshold,
+          syncEnabled: payload.syncEnabled,
+          autoDiagnosisEnabled: payload.autoDiagnosisEnabled,
         });
-        tokenMetadataUpdate.refreshTokenRef = null;
-      }
+        if (updated === null)
+          throw new Error(`Error source ${payload.id} not found`);
+        return toRendererErrorSource(updated);
+      };
 
-      const updated = await sourcesRepository.update({
-        id: existing.id,
-        name: readOptionalTrimmed(payload.name),
-        additionalMetadata:
-          readPayloadRecord(payload.additionalMetadata) ?? undefined,
-        accessTokenRef:
-          credentialsStore === undefined ? persistedSetup.accessTokenRef : undefined,
-        ...tokenMetadataUpdate,
-        configuration: nextConfiguration,
-        logLevelThreshold: payload.logLevelThreshold,
-        syncEnabled: payload.syncEnabled,
-        autoDiagnosisEnabled: payload.autoDiagnosisEnabled,
+      if (credentialsStore === undefined) {
+        return saveRow({ accessTokenRef: persistedSetup.accessTokenRef, configuration: nextConfiguration });
+      }
+      const { configuration, clientSecret } = takeOAuthClientSecret(nextConfiguration);
+      if (!credentialUpdate && clientSecret === undefined) return saveRow({ configuration });
+      return withSourceCredentialsLock(existing.id, async () => {
+        const previous = await replaceSourceCredentials(credentialsStore, existing.id, persistedSetup, clientSecret);
+        try {
+          return await saveRow({ configuration, accessTokenRef: null, refreshTokenRef: null });
+        } catch (error) {
+          // The row still describes the old login, so the old login must stay with it.
+          if (previous !== null) await credentialsStore.set(existing.id, previous);
+          throw error;
+        }
       });
-      if (updated === null)
-        throw new Error(`Error source ${payload.id} not found`);
-      return toRendererErrorSource(updated);
     },
 
     "errorSources:delete": async (rawPayload: unknown) => {
@@ -975,10 +967,10 @@ export function createDesktopErrorSourcesHandlers(
         return { success: true };
       }
 
-      await sourcesRepository.remove(source.id);
-      if (credentialsStore !== undefined) {
-        await credentialsStore.clear(source.id);
-      }
+      await withSourceCredentialsLock(source.id, async () => {
+        await sourcesRepository.remove(source.id);
+        await credentialsStore?.clear(source.id);
+      });
       return { success: true };
     },
 
@@ -1060,6 +1052,7 @@ export function createDesktopErrorSourcesHandlers(
         redirectUri: oauthRedirectUri,
         baseUrl: oauthBaseUrl,
       });
+      const sourceId = randomUUID();
       try {
         log.info("[error-sources] completeOAuth: token exchange succeeded");
         const accessToken = tokenResult.accessToken.trim();
@@ -1067,17 +1060,19 @@ export function createDesktopErrorSourcesHandlers(
           throw new Error(`Failed to resolve ${sourceType} access token`);
         }
 
-        const configuration = buildPluginOAuthConfiguration({
+        let configuration = buildPluginOAuthConfiguration({
           persistedSetup,
           oauthClientId,
           oauthClientSecret,
           oauthRedirectUri,
         });
-        const sourceId = randomUUID();
         if (credentialsStore !== undefined) {
+          const { clientSecret, configuration: storedConfiguration } = takeOAuthClientSecret(configuration);
+          configuration = storedConfiguration;
           await credentialsStore.set(sourceId, {
             accessToken,
             refreshToken: tokenResult.refreshToken,
+            clientSecret,
           });
         }
         const source = await sourcesRepository.create({
@@ -1097,7 +1092,7 @@ export function createDesktopErrorSourcesHandlers(
           expiresAt: tokenResult.expiresAt,
           grantedScopes: tokenResult.scopes,
           configuration,
-          logLevelThreshold: toLogLevelThreshold(payload.logLevelThreshold),
+          logLevelThreshold: payload.logLevelThreshold ?? "error",
           syncEnabled: payload.syncEnabled !== false,
           autoDiagnosisEnabled: payload.autoDiagnosisEnabled === true,
         });
@@ -1114,6 +1109,9 @@ export function createDesktopErrorSourcesHandlers(
         };
       } catch (error) {
         log.error("[error-sources] completeOAuth:failed", error);
+        await credentialsStore?.clear(sourceId).catch((clearError: unknown) => {
+          log.warn("[error-sources] completeOAuth: could not clear the unused credentials", clearError);
+        });
         throw error;
       }
     },
@@ -1139,7 +1137,7 @@ export function createDesktopErrorSourcesHandlers(
       }
 
       const auth = await buildPluginAuthFromSource(source, pluginRuntime);
-      const input = buildGenericPluginConnectionInput(source);
+      const input = buildGenericPluginQueryInput({ source, query: "*", limit: 1 });
 
       try {
         if (hasErrorSourceProviderAction(plugin, "queryIssues")) {

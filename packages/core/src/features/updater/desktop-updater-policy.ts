@@ -57,17 +57,11 @@ interface ParsedVersion {
 function parseVersion(input: string): ParsedVersion | null {
   const match = SEMVER_PATTERN.exec(input.trim())
   if (match === null) return null
-  let prerelease: string | null = null
-  const prereleaseMatch = match[4]
-  if (prereleaseMatch !== undefined) {
-    prerelease = prereleaseMatch
-  }
-
   return {
     major: Number(match[1]),
     minor: Number(match[2]),
     patch: Number(match[3]),
-    prerelease,
+    prerelease: match[4] ?? null,
   }
 }
 

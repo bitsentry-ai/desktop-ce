@@ -216,9 +216,8 @@ describe('direct integration reads', () => {
       await pluginRuntime.installFromArtifact({ artifactBase64: knowledgePluginArtifact('write', writeMarkerPath) })
       return executeIntegrationAction(...args)
     })
-    const reloadingPluginRuntime = pluginRuntime
     const llmAdapter = readIntegrationTurn()
-    const service = createRuntime(llmAdapter, reloadingPluginRuntime)
+    const service = createRuntime(llmAdapter, pluginRuntime)
 
     const sessionId = await service.start({
       prompt: 'Find the database failover document',

@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, X } from "lucide-react";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
@@ -129,10 +129,6 @@ export function SidebarGroupLabel({ children, count, action }: { children: React
   );
 }
 
-function isPlainNavigationClick(event: MouseEvent<HTMLAnchorElement>): boolean {
-  return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-}
-
 export function SidebarRow({
   to,
   title,
@@ -142,7 +138,6 @@ export function SidebarRow({
   meta,
   hoverAction,
   live,
-  onNavigate,
 }: {
   to: string;
   title: string;
@@ -156,8 +151,6 @@ export function SidebarRow({
   hoverAction?: ReactNode;
   /** Set when `trailing` is a status chip that carries its own color. */
   live?: boolean;
-  /** Runs only for a plain primary-button navigation click the router handles. */
-  onNavigate?: () => void;
 }) {
   const shownTitle = markHiddenCharacters(title);
   return (
@@ -166,7 +159,6 @@ export function SidebarRow({
         to={to}
         title={shownTitle}
         aria-current={active ? "page" : undefined}
-        onClick={(event) => { if (isPlainNavigationClick(event)) onNavigate?.(); }}
         className={cn(
           "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm leading-5 text-muted-foreground transition-colors",
           "hover:bg-[hsl(var(--accent)/0.7)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -223,11 +215,10 @@ export function SidebarHoverButton({ label, onClick, children, tone = "neutral" 
   );
 }
 
-export function SidebarMoreLink({ to, label, onNavigate }: { to: string; label: string; /** Runs only for a plain primary-button navigation click the router handles. */ onNavigate?: () => void }) {
+export function SidebarMoreLink({ to, label }: { to: string; label: string }) {
   return (
     <Link
       to={to}
-      onClick={(event) => { if (isPlainNavigationClick(event)) onNavigate?.(); }}
       className="group/more flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-[hsl(var(--accent)/0.7)] hover:text-foreground"
     >
       <span>{label}</span>
@@ -274,8 +265,7 @@ export function shortAge(value: string | number | Date, locale: string | undefin
   return nowLabel;
 }
 
-/** A compact step count for runbook rows: an icon and the number, with the full phrase for assistive tech. */
-/** A row's count in words ("3 actions"), so it reads without decoding an icon. `count` is kept for callers. */
-export function SidebarCount({ label }: { count: number; label: string }) {
+/** A row's count in words ("3 actions"), so it reads without decoding an icon. */
+export function SidebarCount({ label }: { label: string }) {
   return <span className="whitespace-nowrap">{label}</span>;
 }

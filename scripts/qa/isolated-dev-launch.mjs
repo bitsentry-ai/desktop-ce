@@ -434,16 +434,15 @@ function inspectPath(target, read) {
  */
 export function findChangedFiles(roots, sinceMs, limit = 20) {
   const changed = [];
-  const inspect = inspectPath;
   const visit = (directory) => {
-    const entries = inspect(directory, () => readdirSync(directory, { withFileTypes: true })) ?? [];
+    const entries = inspectPath(directory, () => readdirSync(directory, { withFileTypes: true })) ?? [];
     for (const entry of entries) {
       if (changed.length >= limit) return;
       const entryPath = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         visit(entryPath);
       } else {
-        const stats = inspect(entryPath, () => statSync(entryPath));
+        const stats = inspectPath(entryPath, () => statSync(entryPath));
         if (stats !== undefined && stats.mtimeMs >= sinceMs) changed.push(entryPath);
       }
     }

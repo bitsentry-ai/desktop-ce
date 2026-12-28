@@ -49,7 +49,6 @@ export type ItopTicketMapping = z.infer<typeof itopTicketMappingSchema>;
 export function sameItopClass(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }
-const sameClass = sameItopClass;
 
 /** The stock iTop ticket classes. iTop matches class names without regard to case. */
 const STOCK_ITOP_TICKET_CLASSES = ["UserRequest", "Incident", "Problem", "Change", "NormalChange", "RoutineChange", "EmergencyChange"];
@@ -57,7 +56,7 @@ const STOCK_ITOP_CHANGE_CLASSES = ["Change", "NormalChange", "RoutineChange", "E
 
 /** Whether a class names a ticket: the class the connection maps, or a stock ticket class. */
 export function isItopTicketClass(configured: ItopTicketMapping | undefined, className: string): boolean {
-  return [...(configured === undefined ? [] : [configured.className]), "Ticket", ...STOCK_ITOP_TICKET_CLASSES].some((ticketClass) => sameClass(ticketClass, className));
+  return [...(configured === undefined ? [] : [configured.className]), "Ticket", ...STOCK_ITOP_TICKET_CLASSES].some((ticketClass) => sameItopClass(ticketClass, className));
 }
 
 /**
@@ -65,7 +64,7 @@ export function isItopTicketClass(configured: ItopTicketMapping | undefined, cla
  * that class would not be known before the write.
  */
 export function isItopParentTicketClass(className: string): boolean {
-  return sameClass(className, "Ticket");
+  return sameItopClass(className, "Ticket");
 }
 
 /**
@@ -74,13 +73,13 @@ export function isItopParentTicketClass(className: string): boolean {
  * A stock Change closes with `ev_finish` and has no resolve step.
  */
 export function stockItopTicketMapping(requestedClass: string): ItopTicketMapping {
-  const className = STOCK_ITOP_TICKET_CLASSES.find((stockClass) => sameClass(stockClass, requestedClass)) ?? requestedClass;
-  const change = STOCK_ITOP_CHANGE_CLASSES.some((changeClass) => sameClass(changeClass, className));
+  const className = STOCK_ITOP_TICKET_CLASSES.find((stockClass) => sameItopClass(stockClass, requestedClass)) ?? requestedClass;
+  const change = STOCK_ITOP_CHANGE_CLASSES.some((changeClass) => sameItopClass(changeClass, className));
   const changeStimuli = { assign: { stimulus: "ev_assign" }, close: { stimulus: "ev_finish" } };
   const ticketStimuli = { assign: { stimulus: "ev_assign" }, resolve: { stimulus: "ev_resolve" }, close: { stimulus: "ev_close" } };
   return itopTicketMappingSchema.parse({
     className,
-    ...(["UserRequest", "Incident"].some((requestClass) => sameClass(requestClass, className)) ? { originField: "origin" } : {}),
+    ...(["UserRequest", "Incident"].some((requestClass) => sameItopClass(requestClass, className)) ? { originField: "origin" } : {}),
     fields: {
       title: "title", description: "description", organization: "org_id", caller: "caller_id", team: "team_id", agent: "agent_id",
       service: "service_id", service_subcategory: "servicesubcategory_id", impact: "impact", urgency: "urgency",
@@ -98,7 +97,7 @@ export function itopPublicLogFields(mapping: ItopTicketMapping): string[] {
 
 /** The connection's own mapping for its class; the stock iTop model for any other class, or when it maps none. */
 export function itopTicketMappingFor(configured: ItopTicketMapping | undefined, className?: string): ItopTicketMapping {
-  if (configured !== undefined && (className === undefined || sameClass(className, configured.className))) return configured;
+  if (configured !== undefined && (className === undefined || sameItopClass(className, configured.className))) return configured;
   return stockItopTicketMapping(className ?? "UserRequest");
 }
 

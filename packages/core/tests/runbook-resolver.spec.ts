@@ -5,20 +5,6 @@ import {
 } from "../src/features/runbooks/resolver";
 import { expect, it } from "vitest";
 
-const assert = (condition: boolean, message: string): void => {
-  if (!condition) {
-    throw new Error(message);
-  }
-};
-
-const assertEqual = <T>(actual: T, expected: T, message: string): void => {
-  if (actual !== expected) {
-    throw new Error(
-      `${message}: expected "${String(expected)}", got "${String(actual)}"`,
-    );
-  }
-};
-
 it("resolves legacy, runtime, and secure template references", () => {
 const legacy = resolveRequiredRunbookTemplate("psql -h {{ db_host }}", {
   parameterDefinitions: [
@@ -29,21 +15,21 @@ const legacy = resolveRequiredRunbookTemplate("psql -h {{ db_host }}", {
     },
   ],
 });
-assertEqual(legacy, "psql -h localhost", "legacy default should resolve");
+expect(legacy, "legacy default should resolve").toBe("psql -h localhost");
 
 const params = new TemplateResolver({
   params: {
     service: "api",
   },
 }).resolveRequired("restart ${params.service}");
-assertEqual(params, "restart api", "runtime param should resolve");
+expect(params, "runtime param should resolve").toBe("restart api");
 
 const globals = new TemplateResolver({
   globals: {
     env: "production",
   },
 }).resolveRequired("target ${globals.env}");
-assertEqual(globals, "target production", "global value should resolve");
+expect(globals, "global value should resolve").toBe("target production");
 
 const steps = new TemplateResolver({
   steps: [
@@ -67,37 +53,22 @@ const steps = new TemplateResolver({
     },
   ],
 });
-assertEqual(
+expect(
   steps.resolveRequired("previous ${steps.0.output}"),
-  "previous first-output",
   "step output should resolve by runbook order",
-);
-assertEqual(
+).toBe("previous first-output");
+expect(
   steps.resolveRequired("active=${steps.0.structuredOutput.active}"),
-  "active=47",
   "nested structured output should resolve",
-);
-assertEqual(
+).toBe("active=47");
+expect(
   steps.resolveRequired("trace=${steps.0.structuredOutput.nested.traceId}"),
-  "trace=trace-123",
   "deep structured output should resolve",
-);
+).toBe("trace=trace-123");
 
-let missingError: unknown;
-try {
-  steps.resolveRequired("missing=${steps.0.structuredOutput.missing}");
-} catch (error) {
-  missingError = error;
-}
-assert(
-  missingError instanceof TemplateResolutionError,
-  "required unresolved reference should throw TemplateResolutionError",
-);
-assert(
-  missingError instanceof TemplateResolutionError &&
-    missingError.missing.includes("steps.0.structuredOutput.missing"),
-  "required unresolved reference should report missing path",
-);
+const resolveMissing = () => steps.resolveRequired("missing=${steps.0.structuredOutput.missing}");
+expect(resolveMissing).toThrow(TemplateResolutionError);
+expect(resolveMissing).toThrow(expect.objectContaining({ missing: ["steps.0.structuredOutput.missing"] }));
 
 const secureParam = new TemplateResolver({
   params: {
@@ -110,15 +81,14 @@ const secureParam = new TemplateResolver({
     },
   ],
 }).resolve("token=${params.api_token}", { secureValueMode: "placeholder" });
-assertEqual(
+expect(
   secureParam.value,
-  "token=[secure:api_token]",
   "secure param should become a placeholder for LLM-safe resolution",
-);
-assert(
-  secureParam.secureReferences.includes("params.api_token"),
+).toBe("token=[secure:api_token]");
+expect(
+  secureParam.secureReferences,
   "secure param reference should be tracked",
-);
+).toContain("params.api_token");
 
 const secureGlobal = new TemplateResolver({
   globals: {
@@ -131,10 +101,5 @@ const secureGlobal = new TemplateResolver({
     },
   ],
 }).resolve("url=${globals.webhook}", { secureValueMode: "placeholder" });
-assertEqual(
-  secureGlobal.value,
-  "url=[secure-global:webhook]",
-  "secure global should use secure-global placeholder",
-);
 expect(secureGlobal.value).toBe("url=[secure-global:webhook]");
 });

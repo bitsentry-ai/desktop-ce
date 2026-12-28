@@ -8,7 +8,6 @@ import {
   modelCatalogProviderKeySchema,
   type ModelCatalogProviderKey,
 } from "@bitsentry-ce/core/features/llm/modelCatalog";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
   ErrorSourceRow,
   LLMProviderDto,
@@ -17,12 +16,8 @@ import type {
 } from "../../services/contracts";
 import { LLM_PROVIDER_META } from "../../services/llm-provider-meta";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
+import type { DesktopIpcInvoke } from "./types";
 import { useDesktopProviderConfigs, type DesktopProviderConfigMap } from "../useDesktopProviderConfigs";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
@@ -104,12 +99,7 @@ export function useRunbookResourceData({
     ),
   }));
 
-  const errorSourceLabelsById = errorSourceOptions.reduce<
-    Record<string, string>
-  >((labels, source) => {
-    labels[source.id] = source.label;
-    return labels;
-  }, {});
+  const errorSourceLabelsById = Object.fromEntries(errorSourceOptions.map((source) => [source.id, source.label]));
 
   const validErrorSourceIds = useMemo(
     () => new Set(errorSources.map((source) => source.id)),

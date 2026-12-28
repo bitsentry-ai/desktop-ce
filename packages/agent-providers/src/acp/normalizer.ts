@@ -58,7 +58,7 @@ export function extractAcpContentListText(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join('\n') : undefined
 }
 
-function extractLocations(value: unknown): AcpToolCallLocation[] | undefined {
+export function extractLocations(value: unknown): AcpToolCallLocation[] | undefined {
   const locations: AcpToolCallLocation[] = []
   for (const entry of asArray(value)) {
     const record = asRecord(entry)
@@ -152,15 +152,6 @@ export class AcpToolCallRegistry {
   get(sessionId: string | undefined, toolCallId: string | undefined): AcpToolCallIdentity | undefined {
     if (sessionId === undefined || toolCallId === undefined) return undefined
     return this.identitiesBySession.get(sessionId)?.get(toolCallId)
-  }
-
-  sizeForSession(sessionId: string | undefined): number {
-    if (sessionId === undefined) return 0
-    return this.identitiesBySession.get(sessionId)?.size ?? 0
-  }
-
-  clear(): void {
-    this.identitiesBySession.clear()
   }
 }
 

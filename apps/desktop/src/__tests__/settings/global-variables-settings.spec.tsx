@@ -46,14 +46,14 @@ function renderSettings(initial: GlobalVariable[], deleteFailure = false, loadFa
       delete: remove,
     },
   };
-  const view = render(
+  render(
     <QueryClientProvider client={queryClient}>
       <BitsentryServicesProvider services={services}>
         <GlobalVariablesSettingsSection />
       </BitsentryServicesProvider>
     </QueryClientProvider>,
   );
-  return { update, remove, view };
+  return { update, remove };
 }
 
 async function advance(milliseconds: number) {

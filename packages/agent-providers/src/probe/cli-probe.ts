@@ -458,33 +458,9 @@ function runProbeCommand(
   )
 }
 
-function isVersionCharacter(value: string | undefined): boolean {
-  return (
-    value !== undefined &&
-    ((value >= 'a' && value <= 'z') ||
-      (value >= 'A' && value <= 'Z') ||
-      (value >= '0' && value <= '9') ||
-      value === '_' ||
-      value === '.' ||
-      value === '-')
-  )
-}
-
 export function parseVersion(output: string): string | null {
   const trimmed = output.trim()
-  for (let start = 0; start < trimmed.length; start += 1) {
-    if (trimmed[start] < '0' || trimmed[start] > '9') continue
-    let cursor = start
-    while (trimmed[cursor] >= '0' && trimmed[cursor] <= '9') cursor += 1
-    if (trimmed[cursor] !== '.' || trimmed[cursor + 1] < '0' || trimmed[cursor + 1] > '9') {
-      continue
-    }
-    cursor += 1
-    while (trimmed[cursor] >= '0' && trimmed[cursor] <= '9') cursor += 1
-    while (isVersionCharacter(trimmed[cursor])) cursor += 1
-    return trimmed.slice(start, cursor)
-  }
-  return trimmed === '' ? null : trimmed
+  return /(?<!\d)\d+\.\d[\w.-]*/.exec(trimmed)?.[0] ?? (trimmed === '' ? null : trimmed)
 }
 
 async function tryCandidateBatch(

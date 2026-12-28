@@ -12,7 +12,6 @@ interface ContextIndicatorProps {
   contextLimit?: number;
   providerDisplayName?: string;
   usageUnavailable?: boolean;
-  className?: string;
 }
 
 function formatCompact(value: number): string {
@@ -60,7 +59,6 @@ export function ContextIndicator({
   contextLimit,
   providerDisplayName,
   usageUnavailable: unavailable = false,
-  className,
 }: ContextIndicatorProps) {
   const { t } = useTranslation();
   const usageUnavailable = unavailable || kind === "estimate";
@@ -130,7 +128,6 @@ export function ContextIndicator({
             "relative flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full px-1.5",
             "text-xs tabular-nums text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-            className,
           )}
           aria-label={ariaLabel}
         >

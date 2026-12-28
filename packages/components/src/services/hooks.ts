@@ -161,16 +161,6 @@ export function useConnectionStatus() {
   return useOnlineStatus(getStatus);
 }
 
-export function useAppLogout() {
-  const { runtime } = useBitsentryServices();
-
-  return () => {
-    if (runtime !== undefined) {
-      void runtime.logout();
-    }
-  };
-}
-
 export function usePlugins() {
   const { plugins } = useBitsentryServices();
   const port = requirePort(plugins, 'plugins');

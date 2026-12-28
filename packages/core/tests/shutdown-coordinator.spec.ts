@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DesktopShutdownCoordinator,
   type DesktopShutdownActions,
-} from '../../main/platform/app/electron/shutdown-coordinator'
+} from '../src/features/desktop/shutdown-coordinator'
 
 function openAppResources() {
   const open = new Set([

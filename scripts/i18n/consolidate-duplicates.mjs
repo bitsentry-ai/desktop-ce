@@ -21,12 +21,12 @@ import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import { execFileSync } from "node:child_process";
+import { writeJson } from "./shared.mjs";
 
 const __filename = url.fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const args = parseArgs(process.argv.slice(2));
-const MODE = args.apply ? "apply" : "dry";
+const MODE = process.argv.includes("--apply") ? "apply" : "dry";
 
 // Canonical action key → English value. Add more as needed.
 const CANONICAL = {
@@ -145,22 +145,6 @@ async function main() {
 function readJson(p) {
   if (!fs.existsSync(p)) return {};
   return JSON.parse(fs.readFileSync(p, "utf8") || "{}");
-}
-
-function writeJson(p, obj) {
-  const sorted = {};
-  for (const k of Object.keys(obj).sort()) sorted[k] = obj[k];
-  fs.writeFileSync(p, JSON.stringify(sorted, null, 2) + "\n", "utf8");
-}
-
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--apply") out.apply = true;
-    else if (a === "--dry") out.dry = true;
-  }
-  return out;
 }
 
 main().catch((err) => {

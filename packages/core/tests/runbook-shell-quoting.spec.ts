@@ -500,8 +500,10 @@ describe.each(SHELLS)("shell quoting under %s", (shell) => {
       }
       resolved += 1;
       const { stdout, valueRan } = run(shell, template, value);
-      const [, last = value] = stdout.split(/END([^]*)$/);
-      expect({ template, last, valueRan }).toEqual({ template, last: value, valueRan: false });
+      const [, last] = stdout.split(/END([^]*)$/);
+      // Some random scripts never get to END in this shell. Then a plain value must not get there either.
+      const expected = last === undefined && !run(shell, template, "plain").stdout.includes("END") ? undefined : value;
+      expect({ template, last, valueRan }).toEqual({ template, last: expected, valueRan: false });
     }
     expect(resolved).toBeGreaterThan(200);
   }, 60_000);

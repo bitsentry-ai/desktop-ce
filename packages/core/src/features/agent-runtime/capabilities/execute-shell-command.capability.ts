@@ -222,14 +222,6 @@ function errorOutputForExit(state: ShellExecutionState, code: number | null): st
   return `Command exited with code ${String(code)}`
 }
 
-function optionalOutput(value: string): string | undefined {
-  if (value.length > 0) {
-    return value
-  }
-
-  return undefined
-}
-
 function waitForShellChildExit(
   child: OwnedShellProcess,
   state: ShellExecutionState,
@@ -265,13 +257,13 @@ function waitForShellChildExit(
   })
 }
 
-function buildShellSuccessResult(
+function buildShellResult(
   state: ShellExecutionState,
   timeoutMs: number | null,
   maxOutputBytes: number,
   terminateOnMaxOutput: boolean,
   includeOutputLimitNote: boolean,
-  emptyFallback: string,
+  emptyFallback?: string,
 ): ToolResult {
   const outputTruncated = wasReturnedOutputTruncated(state, terminateOnMaxOutput)
   const output = thisCommandOutput(
@@ -286,7 +278,7 @@ function buildShellSuccessResult(
   )
   const exitCode = state.exitCode ?? undefined
   return {
-    output: optionalOutput(output) ?? emptyFallback,
+    output: output.length > 0 ? output : emptyFallback,
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
   }
@@ -385,7 +377,7 @@ async function executeShellCommand(
       },
     })
 
-    return buildShellSuccessResult(
+    return buildShellResult(
       state,
       timeoutMs,
       maxOutputBytes,
@@ -401,7 +393,7 @@ async function executeShellCommand(
         timeoutMs,
       })
       if (input.treatTimeoutAsSuccess === true) {
-        return buildShellSuccessResult(
+        return buildShellResult(
           state,
           timeoutMs,
           maxOutputBytes,
@@ -412,25 +404,11 @@ async function executeShellCommand(
       }
     }
 
-    const outputTruncated = wasReturnedOutputTruncated(state, terminateOnMaxOutput)
-    const output = thisCommandOutput(
-      state.outputBuffer,
-      state.stderrBuffer,
-      state.timedOut,
-      outputTruncated,
-      timeoutMs,
-      maxOutputBytes,
-      terminateOnMaxOutput,
-      includeOutputLimitNote,
-    )
-    const exitCode = state.exitCode ?? undefined
     return {
       error: getErrorMessage(error, 'Unknown shell execution error'),
-      output: optionalOutput(output),
+      ...buildShellResult(state, timeoutMs, maxOutputBytes, terminateOnMaxOutput, includeOutputLimitNote),
       // A command that was stopped has its own message.
       ...(state.errorTruncated && error instanceof OrchestrationError && error.kind === 'operation' ? { errorTruncated: true } : {}),
-      ...(exitCode === undefined ? {} : { exitCode }),
-      ...(outputTruncated ? { outputTruncated: true, maxOutputBytes } : {}),
     }
   } finally {
     // Safety net for a still-running shell only: after a normal exit with

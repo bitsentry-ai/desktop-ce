@@ -70,15 +70,6 @@ export function publishDiscoveredModels(
   listeners.forEach((listener) => { listener(); });
 }
 
-export function clearDiscoveredModels(providerKey: ModelCatalogProviderKey): void {
-  if (!(providerKey in snapshot)) return;
-
-  snapshot = Object.fromEntries(
-    Object.entries(snapshot).filter(([key]) => key !== providerKey),
-  );
-  listeners.forEach((listener) => { listener(); });
-}
-
 export function mergeDiscoveredModelIds(
   providerKey: ModelCatalogProviderKey,
   modelIds: readonly string[],

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import { createComposerQueueEditor, EMPTY_SESSION_QUEUE } from "@bitsentry-ce/components/chat/useComposerQueue";
 import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
+import { createComposerProps } from "../helpers/createComposerProps";
 import { initI18nForTests } from "../helpers/initI18nForTests";
 
 initI18nForTests();
@@ -15,37 +16,16 @@ afterEach(() => {
   cleanup();
 });
 
-const noop = () => undefined;
-
 function renderComposer(citations: AssistantCitation[]) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Composer
+        {...createComposerProps()}
         prompt="Why?"
         citations={citations}
-        onPromptChange={noop}
-        onSend={noop}
-        onCancel={noop}
-        isProcessing={false}
-        isBlocked={false}
-        isArchived={false}
-        composerImages={[]}
-        onRemoveImage={noop}
-        onPickImages={noop}
-        onPickFiles={noop}
-        onImageFilesSelected={noop}
-        onPaste={noop}
-        imageInputRef={React.createRef<HTMLInputElement>()}
-        fileInputRef={React.createRef<HTMLInputElement>()}
         selectedProviderKey="anthropic"
         selectedModelId="claude-test"
-        onSelectProvider={noop}
-        onSelectModel={noop}
         configuredProviderKeys={["anthropic"]}
-        providerConfigs={{}}
-        selectedModelCapability={undefined}
-        thinkingEnabled={false}
-        onThinkingToggle={noop}
         threadStatus="idle"
       />
     </QueryClientProvider>,

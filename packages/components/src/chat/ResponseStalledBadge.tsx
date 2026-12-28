@@ -5,19 +5,12 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 
 import { statusPillBaseClass } from "../lib/plainText";
 import { cn } from "../lib/utils";
+import { findLastAgentMessageIndex } from "./runtimeProjection";
 import { isTurnStalled } from "./turnTimelineRows";
 import type { ChatMessage } from "./types";
 
 /** How often a running reply is checked for a stall; the threshold is half an hour, so a minute is plenty. */
 const STALL_CHECK_INTERVAL_MS = 60_000;
-
-function latestAgentMessage(messages: readonly ChatMessage[]) {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.kind === "agent") return message;
-  }
-  return undefined;
-}
 
 /**
  * The incident header's status. When the latest reply stopped making progress, a "Latest reply stalled" pill leads the
@@ -28,11 +21,11 @@ function latestAgentMessage(messages: readonly ChatMessage[]) {
  */
 export function ResponseStalledBadge({ messages, children }: { messages: readonly ChatMessage[]; children?: ReactNode }) {
   const { t } = useTranslation();
-  const latest = latestAgentMessage(messages);
-  const running = latest !== undefined && (latest.status === "thinking" || latest.status === "streaming");
+  const latest = messages[findLastAgentMessageIndex(messages)];
+  const running = latest?.kind === "agent" && (latest.status === "thinking" || latest.status === "streaming");
   const nowMs = useNow(running ? STALL_CHECK_INTERVAL_MS : null);
 
-  if (latest === undefined || !isTurnStalled(latest, nowMs)) return <>{children}</>;
+  if (latest?.kind !== "agent" || !isTurnStalled(latest, nowMs)) return <>{children}</>;
   return (
     <span className="flex flex-wrap items-center gap-2">
       <span
