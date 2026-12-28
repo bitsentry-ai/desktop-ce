@@ -6,6 +6,7 @@ import { ChevronRight } from "../icons";
 import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
+import { ExactText } from "./ExactText";
 import { findRecordTable, isPlainObject, readableKey } from "./recordTable";
 import { RecordTableView } from "./RecordTableView";
 
@@ -19,7 +20,7 @@ function isScalar(value: unknown): boolean {
   return value === null || value === undefined || typeof value !== "object";
 }
 
-function ScalarText({ value }: { value: unknown }) {
+function ScalarText({ value, complete = false, name = "" }: { value: unknown; complete?: boolean; name?: string }) {
   const { t } = useTranslation();
   if (value === null || value === undefined || value === "") {
     return <span className="text-muted-foreground">{t("common.structured.empty")}</span>;
@@ -28,8 +29,9 @@ function ScalarText({ value }: { value: unknown }) {
     return <span>{value ? t("common.structured.yes") : t("common.structured.no")}</span>;
   }
   if (typeof value === "number") {
-    return <span className="tabular-nums">{value.toLocaleString()}</span>;
+    return <span className="tabular-nums">{complete ? String(value) : value.toLocaleString()}</span>;
   }
+  if (complete) return <ExactText text={String(value)} name={name} />;
   const text = markHiddenCharacters(String(value));
   if (ENUM_VALUE.test(text)) return <span>{readableKey(text)}</span>;
   const technical = !text.includes(" ") && /[/:._-]/.test(text);
@@ -141,11 +143,27 @@ function RecordList({ items, depth, complete }: { items: unknown[]; depth: numbe
   );
 }
 
-function ListValue({ items, depth, complete }: { items: unknown[]; depth: number; complete: boolean }) {
+/** A `{ key, value }` pair of texts, such as an HTTP header, as one line; null for anything else. */
+function pairLine(item: unknown): string | null {
+  if (!isPlainObject(item) || Object.keys(item).length !== 2) return null;
+  return typeof item.key === "string" && typeof item.value === "string" ? `${item.key}: ${item.value}` : null;
+}
+
+function ListValue({ items, depth, complete, name }: { items: unknown[]; depth: number; complete: boolean; name?: string }) {
   const { t } = useTranslation();
   if (items.length === 0) return <span className="text-muted-foreground">{t("common.structured.none")}</span>;
   const table = complete ? null : findRecordTable(items);
   if (table !== null) return <RecordTableView table={table} />;
+  if (complete) {
+    const lines = items.map((item) => pairLine(item) ?? item);
+    if (lines.every(isScalar)) {
+      return (
+        <ul className="space-y-0.5 text-[13px] leading-5">
+          {lines.map((line, index) => <li key={index}><ScalarText value={line} complete name={name} /></li>)}
+        </ul>
+      );
+    }
+  }
   if (items.every(isScalar)) {
     return (
       <span className="[overflow-wrap:anywhere]">
@@ -165,7 +183,7 @@ function ListValue({ items, depth, complete }: { items: unknown[]; depth: number
 const FOLDED_JSON_TEXT = 160;
 
 /** JSON carried as a string, such as findings handed to a plugin: folded to its size, readable values one click away. */
-function JsonTextValue({ value, complete }: { value: object; complete: boolean }) {
+function JsonTextValue({ value }: { value: object }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -183,7 +201,7 @@ function JsonTextValue({ value, complete }: { value: object; complete: boolean }
       </button>
       {open && (
         <div className="mt-1.5 max-h-80 overflow-y-auto overscroll-contain border-l border-border pl-3 [scrollbar-width:thin]">
-          <StructuredValue value={value} complete={complete} />
+          <StructuredValue value={value} />
         </div>
       )}
     </div>
@@ -191,13 +209,14 @@ function JsonTextValue({ value, complete }: { value: object; complete: boolean }
 }
 
 /** One field's value: plain values as text, nested values indented under the label until they get too deep. */
-function FieldValue({ value, depth, complete }: { value: unknown; depth: number; complete: boolean }) {
+function FieldValue({ value, depth, complete, name }: { value: unknown; depth: number; complete: boolean; name: string }) {
   const { t } = useTranslation();
-  if (typeof value === "string" && value.length > FOLDED_JSON_TEXT) {
+  if (!complete && typeof value === "string" && value.length > FOLDED_JSON_TEXT) {
     const data = parseJsonContainer(value);
-    if (data !== null) return <JsonTextValue value={data} complete={complete} />;
+    if (data !== null) return <JsonTextValue value={data} />;
   }
-  if (isScalar(value)) return <ScalarText value={value} />;
+  if (isScalar(value)) return <ScalarText value={value} complete={complete} name={name} />;
+  if (complete && Array.isArray(value) && value.every((item) => pairLine(item) !== null)) return <ListValue items={value} depth={depth} complete name={name} />;
   if (!complete && depth + 1 >= MAX_DEPTH) return <span className="text-muted-foreground">{countLabel(value, t)}</span>;
   return (
     <div className="border-l border-border pl-3">
@@ -221,11 +240,11 @@ function ObjectRows({ value, depth, limit, labelPrefix, complete }: { value: Jso
           const name = markName(key);
           return (
             <div key={key} className="contents">
-              <dt className="max-w-[11rem] truncate text-muted-foreground" title={name}>
+              <dt className={cn("max-w-[11rem] text-muted-foreground", complete ? "[overflow-wrap:anywhere]" : "truncate")} title={name}>
                 {labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) })}
               </dt>
               <dd className="m-0 min-w-0 text-foreground">
-                <FieldValue value={field} depth={depth} complete={complete} />
+                <FieldValue value={field} depth={depth} complete={complete} name={key} />
               </dd>
             </div>
           );
@@ -251,17 +270,19 @@ function ObjectRows({ value, depth, limit, labelPrefix, complete }: { value: Jso
  * indented under their label), a list of records as a table, a list of plain values as a comma list, and a single
  * value as text. `limit` shows that many top-level fields first, with the rest one click away. `labelPrefix` names the
  * translation keys of the top-level labels; a field without a translation keeps its readable key. `complete` is for a
- * reader who must approve the value: no field is summarized by depth or left out of a table.
+ * reader who must approve the value: no field is summarized by depth or left out of a table, and text shows as stored.
+ * `name` is the field that holds the value.
  */
-export function StructuredValue({ value, depth = 0, limit, labelPrefix, complete = false }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string; complete?: boolean }) {
+export function StructuredValue({ value, depth = 0, limit, labelPrefix, complete = false, name }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string; complete?: boolean; name?: string }) {
   const shared = useContext(NameMarkerContext);
+  const pair = complete ? pairLine(value) : null;
   let content = (
     <span className="text-[13px] leading-5">
-      <ScalarText value={value} />
+      <ScalarText value={pair ?? value} complete={complete} name={name} />
     </span>
   );
-  if (Array.isArray(value)) content = <ListValue items={value} depth={depth} complete={complete} />;
-  else if (isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} complete={complete} />;
+  if (Array.isArray(value)) content = <ListValue items={value} depth={depth} complete={complete} name={name} />;
+  else if (pair === null && isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} complete={complete} />;
   if (shared !== null) return content;
   return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }
