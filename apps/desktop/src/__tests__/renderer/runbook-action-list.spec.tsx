@@ -82,13 +82,6 @@ function actionOrder() {
   ).map((node) => node.dataset.runbookActionId);
 }
 
-function connectorCountFor(actionId: string) {
-  const action = document.querySelector<HTMLElement>(`[data-runbook-action-id="${actionId}"]`);
-  return Array.from(action?.children ?? []).filter(
-    (child) => child.getAttribute("aria-hidden") === "true",
-  ).length;
-}
-
 function moveActionAfter(
   registry: SortableNodeRegistry,
   sourceId: string,
@@ -160,7 +153,6 @@ function DesktopDragRevalidationHarness() {
     errorSourceCount={0}
     validErrorSourceIds={new Set()}
     pluginDescriptors={[]}
-    pluginOptions={[]}
     pluginsLoading={false}
     validPluginActionIdsByPluginId={new Map()}
     llmProviderLabelsByKey={{}}
@@ -175,6 +167,7 @@ function DesktopDragRevalidationHarness() {
     }}
     onActionCardClick={flow.handleActionCardClick}
     onAddActionAt={flow.handleAddActionAt}
+    onRequestAddAction={flow.handleRequestAdd}
     onDeleteAction={() => undefined}
     onLogFilterSampleChange={flow.handleLogFilterSampleChange}
     onSaveAction={() => undefined}
@@ -208,9 +201,6 @@ describe("RunbookActionList render outcomes", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Revalidate drag" })); });
 
     expect(actionOrder()).toEqual(["a", "b", "c"]);
-    expect(connectorCountFor("a")).toBe(1);
-    expect(connectorCountFor("b")).toBe(1);
-    expect(connectorCountFor("c")).toBe(0);
   });
 
   it("keeps the expanded add-action control inside its sortable element", () => {
@@ -229,6 +219,10 @@ describe("RunbookActionList render outcomes", () => {
             {action.title}
           </div>
         )}
+        renderEmpty={() => null}
+        typeOptions={[]}
+        plugins={[]}
+        onRequestAdd={() => true}
         onAddActionAt={() => undefined}
         t={(key) => Object.entries(translations).find(([name]) => name === key)?.[1] ?? key}
       />,

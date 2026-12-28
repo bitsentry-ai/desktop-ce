@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from "react";
-import { Check, Play, RotateCcw } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import { getTours, tourIdSchema, type TourDefinition, type TourId } from "./tour-definitions";
 import {
   completedTourIds,
@@ -29,31 +29,27 @@ const TourRow: React.FC<TourRowProps> = ({ tour, completed, navigate }) => {
     void startTourDefinition(tour, { force: true, navigate });
   };
 
-  const actionLabel = completed ? t("common.helpSection.replay") : t("common.helpSection.start");
-
   return (
-    <li className="flex min-h-12 items-center gap-4 px-4 py-2">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <p className="text-sm font-medium text-foreground">{tour.label}</p>
-          {completed && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-[hsl(var(--success-text))]">
-              <Check size={12} aria-hidden="true" />
-              {t("common.helpSection.done")}
-            </span>
-          )}
-        </div>
-        <p className="text-xs leading-5 text-muted-foreground">{tour.description}</p>
-      </div>
-
+    <li>
       <button
         type="button"
         onClick={handleClick}
-        aria-label={`${actionLabel}: ${tour.label}`}
-        className="inline-flex h-9 w-24 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:h-11 [@media(pointer:coarse)]:h-11"
+        aria-label={`${t(completed ? "common.helpSection.replay" : "common.helpSection.start")}: ${tour.label}`}
+        className="flex min-h-11 w-full items-center gap-4 px-6 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
       >
-        {completed ? <RotateCcw size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
-        {actionLabel}
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-foreground">{tour.label}</span>
+          {tour.description !== undefined && (
+            <span className="block text-xs leading-5 text-muted-foreground">{tour.description}</span>
+          )}
+        </span>
+        {completed && (
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+            <Check size={12} aria-hidden="true" />
+            {t("common.helpSection.done")}
+          </span>
+        )}
+        <Play size={14} aria-hidden="true" className="shrink-0 text-muted-foreground" />
       </button>
     </li>
   );
@@ -100,7 +96,7 @@ export const HelpSection: React.FC<HelpSectionProps> = ({ navigate, groups }) =>
             <h3 id={headingId} className="mb-1.5 text-xs font-medium text-muted-foreground">
               {group.title}
             </h3>
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
               {group.tours.map((tour) => (
                 <TourRow
                   key={tour.id}

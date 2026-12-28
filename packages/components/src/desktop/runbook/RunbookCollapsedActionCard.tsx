@@ -74,7 +74,7 @@ export function RunbookCollapsedActionCard({
           </span>
           {renderTypeBadge(actionType)}
         </div>
-        <p className="mt-1.5 line-clamp-2 font-mono text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+        <p className={cn("mt-1.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]", actionType === "shell" && "font-mono")}>
           {summary}
         </p>
       </div>

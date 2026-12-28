@@ -34,8 +34,6 @@
   "navigation.navbar.thisActionCannotBeUndone": "Cette action est irréversible. Saisissez le nom du runbook pour confirmer.",
   "navigation.navbar.toDeleteThisRunbookType": "Pour supprimer ce runbook, saisissez",
   "navigation.navbar.userManagement": "Gestion des utilisateurs",
-  "navigation.topBar.connected": "Connecté",
-  "navigation.topBar.offline": "Hors ligne",
   "navigation.navbar.integrations": "Intégrations",
   "navigation.navbar.viewAll": "Tout afficher ({{count}})",
   "navigation.navbar.groupRunning": "En cours",

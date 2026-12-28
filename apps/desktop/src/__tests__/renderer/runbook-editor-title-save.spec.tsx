@@ -197,6 +197,7 @@ describe("runbook editor", () => {
     await user.keyboard("Renamed");
     // The click moves focus off the title, which starts saving it.
     await user.click(screen.getByRole("button", { name: "Add first action" }));
+    await user.click(screen.getByRole("button", { name: /Run a command/ }));
     expect(main.pendingSaves()).toBe(1);
     expect(screen.getByPlaceholderText("./scripts/fetch-logs.sh --since 1h")).toBeTruthy();
 
@@ -238,6 +239,7 @@ describe("runbook editor", () => {
     const user = userEvent.setup();
     const main = renderEditor(diskCheck, [{ ...diskCheck, id: "rb-2", title: "Other", actions: [] }]);
     await user.click(await screen.findByRole("button", { name: "Add step" }));
+    await user.click(screen.getByRole("button", { name: /Run a command/ }));
     await user.keyboard("Restart");
 
     await main.open("/runbooks?id=rb-2");
@@ -254,6 +256,7 @@ describe("runbook editor", () => {
     const main = renderEditor({ ...diskCheck, actions: [...diskCheck.actions, { id: "b", type: "shell", title: "Uptime", command: "uptime" }] });
     await user.click((await screen.findAllByRole("button", { name: "Delete action" }))[0]);
     await user.click(screen.getByRole("button", { name: "Add step" }));
+    await user.click(screen.getByRole("button", { name: /Run a command/ }));
     await user.keyboard("Restart");
     await main.finishSaves();
     expect(screen.getByDisplayValue("Restart")).toBeTruthy();

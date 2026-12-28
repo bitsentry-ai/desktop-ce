@@ -14,7 +14,7 @@ import { useToast } from "../hooks/use-toast";
 import { useDebouncedAutoSave, type AutoSaveStatus } from "../hooks/useDebouncedAutoSave";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { FetchErrorState } from "../runbook/results/ResultsStates";
-import { SettingsEmptyState } from "./SettingsEmptyState";
+import { EmptyState } from "../ui/empty-state";
 import {
   settingsDescriptionClass,
   settingsLabelClass,
@@ -38,7 +38,7 @@ interface GlobalVariableDraft {
 interface GlobalVariablesSettingsSectionProps {
   id?: string;
   className?: string;
-  title?: string;
+  title?: string | null;
   description?: string;
   pageTitle?: boolean;
 }
@@ -447,10 +447,10 @@ export function GlobalVariablesSettingsSection({
     );
   } else if (sortedGlobals.length === 0 && !creating) {
     globalsContent = (
-      <SettingsEmptyState
+      <EmptyState
+        className="py-8"
         icon={Braces}
         title={t("common.globalVariablesSettingsSection.noGlobalVariablesSavedYet")}
-        description={t("settings.globalVariables.emptyDescription")}
       />
     );
   } else {
@@ -472,12 +472,14 @@ export function GlobalVariablesSettingsSection({
     <section id={id} data-tour="settings-global-variables" className={className}>
       <div className={cn("flex items-start justify-between gap-3", pageTitle ? "mb-6" : "mb-4")}>
         <div>
-          <h2 className={pageTitle ? settingsPageTitleClass : settingsSectionTitleClass}>
-            {title ?? t("navigation.navbar.globalVariables")}
-          </h2>
-          <p className={cn(pageTitle && "mt-1", settingsDescriptionClass)}>
-            {description ?? t("common.globalVariablesSettingsSection.storeSharedRunbookValues")}
-          </p>
+          {title !== null && (
+            <h2 className={pageTitle ? settingsPageTitleClass : settingsSectionTitleClass}>
+              {title ?? t("navigation.navbar.globalVariables")}
+            </h2>
+          )}
+          {description !== undefined && description !== "" && (
+            <p className={cn(pageTitle && "mt-1", settingsDescriptionClass)}>{description}</p>
+          )}
         </div>
         {!creating && (
           <Button

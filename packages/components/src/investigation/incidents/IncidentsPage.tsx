@@ -17,7 +17,7 @@ import { hasWaitingAgentIndicator } from "../../chat/ChatBubble";
 import { countIncidentArtifacts } from "../IncidentArtifactsRail";
 import IncidentArtifactsDrawer from "../IncidentArtifactsDrawer";
 import { useIncidentArtifactsData } from "../IncidentArtifactsPanel";
-import { useArtifactsDrawerState } from "../use-artifacts-drawer-state";
+import { useArtifactsDrawerState } from "../artifacts-panel-state";
 import {
   ShieldAlert,
   SquarePen,
@@ -1052,8 +1052,6 @@ export default function IncidentsPage({
           threadId={activeIncident.id}
           disabled={isArchivedIncident}
           isOpen={artifactsOpen}
-          filter={artifactsPanel.filter}
-          onFilterChange={artifactsPanel.setFilter}
           onClose={artifactsPanel.close}
           data={artifactsData}
           onRevisionRequested={(text) => { useIncidentDraftStore.getState().setDraft(activeId, text); }}

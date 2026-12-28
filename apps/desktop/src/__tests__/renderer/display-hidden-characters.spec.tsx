@@ -84,7 +84,8 @@ describe("hidden characters outside approval screens", () => {
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toBe(row.url);
     link.removeAttribute("href");
-    expectMarked(["Pro\uFFFDd", "Disk \uFFFDlluf", "Inci\uFFFDdent #4\uFFFD2", "ne\uFFFDw", "Op\uFFFDs"]);
+    expectMarked(["Pro\uFFFDd", "Disk \uFFFDlluf", "Inci\uFFFDdent #4\uFFFD2", "ne\uFFFDw"]);
+    expect(screen.getByTitle(/Op\uFFFDs/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "incidents.integrationResources.useAsSource" }));
     expect(onSelect).toHaveBeenCalledWith(row, true);
   });

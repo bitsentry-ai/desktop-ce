@@ -96,7 +96,6 @@ export default function DesktopRunbookPage({
     errorSourceCount,
     validErrorSourceIds,
     pluginDescriptors,
-    pluginOptions,
     pluginsLoading,
     validPluginActionIdsByPluginId,
     llmProviderLabelsByKey,
@@ -141,6 +140,7 @@ export default function DesktopRunbookPage({
     handleActionDragStart,
     handleActionCardClick,
     handleAddActionAt,
+    handleRequestAdd,
     handleDeleteAction,
     handleLogFilterSampleChange,
     handleSaveAction,
@@ -342,7 +342,6 @@ export default function DesktopRunbookPage({
         errorSourceCount,
         validErrorSourceIds,
         pluginDescriptors,
-        pluginOptions,
         pluginsLoading,
         validPluginActionIdsByPluginId,
         llmProviderLabelsByKey,
@@ -356,6 +355,7 @@ export default function DesktopRunbookPage({
         },
         onActionCardClick: handleActionCardClick,
         onAddActionAt: handleAddActionAt,
+        onRequestAddAction: handleRequestAdd,
         onDeleteAction(actionId) {
           void handleDeleteAction(actionId);
         },

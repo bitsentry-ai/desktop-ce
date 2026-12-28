@@ -100,7 +100,6 @@ function DesktopResults({ activeId }: { activeId: string | null }) {
       Shell={PageShell}
       activeRunId={activeId}
       runbookFilter={searchParams.get("runbook")}
-      showHistory={searchParams.get("view") === "history"}
       list={{
         runs: results.map((result) => {
           let execution = traceMap[result.id]?.execution ?? null;
@@ -131,9 +130,6 @@ function DesktopResults({ activeId }: { activeId: string | null }) {
       alerts={<CancelError message={cancelError} />}
       onOpenRun={(runId) => {
         void navigate(`/results?id=${runId}`);
-      }}
-      onOpenHistory={() => {
-        void navigate("/results?view=history");
       }}
       onOpenRunbook={(runbookId) => {
         void navigate(`/runbooks?id=${runbookId}`);

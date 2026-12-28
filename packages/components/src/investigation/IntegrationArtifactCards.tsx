@@ -29,10 +29,10 @@ function CollapsibleCard({ label, ariaLabel = label, icon: Icon, open, onToggle,
   label: string; ariaLabel?: string; icon: ElementType; open: boolean; onToggle(): void; badges: ReactNode; subtitle: ReactNode; children: ReactNode;
 }) {
   const bodyId = useId();
-  return <article aria-label={ariaLabel} className={cn("min-w-0 rounded-2xl border bg-card transition-colors", open ? "border-primary/50" : "border-border")}>
+  return <article aria-label={ariaLabel} className="min-w-0">
     <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}
-      className="flex w-full items-start gap-3 rounded-2xl p-3 text-left transition-colors hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background"><Icon size={15} className="text-muted-foreground" aria-hidden="true" /></div>
+      className="flex w-full items-start gap-3 rounded-lg py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Icon size={15} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-sm font-medium">{label}</span>
@@ -42,7 +42,7 @@ function CollapsibleCard({ label, ariaLabel = label, icon: Icon, open, onToggle,
       </div>
       <ChevronDown size={14} aria-hidden="true" className={cn("mt-1 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
     </button>
-    <div id={bodyId} hidden={!open} className="border-t border-border pt-3">{children}</div>
+    <div id={bodyId} hidden={!open} className="pb-3">{children}</div>
   </article>;
 }
 
@@ -56,7 +56,7 @@ export function OperationCard({ row, open, onToggle, disabled, decisions, servic
   const now = useNow();
   return <CollapsibleCard label={operationLabel(row, t)} icon={row.ticketOperation === undefined ? FileText : Ticket} open={open} onToggle={onToggle} badges={<StatusBadges row={row} />}
     subtitle={<>{markHiddenCharacters(row.connectionName)} · {updatedAt(row.updatedAt, now)}</>}>
-    <OperationBody className="space-y-3 px-3 pb-3" row={row} disabled={disabled} busy={decisions.busy} refusal={decisions.refusal(row.id)} closeRequested={decisions.closeRequested(row.id)}
+    <OperationBody className="space-y-3" row={row} disabled={disabled} busy={decisions.busy} refusal={decisions.refusal(row.id)} closeRequested={decisions.closeRequested(row.id)}
       onCloseRequestedChange={(value) => { decisions.setCloseRequested(row.id, value); }}
       onApprove={(reference) => { void decisions.decide(row, true, reference); }} onReject={() => { void decisions.decide(row, false); }} service={service} onRefresh={onRefresh} />
   </CollapsibleCard>;
@@ -71,8 +71,8 @@ export function DeliveryItemCard({ row, open, onToggle, threadId, disabled, serv
   const channel = deliveryChannelLabel(row, t);
   const eventId = markHiddenCharacters(row.eventId);
   return <CollapsibleCard label={channel} ariaLabel={`${channel} ${shortEvent(eventId)}`} icon={Webhook} open={open} onToggle={onToggle} badges={<DeliveryStateBadge row={row} />}
-    subtitle={<>{updatedAt(row.updatedAt, now)} · <span className="font-mono" title={eventId}>{shortEvent(eventId)}</span></>}>
-    <div className="space-y-2 px-3 pb-3">
+    subtitle={updatedAt(row.updatedAt, now)}>
+    <div className="space-y-2">
       <p className="break-all text-xs text-muted-foreground">{t("incidents.artifactsPanel.eventId")} <span className="font-mono">{eventId}</span></p>
       <DeliveryDecisionDetails row={row} />
       {row.externalId !== null && !needsReview(row) && <p className="text-sm">{t("incidents.deliveries.providerId", { id: markHiddenCharacters(row.externalId) })}</p>}
@@ -87,8 +87,8 @@ export function AttentionRow({ icon: Icon, title, badge, subtitle, actionLabel, 
   icon: ElementType; title: string; badge?: ReactNode; subtitle: string; actionLabel: string; onAction(): void;
 }) {
   const shownTitle = markHiddenCharacters(title);
-  return <article aria-label={shownTitle} className="flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-3">
-    <div className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background"><Icon size={15} className="text-muted-foreground" aria-hidden="true" /></div>
+  return <article aria-label={shownTitle} className="flex min-w-0 items-center gap-3 py-3">
+    <Icon size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
         <span className="truncate text-sm font-medium">{shownTitle}</span>

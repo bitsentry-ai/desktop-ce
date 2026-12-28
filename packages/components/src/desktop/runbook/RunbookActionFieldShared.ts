@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 import type {
   PluginDescriptor,
@@ -11,6 +11,12 @@ import type { SupportedActionType } from "./actionHelpers";
 import type { TranslationFn } from "./types";
 
 export const MISSING_SOURCE_SELECT_VALUE = "__missing__";
+
+/** A quiet underlined text button inside an open step. */
+export const STEP_LINK_CLASS =
+  "shrink-0 rounded-sm text-[13px] font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50";
+/** One quiet row of the "More" group. */
+export const STEP_ROW_CLASS = "border-t border-border py-3 text-sm";
 
 type RunbookActionFieldMeta = {
   fieldLabelKey: string;
@@ -46,8 +52,9 @@ export type RunbookActionTypeFieldsProps = {
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourcesLoading: boolean;
   pluginDescriptors: PluginDescriptor[];
-  pluginOptions: Array<{ id: string; label: string }>;
   pluginsLoading: boolean;
+  /** Set by a host that knows the run ignores the step's own credentials: shown in place of the credential fields. */
+  pluginCredentialLine?: ReactNode;
   isMissingErrorSource: boolean;
   sourceHelpClass: string;
   sourceHelpText: string;

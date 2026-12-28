@@ -16,7 +16,7 @@ export type TourId = z.infer<typeof tourIdSchema>;
 export interface TourDefinition {
   id: string;
   label: string;
-  description: string;
+  description?: string;
   steps: DriveStep[];
   route?: string;
   returnRoute?: string;
@@ -57,7 +57,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     main: {
       id: "main",
       label: t("common.tours.main.label.platformTour"),
-      description: t("common.tours.main.description.aQuickWalkthroughOfTheOnCallWorkspace."),
       steps: [
         intro(
           t,
@@ -111,7 +110,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     incidents: {
       id: "incidents",
       label: t("common.tours.incidents.label.incidentsTour"),
-      description: t("common.tours.incidents.description.learnHowToDriveAnAIAssistedIncidentResolution."),
       route: "/tour/incidents",
       steps: [
         intro(
@@ -180,7 +178,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     runbooks: {
       id: "runbooks",
       label: t("common.tours.runbooks.label.runbooksTour"),
-      description: t("common.tours.runbooks.description.learnHowToBuildDeterministicRunbooksForIncidentRes"),
       route: "/tour/runbooks",
       steps: [
         intro(
@@ -247,7 +244,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     results: {
       id: "results",
       label: t("common.tours.results.label.resultsTour"),
-      description: t("common.tours.results.description.learnHowToReviewWhatEachRunbookExecutionDid."),
       route: "/tour/results",
       steps: [
         intro(
@@ -287,14 +283,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
           "bottom",
           "start",
         ),
-        step(
-          t,
-          tourEl("results-history-btn"),
-          "common.tours.results.title.allResults",
-          "common.tours.results.description.viewTheFullExecutionHistoryListWithStatsForTotalRu",
-          "bottom",
-          "end",
-        ),
         intro(
           t,
           "common.tours.results.title.thatSTheResultsPage",
@@ -306,7 +294,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     settings: {
       id: "settings",
       label: t("common.tours.settings.label.settingsTour"),
-      description: t("common.tours.settings.description.learnHowToConfigureBitSentry Desktop."),
       route: "/tour/settings",
       returnRoute: "/app-settings",
       steps: [
@@ -369,7 +356,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     runbookCreation: {
       id: "runbookCreation",
       label: t("common.tours.runbookCreation.label.runbookCreationTour"),
-      description: t("common.tours.runbookCreation.description.learnHowToCreateRunbooksWithGlobals."),
       route: "/tour/runbook-creation",
       returnRoute: "/runbooks",
       steps: [
@@ -424,7 +410,6 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
     dataSources: {
       id: "dataSources",
       label: t("common.tours.dataSources.label.externalSourcesTour"),
-      description: t("common.tours.dataSources.description.learnHowToConnectAndUseExternalSources."),
       route: "/tour/data-sources",
       returnRoute: "/app-settings",
       steps: [

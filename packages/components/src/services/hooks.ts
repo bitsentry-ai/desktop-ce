@@ -1,6 +1,4 @@
-import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 import type {
   CreateErrorSourceInput,
@@ -153,12 +151,6 @@ export function useAuthSession() {
   }
 
   return runtime.getAuthSession();
-}
-
-export function useConnectionStatus() {
-  const { runtime } = useBitsentryServices();
-  const getStatus = useCallback(() => runtime?.getConnectionStatus() ?? (typeof navigator === "undefined" || navigator.onLine), [runtime]);
-  return useOnlineStatus(getStatus);
 }
 
 export function usePlugins() {

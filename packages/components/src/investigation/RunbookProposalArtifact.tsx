@@ -1,6 +1,7 @@
 import { useActionPermissions, useRunbookPermissions } from "../services/context";
 import { useMemo, useState } from "react";
 import { AlertCircle, Check, RotateCcw, X } from "lucide-react";
+import { isJsonInputObject } from "@bitsentry-ce/core/shared/json";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
 import type {
@@ -11,9 +12,9 @@ import type {
 import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import { notifyIncidentAttentionChanged } from "../layout/incident-nav-status";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
+import { ProposedChange } from "./ProposedChange";
 import { savedRunbookNoteKey } from "./saved-runbook-note-key";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
-import { StructuredValue } from "../runbook/StructuredValue";
 import { readableKey } from "../runbook/recordTable";
 import {
   Select,
@@ -51,74 +52,9 @@ function statusLabel(status: RunbookAuthoringProposalReview["status"]): string {
   return status.replaceAll("_", " ");
 }
 
-function RunbookProposalOperation({
-  diff,
-  checked,
-  disabled,
-  onToggle,
-}: {
-  diff: RunbookAuthoringProposalReview["operationDiffs"][number];
-  checked: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-
-  const hasChange = hasValue(diff.before) || hasValue(diff.after);
-  return (
-    <div className="rounded-xl border border-border px-3 py-2">
-      <label className="flex gap-2">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          onChange={onToggle}
-          aria-label={t("common.incidentArtifactsRail.proposal.approveOperation", {
-            type: diff.type,
-          })}
-          className="mt-1"
-        />
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">{markHiddenCharacters(diff.rationale)}</span>
-          <span className="block text-xs text-muted-foreground">{readableKey(diff.type)}</span>
-        </span>
-      </label>
-      {hasChange && (
-        <details open className="mt-2 min-w-0 pl-6">
-          <summary className="cursor-pointer text-xs font-medium text-foreground/80 hover:text-foreground">
-            {t("common.structured.showChange")}
-          </summary>
-          <div className="mt-2 space-y-3">
-            {hasValue(diff.before) && (
-              <ChangeSide label={t("common.structured.before")} value={diff.before} />
-            )}
-            {hasValue(diff.after) && (
-              <ChangeSide label={t("common.structured.after")} value={diff.after} />
-            )}
-          </div>
-        </details>
-      )}
-    </div>
-  );
-}
-
-function hasValue(value: unknown): boolean {
-  if (value === null || value === undefined) return false;
-  if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === "object") return Object.keys(value).length > 0;
-  return true;
-}
-
-function ChangeSide({ label, value }: { label: string; value: unknown }) {
-  const { actions = [], ...rest } = value as { actions?: unknown[] };
-  return (
-    <div className="min-w-0 space-y-1">
-      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-      <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 px-3 py-2">
-        {[rest, ...actions].map((part, index) => <StructuredValue key={index} value={part} />)}
-      </div>
-    </div>
-  );
+/** Whether one operation shows the whole draft, so that its title, description and step order need no summary. */
+function showsWholeRunbook({ after }: RunbookAuthoringProposalReview["operationDiffs"][number]): boolean {
+  return isJsonInputObject(after) && typeof after.title === "string" && Array.isArray(after.actions);
 }
 
 export function RunbookProposalListItem({
@@ -133,29 +69,24 @@ export function RunbookProposalListItem({
   const { t } = useTranslation();
   const savedNoteKey = savedRunbookNoteKey(proposal);
 
-  let selectionClass = "border-border bg-background hover:bg-muted/40";
-  if (isSelected) selectionClass = SELECTED_ARTIFACT_CARD_CLASS;
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-current={isSelected ? "true" : undefined}
-      className={`w-full rounded-2xl border px-3 py-3 text-left transition-colors ${selectionClass}`}
+      className={`w-full px-3 py-3 text-left transition-colors ${isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "rounded-lg hover:bg-muted/40"}`}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-foreground">
+          <div className="truncate text-sm font-medium text-foreground">
             {markHiddenCharacters(proposal.proposedRunbook.title)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {t("common.incidentArtifactsRail.proposal.versionSummary", {
               version: proposal.artifactVersion,
             })}
-            {proposal.isLatest && t("common.incidentArtifactsRail.proposal.latestSuffix")}
+            {savedNoteKey !== null && ` · ${t(savedNoteKey)}`}
           </div>
-          {savedNoteKey !== null && (
-            <div className="mt-1 text-xs text-muted-foreground">{t(savedNoteKey)}</div>
-          )}
         </div>
         <span className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-center text-xs capitalize text-muted-foreground">
           {statusLabel(proposal.status)}
@@ -310,49 +241,39 @@ export default function RunbookProposalArtifact({
       </div>
 
       <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
-        <div>
-          <div className="text-lg font-semibold text-foreground">
-            {proposedRunbook.title}
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {proposedRunbook.description ||
-              t("common.incidentArtifactsRail.proposal.noDescription")}
-          </p>
-          {selectedNoteKey !== null && (
-            <p className="mt-2 text-sm text-muted-foreground">{t(selectedNoteKey)}</p>
-          )}
-        </div>
+        {selectedNoteKey !== null && <p className="text-sm text-muted-foreground">{t(selectedNoteKey)}</p>}
 
-        <div>
-          <div className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            {t("common.incidentArtifactsRail.proposal.steps")}
+        {!selectedProposal.operationDiffs.some(showsWholeRunbook) && (
+          <div className="space-y-1 text-[13px] leading-5 [overflow-wrap:anywhere]">
+            <p className="font-medium">{proposedRunbook.title}</p>
+            {proposedRunbook.description !== "" && <p className="text-muted-foreground">{proposedRunbook.description}</p>}
+            <ol className="list-decimal pl-5 text-muted-foreground">
+              {proposedRunbook.actions.map((action) => <li key={action.id}>{action.title}</li>)}
+            </ol>
           </div>
-          <div className="space-y-2">
-            {proposedRunbook.actions.map((action, index) => (
-              <div key={action.id} className="rounded-xl border border-border px-3 py-2">
-                <div className="text-xs text-muted-foreground">{index + 1} · {readableKey(action.type)}</div>
-                <div className="mt-0.5 text-sm font-medium">{action.title}</div>
-              </div>
-            ))}
-          </div>
-        </div>
+        )}
 
-        <div>
-          <div className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            {t("common.incidentArtifactsRail.proposal.proposedChanges")}
+        {selectedProposal.operationDiffs.length > 0 && (
+          <div>
+            <h4 className="pb-1.5 text-xs font-medium text-muted-foreground">
+              {t("common.incidentArtifactsRail.proposal.proposedChanges")}
+            </h4>
+            <div className="space-y-2">
+              {selectedProposal.operationDiffs.map((diff) => (
+                <ProposedChange
+                  key={diff.operationId}
+                  diff={diff}
+                  stepIds={selectedProposal.proposedRunbook.actions.map((action) => action.id)}
+                  approval={supportsOperationApproval && {
+                    checked: selectedOperationIds.includes(diff.operationId),
+                    disabled: !canDecide,
+                    onToggle: () => toggleOperation(diff.operationId),
+                  }}
+                />
+              ))}
+            </div>
           </div>
-          <div className="space-y-2">
-            {selectedProposal.operationDiffs.map((diff) => (
-              <RunbookProposalOperation
-                key={diff.operationId}
-                diff={diff}
-                checked={selectedOperationIds.includes(diff.operationId)}
-                disabled={!canDecide || !supportsOperationApproval}
-                onToggle={() => toggleOperation(diff.operationId)}
-              />
-            ))}
-          </div>
-        </div>
+        )}
 
         {(riskNotes.length > 0 ||
           !validation.valid ||

@@ -6,8 +6,12 @@ import { ChevronRight } from "../icons";
 import { createNameMarker, markHiddenCharacters, NameMarkerContext } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { parseJsonContainer } from "./runOutputFormat";
-import { findRecordTable, isPlainObject, readableKey } from "./recordTable";
+import { ExactText } from "./ExactText";
+import { findRecordTable, isPlainObject, pairLine, readableKey } from "./recordTable";
 import { RecordTableView } from "./RecordTableView";
+
+/** The label of a stored field, or undefined for a field that shows its readable key. */
+export type FieldLabel = (field: string) => string | undefined;
 
 /** Objects nested deeper than this show as a one-line summary instead of more indented rows. */
 const MAX_DEPTH = 3;
@@ -19,7 +23,7 @@ function isScalar(value: unknown): boolean {
   return value === null || value === undefined || typeof value !== "object";
 }
 
-function ScalarText({ value }: { value: unknown }) {
+function ScalarText({ value, complete = false, name = "" }: { value: unknown; complete?: boolean; name?: string }) {
   const { t } = useTranslation();
   if (value === null || value === undefined || value === "") {
     return <span className="text-muted-foreground">{t("common.structured.empty")}</span>;
@@ -28,8 +32,9 @@ function ScalarText({ value }: { value: unknown }) {
     return <span>{value ? t("common.structured.yes") : t("common.structured.no")}</span>;
   }
   if (typeof value === "number") {
-    return <span className="tabular-nums">{value.toLocaleString()}</span>;
+    return <span className="tabular-nums">{complete ? String(value) : value.toLocaleString()}</span>;
   }
+  if (complete) return <ExactText text={String(value)} name={name} />;
   const text = markHiddenCharacters(String(value));
   if (ENUM_VALUE.test(text)) return <span>{readableKey(text)}</span>;
   const technical = !text.includes(" ") && /[/:._-]/.test(text);
@@ -90,15 +95,15 @@ const LIST_TOGGLE_CLASS =
 
 /**
  * A list of records or mixed values. Folded, runs of identical items show once marked "×N" and a long list shows its
- * first {@link LIST_PREVIEW} entries; "Show all" lists every item, numbered, in its original order.
+ * first {@link LIST_PREVIEW} entries; "Show all" lists every item, numbered, in its original order. `complete` never folds.
  */
-function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
+function RecordList({ items, depth, complete }: { items: unknown[]; depth: number; complete: boolean }) {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
   const entries = groupIdenticalItems(items);
-  const grouped = entries.length < items.length;
+  const grouped = !complete && entries.length < items.length;
   // Hiding a single entry behind a button saves nothing.
-  const capped = entries.length > LIST_PREVIEW + 1;
+  const capped = !complete && entries.length > LIST_PREVIEW + 1;
   const folded = (grouped || capped) && !showAll;
   const foldedCount = capped ? LIST_PREVIEW : entries.length;
   let visible: ListEntry[];
@@ -119,7 +124,7 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
               {folded && grouped ? `×${String(entry.count)}` : entry.index + 1}
             </span>
             <div className="min-w-0 flex-1">
-              <StructuredValue value={entry.item} depth={depth + 1} />
+              <StructuredValue value={entry.item} depth={depth + 1} complete={complete} />
             </div>
           </li>
         ))}
@@ -141,11 +146,21 @@ function RecordList({ items, depth }: { items: unknown[]; depth: number }) {
   );
 }
 
-function ListValue({ items, depth }: { items: unknown[]; depth: number }) {
+function ListValue({ items, depth, complete, name }: { items: unknown[]; depth: number; complete: boolean; name?: string }) {
   const { t } = useTranslation();
   if (items.length === 0) return <span className="text-muted-foreground">{t("common.structured.none")}</span>;
-  const table = findRecordTable(items);
+  const table = complete ? null : findRecordTable(items);
   if (table !== null) return <RecordTableView table={table} />;
+  if (complete) {
+    const lines = items.map((item) => pairLine(item) ?? item);
+    if (lines.every(isScalar)) {
+      return (
+        <ul className="space-y-0.5 text-[13px] leading-5">
+          {lines.map((line, index) => <li key={index}><ScalarText value={line} complete name={name} /></li>)}
+        </ul>
+      );
+    }
+  }
   if (items.every(isScalar)) {
     return (
       <span className="[overflow-wrap:anywhere]">
@@ -158,7 +173,7 @@ function ListValue({ items, depth }: { items: unknown[]; depth: number }) {
       </span>
     );
   }
-  return <RecordList items={items} depth={depth} />;
+  return <RecordList items={items} depth={depth} complete={complete} />;
 }
 
 /** A string that holds a JSON list or object long enough to stretch the view; shorter ones read fine as text. */
@@ -191,22 +206,23 @@ function JsonTextValue({ value }: { value: object }) {
 }
 
 /** One field's value: plain values as text, nested values indented under the label until they get too deep. */
-function FieldValue({ value, depth }: { value: unknown; depth: number }) {
+function FieldValue({ value, depth, complete, name }: { value: unknown; depth: number; complete: boolean; name: string }) {
   const { t } = useTranslation();
-  if (typeof value === "string" && value.length > FOLDED_JSON_TEXT) {
+  if (!complete && typeof value === "string" && value.length > FOLDED_JSON_TEXT) {
     const data = parseJsonContainer(value);
     if (data !== null) return <JsonTextValue value={data} />;
   }
-  if (isScalar(value)) return <ScalarText value={value} />;
-  if (depth + 1 >= MAX_DEPTH) return <span className="text-muted-foreground">{countLabel(value, t)}</span>;
+  if (isScalar(value)) return <ScalarText value={value} complete={complete} name={name} />;
+  if (complete && Array.isArray(value) && value.every((item) => pairLine(item) !== null)) return <ListValue items={value} depth={depth} complete name={name} />;
+  if (!complete && depth + 1 >= MAX_DEPTH) return <span className="text-muted-foreground">{countLabel(value, t)}</span>;
   return (
     <div className="border-l border-border pl-3">
-      <StructuredValue value={value} depth={depth + 1} />
+      <StructuredValue value={value} depth={depth + 1} complete={complete} />
     </div>
   );
 }
 
-function ObjectRows({ value, depth, limit, labelPrefix }: { value: JsonObject; depth: number; limit?: number; labelPrefix?: string }) {
+function ObjectRows({ value, depth, limit, labelPrefix, fieldLabel, complete }: { value: JsonObject; depth: number; limit?: number; labelPrefix?: string; fieldLabel?: FieldLabel; complete: boolean }) {
   const { t } = useTranslation();
   const entries = Object.entries(value);
   const markName = useContext(NameMarkerContext) ?? createNameMarker();
@@ -221,11 +237,11 @@ function ObjectRows({ value, depth, limit, labelPrefix }: { value: JsonObject; d
           const name = markName(key);
           return (
             <div key={key} className="contents">
-              <dt className="max-w-[11rem] truncate text-muted-foreground" title={name}>
-                {labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) })}
+              <dt className={cn("max-w-[11rem] text-muted-foreground", complete ? "[overflow-wrap:anywhere]" : "truncate")} title={name}>
+                {fieldLabel?.(key) ?? (labelPrefix === undefined ? readableKey(name) : t(`${labelPrefix}.${key}`, { defaultValue: readableKey(name) }))}
               </dt>
               <dd className="m-0 min-w-0 text-foreground">
-                <FieldValue value={field} depth={depth} />
+                <FieldValue value={field} depth={depth} complete={complete} name={key} />
               </dd>
             </div>
           );
@@ -250,17 +266,20 @@ function ObjectRows({ value, depth, limit, labelPrefix }: { value: JsonObject; d
  * Any JSON value as something a person can read, never as raw JSON: an object as labelled rows (nested objects
  * indented under their label), a list of records as a table, a list of plain values as a comma list, and a single
  * value as text. `limit` shows that many top-level fields first, with the rest one click away. `labelPrefix` names the
- * translation keys of the top-level labels; a field without a translation keeps its readable key.
+ * translation keys of the top-level labels; a field without a translation keeps its readable key. `complete` is for a
+ * reader who must approve the value: no field is summarized by depth or left out of a table, and text shows as stored.
+ * `name` is the field that holds the value. `fieldLabel` names the top-level fields it knows.
  */
-export function StructuredValue({ value, depth = 0, limit, labelPrefix }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string }) {
+export function StructuredValue({ value, depth = 0, limit, labelPrefix, fieldLabel, complete = false, name }: { value: unknown; depth?: number; limit?: number; labelPrefix?: string; fieldLabel?: FieldLabel; complete?: boolean; name?: string }) {
   const shared = useContext(NameMarkerContext);
+  const pair = complete ? pairLine(value) : null;
   let content = (
     <span className="text-[13px] leading-5">
-      <ScalarText value={value} />
+      <ScalarText value={pair ?? value} complete={complete} name={name} />
     </span>
   );
-  if (Array.isArray(value)) content = <ListValue items={value} depth={depth} />;
-  else if (isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} />;
+  if (Array.isArray(value)) content = <ListValue items={value} depth={depth} complete={complete} name={name} />;
+  else if (pair === null && isPlainObject(value)) content = <ObjectRows value={value} depth={depth} limit={limit} labelPrefix={labelPrefix} fieldLabel={fieldLabel} complete={complete} />;
   if (shared !== null) return content;
   return <NameMarkerContext.Provider value={createNameMarker()}>{content}</NameMarkerContext.Provider>;
 }

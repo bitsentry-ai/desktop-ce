@@ -7,7 +7,6 @@ import { getLatestStep } from '@bitsentry-ce/core/shared/get-latest-step'
 import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
-  ArrowRight,
   BookOpen,
   Bot,
   ChevronRight,
@@ -90,7 +89,6 @@ export interface IncidentArtifactEntry {
   startedAt?: string;
   completedAt?: string;
   execution: RunbookExecutionRecord | null;
-  latestStep: Pick<RunbookExecutionStepRecord, "order" | "title" | "status"> | null;
   completedStepCount: number;
   stepCount: number;
   hasStoredSummary: boolean;
@@ -335,11 +333,12 @@ function looksLikeMarkdown(value: string): boolean {
   );
 }
 
-function OutputContent({ value, emptyMessage, labelPrefix }: { value: string; emptyMessage: string; labelPrefix?: string }) {
-  if (!value) return <p className="text-xs italic text-muted-foreground">{emptyMessage}</p>;
+function OutputContent({ value, labelPrefix }: { value: string; labelPrefix?: string }) {
+  const { t } = useTranslation();
+  if (!value) return <p className="text-xs italic text-muted-foreground">{t("common.incidentArtifactsRail.empty.output")}</p>;
   if (looksLikeMarkdown(value)) {
     return (
-      <div className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
+      <div className="min-w-0 max-w-full overflow-x-hidden rounded-xl bg-muted/30 p-3">
         <MarkdownContent content={value} markHidden />
       </div>
     );
@@ -348,36 +347,33 @@ function OutputContent({ value, emptyMessage, labelPrefix }: { value: string; em
   if (parsed.kind === "json") {
     const lead = parsed.lead.trim();
     return (
-      <div className="min-w-0 max-w-full space-y-2 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
+      <div className="min-w-0 max-w-full space-y-2 overflow-x-hidden rounded-xl bg-muted/30 p-3">
         {lead.length > 0 && <p className="whitespace-pre-line text-[13px] leading-5 text-foreground">{markHiddenCharacters(lead)}</p>}
         <StructuredValue value={parsed.value} labelPrefix={labelPrefix} />
       </div>
     );
   }
   return (
-    <pre className="min-w-0 max-w-full overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3 text-xs whitespace-pre-wrap break-all text-foreground">
+    <pre className="min-w-0 max-w-full overflow-x-hidden rounded-xl bg-muted/30 p-3 text-xs whitespace-pre-wrap break-all text-foreground">
       {markHiddenCharacters(value)}
     </pre>
   );
 }
 
-function sameParameterValues(left: unknown, right: RunbookParameterValues | undefined): boolean {
-  const leftRecord = asRecord(left);
-  if (right === undefined || leftRecord === null) return false;
-  const leftEntries = Object.entries(leftRecord);
-  return leftEntries.length === Object.keys(right).length && leftEntries.every(([key, value]) => right[key] === value);
-}
-
-function stepInputForDisplay(input: JsonValue | undefined, runParameters: RunbookParameterValues | undefined): JsonValue | undefined {
-  const record = asRecord(input);
-  if (
-    record === null ||
-    !("parameterValues" in record) ||
-    !sameParameterValues(record.parameterValues, runParameters)
-  ) {
-    return input;
-  }
-  return Object.fromEntries(Object.entries(record).filter(([key]) => key !== "parameterValues"));
+function stepInputForDisplay(
+  step: RunbookExecutionStepRecord | null,
+  runParameters: RunbookParameterValues | undefined,
+): JsonValue | undefined {
+  const record = asRecord(step?.input);
+  if (record === null) return step?.input;
+  const isShownElsewhere = (key: string, value: unknown) => {
+    if (key === "actionType") return value === step?.type;
+    if (key === "urlTemplate") return value === record.url;
+    if (key !== "parameterValues") return false;
+    return Object.entries(asRecord(value) ?? { value }).every(([name, item]) => runParameters?.[name] === item);
+  };
+  const entries = Object.entries(record).filter(([key, value]) => !isShownElsewhere(key, value));
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 function stepOutputPreview(text: string): string {
@@ -414,15 +410,12 @@ function ParameterData({ name, value }: { name: string; value: JsonContainer }) 
   );
 }
 
-function ExecutionParameters({ values }: { values: RunbookParameterValues | undefined }) {
+function ExecutionParameters({ values }: { values: RunbookParameterValues }) {
   const { t } = useTranslation();
-  const entries = Object.entries(values ?? {});
+  const entries = Object.entries(values);
   const markName = createNameMarker();
-  if (entries.length === 0) {
-    return <p className="text-xs italic text-muted-foreground">{t("common.incidentArtifactsRail.empty.params")}</p>;
-  }
   return (
-    <div className="min-w-0 max-w-full space-y-1.5 overflow-x-hidden rounded-xl border border-border bg-muted/15 p-3">
+    <div className="min-w-0 max-w-full space-y-1.5 overflow-x-hidden rounded-xl bg-muted/30 p-3">
       {entries.map(([key, raw]) => {
         const name = markName(key);
         const data = parseJsonContainer(raw);
@@ -553,8 +546,17 @@ function findStoredResult(
   return matches.length === 1 ? matches[0] : null;
 }
 
-function artifactSummaryText(t: TranslationFn, artifact: IncidentArtifactEntry): string {
+function hasSingleStep(artifact: IncidentArtifactEntry): boolean {
+  return artifact.execution?.steps.length === 1;
+}
+
+function executionTitle(t: TranslationFn, { executionId }: IncidentArtifactEntry): string | undefined {
+  return executionId === null ? undefined : t("common.incidentArtifactsRail.executionShortId", { shortId: executionId });
+}
+
+function artifactSummaryText(t: TranslationFn, artifact: IncidentArtifactEntry): string | null {
   if (artifact.stepCount > 0) {
+    if (artifact.status === "completed") return null;
     return t("common.incidentArtifactsRail.stepsComplete", {
       completed: artifact.completedStepCount,
       total: artifact.stepCount,
@@ -712,38 +714,26 @@ function ArtifactListItem({
   const isPendingExecution = artifact.status === "running" || artifact.status === "starting";
   const StatusIcon = isPendingExecution ? Loader2 : FileText;
   const meta = STATUS_META[artifact.status];
+  const summary = artifactSummaryText(t, artifact);
 
   return (
     <button
       type="button"
+      title={hasSingleStep(artifact) ? executionTitle(t, artifact) : undefined}
       onClick={onSelect}
       aria-current={isSelected ? "true" : undefined}
       className={cn(
-        "w-full rounded-2xl border p-3 text-left transition-colors",
-        isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "border-border bg-muted/10 hover:bg-muted/20",
+        "flex w-full items-start gap-3 px-3 py-3 text-left transition-colors",
+        isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "rounded-lg hover:bg-muted/40",
       )}
     >
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background">
-          <StatusIcon size={15} className={isPendingExecution ? "text-primary" : "text-muted-foreground"} />
+      <StatusIcon size={15} aria-hidden="true" className={cn("mt-0.5 shrink-0", isPendingExecution ? "text-primary" : "text-muted-foreground")} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="truncate text-sm font-medium">{markHiddenCharacters(artifact.runbookTitle)}</div>
+          <span className={artifact.status === "completed" ? "sr-only" : cn("rounded-full px-2 py-0.5 text-xs font-medium", meta.cls)}>{t(meta.labelKey)}</span>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="truncate text-sm font-medium">{markHiddenCharacters(artifact.runbookTitle)}</div>
-            <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", meta.cls)}>{t(meta.labelKey)}</span>
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">{artifactSummaryText(t, artifact)}</div>
-          {artifact.latestStep !== null && (
-            <div className="mt-2 flex items-center gap-2 text-xs text-foreground">
-              <ArrowRight size={12} className="text-muted-foreground" />
-              <span className="truncate">
-                {markHiddenCharacters(artifact.latestStep.title) ||
-                  t("common.incidentArtifactsRail.stepNumber", { order: artifact.latestStep.order })}
-              </span>
-              <span className="text-muted-foreground">{stepStatusLabel(t, artifact.latestStep.status)}</span>
-            </div>
-          )}
-        </div>
+        {summary !== null && <div className="mt-1 text-xs text-muted-foreground">{summary}</div>}
       </div>
     </button>
   );
@@ -790,102 +780,108 @@ function ArtifactDetails({ artifact, load }: { artifact: IncidentArtifactEntry |
     getLatestStep(artifact?.execution?.steps ?? []) ??
     null;
   const selectedInput = formatJsonBlockForDisplay(
-    stepInputForDisplay(selectedStep?.input, artifact?.execution?.parameterValues),
+    stepInputForDisplay(selectedStep, artifact?.execution?.parameterValues),
   );
-  const selectedOutput = selectedStep === null ? finalOutput(artifact?.execution ?? null) : (selectedStep.output ?? translateAgentError(selectedStep.error ?? "", t));
+  const selectedError = translateAgentError(selectedStep?.error ?? "", t);
 
-  if (artifact === null) {
-    return (
-      <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 px-6 py-6 text-center text-sm text-muted-foreground">
-        {t("common.incidentArtifactsRail.selectARunbookExecutionTo")}
-      </div>
-    );
-  }
+  if (artifact === null) return null;
 
-  const executionLabel = artifact.executionId === null ? t("common.incidentArtifactsRail.pendingExecution") : t("common.incidentArtifactsRail.executionShortId", { shortId: artifact.executionId.slice(0, 8) });
+  const parameterValues = artifact.execution?.parameterValues ?? {};
+  const singleStep = hasSingleStep(artifact);
+  const singleStepError = singleStep ? selectedError : "";
+  const missingOutput = singleStep ? "" : selectedError;
+  const selectedOutput = selectedStep === null ? finalOutput(artifact.execution) : (selectedStep.output ?? missingOutput);
 
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-        {executionLabel}
-      </div>
-
-      <div className="px-4 py-4">
-        <div className="mb-3 flex items-center justify-between text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-          <span>
-            {t(
-              isFinishedStatus(artifact.status) ? "common.incidentArtifactsRail.steps" : "common.incidentArtifactsRail.liveSteps",
-            )}
-          </span>
-          <span>{artifact.completedStepCount}/{artifact.stepCount || 0}</span>
-        </div>
-
-        <div className="space-y-2">
-          {artifact.execution?.steps.map((step, stepIndex) => {
-            const Icon = ACTION_ICONS[step.type] ?? AlertCircle;
-            const position = stepIndex + 1;
-            const stepKey = stepSelectionKey(step);
-            const isActive = selectedStep !== null && stepSelectionKey(selectedStep) === stepKey;
-            const providerSummary = getStepProviderSummary(step);
-            const outputPreview = stepOutputPreview(step.output ?? step.error ?? "");
-
-            return (
-              <button
-                key={stepKey}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => {
-                  setSelectedStepKey(stepKey);
-                }}
-                className={cn(
-                  "w-full rounded-xl border px-3 py-2 text-left transition-colors",
-                  isActive ? "border-primary bg-primary/5" : "border-border bg-muted/10 hover:bg-muted/20",
-                )}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono tabular-nums text-muted-foreground">{position}</span>
-                  <Icon size={13} className="text-muted-foreground" />
-                  <span className="truncate text-sm font-medium">
-                    {markHiddenCharacters(step.title) || t("common.incidentArtifactsRail.stepNumber", { order: position })}
-                  </span>
-                </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {actionTypeLabel(t, step.type)} • {stepStatusLabel(t, step.status)}
-                </div>
-                {providerSummary !== null && (
-                  <div className="mt-1 text-xs text-muted-foreground">{markHiddenCharacters(providerSummary)}</div>
-                )}
-                {step.error !== undefined && step.error.length > 0 && (
-                  <div className="mt-2 text-xs text-destructive">{markHiddenCharacters(translateAgentError(step.error, t))}</div>
-                )}
-                {isActive && (step.error === undefined || step.error.length === 0) && outputPreview.length > 0 && (
-                  <div className="mt-2 line-clamp-4 text-xs text-muted-foreground">{outputPreview}</div>
-                )}
-              </button>
-            );
-          })}
-
-          {artifact.execution === null && <MissingTranscript artifact={artifact} load={load} />}
-        </div>
-      </div>
-
-      <div className="min-w-0 overflow-x-hidden border-t border-border px-4 py-4 space-y-3">
+    <div className="min-w-0 space-y-4">
+      {!singleStep && (
         <div>
-          <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-            {t("common.incidentArtifactsRail.executionParameters")}
+          <div className="mb-2 text-xs font-medium text-muted-foreground">
+            <span title={executionTitle(t, artifact)}>
+              {t(
+                isFinishedStatus(artifact.status) ? "common.incidentArtifactsRail.steps" : "common.incidentArtifactsRail.liveSteps",
+              )}
+            </span>
           </div>
-          <ExecutionParameters values={artifact.execution?.parameterValues} />
-        </div>
-        <div>
-          <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-            {t("common.incidentArtifactsRail.input")}
+
+          <div className="space-y-1">
+            {artifact.execution?.steps.map((step, stepIndex) => {
+              const Icon = ACTION_ICONS[step.type] ?? AlertCircle;
+              const position = stepIndex + 1;
+              const stepKey = stepSelectionKey(step);
+              const isActive = selectedStep !== null && stepSelectionKey(selectedStep) === stepKey;
+              const providerSummary = getStepProviderSummary(step);
+              const outputPreview = stepOutputPreview(step.output ?? step.error ?? "");
+
+              return (
+                <button
+                  key={stepKey}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setSelectedStepKey(stepKey);
+                  }}
+                  className={cn(
+                    "w-full px-3 py-2 text-left transition-colors",
+                    isActive ? SELECTED_ARTIFACT_CARD_CLASS : "rounded-lg hover:bg-muted/40",
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono tabular-nums text-muted-foreground">{position}</span>
+                    <Icon size={13} className="text-muted-foreground" />
+                    <span className="truncate text-sm font-medium">
+                      {markHiddenCharacters(step.title) || t("common.incidentArtifactsRail.stepNumber", { order: position })}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {actionTypeLabel(t, step.type)} • {stepStatusLabel(t, step.status)}
+                  </div>
+                  {providerSummary !== null && (
+                    <div className="mt-1 text-xs text-muted-foreground">{markHiddenCharacters(providerSummary)}</div>
+                  )}
+                  {step.error !== undefined && step.error.length > 0 && (
+                    <div className="mt-2 text-xs text-destructive">{markHiddenCharacters(translateAgentError(step.error, t))}</div>
+                  )}
+                  {isActive && (step.error === undefined || step.error.length === 0) && outputPreview.length > 0 && (
+                    <div className="mt-2 line-clamp-4 text-xs text-muted-foreground">{outputPreview}</div>
+                  )}
+                </button>
+              );
+            })}
+
+            {artifact.execution === null && <MissingTranscript artifact={artifact} load={load} />}
           </div>
-          <OutputContent value={selectedInput} emptyMessage={t("common.incidentArtifactsRail.empty.input")} labelPrefix="common.stepInput" />
         </div>
-        <div className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-          {t("common.incidentArtifactsRail.output")}
-        </div>
-        <OutputContent value={selectedOutput} emptyMessage={t("common.incidentArtifactsRail.empty.output")} />
+      )}
+
+      <div className="min-w-0 space-y-3 overflow-x-hidden">
+        {singleStepError !== "" && (
+          <p className="text-xs text-destructive">{markHiddenCharacters(singleStepError)}</p>
+        )}
+        {Object.keys(parameterValues).length > 0 && (
+          <div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">
+              {t("common.incidentArtifactsRail.executionParameters")}
+            </div>
+            <ExecutionParameters values={parameterValues} />
+          </div>
+        )}
+        {selectedInput.length > 0 && (
+          <div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">
+              {t("common.incidentArtifactsRail.input")}
+            </div>
+            <OutputContent value={selectedInput} labelPrefix="common.stepInput" />
+          </div>
+        )}
+        {(selectedOutput.length > 0 || (singleStepError === "" && !isFinishedStatus(artifact.status))) && (
+          <div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">
+              {t("common.incidentArtifactsRail.output")}
+            </div>
+            <OutputContent value={selectedOutput} />
+          </div>
+        )}
         <StepOutputTruncationNotice step={selectedStep} executionStatus={artifact.execution?.status} />
         <StructuredOutputDisplay metadata={selectedStep?.metadata} structuredOutput={selectedStep?.structuredOutput} />
       </div>
@@ -1128,7 +1124,6 @@ export function useRunbookResults({
           startedAt: fallbackResult?.startedAt ?? execution?.startedAt,
           completedAt: execution?.completedAt ?? fallbackResult?.completedAt,
           execution,
-          latestStep: (execution === null ? fallbackResult?.latestStep : getLatestStep(execution.steps)) ?? null,
           completedStepCount:
             execution?.steps.filter((step) => step.status === "completed").length ?? fallbackResult?.completedStepCount ?? 0,
           stepCount: execution?.steps.length ?? fallbackResult?.stepCount ?? 0,
@@ -1207,7 +1202,7 @@ export function RunbookResultsView({
   } = results;
 
   const list = (
-    <div className="space-y-2">
+    <div className="space-y-0.5">
       {latestProposals.map((proposal) => (
         <RunbookProposalListItem
           key={proposal.artifactId}
@@ -1224,11 +1219,6 @@ export function RunbookResultsView({
           onSelect={() => { selectRun(artifact.key); }}
         />
       ))}
-      {artifacts.length === 0 && latestProposals.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 px-4 py-5 text-sm text-muted-foreground">
-          {t("common.incidentArtifactsRail.whenTheIncidentAgentExecutes")}
-        </div>
-      )}
     </div>
   );
 

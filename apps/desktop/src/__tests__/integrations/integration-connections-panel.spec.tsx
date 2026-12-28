@@ -93,6 +93,10 @@ function save() {
   fireEvent.click(screen.getByRole('button', { name: 'settings.integrationConnections.save' }))
 }
 
+async function openAddForm() {
+  fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.addHeading' }))
+}
+
 async function choose(label: string, option: string) {
   const user = userEvent.setup()
   await user.click(screen.getByLabelText(label))
@@ -150,6 +154,7 @@ describe('IntegrationConnectionsPanel', () => {
     await act(async () => { plugins.resolve([ticketing]) })
 
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    await openAddForm()
     expect(screen.getByLabelText('settings.integrationConnections.plugin').textContent).toBe('Acme tickets')
     expect((screen.getByRole('button', { name: 'settings.integrationConnections.save' }) as HTMLButtonElement).disabled).toBe(false)
   })
@@ -182,6 +187,7 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.queryByLabelText('settings.integrationConnections.plugin')).toBeNull()
     fireEvent.click(within(alert).getByRole('button', { name: 'settings.integrationConnections.retry' }))
 
+    await openAddForm()
     expect(await screen.findByLabelText('settings.integrationConnections.plugin')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -206,6 +212,7 @@ describe('IntegrationConnectionsPanel', () => {
   it('offers only plugins that declare a connection contract', async () => {
     const { service } = createConnectionService([ticketing, withoutPersistence, helpdesk])
     render(<IntegrationConnectionsPanel service={service} />)
+    await openAddForm()
     await screen.findByLabelText('settings.integrationConnections.plugin')
 
     await userEvent.setup().click(screen.getByLabelText('settings.integrationConnections.plugin'))
@@ -245,6 +252,7 @@ describe('IntegrationConnectionsPanel', () => {
   it('builds the form from the plugin contract and saves settings apart from credentials', async () => {
     const { rows, service } = createConnectionService()
     render(<IntegrationConnectionsPanel service={service} />)
+    await openAddForm()
     await screen.findByLabelText('Service URL')
 
     expect(screen.getByLabelText('Field mapping').tagName).toBe('TEXTAREA')
@@ -268,6 +276,7 @@ describe('IntegrationConnectionsPanel', () => {
   it('refuses a JSON field that does not parse and names it', async () => {
     const { rows, service } = createConnectionService()
     render(<IntegrationConnectionsPanel service={service} />)
+    await openAddForm()
     await screen.findByLabelText('Service URL')
     fill('settings.integrationConnections.name', 'Acme production')
     fill('Service URL', 'https://tickets.example/api')
@@ -282,6 +291,7 @@ describe('IntegrationConnectionsPanel', () => {
     const { service } = createConnectionService()
     let refusal: Error = new IntegrationConnectionInputError('Mapping: stimuli.close is invalid')
     render(<IntegrationConnectionsPanel service={{ ...service, save: async () => { throw refusal } }} />)
+    await openAddForm()
     await screen.findByLabelText('Service URL')
     fill('settings.integrationConnections.name', 'Acme production')
     fill('Service URL', 'https://tickets.example/api')
@@ -307,6 +317,7 @@ describe('IntegrationConnectionsPanel', () => {
     }
     const { rows, service } = createConnectionService([docs])
     render(<IntegrationConnectionsPanel service={service} />)
+    await openAddForm()
     await screen.findByLabelText('Access token')
 
     expect(screen.queryByLabelText('Docs API URL')).toBeNull()
@@ -322,6 +333,7 @@ describe('IntegrationConnectionsPanel', () => {
   it('offers each declared credential set and sends only the chosen one', async () => {
     const { rows, service } = createConnectionService([helpdesk])
     render(<IntegrationConnectionsPanel service={service} />)
+    await openAddForm()
     await screen.findByLabelText('Token')
 
     expect(screen.queryByLabelText('Legacy URL')).toBeNull()
@@ -373,6 +385,7 @@ describe('IntegrationConnectionsPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.remove' }))
     await waitFor(() => expect(rows).toHaveLength(0))
 
+    await openAddForm()
     fill('settings.integrationConnections.name', 'Replacement')
     fill('Service URL', 'https://replacement.example/api')
     fill('API token', 'replacement-token')
@@ -389,6 +402,8 @@ describe('IntegrationConnectionsPanel', () => {
 
     expect(await screen.findByText('settings.integrationConnections.noConnections')).toBeTruthy()
     const list = screen.getByRole('region', { name: 'settings.integrationConnections.connectionsHeading' })
+    expect(screen.queryByRole('region', { name: 'settings.integrationConnections.addHeading' })).toBeNull()
+    await openAddForm()
     const form = screen.getByRole('region', { name: 'settings.integrationConnections.addHeading' })
     expect(within(form).getByText('settings.integrationConnections.credentialHint')).toBeTruthy()
 
@@ -399,7 +414,7 @@ describe('IntegrationConnectionsPanel', () => {
 
     await waitFor(() => expect(rows).toHaveLength(1))
     expect(await within(list).findByText('Acme production')).toBeTruthy()
-    expect(within(form).queryByText('Acme production')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'settings.integrationConnections.addHeading' })).toBeNull()
   })
 
   it('keeps optional JSON settings under a collapsed Advanced disclosure, opened for a connection that uses them', async () => {
@@ -437,11 +452,12 @@ describe('IntegrationConnectionsPanel', () => {
     expect(screen.getByLabelText('settings.integrationConnections.name')).toHaveProperty('value', '')
   })
 
-  it('focuses the name on a URL new request while the empty-state form is already shown', async () => {
+  it('focuses the name on a URL new request while the add form is already shown', async () => {
     const { service } = createConnectionService()
     const client = new QueryClient()
     const panel = (startNew: boolean) => <QueryClientProvider client={client}><IntegrationConnectionsPanel service={service} startNew={startNew} /></QueryClientProvider>
     const view = rtlRender(panel(false))
+    await openAddForm()
     await screen.findByLabelText('settings.integrationConnections.name')
 
     view.rerender(panel(true))

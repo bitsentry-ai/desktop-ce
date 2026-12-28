@@ -222,8 +222,8 @@ export function TypeBadge({ type }: { type: RunbookActionType }) {
   );
 }
 
-export function createDraftAction(): RunbookActionRecord {
-  return { id: crypto.randomUUID(), type: "shell", title: "" };
+export function createDraftAction(type: RunbookActionType): RunbookActionRecord {
+  return { id: crypto.randomUUID(), type, title: "" };
 }
 
 /** Whether an AI step can be saved with its model: blank, a placeholder, or one the catalog or the provider knows. */

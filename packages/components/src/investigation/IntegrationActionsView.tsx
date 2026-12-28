@@ -101,7 +101,7 @@ function OperationListItem({ row, isSelected, onSelect }: { row: IntegrationOper
   const now = useNow();
   const Icon = row.ticketOperation === undefined ? FileText : Ticket;
   return <button type="button" aria-pressed={isSelected} onClick={onSelect}
-    className={cn("w-full rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "border-border bg-muted/10 hover:bg-muted/20")}>
+    className={cn("w-full p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "rounded-lg hover:bg-muted/40")}>
     <div className="flex items-start gap-3">
       <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background"><Icon size={15} className="text-muted-foreground" aria-hidden="true" /></div>
       <div className="min-w-0 flex-1">
@@ -269,7 +269,7 @@ export function IntegrationActionsView({ threadId, rows, failed, disabled, servi
     <div className="max-h-[min(40vh,18rem)] shrink-0 overflow-y-auto px-4 py-4">
       <div className="space-y-2">
         {ordered.map((row) => <OperationListItem key={row.id} row={row} isSelected={row.id === selectedId} onSelect={() => { setSelectedId(row.id); }} />)}
-        {ordered.length === 0 && !failed && <EmptyState icon={Ticket} title={t("incidents.integrationRail.noActions")} className="rounded-lg border border-dashed border-border py-8" />}
+        {ordered.length === 0 && !failed && <EmptyState icon={Ticket} title={t("incidents.integrationRail.noActions")} className="py-8" />}
       </div>
     </div>
     <div className="min-h-0 flex-1 px-4 pb-4">

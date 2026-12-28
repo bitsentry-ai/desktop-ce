@@ -23,6 +23,7 @@ import {
 } from "./stepDraftStore";
 import type {
   RunbookActionRecord,
+  RunbookActionType,
   RunbookRecord,
 } from "../../services/contracts";
 import type { DraftReconcileMode } from "./useRunbookCatalogFlow";
@@ -318,17 +319,27 @@ export function useRunbookActionEditorFlow({
     });
   };
 
-  const handleAddActionAt = (insertAt: number) => {
+  const canStartStep = (): boolean => {
     // The reply to a running save replaces the steps, so a step opened now would lose its text.
-    if (activeEditingRunbook === null || savingActionId !== null) {
-      return;
-    }
+    if (activeEditingRunbook === null || savingActionId !== null) return false;
     if (expandedDraftDirty) {
       nudgeUnsavedDraft();
-      return;
+      return false;
     }
+    return true;
+  };
 
-    const newAction = createDraftAction();
+  /** Closes the open step so that a new one can start; false when the open step has to stay. */
+  const handleRequestAdd = (): boolean => {
+    if (!canStartStep()) return false;
+    if (expandedId !== null) collapse();
+    return true;
+  };
+
+  const handleAddActionAt = (insertAt: number, type: RunbookActionType) => {
+    if (activeEditingRunbook === null || !canStartStep()) return;
+
+    const newAction = createDraftAction(type);
     const nextEditing = {
       ...activeEditingRunbook,
       actions: [...activeEditingRunbook.actions.slice(0, insertAt), newAction, ...activeEditingRunbook.actions.slice(insertAt)],
@@ -568,6 +579,7 @@ export function useRunbookActionEditorFlow({
     handleActionDragStart,
     handleActionCardClick,
     handleAddActionAt,
+    handleRequestAdd,
     handleDeleteAction,
     handleLogFilterSampleChange,
     handleSaveAction,

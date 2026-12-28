@@ -2,13 +2,9 @@ import { type ReactNode } from "react";
 import { Sun, Moon } from "lucide-react";
 import { cn } from "../lib/utils";
 import { useTheme } from "../theme";
-import { useConnectionStatus } from "../services/hooks";
-import { getDesktopApi } from "../services/desktop-api";
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { LanguageSwitcher } from "../ui/language-switcher";
 import { SettingsRow } from "./SettingsRow";
-
-const isDesktop = getDesktopApi() !== undefined;
 
 interface AppearanceSettingsSectionProps {
   extraRows?: ReactNode;
@@ -20,16 +16,10 @@ export function AppearanceSettingsSection({
   const { t } = useTranslation();
   const { theme, toggleTheme } = useTheme();
 
-  let networkRow: ReactNode = <NetworkRow />;
-  if (isDesktop) {
-    networkRow = null;
-  }
-
   return (
     <div className="rounded-lg border border-border divide-y divide-border">
       <SettingsRow
         label={t("settings.appearanceSettingsSection.theme")}
-        description={t("settings.appearanceSettingsSection.switchBetweenLightAndDark")}
         controlLayout="compact"
       >
         <ThemeSelector theme={theme} onToggle={toggleTheme} />
@@ -37,7 +27,6 @@ export function AppearanceSettingsSection({
 
       <SettingsRow
         label={t("settings.appearanceSettingsSection.language")}
-        description={t("settings.appearanceSettingsSection.displayLanguageForTheInterface")}
       >
         <LanguageSwitcher
           className="w-full"
@@ -46,8 +35,6 @@ export function AppearanceSettingsSection({
       </SettingsRow>
 
       {extraRows}
-
-      {networkRow}
     </div>
   );
 }
@@ -100,33 +87,5 @@ function ThemeSelector({ theme, onToggle }: { theme: string; onToggle: () => voi
     </div>
   );
 }
-
-// Web-only. BitSentry Desktop is local-first; there is no backend to be "connected" to,
-// so we drop this row in the desktop renderer and show a simple browser online flag on web.
-const NetworkRow = () => {
-  const isConnected = useConnectionStatus();
-  const { t } = useTranslation();
-  let dotClassName = "bg-muted-foreground";
-  let label = t("navigation.topBar.offline");
-  if (isConnected) {
-    dotClassName = "bg-primary";
-    label = t("navigation.topBar.connected");
-  }
-
-  return (
-    <SettingsRow
-      label={t("settings.appearanceSettingsSection.network")}
-      description={t("settings.appearanceSettingsSection.whetherTheBrowserReportsAn")}
-      controlLayout="compact"
-    >
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span
-          className={`w-1.5 h-1.5 rounded-full ${dotClassName}`}
-        />
-        <span>{label}</span>
-      </div>
-    </SettingsRow>
-  );
-};
 
 export default AppearanceSettingsSection;

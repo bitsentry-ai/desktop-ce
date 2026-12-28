@@ -75,7 +75,7 @@ export function RunbookHttpActionFields({
       </div>
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+          <label className="text-xs font-medium text-muted-foreground">
             {t("runbooks.runbook.headers")}
           </label>
           <button
@@ -86,17 +86,12 @@ export function RunbookHttpActionFields({
                 headers: [...(action.headers ?? []), createEmptyHttpHeader()],
               });
             }}
-            className="text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+            className="text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             {t("runbooks.runbook.addHeader")}
           </button>
         </div>
         <div className="space-y-2">
-          {headers.length === 0 && (
-            <p className="rounded-lg border border-dashed border-border bg-muted/10 px-3 py-2 text-xs text-muted-foreground/60">
-              {t("runbooks.runbook.noHeadersConfigured")}
-            </p>
-          )}
           {headers.map((header, headerIndex) => (
             <div key={`${action.id}:header:${String(headerIndex)}`} className="flex gap-2">
               <input
@@ -134,7 +129,7 @@ export function RunbookHttpActionFields({
         </div>
       </div>
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.body")}
         </label>
         <textarea

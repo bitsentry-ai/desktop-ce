@@ -55,8 +55,8 @@ function Panel({ disabled = false, ...ports }: PanelProps) {
   const state = useArtifactsPanelState({ incidentId: INCIDENT, summary: data.summary })
   return (
     <IncidentArtifactsDrawer
-      threadId={INCIDENT} disabled={disabled} isOpen={state.open} filter={state.filter}
-      onFilterChange={state.setFilter} onClose={state.close} data={data}
+      threadId={INCIDENT} disabled={disabled} isOpen={state.open}
+      onClose={state.close} data={data}
     />
   )
 }
