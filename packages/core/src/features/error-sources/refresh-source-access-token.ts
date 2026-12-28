@@ -296,7 +296,7 @@ async function performTokenRefresh<
   input: RefreshAccessTokenInput<TSource>,
   refreshToken: string,
 ): Promise<string> {
-  const { source, sourcesRepository, signal } = input;
+  const { source, sourcesRepository, credentialsStore, signal } = input;
   const pluginRuntime =
     input.pluginRuntime ?? createDesktopNodePluginRuntimeService();
   const config = source.configuration ?? {};
@@ -311,7 +311,9 @@ async function performTokenRefresh<
   const oauthClientId =
     readOptionalString(config.oauthClientId) ??
     getRequiredEnv(effectiveProviderConfig.envClientIdName);
-  const stored = await input.credentialsStore?.get(source.id);
+  const stored = await withSourceCredentialsLock(source.id, async () => credentialsStore?.get(source.id));
+  // The source was reconnected or deleted after the caller read it, so its refresh token belongs to the old login.
+  if (stored !== undefined && stored.refreshToken !== refreshToken) return readChangedAccessToken(source, stored);
   const oauthClientSecret = getClientSecret(
     effectiveProviderConfig,
     // A row that could not move to the credentials store yet still has its secret here.
@@ -349,15 +351,14 @@ async function performTokenRefresh<
     }
   };
 
-  const { credentialsStore } = input;
   if (credentialsStore === undefined || stored === undefined) {
     await saveRow({ accessTokenRef: nextAccessToken, refreshTokenRef: nextRefreshToken });
     return nextAccessToken;
   }
   return withSourceCredentialsLock(source.id, async () => {
     const current = await credentialsStore.get(source.id);
-    // The source was reconnected or deleted while the provider answered, so these tokens belong to the old login.
-    if (!isSameLogin(current, stored)) return current.accessToken ?? nextAccessToken;
+    // The same can happen while the provider answers.
+    if (!isSameLogin(current, stored)) return readChangedAccessToken(source, current);
     await credentialsStore.set(source.id, {
       accessToken: nextAccessToken,
       refreshToken: nextRefreshToken,
@@ -366,6 +367,13 @@ async function performTokenRefresh<
     await saveRow({ accessTokenRef: null, refreshTokenRef: null });
     return nextAccessToken;
   });
+}
+
+function readChangedAccessToken(source: DesktopOAuthSource, current: ErrorSourceCredentials): string {
+  if (current.accessToken === null) {
+    throw new Error(`The login of source "${source.name}" was changed or removed during the token refresh`);
+  }
+  return current.accessToken;
 }
 
 function isSameLogin(left: ErrorSourceCredentials, right: ErrorSourceCredentials): boolean {

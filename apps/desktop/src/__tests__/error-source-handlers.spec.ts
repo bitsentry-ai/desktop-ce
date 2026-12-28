@@ -722,7 +722,7 @@ describe("desktop error source handlers", () => {
       accessToken: "existing-access-token",
       refreshToken: "new-refresh-token",
     });
-    expect(rows.get("source-1")?.refreshTokenRef).toBeNull();
+    expect(rows.get("source-1")).toMatchObject({ accessTokenRef: null, refreshTokenRef: null });
     expect(JSON.stringify(rows.get("source-1"))).not.toContain("new-refresh-token");
   });
 

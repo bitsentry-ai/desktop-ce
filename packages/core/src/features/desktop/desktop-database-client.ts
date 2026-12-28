@@ -726,11 +726,12 @@ export class DbClient {
 
   async $batchSync<T>(operation: () => T): Promise<T> {
     const batch = this.sqlite.transaction(() => {
+      const isNested = this.inBatch
       this.inBatch = true
       try {
         return operation()
       } finally {
-        this.inBatch = false
+        this.inBatch = isNested
       }
     })
     if (this.inAsyncTransaction.getStore()?.active === true) return runSql(() => batch())

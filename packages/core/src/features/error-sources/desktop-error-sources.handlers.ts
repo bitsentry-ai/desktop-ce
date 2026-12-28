@@ -951,7 +951,7 @@ export function createDesktopErrorSourcesHandlers(
       return withSourceCredentialsLock(existing.id, async () => {
         const previous = await replaceSourceCredentials(credentialsStore, existing.id, persistedSetup, clientSecret);
         try {
-          return await saveRow({ configuration, refreshTokenRef: null });
+          return await saveRow({ configuration, accessTokenRef: null, refreshTokenRef: null });
         } catch (error) {
           // The row still describes the old login, so the old login must stay with it.
           if (previous !== null) await credentialsStore.set(existing.id, previous);

@@ -185,34 +185,41 @@ describe('refreshSourceAccessToken', () => {
     expect(stored).toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'own-app-secret' })
   })
 
-  it('keeps what the user changed while the provider answers', async () => {
-    const { runtime } = createOAuthPluginRuntime({
+  it('keeps what the user changed before or while the provider answers', async () => {
+    const { runtime, received } = createOAuthPluginRuntime({
       pluginId: 'posthog',
       sourceType: 'posthog',
       oauth: { envClientIdName: 'POSTHOG_CLIENT_ID', envClientSecretName: 'POSTHOG_CLIENT_SECRET', publicClient: false },
       refreshResult: { accessToken: 'new-access', refreshToken: 'new-refresh' },
     })
     const login = { accessToken: 'stale', refreshToken: 'stored-refresh-token', clientSecret: 'old-secret' }
-    const refreshWhileUserSaves = async (saved: ErrorSourceCredentials) => {
+    const refreshWhileUserSaves = async (saved: ErrorSourceCredentials, when: 'before' | 'during' = 'during') => {
       const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { pluginId: 'posthog' } })
-      let stored: ErrorSourceCredentials = login
+      let stored: ErrorSourceCredentials = when === 'before' ? saved : login
       const credentialsStore: ErrorSourceCredentialsStore = {
         get: () => Promise.resolve(stored),
         set: (_id, next) => { stored = next; return Promise.resolve() },
         clear: () => Promise.resolve(),
       }
       const execute = runtime.executeAction.bind(runtime)
-      vi.spyOn(runtime, 'executeAction').mockImplementationOnce((request) => { stored = saved; return execute(request) })
-      await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
-      return stored
+      vi.spyOn(runtime, 'executeAction').mockImplementation((request) => { stored = saved; return execute(request) })
+      const token = await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
+        .catch((error: unknown) => String(error))
+      vi.restoreAllMocks()
+      return { stored, token }
     }
 
     expect(await refreshWhileUserSaves({ ...login, clientSecret: 'rotated-secret' }))
-      .toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'rotated-secret' })
+      .toEqual({ stored: { accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'rotated-secret' }, token: 'new-access' })
     const reconnected = { accessToken: 'reconnected', refreshToken: null }
-    expect(await refreshWhileUserSaves(reconnected)).toEqual(reconnected)
     const deleted = { accessToken: null, refreshToken: null }
-    expect(await refreshWhileUserSaves(deleted)).toEqual(deleted)
+    const failed: unknown = expect.stringContaining('changed or removed')
+    expect(await refreshWhileUserSaves(reconnected)).toEqual({ stored: reconnected, token: 'reconnected' })
+    expect(await refreshWhileUserSaves(deleted)).toEqual({ stored: deleted, token: failed })
+    expect(await refreshWhileUserSaves(reconnected, 'before')).toEqual({ stored: reconnected, token: 'reconnected' })
+    expect(await refreshWhileUserSaves(deleted, 'before')).toEqual({ stored: deleted, token: failed })
+    // A login that changed before the refresh started never reaches the provider.
+    expect(received).toHaveLength(3)
   })
 
   it('does not fall back to host-owned OAuth refresh config', async () => {
