@@ -449,7 +449,9 @@ function filterStoredResultsForIncident(
   if (incidentId === undefined || incidentId === null || incidentId.length === 0) return [];
   const referencedIds = new Set(references.flatMap(({ resultId, executionId }) => [resultId, executionId]));
   return storedResults.filter((result) =>
-    result.incidentThreadId === incidentId || referencedIds.has(result.id) || referencedIds.has(result.executionId ?? null),
+    result.incidentThreadId === incidentId ||
+    referencedIds.has(result.id) ||
+    (result.executionId !== undefined && referencedIds.has(result.executionId)),
   );
 }
 

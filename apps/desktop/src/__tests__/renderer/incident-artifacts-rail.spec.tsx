@@ -562,7 +562,7 @@ describe("IncidentArtifactsRail", () => {
     expect(screen.queryByText("partial journalctl output")).toBeNull();
   });
 
-  it.each([["missing from", "output 4"], ["listed in", "output 0"]])("opens the newest run of a chat with more runs than Desktop loads, %s the run history", async (place, newestOutput) => {
+  it.each([["missing from", "output 4"], ["listed in", "output 0"]])("opens the newest loaded run of a chat with more runs than Desktop loads, %s the run history", async (place, newestOutput) => {
     vi.stubGlobal("bitsentry", {});
     const runs = Array.from({ length: 24 }, (_, index) => {
       const suffix = String(index).padStart(12, "0");
