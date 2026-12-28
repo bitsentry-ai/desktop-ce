@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { DEADLINE_LEVELS, needsAction, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
-import type { ArtifactsPanelSummary } from "./use-artifacts-panel-state";
+import type { ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
 import { usePolledActionRows, usePolledDeliveryRows, usePolledResourceRows } from "./IncidentIntegrationsRail";
 import { orderOperations, type IntegrationOperationsPort } from "./IntegrationActionsView";

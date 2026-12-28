@@ -17,7 +17,7 @@ import { hasWaitingAgentIndicator } from "../../chat/ChatBubble";
 import { countIncidentArtifacts } from "../IncidentArtifactsRail";
 import IncidentArtifactsDrawer from "../IncidentArtifactsDrawer";
 import { useIncidentArtifactsData } from "../IncidentArtifactsPanel";
-import { useArtifactsDrawerState } from "../use-artifacts-drawer-state";
+import { useArtifactsDrawerState } from "../artifacts-panel-state";
 import {
   ShieldAlert,
   SquarePen,

@@ -89,7 +89,7 @@
         "src/hooks/{use-toast,useDebouncedAutoSave}.ts",
         "src/icons/index.ts",
         "src/integrations/DataSourcesManager.tsx",
-        "src/investigation/use-artifacts-panel-state.ts",
+        "src/investigation/artifacts-panel-state.ts",
         "src/investigation/{IncidentArtifactsPanel,Incidents,IntegrationActionsView,IntegrationDeliveriesView,IntegrationSourcesView,RunbookProposalArtifact}.tsx",
         "src/layout/runbook-nav.ts",
         "src/layout/{DashboardLayout,Navbar,TopBar}.tsx",
