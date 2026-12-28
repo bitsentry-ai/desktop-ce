@@ -849,10 +849,53 @@ function startsBlock(lines: string[], index: number): boolean {
   return index > 0 && lines[index - 1].trim() === "" && lines[index].trim() !== "" && !MAY_CONTINUE_BLOCK.test(lines[index]);
 }
 
+// For text with CROSS_BLOCK_SYNTAX: what really reaches across blocks once list and quote markers are removed.
+const LINE_PREFIX = /^[\s>*+\-\d.)]*/;
+const DEFINITION = /^\[?(?:\\[^]|[^[\]\\]){0,999}\]:/;
+const RAW_HTML = /^<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/i;
+// Space that JavaScript trims but Markdown reads as text, or a lone carriage return, which ends a line in Markdown.
+const UNCLEAR_SPACE = /^[ \t]*[^\S \t]|[^\S \t][ \t]*$|\r/;
+
+/** Whether a line outside fences stops the split. A fence that `readFence` misses or that may be HTML does too. */
+function stopsSplit(line: string, inHtml: boolean): boolean {
+  const text = line.replace(LINE_PREFIX, "");
+  if (DEFINITION.test(text) || RAW_HTML.test(text)) return true;
+  const isMissed = readFence(line) === null && !line.slice(0, line.length - text.length).includes(">");
+  return (inHtml || isMissed) && readFence(text) !== null;
+}
+
+/** Whether a line that does not close `open` may still end it: left of the fence, or a closing fence elsewhere. */
+function mayEndFence(open: Fence, line: string): boolean {
+  const text = line.trim();
+  const end = readFence(text);
+  return text !== "" && (getIndentColumns(line) < open.indent || (end?.rest === "" && end.marker.startsWith(open.marker)));
+}
+
+/** Whether there is no CROSS_BLOCK_SYNTAX outside code fences, and it is certain where each fence starts and ends. */
+function canSplit(markdown: string, lines: string[]): boolean {
+  if (!CROSS_BLOCK_SYNTAX.test(markdown)) return true;
+  if (lines.some((line) => UNCLEAR_SPACE.test(line))) return false;
+  let fence: Fence | null = null;
+  let inHtml = false;
+  for (const line of lines) {
+    const lineFence = readFence(line);
+    if (fence === null) {
+      if (stopsSplit(line, inHtml)) return false;
+      inHtml = line.trim() !== "" && (inHtml || line.replace(LINE_PREFIX, "").startsWith("<"));
+      fence = lineFence;
+    } else if (lineFence !== null && closesFence(fence, lineFence)) {
+      fence = null;
+    } else if (mayEndFence(fence, line)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Splits at blank lines that always end a block, outside code fences; null when a split could change the output. */
 function splitMarkdownBlocks(markdown: string): string[] | null {
-  if (CROSS_BLOCK_SYNTAX.test(markdown)) return null;
   const lines = markdown.split("\n");
+  if (!canSplit(markdown, lines)) return null;
   const blocks: string[] = [];
   let start = 0;
   let fence: Fence | null = null;
