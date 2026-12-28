@@ -1,8 +1,9 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { getRunbookResultHistory, useRunbookResultHistory, type StoredRunResult } from "../runbook/executionEvents";
 import type { JsonInputObject, JsonObject, JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
+import { getLatestStep } from '@bitsentry-ce/core/shared/get-latest-step'
 import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
@@ -29,7 +30,9 @@ import { StepOutputTruncationNotice } from "../runbook/StepOutputTruncationNotic
 import { StructuredValue } from "../runbook/StructuredValue";
 import { detectRunOutputFormat, parseJsonContainer, type JsonContainer } from "../runbook/runOutputFormat";
 import { readableKey } from "../runbook/recordTable";
+import { ExecutionErrorBanner } from "../runbook/results/ResultsStates";
 import type {
+  BitsentryServicePorts,
   RunbookActionType,
   RunbookAuthoringProposalKind,
   RunbookAuthoringProposalReview,
@@ -39,7 +42,8 @@ import type {
   RunbookParameterValues,
 } from "../services/contracts";
 import { useBitsentryServices } from "../services/context";
-import { useTranslation } from "@bitsentry-ce/i18n";
+import { getDesktopApi } from "../services/desktop-api";
+import { loadNamespaces, useTranslation } from "@bitsentry-ce/i18n";
 import { LLM_PROVIDER_META } from "../services/llm-provider-meta";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "./RunbookProposalArtifact";
 import { SELECTED_ARTIFACT_CARD_CLASS } from "./selectedArtifactCard";
@@ -86,11 +90,14 @@ export interface IncidentArtifactEntry {
   startedAt?: string;
   completedAt?: string;
   execution: RunbookExecutionRecord | null;
-  latestStep: RunbookExecutionStepRecord | null;
+  latestStep: Pick<RunbookExecutionStepRecord, "order" | "title" | "status"> | null;
   completedStepCount: number;
   stepCount: number;
   hasStoredSummary: boolean;
 }
+
+/** How the transcript of the selected run is loading. */
+type TranscriptLoad = Pick<UseQueryResult, "error" | "isPending" | "refetch">;
 
 interface LastKnownArtifactContext {
   resultId?: string | null;
@@ -112,6 +119,7 @@ const EXECUTION_STATUSES = new Set<string>([
   "failed",
   "cancelled",
 ]);
+const MAX_LOADED_DESKTOP_TRANSCRIPTS = 20;
 const RUNBOOK_TOOL_NAMES = new Set(["execute_runbook", "continue_diagnosis_runbook", "get_runbook_execution"]);
 
 const ACTION_ICONS: Partial<Record<RunbookActionType, LucideIcon>> = {
@@ -436,7 +444,7 @@ function filterStoredResultsForIncident(
   storedResults: StoredRunResult[],
   incidentId?: string | null,
 ): StoredRunResult[] {
-  if (incidentId === undefined || incidentId === null || incidentId.length === 0) return storedResults;
+  if (incidentId === undefined || incidentId === null || incidentId.length === 0) return [];
   return storedResults.filter((result) => result.incidentThreadId === incidentId);
 }
 
@@ -508,17 +516,6 @@ function collapseArtifactsByRunbook(artifacts: IncidentArtifactEntry[]): Inciden
   }
   return [...collapsed.values()].sort(
     (left, right) => timestampScore(right.startedAt) - timestampScore(left.startedAt) || right.order - left.order,
-  );
-}
-
-function getLatestStep(execution: RunbookExecutionRecord | null): RunbookExecutionStepRecord | null {
-  if (execution === null || execution.steps.length === 0) return null;
-  return (
-    execution.steps.find((step) => step.status === "running") ??
-    [...execution.steps]
-      .reverse()
-      .find((step) => step.status === "failed" || step.status === "cancelled" || step.status === "completed") ??
-    execution.steps[0]
   );
 }
 
@@ -668,6 +665,8 @@ function mergeStoredResultsIntoReferences(
       .sort((left, right) => right.order - left.order)[0];
     const key = adopted?.key ?? `result:${result.id}`;
     const previous = adopted ?? merged.get(key);
+    const snapshot = previous?.snapshot ?? null;
+    const isOutdated = snapshot !== null && !isFinishedStatus(snapshot.status) && isFinishedStatus(result.status);
     merged.set(key, {
       key,
       resultId: result.id,
@@ -676,7 +675,7 @@ function mergeStoredResultsIntoReferences(
       runbookId: result.runbookId,
       runbookTitle: result.runbookTitle,
       toolState: previous?.toolState ?? "done",
-      snapshot: previous?.snapshot ?? null,
+      snapshot: isOutdated ? null : snapshot,
       order: previous?.order ?? Number.MAX_SAFE_INTEGER,
     });
   }
@@ -750,15 +749,27 @@ function reconcileSelectedStepKey(
   const execution = artifact?.execution ?? null;
   if (execution === null) return null;
   if (execution.steps.some((step) => stepSelectionKey(step) === selectedStepKey)) return selectedStepKey;
-  const preferred =
-    execution.steps.find((step) => step.status === "running") ??
-    artifact?.latestStep ??
-    execution.steps[0] ??
-    null;
-  return preferred === null ? null : stepSelectionKey(preferred);
+  const preferred = getLatestStep(execution.steps);
+  return preferred === undefined ? null : stepSelectionKey(preferred);
 }
 
-function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null }) {
+function MissingTranscript({ artifact, load }: { artifact: IncidentArtifactEntry; load?: TranscriptLoad }) {
+  const { t } = useTranslation();
+  if (load !== undefined && load.error !== null) {
+    return (
+      <div className="overflow-hidden rounded-xl">
+        <ExecutionErrorBanner error={load.error} onRetry={() => { void load.refetch(); }} />
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-dashed border-border/70 bg-muted/10 px-3 py-4 text-sm text-muted-foreground">
+      {load?.isPending === true ? t("common.incidentArtifactsRail.waitingForSteps") : artifactEmptyStateCopy(t, artifact)}
+    </div>
+  );
+}
+
+function ArtifactDetails({ artifact, load }: { artifact: IncidentArtifactEntry | null; load?: TranscriptLoad }) {
   const { t } = useTranslation();
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null);
   const [previousArtifact, setPreviousArtifact] = useState<IncidentArtifactEntry | null | undefined>(undefined);
@@ -769,9 +780,7 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
 
   const selectedStep =
     artifact?.execution?.steps.find((step) => stepSelectionKey(step) === selectedStepKey) ??
-    artifact?.execution?.steps.find((step) => step.status === "running") ??
-    artifact?.latestStep ??
-    artifact?.execution?.steps[0] ??
+    getLatestStep(artifact?.execution?.steps ?? []) ??
     null;
   const selectedInput = formatJsonBlockForDisplay(
     stepInputForDisplay(selectedStep?.input, artifact?.execution?.parameterValues),
@@ -849,11 +858,7 @@ function ArtifactDetails({ artifact }: { artifact: IncidentArtifactEntry | null 
             );
           })}
 
-          {artifact.execution === null && (
-            <div className="rounded-xl border border-dashed border-border/70 bg-muted/10 px-3 py-4 text-sm text-muted-foreground">
-              {artifactEmptyStateCopy(t, artifact)}
-            </div>
-          )}
+          {artifact.execution === null && <MissingTranscript artifact={artifact} load={load} />}
         </div>
       </div>
 
@@ -945,6 +950,15 @@ function reconcileProposalSelection(proposals: RunbookAuthoringProposalReview[],
   if (viewingHistory) setViewingHistory(false);
 }
 
+async function loadTranscript(runbooks: BitsentryServicePorts["runbooks"], id: string) {
+  try {
+    return await runbooks.getExecution(id);
+  } catch (error) {
+    await loadNamespaces(["runbooks"]).catch(() => undefined);
+    throw error;
+  }
+}
+
 export function useRunbookResults({
   messages,
   incidentId,
@@ -1006,15 +1020,19 @@ export function useRunbookResults({
     [incidentStoredResults, messages],
   );
 
+  const hasRunList = getDesktopApi() !== undefined;
   const trackedExecutionIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const reference of references) {
-      if (isUuid(reference.executionId)) ids.add(reference.executionId);
+    const isSelected = (reference: IncidentArtifactReference) => reference.key === selectedKey;
+    for (const reference of [...references.filter(isSelected), ...references]) {
       const storedResult = findStoredResult(reference, incidentStoredResults);
+      const isListed = storedResult?.stepCount !== undefined && isFinishedStatus(storedResult.status);
+      if (isListed && !isSelected(reference)) continue;
+      if (isUuid(reference.executionId)) ids.add(reference.executionId);
       if (isUuid(storedResult?.executionId)) ids.add(storedResult.executionId);
     }
-    return [...ids];
-  }, [incidentStoredResults, references]);
+    return hasRunList ? [...ids].slice(0, MAX_LOADED_DESKTOP_TRANSCRIPTS) : [...ids];
+  }, [hasRunList, incidentStoredResults, references, selectedKey]);
 
   const inlineExecutionMap = useMemo(
     () => new Map<string, RunbookExecutionRecord>(
@@ -1029,10 +1047,11 @@ export function useRunbookResults({
     ),
     [references],
   );
-  const executionMap = useQueries({
+  const { executionMap, loads } = useQueries({
     queries: trackedExecutionIds.map((id) => ({
       queryKey: [CE_QUERY_KEY_PREFIX, "rail-runbook-execution", id],
-      queryFn: () => runbooks.getExecution(id),
+      queryFn: () => loadTranscript(runbooks, id),
+      ...(hasRunList && { retry: false }),
       enabled: Boolean(runbooks),
       staleTime: (query: { state: { data?: RunbookExecutionRecord | null } }) => {
         const record = query.state.data;
@@ -1040,7 +1059,10 @@ export function useRunbookResults({
         return 0;
       },
     })),
-    combine: (results) => results.flatMap(({ data }) => (data ? [[data.executionId, data] as const] : [])),
+    combine: (results) => ({
+      executionMap: results.flatMap(({ data }, index) => (data ? [[trackedExecutionIds[index], data] as const] : [])),
+      loads: results.map(({ error, isPending, refetch }): TranscriptLoad => ({ error, isPending, refetch })),
+    }),
   });
   const executionLookup = useMemo(() => {
     const byId = new Map<string, RunbookExecutionRecord>(inlineExecutionMap);
@@ -1089,13 +1111,13 @@ export function useRunbookResults({
             t("common.incidentArtifactsRail.fallbackRunbookExecution"),
           status,
           toolState: reference.toolState,
-          startedAt: execution?.startedAt ?? fallbackResult?.startedAt,
+          startedAt: fallbackResult?.startedAt ?? execution?.startedAt,
           completedAt: execution?.completedAt ?? fallbackResult?.completedAt,
           execution,
-          latestStep: getLatestStep(execution),
+          latestStep: (execution === null ? fallbackResult?.latestStep : getLatestStep(execution.steps)) ?? null,
           completedStepCount:
-            execution === null ? 0 : execution.steps.filter((step) => step.status === "completed").length,
-          stepCount: execution?.steps.length ?? 0,
+            execution?.steps.filter((step) => step.status === "completed").length ?? fallbackResult?.completedStepCount ?? 0,
+          stepCount: execution?.steps.length ?? fallbackResult?.stepCount ?? 0,
           hasStoredSummary: fallbackResult !== null,
         };
       }),
@@ -1106,6 +1128,7 @@ export function useRunbookResults({
   reconcileRunSelection(artifacts, selection);
 
   const selectedArtifact = artifacts.find((artifact) => artifact.key === selectedKey) ?? null;
+  const selectedLoad: TranscriptLoad | undefined = loads[trackedExecutionIds.indexOf(selectedArtifact?.executionId ?? "")];
   const latestProposals = proposals.filter((proposal) => proposal.isLatest);
   const selectedProposal = proposals.find((proposal) => proposal.proposalId === selectedProposalId) ?? null;
 
@@ -1149,7 +1172,7 @@ export function useRunbookResults({
 
   return {
     agent, incidentId, sessionId, artifacts, proposals, latestProposals,
-    selectedKey, selectedArtifact, selectedProposal, showProposalDetails, summary,
+    selectedKey, selectedArtifact, selectedLoad, selectedProposal, showProposalDetails, summary,
     selectRun, selectDraft, selectDraftVersion, refreshProposals,
   };
 }
@@ -1165,7 +1188,7 @@ export function RunbookResultsView({
   const { t } = useTranslation();
   const {
     agent, incidentId, sessionId, artifacts, proposals, latestProposals,
-    selectedKey, selectedArtifact, selectedProposal, showProposalDetails,
+    selectedKey, selectedArtifact, selectedLoad, selectedProposal, showProposalDetails,
     selectRun, selectDraft, selectDraftVersion, refreshProposals,
   } = results;
 
@@ -1197,7 +1220,7 @@ export function RunbookResultsView({
 
   let details: ReactNode;
   if (!showProposalDetails || selectedProposal === null) {
-    details = <ArtifactDetails artifact={selectedArtifact} />;
+    details = <ArtifactDetails artifact={selectedArtifact} load={selectedLoad} />;
   } else if (agent === undefined) {
     details = (
       <div className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">
