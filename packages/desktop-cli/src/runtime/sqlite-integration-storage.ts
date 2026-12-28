@@ -53,19 +53,26 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
     const target = describeIntegrationConnection(connection, plugin).target
     if (old && (old.deletedAt !== null || old.pluginId !== connection.pluginId || old.target !== target)) throw new Error('Create a new connection to change its identity.')
     const reference = `${CREDENTIAL_PREFIX}${connection.id}:${randomUUID()}`
-    // Immutable credential generations prevent a concurrent save from changing
-    // credentials without also changing the row revision used by approval.
-    await this.secrets.set(reference, connection.auth)
-    const config = await this.secrets.sealPayload(`connection:${connection.id}`, JSON.stringify({ config: connection.config, configVersion: connection.configVersion, ticketMapping: connection.ticketMapping }))
-    await this.db.$executeBatch([{ sql: `INSERT INTO "IntegrationConnection" (id,"pluginId",name,"nameKey",target,"configCiphertext","configVersion","credentialRef",status,"createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET name=excluded.name,"nameKey"=excluded."nameKey","configCiphertext"=excluded."configCiphertext","configVersion"=excluded."configVersion","credentialRef"=excluded."credentialRef",status=excluded.status,"updatedAt"=excluded."updatedAt"
-      WHERE "IntegrationConnection"."deletedAt" IS NULL AND "IntegrationConnection"."pluginId"=excluded."pluginId" AND "IntegrationConnection".target=excluded.target`, parameters: [connection.id, connection.pluginId, connection.name, nameKey, target, config, connection.configVersion ?? 1, reference, connection.enabled ? 'active' : 'disabled', now(), now()] }])
-    const saved = (await this.db.$queryRaw<Row>('SELECT "credentialRef",target,"pluginId" FROM "IntegrationConnection" WHERE id=? AND "deletedAt" IS NULL', connection.id))[0]
-    if (!saved || saved.target !== target || saved.pluginId !== connection.pluginId) {
+    let replaced: Row['credentialRef']
+    try {
+      // Immutable credential generations prevent a concurrent save from changing
+      // credentials without also changing the row revision used by approval.
+      await this.secrets.set(reference, connection.auth)
+      const config = await this.secrets.sealPayload(`connection:${connection.id}`, JSON.stringify({ config: connection.config, configVersion: connection.configVersion, ticketMapping: connection.ticketMapping }))
+      // Another save can have replaced the credentials since `old` was read, so read what this save replaces together with the write.
+      replaced = await this.db.$transaction(async () => {
+        const current = (await this.db.$queryRaw<Row>('SELECT "credentialRef" FROM "IntegrationConnection" WHERE id=?', connection.id))[0] as Row | undefined
+        const changes = await this.db.$executeRaw(`INSERT INTO "IntegrationConnection" (id,"pluginId",name,"nameKey",target,"configCiphertext","configVersion","credentialRef",status,"createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET name=excluded.name,"nameKey"=excluded."nameKey","configCiphertext"=excluded."configCiphertext","configVersion"=excluded."configVersion","credentialRef"=excluded."credentialRef",status=excluded.status,"updatedAt"=excluded."updatedAt"
+          WHERE "IntegrationConnection"."deletedAt" IS NULL AND "IntegrationConnection"."pluginId"=excluded."pluginId" AND "IntegrationConnection".target=excluded.target`, connection.id, connection.pluginId, connection.name, nameKey, target, config, connection.configVersion ?? 1, reference, connection.enabled ? 'active' : 'disabled', now(), now())
+        if (changes === 0) throw new Error('Connection was removed or its identity changed during save.')
+        return current?.credentialRef ?? null
+      })
+    } catch (error) {
       await this.deleteCredentials(reference)
-      throw new Error('Connection was removed or its identity changed during save.')
+      throw error
     }
-    if (old && old.credentialRef !== saved.credentialRef) await this.deleteCredentials(old.credentialRef)
+    await this.deleteCredentials(replaced)
   }
 
   async remove(id: string): Promise<void> {

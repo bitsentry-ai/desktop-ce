@@ -9,13 +9,14 @@ import {
   getDatabase,
   initializeDatabase,
 } from '@bitsentry-ce/desktop-cli/runtime/database-index'
+import { migrateLegacySqliteErrorSourceCredentials } from '@bitsentry-ce/desktop-cli/runtime/error-source-credentials-store'
 import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
 import { setRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
 import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
 const { default: Database } = await import('better-sqlite3')
-const CURRENT_SCHEMA_VERSION = 23
+const CURRENT_SCHEMA_VERSION = 24
 const tempDirectories: string[] = []
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -68,6 +69,12 @@ function readDatabase(databasePath: string) {
 
 async function replacedDatabases(directory: string): Promise<string[]> {
   return (await readdir(directory)).filter((name) => name.includes('before-restore'))
+}
+
+async function countFilesWith(directory: string, text: string): Promise<number> {
+  const files = (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+  const contents = await Promise.all(files.map((file) => readFile(path.join(file.parentPath, file.name), 'latin1')))
+  return contents.filter((content) => content.includes(text)).length
 }
 
 async function migrationLedgerVersions(): Promise<number[]> {
@@ -161,6 +168,7 @@ describe('desktop SQLite upgrades', () => {
       DROP TABLE "ExternalResource";
       DROP TABLE "IntegrationConnection";
       DROP TABLE "AgentQueuedMessage";
+      ALTER TABLE "Setting" DROP COLUMN "updatedAt";
       DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
       PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
     `)
@@ -176,6 +184,8 @@ describe('desktop SQLite upgrades', () => {
     expect(await getDatabase().$queryRawUnsafe(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('AgentQueuedMessage', 'IntegrationConnection') ORDER BY name`,
     )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'IntegrationConnection' }])
+    const where = { key: 'retained.setting' }
+    expect(await getDatabase().setting.update({ where, data: { value: 'changed' } })).toMatchObject({ value: 'changed' })
   })
 
   it('purges failed authoring shells once on upgrade without removing user tombstones', async () => {
@@ -311,11 +321,6 @@ describe('desktop SQLite upgrades', () => {
     sqlite.close()
     const copy = await readFile(path.join(directory, 'db-backups', 'bitsentry-2026.sqlite'))
     await writeFile(path.join(directory, 'db-backups', 'bitsentry-2027.sqlite'), copy.subarray(0, copy.length - 5000))
-    const filesWith = async (text: string) => {
-      const files = (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
-      const contents = await Promise.all(files.map((file) => readFile(path.join(file.parentPath, file.name), 'latin1')))
-      return contents.filter((content) => content.includes(text)).length
-    }
     const seal = vi.spyOn(LocalPluginCredentialsStore.prototype, 'sealPayload')
       .mockResolvedValueOnce('keyring:v1:Zmlyc3Q=').mockRejectedValueOnce(new Error('The app stopped here'))
     const readLogin = () => getDatabase().$queryRawUnsafe<{ url: string }>('SELECT "url" FROM "RunbookAction"')
@@ -335,8 +340,32 @@ describe('desktop SQLite upgrades', () => {
     await closeDatabase()
     seal.mockRestore()
 
-    expect(await filesWith('fake-login-') + await filesWith('fake-global-1')).toBe(0)
-    expect(await filesWith('keyring:v1:c2VhbGVk')).toBe(3)
+    expect(await countFilesWith(directory, 'fake-login-') + await countFilesWith(directory, 'fake-global-1')).toBe(0)
+    expect(await countFilesWith(directory, 'keyring:v1:c2VhbGVk')).toBe(3)
+  })
+
+  it('leaves no moved data source secret in the database or its copies', async () => {
+    const { directory } = await makeDatabaseDirectory()
+    configureNoopSeeders()
+    setRuntimeUserDataPath(directory)
+    await initializeDatabase()
+    await getDatabase().errorSource.create({ data: {
+      id: 's1', sourceType: 'posthog', name: 'PostHog', accessTokenRef: 'fake-source-token', refreshTokenRef: null, grantedScopes: '[]', logLevelThreshold: 'error',
+      configuration: JSON.stringify({ oauthClientId: 'client', oauthClientSecret: 'fake-source-secret' }),
+    } })
+    await mkdir(path.join(directory, 'db-backups'))
+    await getDatabase().$backup(path.join(directory, 'db-backups', 'bitsentry-2026.sqlite'))
+    const set = vi.fn(async () => {})
+    const store = { get: async () => ({ accessToken: null, refreshToken: null }), set, clear: async () => {} }
+
+    await migrateLegacySqliteErrorSourceCredentials(getDatabase(), store)
+    await closeDatabase()
+
+    expect(set).toHaveBeenCalledWith('s1', { accessToken: 'fake-source-token', refreshToken: null, clientSecret: 'fake-source-secret' })
+    expect(await countFilesWith(directory, 'fake-source-')).toBe(0)
+    const copy = new Database(path.join(directory, 'db-backups', 'bitsentry-2026.sqlite'))
+    expect(copy.prepare('SELECT "configuration" FROM "ErrorSource"').pluck().all()).toEqual(['{"oauthClientId":"client"}'])
+    copy.close()
   })
 
   it('fails closed and releases the database client when migration initialization fails', async () => {

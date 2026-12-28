@@ -15,6 +15,7 @@ import type {
   ErrorSource,
   ErrorSourceConfiguration,
   ErrorSourceType,
+  UpdateErrorSourceInput,
 } from "./desktop-error-sources.types";
 import type {
   DesktopPluginDataSourceSetupField,
@@ -38,6 +39,7 @@ import {
   readPluginIssueBatch,
   readSourcePluginId,
 } from "./desktop-error-source-plugin-helpers";
+import { withSourceCredentialsLock } from "./withSourceCredentialsLock";
 
 const INTERRUPTED_SYNC_MESSAGE =
   "Previous sync was interrupted before completion.";
@@ -560,6 +562,36 @@ function buildTokenMetadataUpdate(
   return { credentialUpdate, tokenMetadataUpdate };
 }
 
+/** Saves the credentials that an edit changes, and returns the earlier ones, or null when they could not be read. */
+async function replaceSourceCredentials(
+  credentialsStore: ErrorSourceCredentialsStore,
+  sourceId: string,
+  setup: DesktopPluginPersistedDataSourceSetup,
+  clientSecret: string | undefined,
+): Promise<ErrorSourceCredentials | null> {
+  const replacesLogin = setup.accessTokenRef !== undefined;
+  const previous = await credentialsStore.get(sourceId).catch((error: unknown) => {
+    // A new access token is how the user repairs credentials that can no longer be read.
+    if (replacesLogin) return null;
+    throw error;
+  });
+  let accessToken = previous?.accessToken ?? null;
+  let refreshToken = previous?.refreshToken ?? null;
+  if (replacesLogin) {
+    accessToken = nullableNonEmptyString(setup.accessTokenRef ?? "");
+    refreshToken = null;
+  }
+  if (setup.refreshTokenRef !== undefined) {
+    refreshToken = nullableNonEmptyString(setup.refreshTokenRef ?? "");
+  }
+  await credentialsStore.set(sourceId, {
+    accessToken,
+    refreshToken,
+    clientSecret: clientSecret ?? previous?.clientSecret,
+  });
+  return previous;
+}
+
 function readPluginIssueCount(data: unknown): number {
   if (
     data !== null &&
@@ -882,7 +914,7 @@ export function createDesktopErrorSourcesHandlers(
         );
       }
 
-      let nextConfiguration: ErrorSourceConfiguration = buildUpdatedErrorSourceConfiguration({
+      const nextConfiguration = buildUpdatedErrorSourceConfiguration({
         existingConfiguration: existing.configuration,
         payloadConfiguration: payload.configuration,
         setupValues,
@@ -892,52 +924,40 @@ export function createDesktopErrorSourcesHandlers(
       });
       const { credentialUpdate, tokenMetadataUpdate } =
         buildTokenMetadataUpdate(persistedSetup);
+      const saveRow = async (
+        changes: Pick<UpdateErrorSourceInput, "accessTokenRef" | "refreshTokenRef" | "configuration">,
+      ) => {
+        const updated = await sourcesRepository.update({
+          id: existing.id,
+          name: readOptionalTrimmed(payload.name),
+          additionalMetadata:
+            readPayloadRecord(payload.additionalMetadata) ?? undefined,
+          ...tokenMetadataUpdate,
+          ...changes,
+          logLevelThreshold: payload.logLevelThreshold,
+          syncEnabled: payload.syncEnabled,
+          autoDiagnosisEnabled: payload.autoDiagnosisEnabled,
+        });
+        if (updated === null)
+          throw new Error(`Error source ${payload.id} not found`);
+        return toRendererErrorSource(updated);
+      };
 
-      if (credentialsStore !== undefined) {
-        const { configuration, clientSecret } = takeOAuthClientSecret(nextConfiguration);
-        nextConfiguration = configuration;
-        if (credentialUpdate || clientSecret !== undefined) {
-          const replacesLogin = persistedSetup.accessTokenRef !== undefined;
-          const existingCredentials = await credentialsStore
-            .get(existing.id)
-            .catch((error: unknown): ErrorSourceCredentials => {
-              // A new access token is how the user repairs credentials that can no longer be read.
-              if (replacesLogin) return { accessToken: null, refreshToken: null };
-              throw error;
-            });
-          let { accessToken, refreshToken } = existingCredentials;
-          if (replacesLogin) {
-            accessToken = nullableNonEmptyString(persistedSetup.accessTokenRef ?? "");
-            refreshToken = null;
-          }
-          if (persistedSetup.refreshTokenRef !== undefined) {
-            refreshToken = nullableNonEmptyString(persistedSetup.refreshTokenRef ?? "");
-          }
-          await credentialsStore.set(existing.id, {
-            accessToken,
-            refreshToken,
-            clientSecret: clientSecret ?? existingCredentials.clientSecret,
-          });
-          tokenMetadataUpdate.refreshTokenRef = null;
-        }
+      if (credentialsStore === undefined) {
+        return saveRow({ accessTokenRef: persistedSetup.accessTokenRef, configuration: nextConfiguration });
       }
-
-      const updated = await sourcesRepository.update({
-        id: existing.id,
-        name: readOptionalTrimmed(payload.name),
-        additionalMetadata:
-          readPayloadRecord(payload.additionalMetadata) ?? undefined,
-        accessTokenRef:
-          credentialsStore === undefined ? persistedSetup.accessTokenRef : undefined,
-        ...tokenMetadataUpdate,
-        configuration: nextConfiguration,
-        logLevelThreshold: payload.logLevelThreshold,
-        syncEnabled: payload.syncEnabled,
-        autoDiagnosisEnabled: payload.autoDiagnosisEnabled,
+      const { configuration, clientSecret } = takeOAuthClientSecret(nextConfiguration);
+      if (!credentialUpdate && clientSecret === undefined) return saveRow({ configuration });
+      return withSourceCredentialsLock(existing.id, async () => {
+        const previous = await replaceSourceCredentials(credentialsStore, existing.id, persistedSetup, clientSecret);
+        try {
+          return await saveRow({ configuration, refreshTokenRef: null });
+        } catch (error) {
+          // The row still describes the old login, so the old login must stay with it.
+          if (previous !== null) await credentialsStore.set(existing.id, previous);
+          throw error;
+        }
       });
-      if (updated === null)
-        throw new Error(`Error source ${payload.id} not found`);
-      return toRendererErrorSource(updated);
     },
 
     "errorSources:delete": async (rawPayload: unknown) => {
@@ -947,10 +967,10 @@ export function createDesktopErrorSourcesHandlers(
         return { success: true };
       }
 
-      await sourcesRepository.remove(source.id);
-      if (credentialsStore !== undefined) {
-        await credentialsStore.clear(source.id);
-      }
+      await withSourceCredentialsLock(source.id, async () => {
+        await sourcesRepository.remove(source.id);
+        await credentialsStore?.clear(source.id);
+      });
       return { success: true };
     },
 

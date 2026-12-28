@@ -185,6 +185,36 @@ describe('refreshSourceAccessToken', () => {
     expect(stored).toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'own-app-secret' })
   })
 
+  it('keeps what the user changed while the provider answers', async () => {
+    const { runtime } = createOAuthPluginRuntime({
+      pluginId: 'posthog',
+      sourceType: 'posthog',
+      oauth: { envClientIdName: 'POSTHOG_CLIENT_ID', envClientSecretName: 'POSTHOG_CLIENT_SECRET', publicClient: false },
+      refreshResult: { accessToken: 'new-access', refreshToken: 'new-refresh' },
+    })
+    const login = { accessToken: 'stale', refreshToken: 'stored-refresh-token', clientSecret: 'old-secret' }
+    const refreshWhileUserSaves = async (saved: ErrorSourceCredentials) => {
+      const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { pluginId: 'posthog' } })
+      let stored: ErrorSourceCredentials = login
+      const credentialsStore: ErrorSourceCredentialsStore = {
+        get: () => Promise.resolve(stored),
+        set: (_id, next) => { stored = next; return Promise.resolve() },
+        clear: () => Promise.resolve(),
+      }
+      const execute = runtime.executeAction.bind(runtime)
+      vi.spyOn(runtime, 'executeAction').mockImplementationOnce((request) => { stored = saved; return execute(request) })
+      await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
+      return stored
+    }
+
+    expect(await refreshWhileUserSaves({ ...login, clientSecret: 'rotated-secret' }))
+      .toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'rotated-secret' })
+    const reconnected = { accessToken: 'reconnected', refreshToken: null }
+    expect(await refreshWhileUserSaves(reconnected)).toEqual(reconnected)
+    const deleted = { accessToken: null, refreshToken: null }
+    expect(await refreshWhileUserSaves(deleted)).toEqual(deleted)
+  })
+
   it('does not fall back to host-owned OAuth refresh config', async () => {
     const { runtime, received } = createOAuthPluginRuntime({
       pluginId: 'posthog',

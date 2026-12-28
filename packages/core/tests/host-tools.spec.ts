@@ -1566,4 +1566,8 @@ describe('host tools', () => {
     expect(allowed?.error).toBeUndefined()
     expect(context.gateway.start).toHaveBeenCalledTimes(1)
   })
+
+  it('tells the agent which iTop class holds canned response templates', () => {
+    expect(getHostTool('read_integration')?.description).toContain('class PrecannedReply')
+  })
 })

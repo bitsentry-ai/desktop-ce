@@ -1,5 +1,5 @@
 import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setMessagesMap, useIncidentSessionStore } from "./useIncidentAgentEvents";
 import type { ChatMessage } from "../../chat/types";
@@ -42,7 +42,6 @@ export function useIncidentPersistence(activeId: string | null) {
   const storedMessagesMap = useIncidentSessionStore((state) => state.messagesMap);
   const isDesktopIncidents = !local && hasDesktopIncidentsApi();
   const desktopHydrated = !isDesktopIncidents || loadedFrom === "desktop";
-  const [olderPages, setOlderPages] = useState(() => new Map<string, { before: number; firstId: string | undefined }>());
   const loadingOlderRef = useRef(new Set<string>());
   const messagesQuery = useQuery({
     staleTime: Infinity,
@@ -56,14 +55,6 @@ export function useIncidentPersistence(activeId: string | null) {
       throw error;
     }),
   });
-  const before = messagesQuery.data?.before;
-  if (messagesQuery.data !== undefined && activeId !== null && before !== null && before !== undefined) {
-    const firstId = messagesQuery.data.messages[0]?.id;
-    const current = olderPages.get(activeId);
-    if (current?.before !== before || current.firstId !== firstId) {
-      setOlderPages((previous) => new Map(previous).set(activeId, { before, firstId }));
-    }
-  }
   const messagesMap = useMemo(() => {
     if (activeId !== null && storedMessagesMap[activeId] !== undefined) return storedMessagesMap;
     if (activeId === null || messagesQuery.data === undefined) return storedMessagesMap;
@@ -86,27 +77,24 @@ export function useIncidentPersistence(activeId: string | null) {
 
   /** Prepends the page before the oldest loaded message, when there is one. */
   const loadOlderMessages = (incidentId: string) => {
-    const cursor = olderPages.get(incidentId);
-    if (cursor === undefined || loadingOlderRef.current.has(incidentId)) return;
-    const firstId = messagesMap[incidentId]?.[0]?.id;
-    if (firstId !== cursor.firstId) return;
+    const queryKey = [CE_QUERY_KEY_PREFIX, "incident-messages", incidentId];
+    const loaded = client.getQueryData<HydratedMessages>(queryKey);
+    if (loaded === undefined || loaded.before === null || loadingOlderRef.current.has(incidentId)) return;
+    const firstId = loaded.messages[0]?.id;
+    if (messagesMap[incidentId]?.[0]?.id !== firstId) return;
     const session = useIncidentSessionStore.getState().applySnapshot;
     loadingOlderRef.current.add(incidentId);
-    void loadDesktopIncidentMessages(incidentId, cursor.before)
+    void loadDesktopIncidentMessages(incidentId, loaded.before)
       .then(({ messages: older, before }) => {
         if (useIncidentSessionStore.getState().applySnapshot !== session) return;
         const latest = useIncidentSessionStore.getState().messagesMap[incidentId] ?? messagesMap[incidentId];
-        if (latest?.[0]?.id !== cursor.firstId) return;
-        setOlderPages((previous) => {
-          const next = new Map(previous);
-          if (before === null) next.delete(incidentId);
-          else next.set(incidentId, { before, firstId: older[0]?.id });
-          return next;
-        });
+        if (latest?.[0]?.id !== firstId) return;
         setMessagesMap((prev) => {
           const current = prev[incidentId] ?? messagesMap[incidentId] ?? [];
           return { ...prev, [incidentId]: [...older, ...current] };
         });
+        // The next page starts before this one.
+        client.setQueryData<HydratedMessages>(queryKey, { messages: [...older, ...loaded.messages], before });
       })
       .catch((error: unknown) => {
         captureIncidentException(error, { operation: "loadOlderIncidentMessages", incidentId });

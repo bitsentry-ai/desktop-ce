@@ -258,6 +258,7 @@ export class ErrorSourceCredentialsStore implements ErrorSourceCredentialsStoreC
 /** The part of the desktop database that legacy error-source token migration reads and writes. */
 export interface LegacyErrorSourceCredentialsDatabase {
   errorSource: Pick<DbClient["errorSource"], "findMany" | "update">
+  eraseMovedSourceSecrets?: DbClient["eraseMovedSourceSecrets"]
 }
 
 /** The credentials store that legacy migration writes to, optionally told which rows failed to move. */
@@ -335,11 +336,13 @@ export async function migrateLegacySqliteErrorSourceCredentials(
     select: { id: true, accessTokenRef: true, refreshTokenRef: true, configuration: true },
   });
   const legacyRows = collectLegacyRows(rows);
+  let failed = false;
 
   for (const [index, legacyRow] of legacyRows.entries()) {
     try {
       await migrateLegacyRow(db, credentialsStore, legacyRow);
     } catch (error) {
+      failed = true;
       const failure = toError(error);
       const isKeychainFailure = failure instanceof ErrorSourceCredentialsKeychainError;
       const affectedRows = isKeychainFailure ? legacyRows.slice(index) : [legacyRow];
@@ -350,4 +353,5 @@ export async function migrateLegacySqliteErrorSourceCredentials(
       if (isKeychainFailure) return;
     }
   }
+  if (!failed) await db.eraseMovedSourceSecrets?.();
 }

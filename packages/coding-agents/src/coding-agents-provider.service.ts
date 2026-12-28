@@ -313,7 +313,10 @@ export class CodingAgentsProviderService {
   async saveSettings(
     patch: Partial<LocalAiSettings>,
   ): Promise<LocalAiSettings> {
-    if (this.storedSettingsUnread) await this.readStoredSettings();
+    if (this.storedSettingsUnread) {
+      // The patch comes from a screen that showed the defaults, so it would replace saved values that nobody saw.
+      throw new Error("The saved coding agent settings could not be read. Open the settings again before you change them.");
+    }
     const prev = this.settings;
     this.settings = this.mergeSettingsPatch(patch);
     this.clearStaleProbeStates(patch, prev);
@@ -327,6 +330,12 @@ export class CodingAgentsProviderService {
   }
 
   getSettings(): LocalAiSettings {
+    return this.settings;
+  }
+
+  /** The settings for a screen that can save them back, so it never gets the defaults of a failed read. */
+  async getEditableSettings(): Promise<LocalAiSettings> {
+    if (this.storedSettingsUnread) await this.readStoredSettings();
     return this.settings;
   }
 

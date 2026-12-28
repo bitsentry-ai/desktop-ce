@@ -106,6 +106,23 @@ describe("CodingAgentsProviderService", () => {
     expect(service.getSettings().codex.lastProbe?.status).toBe("ready");
   });
 
+  it("never saves the defaults over settings that it could not read", async () => {
+    const db = createDbMock();
+    const saved = { codex: { enabled: true, binaryPath: "/opt/codex", codexArgs: ["--profile", "work"] } };
+    vi.mocked(db.setting.findUnique)
+      .mockRejectedValueOnce(new Error("database is locked"))
+      .mockResolvedValue({ value: JSON.stringify(saved) });
+    const service = createService(db);
+    await service.loadSettings();
+
+    await expect(service.saveSettings({ codex: { ...service.getSettings().codex, enabled: false } })).rejects.toThrow("could not be read");
+    expect(db.setting.upsert).not.toHaveBeenCalled();
+
+    expect((await service.getEditableSettings()).codex).toMatchObject(saved.codex);
+    expect((await service.saveSettings({ codex: { ...service.getSettings().codex, enabled: false } })).codex)
+      .toMatchObject({ ...saved.codex, enabled: false });
+  });
+
   it("fails before execution when the silent startup probe still reports an error", async () => {
     vi.mocked(detectBinary).mockResolvedValue("/opt/homebrew/bin/codex");
     vi.mocked(probeCodex).mockResolvedValue({

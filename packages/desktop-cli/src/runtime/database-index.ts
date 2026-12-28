@@ -12,6 +12,7 @@ import {
   listDatabaseCopies,
   restoreDatabaseSnapshot,
 } from './database-backups.js'
+import { clearStoredSourceSecrets } from './clearStoredSourceSecrets.js'
 import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
 import { clearWindowStorage } from './electron-app.js'
 import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
@@ -20,7 +21,8 @@ import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSec
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 23
+const DATABASE_SCHEMA_VERSION = 24
+const SOURCE_SECRETS_ERASED_KEY = 'error-source-secrets-erased'
 const DATABASE_LOCK_WAIT_MS = 30_000
 const DATABASE_LOCK_RETRY_DELAY_MS = 100
 
@@ -130,6 +132,8 @@ export async function initializeDatabase(): Promise<DbClient> {
       throw await restoreAfterFailedMigration(db, error, backupPath, databasePath)
     }
     if ((await getAppliedMigrationVersions()).has(22)) db.clearWindowStorage = clearWindowStorage
+    const client = db
+    client.eraseMovedSourceSecrets = () => eraseMovedSourceSecrets(client)
 
     await seeders.seedDefaults(db)
     await startDatabaseWorker(db)
@@ -713,27 +717,42 @@ async function addColumnIfMissing(
   }
 }
 
+/** Changes every copy of the database, and leaves nothing of the old text in it. */
+async function rewriteDatabaseCopies(rewrite: (copy: DbClient) => Promise<void>): Promise<void> {
+  for (const copy of await listDatabaseCopies(getDatabasePath())) {
+    const backup = new DbClient({ datasources: { db: { url: copy } } })
+    let damaged = false
+    try {
+      await rewrite(backup)
+      await eraseFreePages(backup)
+    } catch (error) {
+      if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
+      damaged = true
+    } finally {
+      await backup.$disconnect()
+    }
+    if (damaged) {
+      await unlink(copy)
+      log.warn('[database] Removed a damaged copy, because nobody can restore it:', copy)
+    }
+  }
+}
+
+/** Runs once, after the data source secrets moved to the credentials store. A start where it fails leaves it to the next one. */
+async function eraseMovedSourceSecrets(client: DbClient): Promise<void> {
+  const where = { key: SOURCE_SECRETS_ERASED_KEY }
+  if ((await client.legacyImportLedger.findUnique({ where })) !== null) return
+  await rewriteDatabaseCopies(clearStoredSourceSecrets)
+  await eraseFreePages(client)
+  const importedAt = new Date().toISOString()
+  await client.legacyImportLedger.upsert({ where, update: { importedAt }, create: { ...where, importedAt } })
+}
+
 async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   try {
     await sealStoredRunbookSecrets(client, vault)
     await eraseFreePages(client)
-    for (const copy of await listDatabaseCopies(getDatabasePath())) {
-      const backup = new DbClient({ datasources: { db: { url: copy } } })
-      let damaged = false
-      try {
-        await sealStoredRunbookSecrets(backup, vault)
-        await eraseFreePages(backup)
-      } catch (error) {
-        if (!/^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string }).code ?? '')) throw error
-        damaged = true
-      } finally {
-        await backup.$disconnect()
-      }
-      if (damaged) {
-        await unlink(copy)
-        log.warn('[database] Removed a damaged copy, because nobody can restore it:', copy)
-      }
-    }
+    await rewriteDatabaseCopies((copy) => sealStoredRunbookSecrets(copy, vault))
     await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
   } catch (error) {
     // Without a key store, or while another process reads the database, the old data stays as it is and the next start
@@ -780,7 +799,9 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
       await purgeFailedRunbookAuthoringAttempts()
       await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
-    await sealRunbookSecrets(client, vault)
+    if (!appliedVersions.has(23)) await sealRunbookSecrets(client, vault)
+    // Without 23 the next start must run this again to seal the secrets.
+    if ((await getAppliedMigrationVersions()).has(23)) await markMigrationApplied(24, 'repair_setting_columns')
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')

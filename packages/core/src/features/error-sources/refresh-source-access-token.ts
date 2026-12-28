@@ -11,7 +11,8 @@ import {
   refreshPluginAccessToken,
   resolvePluginOAuthConfig,
 } from "./desktop-plugin-oauth-actions";
-import type { ErrorSourceCredentialsStore } from "./resolve-error-source-credentials";
+import type { ErrorSourceCredentials, ErrorSourceCredentialsStore } from "./resolve-error-source-credentials";
+import { withSourceCredentialsLock } from "./withSourceCredentialsLock";
 
 type RefreshOAuthProviderConfig = Pick<
   OAuthProviderConfig,
@@ -310,12 +311,11 @@ async function performTokenRefresh<
   const oauthClientId =
     readOptionalString(config.oauthClientId) ??
     getRequiredEnv(effectiveProviderConfig.envClientIdName);
-  const storedClientSecret = (await input.credentialsStore?.get(source.id))
-    ?.clientSecret;
+  const stored = await input.credentialsStore?.get(source.id);
   const oauthClientSecret = getClientSecret(
     effectiveProviderConfig,
     // A row that could not move to the credentials store yet still has its secret here.
-    storedClientSecret ?? config.oauthClientSecret,
+    stored?.clientSecret ?? config.oauthClientSecret,
   );
 
   const refreshed = await refreshPluginAccessToken({
@@ -335,28 +335,39 @@ async function performTokenRefresh<
     source.refreshTokenRef,
     refreshed.refreshToken,
   );
-  if (input.credentialsStore !== undefined) {
-    await input.credentialsStore.set(source.id, {
+  const saveRow = async (tokens: Pick<DesktopOAuthSource, "accessTokenRef" | "refreshTokenRef">): Promise<void> => {
+    const updated = await sourcesRepository.update({
+      id: source.id,
+      ...tokens,
+      expiresAt: getNextExpiresAt(source.expiresAt, refreshed.expiresIn),
+      grantedScopes: getNextGrantedScopes(source.grantedScopes, refreshed.scope),
+    });
+    if (updated === null) {
+      throw new Error(
+        `Failed to persist refreshed tokens for source ${source.id}`,
+      );
+    }
+  };
+
+  const { credentialsStore } = input;
+  if (credentialsStore === undefined || stored === undefined) {
+    await saveRow({ accessTokenRef: nextAccessToken, refreshTokenRef: nextRefreshToken });
+    return nextAccessToken;
+  }
+  return withSourceCredentialsLock(source.id, async () => {
+    const current = await credentialsStore.get(source.id);
+    // The source was reconnected or deleted while the provider answered, so these tokens belong to the old login.
+    if (!isSameLogin(current, stored)) return current.accessToken ?? nextAccessToken;
+    await credentialsStore.set(source.id, {
       accessToken: nextAccessToken,
       refreshToken: nextRefreshToken,
-      clientSecret: storedClientSecret,
+      clientSecret: current.clientSecret,
     });
-  }
-  const updated = await sourcesRepository.update({
-    id: source.id,
-    accessTokenRef:
-      input.credentialsStore === undefined ? nextAccessToken : null,
-    refreshTokenRef:
-      input.credentialsStore === undefined ? nextRefreshToken : null,
-    expiresAt: getNextExpiresAt(source.expiresAt, refreshed.expiresIn),
-    grantedScopes: getNextGrantedScopes(source.grantedScopes, refreshed.scope),
+    await saveRow({ accessTokenRef: null, refreshTokenRef: null });
+    return nextAccessToken;
   });
+}
 
-  if (updated === null) {
-    throw new Error(
-      `Failed to persist refreshed tokens for source ${source.id}`,
-    );
-  }
-
-  return nextAccessToken;
+function isSameLogin(left: ErrorSourceCredentials, right: ErrorSourceCredentials): boolean {
+  return left.accessToken === right.accessToken && left.refreshToken === right.refreshToken;
 }

@@ -2937,15 +2937,15 @@ export class AgentRuntimeService {
     if (store === undefined || incidentThreadId === undefined || incidentThreadId.length === 0) {
       return
     }
-    const queue: StoredAgentQueue = {
+    const readQueue = (): StoredAgentQueue => ({
       held: session.queueHeld,
       messages: [...session.pendingSteers, ...session.queuedFollowUps].map((entry) => ({
         id: entry.id,
         input: entry.input,
         queuedAt: entry.queuedAt,
       })),
-    }
-    const signature = JSON.stringify(queue)
+    })
+    const signature = JSON.stringify(readQueue())
     const previous = this.queuePersistence.get(incidentThreadId)
     if (previous?.signature === signature) {
       return
@@ -2953,7 +2953,8 @@ export class AgentRuntimeService {
     const write = (previous?.write ?? Promise.resolve())
       .then(async () => {
         if (this.unreadQueues.has(incidentThreadId)) await this.recoverUnreadQueue(session, incidentThreadId, store)
-        else await store.save(incidentThreadId, queue)
+        // Read here, because a recovery that ran before this write has added the stored messages.
+        await store.save(incidentThreadId, readQueue())
       })
       .catch((error: unknown) => {
         log.warn(`[agent-runtime:${session.id}] Could not save the queue:`, getErrorMessage(error))
@@ -2961,16 +2962,14 @@ export class AgentRuntimeService {
     this.queuePersistence.set(incidentThreadId, { signature, write })
   }
 
-  /** Puts the messages that the first read missed before the new ones, on hold like any stored queue, and saves both. */
+  /** Puts the messages that the first read missed before the new ones, on hold like any stored queue. */
   private async recoverUnreadQueue(session: AgentSession, incidentThreadId: string, store: AgentQueuePersistence): Promise<void> {
     const stored = await store.load(incidentThreadId)
     this.unreadQueues.delete(incidentThreadId)
-    this.queuePersistence.delete(incidentThreadId)
-    if (stored !== null) {
-      const added = session.queuedFollowUps
-      adoptStoredQueue(session, stored)
-      session.queuedFollowUps.push(...added)
-    }
+    if (stored === null) return
+    const added = session.queuedFollowUps
+    adoptStoredQueue(session, stored)
+    session.queuedFollowUps.push(...added)
     this.publishQueue(session)
   }
 

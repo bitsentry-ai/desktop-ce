@@ -877,6 +877,13 @@ describe("desktop error source handlers", () => {
       refreshToken: "phr-oauth-refresh-token",
       clientSecret: "rotated-secret",
     });
+
+    vi.spyOn(db.errorSource, "update").mockRejectedValueOnce(new Error("database is locked"));
+    await expect(handlers["errorSources:update"]?.({
+      id: String(row?.id),
+      configuration: { oauthClientId: "other-client", oauthClientSecret: "other-secret" },
+    })).rejects.toThrow("database is locked");
+    expect(credentials.get(String(row?.id))?.clientSecret).toBe("rotated-secret");
   });
 
   it("persists custom plugin-owned configuration fields declared in setup metadata", async () => {

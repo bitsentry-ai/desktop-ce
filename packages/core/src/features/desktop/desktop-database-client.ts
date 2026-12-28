@@ -581,12 +581,16 @@ export class DbClient {
   private transactionQueue: Promise<void> = Promise.resolve()
   private transactionWaiters = 0
   private asyncTransactionDepth = 0
+  private inBatch = false
   private readonly inAsyncTransaction = new AsyncLocalStorage<{ active: boolean }>()
 
   /** Seals the secrets that runbooks and global variables save here. Set by whoever opens the profile's database. */
   secretVault?: RunbookSecretVault
   /** Empties the storage files of the app's windows. Not set while they can still hold logins that are not sealed. */
   clearWindowStorage?: () => Promise<void>
+
+  /** Erases what is left of the data source secrets in this file and its copies, after they moved to the credentials store. */
+  eraseMovedSourceSecrets?: () => Promise<void>
 
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')
@@ -664,7 +668,7 @@ export class DbClient {
   }
 
   $queryRawUnsafe<T = DbRow>(statement: string): Promise<T[]> {
-    return Promise.resolve(runSql(() => this.sqlite.prepare(statement).all() as T[]))
+    return this.query<T>(() => this.sqlite.prepare(statement), [])
   }
 
   $queryRaw<T = DbRow>(
@@ -672,7 +676,7 @@ export class DbClient {
     ...parameters: SqliteParameter[]
   ): Promise<T[]> {
     const sqlText = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(runSql(() => this.prepareCached(sqlText).all(...parameters) as T[]))
+    return this.query<T>(() => this.prepareCached(sqlText), parameters)
   }
 
   $executeRaw(
@@ -689,8 +693,17 @@ export class DbClient {
     })
   }
 
+  /** A query that changes rows, such as `UPDATE … RETURNING`, is a write. */
+  private query<T>(prepare: () => BetterSqlite3.Statement, parameters: SqliteParameter[]): Promise<T[]> {
+    const statement = runSql(prepare)
+    const run = () => statement.all(...parameters) as T[]
+    return statement.readonly ? Promise.resolve(runSql(run)) : this.write(run)
+  }
+
   /** A write of another flow waits for an open `$transaction`, because a rollback would take the write with it. */
   private write<T>(operation: () => T): Promise<T> {
+    // A batch rolls back only when the error is thrown while it runs.
+    if (this.inBatch) return Promise.resolve(runSql(operation))
     if (this.asyncTransactionDepth === 0 || this.inAsyncTransaction.getStore()?.active === true) return settle(operation)
     return this.runSerialized(() => runSql(operation))
   }
@@ -712,13 +725,19 @@ export class DbClient {
   }
 
   async $batchSync<T>(operation: () => T): Promise<T> {
-    if (this.inAsyncTransaction.getStore()?.active === true) {
-      return runSql(() => this.sqlite.transaction(operation)())
-    }
+    const batch = this.sqlite.transaction(() => {
+      this.inBatch = true
+      try {
+        return operation()
+      } finally {
+        this.inBatch = false
+      }
+    })
+    if (this.inAsyncTransaction.getStore()?.active === true) return runSql(() => batch())
     if (this.asyncTransactionDepth === 0 && this.transactionWaiters === 0 && !this.sqlite.inTransaction) {
-      return runSql(() => this.sqlite.transaction(operation).immediate())
+      return runSql(() => batch.immediate())
     }
-    return this.runSerialized(() => runSql(() => this.sqlite.transaction(operation).immediate()))
+    return this.runSerialized(() => runSql(() => batch.immediate()))
   }
 
   async $transaction<T>(operation: () => Promise<T>): Promise<T> {

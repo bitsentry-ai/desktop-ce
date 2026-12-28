@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import { IntegrationOperationService, type IntegrationOperation } from '@bitsentry-ce/core/features/plugins/integration-operations'
 import { describeIntegrationConnection } from '@bitsentry-ce/core/features/plugins/integration-connections'
@@ -110,6 +110,12 @@ describe('SQLite integration runtime cutover', () => {
       await storage.connections.save(connection)
       await storage.connections.save({ ...connection, auth: { ...connection.auth, accessToken: 'replacement-token' } })
       expect((await storage.connections.list())[0].auth.accessToken).toBe('replacement-token')
+      expect(await savedRecords()).toHaveLength(1)
+      await Promise.all(['token-a', 'token-b', 'token-c'].map(accessToken => storage.connections.save({ ...connection, auth: { ...connection.auth, accessToken } })))
+      expect(await savedRecords()).toHaveLength(1)
+      const failing = vi.spyOn(f.db, '$executeRaw').mockRejectedValueOnce(new Error('disk full'))
+      await expect(storage.connections.save(connection)).rejects.toThrow('disk full')
+      failing.mockRestore()
       expect(await savedRecords()).toHaveLength(1)
       await storage.connections.remove(connection.id)
       expect(await savedRecords()).toEqual([])
