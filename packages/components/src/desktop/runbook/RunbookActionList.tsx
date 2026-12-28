@@ -84,13 +84,16 @@ export function RunbookActionList({
   const [detachedHandle] = useState(() => document.createElement("span"));
 
   const listRef = useRef<HTMLDivElement>(null);
-  const [newStepAt, setNewStepAt] = useState<number | null>(null);
+  // The picker remembers the step it sits before (null: the end), so it keeps its place when a step above it goes.
+  const [newStepBefore, setNewStepBefore] = useState<string | null>();
   const hasOpenStep = actions.some(isExpanded);
-  if (newStepAt !== null && hasOpenStep) setNewStepAt(null);
-  else if (newStepAt !== null && newStepAt > actions.length) setNewStepAt(actions.length);
+  if (newStepBefore !== undefined && hasOpenStep) setNewStepBefore(undefined);
+  const beforeIndex = actions.findIndex(({ id }) => id === newStepBefore);
+  let newStepAt: number | null = null;
+  if (newStepBefore !== undefined) newStepAt = beforeIndex === -1 ? actions.length : beforeIndex;
 
   const startStepAt = (index: number) => {
-    if (onRequestAdd()) setNewStepAt(index);
+    if (onRequestAdd()) setNewStepBefore(actions.find((_, position) => position === index)?.id ?? null);
   };
   const newStepCard = newStepAt !== null && (
     <NewStepCard
@@ -98,11 +101,11 @@ export function RunbookActionList({
       options={typeOptions}
       plugins={plugins}
       onChoose={(type) => {
-        setNewStepAt(null);
+        setNewStepBefore(undefined);
         onAddActionAt(newStepAt, type);
       }}
       onCancel={() => {
-        setNewStepAt(null);
+        setNewStepBefore(undefined);
         listRef.current?.focus({ preventScroll: true });
       }}
       t={t}
