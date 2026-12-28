@@ -188,7 +188,7 @@ export function IntegrationDeliveriesView({ threadId, rows, failed, disabled, se
   const ordered = useMemo(() => orderDeliveries(rows), [rows]);
   return <div className="space-y-3">
     {failed && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t("incidents.deliveries.error")}</p>}
-    {ordered.length === 0 && !failed && <EmptyState icon={Send} title={t("incidents.integrationRail.noDeliveries")} className="rounded-lg border border-dashed border-border py-8" />}
+    {ordered.length === 0 && !failed && <EmptyState icon={Send} title={t("incidents.integrationRail.noDeliveries")} className="py-8" />}
     {ordered.map((row) => <DeliveryCard key={row.id} row={row} threadId={threadId} disabled={disabled} service={service} onRefresh={onRefresh} />)}
   </div>;
 }

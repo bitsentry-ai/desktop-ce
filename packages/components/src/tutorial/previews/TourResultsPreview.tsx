@@ -67,7 +67,6 @@ export default function TourResultsPreview() {
       Shell={PageShell}
       activeRunId={DEMO_RUN_ID}
       runbookFilter={null}
-      showHistory={false}
       list={{ runs: [DEMO_RUN], isLoading: false, error: null, onRetry: ignore }}
       execution={{
         record: DEMO_EXECUTION,
@@ -81,7 +80,6 @@ export default function TourResultsPreview() {
       cancel={{ pending: false, onCancel: ignore }}
       formatDateTime={(iso) => dateTime(iso)}
       onOpenRun={ignore}
-      onOpenHistory={ignore}
       onOpenRunbook={ignore}
       onOpenRunbooks={ignore}
     />

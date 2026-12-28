@@ -27,17 +27,11 @@ export function RunbookActionLogFilterSection({
   const logFilter = action.logFilter;
 
   return (
-    <div className="space-y-3 rounded-xl border border-border/70 bg-muted/10 p-3">
-      <div className="flex items-center justify-between gap-3 max-sm:flex-wrap">
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
-            {t("runbooks.runbook.logFilter")}
-          </label>
-          <p className="mt-1 text-xs text-muted-foreground/60">
-            {t("runbooks.runbook.extractNamedRegexGroupsInto")}{" "}
-            {t("runbooks.runbook.stepsNStructuredoutputKey")}.
-          </p>
-        </div>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs font-medium text-muted-foreground/60">
+          {t("runbooks.runbook.logFilter")}
+        </span>
         <button
           type="button"
           onClick={() => {
@@ -46,21 +40,16 @@ export function RunbookActionLogFilterSection({
               logFilter: logFilter === undefined ? { pattern: "", match: "first" } : undefined,
             });
           }}
-          className="shrink-0 text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+          className="shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           {logFilterToggleText}
         </button>
       </div>
 
-      {logFilter === undefined && (
-        <p className="rounded-lg border border-dashed border-border bg-background/50 px-3 py-2 text-xs text-muted-foreground/60">
-          {t("runbooks.runbook.noLogFilterConfiguredStep")}
-        </p>
-      )}
       {logFilter !== undefined && (
         <div className="space-y-3">
           <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
               {t("runbooks.runbook.pattern")}
             </label>
             <input
@@ -79,13 +68,15 @@ export function RunbookActionLogFilterSection({
             />
             <p className="mt-1.5 text-xs text-muted-foreground/60">
               {t("runbooks.runbook.useAtLeastOneNamed")}{" "}
-              <code>{t("runbooks.runbook.ltTraceIdGt")}</code>.
+              <code>{t("runbooks.runbook.ltTraceIdGt")}</code>.{" "}
+              {t("runbooks.runbook.extractNamedRegexGroupsInto")}{" "}
+              <code>{t("runbooks.runbook.stepsNStructuredoutputKey")}</code>.
             </p>
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+              <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
                 {t("runbooks.runbook.matchMode")}
               </label>
               <select
@@ -114,7 +105,7 @@ export function RunbookActionLogFilterSection({
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+              <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
                 {t("runbooks.runbook.flags")}
               </label>
               <input
@@ -159,7 +150,7 @@ export function RunbookActionLogFilterSection({
             </label>
             {(logFilter.match ?? "first") === "all" && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+                <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
                   {t("runbooks.runbook.maxMatches")}
                 </label>
                 <input
@@ -189,7 +180,7 @@ export function RunbookActionLogFilterSection({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+            <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
               {t("runbooks.runbook.sampleOutputPreview")}
             </label>
             <textarea

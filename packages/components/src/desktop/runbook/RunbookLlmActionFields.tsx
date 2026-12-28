@@ -82,7 +82,7 @@ export function RunbookLlmActionFields({
   return (
     <div className="space-y-3">
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
           {t(actionMeta.llm.fieldLabelKey)}
         </label>
         <textarea
@@ -99,7 +99,7 @@ export function RunbookLlmActionFields({
         />
       </div>
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
           {t("runbooks.runbook.model")}
         </label>
         <div ref={modelDropdownRef} className="relative">

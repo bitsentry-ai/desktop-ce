@@ -133,29 +133,24 @@ export function RunbookProposalListItem({
   const { t } = useTranslation();
   const savedNoteKey = savedRunbookNoteKey(proposal);
 
-  let selectionClass = "border-border bg-background hover:bg-muted/40";
-  if (isSelected) selectionClass = SELECTED_ARTIFACT_CARD_CLASS;
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-current={isSelected ? "true" : undefined}
-      className={`w-full rounded-2xl border px-3 py-3 text-left transition-colors ${selectionClass}`}
+      className={`w-full px-3 py-3 text-left transition-colors ${isSelected ? SELECTED_ARTIFACT_CARD_CLASS : "hover:bg-muted/40"}`}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-foreground">
+          <div className="truncate text-sm font-medium text-foreground">
             {markHiddenCharacters(proposal.proposedRunbook.title)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {t("common.incidentArtifactsRail.proposal.versionSummary", {
               version: proposal.artifactVersion,
             })}
-            {proposal.isLatest && t("common.incidentArtifactsRail.proposal.latestSuffix")}
+            {savedNoteKey !== null && ` · ${t(savedNoteKey)}`}
           </div>
-          {savedNoteKey !== null && (
-            <div className="mt-1 text-xs text-muted-foreground">{t(savedNoteKey)}</div>
-          )}
         </div>
         <span className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-center text-xs capitalize text-muted-foreground">
           {statusLabel(proposal.status)}

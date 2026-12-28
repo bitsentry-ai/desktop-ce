@@ -80,7 +80,7 @@ export function RunbookActionParametersSection({
         data-tour="runbook-create-parameters"
         className="mb-1.5 flex items-center justify-between"
       >
-        <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+        <label className="text-xs font-medium text-muted-foreground/60">
           {t("runbooks.runbook.parameters")}
         </label>
         <button
@@ -91,17 +91,12 @@ export function RunbookActionParametersSection({
               createEmptyActionParameter(),
             ]);
           }}
-          className="text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+          className="text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           {t("runbooks.runbook.addParameter")}
         </button>
       </div>
 
-      {definedKeys.length === 0 && (
-        <p className="mb-2 text-xs text-muted-foreground/60">
-          {t("runbooks.runbook.defineParametersToInjectDynamic", { target })}
-        </p>
-      )}
       {definedKeys.length > 0 && (
         <>
           <p className="mb-2 text-xs text-muted-foreground/60">
@@ -139,11 +134,6 @@ export function RunbookActionParametersSection({
       )}
 
       <div className="space-y-2">
-        {parameters.length === 0 && (
-          <p className="rounded-lg border border-dashed border-border bg-muted/10 px-3 py-2 text-xs text-muted-foreground/60">
-            {t("runbooks.runbook.noParametersDefinedStaticText")}
-          </p>
-        )}
         {parameters.length > 0 && (
           <>
             {parameters.map((parameter, parameterIndex) => {
@@ -163,7 +153,7 @@ export function RunbookActionParametersSection({
                     <div className="min-w-0 flex-1">
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <label className="mb-1 block cursor-help text-[9px] font-medium uppercase tracking-wider text-muted-foreground/50">
+                          <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
                             {t("runbooks.runbook.key")}
                           </label>
                         </TooltipTrigger>
@@ -187,7 +177,7 @@ export function RunbookActionParametersSection({
                     <div className="min-w-0 flex-1">
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <label className="mb-1 block cursor-help text-[9px] font-medium uppercase tracking-wider text-muted-foreground/50">
+                          <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
                             {t("runbooks.runbook.default")}
                           </label>
                         </TooltipTrigger>
@@ -274,7 +264,7 @@ export function RunbookActionParametersSection({
                   <div>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <label className="mb-1 block cursor-help text-[9px] font-medium uppercase tracking-wider text-muted-foreground/50">
+                        <label className="mb-1 block cursor-help text-xs font-medium text-muted-foreground/50">
                           {t("runbooks.runbook.description")}
                         </label>
                       </TooltipTrigger>

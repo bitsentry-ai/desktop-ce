@@ -1052,8 +1052,6 @@ export default function IncidentsPage({
           threadId={activeIncident.id}
           disabled={isArchivedIncident}
           isOpen={artifactsOpen}
-          filter={artifactsPanel.filter}
-          onFilterChange={artifactsPanel.setFilter}
           onClose={artifactsPanel.close}
           data={artifactsData}
           onRevisionRequested={(text) => { useIncidentDraftStore.getState().setDraft(activeId, text); }}

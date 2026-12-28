@@ -96,7 +96,7 @@ const cardClass = "rounded-lg border border-border bg-card";
 function ConnectionStatus({ row }: { row: IntegrationConnection }) {
   const { t } = useTranslation();
   if (!row.enabled) return <Badge variant="secondary">{t("settings.integrationConnections.inactive")}</Badge>;
-  if (row.availability === "configured") return <Badge variant="success">{t("settings.integrationConnections.active")}</Badge>;
+  if (row.availability === "configured") return <span className="sr-only">{t("settings.integrationConnections.active")}</span>;
   return <Badge variant="warning">{t(`settings.integrationConnections.availability.${row.availability}`)}</Badge>;
 }
 
@@ -151,11 +151,8 @@ function withoutWebScheme(target: string): string {
 function ConnectionList({ titleId, rows, plugins, loaded, busy, onEdit, onRemove, onAdd, formOpen }: ConnectionListProps) {
   const { t } = useTranslation();
   return <section aria-labelledby={titleId} className={cardClass}>
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
-      <div className="min-w-0">
-        <h2 id={titleId} className={settingsSectionTitleClass}>{t("settings.integrationConnections.connectionsHeading")}</h2>
-        <p className={settingsDescriptionClass}>{t("settings.integrationConnections.connectionsDescription")}</p>
-      </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+      <h2 id={titleId} className={settingsSectionTitleClass}>{t("settings.integrationConnections.connectionsHeading")}</h2>
       {!formOpen && <Button type="button" size="sm" className="shrink-0 gap-1.5 max-sm:h-11 max-sm:px-4" disabled={busy} onClick={onAdd}>
         <Plus aria-hidden="true" className="size-3.5" />
         {t("settings.integrationConnections.addHeading")}
@@ -190,17 +187,6 @@ function AdvancedFields({ open, onOpenChange, children }: { open: boolean; onOpe
     </summary>
     <div className="space-y-4 border-t border-border p-3">{children}</div>
   </details>;
-}
-
-/**
- * Whether the add/edit form shows. Once connections exist, adding one is on demand (Add connection), so the saved
- * connections lead the page; with none yet, the form is the page's main content.
- */
-function useConnectionForm(rowCount: number, loaded: boolean, editing: boolean, startNew: boolean) {
-  const [addOpen, setAddOpen] = useState(false);
-  const formVisible = editing || addOpen || startNew || (loaded && rowCount === 0);
-  const showCancel = editing || (addOpen && rowCount > 0);
-  return { setAddOpen, formVisible, showCancel };
 }
 
 function ConnectionDraftForm({ connection, plugins, service, formId, busy, setBusy, showCancel, focusName, initialPluginId, onPluginChange, onFinish, onSaved }: {
@@ -372,7 +358,9 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
   const [draftPluginId, setDraftPluginId] = useState("");
   const [draft, setDraft] = useState<{ id: number; connectionId: string | null; focusName: boolean }>({ id: 0, connectionId: null, focusName: false });
   const editingId = draft.connectionId;
-  const { setAddOpen, formVisible, showCancel } = useConnectionForm(rows.length, listLoaded, editingId !== null, startNew);
+  const [addOpen, setAddOpen] = useState(false);
+  const showCancel = editingId !== null || addOpen;
+  const formVisible = showCancel || startNew;
   const [appliedEditId, setAppliedEditId] = useState<string | null>(null);
   const [seenStartNew, setSeenStartNew] = useState(false);
   const plugins = catalog.data ?? [];
@@ -475,7 +463,7 @@ export function IntegrationConnectionsPanel({ service, emptyAction, editConnecti
       busy={busy}
       setBusy={setBusy}
       showCancel={showCancel}
-      focusName={draft.focusName || (listLoaded && rows.length === 0 && editingId === null)}
+      focusName={draft.focusName}
       initialPluginId={draftPluginId}
       onPluginChange={setDraftPluginId}
       onFinish={finishEdit}

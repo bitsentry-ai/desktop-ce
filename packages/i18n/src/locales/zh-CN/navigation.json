@@ -34,8 +34,6 @@
   "navigation.navbar.thisActionCannotBeUndone": "此操作无法撤销。请输入运行手册名称以确认。",
   "navigation.navbar.toDeleteThisRunbookType": "要删除此运行手册，请在下方输入框中输入",
   "navigation.navbar.userManagement": "用户管理",
-  "navigation.topBar.connected": "已连接",
-  "navigation.topBar.offline": "离线",
   "navigation.navbar.integrations": "集成",
   "navigation.navbar.viewAll": "查看全部 {{count}}",
   "navigation.navbar.groupRunning": "运行中",

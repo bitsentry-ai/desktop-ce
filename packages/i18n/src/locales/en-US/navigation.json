@@ -34,8 +34,6 @@
   "navigation.navbar.thisActionCannotBeUndone": "This action cannot be undone. Type the runbook name to confirm.",
   "navigation.navbar.toDeleteThisRunbookType": "To delete this runbook, type",
   "navigation.navbar.userManagement": "User management",
-  "navigation.topBar.connected": "Connected",
-  "navigation.topBar.offline": "Offline",
   "navigation.navbar.integrations": "Integrations",
   "navigation.navbar.viewAll": "View all {{count}}",
   "navigation.navbar.groupRunning": "Running",

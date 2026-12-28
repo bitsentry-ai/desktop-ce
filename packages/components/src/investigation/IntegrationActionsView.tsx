@@ -269,7 +269,7 @@ export function IntegrationActionsView({ threadId, rows, failed, disabled, servi
     <div className="max-h-[min(40vh,18rem)] shrink-0 overflow-y-auto px-4 py-4">
       <div className="space-y-2">
         {ordered.map((row) => <OperationListItem key={row.id} row={row} isSelected={row.id === selectedId} onSelect={() => { setSelectedId(row.id); }} />)}
-        {ordered.length === 0 && !failed && <EmptyState icon={Ticket} title={t("incidents.integrationRail.noActions")} className="rounded-lg border border-dashed border-border py-8" />}
+        {ordered.length === 0 && !failed && <EmptyState icon={Ticket} title={t("incidents.integrationRail.noActions")} className="py-8" />}
       </div>
     </div>
     <div className="min-h-0 flex-1 px-4 pb-4">

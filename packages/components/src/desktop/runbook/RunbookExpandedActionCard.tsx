@@ -156,13 +156,7 @@ function DraftStatus({
   onDiscardDraft?: () => void;
   t: (key: string) => string;
 }) {
-  if (!draftDirty || onDiscardDraft === undefined) {
-    return (
-      <span className="text-xs text-muted-foreground/60 max-sm:hidden">
-        {t("runbooks.runbook.escapeToClose")}
-      </span>
-    );
-  }
+  if (!draftDirty || onDiscardDraft === undefined) return null;
   return (
     <span
       key={unsavedNudge}
@@ -423,7 +417,7 @@ export function RunbookExpandedActionCard({
           t={t}
         />
         <div>
-          <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+          <label className="mb-1.5 block text-xs font-medium text-muted-foreground/60">
             {t("runbooks.runbook.title")}
           </label>
           <input

@@ -17,7 +17,7 @@ spyOnEnglishTranslation('common', 'incidents')
 
 import IncidentArtifactsDrawer from '@bitsentry-ce/components/investigation/IncidentArtifactsDrawer'
 import { useIncidentArtifactsData } from '@bitsentry-ce/components/investigation/IncidentArtifactsPanel'
-import { useArtifactsPanelState } from '@bitsentry-ce/components/investigation/artifacts-panel-state'
+import { useArtifactsPanelState } from '@bitsentry-ce/components/investigation/use-artifacts-panel-state'
 import type { IncidentArtifactsMessage } from '@bitsentry-ce/components/investigation/IncidentArtifactsRail'
 import type { IntegrationOperationsPort } from '@bitsentry-ce/components/investigation/IntegrationActionsView'
 import type { IntegrationResourcesPort } from '@bitsentry-ce/components/investigation/IntegrationSourcesView'
@@ -55,8 +55,8 @@ function Panel({ disabled = false, ...ports }: PanelProps) {
   const state = useArtifactsPanelState({ incidentId: INCIDENT, summary: data.summary })
   return (
     <IncidentArtifactsDrawer
-      threadId={INCIDENT} disabled={disabled} isOpen={state.open} filter={state.filter}
-      onFilterChange={state.setFilter} onClose={state.close} data={data}
+      threadId={INCIDENT} disabled={disabled} isOpen={state.open}
+      onClose={state.close} data={data}
     />
   )
 }

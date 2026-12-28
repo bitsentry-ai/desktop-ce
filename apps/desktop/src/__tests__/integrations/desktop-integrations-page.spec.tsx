@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -82,6 +82,7 @@ describe('Desktop Integrations page', () => {
   it('manages connections through the local plugin services', async () => {
     renderAt('/integrations', <DesktopIntegrationsPage />, [itopLike])
 
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.integrationConnections.addHeading' }))
     expect(await screen.findByLabelText('Instance URL')).toBeTruthy()
     expect(screen.getByLabelText('settings.integrationConnections.plugin').textContent).toBe('Acme tickets')
   })

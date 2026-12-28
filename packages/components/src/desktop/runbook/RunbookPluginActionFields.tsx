@@ -1,5 +1,5 @@
 import type { JsonObject, JsonValue } from '../../json.types'
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import type { PluginActionDefinition, PluginFieldDefinition } from "../../services";
 import type { RunbookActionTypeFieldsProps } from "./RunbookActionFieldShared";
@@ -11,7 +11,7 @@ type RunbookPluginActionFieldsProps = Pick<
 
 const FIELD_INPUT_CLASS =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50";
-const LABEL_CLASS = "block text-xs font-medium uppercase tracking-wide text-muted-foreground/60";
+const LABEL_CLASS = "block text-xs font-medium text-muted-foreground/60";
 const DEFAULT_REQUIRED_VALUE = new Map<string, JsonValue>([
   ["number", 0],
   ["boolean", false],
@@ -22,12 +22,6 @@ const DEFAULT_REQUIRED_VALUE = new Map<string, JsonValue>([
 interface ParsedJsonObject {
   value: JsonObject | null;
   error: boolean;
-}
-
-function describePluginFields(fields: PluginFieldDefinition[], t: RunbookPluginActionFieldsProps["t"]): string {
-  if (fields.length === 0) return t("runbooks.runbook.noPluginFieldsDeclared");
-  const reqSuffix = t("runbooks.runbook.required").toLowerCase();
-  return fields.map((field) => (field.required ? `${field.key} ${reqSuffix}` : field.key)).join(", ");
 }
 
 function buildFieldTemplateJson(fields: PluginFieldDefinition[]): string | undefined {
@@ -123,19 +117,13 @@ function updateStructuredFieldRecord(
   return { ...record, [field.key]: update.value };
 }
 
-function readStructuredFieldDescription(
+function structuredFieldFormatHelp(
   field: PluginFieldDefinition,
-  pluginId: string,
-  rawJsonOnlyText: string,
   t: RunbookPluginActionFieldsProps["t"],
-): string {
-  if (field.description !== undefined) {
-    if (pluginId.length === 0) return field.description;
-    return t(`common.dataSourceFields.${pluginId}.${field.key}.description`, { defaultValue: field.description });
-  }
-  if (field.type === "json") return rawJsonOnlyText;
+): string | null {
+  if (field.type === "json") return t("runbooks.runbook.pluginStructuredFieldsRawJsonOnly");
   if (field.type === "string_array") return t("common.dataSourcesManager.separateMultipleValues");
-  return "";
+  return null;
 }
 
 function StructuredFieldInput({
@@ -242,72 +230,72 @@ function PluginJsonSection({
   rows: number;
   pluginId: string;
   template: string | undefined;
-  footer: ReactNode;
+  footer?: ReactNode;
   t: RunbookPluginActionFieldsProps["t"];
   onJsonChange: (nextValue: string | undefined) => void;
 }) {
   const parsed = fields.length > 0 ? parseJsonObject(jsonValue) : null;
-  const rawJsonOnlyText = t("runbooks.runbook.pluginStructuredFieldsRawJsonOnly");
+  const [jsonOpen, setJsonOpen] = useState(parsed?.error ?? (jsonValue ?? "").length > 0);
 
   return (
-    <div>
-      {parsed !== null && (
-        <div className="space-y-3 rounded-lg border border-border bg-muted/20 px-3 py-3">
-          <div>
-            <p className={LABEL_CLASS}>{fieldsLabel}</p>
-            <p className="mt-1 text-xs text-muted-foreground/70">{t("runbooks.runbook.pluginStructuredFieldsHelp")}</p>
-          </div>
-          {parsed.error && (
-            <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-              {t("runbooks.runbook.pluginStructuredFieldsInvalidJson")}
-            </div>
-          )}
-          {fields.map((field) => {
-            const inputId = `plugin-structured-${fieldsLabel}-${field.key}`;
-            const labelText =
-              pluginId.length === 0 ? field.label : t(`common.dataSourceFields.${pluginId}.${field.key}.label`, { defaultValue: field.label });
-            return (
-              <div key={field.key} className="space-y-1.5">
-                <label htmlFor={inputId} className={LABEL_CLASS}>
-                  {labelText}
-                  {field.required && " *"}
-                </label>
-                <StructuredFieldInput
-                  field={field}
-                  fieldValue={parsed.value === null ? "" : readStructuredFieldStringValue(parsed.value, field)}
-                  inputId={inputId}
-                  parsedValue={parsed.value}
-                  t={t}
-                  onJsonChange={onJsonChange}
-                />
-                <p className="text-xs text-muted-foreground/60">
-                  {readStructuredFieldDescription(field, pluginId, rawJsonOnlyText, t)}
-                </p>
-              </div>
-            );
-          })}
-        </div>
+    <div className="space-y-3">
+      <p className={LABEL_CLASS}>{fieldsLabel}</p>
+      {parsed?.error === true && (
+        <p className="text-xs text-foreground">{t("runbooks.runbook.pluginStructuredFieldsInvalidJson")}</p>
       )}
-      <div className="mb-1.5 flex items-center justify-between gap-3">
-        <label className={LABEL_CLASS}>{jsonLabel}</label>
-        {fields.length > 0 && (
-          <button
-            type="button"
-            onClick={() => { onJsonChange(template); }}
-            className="rounded-md border border-border px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40"
-          >
-            {t("runbooks.runbook.fillTemplate")}
-          </button>
-        )}
-      </div>
-      <textarea
-        value={jsonValue ?? ""}
-        onChange={(event) => { onJsonChange(event.target.value); }}
-        rows={rows}
-        placeholder={jsonPlaceholder}
-        className="w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50"
-      />
+      {parsed !== null && fields.map((field) => {
+        const inputId = `plugin-structured-${fieldsLabel}-${field.key}`;
+        const fieldText = (part: "label" | "description", defaultValue: string) =>
+          pluginId.length === 0 ? defaultValue : t(`common.dataSourceFields.${pluginId}.${field.key}.${part}`, { defaultValue });
+        const formatHelp = structuredFieldFormatHelp(field, t);
+        return (
+          <div key={field.key} className="space-y-1.5">
+            <label
+              htmlFor={inputId}
+              title={field.description === undefined ? undefined : fieldText("description", field.description)}
+              className={LABEL_CLASS}
+            >
+              {fieldText("label", field.label)}
+              {field.required && " *"}
+            </label>
+            <StructuredFieldInput
+              field={field}
+              fieldValue={parsed.value === null ? "" : readStructuredFieldStringValue(parsed.value, field)}
+              inputId={inputId}
+              parsedValue={parsed.value}
+              t={t}
+              onJsonChange={onJsonChange}
+            />
+            {formatHelp !== null && <p className="text-xs text-muted-foreground/60">{formatHelp}</p>}
+          </div>
+        );
+      })}
       {footer}
+      <details open={jsonOpen} onToggle={(event) => { setJsonOpen(event.currentTarget.open); }}>
+        <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+          {t("runbooks.runbook.editAsJson")}
+        </summary>
+        <textarea
+          aria-label={jsonLabel}
+          value={jsonValue ?? ""}
+          onChange={(event) => { onJsonChange(event.target.value); }}
+          rows={rows}
+          placeholder={jsonPlaceholder}
+          className="mt-2 w-full resize-none rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-xs outline-none transition-colors focus:border-primary/50"
+        />
+        <div className="mt-1 flex items-start justify-between gap-3 text-xs text-muted-foreground/60">
+          <p className="min-w-0 [overflow-wrap:anywhere]">{t("runbooks.runbook.pluginAuthJsonHelp")}</p>
+          {fields.length > 0 && (
+            <button
+              type="button"
+              onClick={() => { onJsonChange(template); }}
+              className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {t("runbooks.runbook.fillTemplate")}
+            </button>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -350,6 +338,7 @@ export function RunbookPluginActionFields({
       <div>
         <label className={`mb-1.5 ${LABEL_CLASS}`}>{t("runbooks.runbook.plugin")}</label>
         <select
+          title={selectedPlugin?.description}
           value={action.pluginId ?? ""}
           disabled={pluginsLoading || pluginOptions.length === 0}
           onChange={(event) => {
@@ -379,9 +368,6 @@ export function RunbookPluginActionFields({
           <option value="" disabled>{pluginPlaceholder}</option>
           {pluginOptions.map((plugin) => <option key={plugin.id} value={plugin.id}>{plugin.label}</option>)}
         </select>
-        {selectedPlugin !== undefined && (
-          <p className="mt-1.5 text-xs text-muted-foreground/60">{selectedPlugin.description}</p>
-        )}
       </div>
 
       <div>
@@ -413,64 +399,49 @@ export function RunbookPluginActionFields({
           ))}
         </select>
         {selectedAction !== undefined && (
-          <div className="mt-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground/80">
-            <p>{selectedAction.description}</p>
-            <p className="mt-1">
-              {t("runbooks.runbook.pluginRiskLevel")}: <span className="font-medium uppercase">
-                {selectedAction.riskLevel}
-              </span>
-            </p>
-            <p className="mt-1">
-              {t("runbooks.runbook.pluginInputFields")}: {describePluginFields(selectedAction.fields, t)}
-            </p>
-          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground/80" title={selectedAction.description}>
+            {t("runbooks.runbook.pluginRiskLevel")}: {selectedAction.riskLevel}
+          </p>
         )}
       </div>
 
-      <PluginJsonSection
-        fields={authFields}
-        jsonValue={action.pluginAuth}
-        fieldsLabel={t("runbooks.runbook.pluginAuthFields")}
-        jsonLabel={t("runbooks.runbook.pluginAuthJson")}
-        jsonPlaceholder={t("runbooks.runbook.pluginAuthJsonPlaceholder")}
-        rows={4}
-        pluginId={selectedPlugin?.id ?? ""}
-        template={buildFieldTemplateJson(authFields)}
-        t={t}
-        onJsonChange={(nextValue) => { onActionChange({ ...action, pluginAuth: nextValue }); }}
-        footer={
-          <>
-            <p className="mt-1.5 text-xs text-muted-foreground/60">
-              {t("runbooks.runbook.pluginAuthJsonHelp")}{" "}
-              {action.pluginAuth?.includes("keyring:v1:") === true && t("runbooks.runbook.savedSecretHelp")}{" "}
-              {selectedPlugin !== undefined && (
-                <>
-                  {t("runbooks.runbook.pluginAuthFields")}: {describePluginFields(authFields, t)}
-                </>
-              )}
+      {(selectedPlugin !== undefined || action.pluginAuth !== undefined) && (
+        <PluginJsonSection
+          key={`auth:${action.pluginId ?? ""}`}
+          fields={authFields}
+          jsonValue={action.pluginAuth}
+          fieldsLabel={t("runbooks.runbook.pluginAuthFields")}
+          jsonLabel={t("runbooks.runbook.pluginAuthJson")}
+          jsonPlaceholder={t("runbooks.runbook.pluginAuthJsonPlaceholder")}
+          rows={4}
+          pluginId={selectedPlugin?.id ?? ""}
+          template={buildFieldTemplateJson(authFields)}
+          t={t}
+          onJsonChange={(nextValue) => { onActionChange({ ...action, pluginAuth: nextValue }); }}
+          footer={
+            <p className="text-xs text-muted-foreground/60">
+              {authFields.length > 0 && t("runbooks.runbook.savedPluginAuthMergedAtExecution")}{" "}
+              {action.pluginAuth?.includes("keyring:v1:") === true && t("runbooks.runbook.savedSecretHelp")}
             </p>
-            {authFields.length > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground/60">
-                {t("runbooks.runbook.savedPluginAuthMergedAtExecution")}
-              </p>
-            )}
-          </>
-        }
-      />
+          }
+        />
+      )}
 
-      <PluginJsonSection
-        fields={inputFields}
-        jsonValue={action.pluginInput}
-        fieldsLabel={t("runbooks.runbook.pluginInputFields")}
-        jsonLabel={t("runbooks.runbook.pluginInputJson")}
-        jsonPlaceholder={t("runbooks.runbook.pluginInputJsonPlaceholder")}
-        rows={6}
-        pluginId={selectedPlugin?.id ?? ""}
-        template={buildFieldTemplateJson(inputFields)}
-        t={t}
-        onJsonChange={(nextValue) => { onActionChange({ ...action, pluginInput: nextValue }); }}
-        footer={<p className="mt-1.5 text-xs text-muted-foreground/60">{t("runbooks.runbook.pluginInputJsonHelp")}</p>}
-      />
+      {(selectedAction !== undefined || action.pluginInput !== undefined) && (
+        <PluginJsonSection
+          key={`input:${action.pluginId ?? ""}:${action.pluginActionId ?? ""}`}
+          fields={inputFields}
+          jsonValue={action.pluginInput}
+          fieldsLabel={t("runbooks.runbook.pluginInputFields")}
+          jsonLabel={t("runbooks.runbook.pluginInputJson")}
+          jsonPlaceholder={t("runbooks.runbook.pluginInputJsonPlaceholder")}
+          rows={6}
+          pluginId={selectedPlugin?.id ?? ""}
+          template={buildFieldTemplateJson(inputFields)}
+          t={t}
+          onJsonChange={(nextValue) => { onActionChange({ ...action, pluginInput: nextValue }); }}
+        />
+      )}
     </div>
   );
 }

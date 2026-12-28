@@ -1,13 +1,11 @@
-import { useState, type ReactNode } from "react";
-import { Check, ExternalLink, FileText, Link2, RefreshCw, Ticket } from "lucide-react";
+import { useState } from "react";
+import { Check, FileText, Link2, RefreshCw, Ticket } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { getCurrentLocale, useTranslation } from "@bitsentry-ce/i18n";
 import { DEADLINE_LEVELS, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
-import { cn } from "../lib/utils";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { buttonVariants } from "../ui/button.variants";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
 import { useNow } from "../hooks/useNow";
 import { relativeTime } from "./relative-time";
@@ -42,10 +40,6 @@ function ticketBadge(status: string): { variant: BadgeVariant; label: string } |
 const shortId = (id: string) => (id.length > 8 ? id.slice(0, 8) : id);
 const STALE_AFTER_MS = 300_000;
 export function resourceKey(row: IntegrationResource) { return `${row.connectionId}:${row.resourceType}:${row.externalId}`; }
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="truncate text-sm">{children}</dd></div>;
-}
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 interface CardView { referenceLine: string; badge: { variant: BadgeVariant; label: string } | null; facts: Array<[string, string]>; openLabel: string }
@@ -114,7 +108,7 @@ function TicketDeadlines({ row }: { row: IntegrationResource }) {
   const now = useNow(30_000);
   const status = ticketDeadlineStatus(row.state, now);
   if (status === null) return null;
-  return <section aria-label={t(`${DEADLINE_KEY}.title`)} className="space-y-1.5 rounded-xl border border-border/70 bg-muted/10 px-2.5 py-2">
+  return <section aria-label={t(`${DEADLINE_KEY}.title`)} className="space-y-1.5 pt-1">
     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="font-medium">{t(`${DEADLINE_KEY}.title`)}</span>
       {status.priority !== null && <span>{t(`${DEADLINE_KEY}.priority`, { priority: status.priority })}</span>}
@@ -144,27 +138,22 @@ function ResourceCard({ row: stored, disabled, onToggle, onRefresh }: { row: Int
   const shownFacts = facts.filter(([, value]) => value !== "");
   const deleted = row.state.deleted === true;
   const stale = !deleted && now - Date.parse(row.observedAt) > STALE_AFTER_MS;
-  return <article aria-label={row.title} className={cn("flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-card p-3 transition-colors hover:border-primary/40", selected && "bg-primary/5 ring-1 ring-primary")}>
-    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <Icon className="size-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate">{row.connectionName}</span>
-      {badge !== null && <Badge variant={badge.variant} className="ml-auto shrink-0 capitalize">{badge.label}</Badge>}
+  const details = shownFacts.map(([label, value]) => `${label}: ${value}`).join("\n");
+  return <article aria-label={row.title} className="flex min-w-0 items-start gap-3 py-3">
+    <Icon size={15} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <div className="min-w-0 flex-1 space-y-1">
+      <div className="flex min-w-0 items-center gap-2">
+        <a href={stored.url} target="_blank" rel="noopener noreferrer" title={openLabel} className="min-w-0 truncate rounded-sm text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{row.title}</a>
+        {badge !== null && <Badge variant={badge.variant} className="shrink-0 capitalize">{badge.label}</Badge>}
+      </div>
+      <p className="truncate text-xs text-muted-foreground" title={`${referenceLine}\n${details}`.trim()}>
+        <span>{row.connectionName}</span> · <span>{referenceLine}</span> · <time dateTime={row.observedAt} title={t("incidents.integrationResources.observedAt", { time: new Date(row.observedAt).toLocaleString(getCurrentLocale()) })}>{relativeTime(row.observedAt, now)}</time>
+      </p>
+      {deleted && <p role="status" className="text-xs font-medium text-foreground">{t("incidents.integrationRecovery.deleted")}</p>}
+      {stale && <p className="text-xs text-muted-foreground">{t("incidents.integrationRecovery.staleCard")}</p>}
+      {row.resourceType === "ticket" && <TicketDeadlines row={row} />}
     </div>
-    <div className="flex items-start gap-2">
-      <h4 className="line-clamp-2 min-w-0 flex-1 text-sm font-medium">{row.title}</h4>
-      <a href={stored.url} target="_blank" rel="noopener noreferrer" aria-label={openLabel} title={openLabel} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-7 shrink-0")}>
-        <ExternalLink className="size-4" aria-hidden="true" />
-      </a>
-    </div>
-    {/* A removed resource keeps its last known details below: nothing the engineer already read is lost. */}
-    {deleted && <p role="status" className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground">{t("incidents.integrationRecovery.deleted")}</p>}
-    {stale && <p className="text-xs font-medium text-foreground">{t("incidents.integrationRecovery.staleCard")}</p>}
-    <p className="truncate font-mono text-xs text-muted-foreground" title={row.externalId}>{referenceLine}</p>
-    {shownFacts.length > 0 && <dl className="grid grid-cols-2 gap-x-3 gap-y-1">{shownFacts.map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}</dl>}
-    {row.resourceType === "ticket" && <TicketDeadlines row={row} />}
-    <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-2">
-      <time className="min-w-0 truncate text-xs text-muted-foreground" dateTime={row.observedAt} title={new Date(row.observedAt).toLocaleString(getCurrentLocale())}>{t("incidents.integrationResources.observedAt", { time: relativeTime(row.observedAt, now) })}</time>
-      <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1.5">
       {onRefresh !== undefined && <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onRefresh} title={t("incidents.integrationRecovery.refresh")}>
         <RefreshCw aria-hidden="true" /><span className="sr-only">{t("incidents.integrationRecovery.refresh")}</span>
       </Button>}
@@ -172,7 +161,6 @@ function ResourceCard({ row: stored, disabled, onToggle, onRefresh }: { row: Int
         {selected && <Check aria-hidden="true" />}
         {t(selected ? "incidents.integrationResources.sourceSelected" : "incidents.integrationResources.useAsSource")}
       </Button>}
-      </div>
     </div>
   </article>;
 }
@@ -211,8 +199,8 @@ export function IntegrationSourcesView({ threadId, rows, failed, disabled, onSel
   return <div className="space-y-3">
     {actionError !== null && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(actionError)}</p>}
     {failed && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t("incidents.integrationResources.error")}</p>}
-    {rows.length === 0 && !failed && <EmptyState icon={Link2} title={t("incidents.integrationRail.noSources")} className="rounded-lg border border-dashed border-border py-8" />}
-    {rows.map((row) => <ResourceCard key={resourceKey(row)} row={row} disabled={disabled} onToggle={onSelect === undefined ? undefined : (selected) => { onSelect(row, selected); }} onRefresh={onRefresh === undefined ? undefined : () => { onRefresh(row); }} />)}
+    {rows.length === 0 && !failed && <EmptyState icon={Link2} title={t("incidents.integrationRail.noSources")} className="py-8" />}
+    <div className="divide-y divide-border/60">{rows.map((row) => <ResourceCard key={resourceKey(row)} row={row} disabled={disabled} onToggle={onSelect === undefined ? undefined : (selected) => { onSelect(row, selected); }} onRefresh={onRefresh === undefined ? undefined : () => { onRefresh(row); }} />)}</div>
     {showExecution && execution.visible && <KnowledgeExecutionPanel threadId={threadId} disabled={disabled} active={execution.anySelected} />}
   </div>;
 }

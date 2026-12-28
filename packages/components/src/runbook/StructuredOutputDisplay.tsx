@@ -152,13 +152,13 @@ export function StructuredOutputDisplay({
   if (collapsible) {
     return (
       <details className="group">
-        <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden="true"
             className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
           />
           {heading}
-          <span className="font-normal normal-case tracking-normal">
+          <span className="font-normal">
             {t("common.structuredOutputDisplay.fieldCount", {
               count: structuredEntries.length,
             })}
@@ -172,7 +172,7 @@ export function StructuredOutputDisplay({
 
   return (
     <div>
-      <div className="mb-2 text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
+      <div className="mb-2 text-xs font-medium text-muted-foreground">
         {heading}
       </div>
       {logFilterContent}

@@ -3,7 +3,7 @@ import {
   useArtifactsPanelState,
   type ArtifactsPanelState,
   type ArtifactsPanelSummary,
-} from "./artifacts-panel-state";
+} from "./use-artifacts-panel-state";
 
 const RUNBOOK_DRAFT_ID_PREFIX = "draft:";
 const NO_DRAFTS: ReadonlySet<string> = new Set();
@@ -13,8 +13,8 @@ const NO_DRAFTS: ReadonlySet<string> = new Set();
  * something the engineer must decide and has not seen: a ticket action that waits for approval, or a runbook draft
  * that arrives while the assistant is working. A draft that is already there when an incident is opened does not
  * open it, because its status reads as waiting until the server answers and the drawer would open on every visit;
- * the Artifacts button still counts it. Runbook results never open the drawer. Dismissing it, switching incidents
- * and the filters behave as in the CE panel state this wraps.
+ * the Artifacts button still counts it. Runbook results never open the drawer. Dismissing it and switching
+ * incidents behave as in the CE panel state this wraps.
  */
 export function useArtifactsDrawerState({
   incidentId,

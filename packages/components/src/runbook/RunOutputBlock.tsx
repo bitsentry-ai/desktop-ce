@@ -32,6 +32,9 @@ const COPIED_FEEDBACK_MS = 1200;
 const SCROLL_SHADOW_CLASS =
   "pointer-events-none absolute inset-y-0 w-4 opacity-0 transition-opacity duration-150";
 
+const BLOCK_TOOL_BUTTON_CLASS =
+  "inline-flex h-6 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 max-sm:h-11";
+
 export function RunOutputCopyButton({ text }: { text: string }) {
   const { t } = useTranslation();
   const { copied, confirmCopy } = useCopyFeedback(COPIED_FEEDBACK_MS);
@@ -41,23 +44,21 @@ export function RunOutputCopyButton({ text }: { text: string }) {
   };
 
   const Icon = copied ? Check : Copy;
-  const label = copied ? t("common.results.copied") : t("common.results.copy");
+  const label = t(copied ? "common.results.copied" : "common.results.copyOutput");
 
   return (
     <button
       type="button"
       onClick={handleCopy}
-      aria-label={t("common.results.copyOutput")}
-      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+      aria-label={label}
+      title={label}
+      className={cn(BLOCK_TOOL_BUTTON_CLASS, "w-6 max-sm:w-11")}
     >
       <Icon size={12} aria-hidden="true" />
-      <span aria-live="polite">{label}</span>
+      <span aria-live="polite" className="sr-only">{copied && label}</span>
     </button>
   );
 }
-
-const BLOCK_TOOL_BUTTON_CLASS =
-  "inline-flex h-6 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 max-sm:h-11";
 
 /** Toggles soft wrapping of long lines; pressed while lines wrap. */
 function WrapLinesToggle({
@@ -92,19 +93,16 @@ function BlockToolbar({
   copyText,
   children,
 }: {
-  label: ReactNode;
+  label?: string;
   copyText: string;
   children?: ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-2 px-3 pt-2 pb-1.5">
-      {typeof label === "string" && (
-        <span className="text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">
-          {label}
-        </span>
+      {label !== undefined && (
+        <span className="text-xs font-medium text-muted-foreground">{label}</span>
       )}
-      {typeof label !== "string" && label}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {children}
         <RunOutputCopyButton text={copyText} />
       </div>
@@ -256,13 +254,11 @@ function hasProseLine(text: string): boolean {
  * wrapped. "Wrap lines" flips either.
  */
 function MonospaceOutputBlock({
-  label,
   copyText,
   lead,
   text,
   json,
 }: {
-  label: string;
   copyText: string;
   lead: string;
   text: string;
@@ -271,7 +267,7 @@ function MonospaceOutputBlock({
   const [wrap, setWrap] = useState(() => !json || hasProseLine(text));
   return (
     <div className={RUN_OUTPUT_BLOCK_CLASS}>
-      <BlockToolbar label={label} copyText={copyText}>
+      <BlockToolbar copyText={copyText}>
         <WrapLinesToggle
           wrap={wrap}
           onToggle={() => {
@@ -352,7 +348,6 @@ export function RunOutputBlock({
       return (
         <MonospaceOutputBlock
           key="text"
-          label={t("common.results.formatText")}
           copyText={copyText}
           lead=""
           text={shownText}

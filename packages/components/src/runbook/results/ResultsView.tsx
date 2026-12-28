@@ -2,7 +2,6 @@ import { useState, type ComponentType, type ReactNode } from "react";
 import {
   BookOpen,
   FileText,
-  History,
   Loader2,
   X,
 } from "lucide-react";
@@ -55,13 +54,11 @@ interface ResultsViewProps extends RunStepsHost {
   Shell: ComponentType<{ children: ReactNode }>;
   activeRunId: string | null;
   runbookFilter: string | null;
-  showHistory: boolean;
   list: ResultsListSource;
   execution: ResultsExecutionSource;
   cancel: ResultsCancelAction;
   formatDateTime: (iso: string) => string;
   onOpenRun: (runId: string) => void;
-  onOpenHistory: () => void;
   onOpenRunbook: (runbookId: string) => void;
   onOpenRunbooks: () => void;
   headerMeta?: ReactNode;
@@ -278,22 +275,7 @@ function ExecutionDetailHeader({
         title={markHiddenCharacters(activeResult.runbookTitle)}
         status={<RunStatusLabel status={activeResult.status} />}
         actions={
-          <>
-            <button
-              type="button"
-              data-tour="results-history-btn"
-              onClick={props.onOpenHistory}
-              className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:hidden"
-              aria-label={t("runbooks.results.allRunbookResults_2")}
-              title={t("runbooks.results.allRunbookResults_2")}
-            >
-              <History size={14} aria-hidden="true" />
-            </button>
-            <CancelRunButton
-              cancel={props.cancel}
-              status={activeResult.status}
-            />
-          </>
+          <CancelRunButton cancel={props.cancel} status={activeResult.status} />
         }
         className="gap-1.5"
       >
@@ -322,12 +304,6 @@ function ExecutionDetailHeader({
               <MetaSeparator />
             </>
           )}
-          <span className="contents max-sm:hidden">
-            <span className="font-mono text-muted-foreground/70">
-              {activeResult.executionId.slice(0, 8)}
-            </span>
-            <MetaSeparator />
-          </span>
           <RunStartedTime
             formatDateTime={props.formatDateTime}
             result={activeResult}
@@ -514,14 +490,14 @@ export function ResultsView(props: ResultsViewProps) {
             to: `/runbooks?id=${runbookFilter}`,
             label: t("runbooks.results.backToRunbook"),
           }}
-          emptyMessage={t("common.results.noResultsYetRunThisRunbook")}
+          emptyMessage={t("common.results.noRunbookResultsYet")}
           title={`${t("runbooks.results.resultsFor")} ${runbookTitle}`}
         />
       </Shell>
     );
   }
 
-  if (!hasValue(activeRunId) && (props.showHistory || !hasValue(runbookFilter))) {
+  if (!hasValue(activeRunId)) {
     return (
       <Shell>
         <ResultsRunList
