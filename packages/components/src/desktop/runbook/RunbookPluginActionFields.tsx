@@ -243,7 +243,8 @@ function PluginFields({
                 onSelect={() => {
                   addedInputId.current = inputIdOf(field);
                   touch(field.key);
-                  if (field.type === "boolean" && record !== null) onJsonChange(serializeJsonObject(updateStructuredFieldRecord(record, field, false)));
+                  // A missing switch runs as the plugin's default, so adding it stores that default: adding a field never changes a run.
+                  if (field.type === "boolean" && record !== null) onJsonChange(serializeJsonObject(updateStructuredFieldRecord(record, field, field.defaultValue === true)));
                 }}
               >
                 {fieldText(field, "label", field.label)}
