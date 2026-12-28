@@ -29,13 +29,13 @@ function changesByKey(before: Iterable<[string, unknown]>, after: Iterable<[stri
 
 const numberedEntries = (items: unknown[]) => items.map((item, index): [string, unknown] => [String(index + 1), item]);
 
+const isPair = (item: unknown) => isJsonInputObject(item) && typeof item.key === "string" && "value" in item && Object.keys(item).length === 2;
+
+/** A list of `{ key, value }` pairs changes as a whole, so that each pair keeps its key; other lists of records change entry by entry. */
 function findListChanges(before: unknown[], after: unknown[], path: string[]): FieldChange[] {
-  const oldLines = pairLines(before);
-  const newLines = pairLines(after);
-  const isPairList = oldLines !== null && newLines !== null;
-  if (!isPairList && [...before, ...after].every(isJsonInputObject)) return changesByKey(numberedEntries(before), numberedEntries(after), path);
-  const same = isPairList ? JSON.stringify(oldLines) === JSON.stringify(newLines) : JSON.stringify(before) === JSON.stringify(after);
-  return same ? [] : [{ path, before, after }];
+  const items = [...before, ...after];
+  if (!items.every(isPair) && items.every(isJsonInputObject)) return changesByKey(numberedEntries(before), numberedEntries(after), path);
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ path, before, after }];
 }
 
 /** The data in a JSON text, or null when the text holds something that the data loses, such as a repeated key or a long number. */

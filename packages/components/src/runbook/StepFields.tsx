@@ -23,6 +23,7 @@ function splitSummary(step: JsonInputObject) {
     shown,
     summary: shown.map((name) => step[name]).join(" "),
     rows: omitFields(step, new Set([...shown, ...inHeading])),
+    settings: omitFields(step, new Set(inHeading)),
   };
 }
 
@@ -125,8 +126,9 @@ export function ChangedFields({ before, after, fieldLabel }: { before: JsonInput
 
 /**
  * What a step runs on one line, then its other fields as rows, all as stored; the title and type belong in the heading.
- * With `before`, the rows show only what differs from that version of the step, and the line shows unless all of it differs. `foldRows` wraps the full rows, which
- * then also show under the changes.
+ * With `before`, the rows show only what differs from that version of the step, and the line shows unless all of it
+ * differs. `foldRows` wraps the full rows, which then also show under the changes, with the line's own fields when the
+ * line is hidden.
  */
 export function StepFields({ step, before, fieldLabel, mutedSummary, foldRows }: {
   step: JsonInputObject;
@@ -135,9 +137,10 @@ export function StepFields({ step, before, fieldLabel, mutedSummary, foldRows }:
   mutedSummary?: boolean;
   foldRows?: (rows: ReactNode) => ReactNode;
 }) {
-  const { shown, summary, rows } = splitSummary(step);
+  const { shown, summary, rows, settings } = splitSummary(step);
   const isInChanges = before !== undefined && shown.every((name) => before[name] !== step[name]);
-  const allRows = Object.keys(rows).length > 0 && <StructuredValue value={rows} fieldLabel={fieldLabel} complete />;
+  const folded = isInChanges ? settings : rows;
+  const allRows = Object.keys(folded).length > 0 && <StructuredValue value={folded} fieldLabel={fieldLabel} complete />;
   return (
     <>
       {summary !== "" && !isInChanges && (
