@@ -224,6 +224,33 @@ describe('ticket operations', () => {
     expect(preview).toMatchObject({ publicUpdate: true, input: { fields: { public_log: { add_item: { message: 'Investigating <now>', format: 'text' } } } } })
   })
 
+  it('refuses a customer-facing public log that still carries unfilled template placeholders', async () => {
+    const { context } = remote()
+
+    await expect(run(context, {
+      connectionId: production, operation: 'public_log', ticketId: '12',
+      message: 'Halo Bapak/Ibu, tiket Anda dengan nomor (Nomor Tiket) sedang kami proses.',
+    })).resolves.toEqual({
+      preview: undefined,
+      error: expect.objectContaining({ code: 'UNFILLED_TEMPLATE_PLACEHOLDER', placeholders: ['(Nomor Tiket)'], fields: ['public_log'] }),
+    })
+    await expect(run(context, {
+      connectionId: production, operation: 'public_log', ticketId: '12',
+      message: 'Dear [Customer Name], ticket {{ticket_ref}} is under investigation.',
+    })).resolves.toEqual({
+      preview: undefined,
+      error: expect.objectContaining({ code: 'UNFILLED_TEMPLATE_PLACEHOLDER', placeholders: ['{{ticket_ref}}', '[Customer Name]'] }),
+    })
+    await expect(run(context, {
+      connectionId: production, operation: 'internal_log', ticketId: '12',
+      message: 'Draft template still has (Nomor Tiket) before customer reply.',
+    })).resolves.toMatchObject({ error: undefined, preview: { status: 'preview' } })
+    await expect(run(context, {
+      connectionId: production, operation: 'public_log', ticketId: '12',
+      message: 'Halo Bapak/Ibu, tiket R-000123 (VPN outage) telah ditangani pada 14:00 (WIB).',
+    })).resolves.toMatchObject({ error: undefined, preview: { publicUpdate: true } })
+  })
+
   it('uses each connection’s own status field, stimulus, and allowed states', async () => {
     const { context } = remote()
 

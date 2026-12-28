@@ -6,6 +6,7 @@ import { runIntegrationTool } from "./integration-tools";
 import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
 import { readItopTicketState } from "../plugins/read-itop-ticket-state";
 import { resolveTicketLookups } from "./resolve-ticket-lookups";
+import { refuseUnfilledPublicLogPlaceholders } from "./refuse-unfilled-public-log-placeholders";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
 import type { ToolResult } from "./types";
 import type { IntegrationResource } from "../plugins/integration-resources";
@@ -192,6 +193,8 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
   if (report !== undefined && !("channel" in report)) return report;
   const request = mutationRequest(resolved, mapping, report);
   if (!("actionId" in request)) return request;
+  const placeholderRefusal = refuseUnfilledPublicLogPlaceholders(request.input.fields, itopPublicLogFields(mapping));
+  if (placeholderRefusal !== undefined) return placeholderRefusal;
   const { allowedStates, ...unresolvedAction } = request;
   const suppliedFields = unresolvedAction.input.fields;
   let action = unresolvedAction;
