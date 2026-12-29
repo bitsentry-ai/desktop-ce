@@ -1,9 +1,16 @@
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 
-const STORED_NAMES = [
-  ['pluginActionId', 'connectorActionId'], ['pluginInput', 'connectorInput'], ['pluginAuth', 'connectorAuth'], ['pluginId', 'connectorId'],
-  ['PluginAuth', 'ConnectorAuth'], ['"plugin"', '"connector"'], ['\\"plugin\\"', '\\"connector\\"'],
-] as const
+const STORED_JSON = [
+  ...['Id', 'ActionId', 'Input', 'Auth', 'Version'].map((field) => [`"plugin${field}":`, `"connector${field}":`]),
+  ['"hasPluginAuth":', '"hasConnectorAuth":'], ['"type":"plugin"', '"type":"connector"'], ['"actionType":"plugin"', '"actionType":"connector"'],
+]
+const TOOL_NAMES = [
+  ['"list_plugins"', '"list_connectors"'], ['"list_integration_connections"', '"list_connections"'],
+  ['"read_integration"', '"read_connector"'], ['"propose_integration_write"', '"propose_connector_write"'],
+]
+const escaped = (text: string) => text.replaceAll('"', '\\"')
+/** A tool call can hold JSON inside a JSON string. Elsewhere such a string can be a command that a person wrote, so it stays as it is. */
+const CHAT_JSON = [...STORED_JSON, ...TOOL_NAMES].flatMap(([from, to]) => [[from, to], [escaped(from), escaped(to)]])
 
 async function names(client: DbClient, sql: string): Promise<string[]> {
   return (await client.$queryRawUnsafe<{ name: string }>(sql)).map(({ name }) => name)
@@ -22,9 +29,9 @@ export async function renamePluginData(client: DbClient): Promise<void> {
     }
     if (tables.includes('RunbookAction')) await client.$executeRawUnsafe(`UPDATE "RunbookAction" SET "type" = 'connector' WHERE "type" = 'plugin'`)
     for (const table of tables.filter((name) => !/^(Integration|Connector|CustomerReport)/.test(name))) {
-      for (const column of await names(client, `SELECT name FROM pragma_table_info('${table}') WHERE type = 'TEXT'`)) {
-        const renamed = STORED_NAMES.reduce((text, [from, to]) => `replace(${text}, '${from}', '${to}')`, `"${column}"`)
-        await client.$executeRawUnsafe(`UPDATE "${table}" SET "${column}" = ${renamed} WHERE instr(lower("${column}"), 'plugin') > 0`)
+      for (const column of await names(client, `SELECT name FROM pragma_table_info('${table}') WHERE type = 'TEXT' AND (name LIKE '%Json' OR name = 'content')`)) {
+        const renamed = (table === 'IncidentMessage' ? CHAT_JSON : STORED_JSON).reduce((text, [from, to]) => `replace(${text}, '${from}', '${to}')`, `"${column}"`)
+        await client.$executeRawUnsafe(`UPDATE "${table}" SET "${column}" = ${renamed} WHERE "${column}" <> ${renamed}`)
       }
     }
   })
