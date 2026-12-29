@@ -17,7 +17,7 @@ import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
 import { clearWindowStorage } from './electron-app.js'
 import { LocalConnectorCredentialsStore } from './connector-credentials-store.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
-import { renamePluginCredentials, renamePluginData } from './renamePluginData.js'
+import { renamePluginData } from './renamePluginData.js'
 import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSecrets.js'
 
 let db: DbClient | null = null
@@ -770,7 +770,6 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
   const appliedVersions = await getAppliedMigrationVersions()
   if (appliedVersions.has(DATABASE_SCHEMA_VERSION)) return
   try {
-    await renamePluginCredentials(getRuntimeUserDataPath())
     await migrateCoreSchema()
     await migrateIncidentSchema()
     await migrateRunbookSchema()

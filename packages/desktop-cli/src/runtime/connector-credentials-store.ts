@@ -1,4 +1,4 @@
-import { readFile, rename } from 'fs/promises'
+import { readFile, rename, rm } from 'fs/promises'
 import { writePrivateJsonFile } from './write-private-json-file.js'
 import { acquireOwnerLock } from './acquireOwnerLock.js'
 import { keychainConnectorCredentialCipher } from './keychainConnectorCredentialCipher.js'
@@ -126,18 +126,27 @@ function normalizeStoredAuthRecord(
 const UNREADABLE_STORE_MESSAGE =
   'The connector credential store could not be read because it is corrupt, unsupported, or inaccessible. Nothing was changed; fix or restore auth/connectors.json and retry.'
 
+/** Logins saved before plugins were called connectors. The first save writes them to the new file and deletes this one. */
+function oldStorePath(storePath: string): string {
+  return path.join(path.dirname(storePath), 'plugins.json')
+}
+
+async function readStoreFile(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf-8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw new Error(UNREADABLE_STORE_MESSAGE, { cause: error })
+  }
+}
+
 /**
  * Only a missing file is an empty store. Any other failure must stop the caller: writing on top of an
  * unreadable file would erase every other connector's credentials.
  */
 async function readStore(storePath: string): Promise<ConnectorCredentialsFile> {
-  let raw: string
-  try {
-    raw = await readFile(storePath, 'utf-8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyStore()
-    throw new Error(UNREADABLE_STORE_MESSAGE, { cause: error })
-  }
+  const raw = await readStoreFile(storePath) ?? await readStoreFile(oldStorePath(storePath))
+  if (raw === null) return emptyStore()
 
   // A parse error would quote part of the file, which holds credentials, so report a fixed message.
   let parsed: unknown
@@ -146,14 +155,9 @@ async function readStore(storePath: string): Promise<ConnectorCredentialsFile> {
   } catch {
     throw new Error(UNREADABLE_STORE_MESSAGE)
   }
-  if (
-    !isRecord(parsed) ||
-    parsed.version !== STORE_VERSION ||
-    !isRecord(parsed.connectors)
-  ) {
-    throw new Error(UNREADABLE_STORE_MESSAGE)
-  }
-  for (const record of Object.values(parsed.connectors)) {
+  const connectors = isRecord(parsed) && parsed.version === STORE_VERSION ? parsed.connectors ?? parsed.plugins : undefined
+  if (!isRecord(connectors)) throw new Error(UNREADABLE_STORE_MESSAGE)
+  for (const record of Object.values(connectors)) {
     if (!isRecord(record) || typeof record.updatedAt !== 'string') {
       throw new Error(UNREADABLE_STORE_MESSAGE)
     }
@@ -167,7 +171,7 @@ async function readStore(storePath: string): Promise<ConnectorCredentialsFile> {
   }
   return {
     version: STORE_VERSION,
-    connectors: parsed.connectors as Record<string, ConnectorAuthRecord>,
+    connectors: connectors as Record<string, ConnectorAuthRecord>,
   }
 }
 
@@ -209,6 +213,11 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
       () => undefined,
     )
     return result
+  }
+
+  private async save(store: ConnectorCredentialsFile): Promise<void> {
+    await writePrivateJsonFile(this.storePath, store, this.renameFile)
+    await rm(oldStorePath(this.storePath), { force: true })
   }
 
   private decode(
@@ -298,11 +307,11 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
           return encrypted
         },
         saveAuth: (id, values) => { store.connectors[id] = this.encrypt(values, cipher, id) },
-        flush: () => writePrivateJsonFile(this.storePath, store, this.renameFile),
+        flush: () => this.save(store),
       })
       // Originals remain encrypted for backup verification; no legacy record is cleared here.
       store.connectors['bitsentry.integration-sqlite-cutover.v1'] = this.encrypt({ completed: 'true' }, cipher, 'bitsentry.integration-sqlite-cutover.v1')
-      await writePrivateJsonFile(this.storePath, store, this.renameFile)
+      await this.save(store)
     })
   }
 
@@ -311,7 +320,7 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
     return this.serial(async () => {
       const store = await readStore(this.storePath)
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await writePrivateJsonFile(this.storePath, store, this.renameFile)
+      if (this.migrate(store, cipher)) await this.save(store)
       const encrypted = cipher.encrypt(value, `database:${recordId}`)
       if (cipher.decrypt(encrypted, `database:${recordId}`) !== value) throw new Error('Payload encryption verification failed')
       return encrypted
@@ -327,7 +336,7 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
       const store = await readStore(this.storePath)
       if (!Object.hasOwn(store.connectors, connectorId)) return {}
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await writePrivateJsonFile(this.storePath, store, this.renameFile)
+      if (this.migrate(store, cipher)) await this.save(store)
       return this.decode(store.connectors[connectorId], cipher, connectorId)
     })
   }
@@ -351,7 +360,7 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
           configurable: true,
         })
       }
-      await writePrivateJsonFile(this.storePath, store, this.renameFile)
+      await this.save(store)
       return { ...normalized }
     })
   }
@@ -370,7 +379,7 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
       const unused = new Set(candidates.map(([id]) => id).filter((id) => !used.has(id)))
       if (unused.size === 0) return
       store.connectors = Object.fromEntries(Object.entries(store.connectors).filter(([id]) => !unused.has(id)))
-      await writePrivateJsonFile(this.storePath, store, this.renameFile)
+      await this.save(store)
     })
   }
 
@@ -381,7 +390,7 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
       const cipher = this.cipherFactory()
       this.migrate(store, cipher)
       Reflect.deleteProperty(store.connectors, connectorId)
-      await writePrivateJsonFile(this.storePath, store, this.renameFile)
+      await this.save(store)
     })
   }
 }

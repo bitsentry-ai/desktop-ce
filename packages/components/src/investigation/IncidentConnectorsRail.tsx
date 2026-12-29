@@ -101,9 +101,9 @@ export function useConnectorsRailState({ incidentId, runbookRailOpen, closeRunbo
   return { open: current.open, view: current.view, summary, toggle, close, setView, data };
 }
 
-type DesktopConnectorConnectorServices = ReturnType<typeof useBitsentryServices>["connectors"];
+type DesktopConnectorServices = ReturnType<typeof useBitsentryServices>["connectors"];
 
-function buildDesktopConnectorPorts(connectors: DesktopConnectorConnectorServices) {
+function buildDesktopConnectorPorts(connectors: DesktopConnectorServices) {
   let resources: ConnectorResourcesPort | undefined;
   if (connectors?.listResources) {
     resources = { list: connectors.listResources.bind(connectors), select: connectors.selectResource?.bind(connectors), refresh: connectors.refreshResource?.bind(connectors) };

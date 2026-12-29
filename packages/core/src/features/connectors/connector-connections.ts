@@ -4,11 +4,11 @@ import { itopTicketMappingSchema } from "./itop-ticket-mapping";
 import { z } from "zod";
 import type { DesktopConnectorDescriptor } from "./connectors.types";
 
-export const connectorConnectorIdSchema = z.string().regex(/^[a-z][a-z0-9._-]{0,99}$/);
+export const connectorIdSchema = z.string().regex(/^[a-z][a-z0-9._-]{0,99}$/);
 export const connectorConnectionInputSchema = z.object({
   id: z.uuid(),
   name: z.string().trim().min(1).max(100),
-  connectorId: connectorConnectorIdSchema,
+  connectorId: connectorIdSchema,
   enabled: z.boolean().default(true),
   configVersion: z.number().int().positive().optional(),
   config: jsonObjectSchema.optional(),
