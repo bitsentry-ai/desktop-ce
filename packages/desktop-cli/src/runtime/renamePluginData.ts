@@ -4,10 +4,13 @@ const STORED_JSON = [
   ...['Id', 'ActionId', 'Input', 'Auth', 'Version'].map((field) => [`"plugin${field}":`, `"connector${field}":`]),
   ['"hasPluginAuth":', '"hasConnectorAuth":'], ['"type":"plugin"', '"type":"connector"'], ['"actionType":"plugin"', '"actionType":"connector"'],
 ]
-const TOOL_NAMES = [
-  ['"list_plugins"', '"list_connectors"'], ['"list_integration_connections"', '"list_connections"'],
-  ['"read_integration"', '"read_connector"'], ['"propose_integration_write"', '"propose_connector_write"'],
+const TOOLS = [
+  ['list_plugins', 'list_connectors'], ['list_integration_connections', 'list_connections'],
+  ['read_integration', 'read_connector'], ['propose_integration_write', 'propose_connector_write'],
 ]
+/** Coding agents store a tool name with our MCP server's name before it. */
+const TOOL_NAMES = ['"', '"mcp__bitsentry__', '"bitsentry:', '"bitsentry.'].flatMap((start) => TOOLS.map(([from, to]) => [`${start}${from}"`, `${start}${to}"`]))
+const PLUGIN_COUNT = '$.summary.actionTypeCounts.plugin'
 const escaped = (text: string) => text.replaceAll('"', '\\"')
 /** A tool call can hold JSON inside a JSON string. Elsewhere such a string can be a command that a person wrote, so it stays as it is. */
 const CHAT_JSON = [...STORED_JSON, ...TOOL_NAMES].flatMap(([from, to]) => [[from, to], [escaped(from), escaped(to)]])
@@ -28,8 +31,18 @@ export async function renamePluginData(client: DbClient): Promise<void> {
       await client.$executeRawUnsafe('ALTER TABLE "ConnectorOperation" RENAME COLUMN "pluginVersion" TO "connectorVersion"')
     }
     if (tables.includes('RunbookAction')) await client.$executeRawUnsafe(`UPDATE "RunbookAction" SET "type" = 'connector' WHERE "type" = 'plugin'`)
+    if (tables.includes('InvestigationToolRun')) {
+      for (const [from, to] of TOOLS) await client.$executeRawUnsafe(`UPDATE "InvestigationToolRun" SET "toolName" = '${to}' WHERE "toolName" = '${from}'`)
+    }
+    if (tables.includes('InvestigationSession')) {
+      await client.$executeRawUnsafe(`
+        UPDATE "InvestigationSession" SET "runbookContextJson" = json_remove(json_set("runbookContextJson",
+          '$.summary.actionTypeCounts.connector', json_extract("runbookContextJson", '${PLUGIN_COUNT}')), '${PLUGIN_COUNT}')
+        WHERE CASE WHEN json_valid("runbookContextJson") THEN json_extract("runbookContextJson", '${PLUGIN_COUNT}') IS NOT NULL END
+      `)
+    }
     for (const table of tables.filter((name) => !/^(Integration|Connector|CustomerReport)/.test(name))) {
-      for (const column of await names(client, `SELECT name FROM pragma_table_info('${table}') WHERE type = 'TEXT' AND (name LIKE '%Json' OR name = 'content')`)) {
+      for (const column of await names(client, `SELECT name FROM pragma_table_info('${table}') WHERE type = 'TEXT' AND (name LIKE '%Json' OR name = 'content' OR ('${table}' = 'ErrorSource' AND name = 'additionalMetadata'))`)) {
         const renamed = (table === 'IncidentMessage' ? CHAT_JSON : STORED_JSON).reduce((text, [from, to]) => `replace(${text}, '${from}', '${to}')`, `"${column}"`)
         await client.$executeRawUnsafe(`UPDATE "${table}" SET "${column}" = ${renamed} WHERE "${column}" <> ${renamed}`)
       }
