@@ -151,7 +151,7 @@
   },
   "dependencies": {
     "@bitsentry/connector-sdk": "workspace:*",
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@trpc/server": "^11.10.0",
     "better-sqlite3": "^12.11.1",
     "effect": "3.22.0",
