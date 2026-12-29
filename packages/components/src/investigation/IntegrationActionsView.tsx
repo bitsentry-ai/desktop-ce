@@ -37,6 +37,12 @@ const REFUSAL_KEYS = new Map<string, string>(Object.entries({
   remote_rejected: "incidents.integrationRecovery.rejected",
   refused_before_write: "incidents.integrationRecovery.refusedBeforeWrite",
 } satisfies Record<string, string>));
+/** The remote system's own words for refusing before it wrote anything, such as a person it could not find. */
+function refusedBeforeWriteReason(row: IntegrationOperation): string | undefined {
+  if (row.message !== "refused_before_write" || typeof row.result !== "object" || row.result === null || !("message" in row.result)) return undefined;
+  const { message } = row.result;
+  return typeof message === "string" && message.trim() !== "" ? message.trim().slice(0, MAX_REFUSAL_LENGTH) : undefined;
+}
 const ITOP_FACT_KEYS = ["class", "id", "stimulus"] as const;
 const display = (value: unknown) => typeof value === "string" ? value : JSON.stringify(markHiddenCharacters(value));
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -132,6 +138,7 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
   const { facts } = summarizeOperation(row);
   const markName = createNameMarker();
   const awaiting = row.status === "proposed";
+  const remoteReason = refusedBeforeWriteReason(stored);
   const [reference, setReference] = useState("");
   const trimmedReference = reference.trim();
   const restricted = row.requiredApproval?.mode === "restricted";
@@ -156,7 +163,9 @@ export function OperationBody({ row: stored, disabled, busy, refusal, closeReque
           </li>)}
         </ul>}
     </div>
-    {row.status === "failed" && stored.message !== undefined && REFUSAL_KEYS.get(stored.message) !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS.get(stored.message) ?? "")}</p>}
+    {row.status === "failed" && stored.message !== undefined && REFUSAL_KEYS.get(stored.message) !== undefined && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{t(REFUSAL_KEYS.get(stored.message) ?? "")}
+      {remoteReason !== undefined && <span className="mt-1 block break-words">{markHiddenCharacters(remoteReason)}</span>}
+    </p>}
     {(row.status === "uncertain" || row.status === "executing") && <p className="text-sm text-muted-foreground">{row.message ?? t("incidents.integrationWrites.inspect")}</p>}
     <details className="text-xs">
       <summary className="cursor-pointer text-muted-foreground">{t("incidents.integrationWrites.details")}</summary>

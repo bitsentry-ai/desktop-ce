@@ -242,6 +242,15 @@ describe('the ticket actions view', () => {
     expect(within(region).queryByText(label('succeeded'))).toBeNull()
   })
 
+  it('shows what iTop answered when it refused a create before writing', () => {
+    const reason = 'Error: caller_id: No item found with criteria: name: Nobody (Nobody)'
+    renderView([operation({ status: 'failed', message: 'refused_before_write', result: { code: 100, message: reason } })])
+
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('incidents.integrationRecovery.refusedBeforeWrite')
+    expect(alert.textContent).toContain(reason)
+  })
+
   it('says why an approval was refused and keeps the request waiting', async () => {
     const row = operation()
     const server = renderView([row], { refuse: 'Connection changed. Create a new preview.' })
