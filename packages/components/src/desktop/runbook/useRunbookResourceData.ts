@@ -1,4 +1,4 @@
-import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
+import { queryKeys } from "../../services/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -70,14 +70,15 @@ export function useRunbookResourceData({
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
+  // Keys under the shared roots, so an install, a new source or a removal also refreshes these lists.
   const { data: errorSources = [], isPending: errorSourcesLoading, isLoadingError: errorSourcesFailed, refetch: refetchErrorSources } = useQuery({
     ...resourceOptions,
-    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-error-sources"],
+    queryKey: [...queryKeys.errorSourcesRoot, "runbook"],
     queryFn: async () => (await ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {})).data,
   });
   const { data: connectorDescriptors = [], isPending: connectorsLoading, isLoadingError: connectorsFailed, refetch: refetchConnectors } = useQuery({
     ...resourceOptions,
-    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-connectors"],
+    queryKey: [...queryKeys.connectorsRoot, "runbook"],
     queryFn: async () => (await ipcInvoke<{ data: ConnectorDescriptor[] }>("connectors:list", {})).data,
   });
   const { providers } = useDesktopProviderConfigs();
