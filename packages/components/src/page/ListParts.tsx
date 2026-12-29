@@ -3,13 +3,14 @@ import { Search } from "lucide-react";
 import { cn } from "../lib/utils";
 import { LIST_GROUP_HEADING_CLASS } from "./page-classes";
 
-type GlyphTone = "neutral" | "brand" | "success" | "warning" | "danger";
+type GlyphTone = "neutral" | "brand" | "success" | "warning" | "attention" | "danger";
 
 const GLYPH_TONE_CLASS: Record<GlyphTone, string> = {
   neutral: "border border-border bg-background text-muted-foreground",
   brand: "bg-primary/10 text-primary",
   success: "bg-success/10 text-[hsl(var(--success-text))]",
   warning: "bg-warning/10 text-[hsl(var(--warning-text))]",
+  attention: "bg-[hsl(var(--attention)/0.12)] text-[hsl(var(--attention-text))]",
   danger: "bg-destructive/10 text-[hsl(var(--destructive-text))]",
 };
 
