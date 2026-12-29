@@ -27,7 +27,7 @@ export class IntegrationConnectionStore implements IntegrationConnectionStorage 
   private async read(): Promise<IntegrationConnectionInput[]> {
     const stored = await this.credentials.get(STORE_KEY);
     if (stored.connections === undefined) return [];
-    if (typeof stored.connections !== "string") throw new Error("Integration connection store is invalid.");
+    if (typeof stored.connections !== "string") throw new Error("Connection store is invalid.");
     return connectionsSchema.parse(JSON.parse(stored.connections));
   }
 
@@ -50,7 +50,7 @@ export class IntegrationConnectionStore implements IntegrationConnectionStorage 
         throw new Error("A connection with that name already exists.");
       }
       if (existing !== undefined && existing.pluginId !== connection.pluginId) {
-        throw new Error("A connection cannot change its plugin.");
+        throw new Error("A connection cannot change its connector.");
       }
       if (existing !== undefined && normalizeIntegrationTarget(describeIntegrationConnection(existing, plugin).target) !== normalizeIntegrationTarget(describeIntegrationConnection(connection, plugin).target)) {
         throw new Error("Create a new named connection to change its target instance.");

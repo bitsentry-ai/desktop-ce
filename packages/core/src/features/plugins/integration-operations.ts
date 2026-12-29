@@ -110,7 +110,7 @@ export function classify(runtime: IntegrationWriteRuntime, request: IntegrationW
 function assertUnchanged(runtime: IntegrationWriteRuntime, operation: IntegrationOperation) {
   const { connection, plugin } = runtime;
   if (connection.target !== operation.target || plugin.id !== operation.pluginId || connection.revision !== operation.connectionRevision) throw new Error("Connection changed. Create a new preview.");
-  if (plugin.version !== operation.pluginVersion) throw new Error("Plugin changed. Create a new preview.");
+  if (plugin.version !== operation.pluginVersion) throw new Error("Connector changed. Create a new preview.");
 }
 
 /** A lifecycle change is checked against the ticket's state now, not the state seen at preview time. */
@@ -358,7 +358,7 @@ async function proposalId(value: unknown): Promise<string> {
 }
 function genericRecoveryRead(operation: IntegrationOperation, externalId: string, plugin?: DesktopPluginDescriptor): IntegrationWriteRequest {
     const resources = plugin?.metadata?.persistence?.resources ?? [];
-    if (resources.length !== 1) throw new Error("Select a plugin-specific resource verifier before reconciliation.");
+    if (resources.length !== 1) throw new Error("Select a connector-specific resource verifier before reconciliation.");
     const action = plugin?.actions.find((item) => item.id === resources[0].readActionId && item.riskLevel === "read");
     if (!action) throw new Error("Resource verification is unavailable.");
     if (operation.input.id !== undefined && String(operation.input.id) !== externalId) throw new Error("Verify the exact targeted resource.");

@@ -246,7 +246,7 @@ ${patch}
         actionId: 'ping',
         auth: {},
         input: {},
-      })).rejects.toThrow('Unknown plugin')
+      })).rejects.toThrow('Unknown connector')
     },
   )
 

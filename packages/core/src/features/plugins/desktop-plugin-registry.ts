@@ -100,9 +100,9 @@ async function runWithOperationDeadline<T>(
     return await run(operation);
   }
 
-  const cancelledFallback = () => createNamedError("AbortError", "Plugin action was cancelled.");
+  const cancelledFallback = () => createNamedError("AbortError", "Connector action was cancelled.");
   const timeoutError = () =>
-    createNamedError("TimeoutError", `Plugin action "${pluginId}/${actionId}" timed out.`);
+    createNamedError("TimeoutError", `Connector action "${pluginId}/${actionId}" timed out.`);
 
   if (parentSignal?.aborted) {
     throw toAbortError(parentSignal.reason, cancelledFallback);
@@ -111,7 +111,7 @@ async function runWithOperationDeadline<T>(
   let remainingMs: number | undefined;
   if (deadlineAt !== undefined) {
     if (!Number.isFinite(deadlineAt)) {
-      throw new Error(`Plugin action "${pluginId}/${actionId}" received an invalid deadline.`);
+      throw new Error(`Connector action "${pluginId}/${actionId}" received an invalid deadline.`);
     }
     remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
@@ -151,7 +151,7 @@ async function runWithOperationDeadline<T>(
     () => {
       if (settledByAbort) {
         console.warn(
-          `[desktop-plugin-runtime] Plugin action "${pluginId}/${actionId}" resolved after deadline/cancellation.`,
+          `[desktop-plugin-runtime] Connector action "${pluginId}/${actionId}" resolved after deadline/cancellation.`,
         );
       }
     },
@@ -159,7 +159,7 @@ async function runWithOperationDeadline<T>(
       if (settledByAbort) {
         const message = error instanceof Error ? error.message : String(error);
         console.warn(
-          `[desktop-plugin-runtime] Plugin action "${pluginId}/${actionId}" rejected after deadline/cancellation: ${message}`,
+          `[desktop-plugin-runtime] Connector action "${pluginId}/${actionId}" rejected after deadline/cancellation: ${message}`,
         );
       }
     },
@@ -268,7 +268,7 @@ function createActionRuntime(
       );
 
       if (result === null || typeof result !== "object") {
-        throw new Error(`Plugin action "${pluginId}/${action.id}" returned an invalid result.`);
+        throw new Error(`Connector action "${pluginId}/${action.id}" returned an invalid result.`);
       }
       const record = result as {
         ok?: unknown;
@@ -281,7 +281,7 @@ function createActionRuntime(
       if (typeof record.ok === "boolean") {
         if (record.ok && typeof record.status === "number" && record.status >= 400) {
           throw new Error(
-            `Plugin action "${pluginId}/${action.id}" returned contradictory result: ok=true with error status ${String(record.status)}.`,
+            `Connector action "${pluginId}/${action.id}" returned contradictory result: ok=true with error status ${String(record.status)}.`,
           );
         }
         ok = record.ok;
@@ -295,7 +295,7 @@ function createActionRuntime(
         ok = record.status >= 200 && record.status < 400;
       } else {
         throw new Error(
-          `Plugin action "${pluginId}/${action.id}" must return an explicit boolean "ok" field (received status ${String(record.status)}). Update plugin "${pluginId}" if it is outdated.`,
+          `Connector action "${pluginId}/${action.id}" must return an explicit boolean "ok" field (received status ${String(record.status)}). Update connector "${pluginId}" if it is outdated.`,
         );
       }
 
@@ -474,15 +474,15 @@ export class DesktopPluginRuntimeService {
   async listIntegrationConnections(): Promise<IntegrationConnection[]> { return []; }
 
   async saveIntegrationConnection(_input: DesktopIntegrationConnectionInput): Promise<void> {
-    throw new Error("Integration connection storage is not available in this runtime.");
+    throw new Error("Connection storage is not available in this runtime.");
   }
 
   async removeIntegrationConnection(_id: string): Promise<void> {
-    throw new Error("Integration connection storage is not available in this runtime.");
+    throw new Error("Connection storage is not available in this runtime.");
   }
 
   async executeIntegrationAction(_request: { connectionId: string; actionId: string; input: JsonInputObject }, _operation?: DesktopPluginOperationContext, _policy?: DesktopPluginExecutionPolicy): Promise<DesktopPluginExecutionResult> {
-    throw new Error("Integration connection execution is not available in this runtime.");
+    throw new Error("Connection execution is not available in this runtime.");
   }
 
   listPlugins(): DesktopPluginDescriptor[] {
@@ -498,7 +498,7 @@ export class DesktopPluginRuntimeService {
   }
 
   async removeDamagedPlugin(id: string): Promise<void> {
-    throw new Error(`Plugin "${id}" is not damaged.`);
+    throw new Error(`Connector "${id}" is not damaged.`);
   }
 
   getPlugin(pluginId: string): DesktopPluginDescriptor | null {
@@ -507,7 +507,7 @@ export class DesktopPluginRuntimeService {
 
   private requirePluginHost(pluginId: string): DesktopPluginCodeHostContext {
     const host = this.registry.getPluginHost(pluginId);
-    if (host === null) throw new Error(`Unknown plugin: ${pluginId}`);
+    if (host === null) throw new Error(`Unknown connector: ${pluginId}`);
     return host;
   }
 
@@ -571,7 +571,7 @@ export class DesktopPluginRuntimeService {
     _request: DesktopPluginInstallFromArtifactRequest,
   ): Promise<DesktopPluginInstallFromArtifactResult> {
     return Promise.reject(
-      new Error("Plugin installation is not available in this runtime."),
+      new Error("Connector installation is not available in this runtime."),
     );
   }
 
@@ -584,19 +584,19 @@ export class DesktopPluginRuntimeService {
     const auth = jsonInputObjectSchema.parse(parsedRequest.auth);
     const plugin = this.registry.get(parsedRequest.pluginId);
     if (plugin === null) {
-      throw new Error(`Unknown plugin: ${parsedRequest.pluginId}`);
+      throw new Error(`Unknown connector: ${parsedRequest.pluginId}`);
     }
 
     const action = this.registry.getAction(parsedRequest.pluginId, parsedRequest.actionId);
     if (action === null) {
       throw new Error(
-        `Unknown action "${parsedRequest.actionId}" for plugin "${parsedRequest.pluginId}"`,
+        `Unknown action "${parsedRequest.actionId}" for connector "${parsedRequest.pluginId}"`,
       );
     }
     // Checked on the instance that executes, so a registry reload cannot swap in a different risk level.
     if (policy?.requiredRiskLevel !== undefined && action.riskLevel !== policy.requiredRiskLevel) {
       throw new Error(
-        `Action "${parsedRequest.actionId}" for plugin "${parsedRequest.pluginId}" is not a ${policy.requiredRiskLevel} action.`,
+        `Action "${parsedRequest.actionId}" for connector "${parsedRequest.pluginId}" is not a ${policy.requiredRiskLevel} action.`,
       );
     }
 

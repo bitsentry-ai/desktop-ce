@@ -41,11 +41,11 @@ const failure = async (executeRead: () => Promise<ReadResultFixture>) => {
 
 describe('why an integration read stopped', () => {
   it('reports a time limit as a timeout', async () => {
-    expect((await failure(async () => { throw new OrchestrationError('timeout', 'Integration read') })).code).toBe('INTEGRATION_READ_TIMEOUT')
+    expect((await failure(async () => { throw new OrchestrationError('timeout', 'Connector read') })).code).toBe('INTEGRATION_READ_TIMEOUT')
   })
 
   it('reports an engineer cancellation as cancelled, never as a failure, and says nothing was written', async () => {
-    const result = await failure(async () => { throw new OrchestrationError('cancelled', 'Integration read') })
+    const result = await failure(async () => { throw new OrchestrationError('cancelled', 'Connector read') })
 
     expect(result.code).toBe('INTEGRATION_READ_CANCELLED')
     expect(result.message).toContain('cancelled')
@@ -56,14 +56,14 @@ describe('why an integration read stopped', () => {
     ['ITOP_ALLOWED_BASE_URLS', 'Add the exact iTop baseUrl to ITOP_ALLOWED_BASE_URLS on the host'],
     ['OUTLINE_ALLOWED_API_BASES', 'Self-hosted Outline requires its exact API URL in OUTLINE_ALLOWED_API_BASES on the host'],
   ])('reports a destination the host does not allow (%s) and tells the engineer what to do', async (_name, pluginMessage) => {
-    const result = await failure(async () => { throw new OrchestrationError('operation', 'Integration read', new Error(pluginMessage)) })
+    const result = await failure(async () => { throw new OrchestrationError('operation', 'Connector read', new Error(pluginMessage)) })
 
     expect(result.code).toBe('DESTINATION_NOT_ALLOWED')
     expect(result.message).toContain('allowlist')
   })
 
-  it.each(['Connection or plugin is unavailable.', 'Integration connection is missing or disabled.', 'Plugin unavailable.'])('reports an unavailable plugin or connection (%s)', async (message) => {
-    expect((await failure(async () => { throw new OrchestrationError('operation', 'Integration read', new Error(message)) })).code).toBe('PLUGIN_UNAVAILABLE')
+  it.each(['Connection or connector is unavailable.', 'Connection is missing or disabled.', 'Connector unavailable.'])('reports an unavailable plugin or connection (%s)', async (message) => {
+    expect((await failure(async () => { throw new OrchestrationError('operation', 'Connector read', new Error(message)) })).code).toBe('PLUGIN_UNAVAILABLE')
   })
 
   it('keeps an unrecognised failure generic and does not claim it was a cancellation', async () => {

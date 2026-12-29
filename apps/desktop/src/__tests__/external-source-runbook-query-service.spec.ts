@@ -172,7 +172,7 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
         query: 'is:unresolved',
       }),
     ).rejects.toThrow(
-      'Plugin "sentry" failed to query issues for external source "Sentry": Sentry provider returned HTTP 500.',
+      'Connector "sentry" failed to query issues for external source "Sentry": Sentry provider returned HTTP 500.',
     )
   })
 })

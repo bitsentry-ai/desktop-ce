@@ -37,7 +37,7 @@ export interface PluginCredentialCipher {
 export function electronPluginCredentialCipher(): PluginCredentialCipher {
   const unavailable = () =>
     new Error(
-      'Secure plugin credential storage is unavailable. Open the Desktop app and retry through its local execution host, or configure a secure credential provider.',
+      'Secure connector credential storage is unavailable. Open the Desktop app and retry through its local execution host, or configure a secure credential provider.',
     )
   try {
     const runtimeRequire = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
@@ -124,7 +124,7 @@ function normalizeStoredAuthRecord(
 }
 
 const UNREADABLE_STORE_MESSAGE =
-  'The plugin credential store could not be read because it is corrupt, unsupported, or inaccessible. Nothing was changed; fix or restore auth/plugins.json and retry.'
+  'The connector credential store could not be read because it is corrupt, unsupported, or inaccessible. Nothing was changed; fix or restore auth/plugins.json and retry.'
 
 /**
  * Only a missing file is an empty store. Any other failure must stop the caller: writing on top of an
@@ -226,7 +226,7 @@ export class LocalPluginCredentialsStore implements DesktopPluginStoredAuthStore
       return normalizeStoredAuthRecord(raw as DesktopPluginStoredAuthRecord)
     } catch {
       throw new Error(
-        'Plugin credentials could not be decrypted. Unlock the system credential store or restore access to the original device key. No data was changed.',
+        'Connector credentials could not be decrypted. Unlock the system credential store or restore access to the original device key. No data was changed.',
       )
     }
   }

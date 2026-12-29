@@ -79,6 +79,6 @@ exports.plugin = {
         artifactBase64: artifact.toString('base64'),
         installRoot,
       }),
-    ).rejects.toThrow('Invalid code plugin id')
+    ).rejects.toThrow('Invalid connector id')
   })
 })

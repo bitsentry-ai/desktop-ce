@@ -455,7 +455,7 @@ export class ErrorSourceSyncService {
     const plugin = this.pluginRuntime.getPlugin(pluginId);
     if (plugin?.metadata?.dataSource?.sourceType !== source.sourceType) {
       throw new Error(
-        `Error source plugin "${pluginId}" does not match source type ${source.sourceType}`,
+        `Error source connector "${pluginId}" does not match source type ${source.sourceType}`,
       );
     }
 
@@ -463,7 +463,7 @@ export class ErrorSourceSyncService {
     const hasQueryIssues = hasErrorSourceProviderAction(plugin, "queryIssues");
     if (!hasListIssues && !hasQueryIssues) {
       throw new Error(
-        `Error source plugin "${pluginId}" does not declare listIssues or queryIssues`,
+        `Error source connector "${pluginId}" does not declare listIssues or queryIssues`,
       );
     }
 
@@ -515,14 +515,14 @@ export class ErrorSourceSyncService {
 
     if (!result.ok) {
       throw new Error(
-        `Plugin "${args.pluginId}" failed to list issues for source sync: ${result.summary}`,
+        `Connector "${args.pluginId}" failed to list issues for source sync: ${result.summary}`,
       );
     }
 
     const page = readPluginIssueBatch(result.data);
     if (page === null) {
       throw new Error(
-        `Plugin "${args.pluginId}" returned an invalid issue batch for source sync`,
+        `Connector "${args.pluginId}" returned an invalid issue batch for source sync`,
       );
     }
 
@@ -753,7 +753,7 @@ export class ErrorSourceSyncService {
 
     if (eventsHasMore) {
       throw new Error(
-        `Plugin sync reached the ${String(MAX_GENERIC_PLUGIN_EVENT_PAGES_PER_ISSUE)} event page limit before all events were fetched.`,
+        `Connector sync reached the ${String(MAX_GENERIC_PLUGIN_EVENT_PAGES_PER_ISSUE)} event page limit before all events were fetched.`,
       );
     }
 
@@ -798,12 +798,12 @@ export class ErrorSourceSyncService {
     }, { signal: args.signal });
     if (!eventResult.ok) {
       throw new Error(
-        `Plugin "${args.pluginId}" failed to list issue events for source sync: ${eventResult.summary}`,
+        `Connector "${args.pluginId}" failed to list issue events for source sync: ${eventResult.summary}`,
       );
     }
     const eventPage = readPluginEventBatch(eventResult.data);
     if (eventPage === null) {
-      throw new Error(`Plugin "${args.pluginId}" returned an invalid event batch for source sync`);
+      throw new Error(`Connector "${args.pluginId}" returned an invalid event batch for source sync`);
     }
     log.info("[sync] pluginListIssueEvents", {
       id: args.source.id,
@@ -999,7 +999,7 @@ export class ErrorSourceSyncService {
     // after every issue page has been collected.
     if (hasMore) {
       throw new Error(
-        `Plugin sync reached the ${String(MAX_GENERIC_PLUGIN_ISSUE_PAGES)} page limit before all issues were fetched.`,
+        `Connector sync reached the ${String(MAX_GENERIC_PLUGIN_ISSUE_PAGES)} page limit before all issues were fetched.`,
       );
     }
 

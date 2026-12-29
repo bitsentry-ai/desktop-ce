@@ -116,7 +116,7 @@ export function createDesktopPluginHandlers(
 
       const plugin = service.getPlugin(pluginId);
       if (plugin === null) {
-        throw new Error(`Unknown plugin: ${pluginId}`);
+        throw new Error(`Unknown connector: ${pluginId}`);
       }
 
       return publicStoredAuth(plugin, await storedAuthStore.get(pluginId));
@@ -126,7 +126,7 @@ export function createDesktopPluginHandlers(
 
       const plugin = service.getPlugin(pluginId);
       if (plugin === null) {
-        throw new Error(`Unknown plugin: ${pluginId}`);
+        throw new Error(`Unknown connector: ${pluginId}`);
       }
 
       const auth = asRecord(asRecord(payload).auth);

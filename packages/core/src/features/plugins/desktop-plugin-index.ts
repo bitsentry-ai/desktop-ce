@@ -62,7 +62,7 @@ export function assertFirstPartyRemoteUrl(source: string, label: string): void {
     FIRST_PARTY_PLUGIN_RELEASE_PATH.test(parsed.pathname);
   if (!isFirstPartyIndex && !isApprovedReleaseArtifact) {
     throw new Error(
-      `Remote plugin ${label} must use the first-party R2 origin ${DEFAULT_PLUGIN_INDEX_ORIGIN} or the approved Desktop CE GitHub release path`,
+      `Remote connector ${label} must use the first-party R2 origin ${DEFAULT_PLUGIN_INDEX_ORIGIN} or the approved Desktop CE GitHub release path`,
     );
   }
 }
@@ -87,7 +87,7 @@ async function readTextSource(source: string): Promise<string> {
     const response = await fetch(source);
     if (!response.ok) {
       throw new Error(
-        `Failed to download plugin index (${String(response.status)} ${response.statusText})`,
+        `Failed to download connector index (${String(response.status)} ${response.statusText})`,
       );
     }
 
@@ -106,7 +106,7 @@ async function readBinarySource(source: string): Promise<Buffer> {
     const response = await fetch(source);
     if (!response.ok) {
       throw new Error(
-        `Failed to download plugin artifact (${String(response.status)} ${response.statusText})`,
+        `Failed to download connector artifact (${String(response.status)} ${response.statusText})`,
       );
     }
 
@@ -179,14 +179,14 @@ function readIndexEntrySha256(
 
   if (typeof record.sha256 !== "string") {
     throw new Error(
-      `Invalid sha256 checksum for plugin "${pluginName}" in plugin index`,
+      `Invalid sha256 checksum for connector "${pluginName}" in connector index`,
     );
   }
 
   const normalized = record.sha256.trim().toLowerCase();
   if (!SHA256_HEX_PATTERN.test(normalized)) {
     throw new Error(
-      `Invalid sha256 checksum for plugin "${pluginName}" in plugin index`,
+      `Invalid sha256 checksum for connector "${pluginName}" in connector index`,
     );
   }
 
@@ -201,7 +201,7 @@ function verifyPluginArtifactSha256(
   const actual = createHash("sha256").update(artifact).digest("hex");
   if (actual !== expectedSha256) {
     throw new Error(
-      `Plugin "${pluginName}" artifact SHA-256 mismatch (expected ${expectedSha256}, got ${actual}). Refusing to install.`,
+      `Connector "${pluginName}" artifact SHA-256 mismatch (expected ${expectedSha256}, got ${actual}). Refusing to install.`,
     );
   }
 }
@@ -212,7 +212,7 @@ function parsePluginIndexEntry(
 ): PluginIndexEntry | null {
   const record = asRecord(value);
   if ("version" in record || "versions" in record) {
-    throw new Error("Plugin index must not include version fields in v1");
+    throw new Error("Connector index must not include version fields in v1");
   }
 
   const artifactUrl = record.artifactUrl ?? record.artifact_url ?? record.url;
@@ -234,7 +234,7 @@ function parsePluginIndex(raw: string): PluginIndexEntry[] {
   const parsed = parseYaml(raw) as unknown;
   const root = asRecord(parsed);
   if ("version" in root || "versions" in root) {
-    throw new Error("Plugin index must not include version fields in v1");
+    throw new Error("Connector index must not include version fields in v1");
   }
 
   const plugins = root.plugins;
@@ -270,7 +270,7 @@ async function resolvePluginIndexEntry(
   const index = await fetchPluginIndex(explicitUrl);
   const entry = index.entries.find((candidate) => candidate.name === name);
   if (entry === undefined) {
-    throw new Error(`Plugin "${name}" was not found in the first-party index`);
+    throw new Error(`Connector "${name}" was not found in the first-party index`);
   }
 
   return { entry, indexUrl: index.indexUrl };
@@ -299,7 +299,7 @@ export async function installPluginFromIndex<
   const artifactUrl = sourceRelativeUrl(indexUrl, entry.artifactUrl);
   if (entry.sha256 === undefined && (isRemoteUrl(indexUrl) || isRemoteUrl(artifactUrl))) {
     throw new Error(
-      `Plugin "${entry.name}" in remote index is missing a sha256 checksum. Refusing to install.`,
+      `Connector "${entry.name}" in remote index is missing a sha256 checksum. Refusing to install.`,
     );
   }
   const artifact = await readBinarySource(artifactUrl);

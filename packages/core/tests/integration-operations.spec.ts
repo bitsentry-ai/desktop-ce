@@ -189,7 +189,7 @@ describe('durable integration approval boundary', () => {
     const { service, propose, runtime, remote } = setup()
     const proposal = await propose()
     runtime.plugin.version = '2.0.0'
-    await expect(service.approve('thread', proposal.id, false)).rejects.toThrow('Plugin changed. Create a new preview.')
+    await expect(service.approve('thread', proposal.id, false)).rejects.toThrow('Connector changed. Create a new preview.')
     expect(remote.documents).toEqual([])
     expect((await service.list('thread'))[0]?.status).toBe('proposed')
   })
@@ -302,7 +302,7 @@ describe('iTop write approval re-checks what may have changed since the preview'
     const proposal = await proposeClose()
     runtime.plugin.version = '1.1.0'
 
-    await expect(service.approve('thread', proposal.id, true)).rejects.toThrow('Plugin changed. Create a new preview.')
+    await expect(service.approve('thread', proposal.id, true)).rejects.toThrow('Connector changed. Create a new preview.')
     expect(remote.writes).toEqual([])
   })
 

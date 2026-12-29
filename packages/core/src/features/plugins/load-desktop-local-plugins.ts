@@ -49,7 +49,7 @@ export function readPluginFile(entryPath: string): pluginSdk.DesktopCodePlugin {
     pluginSdk.assertPluginPersistenceContract(plugin);
   } catch (error) {
     // The SDK gives only a bare code here.
-    throw new Error("metadata.persistence: The connection settings of this plugin are not complete", { cause: error });
+    throw new Error("metadata.persistence: The connection settings of this connector are not complete", { cause: error });
   }
   return plugin;
 }
@@ -152,7 +152,7 @@ export function loadDesktopLocalPlugins(
         const message = error instanceof Error ? error.message : String(error);
         options?.onError?.({ entryPath, message, cause: error });
         console.error(
-          `[desktop-plugin-loader] Failed to load code plugin at ${entryPath}: ${message}`,
+          `[desktop-plugin-loader] Failed to load connector at ${entryPath}: ${message}`,
         );
       }
     }

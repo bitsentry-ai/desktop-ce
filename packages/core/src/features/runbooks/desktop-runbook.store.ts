@@ -755,13 +755,13 @@ function assertValidAction(action: DesktopRunbookActionRecord): void {
 
   else if (action.type === "plugin") {
     if (action.pluginId === undefined || action.pluginId.trim().length === 0) {
-      throw new Error("Plugin action is missing a selected plugin");
+      throw new Error("Connector action is missing a selected connector");
     }
     if (
       action.pluginActionId === undefined ||
       action.pluginActionId.trim().length === 0
     ) {
-      throw new Error("Plugin action is missing a selected plugin action");
+      throw new Error("Connector action is missing a selected connector action");
     }
   }
 }

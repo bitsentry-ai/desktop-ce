@@ -56,6 +56,6 @@ export function resolveErrorSourceProviderActionId(input: {
   }
 
   throw new Error(
-    `Plugin "${input.pluginId}" does not declare a provider action for "${input.action}".`,
+    `Connector "${input.pluginId}" does not declare a provider action for "${input.action}".`,
   );
 }

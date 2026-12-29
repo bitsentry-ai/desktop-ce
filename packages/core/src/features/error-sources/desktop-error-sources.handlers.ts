@@ -447,7 +447,7 @@ function readProbeOrganizations(data: unknown): ProbeOrganization[] {
     const record = readProbeRecord(item);
     const id = readProbeString(record.slug, readProbeString(record.id)).trim();
     if (id.length === 0) {
-      throw new Error("Plugin returned an organization without an id");
+      throw new Error("Connector returned an organization without an id");
     }
 
     return {
@@ -471,7 +471,7 @@ function readProbeProjects(
       id = slug;
     }
     if (id.length === 0) {
-      throw new Error("Plugin returned a project without an id");
+      throw new Error("Connector returned a project without an id");
     }
     let nameFallback = id;
     if (slug.length > 0) {
@@ -725,12 +725,12 @@ export function createDesktopErrorSourcesHandlers(
 
       if (plugin?.metadata?.dataSource?.sourceType !== sourceType) {
         throw new Error(
-          `Error source plugin "${pluginId}" does not match source type ${sourceType}`,
+          `Error source connector "${pluginId}" does not match source type ${sourceType}`,
         );
       }
       if (!hasErrorSourceProviderAction(plugin, "listOrganizations")) {
         throw new Error(
-          `Error source plugin "${pluginId}" does not expose listOrganizations for connection probing`,
+          `Error source connector "${pluginId}" does not expose listOrganizations for connection probing`,
         );
       }
 
@@ -839,7 +839,7 @@ export function createDesktopErrorSourcesHandlers(
 
       if (!usePluginCreatePath) {
         throw new Error(
-          `Error source plugin "${pluginId}" does not match source type ${sourceType}`,
+          `Error source connector "${pluginId}" does not match source type ${sourceType}`,
         );
       }
 
@@ -910,7 +910,7 @@ export function createDesktopErrorSourcesHandlers(
         )
       ) {
         throw new Error(
-          `Error source plugin "${pluginId}" does not match source type ${existing.sourceType}`,
+          `Error source connector "${pluginId}" does not match source type ${existing.sourceType}`,
         );
       }
 
@@ -1039,7 +1039,7 @@ export function createDesktopErrorSourcesHandlers(
 
       if (!hasMatchingErrorSourcePlugin(pluginRuntime, pluginId, sourceType)) {
         throw new Error(
-          `Error source plugin "${pluginId}" does not match source type ${sourceType}`,
+          `Error source connector "${pluginId}" does not match source type ${sourceType}`,
         );
       }
 
@@ -1132,7 +1132,7 @@ export function createDesktopErrorSourcesHandlers(
 
       if (plugin?.metadata?.dataSource?.sourceType !== source.sourceType) {
         throw new Error(
-          `Error source plugin "${pluginId}" does not match source type ${source.sourceType}`,
+          `Error source connector "${pluginId}" does not match source type ${source.sourceType}`,
         );
       }
 
@@ -1234,7 +1234,7 @@ export function createDesktopErrorSourcesHandlers(
       }
 
       throw new Error(
-        `Error source plugin "${pluginId}" does not expose a connection test action`,
+        `Error source connector "${pluginId}" does not expose a connection test action`,
       );
     },
 

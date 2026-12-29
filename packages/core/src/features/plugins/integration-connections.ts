@@ -32,7 +32,7 @@ export const integrationConnectionSchema = integrationConnectionInputSchema.omit
 export type IntegrationConnection = z.infer<typeof integrationConnectionSchema>;
 
 function validateVersionedConnection(connection: IntegrationConnectionInput, plugin?: DesktopPluginDescriptor | null): IntegrationConnectionInput {
-  if (!plugin || plugin.id !== connection.pluginId) throw new Error("Plugin configuration is unavailable.");
+  if (!plugin || plugin.id !== connection.pluginId) throw new Error("Connector configuration is unavailable.");
   const config = jsonObjectSchema.parse(validatePluginConnectionShape(plugin, connection.configVersion ?? 0, connection.config));
   const contract = requirePluginPersistence(plugin);
   config[contract.destinationField] = normalizeIntegrationTarget(config[contract.destinationField]);
@@ -60,7 +60,7 @@ export function validateIntegrationConnection(input: unknown, plugin?: DesktopPl
   const connection = integrationConnectionInputSchema.parse(input);
   if (connection.config !== undefined) return validateVersionedConnection(connection, plugin);
   // Compatibility decoder for connections from the original chat stack; removed after backfill.
-  if (!["itop", "outline"].includes(connection.pluginId)) throw new Error("Versioned plugin configuration is required.");
+  if (!["itop", "outline"].includes(connection.pluginId)) throw new Error("Versioned connector configuration is required.");
   let allowed = ["apiBase", "accessToken"];
   if (connection.pluginId === "itop") {
     allowed = ["baseUrl", "authToken", "username", "password"];

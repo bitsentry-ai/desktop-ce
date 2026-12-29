@@ -362,7 +362,7 @@ exports.plugin = {
         path.join(tempRoot, 'plugins'),
         '--json',
       ]),
-    ).rejects.toThrow('Remote plugin artifacts')
+    ).rejects.toThrow('Remote connector artifacts')
   })
 
   it('accepts artifacts from the approved Desktop CE GitHub release path', async () => {

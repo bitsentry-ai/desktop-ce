@@ -1222,24 +1222,24 @@ export class RunbookExecutionService {
   ): Promise<ExecutedStepResult> {
     const pluginId = action.pluginId?.trim();
     if (pluginId === undefined || pluginId.length === 0) {
-      throw new Error("Plugin action is missing a selected plugin");
+      throw new Error("Connector action is missing a selected connector");
     }
 
     const pluginActionId = action.pluginActionId?.trim();
     if (pluginActionId === undefined || pluginActionId.length === 0) {
-      throw new Error("Plugin action is missing a selected plugin action");
+      throw new Error("Connector action is missing a selected connector action");
     }
 
     const auth = this.resolveOptionalJsonTemplate(
       session,
       action.pluginAuth,
-      "Plugin auth JSON",
+      "Connector auth JSON",
       parameters,
     );
     const input = this.resolveOptionalJsonTemplate(
       session,
       action.pluginInput,
-      "Plugin input JSON",
+      "Connector input JSON",
       parameters,
     );
 
@@ -1262,7 +1262,7 @@ export class RunbookExecutionService {
 
     const deadlineAt = Date.now() + PLUGIN_ACTION_STEP_TIMEOUT_MS;
     const result = await runOrchestratedOperation({
-      operation: "Plugin action",
+      operation: "Connector action",
       signal: session.abortController.signal,
       timeoutMs: PLUGIN_ACTION_STEP_TIMEOUT_MS,
       execute: (signal) =>
@@ -1858,7 +1858,7 @@ export class RunbookExecutionService {
     },
   ): string {
     const summary = result.summary.trim();
-    const prefix = `Plugin action "${pluginId}/${actionId}" failed with status ${String(result.status)}`;
+    const prefix = `Connector action "${pluginId}/${actionId}" failed with status ${String(result.status)}`;
     if (summary.length === 0) {
       return prefix;
     }
@@ -1883,7 +1883,7 @@ export class RunbookExecutionService {
     try {
       return JSON.stringify(data, null, 2);
     } catch {
-      return `[unserializable plugin result: ${Object.prototype.toString.call(data)}]`;
+      return `[unserializable connector result: ${Object.prototype.toString.call(data)}]`;
     }
   }
 

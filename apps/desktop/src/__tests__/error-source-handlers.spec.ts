@@ -1037,7 +1037,7 @@ describe("desktop error source handlers", () => {
     });
 
     await expect(handlers[handler]?.(input as never)).rejects.toThrow(
-      `Error source plugin "${plugin}" does not match source type ${plugin}`,
+      `Error source connector "${plugin}" does not match source type ${plugin}`,
     );
     expect([...rows]).toEqual(before);
   });

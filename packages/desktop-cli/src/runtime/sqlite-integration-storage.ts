@@ -87,7 +87,7 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
     try {
       await this.secrets.clear(String(reference))
     } catch (error) {
-      log.warn('[integrations] Failed to delete replaced connection credentials', error)
+      log.warn('[connectors] Failed to delete replaced connection credentials', error)
     }
   }
 
@@ -99,7 +99,7 @@ export class SqliteIntegrationConnections implements IntegrationConnectionStorag
         return new Set(rows.map(row => String(row.credentialRef)))
       })
     } catch (error) {
-      log.warn('[integrations] Failed to delete unused connection credentials', error)
+      log.warn('[connectors] Failed to delete unused connection credentials', error)
     }
   }
 }

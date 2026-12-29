@@ -195,12 +195,12 @@ describe("Sentry external source sync", () => {
     );
 
     await expect(service.syncSourceById(source.id)).rejects.toThrow(
-      'Error source plugin "sentry" does not match source type sentry',
+      'Error source connector "sentry" does not match source type sentry',
     );
     expect(stored.source).toMatchObject({
       lastSyncStatus: "failed",
       lastSyncError:
-        'Error source plugin "sentry" does not match source type sentry',
+        'Error source connector "sentry" does not match source type sentry',
     });
   });
 
@@ -452,28 +452,28 @@ describe("Sentry external source sync", () => {
       withEvents: false,
       respond: () => failedPage("list_issues", "PostHog provider returned HTTP 500.", { issues: [] }),
       thrown: "PostHog provider returned HTTP 500.",
-      lastSyncError: 'Plugin "posthog" failed to list issues for source sync: PostHog provider returned HTTP 500.',
+      lastSyncError: 'Connector "posthog" failed to list issues for source sync: PostHog provider returned HTTP 500.',
     },
     {
       failure: "the issue page cap",
       withEvents: false,
       respond: () => issuePage(true),
-      thrown: "Plugin sync reached the 10 page limit before all issues were fetched.",
-      lastSyncError: "Plugin sync reached the 10 page limit before all issues were fetched.",
+      thrown: "Connector sync reached the 10 page limit before all issues were fetched.",
+      lastSyncError: "Connector sync reached the 10 page limit before all issues were fetched.",
     },
     {
       failure: "the event page cap",
       withEvents: true,
       respond: issuesThenEvents(eventPage),
-      thrown: "Plugin sync reached the 10 event page limit before all events were fetched.",
-      lastSyncError: "Plugin sync reached the 10 event page limit before all events were fetched.",
+      thrown: "Connector sync reached the 10 event page limit before all events were fetched.",
+      lastSyncError: "Connector sync reached the 10 event page limit before all events were fetched.",
     },
     {
       failure: "an event page with ok false",
       withEvents: true,
       respond: issuesThenEvents(() => failedPage("list_issue_events", "PostHog event API returned HTTP 500.", { events: [] })),
       thrown: "PostHog event API returned HTTP 500.",
-      lastSyncError: 'Plugin "posthog" failed to list issue events for source sync: PostHog event API returned HTTP 500.',
+      lastSyncError: 'Connector "posthog" failed to list issue events for source sync: PostHog event API returned HTTP 500.',
     },
   ])("fails a plugin sync on $failure without advancing the watermark", async ({ withEvents, respond, thrown, lastSyncError }) => {
     vi.useFakeTimers();

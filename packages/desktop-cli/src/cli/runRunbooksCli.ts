@@ -284,8 +284,8 @@ Usage:
 
 Global flags:
   --user-data-dir <path>   Override the desktop user-data directory.
-  --plugin-dir <path>      Add a BitSentry code-plugin install/discovery directory.
-  --index-url <url>        Override the first-party plugin index URL.
+  --plugin-dir <path>      Add a BitSentry connector install/discovery directory.
+  --index-url <url>        Override the first-party connector index URL.
   --json                   Print machine-readable JSON output.
 
 Exit codes:
@@ -776,7 +776,7 @@ function redactStoredAuth(
 function readPluginName(args: ParsedArgs): string {
   const name = args.positionals.at(2)
   if (name === undefined || name.trim().length === 0) {
-    throw new Error('Plugin name is required')
+    throw new Error('Connector name is required')
   }
 
   return name.trim()
@@ -799,7 +799,7 @@ async function handlePluginInfoCommand({ args, asJson }: PluginCommandContext): 
   const index = await fetchPluginIndex(getFlag(args, 'index-url'))
   const entry = index.entries.find((candidate) => candidate.name === pluginName)
   if (entry === undefined) {
-    throw new Error(`Plugin "${pluginName}" was not found in the first-party index`)
+    throw new Error(`Connector "${pluginName}" was not found in the first-party index`)
   }
 
   printOutput({
@@ -814,7 +814,7 @@ async function installPluginFromIndex(
   pluginName: string,
 ) {
   if (hasFlag(args, 'version')) {
-    throw new Error('Plugin versioning is not supported in v1')
+    throw new Error('Connector versioning is not supported in v1')
   }
 
   const { runtime, installRoot } = createPluginRuntime(args)
@@ -846,7 +846,7 @@ async function handlePluginConfigureCommand({ args, asJson }: PluginCommandConte
   const pluginId = readPluginName(args)
   const plugin = runtime.getPlugin(pluginId)
   if (plugin === null) {
-    throw new Error(`Unknown plugin "${pluginId}"`)
+    throw new Error(`Unknown connector "${pluginId}"`)
   }
 
   const configured = normalizeCliStoredAuth(plugin, parseJsonObjectFlag(args, 'auth-json'))
@@ -862,7 +862,7 @@ async function handlePluginShowConfigCommand({ args, asJson }: PluginCommandCont
   const pluginId = readPluginName(args)
   const plugin = runtime.getPlugin(pluginId)
   if (plugin === null) {
-    throw new Error(`Unknown plugin "${pluginId}"`)
+    throw new Error(`Unknown connector "${pluginId}"`)
   }
 
   const stored = await authStore.get(pluginId)
@@ -951,7 +951,7 @@ export async function runRunbooksCli(
   if (resolvedCommand.scope === 'plugin') {
     const handler = pluginCommandHandlers.get(resolvedCommand.command)
     if (handler === undefined) {
-      throw new Error(`Unsupported plugin command "${resolvedCommand.command}"`)
+      throw new Error(`Unsupported connector command "${resolvedCommand.command}"`)
     }
 
     await handler({ args, asJson })

@@ -10,7 +10,7 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(cano
 function array(value: unknown): unknown[] {
   if (value === undefined) return []
   const parsed: unknown = JSON.parse(String(value))
-  if (!Array.isArray(parsed)) throw new Error('Legacy integration storage is invalid; originals were retained.')
+  if (!Array.isArray(parsed)) throw new Error('Legacy connector storage is invalid; originals were retained.')
   return parsed
 }
 
@@ -78,7 +78,7 @@ export async function backfillDesktopIntegrationStorage(db: DbClient, secrets: L
     const operations = array(records['bitsentry.integration-operations.v1'].operations).map(value => integrationOperationSchema.parse({ pluginVersion: 'legacy-unknown', ...(value as object) }))
     const connectionIds = new Set(connections.map(row => row.id))
     const threadIds = new Set((await db.$queryRaw<{ id: string }>('SELECT id FROM "IncidentThread"')).map(row => row.id))
-    if ([...resources, ...operations].some(row => !connectionIds.has(row.connectionId) || !threadIds.has(row.threadId))) throw new Error('Legacy integration history contains a missing connection or thread. Restore its encrypted backup before migrating; no source records were removed.')
+    if ([...resources, ...operations].some(row => !connectionIds.has(row.connectionId) || !threadIds.has(row.threadId))) throw new Error('Legacy connector history contains a missing connection or thread. Restore its encrypted backup before migrating; no source records were removed.')
     const statements: Statement[] = []
     const timestamp = new Date().toISOString()
     await stageConnections(db, cipher, connections, statements, timestamp)

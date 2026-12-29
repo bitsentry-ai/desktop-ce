@@ -32,7 +32,7 @@ describe('first-party plugin URL policy', () => {
         'https://github.com/bitsentry-ai/bitsentry-plugin-sentry/releases/download/v0.1.0/sentry.plugin.js',
         'artifacts',
       ),
-    ).toThrow('Remote plugin artifacts')
+    ).toThrow('Remote connector artifacts')
   })
 
   it('keeps plugin indexes restricted to the R2 origin', () => {
@@ -41,7 +41,7 @@ describe('first-party plugin URL policy', () => {
         'https://github.com/bitsentry-ai/desktop-ce/releases/download/plugin-catalog/index.yaml',
         'indexes',
       ),
-    ).toThrow('Remote plugin indexes')
+    ).toThrow('Remote connector indexes')
   })
 
   it('installs an artifact only when its SHA-256 matches the index', async () => {

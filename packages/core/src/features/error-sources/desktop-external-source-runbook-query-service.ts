@@ -75,7 +75,7 @@ function readPluginOutput(data: unknown): string {
     return ((data as { output: string }).output).trim();
   }
 
-  throw new Error("External Source code plugin returned no output");
+  throw new Error("External Source connector returned no output");
 }
 
 function readTrimmedRecordString(
@@ -211,7 +211,7 @@ async function executeCustomPluginQuery(args: {
   const metadata = plugin?.metadata?.dataSource;
   if (plugin === null || metadata?.sourceType !== source.sourceType) {
     throw new Error(
-      `External Source plugin "${pluginId}" does not match source type ${source.sourceType}`,
+      `External Source connector "${pluginId}" does not match source type ${source.sourceType}`,
     );
   }
 
@@ -250,7 +250,7 @@ async function executeCustomPluginQuery(args: {
     );
     if (!result.ok) {
       throw new Error(
-        `Plugin "${pluginId}" failed to ${label} for external source "${source.name}": ${result.summary}`,
+        `Connector "${pluginId}" failed to ${label} for external source "${source.name}": ${result.summary}`,
       );
     }
     return result.data;

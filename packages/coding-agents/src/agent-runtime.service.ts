@@ -3495,14 +3495,14 @@ export class AgentRuntimeService {
         list: () => this.pluginRuntime?.listIntegrationConnections() ?? Promise.resolve([]),
         executeRead: async (request, expectedConnection, readOptions) => {
           const pluginRuntime = this.pluginRuntime
-          if (pluginRuntime === undefined) throw new Error('Plugin runtime is unavailable.');
+          if (pluginRuntime === undefined) throw new Error('Connector runtime is unavailable.');
           const connection = (await pluginRuntime.listIntegrationConnections()).find((row) => row.id === request.connectionId);
           const action = connection?.actions.find((row) => row.id === request.actionId);
           if (action?.riskLevel !== 'read') throw new Error('Only read actions are allowed here.');
           const deadlineAt = Date.now() + INTEGRATION_READ_TIMEOUT_MS
           // Race the plugin against the deadline: a plugin that ignores its signal must not hold the chat turn.
           const result = await runOrchestratedOperation({
-            operation: 'Integration read',
+            operation: 'Connector read',
             signal: session.abortController.signal,
             timeoutMs: INTEGRATION_READ_TIMEOUT_MS,
             execute: (signal) => pluginRuntime.executeIntegrationAction(request, { signal, deadlineAt }, { requiredRiskLevel: 'read', expectedConnection }),
@@ -3512,7 +3512,7 @@ export class AgentRuntimeService {
             try {
               await pluginRuntime.getIntegrationResources().save(extractIntegrationResources(session.incidentThreadId, connection, result.data));
             } catch (error) {
-              log.warn('Could not retain integration resources', { error: error instanceof Error ? error.message : String(error) });
+              log.warn('Could not retain connector resources', { error: error instanceof Error ? error.message : String(error) });
               return { ...result, resourceWarning: true };
             }
           }
@@ -3539,7 +3539,7 @@ export class AgentRuntimeService {
     return {
       start: (start) => {
         const pluginRuntime = this.pluginRuntime
-        if (pluginRuntime === undefined) throw new Error('Plugin runtime is unavailable.')
+        if (pluginRuntime === undefined) throw new Error('Connector runtime is unavailable.')
         const engineerMessages = session.snapshot.messages.flatMap((message) => {
           if (message.kind !== 'user') return []
           return [isCustomerReportChatMessage(message.text) ? message.text : readChatMessageText(threadMessageToLlmMessage(message)?.content ?? '')]

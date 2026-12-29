@@ -51,7 +51,7 @@ export function resolvePluginInstallPath(
     relativePath.startsWith("..") ||
     path.isAbsolute(relativePath)
   ) {
-    throw new Error(`Invalid code plugin id: "${pluginId}".`);
+    throw new Error(`Invalid connector id: "${pluginId}".`);
   }
 
   return installedPath;
@@ -121,7 +121,7 @@ export function resolveDesktopPluginDirectories(
 function parseStoredBooleanField(field: DesktopPluginFieldDefinition, rawValue: unknown, normalized: string | undefined): boolean {
   if (typeof rawValue === "boolean") return rawValue;
   if (normalized !== "true" && normalized !== "false") {
-    throw new Error(`Stored auth field "${field.key}" for plugin auth must be true or false.`);
+    throw new Error(`Stored auth field "${field.key}" for connector auth must be true or false.`);
   }
   return normalized === "true";
 }
@@ -130,7 +130,7 @@ function parseStoredNumberField(field: DesktopPluginFieldDefinition, rawValue: u
   if (typeof rawValue === "number" && Number.isFinite(rawValue)) return rawValue;
   const numeric = Number(normalized);
   if (!Number.isFinite(numeric)) {
-    throw new Error(`Stored auth field "${field.key}" for plugin auth must be a number.`);
+    throw new Error(`Stored auth field "${field.key}" for connector auth must be a number.`);
   }
   return numeric;
 }
@@ -141,17 +141,17 @@ function parseStoredStringArrayField(field: DesktopPluginFieldDefinition, rawVal
       .map((item) => item.trim()).filter((item) => item.length > 0);
   }
   if (typeof rawValue !== "string") {
-    throw new Error(`Stored auth field "${field.key}" for plugin auth must be a string array.`);
+    throw new Error(`Stored auth field "${field.key}" for connector auth must be a string array.`);
   }
   return rawValue.split(/\r?\n|,/).map((item) => item.trim()).filter((item) => item.length > 0);
 }
 
 function parseStoredStringField(field: DesktopPluginFieldDefinition, rawValue: unknown): string {
   if (typeof rawValue !== "string") {
-    throw new Error(`Stored auth field "${field.key}" for plugin auth must be a string.`);
+    throw new Error(`Stored auth field "${field.key}" for connector auth must be a string.`);
   }
   if (field.enumValues !== undefined && !field.enumValues.includes(rawValue)) {
-    throw new Error(`Stored auth field "${field.key}" for plugin auth must be one of: ${field.enumValues.join(", ")}.`);
+    throw new Error(`Stored auth field "${field.key}" for connector auth must be one of: ${field.enumValues.join(", ")}.`);
   }
   return rawValue;
 }
@@ -283,7 +283,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
       (error) => {
         loadErrors.push(error);
         console.error(
-          `[desktop-plugin-loader] Failed to register code plugin at ${error.entryPath}: ${error.message}`,
+          `[desktop-plugin-loader] Failed to register connector at ${error.entryPath}: ${error.message}`,
         );
       },
     );
@@ -309,7 +309,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     // The CLI writes to the same folder, so the plugin may have been repaired since the last load.
     this.reloadRegistry();
     const damaged = this.getDamagedPlugins().find((plugin) => plugin.id === id);
-    if (damaged === undefined) throw new Error(`Plugin "${id}" is not damaged.`);
+    if (damaged === undefined) throw new Error(`Connector "${id}" is not damaged.`);
     await rm(damaged.installedPath, { recursive: true, force: true });
     this.reloadRegistry();
   }
@@ -320,7 +320,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     const request = desktopPluginInstallFromArtifactRequestSchema.parse(input);
     const artifact = Buffer.from(request.artifactBase64, "base64");
     if (artifact.length === 0) {
-      throw new Error("Plugin artifact payload is empty.");
+      throw new Error("Connector artifact payload is empty.");
     }
 
     const installResult = await installPluginFromArtifact({
@@ -336,7 +336,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
       );
       const detail = loadError === undefined ? "" : `: ${loadError.message}`;
       throw new Error(
-        `Installed plugin "${installResult.pluginId}" could not be loaded${detail}.`,
+        `Installed connector "${installResult.pluginId}" could not be loaded${detail}.`,
       );
     }
 
@@ -349,7 +349,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
   override async refreshIntegrationResource(input: LinkedResourceInput) {
     const connection = (await this.listIntegrationConnections()).find((row) => row.id === input.connectionId);
     const plugin = connection ? this.getPlugin(connection.pluginId) : null;
-    if (!connection || !plugin) throw new Error("Connection or plugin is unavailable.");
+    if (!connection || !plugin) throw new Error("Connection or connector is unavailable.");
     const read = (request: { connectionId: string; actionId: string; input: JsonInputObject }) => this.executeIntegrationAction(request, { deadlineAt: Date.now() + 30_000 }, { requiredRiskLevel: "read", expectedConnection: connection });
     return refreshLinkedIntegrationResource(input, this.getIntegrationResources(), { connection, plugin, execute: read, read });
   }
@@ -366,7 +366,7 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
       const connection = (await this.connections.list()).find((row) => row.id === id);
       if (connection === undefined) throw new Error("Connection unavailable.");
       const plugin = this.getPlugin(connection.pluginId);
-      if (plugin === null) throw new Error("Plugin unavailable.");
+      if (plugin === null) throw new Error("Connector unavailable.");
       return { connection: this.applyDestinationPolicy(describeIntegrationConnection(connection, plugin)), plugin,
         execute: (request) => super.executeAction({ pluginId: connection.pluginId, actionId: request.actionId, input: request.input, auth: connection.auth, connectionConfig: connectionConfig(connection) }, { deadlineAt: Date.now() + 30_000 }),
         read: (request) => super.executeAction({ pluginId: connection.pluginId, actionId: request.actionId, input: request.input, auth: connection.auth, connectionConfig: connectionConfig(connection) }, { deadlineAt: Date.now() + 30_000 }, { requiredRiskLevel: "read" }),
@@ -430,10 +430,10 @@ class DesktopNodePluginRuntimeService extends DesktopPluginRuntimeService {
     policy?: DesktopPluginExecutionPolicy,
   ): Promise<DesktopPluginExecutionResult> {
     const connection = (await this.connections.list()).find((row) => row.id === request.connectionId);
-    if (connection === undefined || !connection.enabled) throw new Error("Integration connection is missing or disabled.");
+    if (connection === undefined || !connection.enabled) throw new Error("Connection is missing or disabled.");
     const plugin = this.getPlugin(connection.pluginId);
     if (plugin === null || this.applyDestinationPolicy(describeIntegrationConnection(connection, plugin)).availability === "destination_blocked") {
-      throw new Error("Integration destination is not allowed by host policy.");
+      throw new Error("Connector destination is not allowed by host policy.");
     }
     if (plugin.actions.find((row) => row.id === request.actionId)?.riskLevel !== "read") throw new Error("Writes require a stored, engineer-approved proposal.");
     // Checked on the same record whose credentials run below, so the result cannot describe another endpoint.

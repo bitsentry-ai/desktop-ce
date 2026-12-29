@@ -895,8 +895,8 @@ function validateDataSourceActionFields(action: RunbookActionRecord, errors: str
 }
 
 function validatePluginActionFields(action: RunbookActionRecord, errors: string[]): void {
-  validateRequiredActionField(action.pluginId, `Plugin action "${action.title}" is missing a selected plugin.`, errors);
-  validateRequiredActionField(action.pluginActionId, `Plugin action "${action.title}" is missing a selected plugin action.`, errors);
+  validateRequiredActionField(action.pluginId, `Connector action "${action.title}" is missing a selected connector.`, errors);
+  validateRequiredActionField(action.pluginActionId, `Connector action "${action.title}" is missing a selected connector action.`, errors);
 }
 
 function validateRunbookActionSecurity(action: RunbookActionRecord, errors: string[]): void {
@@ -920,7 +920,7 @@ function validatePluginActionAuth(
 
   const plugin = pluginsById.get(pluginId);
   if (plugin === undefined) {
-    errors.push(`Plugin action "${action.title}" references unknown plugin "${pluginId}".`);
+    errors.push(`Connector action "${action.title}" references unknown connector "${pluginId}".`);
     return errors;
   }
 
@@ -931,12 +931,12 @@ function validatePluginActionAuth(
   try {
     parsedAuth = JSON.parse(pluginAuth);
   } catch {
-    errors.push(`Plugin action "${action.title}" has invalid pluginAuth JSON.`);
+    errors.push(`Connector action "${action.title}" has invalid pluginAuth JSON.`);
     return errors;
   }
 
   if (parsedAuth === null || typeof parsedAuth !== "object" || Array.isArray(parsedAuth)) {
-    errors.push(`Plugin action "${action.title}" pluginAuth must be a JSON object.`);
+    errors.push(`Connector action "${action.title}" pluginAuth must be a JSON object.`);
     return errors;
   }
 
@@ -946,7 +946,7 @@ function validatePluginActionAuth(
     if (expectedKeySet.has(key)) continue;
     const expected = expectedKeys.length > 0 ? expectedKeys.join(", ") : "none";
     errors.push(
-      `Plugin action "${action.title}" uses unknown auth field "${key}" for plugin "${pluginId}". Expected auth fields: ${expected}.`,
+      `Connector action "${action.title}" uses unknown auth field "${key}" for connector "${pluginId}". Expected auth fields: ${expected}.`,
     );
   }
 

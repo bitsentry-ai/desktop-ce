@@ -102,7 +102,7 @@ export function createDesktopEditionRunbookRuntime(
     createPluginRuntime() {
       const userDataPath = getRuntimeUserDataPath();
       const credentials = new LocalPluginCredentialsStore(userDataPath);
-      if (!integrationDb) throw new Error("Initialize the database before plugin runtime creation.");
+      if (!integrationDb) throw new Error("Initialize the database before connector runtime creation.");
       return createDesktopNodePluginRuntimeService(
         resolveDesktopPluginDirectories([path.join(userDataPath, "plugins")]),
         credentials,
