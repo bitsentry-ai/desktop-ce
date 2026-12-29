@@ -9,6 +9,7 @@ import type {
   RunbookImportSummary,
 } from "./export.schemas";
 import type { DesktopConnectorRuntimeService } from "../connectors/desktop-connector-registry";
+import type { ExternalMcpGatewayPort } from "../mcp";
 
 export interface ExecuteRunbookInput {
   runbookId: string;
@@ -172,8 +173,10 @@ export interface DesktopEditionRunbookRuntimeBindings<
     options: undefined,
     localAiProvider: TLocalAiProvider,
     connectorRuntime?: DesktopConnectorRuntimeService,
+    mcpGateway?: ExternalMcpGatewayPort,
   ) => TExecutionService;
   createConnectorRuntime?: () => DesktopConnectorRuntimeService;
+  createMcpGateway?: () => ExternalMcpGatewayPort;
   createRunbookHandlers(
     db: TDb,
     args: {
@@ -230,6 +233,7 @@ export function createDesktopEditionRunbookRuntimeBindings<
   TRunbookHandlers
 > {
   let connectorRuntime: DesktopConnectorRuntimeService | undefined
+  let mcpGateway: ExternalMcpGatewayPort | undefined
 
   function getConnectorRuntime(): DesktopConnectorRuntimeService | undefined {
     if (bindings.createConnectorRuntime === undefined) {
@@ -238,6 +242,15 @@ export function createDesktopEditionRunbookRuntimeBindings<
 
     connectorRuntime ??= bindings.createConnectorRuntime()
     return connectorRuntime
+  }
+
+  function getMcpGateway(): ExternalMcpGatewayPort | undefined {
+    if (bindings.createMcpGateway === undefined) {
+      return undefined
+    }
+
+    mcpGateway ??= bindings.createMcpGateway()
+    return mcpGateway
   }
 
   return {
@@ -292,6 +305,7 @@ export function createDesktopEditionRunbookRuntimeBindings<
         undefined,
         localAiProvider,
         getConnectorRuntime(),
+        getMcpGateway(),
       );
     },
     createRunbookHandlers(db, args) {

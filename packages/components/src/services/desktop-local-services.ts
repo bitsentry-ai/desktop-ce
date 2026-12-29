@@ -49,6 +49,13 @@ import type {
 } from './contracts'
 import { LLM_PROVIDER_META } from './llm-provider-meta'
 import type { GeneralSettingsDto, SecurityPolicyDto } from '../types/api.types'
+import type { McpServerRecord, McpServerSummary, McpToolDescriptor } from '@bitsentry-ce/core/features/mcp'
+import type {
+  DesktopMcpImportJsonOutcome,
+  DesktopMcpProbeResult,
+  DesktopMcpRefreshToolsResult,
+  DiscoveredAgentMcpServer,
+} from '../settings/mcp-servers-client'
 
 export type DesktopIpcInvoke = <T = unknown>(channel: string, payload?: unknown) => Promise<T>
 
@@ -111,6 +118,7 @@ type DesktopLocalBridge = {
       proposalId: string
     }) => Promise<RunbookAuthoringProposalDecisionResult>
     decideRunbookRun: (input: { approvalId: string; approved: boolean }) => Promise<void>
+    decideMcpToolCall: (input: { approvalId: string; approved: boolean }) => Promise<{ output?: string; error?: string } | undefined>
     onEvent: (handler: (data: AgentEventPayload<AgentEvent>) => void) => () => void
   }
 }
@@ -317,6 +325,25 @@ export function createDesktopLocalBitsentryServices({
         ipcInvoke<ConnectorActionExecutionResult>('connectors:execute', input),
     },
 
+    mcpServers: {
+      list: () => ipcInvoke<McpServerSummary[]>('mcpServers:list', {}),
+      get: (id) => ipcInvoke<McpServerRecord | null>('mcpServers:get', { id }),
+      create: (input) => ipcInvoke<McpServerRecord>('mcpServers:create', input),
+      update: ({ id }, data) => ipcInvoke<McpServerRecord>('mcpServers:update', { id, data }),
+      delete: (id) => ipcInvoke<{ deleted: boolean }>('mcpServers:delete', { id }),
+      toggleEnabled: (id, enabled) => ipcInvoke<McpServerRecord>('mcpServers:toggleEnabled', { id, enabled }),
+      probe: (id) => ipcInvoke<DesktopMcpProbeResult>('mcpServers:probe', { id }),
+      refreshTools: (id) => ipcInvoke<DesktopMcpRefreshToolsResult>('mcpServers:refreshTools', { id }),
+      listTools: (id) => ipcInvoke<McpToolDescriptor[]>('mcpServers:listTools', { id }),
+      importJson: (input) => ipcInvoke<DesktopMcpImportJsonOutcome>('mcpServers:importJson', input),
+      discoverAgentServers: () => ipcInvoke<DiscoveredAgentMcpServer[]>('mcpServers:discoverAgentServers', {}),
+      oauth: {
+        start: (id) => ipcInvoke<{ authorizationUrl: string; loopbackSupported: boolean }>('mcpServers:startOAuth', { id }),
+        complete: (id, callbackUrl) => ipcInvoke<{ signedInAt: string }>('mcpServers:completeOAuth', { id, callbackUrl }),
+        signOut: (id) => ipcInvoke<{ signedOut: boolean }>('mcpServers:signOutOAuth', { id }),
+      },
+    },
+
     llmProviders: {
       async listProviders(): Promise<LLMProviderListResponse> {
         const providers = await getDesktopBridge().llm.getProviders()
@@ -436,6 +463,7 @@ export function createDesktopLocalBitsentryServices({
       requestRunbookAuthoringRevision: (input) => bridgeAgent().requestRunbookAuthoringRevision(input),
       restoreRunbookAuthoringProposal: (input) => bridgeAgent().restoreRunbookAuthoringProposal(input),
       decideRunbookRun: (input) => bridgeAgent().decideRunbookRun(input),
+      decideMcpToolCall: (input) => bridgeAgent().decideMcpToolCall(input),
       onEvent: (handler) => bridgeAgent().onEvent(handler),
     },
 

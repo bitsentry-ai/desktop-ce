@@ -59,6 +59,10 @@ export function BitsentryServicesProvider({
   );
 }
 
+export function useOptionalBitsentryServices(): BitsentryServicePorts | null {
+  return useContext(BitsentryServicesContext);
+}
+
 export function useBitsentryServices(): BitsentryServicePorts {
   const context = useContext(BitsentryServicesContext);
 

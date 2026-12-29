@@ -180,6 +180,20 @@ const legacyImportLedgerTable = sqliteTable(
   { dates: ['importedAt'] },
 )
 
+const mcpServerTable = sqliteTable(
+  'McpServer',
+  [
+    'id', 'name', 'transportType', 'enabled', 'eager', 'configJson',
+    'toolPolicyJson', 'trustReadOnlyHints', 'timeoutMs', 'revision',
+    'lastStatus', 'lastError', 'lastToolCount', 'lastSyncedAt',
+    'createdAt', 'updatedAt',
+  ],
+  {
+    dates: ['lastSyncedAt', 'createdAt', 'updatedAt'],
+    booleans: ['enabled', 'eager', 'trustReadOnlyHints'],
+  },
+)
+
 const modelTables = {
   setting: settingTable,
   auditLog: auditLogTable,
@@ -197,6 +211,7 @@ const modelTables = {
   investigationToolRun: investigationToolRunTable,
   investigationReport: investigationReportTable,
   legacyImportLedger: legacyImportLedgerTable,
+  mcpServer: mcpServerTable,
 } as const
 
 type ModelName = keyof typeof modelTables
@@ -399,6 +414,14 @@ function applyCreateDefaults(model: ModelName, spec: TableSpec, output: DbRow): 
     setDefault(output, 'eventCount', 1)
   } else if (model === 'errorEvent') {
     setDefault(output, 'id', randomUUID())
+  } else if (model === 'mcpServer') {
+    setDefault(output, 'id', randomUUID())
+    setDefault(output, 'enabled', true)
+    setDefault(output, 'eager', false)
+    setDefault(output, 'trustReadOnlyHints', false)
+    setDefault(output, 'timeoutMs', 60_000)
+    setDefault(output, 'revision', 1)
+    setDefault(output, 'lastToolCount', 0)
   }
   const now = new Date().toISOString()
   if (spec.dates.has('createdAt')) setDefault(output, 'createdAt', now)
@@ -608,6 +631,7 @@ export class DbClient {
   readonly investigationToolRun = this.createDelegate('investigationToolRun')
   readonly investigationReport = this.createDelegate('investigationReport')
   readonly legacyImportLedger = this.createDelegate('legacyImportLedger')
+  readonly mcpServer = this.createDelegate('mcpServer')
 
   async retireLegacyTables(archiveAndVerify: (payload: string) => Promise<void>): Promise<void> {
     await retireDesktopTables(this.sqlite, archiveAndVerify).catch((error: unknown) => { throw toDatabaseError(error) })

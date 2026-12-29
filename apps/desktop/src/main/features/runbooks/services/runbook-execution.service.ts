@@ -7,6 +7,7 @@ import type { ExternalSourceRunbookQueryExecutor } from '@bitsentry-ce/core/feat
 import type { RunbookResultPersistence } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-result.store'
 import type { RunbookExecutionWindowPort } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-execution.service'
 import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
+import type { ExternalMcpGatewayPort } from '@bitsentry-ce/core/features/mcp'
 
 export class RunbookExecutionService extends SharedRunbookExecutionService {
   constructor(
@@ -19,6 +20,7 @@ export class RunbookExecutionService extends SharedRunbookExecutionService {
     options?: { httpTimeoutMs?: number },
     localAiProvider?: InstanceType<typeof CodingAgentsProviderService>,
     connectorRuntime?: DesktopConnectorRuntimeService,
+    mcpGateway?: ExternalMcpGatewayPort,
   ) {
     super(
       store,
@@ -30,6 +32,7 @@ export class RunbookExecutionService extends SharedRunbookExecutionService {
       { ...options, edition: 'ce' },
       localAiProvider,
       connectorRuntime,
+      mcpGateway,
     )
   }
 }

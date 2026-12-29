@@ -344,6 +344,7 @@ export interface DesktopBitsentryBridge<
       proposalId: string;
     }) => Promise<import("./contracts").RunbookAuthoringProposalDecisionResult>;
     decideRunbookRun: (input: { approvalId: string; approved: boolean }) => Promise<void>;
+    decideMcpToolCall: (input: { approvalId: string; approved: boolean }) => Promise<{ output?: string; error?: string } | undefined>;
     onEvent: (
       callback: (
         event: DesktopAgentEventEnvelope<TAgentEvent, TAgentSnapshot>,

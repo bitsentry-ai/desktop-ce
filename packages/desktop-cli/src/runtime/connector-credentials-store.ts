@@ -383,6 +383,23 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
     })
   }
 
+  clearByPrefix(prefix: string): Promise<void> {
+    if (prefix.length === 0) {
+      return Promise.reject(new Error('Credential prefix must not be empty.'))
+    }
+    return this.serial(async () => {
+      const store = await readStore(this.storePath)
+      const matchingKeys = Object.keys(store.connectors).filter((id) => id.startsWith(prefix))
+      if (matchingKeys.length === 0) return
+      const cipher = this.cipherFactory()
+      this.migrate(store, cipher)
+      for (const key of matchingKeys) {
+        Reflect.deleteProperty(store.connectors, key)
+      }
+      await this.save(store)
+    })
+  }
+
   clear(connectorId: string): Promise<void> {
     return this.serial(async () => {
       const store = await readStore(this.storePath)

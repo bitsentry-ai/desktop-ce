@@ -4,11 +4,10 @@ import {
   executeAntigravity as executeAntigravityEngine,
 } from '@bitsentry-ce/agent-providers/antigravity'
 import { resolveCatalogModelId } from '@bitsentry-ce/core/features/llm/modelCatalog'
-import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import type { AccessLevel } from '@bitsentry-ce/agent-providers'
 import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint } from './host-mcp-server.service.js'
 import { codingAgentsLogger as log } from './logger.js'
-import { runbookScopeFormatter } from './runbook-only-scope.js'
+import { hostToolNamesOf, runbookScopeFormatter } from './runbook-only-scope.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 
 export interface AntigravityExecutionOptions {
@@ -23,23 +22,25 @@ export interface AntigravityExecutionOptions {
   onDelta?: (delta: LocalAiStreamDelta) => void
 }
 
-const HOST_TOOL_NAMES: ReadonlySet<string> = new Set(getHostTools().map((tool) => tool.name))
-
-/** Whether an Antigravity permission request calls one of BitSentry's own host tools, which Safe Tools may run. */
-export function isAntigravityHostToolCall(request: AcpPermissionRequestInfo): boolean {
+/** Whether an Antigravity permission request calls one of BitSentry's active host tools, which Safe Tools may run. */
+export function isAntigravityHostToolCall(
+  request: AcpPermissionRequestInfo,
+  allowedToolNames = hostToolNamesOf(undefined),
+): boolean {
   const target = antigravityMcpToolTarget(request)
   if (target === undefined) return false
-  return target.serverName === HOST_MCP_SERVER_NAME && HOST_TOOL_NAMES.has(target.toolName)
+  return target.serverName === HOST_MCP_SERVER_NAME && allowedToolNames.includes(target.toolName)
 }
 
 /** Runs one Antigravity turn with BitSentry's host tools, model catalog and runbook scope. */
 export async function executeAntigravity(
   options: AntigravityExecutionOptions,
 ): Promise<LocalAiExecutionResult> {
+  const toolNames = hostToolNamesOf(options.mcpEndpoint)
   if (options.mcpEndpoint !== undefined) {
     log.info('[antigravity-provider] configured host tools', {
       agentSessionId: options.mcpEndpoint.agentSessionId,
-      toolNames: getHostTools().map((hostTool) => hostTool.name),
+      toolNames,
     })
   }
 
@@ -56,7 +57,7 @@ export async function executeAntigravity(
     traitValues: options.traitValues,
     mcpEndpoint: options.mcpEndpoint,
     hostMcpServerName: HOST_MCP_SERVER_NAME,
-    isAllowedHostToolCall: isAntigravityHostToolCall,
+    isAllowedHostToolCall: (request) => isAntigravityHostToolCall(request, toolNames),
     formatPrompt: runbookScopeFormatter(options.mcpEndpoint),
     onDelta: options.onDelta,
   })

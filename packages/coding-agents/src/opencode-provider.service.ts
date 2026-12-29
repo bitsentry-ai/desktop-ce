@@ -4,11 +4,10 @@ import {
   executeOpenCode as executeOpenCodeEngine,
   type OpenCode2TransportMode,
 } from '@bitsentry-ce/agent-providers/opencode'
-import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import type { AccessLevel, ProviderDebugRecorder } from '@bitsentry-ce/agent-providers'
 import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint } from './host-mcp-server.service.js'
 import './logger.js'
-import { runbookScopeFormatter } from './runbook-only-scope.js'
+import { hostToolNamesOf, runbookScopeFormatter } from './runbook-only-scope.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 
 export { createOpenCodePermissionEnv, type OpenCode2TransportMode }
@@ -29,10 +28,7 @@ export interface OpenCodeExecutionOptions {
 }
 
 export function getOpenCodeHostToolPermissions(): Record<string, 'allow'> {
-  return buildOpenCodeHostToolPermissions(
-    HOST_MCP_SERVER_NAME,
-    getHostTools().map((tool) => tool.name),
-  )
+  return buildOpenCodeHostToolPermissions(HOST_MCP_SERVER_NAME, [...hostToolNamesOf(undefined)])
 }
 
 export async function executeOpenCode(
@@ -49,7 +45,7 @@ export async function executeOpenCode(
     opencodeArgs: options.opencodeArgs,
     mcpEndpoint: options.mcpEndpoint,
     hostMcpServerName: HOST_MCP_SERVER_NAME,
-    hostToolNames: getHostTools().map((tool) => tool.name),
+    hostToolNames: [...hostToolNamesOf(options.mcpEndpoint)],
     formatPrompt: runbookScopeFormatter(options.mcpEndpoint),
     transport: options.transport,
     onDelta: options.onDelta,

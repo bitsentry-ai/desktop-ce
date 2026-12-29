@@ -2,6 +2,7 @@ import { jsonInputObjectSchema } from "../../shared/json";
 import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema, desktopConnectorConnectionInputSchema } from "@bitsentry-ce/core/features/connectors";
 import { z } from "zod";
 import { DESKTOP_RPC_CHANNELS, type DesktopRpcChannel } from "./desktop-ipc-contract";
+import { mcpServerConfigSchema, mcpServerUpdateSchema } from "../mcp/mcp.schemas";
 import { CHAT_MESSAGE_MAX_LENGTH } from "../chat/citations";
 import { runbookActionParameterSchema as storedParameterSchema } from "../runbooks/runbooks.schemas";
 
@@ -431,6 +432,30 @@ export function createDesktopIpcPayloadValidator(
     }),
     "agent:restoreRunbookAuthoringProposal": z.object(authoringProposalTargetFields),
     "agent:decideRunbookRun": z.object({ approvalId: z.string().min(1), approved: z.boolean() }),
+    "agent:decideMcpToolCall": z.object({ approvalId: z.string().min(1), approved: z.boolean() }).strict(),
+    "mcpServers:list": z.object({}).strict().optional().default({}),
+    "mcpServers:get": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:create": mcpServerConfigSchema,
+    "mcpServers:update": z.object({
+      id: z.string().min(1),
+      data: mcpServerUpdateSchema,
+    }).strict(),
+    "mcpServers:delete": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:toggleEnabled": z.object({ id: z.string().min(1), enabled: z.boolean() }).strict(),
+    "mcpServers:probe": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:refreshTools": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:listTools": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:importJson": z.object({
+      rawJson: z.string().min(1),
+      enableImported: z.boolean().optional(),
+    }).strict(),
+    "mcpServers:discoverAgentServers": z.object({}).strict().optional().default({}),
+    "mcpServers:startOAuth": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:completeOAuth": z.object({
+      id: z.string().min(1),
+      callbackUrl: z.string().min(1).max(16_384),
+    }).strict(),
+    "mcpServers:signOutOAuth": z.object({ id: z.string().min(1) }).strict(),
     "dialog:showSaveDialog": z
       .object({
         defaultPath: z.string().min(1).optional(),

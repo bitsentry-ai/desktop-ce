@@ -563,7 +563,7 @@ describe('HostMcpServerService', () => {
 
     await expect(runShim(unavailableEndpoint, [{
       jsonrpc: '2.0',
-      method: 'notifications/cancelled',
+      method: 'notifications/roots/list_changed',
     }])).resolves.toMatchObject({
       messages: [],
       stderr: expect.stringContaining('notification failed'),

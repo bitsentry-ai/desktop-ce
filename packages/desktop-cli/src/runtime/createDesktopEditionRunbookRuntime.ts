@@ -31,6 +31,8 @@ import {
   createDesktopNodeConnectorRuntimeService,
   resolveDesktopConnectorDirectories,
 } from "@bitsentry-ce/core/features/connectors/node";
+import type { DesktopConnectorRuntimeService } from "@bitsentry-ce/core/features/connectors";
+import type { ExternalMcpGatewayPort } from "@bitsentry-ce/core/features/mcp";
 import {
   getRuntimeUserDataPath,
   setRuntimeDefaultAppDataName,
@@ -60,6 +62,8 @@ type DesktopRunbookExecutionServiceClass = new (
   windowGetter: () => null,
   executionOptions: undefined,
   localAiProvider: InstanceType<typeof CodingAgentsProviderService>,
+  connectorRuntime?: DesktopConnectorRuntimeService,
+  mcpGateway?: ExternalMcpGatewayPort,
 ) => DesktopRunbookRuntimeExecutionService;
 
 type CreateDesktopEditionRunbookRuntimeFactoryOptions = {

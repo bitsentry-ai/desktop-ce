@@ -134,6 +134,8 @@ export interface ChatMessage {
   content: string | ChatContentPart[]
   toolCallId?: string
   toolCalls?: ToolCall[]
+  /** A tool result that arrived after its turn ended, so no agent has seen it yet. */
+  arrivedAfterTurn?: boolean
 }
 
 /**
@@ -953,9 +955,10 @@ export class AgentLlmAdapterService {
     // Each turn runs as a fresh CLI subprocess. The full BitSentry transcript is
     // replayed explicitly so CLI-native session state cannot leak across runs.
     // MCP executes host tools inside the current subprocess, so historical tool
-    // transcripts are deliberately excluded from this text-only replay.
+    // transcripts are deliberately excluded from this text-only replay, except
+    // for a result that arrived after its subprocess ended.
     return input.messages
-      .filter((message) => message.role === 'user' || message.role === 'assistant')
+      .filter((message) => message.role === 'user' || message.role === 'assistant' || message.arrivedAfterTurn === true)
       .map((message) => `[${message.role}]: ${normalizeTextContent(message.content)}`)
       .join('\n')
   }

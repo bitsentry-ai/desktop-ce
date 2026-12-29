@@ -1,5 +1,6 @@
 import type { JsonObject } from '../json.types'
 import type { ConnectorConnection, ConnectorConnectionInput } from "@bitsentry-ce/core/features/connectors";
+import type { McpServersClientPort } from "../settings/mcp-servers-client";
 import type {
   AccessLevel,
   AgentEventPayload,
@@ -1220,6 +1221,8 @@ export interface AgentServicePort {
   }): Promise<RunbookAuthoringProposalDecisionResult>;
   /** Starts or refuses a run that waits for the engineer's yes. Absent where the host has its own run approval. */
   decideRunbookRun?(input: { approvalId: string; approved: boolean }): Promise<void>;
+  /** Executes or declines a pending external MCP tool call awaiting engineer approval. */
+  decideMcpToolCall?(input: { approvalId: string; approved: boolean }): Promise<{ output?: string; error?: string } | undefined>;
   onEvent(
     handler: (data: AgentEventPayload<AgentEvent>) => void,
   ): () => void;
@@ -1534,6 +1537,7 @@ export interface BitsentryServicePorts {
   runtime?: RuntimeServicePort;
   errorSources?: ErrorSourcesServicePort;
   connectors?: ConnectorsServicePort;
+  mcpServers?: McpServersClientPort;
   runbooks: RunbooksServicePort;
   agent?: AgentServicePort;
   llmProviders?: LLMProviderServicePort;
