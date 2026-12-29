@@ -577,7 +577,7 @@ describe('summarizeRunbookExecutionForToolOutput', () => {
           {
             actionId: 'step-1',
             order: 1,
-            type: 'plugin',
+            type: 'connector',
             title: 'List PostHog exception issues',
             status: 'completed',
             output,
@@ -1418,7 +1418,7 @@ describe('incident chat runbook journeys', () => {
       expect(agentMessage.finalText).toBe('Summary: the backend logs match the Sentry window.')
     }
 
-    // A large plugin result reaches the model as its top ten issue titles, without the raw payload.
+    // A large connector result reaches the model as its top ten issue titles, without the raw payload.
     {
       const issues = Array.from({ length: 27 }, (_, index) => ({
         id: `issue-${String(index + 1)}`,
@@ -1434,7 +1434,7 @@ describe('incident chat runbook journeys', () => {
       const postHogExecution = makeExecution({
         runbookId: 'rb-posthog',
         runbookTitle: 'PostHog Sandbox API Error Check',
-        steps: [{ actionId: 'step-1', order: 1, type: 'plugin', title: 'List PostHog exception issues', status: 'completed', output: `Fetched 27 PostHog issues.\n\n${JSON.stringify({ issues })}` }],
+        steps: [{ actionId: 'step-1', order: 1, type: 'connector', title: 'List PostHog exception issues', status: 'completed', output: `Fetched 27 PostHog issues.\n\n${JSON.stringify({ issues })}` }],
       })
       const llmAdapter = scriptedLlm(
         { content: 'I will inspect the PostHog errors.', toolCalls: [tool('call-posthog', 'execute_runbook', { runbookTitle: 'PostHog Sandbox API Error Check' })] },
@@ -1443,7 +1443,7 @@ describe('incident chat runbook journeys', () => {
       )
       const service = createRuntime({
         llmAdapter,
-        runbookStore: listing(makeRunbook('rb-posthog', 'PostHog Sandbox API Error Check', [{ id: 'step-1', type: 'plugin', title: 'List PostHog exception issues' }])),
+        runbookStore: listing(makeRunbook('rb-posthog', 'PostHog Sandbox API Error Check', [{ id: 'step-1', type: 'connector', title: 'List PostHog exception issues' }])),
         runbookExecutionService: executionService({
           start: startsAs(postHogExecution),
           waitForCompletion: vi.fn().mockResolvedValue(postHogExecution),

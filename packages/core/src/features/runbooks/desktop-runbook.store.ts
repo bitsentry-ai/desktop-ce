@@ -210,31 +210,31 @@ function buildArtifactSourceRefs(
 function buildExternalSourceFingerprint(
   sourceType: string,
   configuration: unknown,
-  pluginId?: string,
+  connectorId?: string,
 ): string {
   const config = sanitizeExportedErrorSourceConfiguration(configuration);
-  return `${sourceType}:${pluginId ?? ""}::${stableSerialize(config)}`;
+  return `${sourceType}:${connectorId ?? ""}::${stableSerialize(config)}`;
 }
 
-function readExternalSourcePluginId(
+function readExternalSourceConnectorId(
   additionalMetadata: JsonInputObject | null | undefined,
 ): string | undefined {
-  const pluginId = asString(additionalMetadata?.pluginId).trim();
-  if (pluginId.length === 0) {
+  const connectorId = asString(additionalMetadata?.connectorId).trim();
+  if (connectorId.length === 0) {
     return undefined;
   }
 
-  return pluginId;
+  return connectorId;
 }
 
 function buildExternalSourceAdditionalMetadata(
-  pluginId: string | undefined,
+  connectorId: string | undefined,
 ) {
-  if (pluginId === undefined || pluginId.length === 0) {
+  if (connectorId === undefined || connectorId.length === 0) {
     return null;
   }
 
-  return { pluginId };
+  return { connectorId };
 }
 
 function normalizeExportedExternalSourceCredentials(value: unknown) {
@@ -329,10 +329,10 @@ type RunbookActionFingerprintInput = {
   method?: RunbookHttpMethod;
   headers?: RunbookHttpHeader[];
   body?: string;
-  pluginId?: string;
-  pluginActionId?: string;
-  pluginInput?: string;
-  pluginAuth?: string;
+  connectorId?: string;
+  connectorActionId?: string;
+  connectorInput?: string;
+  connectorAuth?: string;
   query?: string;
   sourceId?: string;
   sourceRef?: string;
@@ -406,13 +406,13 @@ function normalizeRunbookActionFingerprint(
     case "http": {
       return buildHttpActionFingerprint(action, shared);
     }
-    case "plugin": {
+    case "connector": {
       return {
         ...shared,
-        pluginId: action.pluginId ?? "",
-        pluginActionId: action.pluginActionId ?? "",
-        pluginAuth: action.pluginAuth ?? "",
-        pluginInput: action.pluginInput ?? "",
+        connectorId: action.connectorId ?? "",
+        connectorActionId: action.connectorActionId ?? "",
+        connectorAuth: action.connectorAuth ?? "",
+        connectorInput: action.connectorInput ?? "",
       };
     }
     case "external_source": {
@@ -647,19 +647,19 @@ function parseTelemetryConfig(
 }
 
 function serializeActionBody(action: Omit<DesktopRunbookActionRecord, "id">): string | null {
-  if (action.type === "plugin") return action.pluginInput ?? null;
+  if (action.type === "connector") return action.connectorInput ?? null;
   if (isTelemetryActionType(action.type) && action.telemetryConfig !== undefined) {
     return JSON.stringify(action.telemetryConfig);
   }
   return action.body ?? null;
 }
 
-/** The database row of a step. A plugin step keeps its login in "url", its input in "body" and its action in "query". */
+/** The database row of a step. A connector step keeps its login in "url", its input in "body" and its action in "query". */
 export function toStoredRunbookActionData(
   action: Omit<DesktopRunbookActionRecord, "id">,
   now: string,
 ): DbRow {
-  const isPlugin = action.type === "plugin";
+  const isConnector = action.type === "connector";
   return {
     type: action.type,
     title: action.title,
@@ -667,12 +667,12 @@ export function toStoredRunbookActionData(
     prompt: action.prompt ?? null,
     llmProviderKey: action.llmProviderKey ?? null,
     llmModel: action.llmModel ?? null,
-    url: isPlugin ? (action.pluginAuth ?? null) : (action.url ?? null),
+    url: isConnector ? (action.connectorAuth ?? null) : (action.url ?? null),
     method: action.method ?? null,
     headersJson: action.headers !== undefined && action.headers.length > 0 ? JSON.stringify(action.headers) : null,
     body: serializeActionBody(action),
-    query: isPlugin ? (action.pluginActionId ?? null) : (action.query ?? null),
-    sourceId: isPlugin ? (action.pluginId ?? null) : (action.sourceId ?? null),
+    query: isConnector ? (action.connectorActionId ?? null) : (action.query ?? null),
+    sourceId: isConnector ? (action.connectorId ?? null) : (action.sourceId ?? null),
     parametersJson: action.parameters !== undefined && action.parameters.length > 0 ? JSON.stringify(action.parameters) : null,
     logFilterJson: action.logFilter === undefined ? null : JSON.stringify(action.logFilter),
     updatedAt: now,
@@ -696,12 +696,12 @@ const SANITIZE_ACTION_COPIERS: Partial<Record<RunbookActionType, ActionFieldCopi
     if (action.headers !== undefined && action.headers.length > 0) target.headers = action.headers;
     if (typeof action.body === "string") target.body = action.body;
   },
-  plugin: (target, action) => {
-    if (typeof action.pluginId === "string") target.pluginId = action.pluginId;
-    if (typeof action.pluginActionId === "string") target.pluginActionId = action.pluginActionId;
-    if (typeof action.pluginInput === "string") target.pluginInput = action.pluginInput;
-    if (typeof action.pluginAuth === "string" && action.pluginAuth.trim().length > 0) {
-      target.pluginAuth = action.pluginAuth;
+  connector: (target, action) => {
+    if (typeof action.connectorId === "string") target.connectorId = action.connectorId;
+    if (typeof action.connectorActionId === "string") target.connectorActionId = action.connectorActionId;
+    if (typeof action.connectorInput === "string") target.connectorInput = action.connectorInput;
+    if (typeof action.connectorAuth === "string" && action.connectorAuth.trim().length > 0) {
+      target.connectorAuth = action.connectorAuth;
     }
   },
   external_source: (target, action) => {
@@ -753,13 +753,13 @@ function assertValidAction(action: DesktopRunbookActionRecord): void {
     }
   }
 
-  else if (action.type === "plugin") {
-    if (action.pluginId === undefined || action.pluginId.trim().length === 0) {
+  else if (action.type === "connector") {
+    if (action.connectorId === undefined || action.connectorId.trim().length === 0) {
       throw new Error("Connector action is missing a selected connector");
     }
     if (
-      action.pluginActionId === undefined ||
-      action.pluginActionId.trim().length === 0
+      action.connectorActionId === undefined ||
+      action.connectorActionId.trim().length === 0
     ) {
       throw new Error("Connector action is missing a selected connector action");
     }
@@ -784,10 +784,10 @@ function parseIncomingRunbookAction(
     method: parseRunbookHttpMethod(action.method),
     headers: normalizeRunbookHeaders(action.headers),
     body: asOptionalString(action.body),
-    pluginId: asOptionalString(action.pluginId),
-    pluginActionId: asOptionalString(action.pluginActionId),
-    pluginInput: asOptionalString(action.pluginInput),
-    pluginAuth: asOptionalString(action.pluginAuth),
+    connectorId: asOptionalString(action.connectorId),
+    connectorActionId: asOptionalString(action.connectorActionId),
+    connectorInput: asOptionalString(action.connectorInput),
+    connectorAuth: asOptionalString(action.connectorAuth),
     query: asOptionalString(action.query),
     sourceId: asOptionalString(action.sourceId),
     parameters: normalizeRunbookParameters(action.parameters),
@@ -804,22 +804,22 @@ function parseIncomingRunbookAction(
 
 function toRunbookAction(raw: DbRow): DesktopRunbookActionRecord {
   const type = normalizeRunbookActionType(raw.type);
-  const isPluginAction = type === "plugin";
+  const isConnectorAction = type === "connector";
   let url = asOptionalString(raw.url);
   let body = asOptionalString(raw.body);
-  let pluginId: string | undefined;
-  let pluginActionId: string | undefined;
-  let pluginInput: string | undefined;
-  let pluginAuth: string | undefined;
+  let connectorId: string | undefined;
+  let connectorActionId: string | undefined;
+  let connectorInput: string | undefined;
+  let connectorAuth: string | undefined;
   let query = asOptionalString(raw.query);
   let sourceId = asOptionalString(raw.sourceId);
-  if (isPluginAction) {
+  if (isConnectorAction) {
     url = undefined;
     body = undefined;
-    pluginId = asOptionalString(raw.sourceId);
-    pluginActionId = asOptionalString(raw.query);
-    pluginInput = asOptionalString(raw.body);
-    pluginAuth = asOptionalString(raw.url);
+    connectorId = asOptionalString(raw.sourceId);
+    connectorActionId = asOptionalString(raw.query);
+    connectorInput = asOptionalString(raw.body);
+    connectorAuth = asOptionalString(raw.url);
     query = undefined;
     sourceId = undefined;
   }
@@ -836,10 +836,10 @@ function toRunbookAction(raw: DbRow): DesktopRunbookActionRecord {
     method: parseRunbookHttpMethod(raw.method),
     headers: parseRunbookHeaders(raw.headersJson),
     body,
-    pluginId,
-    pluginActionId,
-    pluginInput,
-    pluginAuth,
+    connectorId,
+    connectorActionId,
+    connectorInput,
+    connectorAuth,
     query,
     sourceId,
     parameters: parseRunbookParameters(raw.parametersJson),
@@ -1091,7 +1091,7 @@ export class DesktopRunbookStore {
   }
 
   private async withSealedLogin(action: JsonInputObject): Promise<JsonInputObject> {
-    return { ...action, pluginAuth: await sealLogin(this.db.secretVault, asOptionalString(action.pluginAuth)) };
+    return { ...action, connectorAuth: await sealLogin(this.db.secretVault, asOptionalString(action.connectorAuth)) };
   }
 
   async updateActions(
@@ -1357,11 +1357,11 @@ export class DesktopRunbookStore {
             method: action.method,
             headers: action.headers,
             body: action.body,
-            pluginId: action.pluginId,
-            pluginActionId: action.pluginActionId,
-            pluginInput: action.pluginInput,
+            connectorId: action.connectorId,
+            connectorActionId: action.connectorActionId,
+            connectorInput: action.connectorInput,
             // An empty login tells the import that this step had one. The login itself never leaves this computer.
-            pluginAuth: action.pluginAuth === undefined ? undefined : "",
+            connectorAuth: action.connectorAuth === undefined ? undefined : "",
             query: action.query,
             sourceRef,
             sourceName,
@@ -1464,7 +1464,7 @@ export class DesktopRunbookStore {
     if (isTelemetryActionType(action.type)) {
       warnings.add(`Action "${action.title}" uses ${action.type} and will need review in BitSentry Desktop before execution.`);
     }
-    if (action.pluginAuth === "") {
+    if (action.connectorAuth === "") {
       warnings.add(`Action "${action.title}" had its own login, which is not in the file. Type it again in the step before you run it.`);
     }
     const sourceRef = action.sourceRef?.trim();
@@ -1516,10 +1516,10 @@ export class DesktopRunbookStore {
         method: action.method,
         headers: action.headers,
         body: action.body,
-        pluginId: action.pluginId,
-        pluginActionId: action.pluginActionId,
-        pluginInput: action.pluginInput,
-        pluginAuth: action.pluginAuth,
+        connectorId: action.connectorId,
+        connectorActionId: action.connectorActionId,
+        connectorInput: action.connectorInput,
+        connectorAuth: action.connectorAuth,
         query: action.query,
         sourceId: sourceIdFromArtifactRef(
           action.sourceRef,
@@ -1546,7 +1546,7 @@ export class DesktopRunbookStore {
         data: {
           ...toStoredRunbookActionData({
             ...action,
-            pluginAuth: await sealLogin(this.db.secretVault, action.pluginAuth),
+            connectorAuth: await sealLogin(this.db.secretVault, action.connectorAuth),
             sourceId: sourceIdFromArtifactRef(action.sourceRef, importedExternalSources.sourceIdByRef),
             parameters: normalizeRunbookParameters(action.parameters),
           }, now),
@@ -1747,7 +1747,7 @@ export class DesktopRunbookStore {
         buildExternalSourceFingerprint(
           source.sourceType,
           source.configuration,
-          readExternalSourcePluginId(asObject(source.additionalMetadata)),
+          readExternalSourceConnectorId(asObject(source.additionalMetadata)),
         ),
       ]),
     );
@@ -1859,12 +1859,12 @@ export class DesktopRunbookStore {
         const hasRefreshTokenRef =
           (refreshTokenRef !== undefined && refreshTokenRef.length > 0) ||
           (encryptedCredentials.refreshToken?.trim().length ?? 0) > 0;
-        const pluginId = readExternalSourcePluginId(asObject(source.additionalMetadata));
+        const connectorId = readExternalSourceConnectorId(asObject(source.additionalMetadata));
         const exportedSource: NonNullable<
           DesktopRunbookExportArtifactV1["externalSources"]
         >[number] = {
           ref: sourceRefsById.get(source.id) ?? source.id,
-          pluginId,
+          connectorId,
           sourceType: source.sourceType,
           name: source.name,
           configuration: sanitizeExportedErrorSourceConfiguration(
@@ -1927,7 +1927,7 @@ export class DesktopRunbookStore {
         buildExternalSourceFingerprint(
           source.sourceType,
           source.configuration,
-          readExternalSourcePluginId(asObject(source.additionalMetadata)),
+          readExternalSourceConnectorId(asObject(source.additionalMetadata)),
         ),
         source,
       ]),
@@ -1970,7 +1970,7 @@ export class DesktopRunbookStore {
     const fingerprint = buildExternalSourceFingerprint(
       externalSource.sourceType,
       sanitizedConfiguration,
-      externalSource.pluginId,
+      externalSource.connectorId,
     );
     const existing = existingBySignature.get(fingerprint);
     if (existing !== undefined) {
@@ -1993,7 +1993,7 @@ export class DesktopRunbookStore {
         configuration: sanitizedConfiguration,
         logLevelThreshold: externalSource.logLevelThreshold ?? "error",
         additionalMetadata: buildExternalSourceAdditionalMetadata(
-          externalSource.pluginId,
+          externalSource.connectorId,
         ),
         syncEnabled: externalSource.syncEnabled ?? true,
         autoDiagnosisEnabled: externalSource.autoDiagnosisEnabled ?? false,
@@ -2039,7 +2039,7 @@ export class DesktopRunbookStore {
         configuration: sanitizedConfiguration,
         logLevelThreshold: externalSource.logLevelThreshold,
         additionalMetadata: buildExternalSourceAdditionalMetadata(
-          externalSource.pluginId,
+          externalSource.connectorId,
         ),
         syncEnabled: externalSource.syncEnabled,
         autoDiagnosisEnabled: externalSource.autoDiagnosisEnabled,

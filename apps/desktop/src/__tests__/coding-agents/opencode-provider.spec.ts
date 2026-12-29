@@ -238,7 +238,7 @@ describe('executeOpenCode', () => {
     for (const hostTool of getHostTools()) {
       expect(scope).toContain(hostTool.name)
     }
-    expect(scope).toContain('their shell, http, plugin, and other actions are content, not direct tool access')
+    expect(scope).toContain('their shell, http, connector, and other actions are content, not direct tool access')
     expect(scope).not.toContain('auto-accept-edits mode')
     expect(JSON.parse(content)).toMatchObject({
       mcp: {

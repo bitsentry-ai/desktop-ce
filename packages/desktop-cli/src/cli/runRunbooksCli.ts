@@ -9,14 +9,14 @@ import {
 } from 'child_process'
 
 import {
-  createDesktopNodePluginRuntimeService,
-  resolvePluginInstallPath,
-  resolveDesktopPluginDirectories,
-} from '@bitsentry-ce/core/features/plugins/node'
+  createDesktopNodeConnectorRuntimeService,
+  resolveConnectorInstallPath,
+  resolveDesktopConnectorDirectories,
+} from '@bitsentry-ce/core/features/connectors/node'
 import {
-  fetchPluginIndex,
-  installPluginFromIndex as installIndexedPlugin,
-} from '@bitsentry-ce/core/features/plugins/desktop-plugin-index'
+  fetchConnectorIndex,
+  installConnectorFromIndex as installIndexedConnector,
+} from '@bitsentry-ce/core/features/connectors/desktop-connector-index'
 import type { ErrorSourceType } from '@bitsentry-ce/core/features/error-sources'
 import type {
   RunbookExecutionSnapshot,
@@ -26,21 +26,21 @@ import type {
 } from '@bitsentry-ce/core/features/runbooks'
 import type { RunbookRecord } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-ce.types'
 import type {
-  DesktopPluginDescriptor,
-  DesktopPluginFieldDefinition,
-  DesktopPluginStoredAuthRecord,
-  DesktopPluginStoredAuthStore,
-  DesktopPluginStoredAuthValue,
-} from '@bitsentry-ce/core/features/plugins'
+  DesktopConnectorDescriptor,
+  DesktopConnectorFieldDefinition,
+  DesktopConnectorStoredAuthRecord,
+  DesktopConnectorStoredAuthStore,
+  DesktopConnectorStoredAuthValue,
+} from '@bitsentry-ce/core/features/connectors'
 import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 
-import { LocalPluginCredentialsStore } from '../runtime/plugin-credentials-store'
+import { LocalConnectorCredentialsStore } from '../runtime/connector-credentials-store'
 import { getRuntimeUserDataPath } from '../runtime/runtime-paths'
 
 export type RunbookCliCredentialOptions = {
-  createPluginCredentialsStore?: (
+  createConnectorCredentialsStore?: (
     userDataPath?: string,
-  ) => DesktopPluginStoredAuthStore
+  ) => DesktopConnectorStoredAuthStore
 }
 
 type ParsedArgs = RunbookCliCredentialOptions & {
@@ -107,12 +107,12 @@ type RunbooksCommandContext = {
   asJson: boolean
 }
 type RunbooksCommandHandler = (context: RunbooksCommandContext) => Promise<void>
-type PluginCommandContext = {
+type ConnectorCommandContext = {
   args: ParsedArgs
   asJson: boolean
 }
-type PluginCommandHandler = (context: PluginCommandContext) => void | Promise<void>
-type CliScope = 'runbooks' | 'plugin'
+type ConnectorCommandHandler = (context: ConnectorCommandContext) => void | Promise<void>
+type CliScope = 'runbooks' | 'connector'
 type ResolvedCliCommand = {
   scope: CliScope
   command: string
@@ -272,19 +272,19 @@ Usage:
   bitsentry runbooks delete --runbook-id <id> [--json]
   bitsentry runbooks export --runbook-id <id> [--runbook-id <id> ...] [--include-globals] [--output <file>] [--json]
   bitsentry runbooks import --file <path> [--conflict-policy duplicate|skip|overwrite] [--preserve-ids] [--include-globals] [--dry-run] [--json]
-  bitsentry plugin list [--plugin-dir <path>] [--json]
-  bitsentry plugin info <name> [--index-url <url>] [--plugin-dir <path>] [--json]
-  bitsentry plugin install <name> [--index-url <url>] [--plugin-dir <path>] [--json]
-  bitsentry plugin update <name> [--index-url <url>] [--plugin-dir <path>] [--json]
-  bitsentry plugin remove <name> [--plugin-dir <path>] [--user-data-dir <path>] [--json]
-  bitsentry plugin configure <name> --auth-json <json> [--user-data-dir <path>] [--json]
-  bitsentry plugin show-config <name> [--reveal-secrets] [--user-data-dir <path>] [--json]
-  bitsentry plugin clear-config <name> [--user-data-dir <path>] [--json]
-  bitsentry plugin execute --plugin-id <id> --action-id <id> [--auth-json <json>] [--input-json <json>] [--plugin-dir <path>] [--json]
+  bitsentry connector list [--connector-dir <path>] [--json]
+  bitsentry connector info <name> [--index-url <url>] [--connector-dir <path>] [--json]
+  bitsentry connector install <name> [--index-url <url>] [--connector-dir <path>] [--json]
+  bitsentry connector update <name> [--index-url <url>] [--connector-dir <path>] [--json]
+  bitsentry connector remove <name> [--connector-dir <path>] [--user-data-dir <path>] [--json]
+  bitsentry connector configure <name> --auth-json <json> [--user-data-dir <path>] [--json]
+  bitsentry connector show-config <name> [--reveal-secrets] [--user-data-dir <path>] [--json]
+  bitsentry connector clear-config <name> [--user-data-dir <path>] [--json]
+  bitsentry connector execute --connector-id <id> --action-id <id> [--auth-json <json>] [--input-json <json>] [--connector-dir <path>] [--json]
 
 Global flags:
   --user-data-dir <path>   Override the desktop user-data directory.
-  --plugin-dir <path>      Add a BitSentry connector install/discovery directory.
+  --connector-dir <path>      Add a BitSentry connector install/discovery directory.
   --index-url <url>        Override the first-party connector index URL.
   --json                   Print machine-readable JSON output.
 
@@ -643,39 +643,39 @@ function resolveConfiguredUserDataDirectory(args: ParsedArgs): string | undefine
   return undefined
 }
 
-function resolveUserPluginDirectory(args: ParsedArgs): string {
-  const explicitPluginDirectory = getFlag(args, 'plugin-dir')
+function resolveUserConnectorDirectory(args: ParsedArgs): string {
+  const explicitConnectorDirectory = getFlag(args, 'connector-dir')
   if (
-    explicitPluginDirectory !== undefined &&
-    explicitPluginDirectory !== '' &&
-    explicitPluginDirectory !== 'true'
+    explicitConnectorDirectory !== undefined &&
+    explicitConnectorDirectory !== '' &&
+    explicitConnectorDirectory !== 'true'
   ) {
-    return path.resolve(explicitPluginDirectory)
+    return path.resolve(explicitConnectorDirectory)
   }
 
   const userDataDirectory = resolveConfiguredUserDataDirectory(args)
-  return path.join(userDataDirectory ?? getRuntimeUserDataPath(), 'plugins')
+  return path.join(userDataDirectory ?? getRuntimeUserDataPath(), 'connectors')
 }
 
-function createPluginRuntime(args: ParsedArgs) {
-  const installRoot = resolveUserPluginDirectory(args)
+function createConnectorRuntime(args: ParsedArgs) {
+  const installRoot = resolveUserConnectorDirectory(args)
   const userDataDirectory = resolveConfiguredUserDataDirectory(args)
   const authStore =
-    args.createPluginCredentialsStore?.(userDataDirectory) ??
-    new LocalPluginCredentialsStore(userDataDirectory)
-  const localPluginDirectories = resolveDesktopPluginDirectories([installRoot])
+    args.createConnectorCredentialsStore?.(userDataDirectory) ??
+    new LocalConnectorCredentialsStore(userDataDirectory)
+  const localConnectorDirectories = resolveDesktopConnectorDirectories([installRoot])
 
   return {
-    runtime: createDesktopNodePluginRuntimeService(localPluginDirectories, authStore),
+    runtime: createDesktopNodeConnectorRuntimeService(localConnectorDirectories, authStore),
     authStore,
     installRoot,
   }
 }
 
 function normalizeCliStoredAuthValue(
-  field: DesktopPluginFieldDefinition,
+  field: DesktopConnectorFieldDefinition,
   value: unknown,
-): DesktopPluginStoredAuthValue | undefined {
+): DesktopConnectorStoredAuthValue | undefined {
   if (value === undefined) {
     return undefined
   }
@@ -688,20 +688,20 @@ function normalizeCliStoredAuthValue(
     case 'string_array':
       return normalizeCliStringArrayAuthValue(field, value)
     case 'json':
-      return JSON.parse(JSON.stringify(value)) as DesktopPluginStoredAuthValue
+      return JSON.parse(JSON.stringify(value)) as DesktopConnectorStoredAuthValue
     default:
       return normalizeCliStringAuthValue(field, value)
   }
 }
 
-function normalizeCliBooleanAuthValue(field: DesktopPluginFieldDefinition, value: unknown): boolean {
+function normalizeCliBooleanAuthValue(field: DesktopConnectorFieldDefinition, value: unknown): boolean {
   if (typeof value === 'boolean') return value
   if (value === 'true') return true
   if (value === 'false') return false
   throw new Error(`Auth field "${field.key}" must be a boolean`)
 }
 
-function normalizeCliNumberAuthValue(field: DesktopPluginFieldDefinition, value: unknown): number {
+function normalizeCliNumberAuthValue(field: DesktopConnectorFieldDefinition, value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value
   if (typeof value === 'string' && value.trim().length > 0) {
     const numeric = Number(value)
@@ -710,13 +710,13 @@ function normalizeCliNumberAuthValue(field: DesktopPluginFieldDefinition, value:
   throw new Error(`Auth field "${field.key}" must be a number`)
 }
 
-function normalizeCliStringArrayAuthValue(field: DesktopPluginFieldDefinition, value: unknown): string[] {
+function normalizeCliStringArrayAuthValue(field: DesktopConnectorFieldDefinition, value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter((item) => item.length > 0)
   if (typeof value === 'string') return value.split(/\r?\n|,/).map((item) => item.trim()).filter((item) => item.length > 0)
   throw new Error(`Auth field "${field.key}" must be a string array`)
 }
 
-function normalizeCliStringAuthValue(field: DesktopPluginFieldDefinition, value: unknown): string {
+function normalizeCliStringAuthValue(field: DesktopConnectorFieldDefinition, value: unknown): string {
   if (typeof value !== 'string') throw new Error(`Auth field "${field.key}" must be a string`)
   if (field.enumValues !== undefined && !field.enumValues.includes(value)) {
     throw new Error(`Auth field "${field.key}" must be one of: ${field.enumValues.join(', ')}`)
@@ -725,11 +725,11 @@ function normalizeCliStringAuthValue(field: DesktopPluginFieldDefinition, value:
 }
 
 function normalizeCliStoredAuth(
-  plugin: DesktopPluginDescriptor,
+  connector: DesktopConnectorDescriptor,
   rawValues: JsonObject,
-): DesktopPluginStoredAuthRecord {
-  const normalized: DesktopPluginStoredAuthRecord = {}
-  const fieldsByKey = new Map(plugin.auth.fields.map((field) => [field.key, field]))
+): DesktopConnectorStoredAuthRecord {
+  const normalized: DesktopConnectorStoredAuthRecord = {}
+  const fieldsByKey = new Map(connector.auth.fields.map((field) => [field.key, field]))
 
   for (const [key, value] of Object.entries(rawValues)) {
     const field = fieldsByKey.get(key)
@@ -747,20 +747,20 @@ function normalizeCliStoredAuth(
 }
 
 function redactStoredAuth(
-  plugin: DesktopPluginDescriptor,
-  values: DesktopPluginStoredAuthRecord,
+  connector: DesktopConnectorDescriptor,
+  values: DesktopConnectorStoredAuthRecord,
   revealSecrets: boolean,
-): DesktopPluginStoredAuthRecord {
+): DesktopConnectorStoredAuthRecord {
   if (revealSecrets) {
     return values
   }
 
   const secretKeys = new Set(
-    plugin.auth.fields
+    connector.auth.fields
       .filter((field) => field.secret === true)
       .map((field) => field.key),
   )
-  const redacted: DesktopPluginStoredAuthRecord = {}
+  const redacted: DesktopConnectorStoredAuthRecord = {}
   for (const [key, value] of Object.entries(values)) {
     if (secretKeys.has(key)) {
       redacted[key] = '********'
@@ -773,7 +773,7 @@ function redactStoredAuth(
   return redacted
 }
 
-function readPluginName(args: ParsedArgs): string {
+function readConnectorName(args: ParsedArgs): string {
   const name = args.positionals.at(2)
   if (name === undefined || name.trim().length === 0) {
     throw new Error('Connector name is required')
@@ -782,24 +782,24 @@ function readPluginName(args: ParsedArgs): string {
   return name.trim()
 }
 
-function handlePluginListCommand({ args, asJson }: PluginCommandContext): void {
-  const { runtime } = createPluginRuntime(args)
-  printOutput(runtime.listPlugins(), asJson)
+function handleConnectorListCommand({ args, asJson }: ConnectorCommandContext): void {
+  const { runtime } = createConnectorRuntime(args)
+  printOutput(runtime.listConnectors(), asJson)
 }
 
-async function handlePluginInfoCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  const { runtime } = createPluginRuntime(args)
-  const pluginName = readPluginName(args)
-  const plugin = runtime.getPlugin(pluginName)
-  if (plugin !== null) {
-    printOutput(plugin, asJson)
+async function handleConnectorInfoCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  const { runtime } = createConnectorRuntime(args)
+  const connectorName = readConnectorName(args)
+  const connector = runtime.getConnector(connectorName)
+  if (connector !== null) {
+    printOutput(connector, asJson)
     return
   }
 
-  const index = await fetchPluginIndex(getFlag(args, 'index-url'))
-  const entry = index.entries.find((candidate) => candidate.name === pluginName)
+  const index = await fetchConnectorIndex(getFlag(args, 'index-url'))
+  const entry = index.entries.find((candidate) => candidate.name === connectorName)
   if (entry === undefined) {
-    throw new Error(`Connector "${pluginName}" was not found in the first-party index`)
+    throw new Error(`Connector "${connectorName}" was not found in the first-party index`)
   }
 
   printOutput({
@@ -809,83 +809,83 @@ async function handlePluginInfoCommand({ args, asJson }: PluginCommandContext): 
   }, asJson)
 }
 
-async function installPluginFromIndex(
+async function installConnectorFromIndex(
   args: ParsedArgs,
-  pluginName: string,
+  connectorName: string,
 ) {
   if (hasFlag(args, 'version')) {
     throw new Error('Connector versioning is not supported in v1')
   }
 
-  const { runtime, installRoot } = createPluginRuntime(args)
-  return installIndexedPlugin({
+  const { runtime, installRoot } = createConnectorRuntime(args)
+  return installIndexedConnector({
     runtime,
-    name: pluginName,
+    name: connectorName,
     indexUrl: getFlag(args, 'index-url'),
     installRoot,
   })
 }
 
-async function handlePluginInstallCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  printOutput(await installPluginFromIndex(args, readPluginName(args)), asJson)
+async function handleConnectorInstallCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  printOutput(await installConnectorFromIndex(args, readConnectorName(args)), asJson)
 }
 
-async function handlePluginRemoveCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  const pluginId = readPluginName(args)
-  const { authStore, installRoot } = createPluginRuntime(args)
-  await rm(resolvePluginInstallPath(installRoot, pluginId), { recursive: true, force: true })
-  await authStore.clear(pluginId)
+async function handleConnectorRemoveCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  const connectorId = readConnectorName(args)
+  const { authStore, installRoot } = createConnectorRuntime(args)
+  await rm(resolveConnectorInstallPath(installRoot, connectorId), { recursive: true, force: true })
+  await authStore.clear(connectorId)
   printOutput({
-    pluginId,
+    connectorId,
     removed: true,
   }, asJson)
 }
 
-async function handlePluginConfigureCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  const { runtime, authStore } = createPluginRuntime(args)
-  const pluginId = readPluginName(args)
-  const plugin = runtime.getPlugin(pluginId)
-  if (plugin === null) {
-    throw new Error(`Unknown connector "${pluginId}"`)
+async function handleConnectorConfigureCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  const { runtime, authStore } = createConnectorRuntime(args)
+  const connectorId = readConnectorName(args)
+  const connector = runtime.getConnector(connectorId)
+  if (connector === null) {
+    throw new Error(`Unknown connector "${connectorId}"`)
   }
 
-  const configured = normalizeCliStoredAuth(plugin, parseJsonObjectFlag(args, 'auth-json'))
-  const stored = await authStore.set(pluginId, configured)
+  const configured = normalizeCliStoredAuth(connector, parseJsonObjectFlag(args, 'auth-json'))
+  const stored = await authStore.set(connectorId, configured)
   printOutput({
-    pluginId,
+    connectorId,
     updatedKeys: Object.keys(stored),
   }, asJson)
 }
 
-async function handlePluginShowConfigCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  const { runtime, authStore } = createPluginRuntime(args)
-  const pluginId = readPluginName(args)
-  const plugin = runtime.getPlugin(pluginId)
-  if (plugin === null) {
-    throw new Error(`Unknown connector "${pluginId}"`)
+async function handleConnectorShowConfigCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  const { runtime, authStore } = createConnectorRuntime(args)
+  const connectorId = readConnectorName(args)
+  const connector = runtime.getConnector(connectorId)
+  if (connector === null) {
+    throw new Error(`Unknown connector "${connectorId}"`)
   }
 
-  const stored = await authStore.get(pluginId)
+  const stored = await authStore.get(connectorId)
   printOutput({
-    pluginId,
-    values: redactStoredAuth(plugin, stored, parseBooleanFlag(args, 'reveal-secrets')),
+    connectorId,
+    values: redactStoredAuth(connector, stored, parseBooleanFlag(args, 'reveal-secrets')),
   }, asJson)
 }
 
-async function handlePluginClearConfigCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  const { authStore } = createPluginRuntime(args)
-  const pluginId = readPluginName(args)
-  await authStore.clear(pluginId)
+async function handleConnectorClearConfigCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  const { authStore } = createConnectorRuntime(args)
+  const connectorId = readConnectorName(args)
+  await authStore.clear(connectorId)
   printOutput({
-    pluginId,
+    connectorId,
     cleared: true,
   }, asJson)
 }
 
-async function handlePluginExecuteCommand({ args, asJson }: PluginCommandContext): Promise<void> {
-  const { runtime } = createPluginRuntime(args)
+async function handleConnectorExecuteCommand({ args, asJson }: ConnectorCommandContext): Promise<void> {
+  const { runtime } = createConnectorRuntime(args)
   const result = await runtime.executeAction({
-    pluginId: requiredFlag(args, 'plugin-id'),
+    connectorId: requiredFlag(args, 'connector-id'),
     actionId: requiredFlag(args, 'action-id'),
     auth: parseJsonObjectFlag(args, 'auth-json'),
     input: parseJsonObjectFlag(args, 'input-json'),
@@ -903,16 +903,16 @@ const runbooksCommandHandlers = new Map<string, RunbooksCommandHandler>([
   ['import', handleImportCommand],
 ])
 
-const pluginCommandHandlers = new Map<string, PluginCommandHandler>([
-  ['list', handlePluginListCommand],
-  ['info', handlePluginInfoCommand],
-  ['install', handlePluginInstallCommand],
-  ['update', handlePluginInstallCommand],
-  ['remove', handlePluginRemoveCommand],
-  ['configure', handlePluginConfigureCommand],
-  ['show-config', handlePluginShowConfigCommand],
-  ['clear-config', handlePluginClearConfigCommand],
-  ['execute', handlePluginExecuteCommand],
+const connectorCommandHandlers = new Map<string, ConnectorCommandHandler>([
+  ['list', handleConnectorListCommand],
+  ['info', handleConnectorInfoCommand],
+  ['install', handleConnectorInstallCommand],
+  ['update', handleConnectorInstallCommand],
+  ['remove', handleConnectorRemoveCommand],
+  ['configure', handleConnectorConfigureCommand],
+  ['show-config', handleConnectorShowConfigCommand],
+  ['clear-config', handleConnectorClearConfigCommand],
+  ['execute', handleConnectorExecuteCommand],
 ])
 
 function resolveCliCommand(args: ParsedArgs): ResolvedCliCommand | null {
@@ -923,8 +923,8 @@ function resolveCliCommand(args: ParsedArgs): ResolvedCliCommand | null {
     return null
   }
 
-  if (scope !== 'runbooks' && scope !== 'plugin') {
-    throw new Error(`Unsupported scope "${scope}". Available scopes: runbooks, plugin.`)
+  if (scope !== 'runbooks' && scope !== 'connector') {
+    throw new Error(`Unsupported scope "${scope}". Available scopes: runbooks, connector.`)
   }
 
   if (command === undefined || command === '') {
@@ -948,8 +948,8 @@ export async function runRunbooksCli(
   }
 
   const asJson = parseBooleanFlag(args, 'json')
-  if (resolvedCommand.scope === 'plugin') {
-    const handler = pluginCommandHandlers.get(resolvedCommand.command)
+  if (resolvedCommand.scope === 'connector') {
+    const handler = connectorCommandHandlers.get(resolvedCommand.command)
     if (handler === undefined) {
       throw new Error(`Unsupported connector command "${resolvedCommand.command}"`)
     }

@@ -27,7 +27,7 @@ const contextV2Schema = runbookWorkerContextSchema.extend({
   actions: z.array(
     actionSchema.extend({
       payload: actionSchema.shape.payload.extend({
-        pluginAuth: z.never().optional(),
+        connectorAuth: z.never().optional(),
       }),
     }),
   ),

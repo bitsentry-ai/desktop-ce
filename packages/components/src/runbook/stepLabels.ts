@@ -12,8 +12,8 @@ export function actionTypeLabel(t: TranslationFn, type: RunbookActionType): stri
       return t("common.incidentArtifactsRail.actionType.llm");
     case "http":
       return t("common.incidentArtifactsRail.actionType.http");
-    case "plugin":
-      return t("common.incidentArtifactsRail.actionType.plugin");
+    case "connector":
+      return t("common.incidentArtifactsRail.actionType.connector");
     case "external_source":
       return t("common.incidentArtifactsRail.actionType.external_source");
     case "telemetry_existing_entry":

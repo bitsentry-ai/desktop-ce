@@ -163,7 +163,7 @@ function visit(node: HastNode): void {
   for (const child of node.children ?? []) visit(child);
 }
 
-/** The rehype plugin: drops empty columns and marks overflow rows in every table. */
+/** The rehype connector: drops empty columns and marks overflow rows in every table. */
 export function rehypeCompactTables() {
   return (tree: HastNode): void => {
     visit(tree);
@@ -172,7 +172,7 @@ export function rehypeCompactTables() {
 
 const SHOWN_PROPERTIES = ["title", "alt", "ariaLabel"];
 
-/** The rehype plugin: marks hidden characters after parsing, so an entity such as `&#x202E;` cannot bring one back. */
+/** The rehype connector: marks hidden characters after parsing, so an entity such as `&#x202E;` cannot bring one back. */
 export function rehypeMarkHiddenCharacters() {
   return function markNode(node: HastNode): void {
     const { properties } = node;

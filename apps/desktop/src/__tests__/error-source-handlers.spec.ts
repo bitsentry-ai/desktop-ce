@@ -12,40 +12,40 @@ import type {
   ErrorSourceCredentialsStore,
 } from "@bitsentry-ce/core/features/error-sources/resolve-error-source-credentials";
 import {
-  DesktopPluginRuntimeService,
-  type DesktopPluginDataSourceRecord,
-  type DesktopPluginDescriptor,
-  type DesktopPluginExecutionRequest,
-  type DesktopPluginExecutionResult,
-  type DesktopPluginPersistedDataSourceSetup,
-} from "@bitsentry-ce/core/features/plugins";
+  DesktopConnectorRuntimeService,
+  type DesktopConnectorDataSourceRecord,
+  type DesktopConnectorDescriptor,
+  type DesktopConnectorExecutionRequest,
+  type DesktopConnectorExecutionResult,
+  type DesktopConnectorPersistedDataSourceSetup,
+} from "@bitsentry-ce/core/features/connectors";
 import { createProviderAction } from "./helpers/errorSourceFixtures";
 
-class TestPluginRuntimeService extends DesktopPluginRuntimeService {
+class TestConnectorRuntimeService extends DesktopConnectorRuntimeService {
   readonly executeActionMock =
     vi.fn<
       (
-        input: DesktopPluginExecutionRequest,
-      ) => Promise<DesktopPluginExecutionResult>
+        input: DesktopConnectorExecutionRequest,
+      ) => Promise<DesktopConnectorExecutionResult>
     >();
 
-  constructor(private readonly descriptors: DesktopPluginDescriptor[]) {
+  constructor(private readonly descriptors: DesktopConnectorDescriptor[]) {
     super();
   }
 
-  override listPlugins(): DesktopPluginDescriptor[] {
+  override listConnectors(): DesktopConnectorDescriptor[] {
     return this.descriptors;
   }
 
-  override getPlugin(pluginId: string): DesktopPluginDescriptor | null {
-    return this.descriptors.find((plugin) => plugin.id === pluginId) ?? null;
+  override getConnector(connectorId: string): DesktopConnectorDescriptor | null {
+    return this.descriptors.find((connector) => connector.id === connectorId) ?? null;
   }
 
   override resolveErrorSourceSetup(input: {
-    pluginId: string;
+    connectorId: string;
     setupValues: JsonInputObject;
-  }): Promise<DesktopPluginPersistedDataSourceSetup> {
-    if (input.pluginId !== "posthog") {
+  }): Promise<DesktopConnectorPersistedDataSourceSetup> {
+    if (input.connectorId !== "posthog") {
       return super.resolveErrorSourceSetup(input);
     }
 
@@ -53,10 +53,10 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   override buildErrorSourceAuth(input: {
-    pluginId: string;
-    source: DesktopPluginDataSourceRecord;
+    connectorId: string;
+    source: DesktopConnectorDataSourceRecord;
   }): Promise<JsonInputObject> {
-    if (input.pluginId !== "posthog") {
+    if (input.connectorId !== "posthog") {
       return super.buildErrorSourceAuth(input);
     }
 
@@ -66,10 +66,10 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   override buildErrorSourceProbeAuth(input: {
-    pluginId: string;
-    persistedSetup: DesktopPluginPersistedDataSourceSetup;
+    connectorId: string;
+    persistedSetup: DesktopConnectorPersistedDataSourceSetup;
   }): Promise<JsonInputObject> {
-    if (input.pluginId !== "posthog") {
+    if (input.connectorId !== "posthog") {
       return super.buildErrorSourceProbeAuth(input);
     }
 
@@ -82,8 +82,8 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   override executeAction(
-    input: DesktopPluginExecutionRequest,
-  ): Promise<DesktopPluginExecutionResult> {
+    input: DesktopConnectorExecutionRequest,
+  ): Promise<DesktopConnectorExecutionResult> {
     return this.executeActionMock(input);
   }
 }
@@ -109,7 +109,7 @@ function readStringArray(value: unknown): string[] {
 
 function buildPostHogPersistedSetup(
   setupValues: JsonInputObject,
-): DesktopPluginPersistedDataSourceSetup {
+): DesktopConnectorPersistedDataSourceSetup {
   const configuration: JsonObject = {};
   const baseUrl = readString(setupValues.baseUrl);
   const orgSlug = readString(setupValues.orgSlug);
@@ -163,12 +163,12 @@ const posthogOauthConfig: OAuthProviderConfig = {
   publicClient: true,
 };
 
-function createPostHogPluginDescriptor(): DesktopPluginDescriptor {
+function createPostHogConnectorDescriptor(): DesktopConnectorDescriptor {
   return {
     id: "posthog",
     name: "PostHog",
     version: "1.0.0",
-    description: "PostHog code plugin.",
+    description: "PostHog code connector.",
     type: "data_source",
     metadata: {
       dataSource: {
@@ -237,7 +237,7 @@ function createTestDb() {
     }),
     logLevelThreshold: "error",
     additionalMetadata: JSON.stringify({
-      pluginId: "posthog",
+      connectorId: "posthog",
     }),
     syncEnabled: true,
     autoDiagnosisEnabled: false,
@@ -284,7 +284,7 @@ function createTestDb() {
         key: "errorSources.oauth.state-1",
         value: JSON.stringify({
           sourceType: "posthog",
-          pluginId: "posthog",
+          connectorId: "posthog",
           codeVerifier: "verifier-1",
           createdAt: now,
         }),
@@ -333,10 +333,10 @@ describe("desktop error source handlers", () => {
     vi.useRealTimers();
   });
 
-  it("tests sources through matching code plugin actions", async () => {
+  it("tests sources through matching code connector actions", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockImplementation((input) => {
       if (input.auth?.accessToken !== "phx-token") {
@@ -344,7 +344,7 @@ describe("desktop error source handlers", () => {
       }
 
       return Promise.resolve({
-        pluginId: "posthog",
+        connectorId: "posthog",
         actionId: "query_issues",
         ok: true,
         status: 200,
@@ -358,7 +358,7 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
@@ -371,15 +371,15 @@ describe("desktop error source handlers", () => {
     });
   });
 
-  it("rejects failed organization-only plugin connection tests", async () => {
-    const runtime = new TestPluginRuntimeService([
+  it("rejects failed organization-only connector connection tests", async () => {
+    const runtime = new TestConnectorRuntimeService([
       {
-        ...createPostHogPluginDescriptor(),
+        ...createPostHogConnectorDescriptor(),
         actions: [createProviderAction("list_organizations")],
       },
     ]);
     runtime.executeActionMock.mockResolvedValue({
-      pluginId: "posthog",
+      connectorId: "posthog",
       actionId: "list_organizations",
       ok: false,
       status: 401,
@@ -389,7 +389,7 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
@@ -397,9 +397,9 @@ describe("desktop error source handlers", () => {
     ).rejects.toThrow("PostHog organizations unavailable.");
   });
 
-  it("probes connections through matching code plugin actions", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+  it("probes connections through matching code connector actions", async () => {
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockImplementation((input) => {
       if (
@@ -410,7 +410,7 @@ describe("desktop error source handlers", () => {
       }
       if (input.actionId === "list_organizations") {
         return Promise.resolve({
-          pluginId: input.pluginId,
+          connectorId: input.connectorId,
           actionId: input.actionId,
           ok: true,
           status: 200,
@@ -423,7 +423,7 @@ describe("desktop error source handlers", () => {
       }
 
       return Promise.resolve({
-        pluginId: input.pluginId,
+        connectorId: input.connectorId,
         actionId: input.actionId,
         ok: true,
         status: 200,
@@ -440,12 +440,12 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
       handlers["errorSources:probeConnection"]?.({
-        pluginId: "posthog",
+        connectorId: "posthog",
         sourceType: "posthog",
         setupValues: {
           authToken: "phx-token",
@@ -465,12 +465,12 @@ describe("desktop error source handlers", () => {
     });
   });
 
-  it("rejects failed plugin organization probe results", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+  it("rejects failed connector organization probe results", async () => {
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockResolvedValue({
-      pluginId: "posthog",
+      connectorId: "posthog",
       actionId: "list_organizations",
       ok: false,
       status: 401,
@@ -480,12 +480,12 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
       handlers["errorSources:probeConnection"]?.({
-        pluginId: "posthog",
+        connectorId: "posthog",
         sourceType: "posthog",
         setupValues: {
           authToken: "phx-token",
@@ -494,14 +494,14 @@ describe("desktop error source handlers", () => {
     ).rejects.toThrow("Invalid PostHog token.");
   });
 
-  it("rejects failed plugin project probe results", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+  it("rejects failed connector project probe results", async () => {
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockImplementation((input) => {
       if (input.actionId === "list_organizations") {
         return Promise.resolve({
-          pluginId: input.pluginId,
+          connectorId: input.connectorId,
           actionId: input.actionId,
           ok: true,
           status: 200,
@@ -511,7 +511,7 @@ describe("desktop error source handlers", () => {
       }
 
       return Promise.resolve({
-        pluginId: input.pluginId,
+        connectorId: input.connectorId,
         actionId: input.actionId,
         ok: false,
         status: 500,
@@ -522,12 +522,12 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
       handlers["errorSources:probeConnection"]?.({
-        pluginId: "posthog",
+        connectorId: "posthog",
         sourceType: "posthog",
         setupValues: {
           authToken: "phx-token",
@@ -536,22 +536,22 @@ describe("desktop error source handlers", () => {
     ).rejects.toThrow("PostHog projects unavailable.");
   });
 
-  it("creates sources through matching code plugin metadata", async () => {
+  it("creates sources through matching code connector metadata", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const { db, rows } = createTestDb();
     rows.clear();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
       handlers["errorSources:create"]?.({
-        pluginId: "posthog",
+        connectorId: "posthog",
         sourceType: "posthog",
         name: "Production PostHog",
         setupValues: {
@@ -564,7 +564,7 @@ describe("desktop error source handlers", () => {
         autoDiagnosisEnabled: true,
       }),
     ).resolves.toMatchObject({
-      pluginId: "posthog",
+      connectorId: "posthog",
       sourceType: "posthog",
       name: "Production PostHog",
       syncEnabled: false,
@@ -591,20 +591,20 @@ describe("desktop error source handlers", () => {
   });
 
   it("stores created source tokens outside the SQLite row", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const { db, rows } = createTestDb();
     const { credentials, store } = createCredentialsStore();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
       credentialsStore: store,
     });
 
     await handlers["errorSources:create"]?.({
-      pluginId: "posthog",
+      connectorId: "posthog",
       sourceType: "posthog",
       name: "Protected PostHog",
       setupValues: { authToken: "phx-token", baseUrl: undefined },
@@ -617,16 +617,16 @@ describe("desktop error source handlers", () => {
     ]);
   });
 
-  it("updates sources through matching code plugin metadata", async () => {
+  it("updates sources through matching code connector metadata", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const { db, rows } = createTestDb();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
@@ -638,7 +638,7 @@ describe("desktop error source handlers", () => {
         },
       }),
     ).resolves.toMatchObject({
-      pluginId: "posthog",
+      connectorId: "posthog",
       sourceType: "posthog",
       configuration: {
         baseUrl: "https://self-hosted.posthog.internal",
@@ -654,8 +654,8 @@ describe("desktop error source handlers", () => {
   });
 
   it("clears stale OAuth refresh fields when setup replaces the access token", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const { db, rows } = createTestDb();
     rows.set("source-1", {
@@ -667,7 +667,7 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
@@ -690,8 +690,8 @@ describe("desktop error source handlers", () => {
   });
 
   it("stores refresh-only setup in encrypted storage without persisting the token in SQLite", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const { db, rows } = createTestDb();
     const { credentials, store } = createCredentialsStore({
@@ -703,7 +703,7 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
       credentialsStore: store,
     });
 
@@ -726,15 +726,15 @@ describe("desktop error source handlers", () => {
     expect(JSON.stringify(rows.get("source-1"))).not.toContain("new-refresh-token");
   });
 
-  it("clears stale plugin setup configuration fields on update", async () => {
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+  it("clears stale connector setup configuration fields on update", async () => {
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const { db, rows } = createTestDb();
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
@@ -755,10 +755,10 @@ describe("desktop error source handlers", () => {
     });
   });
 
-  it("completes OAuth for sources through matching code plugin metadata", async () => {
+  it("completes OAuth for sources through matching code connector metadata", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockImplementation((request) => {
       if (
@@ -769,7 +769,7 @@ describe("desktop error source handlers", () => {
       }
 
       return Promise.resolve({
-        pluginId: "posthog",
+        connectorId: "posthog",
         actionId: "exchange_code_for_token",
         ok: true,
         status: 200,
@@ -785,12 +785,12 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
       handlers["errorSources:completeOAuth"]?.({
-        pluginId: "posthog",
+        connectorId: "posthog",
         sourceType: "posthog",
         code: "code-1",
         state: "state-1",
@@ -803,7 +803,7 @@ describe("desktop error source handlers", () => {
       }),
     ).resolves.toMatchObject({
       source: {
-        pluginId: "posthog",
+        connectorId: "posthog",
         sourceType: "posthog",
         name: "OAuth PostHog",
         configuration: {
@@ -831,11 +831,11 @@ describe("desktop error source handlers", () => {
 
   it("keeps the OAuth client secret out of SQLite", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockResolvedValue({
-      pluginId: "posthog",
+      connectorId: "posthog",
       actionId: "exchange_code_for_token",
       ok: true,
       status: 200,
@@ -846,12 +846,12 @@ describe("desktop error source handlers", () => {
     const { credentials, store } = createCredentialsStore();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: createDesktopOauthManagerBindings().OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
       credentialsStore: store,
     });
 
     await handlers["errorSources:completeOAuth"]?.({
-      pluginId: "posthog",
+      connectorId: "posthog",
       sourceType: "posthog",
       code: "code-1",
       state: "state-1",
@@ -886,14 +886,14 @@ describe("desktop error source handlers", () => {
     expect(credentials.get(String(row?.id))?.clientSecret).toBe("rotated-secret");
   });
 
-  it("persists custom plugin-owned configuration fields declared in setup metadata", async () => {
+  it("persists custom connector-owned configuration fields declared in setup metadata", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
+    const runtime = new TestConnectorRuntimeService([
       {
         id: "vendor-wazuh",
         name: "Vendor Wazuh",
         version: "1.0.0",
-        description: "Custom Wazuh-flavored plugin",
+        description: "Custom Wazuh-flavored connector",
         type: "data_source",
         metadata: {
           dataSource: {
@@ -911,18 +911,18 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(
       handlers["errorSources:create"]?.({
-        pluginId: "vendor-wazuh",
+        connectorId: "vendor-wazuh",
         sourceType: "wazuh",
         name: "Tenant Wazuh",
         setupValues: { authToken: "wazuh-token", tenantCode: "blue-team" },
       }),
     ).resolves.toMatchObject({
-      pluginId: "vendor-wazuh",
+      connectorId: "vendor-wazuh",
       sourceType: "wazuh",
       name: "Tenant Wazuh",
       configuration: { tenantCode: "blue-team" },
@@ -931,12 +931,12 @@ describe("desktop error source handlers", () => {
 
   it("tests alert-search sources without requiring a saved source token", async () => {
     vi.useFakeTimers();
-    const runtime = new TestPluginRuntimeService([
+    const runtime = new TestConnectorRuntimeService([
       {
         id: "wazuh",
         name: "Wazuh",
         version: "1.0.0",
-        description: "Wazuh plugin",
+        description: "Wazuh connector",
         type: "data_source",
         metadata: { dataSource: { sourceType: "wazuh", setupFields: [] } },
         auth: { fields: [] },
@@ -944,7 +944,7 @@ describe("desktop error source handlers", () => {
       },
     ]);
     runtime.executeActionMock.mockResolvedValue({
-      pluginId: "wazuh",
+      connectorId: "wazuh",
       actionId: "search_alerts",
       ok: true,
       status: 200,
@@ -962,7 +962,7 @@ describe("desktop error source handlers", () => {
       grantedScopes: "[]",
       configuration: JSON.stringify({ baseUrl: "https://wazuh.example.com:9200/", indexPatterns: ["wazuh-alerts-*"] }),
       logLevelThreshold: "error",
-      additionalMetadata: JSON.stringify({ pluginId: "wazuh" }),
+      additionalMetadata: JSON.stringify({ connectorId: "wazuh" }),
       syncEnabled: true,
       autoDiagnosisEnabled: false,
       lastSyncAt: null,
@@ -974,7 +974,7 @@ describe("desktop error source handlers", () => {
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(handlers["errorSources:testConnection"]?.({ id: "source-wazuh" })).resolves.toEqual({
@@ -985,13 +985,13 @@ describe("desktop error source handlers", () => {
     });
   });
 
-  it("returns a clean disconnected result when plugin auth is still incomplete", async () => {
-    const runtime = new TestPluginRuntimeService([createPostHogPluginDescriptor()]);
+  it("returns a clean disconnected result when connector auth is still incomplete", async () => {
+    const runtime = new TestConnectorRuntimeService([createPostHogConnectorDescriptor()]);
     runtime.executeActionMock.mockRejectedValue(new Error("accessToken is required"));
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(createDb(), {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(handlers["errorSources:testConnection"]?.({ id: "source-1" })).resolves.toEqual({
@@ -1003,41 +1003,41 @@ describe("desktop error source handlers", () => {
   });
 
   it.each([
-    { handler: "errorSources:testConnection", plugin: "posthog", input: { id: "source-1" } },
+    { handler: "errorSources:testConnection", connector: "posthog", input: { id: "source-1" } },
     {
       handler: "errorSources:probeConnection",
-      plugin: "posthog",
-      input: { pluginId: "posthog", sourceType: "posthog", setupValues: { accessToken: "phx-token" } },
+      connector: "posthog",
+      input: { connectorId: "posthog", sourceType: "posthog", setupValues: { accessToken: "phx-token" } },
     },
     {
       handler: "errorSources:create",
-      plugin: "github",
+      connector: "github",
       input: {
-        pluginId: "github",
+        connectorId: "github",
         sourceType: "github",
         name: "GitHub Issues",
         setupValues: { accessToken: "gh-token" },
         configuration: { defaultQuery: "is:issue is:open" },
       },
     },
-    { handler: "errorSources:update", plugin: "posthog", input: { id: "source-1", setupValues: { projectIds: ["999"] } } },
+    { handler: "errorSources:update", connector: "posthog", input: { id: "source-1", setupValues: { projectIds: ["999"] } } },
     {
       handler: "errorSources:completeOAuth",
-      plugin: "posthog",
-      input: { pluginId: "posthog", sourceType: "posthog", code: "code-1", state: "state-1" },
+      connector: "posthog",
+      input: { connectorId: "posthog", sourceType: "posthog", code: "code-1", state: "state-1" },
     },
-  ] as const)("rejects $handler without a matching code plugin", async ({ handler, plugin, input }) => {
-    const runtime = new TestPluginRuntimeService([]);
+  ] as const)("rejects $handler without a matching code connector", async ({ handler, connector, input }) => {
+    const runtime = new TestConnectorRuntimeService([]);
     const { db, rows } = createTestDb();
     const before = [...rows];
     const oauthBindings = createDesktopOauthManagerBindings();
     const handlers = createDesktopErrorSourcesHandlers(db, {
       OauthManagerService: oauthBindings.OauthManagerService,
-      pluginRuntime: runtime,
+      connectorRuntime: runtime,
     });
 
     await expect(handlers[handler]?.(input as never)).rejects.toThrow(
-      `Error source connector "${plugin}" does not match source type ${plugin}`,
+      `Error source connector "${connector}" does not match source type ${connector}`,
     );
     expect([...rows]).toEqual(before);
   });

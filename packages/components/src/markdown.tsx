@@ -33,7 +33,7 @@ export interface MarkdownContentProps {
   renderJsonBlock?: JsonBlockRenderer;
   /** The text is still streaming: completed blocks are parsed once and only the live tail re-parses. */
   streaming?: boolean;
-  /** Marks hidden and direction-changing characters, for text that a runbook step or a plugin returned. */
+  /** Marks hidden and direction-changing characters, for text that a runbook step or a connector returned. */
   markHidden?: boolean;
 }
 

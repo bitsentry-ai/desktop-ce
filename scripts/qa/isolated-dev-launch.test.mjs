@@ -335,7 +335,7 @@ test('a successful driver exits zero and both groups are stopped', async () => {
   assert.equal(processGroupAlive(app.pid), false);
 });
 
-/** A fake checkout whose apps/desktop is `packageName`, with the plugin SDK build at each of `sdkDists`. */
+/** A fake checkout whose apps/desktop is `packageName`, with the connector SDK build at each of `sdkDists`. */
 function fakeCheckout(name, packageName, sdkDists) {
   const repo = path.join(sandbox, name);
   mkdirSync(path.join(repo, 'apps', 'desktop'), { recursive: true });
@@ -345,8 +345,8 @@ function fakeCheckout(name, packageName, sdkDists) {
   for (const dist of sdkDists) mkdirSync(path.join(repo, ...dist), { recursive: true });
   return repo;
 }
-const ceSdk = ['packages', 'plugin-sdk', 'dist'];
-const proSdk = ['apps', 'desktop-ce', 'packages', 'plugin-sdk', 'dist'];
+const ceSdk = ['packages', 'connector-sdk', 'dist'];
+const proSdk = ['apps', 'desktop-ce', 'packages', 'connector-sdk', 'dist'];
 
 test('the target defaults to ce and only ce or pro is accepted', () => {
   const scriptCheckout = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
@@ -360,7 +360,7 @@ test('the target defaults to ce and only ce or pro is accepted', () => {
   assert.throws(() => resolveTarget('toString', sandbox), /unknown --target toString/);
 });
 
-test('ce resolves the desktop-ce checkout app and its own plugin SDK build', () => {
+test('ce resolves the desktop-ce checkout app and its own connector SDK build', () => {
   const repo = fakeCheckout('ce-checkout', '@bitsentry-ce/desktop', [ceSdk]);
   assert.deepEqual(resolveTarget('ce', repo), {
     desktopDir: path.join(repo, 'apps', 'desktop'),
@@ -368,7 +368,7 @@ test('ce resolves the desktop-ce checkout app and its own plugin SDK build', () 
   });
 });
 
-test('pro resolves the monorepo app and the plugin SDK build inside the desktop-ce submodule', () => {
+test('pro resolves the monorepo app and the connector SDK build inside the desktop-ce submodule', () => {
   const repo = fakeCheckout('monorepo-checkout', '@bitsentry/desktop', [proSdk]);
   assert.deepEqual(resolveTarget('pro', repo), {
     desktopDir: path.join(repo, 'apps', 'desktop'),
@@ -393,16 +393,16 @@ test('a missing or unreadable app manifest is refused', () => {
   assert.throws(() => resolveTarget('ce', broken), /cannot read .*package\.json/);
 });
 
-test('each target needs its own plugin SDK build, not the other layout', () => {
+test('each target needs its own connector SDK build, not the other layout', () => {
   const proWithCeLayout = fakeCheckout('pro-ce-layout', '@bitsentry/desktop', [ceSdk]);
   assert.throws(
     () => resolveTarget('pro', proWithCeLayout),
-    /apps\/desktop-ce\/packages\/plugin-sdk\/dist is missing; run `pnpm --dir apps\/desktop-ce --filter @bitsentry\/plugin-sdk build`/,
+    /apps\/desktop-ce\/packages\/connector-sdk\/dist is missing; run `pnpm --dir apps\/desktop-ce --filter @bitsentry\/connector-sdk build`/,
   );
   const ceWithProLayout = fakeCheckout('ce-pro-layout', '@bitsentry-ce/desktop', [proSdk]);
   assert.throws(
     () => resolveTarget('ce', ceWithProLayout),
-    /^Error: packages\/plugin-sdk\/dist is missing; run `pnpm --filter @bitsentry\/plugin-sdk build`/,
+    /^Error: packages\/connector-sdk\/dist is missing; run `pnpm --filter @bitsentry\/connector-sdk build`/,
   );
 });
 
@@ -802,7 +802,7 @@ function writeFakeApp() {
   const root = path.join(sandbox, 'e2e');
   const repo = path.join(root, 'repo');
   mkdirSync(path.join(repo, 'apps', 'desktop'), { recursive: true });
-  mkdirSync(path.join(repo, 'packages', 'plugin-sdk', 'dist'), { recursive: true });
+  mkdirSync(path.join(repo, 'packages', 'connector-sdk', 'dist'), { recursive: true });
   mkdirSync(path.join(root, 'home', '.config'), { recursive: true });
   mkdirSync(path.join(root, 'tmp'), { recursive: true });
   const dev = path.join(root, 'fake-dev.cjs');

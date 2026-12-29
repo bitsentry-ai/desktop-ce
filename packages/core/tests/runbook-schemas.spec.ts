@@ -213,13 +213,13 @@ it("exports secure globals and source credentials only as redacted stubs", () =>
             },
             {
               id: "action-2",
-              type: "plugin",
+              type: "connector",
               title: "List GitHub issues",
-              pluginId: "github",
-              pluginActionId: "list_issues",
-              pluginInput:
+              connectorId: "github",
+              connectorActionId: "list_issues",
+              connectorInput:
                 "{\"owner\":\"bitsentry-ai\",\"repo\":\"monorepo\",\"limit\":10}",
-              pluginAuth: "{\"token\":\"${globals.github_token}\"}",
+              connectorAuth: "{\"token\":\"${globals.github_token}\"}",
             },
           ],
         },
@@ -256,7 +256,7 @@ it("exports secure globals and source credentials only as redacted stubs", () =>
   ).toBe(true);
 });
 
-it("drops plugin auth from exported context but keeps it for the worker execution context", () => {
+it("drops connector auth from exported context but keeps it for the worker execution context", () => {
   const exportedContextResult = exportRunbookContextOutputSchema.safeParse({
     format: "bitsentry.runbook.context",
     version: 1,
@@ -274,7 +274,7 @@ it("drops plugin auth from exported context but keeps it for the worker executio
         shell: 1,
         llm: 0,
         http: 0,
-        plugin: 1,
+        connector: 1,
         external_source: 0,
         telemetry_existing_entry: 0,
         data_source_query: 0,
@@ -310,14 +310,14 @@ it("drops plugin auth from exported context but keeps it for the worker executio
       {
         id: "action-2",
         order: 2,
-        type: "plugin",
+        type: "connector",
         title: "List GitHub issues",
         payload: {
-          pluginId: "github",
-          pluginActionId: "list_issues",
-          pluginInput:
+          connectorId: "github",
+          connectorActionId: "list_issues",
+          connectorInput:
             "{\"owner\":\"bitsentry-ai\",\"repo\":\"monorepo\",\"limit\":5}",
-          pluginAuth: "{\"token\":\"${globals.github_token}\"}",
+          connectorAuth: "{\"token\":\"${globals.github_token}\"}",
         },
       },
     ],
@@ -325,16 +325,16 @@ it("drops plugin auth from exported context but keeps it for the worker executio
 
   expect(
     exportedContextResult.success,
-    "runbook context export schema should accept plugin metadata",
+    "runbook context export schema should accept connector metadata",
   ).toBe(true);
   expect(
     exportedContextResult.success &&
       exportedContextResult.data !== null &&
       !Object.prototype.hasOwnProperty.call(
         exportedContextResult.data.actions[1].payload,
-        "pluginAuth",
+        "connectorAuth",
       ),
-    "runbook context export schema should drop plugin auth",
+    "runbook context export schema should drop connector auth",
   ).toBe(true);
 
   expect(
@@ -384,7 +384,7 @@ it("drops plugin auth from exported context but keeps it for the worker executio
             shell: 1,
             llm: 0,
             http: 0,
-            plugin: 1,
+            connector: 1,
             external_source: 0,
             telemetry_existing_entry: 0,
             data_source_query: 0,
@@ -406,14 +406,14 @@ it("drops plugin auth from exported context but keeps it for the worker executio
           {
             id: "action-2",
             order: 2,
-            type: "plugin",
+            type: "connector",
             title: "List GitHub issues",
             payload: {
-              pluginId: "github",
-              pluginActionId: "list_issues",
-              pluginInput:
+              connectorId: "github",
+              connectorActionId: "list_issues",
+              connectorInput:
                 "{\"owner\":\"bitsentry-ai\",\"repo\":\"monorepo\",\"limit\":5}",
-              pluginAuth: "{\"token\":\"${globals.github_token}\"}",
+              connectorAuth: "{\"token\":\"${globals.github_token}\"}",
             },
           },
         ],
@@ -436,14 +436,14 @@ it("drops plugin auth from exported context but keeps it for the worker executio
   ).toBe(true);
   expect(
     workerContextResult.success &&
-      workerContextResult.data.context.actions[1].payload.pluginId === "github" &&
-      workerContextResult.data.context.actions[1].payload.pluginActionId ===
+      workerContextResult.data.context.actions[1].payload.connectorId === "github" &&
+      workerContextResult.data.context.actions[1].payload.connectorActionId ===
         "list_issues" &&
-      workerContextResult.data.context.actions[1].payload.pluginInput !==
+      workerContextResult.data.context.actions[1].payload.connectorInput !==
         undefined &&
-      workerContextResult.data.context.actions[1].payload.pluginAuth !==
+      workerContextResult.data.context.actions[1].payload.connectorAuth !==
         undefined,
-    "worker execution context schema should retain all plugin fields",
+    "worker execution context schema should retain all connector fields",
   ).toBe(true);
 });
 
@@ -474,11 +474,11 @@ it("validates runbook import and export inputs and helpers", () => {
               },
               {
                 id: "action-2",
-                type: "plugin",
-                title: "Import plugin action",
-                pluginId: "github",
-                pluginActionId: "list_issues",
-                pluginInput:
+                type: "connector",
+                title: "Import connector action",
+                connectorId: "github",
+                connectorActionId: "list_issues",
+                connectorInput:
                   "{\"owner\":\"bitsentry-ai\",\"repo\":\"monorepo\"}",
               },
             ],
@@ -514,23 +514,23 @@ it("validates runbook import and export inputs and helpers", () => {
     "global reference helper should detect references in URLs and headers",
   ).toBe(true);
 
-  const pluginGlobalRefs = collectRunbookGlobalReferences({
+  const connectorGlobalRefs = collectRunbookGlobalReferences({
     actions: [
       {
-        type: "plugin",
+        type: "connector",
         title: "Query GitHub issues",
-        pluginId: "github",
-        pluginActionId: "list_issues",
-        pluginInput:
+        connectorId: "github",
+        connectorActionId: "list_issues",
+        connectorInput:
           "{\"owner\":\"bitsentry-ai\",\"repo\":\"monorepo\",\"limit\":\"${globals.issue_limit}\"}",
-        pluginAuth: "{\"token\":\"${globals.github_token}\"}",
+        connectorAuth: "{\"token\":\"${globals.github_token}\"}",
       },
     ],
   });
   expect(
-    JSON.stringify(pluginGlobalRefs) ===
+    JSON.stringify(connectorGlobalRefs) ===
       JSON.stringify(["github_token", "issue_limit"]),
-    "global reference helper should detect references in plugin auth and input payloads",
+    "global reference helper should detect references in connector auth and input payloads",
   ).toBe(true);
 
   const duplicateActionId = findDuplicateRunbookActionId({

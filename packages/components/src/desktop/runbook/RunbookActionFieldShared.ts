@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from "react";
 
 import type {
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookActionRecord,
   RunbookHttpHeader,
   RunbookHttpMethod,
@@ -51,10 +51,10 @@ export type RunbookActionTypeFieldsProps = {
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourcesLoading: boolean;
-  pluginDescriptors: PluginDescriptor[];
-  pluginsLoading: boolean;
+  connectorDescriptors: ConnectorDescriptor[];
+  connectorsLoading: boolean;
   /** Set by a host that knows the run ignores the step's own credentials: shown in place of the credential fields. */
-  pluginCredentialLine?: ReactNode;
+  connectorCredentialLine?: ReactNode;
   isMissingErrorSource: boolean;
   sourceHelpClass: string;
   sourceHelpText: string;

@@ -3,8 +3,8 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import RunbookProposalArtifact, { RunbookProposalListItem } from "@bitsentry-ce/components/investigation/RunbookProposalArtifact";
-import { AttentionRow, DeliveryItemCard } from "@bitsentry-ce/components/investigation/IntegrationArtifactCards";
-import { IntegrationDeliveriesView, type IntegrationDelivery } from "@bitsentry-ce/components/investigation/IntegrationDeliveriesView";
+import { AttentionRow, DeliveryItemCard } from "@bitsentry-ce/components/investigation/ConnectorArtifactCards";
+import { ConnectorDeliveriesView, type ConnectorDelivery } from "@bitsentry-ce/components/investigation/ConnectorDeliveriesView";
 import { KnowledgeExecutionPanel } from "@bitsentry-ce/components/investigation/KnowledgeExecutionPanel";
 import { RunbookRunApproval } from "@bitsentry-ce/components/investigation/incidents/RunbookRunApproval";
 import type {
@@ -125,7 +125,7 @@ describe("hidden characters on approval screens", () => {
   });
 
   it("marks them in ticket deliveries and sends the stored ids", async () => {
-    const held: IntegrationDelivery = {
+    const held: ConnectorDelivery = {
       id: "delivery\u200B-1",
       eventId: "ev\u202Et-1",
       channel: "itop:create",
@@ -157,7 +157,7 @@ describe("hidden characters on approval screens", () => {
     const shared = { threadId: "thread-1", disabled: false, service, onRefresh: () => Promise.resolve() };
     show(
       <>
-        <IntegrationDeliveriesView {...shared} rows={[held, uncertain]} failed={false} />
+        <ConnectorDeliveriesView {...shared} rows={[held, uncertain]} failed={false} />
         <DeliveryItemCard {...shared} row={finished} open onToggle={() => undefined} />
       </>,
       { agent: createAgentServicePort({}) },

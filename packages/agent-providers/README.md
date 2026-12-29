@@ -14,7 +14,7 @@ Standalone, **Effect-free** TypeScript engine for driving local coding-agent CLI
 - **OpenCode 1.x & 2.x Provider (`@bitsentry-ce/agent-providers/opencode`)**
   - Zero-dependency `OpenCode2HttpClient` talking directly over HTTP + SSE (`/api/info`, `/api/event`, `/api/session`, `/api/session/:id/prompt` with `delivery: 'steer'`, `/api/session/:id/interrupt`, `/api/session/:id/permission/:reqId/reply`) with automatic CLI fallback, SQLite lock startup retry, and major-version caching.
 - **Antigravity ACP Provider (`@bitsentry-ce/agent-providers/antigravity`)**
-  - Runs `agy acp` on `AcpSessionRuntime` with a throwaway `--gemini-dir` per run, so the user's saved permission rules, hooks, plugins and MCP servers never apply to a BitSentry turn. Host MCP calls are matched on `call_mcp_tool`'s `rawInput.ServerName` and `ToolName`, a model that cannot be applied stops the turn, and probes read only the exit status of `agy login --status`.
+  - Runs `agy acp` on `AcpSessionRuntime` with a throwaway `--gemini-dir` per run, so the user's saved permission rules, hooks, connectors and MCP servers never apply to a BitSentry turn. Host MCP calls are matched on `call_mcp_tool`'s `rawInput.ServerName` and `ToolName`, a model that cannot be applied stops the turn, and probes read only the exit status of `agy login --status`.
 - **Fingerprinted Binary Probe Cache (`@bitsentry-ce/agent-providers/probe`)**
   - `BinaryProbeCache` keyed on binary path + `stat` fingerprint (`size`, `mtimeMs`, `ino`) with launcher-shim TTLs (`volta`, `mise`, `asdf`, `aqua`, `.cmd`), single-flight deduplication, `MISE_OFFLINE=1` for background probes, and Codex CLI version compatibility checks.
 

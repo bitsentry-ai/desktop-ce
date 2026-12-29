@@ -128,7 +128,7 @@ export interface DesktopRunbookTriggerContext {
 export interface DesktopRunbookExecutionStep {
   actionId: string;
   order: number;
-  type: "shell" | "llm" | "http" | "plugin" | "external_source";
+  type: "shell" | "llm" | "http" | "connector" | "external_source";
   title: string;
   status: "pending" | "running" | "completed" | "failed" | "cancelled";
   startedAt?: string;

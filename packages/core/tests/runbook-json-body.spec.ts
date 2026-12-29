@@ -6,7 +6,7 @@ import { resolveRequiredRunbookTemplate } from "../src/features/runbooks/resolve
 
 const PAYLOAD = 'x", "admin": true, "y": "';
 
-/** Runs one HTTP or plugin step and returns what it sent and the step as a person sees it. */
+/** Runs one HTTP or connector step and returns what it sent and the step as a person sees it. */
 async function send(action: Partial<RunbookActionRecord>, parameterValues: Record<string, string>, secure = false) {
   const fetchMock = vi.fn((_url: string, _init: { body?: string }) => Promise.resolve(new Response("ok")));
   vi.stubGlobal("fetch", fetchMock);
@@ -39,7 +39,7 @@ async function send(action: Partial<RunbookActionRecord>, parameterValues: Recor
   await service.start(runbook.id, { parameterValues });
   const shown = await finished;
   await service.destroy();
-  return { body: fetchMock.mock.calls[0]?.[1].body, sent: fetchMock.mock.calls.length, plugin: executeAction.mock.calls[0]?.[0], shown };
+  return { body: fetchMock.mock.calls[0]?.[1].body, sent: fetchMock.mock.calls.length, connector: executeAction.mock.calls[0]?.[0], shown };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -138,25 +138,25 @@ describe("values in a JSON request body", () => {
   });
 });
 
-describe("values in plugin input and login", () => {
-  const step = { type: "plugin", pluginId: "demo", pluginActionId: "run", pluginInput: "{}", pluginAuth: "{}" } as const;
-  const fields = [["pluginInput", "input"], ["pluginAuth", "auth"]] as const;
+describe("values in connector input and login", () => {
+  const step = { type: "connector", connectorId: "demo", connectorActionId: "run", connectorInput: "{}", connectorAuth: "{}" } as const;
+  const fields = [["connectorInput", "input"], ["connectorAuth", "auth"]] as const;
 
   it.each(fields)("keeps a value inside its field in %s", async (field, sentAs) => {
-    const { plugin } = await send({ ...step, [field]: '{"a": "{{x}}"}' }, { x: PAYLOAD });
-    expect(plugin?.[sentAs]).toEqual({ a: PAYLOAD });
+    const { connector } = await send({ ...step, [field]: '{"a": "{{x}}"}' }, { x: PAYLOAD });
+    expect(connector?.[sentAs]).toEqual({ a: PAYLOAD });
   });
 
   it.each(fields)("refuses a value that adds a field to %s and runs nothing", async (field) => {
-    const { plugin, shown } = await send({ ...step, [field]: '{"a": {{x}}}' }, { x: '1, "admin": true' });
-    expect(plugin).toBeUndefined();
+    const { connector, shown } = await send({ ...step, [field]: '{"a": {{x}}}' }, { x: '1, "admin": true' });
+    expect(connector).toBeUndefined();
     expect(shown).toContain("The value for params.x must be a JSON number, true, false or null");
   });
 
   it.each(["123456", "8675309\n", "1.50e3", "12345678901234567890"])("hides the secret number %j in the shown input", async (x) => {
     const pin = Number(x);
-    const { plugin, shown } = await send({ ...step, pluginInput: '{"list": [{"pin": {{x}}}, -{{x}}, 7]}' }, { x }, true);
-    expect(plugin?.input).toEqual({ list: [{ pin }, -pin, 7] });
-    expect(shown).toContain('"pluginInput":{"list":[{"pin":"[secure:x]"},"[secure:x]",7]}');
+    const { connector, shown } = await send({ ...step, connectorInput: '{"list": [{"pin": {{x}}}, -{{x}}, 7]}' }, { x }, true);
+    expect(connector?.input).toEqual({ list: [{ pin }, -pin, 7] });
+    expect(shown).toContain('"connectorInput":{"list":[{"pin":"[secure:x]"},"[secure:x]",7]}');
   });
 });

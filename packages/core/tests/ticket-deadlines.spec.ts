@@ -1,8 +1,8 @@
 import type { JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
-import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
-import { extractIntegrationResources } from '../src/features/plugins/integration-resources'
-import { ticketDeadlineStatus } from '../src/features/plugins/ticket-deadlines'
+import { itopTicketMappingSchema } from '../src/features/connectors/itop-ticket-mapping'
+import { extractConnectorResources } from '../src/features/connectors/connector-resources'
+import { ticketDeadlineStatus } from '../src/features/connectors/ticket-deadlines'
 
 const base = {
   className: 'UserRequest',
@@ -16,13 +16,13 @@ const deadlines = {
   l2: { startField: 'assignment_date', metStates: ['pending', 'resolved', 'closed'], targets: { '1': 15, '2': 30 } },
 }
 const connection = {
-  id: '11111111-1111-4111-8111-111111111111', name: 'Itop', pluginId: 'itop' as const, target: 'https://itop.example',
+  id: '11111111-1111-4111-8111-111111111111', name: 'Itop', connectorId: 'itop' as const, target: 'https://itop.example',
   ticketMapping: itopTicketMappingSchema.parse({ ...base, deadlines }),
 }
 
 /** The card a read of this iTop ticket leaves behind. iTop times are Jakarta wall-clock time (UTC+7). */
-function card(fields: JsonObject, ticketConnection: Pick<typeof connection, 'id' | 'name' | 'pluginId' | 'target' | 'ticketMapping'> = connection) {
-  const [row] = extractIntegrationResources('thread', ticketConnection, { objects: { 'UserRequest::7': { class: 'UserRequest', key: '7', fields: { ref: 'R-7', title: 'VPN down', ...fields } } } })
+function card(fields: JsonObject, ticketConnection: Pick<typeof connection, 'id' | 'name' | 'connectorId' | 'target' | 'ticketMapping'> = connection) {
+  const [row] = extractConnectorResources('thread', ticketConnection, { objects: { 'UserRequest::7': { class: 'UserRequest', key: '7', fields: { ref: 'R-7', title: 'VPN down', ...fields } } } })
   return row!
 }
 /** A moment on 2026-10-15 in Jakarta. */

@@ -8,8 +8,8 @@ const INVALID_ARGUMENTS = JSON.stringify({
   toolName: 'propose_runbook_edit',
   issues: [
     {
-      path: 'operations.0.action.pluginId',
-      message: 'Plugin action requires a pluginId and pluginActionId.',
+      path: 'operations.0.action.connectorId',
+      message: 'Connector action requires a connectorId and connectorActionId.',
     },
   ],
 })
@@ -21,14 +21,14 @@ describe('parseHostToolError', () => {
     expect(parsed.summary).toBe(
       'Invalid arguments for propose_runbook_edit. Correct the fields and retry.',
     )
-    expect(parsed.summary).not.toContain('operations.0.action.pluginId')
+    expect(parsed.summary).not.toContain('operations.0.action.connectorId')
     expect(parsed).toMatchObject({
       code: 'INVALID_TOOL_ARGUMENTS',
       structured: true,
       issues: [
         {
-          path: 'operations.0.action.pluginId',
-          message: 'Plugin action requires a pluginId and pluginActionId.',
+          path: 'operations.0.action.connectorId',
+          message: 'Connector action requires a connectorId and connectorActionId.',
         },
       ],
     })

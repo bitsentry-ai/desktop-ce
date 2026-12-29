@@ -124,7 +124,7 @@ const ACTION_ICONS: Partial<Record<RunbookActionType, LucideIcon>> = {
   shell: Terminal,
   llm: Bot,
   http: Globe,
-  plugin: Puzzle,
+  connector: Puzzle,
   external_source: AlertCircle,
   telemetry_existing_entry: BookOpen,
   data_source_query: Database,

@@ -10,13 +10,13 @@ import {
   initializeDatabase,
 } from '@bitsentry-ce/desktop-cli/runtime/database-index'
 import { migrateLegacySqliteErrorSourceCredentials } from '@bitsentry-ce/desktop-cli/runtime/error-source-credentials-store'
-import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
+import { LocalConnectorCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/connector-credentials-store'
 import { setRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime'
 import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
 const { default: Database } = await import('better-sqlite3')
-const CURRENT_SCHEMA_VERSION = 24
+const CURRENT_SCHEMA_VERSION = 25
 const tempDirectories: string[] = []
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -117,13 +117,13 @@ describe('desktop SQLite upgrades', () => {
     expect(firstUserVersion[0]?.user_version).toBe(CURRENT_SCHEMA_VERSION)
     expect(await getDatabase().$queryRawUnsafe(`
       SELECT name FROM sqlite_master WHERE type = 'table'
-      AND name IN ('IntegrationConnection', 'ExternalResource', 'ResourceLink', 'IntegrationOperation', 'IntegrationDelivery')
+      AND name IN ('ConnectorConnection', 'ExternalResource', 'ResourceLink', 'ConnectorOperation', 'ConnectorDelivery')
       ORDER BY name
     `)).toEqual([
+      { name: 'ConnectorConnection' },
+      { name: 'ConnectorDelivery' },
+      { name: 'ConnectorOperation' },
       { name: 'ExternalResource' },
-      { name: 'IntegrationConnection' },
-      { name: 'IntegrationDelivery' },
-      { name: 'IntegrationOperation' },
       { name: 'ResourceLink' },
     ])
 
@@ -162,11 +162,11 @@ describe('desktop SQLite upgrades', () => {
 
     const sqlite = new Database(databasePath)
     sqlite.exec(`
-      DROP TABLE "IntegrationDelivery";
-      DROP TABLE "IntegrationOperation";
+      DROP TABLE "ConnectorDelivery";
+      DROP TABLE "ConnectorOperation";
       DROP TABLE "ResourceLink";
       DROP TABLE "ExternalResource";
-      DROP TABLE "IntegrationConnection";
+      DROP TABLE "ConnectorConnection";
       DROP TABLE "AgentQueuedMessage";
       ALTER TABLE "Setting" DROP COLUMN "updatedAt";
       DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
@@ -182,8 +182,8 @@ describe('desktop SQLite upgrades', () => {
       'SELECT "value" FROM "Setting" WHERE "key" = \'retained.setting\'',
     )).toEqual([{ value: 'retained-value' }])
     expect(await getDatabase().$queryRawUnsafe(
-      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('AgentQueuedMessage', 'IntegrationConnection') ORDER BY name`,
-    )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'IntegrationConnection' }])
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('AgentQueuedMessage', 'ConnectorConnection') ORDER BY name`,
+    )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'ConnectorConnection' }])
     const where = { key: 'retained.setting' }
     expect(await getDatabase().setting.update({ where, data: { value: 'changed' } })).toMatchObject({ value: 'changed' })
   })
@@ -301,16 +301,16 @@ describe('desktop SQLite upgrades', () => {
     await closeDatabase()
     const login = '{"host":"db.example.test","password":"fake-login-1"}'
     const proposalLogin = JSON.stringify({ privateKey: 'fake-login-2\nsecond "line"' })
-    const proposal = JSON.stringify({ targetRevisionHash: JSON.stringify({ actions: [{ pluginAuth: login }] }), proposedRunbook: { actions: [{ pluginAuth: proposalLogin }] } })
-    const onlyInMessage = JSON.stringify({ actions: [{ pluginAuth: '{"password":"fake-login-3"}' }] })
+    const proposal = JSON.stringify({ targetRevisionHash: JSON.stringify({ actions: [{ connectorAuth: login }] }), proposedRunbook: { actions: [{ connectorAuth: proposalLogin }] } })
+    const onlyInMessage = JSON.stringify({ actions: [{ connectorAuth: '{"password":"fake-login-3"}' }] })
     const sqlite = new Database(databasePath)
     sqlite.exec(`
       DROP TRIGGER IF EXISTS "refuse_older_versions";
       INSERT INTO "Runbook" ("id", "title", "description", "revisionNumber", "createdAt", "updatedAt") VALUES ('r1', 'Runbook', '', 1, '2026-08-01', '2026-08-01');
-      INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "url", "createdAt", "updatedAt") VALUES ('a1', 'r1', 0, 'plugin', 'Query', '${login}', '2026-08-01', '2026-08-01');
+      INSERT INTO "RunbookAction" ("id", "runbookId", "sortOrder", "type", "title", "url", "createdAt", "updatedAt") VALUES ('a1', 'r1', 0, 'connector', 'Query', '${login}', '2026-08-01', '2026-08-01');
       INSERT INTO "GlobalVariable" ("id", "key", "value", "secure", "createdAt", "updatedAt") VALUES ('g1', 'TOKEN', 'fake-global-1', 1, '2026-08-01', '2026-08-01');
       INSERT INTO "InvestigationSession" ("id", "runbookId", "runbookTitle", "runbookContextJson", "executionSnapshotJson", "status", "startedAt", "prompt", "createdAt", "updatedAt")
-        VALUES ('s1', 'r1', 'Runbook', '${JSON.stringify({ actions: [{ title: 'Query', pluginAuth: login }] })}', '{"output":"connected with fake-login-1"}', 'completed', '2026-08-01', '', '2026-08-01', '2026-08-01');
+        VALUES ('s1', 'r1', 'Runbook', '${JSON.stringify({ actions: [{ title: 'Query', connectorAuth: login }] })}', '{"output":"connected with fake-login-1"}', 'completed', '2026-08-01', '', '2026-08-01', '2026-08-01');
       INSERT INTO "RunbookAuthoringProposal" ("id", "incidentThreadId", "artifactId", "artifactVersion", "proposalJson", "createdAt", "updatedAt") VALUES ('p1', 'i1', 'p1', 1, '${proposal}', '2026-08-01', '2026-08-01');
       INSERT INTO "AgentQueuedMessage" ("id", "incidentThreadId", "position", "inputJson", "queuedAt") VALUES ('q1', 'i1', 0, '${JSON.stringify({ message: proposal, output: onlyInMessage })}', '2026-08-01');
       DELETE FROM "_MigrationLedger" WHERE "version" > 21;
@@ -321,7 +321,7 @@ describe('desktop SQLite upgrades', () => {
     sqlite.close()
     const copy = await readFile(path.join(directory, 'db-backups', 'bitsentry-2026.sqlite'))
     await writeFile(path.join(directory, 'db-backups', 'bitsentry-2027.sqlite'), copy.subarray(0, copy.length - 5000))
-    const seal = vi.spyOn(LocalPluginCredentialsStore.prototype, 'sealPayload')
+    const seal = vi.spyOn(LocalConnectorCredentialsStore.prototype, 'sealPayload')
       .mockResolvedValueOnce('keyring:v1:Zmlyc3Q=').mockRejectedValueOnce(new Error('The app stopped here'))
     const readLogin = () => getDatabase().$queryRawUnsafe<{ url: string }>('SELECT "url" FROM "RunbookAction"')
 
@@ -334,7 +334,7 @@ describe('desktop SQLite upgrades', () => {
     const [{ url }] = await readLogin()
     expect(JSON.parse(url)).toEqual({ host: 'db.example.test', password: 'keyring:v1:c2VhbGVk' })
     const [saved] = await getDatabase().$queryRawUnsafe<{ proposalJson: string }>('SELECT "proposalJson" FROM "RunbookAuthoringProposal"')
-    expect((JSON.parse(saved.proposalJson) as { targetRevisionHash: string }).targetRevisionHash).toBe(JSON.stringify({ actions: [{ pluginAuth: url }] }))
+    expect((JSON.parse(saved.proposalJson) as { targetRevisionHash: string }).targetRevisionHash).toBe(JSON.stringify({ actions: [{ connectorAuth: url }] }))
     await expect(getDatabase().$executeRawUnsafe(`INSERT INTO "Setting" ("key", "value") VALUES ('session.lockState', 'locked')`))
       .rejects.toThrow()
     await closeDatabase()

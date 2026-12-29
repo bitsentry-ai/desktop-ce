@@ -47,7 +47,7 @@ function Editor() {
     captureDesktopAnalyticsEvent: () => undefined,
     replaceRunbook: () => undefined,
     validErrorSourceIds: new Set(),
-    validPluginActionIdsByPluginId: new Map(),
+    validConnectorActionIdsByConnectorId: new Map(),
     llmModelOptions: modelOptions,
   });
 
@@ -78,9 +78,9 @@ function Editor() {
     errorSourcesLoading={false}
     errorSourceCount={0}
     validErrorSourceIds={new Set()}
-    pluginDescriptors={[]}
-    pluginsLoading={false}
-    validPluginActionIdsByPluginId={new Map()}
+    connectorDescriptors={[]}
+    connectorsLoading={false}
+    validConnectorActionIdsByConnectorId={new Map()}
     llmProviderLabelsByKey={{}}
     llmModelOptions={modelOptions}
     selectableLlmProviderCount={2}

@@ -29,7 +29,7 @@ function describeAction(action: RunbookAction): string {
   if (action.command) return action.command;
   if (action.url) return `${action.method ?? "GET"} ${action.url}`;
   if (action.prompt) return action.prompt;
-  return [action.pluginId, action.pluginActionId].filter(Boolean).join(":");
+  return [action.connectorId, action.connectorActionId].filter(Boolean).join(":");
 }
 const STATUS_LABEL_KEYS = new Map<string, string>(Object.entries({ claim_expired: "claimExpired" } satisfies Record<string, string>));
 function statusVariant(status: string): "success" | "destructive" | "info" | "secondary" {

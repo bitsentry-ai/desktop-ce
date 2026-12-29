@@ -392,7 +392,7 @@ describe('agent runbook starts in Safe tools', () => {
   it.each([
     ['a runbook that only reads in Safe tools', summarize, 'auto-accept-edits', 1],
     ['an HTTP request in Safe tools', [{ id: 'step-1', type: 'http', title: 'Call', method: 'GET', url: 'https://ci.example/build' }], 'auto-accept-edits', 0],
-    ['an unknown plugin action in Safe tools', [{ id: 'step-1', type: 'plugin', title: 'Plugin', pluginId: 'x', pluginActionId: 'y' }], 'auto-accept-edits', 0],
+    ['an unknown connector action in Safe tools', [{ id: 'step-1', type: 'connector', title: 'Connector', connectorId: 'x', connectorActionId: 'y' }], 'auto-accept-edits', 0],
     ['a change in All tools', restart, 'full-access', 1],
   ] satisfies [string, Actions, StartInput['accessLevel'], number][])('decides on %s', async (_name, actions, accessLevel, starts) => {
     const { started, run } = setup(runbook('Check', actions), { modelCallsRunbook: true })

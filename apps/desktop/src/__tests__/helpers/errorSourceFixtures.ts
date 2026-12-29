@@ -1,9 +1,9 @@
 import type { ErrorSource } from "@bitsentry-ce/core/features/error-sources/desktop-error-sources.types";
-import type { DesktopPluginDescriptor } from "@bitsentry-ce/core/features/plugins";
+import type { DesktopConnectorDescriptor } from "@bitsentry-ce/core/features/connectors";
 
 export function createProviderAction(
   id: string,
-): DesktopPluginDescriptor["actions"][number] {
+): DesktopConnectorDescriptor["actions"][number] {
   return {
     id,
     title: id,

@@ -93,7 +93,7 @@ export function applyStoredStepDraft<
     const actions = [...runbook.actions];
     // After a reload the typed login is gone, so the step shows its saved login again.
     const saved = runbook.actions[existing];
-    actions[existing] = { pluginAuth: saved.pluginId === draft.action.pluginId ? saved.pluginAuth : undefined, ...draft.action };
+    actions[existing] = { connectorAuth: saved.connectorId === draft.action.connectorId ? saved.connectorAuth : undefined, ...draft.action };
     return { ...runbook, actions };
   }
   if (!draft.isNew) return null;

@@ -3,26 +3,26 @@ import { previewRunbookLogFilter } from "@bitsentry-ce/core";
 
 import type {
   GlobalVariable,
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookActionParameter,
   RunbookActionRecord,
   RunbookActionType,
 } from "../../services";
 import { RunbookActionLogFilterSection } from "./RunbookActionLogFilterSection";
 import { RunbookActionParametersSection } from "./RunbookActionParametersSection";
-import { parseJsonObject } from "./pluginFieldValues";
-import { PluginInputJsonRow } from "./RunbookPluginActionFields";
+import { parseJsonObject } from "./connectorFieldValues";
+import { ConnectorInputJsonRow } from "./RunbookConnectorActionFields";
 import { StepDisclosure } from "./StepDisclosure";
 import type { TranslationFn } from "./types";
 
-const PARAMETER_TYPES = new Set<RunbookActionType>(["shell", "llm", "http", "plugin", "external_source"]);
+const PARAMETER_TYPES = new Set<RunbookActionType>(["shell", "llm", "http", "connector", "external_source"]);
 
 type RunbookActionAdvancedSectionsProps = {
   action: RunbookActionRecord;
   /** The host's own first row, such as an approval switch. */
   hostRow?: { label: string; isSet: boolean; content: ReactNode };
-  /** Left out for a plugin step whose input has its own form. */
-  pluginDescriptors?: PluginDescriptor[];
+  /** Left out for a connector step whose input has its own form. */
+  connectorDescriptors?: ConnectorDescriptor[];
   parameters: RunbookActionParameter[];
   parameterErrors: string[];
   globalVariables: GlobalVariable[];
@@ -39,7 +39,7 @@ type RunbookActionAdvancedSectionsProps = {
 export function RunbookActionAdvancedSections({
   action,
   hostRow,
-  pluginDescriptors,
+  connectorDescriptors,
   parameters,
   parameterErrors,
   globalVariables,
@@ -52,20 +52,20 @@ export function RunbookActionAdvancedSections({
   t,
 }: RunbookActionAdvancedSectionsProps) {
   const takesParameters = PARAMETER_TYPES.has(action.type);
-  const pluginAction = pluginDescriptors
-    ?.find((plugin) => plugin.id === action.pluginId)
-    ?.actions.find((item) => item.id === action.pluginActionId);
+  const connectorAction = connectorDescriptors
+    ?.find((connector) => connector.id === action.connectorId)
+    ?.actions.find((item) => item.id === action.connectorActionId);
   const showsInputJson =
-    action.type === "plugin" && pluginDescriptors !== undefined && (pluginAction !== undefined || action.pluginInput !== undefined);
-  const inputFields = pluginAction?.fields ?? [];
-  const inputJsonInvalid = showsInputJson && inputFields.length > 0 && parseJsonObject(action.pluginInput).error;
-  const inputJsonOnly = showsInputJson && inputFields.length === 0 && (action.pluginInput ?? "").length > 0;
+    action.type === "connector" && connectorDescriptors !== undefined && (connectorAction !== undefined || action.connectorInput !== undefined);
+  const inputFields = connectorAction?.fields ?? [];
+  const inputJsonInvalid = showsInputJson && inputFields.length > 0 && parseJsonObject(action.connectorInput).error;
+  const inputJsonOnly = showsInputJson && inputFields.length === 0 && (action.connectorInput ?? "").length > 0;
   const inputHasUndeclaredKey =
-    showsInputJson && Object.keys(parseJsonObject(action.pluginInput).value ?? {}).some((key) => !inputFields.some((field) => field.key === key));
+    showsInputJson && Object.keys(parseJsonObject(action.connectorInput).value ?? {}).some((key) => !inputFields.some((field) => field.key === key));
 
   const labels = hostRow === undefined ? [] : [hostRow.label];
   if (takesParameters) labels.push(t("runbooks.runbook.parameters"), t("runbooks.runbook.logFilter"));
-  if (showsInputJson) labels.push(t("runbooks.runbook.pluginInputJson"));
+  if (showsInputJson) labels.push(t("runbooks.runbook.connectorInputJson"));
   if (labels.length === 0) return null;
 
   return (
@@ -100,7 +100,7 @@ export function RunbookActionAdvancedSections({
             />
           </>
         )}
-        {showsInputJson && <PluginInputJsonRow action={action} fields={inputFields} onActionChange={onActionChange} t={t} />}
+        {showsInputJson && <ConnectorInputJsonRow action={action} fields={inputFields} onActionChange={onActionChange} t={t} />}
       </div>
     </StepDisclosure>
   );

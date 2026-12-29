@@ -6,7 +6,7 @@ export default mergeConfig(
   { resolve: unitTestConfig.resolve },
   defineConfig({
     resolve: {
-      alias: { '@bitsentry/plugin-sdk': resolve(__dirname, '../../packages/plugin-sdk/src') },
+      alias: { '@bitsentry/connector-sdk': resolve(__dirname, '../../packages/connector-sdk/src') },
     },
     test: {
       environment: 'node',

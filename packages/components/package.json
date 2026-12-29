@@ -43,9 +43,9 @@
       "types": "./dist/hooks/*.d.ts",
       "default": "./dist/hooks/*.js"
     },
-    "./integrations/*": {
-      "types": "./dist/integrations/*.d.ts",
-      "default": "./dist/integrations/*.js"
+    "./connectors/*": {
+      "types": "./dist/connectors/*.d.ts",
+      "default": "./dist/connectors/*.js"
     },
     "./investigation/incidents/*": {
       "types": "./dist/investigation/incidents/*.d.ts",

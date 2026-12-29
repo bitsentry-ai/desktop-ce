@@ -1,0 +1,92 @@
+name: Publish Connector Artifacts
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/connectors-publish.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "packages/core/src/features/connectors/**"
+      - "packages/connectors/**"
+      - "scripts/connectors/**"
+  workflow_dispatch:
+
+concurrency:
+  group: connectors-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Publish first-party connector artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      CONNECTOR_RELEASE_TAG: connector-catalog-${{ github.sha }}-${{ github.run_id }}
+      CONNECTOR_ARTIFACT_BASE_URL: https://github.com/${{ github.repository }}/releases/download/connector-catalog-${{ github.sha }}-${{ github.run_id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Initialize package submodules
+        uses: ./.github/actions/init-submodules
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install dependencies
+        shell: bash
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: pnpm install --frozen-lockfile --config.cpu=current
+
+      - name: Lint connector packages
+        shell: bash
+        run: pnpm run connectors:lint
+
+      - name: Test connector packages
+        shell: bash
+        run: pnpm run connectors:test
+
+      - name: Build connector artifacts
+        shell: bash
+        run: pnpm run connectors:build
+
+      - name: Publish connector artifacts to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$CONNECTOR_RELEASE_TAG" build/connectors/*.connector.js \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "First-party connector artifacts" \
+            --notes "Public connector artifacts built from ${GITHUB_SHA}." \
+            --prerelease \
+            --latest=false
+
+      - name: Publish connector index to R2
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_CONNECTOR_PREFIX: connectors
+        run: pnpm run connectors:publish-artifacts

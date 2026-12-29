@@ -47,7 +47,7 @@ function contextFor(runbook: RunbookRecord): RunbookContextV1 {
           .length,
         llm: 0,
         http: 0,
-        plugin: 0,
+        connector: 0,
         external_source: 0,
         telemetry_existing_entry: 0,
         data_source_query: 0,

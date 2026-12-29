@@ -6,7 +6,7 @@ import { DesktopRunbookStore as RunbookStore } from '@bitsentry-ce/core/features
 import type { ExternalSourceRunbookQueryExecutor } from '@bitsentry-ce/core/features/error-sources/desktop-external-source-runbook-query-service'
 import type { RunbookResultPersistence } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-result.store'
 import type { RunbookExecutionWindowPort } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-execution.service'
-import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
+import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
 
 export class RunbookExecutionService extends SharedRunbookExecutionService {
   constructor(
@@ -18,7 +18,7 @@ export class RunbookExecutionService extends SharedRunbookExecutionService {
     windowGetter: () => RunbookExecutionWindowPort | null,
     options?: { httpTimeoutMs?: number },
     localAiProvider?: InstanceType<typeof CodingAgentsProviderService>,
-    pluginRuntime?: DesktopPluginRuntimeService,
+    connectorRuntime?: DesktopConnectorRuntimeService,
   ) {
     super(
       store,
@@ -29,7 +29,7 @@ export class RunbookExecutionService extends SharedRunbookExecutionService {
       windowGetter,
       { ...options, edition: 'ce' },
       localAiProvider,
-      pluginRuntime,
+      connectorRuntime,
     )
   }
 }

@@ -5,12 +5,12 @@ import type {
 import type {
   OAuthProviderConfig,
 } from "./desktop-oauth-manager";
-import type { DesktopPluginRuntimeService } from "../plugins";
-import { createDesktopNodePluginRuntimeService } from "../plugins/node";
+import type { DesktopConnectorRuntimeService } from "../connectors";
+import { createDesktopNodeConnectorRuntimeService } from "../connectors/node";
 import {
-  refreshPluginAccessToken,
-  resolvePluginOAuthConfig,
-} from "./desktop-plugin-oauth-actions";
+  refreshConnectorAccessToken,
+  resolveConnectorOAuthConfig,
+} from "./desktop-connector-oauth-actions";
 import type { ErrorSourceCredentials, ErrorSourceCredentialsStore } from "./resolve-error-source-credentials";
 import { withSourceCredentialsLock } from "./withSourceCredentialsLock";
 
@@ -19,7 +19,7 @@ type RefreshOAuthProviderConfig = Pick<
   "envClientIdName" | "envClientSecretName" | "publicClient"
 >;
 
-type PluginOAuthProviderConfigOverride = Partial<
+type ConnectorOAuthProviderConfigOverride = Partial<
   Pick<
     OAuthProviderConfig,
     "envClientIdName" | "envClientSecretName" | "publicClient"
@@ -69,16 +69,16 @@ function readMissingProviderConfigKeys(
 
 function mergeProviderConfig(input: {
   sourceType: ErrorSourceType;
-  pluginOverride?: PluginOAuthProviderConfigOverride;
+  connectorOverride?: ConnectorOAuthProviderConfigOverride;
 }): RefreshOAuthProviderConfig {
-  if (input.pluginOverride === undefined) {
+  if (input.connectorOverride === undefined) {
     throw new Error(
       `OAuth refresh is not configured for source type: ${input.sourceType}`,
     );
   }
 
   const merged: Partial<RefreshOAuthProviderConfig> = {
-    ...input.pluginOverride,
+    ...input.connectorOverride,
   };
   const missingKeys = readMissingProviderConfigKeys(merged);
   if (missingKeys.length > 0) {
@@ -90,19 +90,19 @@ function mergeProviderConfig(input: {
   return merged as RefreshOAuthProviderConfig;
 }
 
-function getPluginProviderConfigOverride(
+function getConnectorProviderConfigOverride(
   source: Pick<DesktopOAuthSource, "sourceType" | "additionalMetadata">,
-  pluginRuntime: Pick<DesktopPluginRuntimeService, "getPlugin">,
+  connectorRuntime: Pick<DesktopConnectorRuntimeService, "getConnector">,
 ) {
-  const pluginConfig = resolvePluginOAuthConfig({
-    runtime: pluginRuntime,
+  const connectorConfig = resolveConnectorOAuthConfig({
+    runtime: connectorRuntime,
     sourceType: source.sourceType,
     additionalMetadata: source.additionalMetadata,
   });
 
   return {
-    pluginId: pluginConfig.pluginId,
-    oauth: pluginConfig.oauth,
+    connectorId: connectorConfig.connectorId,
+    oauth: connectorConfig.oauth,
   };
 }
 
@@ -212,7 +212,7 @@ export interface RefreshAccessTokenInput<
 > {
   source: TSource;
   sourcesRepository: DesktopOAuthSourcesRepository;
-  pluginRuntime?: DesktopPluginRuntimeService;
+  connectorRuntime?: DesktopConnectorRuntimeService;
   credentialsStore?: ErrorSourceCredentialsStore;
   signal?: AbortSignal;
 }
@@ -297,16 +297,16 @@ async function performTokenRefresh<
   refreshToken: string,
 ): Promise<string> {
   const { source, sourcesRepository, credentialsStore, signal } = input;
-  const pluginRuntime =
-    input.pluginRuntime ?? createDesktopNodePluginRuntimeService();
+  const connectorRuntime =
+    input.connectorRuntime ?? createDesktopNodeConnectorRuntimeService();
   const config = source.configuration ?? {};
-  const pluginConfigOverride = getPluginProviderConfigOverride(
+  const connectorConfigOverride = getConnectorProviderConfigOverride(
     source,
-    pluginRuntime,
+    connectorRuntime,
   );
   const effectiveProviderConfig = mergeProviderConfig({
     sourceType: source.sourceType,
-    pluginOverride: pluginConfigOverride.oauth,
+    connectorOverride: connectorConfigOverride.oauth,
   });
   const oauthClientId =
     readOptionalString(config.oauthClientId) ??
@@ -320,10 +320,10 @@ async function performTokenRefresh<
     stored?.clientSecret ?? config.oauthClientSecret,
   );
 
-  const refreshed = await refreshPluginAccessToken({
-    runtime: pluginRuntime,
+  const refreshed = await refreshConnectorAccessToken({
+    runtime: connectorRuntime,
     sourceType: source.sourceType,
-    pluginId: pluginConfigOverride.pluginId,
+    connectorId: connectorConfigOverride.connectorId,
     baseUrl: readOptionalString(config.baseUrl) ?? undefined,
     refresh: {
       clientId: oauthClientId,

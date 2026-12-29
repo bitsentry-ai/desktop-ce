@@ -124,7 +124,7 @@ function summarizeExecutionForAnalytics(execution: ExecutionSnapshotRecord) {
     has_shell_step: stepTypes.has("shell"),
     has_ai_step: stepTypes.has("llm"),
     has_http_step: stepTypes.has("http"),
-    has_plugin_step: stepTypes.has("plugin"),
+    has_connector_step: stepTypes.has("connector"),
     has_external_source_step: stepTypes.has("external_source"),
     runtime_parameter_count:
       execution.parameterValues === undefined ? 0 : Object.keys(execution.parameterValues).length,

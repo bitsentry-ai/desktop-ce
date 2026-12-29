@@ -3,7 +3,7 @@ import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
 import type { JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
-import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
+import { customerReportDisplayText } from "@bitsentry-ce/core/features/connectors";
 import React, { useCallback, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
@@ -156,7 +156,7 @@ const isDesktopMac = isDesktop && desktopApi?.platform?.os === "darwin";
 const primaryNav: NavItem[] = [
   { icon: ShieldAlert, labelKey: "navigation.navbar.incidents", href: "/incidents" },
   { icon: BookOpen, labelKey: "navigation.navbar.runbooks", href: "/runbooks" },
-  { icon: Plug, labelKey: "navigation.navbar.integrations", href: "/integrations", desktopOnly: true },
+  { icon: Plug, labelKey: "navigation.navbar.connectors", href: "/connectors", desktopOnly: true },
   { icon: FileText, labelKey: "navigation.navbar.results", href: "/results" },
 ];
 const visiblePrimary = primaryNav.filter((item) => item.desktopOnly !== true || isDesktop);

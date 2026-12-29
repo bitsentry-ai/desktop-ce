@@ -493,9 +493,9 @@ export interface RunbookAction {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: string
   body?: string
-  pluginId?: string
-  pluginActionId?: string
-  pluginInput?: string
+  connectorId?: string
+  connectorActionId?: string
+  connectorInput?: string
   sourceId?: string
   parameters?: Array<{
     id: string

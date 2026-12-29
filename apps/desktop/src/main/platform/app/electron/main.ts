@@ -1,4 +1,4 @@
-import { createDesktopIntegrationStorage } from '@bitsentry-ce/desktop-cli/runtime/sqlite-integration-storage'
+import { createDesktopConnectorStorage } from '@bitsentry-ce/desktop-cli/runtime/sqlite-connector-storage'
 import { initSentryIfEnabled, closeSentry, setSentryEnabled, isSentryEnabled, hasSentryDsn, captureException } from '@bitsentry-ce/desktop-cli/runtime/desktop-sentry'
 import {
   getDesktopAnalyticsContext,
@@ -49,9 +49,9 @@ import type { DesktopServices } from '../compose-services'
 import { validateIpcPayload } from '../ipc/schemas'
 import { createDesktopSettingsHandlers } from '@bitsentry-ce/core/features/settings'
 import {
-  createDesktopNodePluginRuntimeService,
-  createDesktopPluginHandlers,
-} from '@bitsentry-ce/core/features/plugins/node'
+  createDesktopNodeConnectorRuntimeService,
+  createDesktopConnectorHandlers,
+} from '@bitsentry-ce/core/features/connectors/node'
 import { createDesktopYamlRunbookHandlers as createRunbookHandlers } from '@bitsentry-ce/core/features/runbooks/create-desktop-yaml-runbook-handlers'
 import { createDesktopStateHandlers, loadIncidentThreadMessages, saveIncidentThreadMessages } from '@bitsentry-ce/core/features/desktop-state/desktop-state.handlers'
 import {
@@ -97,7 +97,7 @@ import {
 } from './oauth-callback'
 import { getAutoUpdaterEnablement } from '@bitsentry-ce/core/features/updater/desktop-updater-policy'
 import { startAutoUpdater } from '@bitsentry-ce/desktop-cli/runtime/desktop-updater'
-import { LocalPluginCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/plugin-credentials-store'
+import { LocalConnectorCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/connector-credentials-store'
 import { getRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { ErrorSourceCredentialsStore, migrateLegacySqliteErrorSourceCredentials } from './error-source-credentials-store'
 import { LocalRunbookExecutionHost } from '@bitsentry-ce/desktop-cli/runtime/local-runbook-execution-host'
@@ -526,23 +526,23 @@ app
       } catch (error) {
         log.warn('[main] Failed to migrate legacy error-source tokens into encrypted storage:', error)
       }
-      const pluginCredentialsStore = new LocalPluginCredentialsStore(userDataPath)
-      const pluginRuntime = createDesktopNodePluginRuntimeService(
-        [path.join(userDataPath, 'plugins')],
-        pluginCredentialsStore,
-        createDesktopIntegrationStorage(db, pluginCredentialsStore),
+      const connectorCredentialsStore = new LocalConnectorCredentialsStore(userDataPath)
+      const connectorRuntime = createDesktopNodeConnectorRuntimeService(
+        [path.join(userDataPath, 'connectors')],
+        connectorCredentialsStore,
+        createDesktopConnectorStorage(db, connectorCredentialsStore),
       )
 
       // Register IPC handlers
       dispatcher.registerAll(
         createDesktopErrorSourcesHandlers(db, {
           OauthManagerService,
-          pluginRuntime,
+          connectorRuntime,
           credentialsStore: errorSourceCredentialsStore,
         }),
       )
       dispatcher.registerAll(
-        createDesktopPluginHandlers(pluginRuntime, pluginCredentialsStore),
+        createDesktopConnectorHandlers(connectorRuntime, connectorCredentialsStore),
       )
       dispatcher.registerAll(createDesktopSettingsHandlers(desktopServices.settingsUseCases))
       const agentLlmAdapter = createDesktopAgentLlmAdapter(db)
@@ -555,7 +555,7 @@ app
       const externalSourceRunbookQueryService = new ExternalSourceRunbookQueryService(
         new SqliteErrorSourcesRepositoryAdapter(db),
         undefined,
-        pluginRuntime,
+        connectorRuntime,
         errorSourceCredentialsStore,
       )
       const runbookResultStore = new SqliteRunbookResultStore(db)
@@ -580,7 +580,7 @@ app
         () => desktopShell.mainWindow,
         undefined,
         localAiProvider,
-        pluginRuntime,
+        connectorRuntime,
       )
       const runbookGateway = createDesktopRunbookGateway({
         store: runbookStore,
@@ -641,7 +641,7 @@ app
           runbookGateway,
           runbookStore,
           onRunbooksChanged: publishRunbooksChanged,
-          pluginRuntime,
+          connectorRuntime,
           authoringProposalStore: new SqliteRunbookAuthoringProposalStore(db),
           loadIncidentMessages: (incidentThreadId) => loadIncidentThreadMessages(db, incidentThreadId),
           saveIncidentMessages: (incidentThreadId, messages, changedIndexes) => saveIncidentThreadMessages(db, incidentThreadId, messages, changedIndexes),

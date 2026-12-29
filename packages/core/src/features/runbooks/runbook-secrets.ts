@@ -2,7 +2,7 @@ import { isRecord, safeJsonParse } from "../../shared/values";
 import type { JsonValue } from "../../shared/json";
 import type { RunbookActionRecord } from "./desktop-runbook.types";
 
-/** The store that also protects plugin logins: one key per profile, kept by the operating system. */
+/** The store that also protects connector logins: one key per profile, kept by the operating system. */
 export interface RunbookSecretVault {
   sealPayload(recordId: string, value: string): Promise<string>;
   openPayload(recordId: string, value: string): Promise<string>;
@@ -39,7 +39,7 @@ export async function sealSecret(vault: SecretSealer | undefined, value: string)
   return vault.sealPayload(RECORD_ID, value);
 }
 
-/** Opens a saved secret. Text from before secrets were sealed is refused when it cannot be sealed, like plugin logins. */
+/** Opens a saved secret. Text from before secrets were sealed is refused when it cannot be sealed, like connector logins. */
 export async function openSecret(vault: RunbookSecretVault | undefined, value: string): Promise<string> {
   if (vault === undefined) return value;
   try {
@@ -89,17 +89,17 @@ export async function openLogins<T extends { actions: RunbookActionRecord[] }>(
     return secret;
   };
   const actions = await Promise.all(runbook.actions.map(async (action) =>
-    action.pluginAuth === undefined ? action : { ...action, pluginAuth: await changeSecrets(action.pluginAuth, open) }));
+    action.connectorAuth === undefined ? action : { ...action, connectorAuth: await changeSecrets(action.connectorAuth, open) }));
   return { runbook: { ...runbook, actions }, secrets: [...secrets] };
 }
 
 /** Replaces every step login in a text, also in JSON that stands as text inside other JSON. An AI can write one as an object. */
 function replaceLogins(text: string, replace: (login: string) => string | undefined): string {
-  if (!text.includes("pluginAuth")) return text;
+  if (!text.includes("connectorAuth")) return text;
   const parsed = safeJsonParse<JsonValue>(text, null);
   if (parsed === null) return text;
   return JSON.stringify(parsed, (key, value: JsonValue) => {
-    if (key === "pluginAuth" && value !== null) return replace(typeof value === "string" ? value : JSON.stringify(value));
+    if (key === "connectorAuth" && value !== null) return replace(typeof value === "string" ? value : JSON.stringify(value));
     return typeof value === "string" ? replaceLogins(value, replace) : value;
   });
 }

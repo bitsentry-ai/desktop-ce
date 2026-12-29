@@ -46,7 +46,7 @@ tester.run("no-react-effects", noReactEffectsRule, {
     "function load(require) { require('react'); }",
     "import { createRequire as makeRequire } from 'other'; makeRequire(import.meta.url);",
     "createRequire(import.meta.url)(\"better-sqlite3\");",
-    "import { createRequire } from \"node:module\"; const localRequire = createRequire(localRequirePath); function loadPluginEntry(entryPath) { return localRequire(entryPath); }",
+    "import { createRequire } from \"node:module\"; const localRequire = createRequire(localRequirePath); function loadConnectorEntry(entryPath) { return localRequire(entryPath); }",
     "import { createRequire } from \"node:module\"; const runtimeRequire = createRequire(typeof __filename === \"string\" ? __filename : import.meta.url); let modulePath = \"@napi-rs/keyring\"; if (unpackedLoader) modulePath = unpackedLoader; const { Entry } = runtimeRequire(modulePath);",
     "createRequire(import.meta.url);",
     "import * as Module from \"module\"; Module.createRequire(import.meta.url);",

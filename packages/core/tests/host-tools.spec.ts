@@ -7,7 +7,7 @@ import {
   type HostToolContext,
 } from '../src/features/agent-runtime'
 import { approveRunbookAuthoringProposal } from '../src/features/runbooks'
-import type { DesktopPluginDescriptor } from '../src/features/plugins'
+import type { DesktopConnectorDescriptor } from '../src/features/connectors'
 import type {
   RunbookExecutionRecord,
   RunbookRecord,
@@ -57,14 +57,14 @@ function createContext(enabledApiProviders?: string): HostToolContext {
 }
 
 describe('host tools', () => {
-  it('returns only credential-free integration connection data to the model', async () => {
+  it('returns only credential-free connector connection data to the model', async () => {
     const context = createContext()
-    context.integrationConnections = {
+    context.connectorConnections = {
       list: async () => [
         {
           id: '11111111-1111-4111-8111-111111111111',
           name: 'Production',
-          pluginId: 'itop',
+          connectorId: 'itop',
           enabled: true,
           target: 'https://production.itop.example/',
           authMode: 'token',
@@ -74,7 +74,7 @@ describe('host tools', () => {
         {
           id: '22222222-2222-4222-8222-222222222222',
           name: 'Staging',
-          pluginId: 'itop',
+          connectorId: 'itop',
           enabled: true,
           target: 'https://staging.itop.example/',
           authMode: 'username_password',
@@ -84,7 +84,7 @@ describe('host tools', () => {
       ],
     }
 
-    const result = await executeHostTool(context, 'list_integration_connections', {})
+    const result = await executeHostTool(context, 'list_connections', {})
 
     expect(result?.error).toBeUndefined()
     expect(result?.output).toContain('https://production.itop.example/')
@@ -102,7 +102,7 @@ describe('host tools', () => {
       state: { ref: 'R-7', status: 'new', deadlines: { priority: '1', l1: { target: 10, startedAt: minutesAgo(30), dueAt: minutesAgo(20), metAt: null, met: false }, l2: { target: 15, startedAt: null, dueAt: null, metAt: null, met: false } } },
     }
     const document = { ...ticket, resourceType: 'document', externalId: 'doc', title: 'Runbook', state: { updatedAt: minutesAgo(60) } }
-    context.integrationConnections = { list: async () => [], listResources: async () => [ticket, document] }
+    context.connectorConnections = { list: async () => [], listResources: async () => [ticket, document] }
 
     const result = await executeHostTool(context, 'list_thread_resources', {})
 
@@ -121,7 +121,7 @@ describe('host tools', () => {
       url: 'https://production.itop.example/pages/UI.php?id=33', title: 'Printer offline', observedAt: minutesAgo(1),
       state: { ref: 'R-33', status: 'resolved', deadlines: { priority: '2', l1: { target: 15, startedAt: minutesAgo(30), dueAt: minutesAgo(15), metAt: minutesAgo(20), met: true }, l2: { target: 2, startedAt: minutesAgo(20), dueAt: minutesAgo(18), metAt: null, met: true } } },
     }
-    context.integrationConnections = { list: async () => [], listResources: async () => [ticket] }
+    context.connectorConnections = { list: async () => [], listResources: async () => [ticket] }
 
     const result = await executeHostTool(context, 'list_thread_resources', {})
 
@@ -504,7 +504,7 @@ describe('host tools', () => {
         valid: true,
         errors: [],
         warnings: expect.arrayContaining([
-          'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or plugin step for read-only data shaping.',
+          'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or connector step for read-only data shaping.',
         ]),
       },
     })
@@ -897,8 +897,8 @@ describe('host tools', () => {
     expect(secureParameter).not.toHaveProperty('defaultValue')
   })
 
-  it('lets an agent discover plugin schemas before creating a valid proposal', async () => {
-    const plugin: DesktopPluginDescriptor = {
+  it('lets an agent discover connector schemas before creating a valid proposal', async () => {
+    const connector: DesktopConnectorDescriptor = {
       id: 'ops-health',
       name: 'Ops Health',
       version: '0.1.0',
@@ -929,13 +929,13 @@ describe('host tools', () => {
       }],
     }
     const context = createContext()
-    context.pluginRuntime = {
-      listPlugins: () => [plugin],
+    context.connectorRuntime = {
+      listConnectors: () => [connector],
     }
 
-    const catalogResult = await executeHostTool(context, 'list_plugins', {})
+    const catalogResult = await executeHostTool(context, 'list_connectors', {})
     const catalog = JSON.parse(catalogResult?.output ?? '') as {
-      plugins: Array<{
+      connectors: Array<{
         id: string
         auth: { fields: Array<JsonObject> }
         actions: Array<{
@@ -944,11 +944,11 @@ describe('host tools', () => {
         }>
       }>
     }
-    const discoveredPlugin = catalog.plugins[0]
-    const discoveredAction = discoveredPlugin?.actions[0]
+    const discoveredConnector = catalog.connectors[0]
+    const discoveredAction = discoveredConnector?.actions[0]
 
-    expect(discoveredPlugin?.id).toBe('ops-health')
-    expect(discoveredPlugin?.auth).toEqual({
+    expect(discoveredConnector?.id).toBe('ops-health')
+    expect(discoveredConnector?.auth).toEqual({
       fields: [{
         key: 'apiToken',
         label: 'API token',
@@ -969,14 +969,14 @@ describe('host tools', () => {
       prompt: 'Create a runbook that lists health checks for the platform team.',
       draftRunbook: {
         title: 'List platform health checks',
-        description: 'Use the discovered plugin action to list health checks.',
+        description: 'Use the discovered connector action to list health checks.',
         actions: [{
           id: 'step-list-checks',
-          type: 'plugin',
+          type: 'connector',
           title: 'List platform checks',
-          pluginId: discoveredPlugin?.id,
-          pluginActionId: discoveredAction?.id,
-          pluginInput: JSON.stringify({ team: 'platform' }),
+          connectorId: discoveredConnector?.id,
+          connectorActionId: discoveredAction?.id,
+          connectorInput: JSON.stringify({ team: 'platform' }),
         }],
       },
     })
@@ -986,13 +986,13 @@ describe('host tools', () => {
       saved: false,
       validation: { valid: true, errors: [] },
       proposedRunbook: {
-        actions: [{ id: 'step-list-checks', type: 'plugin', title: 'List platform checks' }],
+        actions: [{ id: 'step-list-checks', type: 'connector', title: 'List platform checks' }],
       },
     })
   })
 
-  it('rejects unknown plugin auth keys while accepting descriptor keys', async () => {
-    const plugin: DesktopPluginDescriptor = {
+  it('rejects unknown connector auth keys while accepting descriptor keys', async () => {
+    const connector: DesktopConnectorDescriptor = {
       id: 'ops-health',
       name: 'Ops Health',
       version: '0.1.0',
@@ -1016,7 +1016,7 @@ describe('host tools', () => {
       }],
     }
     const context = createContext()
-    context.pluginRuntime = { listPlugins: () => [plugin] }
+    context.connectorRuntime = { listConnectors: () => [connector] }
 
     const invalidResult = await executeHostTool(context, 'propose_runbook_create', {
       prompt: 'Create an authenticated health-check runbook.',
@@ -1025,11 +1025,11 @@ describe('host tools', () => {
         description: 'The proposal should be rejected before approval.',
         actions: [{
           id: 'step-list-checks',
-          type: 'plugin',
+          type: 'connector',
           title: 'List platform checks',
-          pluginId: 'ops-health',
-          pluginActionId: 'list_checks',
-          pluginAuth: '{"token":"${globals.ops_token}"}',
+          connectorId: 'ops-health',
+          connectorActionId: 'list_checks',
+          connectorAuth: '{"token":"${globals.ops_token}"}',
         }],
       },
     })
@@ -1047,11 +1047,11 @@ describe('host tools', () => {
         description: 'The proposal should be approvable.',
         actions: [{
           id: 'step-list-checks',
-          type: 'plugin',
+          type: 'connector',
           title: 'List platform checks',
-          pluginId: 'ops-health',
-          pluginActionId: 'list_checks',
-          pluginAuth: '{"accessToken":"${globals.ops_token}"}',
+          connectorId: 'ops-health',
+          connectorActionId: 'list_checks',
+          connectorAuth: '{"accessToken":"${globals.ops_token}"}',
         }],
       },
     })
@@ -1067,14 +1067,14 @@ describe('host tools', () => {
       operations: [{
         id: 'op-add-checks',
         type: 'add_action',
-        rationale: 'Use the plugin to collect health checks.',
+        rationale: 'Use the connector to collect health checks.',
         action: {
           id: 'step-list-checks',
-          type: 'plugin',
+          type: 'connector',
           title: 'List platform checks',
-          pluginId: 'ops-health',
-          pluginActionId: 'list_checks',
-          pluginAuth: '{"token":"${globals.ops_token}"}',
+          connectorId: 'ops-health',
+          connectorActionId: 'list_checks',
+          connectorAuth: '{"token":"${globals.ops_token}"}',
         },
       }],
     })
@@ -1138,15 +1138,15 @@ describe('host tools', () => {
     expect(events[1]?.toolName).toBe(events[0]?.toolName)
   })
 
-  describe('saved plugin actions for ticket and document integrations', () => {
-    const pluginRunbook = (pluginId: string) => makeRunbook({
-      actions: [{ id: 'action-1', type: 'plugin', title: 'Change a ticket', pluginId, pluginActionId: 'apply_stimulus' } as RunbookRecord['actions'][number]],
+  describe('saved connector actions for ticket and document connectors', () => {
+    const connectorRunbook = (connectorId: string) => makeRunbook({
+      actions: [{ id: 'action-1', type: 'connector', title: 'Change a ticket', connectorId, connectorActionId: 'apply_stimulus' } as RunbookRecord['actions'][number]],
     })
 
-    it.each(['itop', 'outline', ' itop ', 'outline\n', '\titop'])('is refused in chat before anything starts when its plugin id is %j', async (pluginId) => {
+    it.each(['itop', 'outline', ' itop ', 'outline\n', '\titop'])('is refused in chat before anything starts when its connector id is %j', async (connectorId) => {
       const start = vi.fn()
       const context = createContext()
-      context.gateway.listExecutable = vi.fn().mockResolvedValue([pluginRunbook(pluginId)])
+      context.gateway.listExecutable = vi.fn().mockResolvedValue([connectorRunbook(connectorId)])
       context.gateway.start = start
 
       const result = await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-sentry' })
@@ -1155,10 +1155,10 @@ describe('host tools', () => {
       expect(start).not.toHaveBeenCalled()
     })
 
-    it('still starts a plugin action for another integration', async () => {
+    it('still starts a connector action for another connector', async () => {
       const start = vi.fn().mockResolvedValue({ executionId: makeExecution().executionId, resultId: 'result-1', execution: makeExecution(), deduplicated: false })
       const context = createContext()
-      context.gateway.listExecutable = vi.fn().mockResolvedValue([pluginRunbook(' sentry ')])
+      context.gateway.listExecutable = vi.fn().mockResolvedValue([connectorRunbook(' sentry ')])
       context.gateway.start = start
 
       await executeHostTool(context, 'execute_runbook', { runbookId: 'rb-sentry' })
@@ -1568,6 +1568,6 @@ describe('host tools', () => {
   })
 
   it('tells the agent which iTop class holds canned response templates', () => {
-    expect(getHostTool('read_integration')?.description).toContain('class PrecannedReply')
+    expect(getHostTool('read_connector')?.description).toContain('class PrecannedReply')
   })
 })

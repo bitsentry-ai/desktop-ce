@@ -2,23 +2,23 @@
 # Points the package submodules at their HTTPS remotes and fetches them shallowly.
 set -euo pipefail
 git config submodule.packages/electron-trpc.url https://github.com/bitsentry-ai/electron-trpc.git
-git config submodule.packages/plugin-sdk.url https://github.com/bitsentry-ai/-bitsentry-plugin-sdk.git
-git config submodule.packages/plugins/github.url https://github.com/bitsentry-ai/bitsentry-plugin-github.git
-git config submodule.packages/plugins/linux-cve-status.url https://github.com/bitsentry-ai/bitsentry-plugin-linux-cve-status.git
-git config submodule.packages/plugins/posthog.url https://github.com/bitsentry-ai/bitsentry-plugin-posthog.git
-git config submodule.packages/plugins/sentry.url https://github.com/bitsentry-ai/bitsentry-plugin-sentry.git
-git config submodule.packages/plugins/wazuh.url https://github.com/bitsentry-ai/bitsentry-plugin-wazuh.git
-git config submodule.packages/plugins/itop.url https://github.com/bitsentry-ai/bitsentry-plugin-itop.git
-git config submodule.packages/plugins/outline.url https://github.com/bitsentry-ai/bitsentry-plugin-outline.git
-git config submodule.packages/plugins/workos.url https://github.com/bitsentry-ai/bitsentry-plugin-workos.git
+git config submodule.packages/connector-sdk.url https://github.com/bitsentry-ai/bitsentry-connector-sdk.git
+git config submodule.packages/connectors/github.url https://github.com/bitsentry-ai/bitsentry-connector-github.git
+git config submodule.packages/connectors/linux-cve-status.url https://github.com/bitsentry-ai/bitsentry-connector-linux-cve-status.git
+git config submodule.packages/connectors/posthog.url https://github.com/bitsentry-ai/bitsentry-connector-posthog.git
+git config submodule.packages/connectors/sentry.url https://github.com/bitsentry-ai/bitsentry-connector-sentry.git
+git config submodule.packages/connectors/wazuh.url https://github.com/bitsentry-ai/bitsentry-connector-wazuh.git
+git config submodule.packages/connectors/itop.url https://github.com/bitsentry-ai/bitsentry-connector-itop.git
+git config submodule.packages/connectors/outline.url https://github.com/bitsentry-ai/bitsentry-connector-outline.git
+git config submodule.packages/connectors/workos.url https://github.com/bitsentry-ai/bitsentry-connector-workos.git
 git submodule update --init --depth 1 \
   packages/electron-trpc \
-  packages/plugin-sdk \
-  packages/plugins/github \
-  packages/plugins/linux-cve-status \
-  packages/plugins/posthog \
-  packages/plugins/sentry \
-  packages/plugins/wazuh \
-  packages/plugins/itop \
-  packages/plugins/outline \
-  packages/plugins/workos
+  packages/connector-sdk \
+  packages/connectors/github \
+  packages/connectors/linux-cve-status \
+  packages/connectors/posthog \
+  packages/connectors/sentry \
+  packages/connectors/wazuh \
+  packages/connectors/itop \
+  packages/connectors/outline \
+  packages/connectors/workos

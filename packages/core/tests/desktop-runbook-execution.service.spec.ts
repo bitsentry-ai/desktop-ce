@@ -16,8 +16,8 @@ import type {
   RunbookRecord,
 } from '../src/features/runbooks/desktop-runbook.types'
 import type { RunbookResultPersistence } from '../src/features/runbooks/desktop-runbook-result.store'
-import type { DesktopPluginStoredAuthRecord } from '../src/features/plugins'
-import { createDesktopNodePluginRuntimeService } from '../src/features/plugins/desktop-plugin-runtime.node'
+import type { DesktopConnectorStoredAuthRecord } from '../src/features/connectors'
+import { createDesktopNodeConnectorRuntimeService } from '../src/features/connectors/desktop-connector-runtime.node'
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
@@ -412,7 +412,7 @@ describe('RunbookExecutionService lifecycle', () => {
   })
 })
 
-describe('RunbookExecutionService plugin steps', () => {
+describe('RunbookExecutionService connector steps', () => {
   const tempRoots: string[] = []
 
   afterEach(async () => {
@@ -420,34 +420,34 @@ describe('RunbookExecutionService plugin steps', () => {
     await Promise.all(tempRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
   })
 
-  async function runPluginStep(step: {
-    pluginId: string
-    pluginActionId: string
-    pluginInput: JsonObject
-    pluginSource: string
-    storedAuth: DesktopPluginStoredAuthRecord
+  async function runConnectorStep(step: {
+    connectorId: string
+    connectorActionId: string
+    connectorInput: JsonObject
+    connectorSource: string
+    storedAuth: DesktopConnectorStoredAuthRecord
   }): Promise<RunbookExecutionRecord | null> {
-    const root = await mkdtemp(path.join(tmpdir(), 'bitsentry-runbook-plugin-'))
+    const root = await mkdtemp(path.join(tmpdir(), 'bitsentry-runbook-connector-'))
     tempRoots.push(root)
-    await mkdir(path.join(root, step.pluginId), { recursive: true })
-    await writeFile(path.join(root, step.pluginId, 'plugin.js'), step.pluginSource)
-    const pluginRuntime = createDesktopNodePluginRuntimeService([root], {
-      get: (pluginId) => Promise.resolve(pluginId === step.pluginId ? step.storedAuth : {}),
-      set: (_pluginId, values) => Promise.resolve(values),
+    await mkdir(path.join(root, step.connectorId), { recursive: true })
+    await writeFile(path.join(root, step.connectorId, 'connector.js'), step.connectorSource)
+    const connectorRuntime = createDesktopNodeConnectorRuntimeService([root], {
+      get: (connectorId) => Promise.resolve(connectorId === step.connectorId ? step.storedAuth : {}),
+      set: (_connectorId, values) => Promise.resolve(values),
       clear: () => Promise.resolve(),
     })
     const runbook: RunbookRecord = {
-      id: 'runbook-plugin',
-      title: 'Run a plugin action',
-      description: 'Run a plugin action from a runbook',
+      id: 'runbook-connector',
+      title: 'Run a connector action',
+      description: 'Run a connector action from a runbook',
       revisionNumber: 1,
       actions: [{
-        id: 'action-plugin',
-        type: 'plugin',
-        title: 'Plugin action',
-        pluginId: step.pluginId,
-        pluginActionId: step.pluginActionId,
-        pluginInput: JSON.stringify(step.pluginInput, null, 2),
+        id: 'action-connector',
+        type: 'connector',
+        title: 'Connector action',
+        connectorId: step.connectorId,
+        connectorActionId: step.connectorActionId,
+        connectorInput: JSON.stringify(step.connectorInput, null, 2),
       }],
       createdAt: '2026-06-29T00:00:00.000Z',
       updatedAt: '2026-06-29T00:00:00.000Z',
@@ -455,13 +455,13 @@ describe('RunbookExecutionService plugin steps', () => {
     const service = new RunbookExecutionService(
       { getRunbookOrThrow: async () => runbook } as never,
       { loadResolvedGlobals: async () => ({ definitions: [], values: {} }) } as never,
-      { chatWithTools: () => { throw new Error('LLM should not be used for plugin runbook execution') } } as never,
-      { execute: () => { throw new Error('External source executor should not be used for plugin runbook execution') } } as never,
+      { chatWithTools: () => { throw new Error('LLM should not be used for connector runbook execution') } } as never,
+      { execute: () => { throw new Error('External source executor should not be used for connector runbook execution') } } as never,
       createInMemoryResultStore(async () => false),
       () => null,
       { edition: 'ce' },
       undefined,
-      pluginRuntime,
+      connectorRuntime,
     )
     try {
       const { executionId } = await service.start(runbook.id)
@@ -471,24 +471,24 @@ describe('RunbookExecutionService plugin steps', () => {
     }
   }
 
-  it('executes a plugin step with saved plugin auth and structured input', async () => {
+  it('executes a connector step with saved connector auth and structured input', async () => {
     const requests: Array<{ url: string; body: unknown }> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       requests.push({ url: String(url), body: JSON.parse(String(init?.body)) })
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
 
-    const execution = await runPluginStep({
-      pluginId: 'ops-config',
-      pluginActionId: 'inspect_config',
-      pluginInput: { team: 'platform' },
+    const execution = await runConnectorStep({
+      connectorId: 'ops-config',
+      connectorActionId: 'inspect_config',
+      connectorInput: { team: 'platform' },
       storedAuth: { baseUrl: 'https://ops.example.com', includeArchived: true, retryCount: 3, labels: ['alpha', 'beta'], metadata: { region: 'us-east-1' } },
-      pluginSource: `
-exports.plugin = {
+      connectorSource: `
+exports.connector = {
   id: "ops-config",
   name: "Ops Config",
   version: "1.0.0",
-  description: "Executable code plugin fixture for runbook tests.",
+  description: "Executable code connector fixture for runbook tests.",
   auth: {
     fields: [
       { key: "baseUrl", label: "Base URL", type: "string", required: true },
@@ -528,9 +528,9 @@ exports.plugin = {
     expect(execution).toMatchObject({ status: 'completed', completionReason: 'success' })
     expect(execution?.steps).toHaveLength(1)
     expect(execution?.steps[0]).toMatchObject({
-      type: 'plugin',
+      type: 'connector',
       status: 'completed',
-      input: { actionType: 'plugin', pluginId: 'ops-config', pluginActionId: 'inspect_config', pluginInput: { team: 'platform' } },
+      input: { actionType: 'connector', connectorId: 'ops-config', connectorActionId: 'inspect_config', connectorInput: { team: 'platform' } },
       statusCode: 200,
       structuredOutput: { ok: true },
     })
@@ -548,7 +548,7 @@ exports.plugin = {
     }])
   })
 
-  it('executes a write plugin step with a saved secret token', async () => {
+  it('executes a write connector step with a saved secret token', async () => {
     const requests: Array<{ url: string; method: string | undefined; authorization: string | null; body: unknown }> = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       requests.push({
@@ -559,19 +559,19 @@ exports.plugin = {
       })
       return new Response(JSON.stringify({ number: 42, title: 'Investigate pager flood' }), { status: 201, headers: { 'Content-Type': 'application/json' } })
     })
-    const issue = { owner: 'bitsentry-ai', repo: 'bitsentry-desktop', title: 'Investigate pager flood', body: 'Opened from a runbook plugin action test.' }
+    const issue = { owner: 'bitsentry-ai', repo: 'bitsentry-desktop', title: 'Investigate pager flood', body: 'Opened from a runbook connector action test.' }
 
-    const execution = await runPluginStep({
-      pluginId: 'github',
-      pluginActionId: 'create_issue',
-      pluginInput: issue,
+    const execution = await runConnectorStep({
+      connectorId: 'github',
+      connectorActionId: 'create_issue',
+      connectorInput: issue,
       storedAuth: { accessToken: 'ghp_saved_token' },
-      pluginSource: `
-exports.plugin = {
+      connectorSource: `
+exports.connector = {
   id: "github",
   name: "GitHub",
   version: "1.0.0",
-  description: "Executable GitHub code plugin fixture for runbook tests.",
+  description: "Executable GitHub code connector fixture for runbook tests.",
   auth: {
     fields: [{ key: "accessToken", label: "Access token", type: "string", required: true, secret: true }],
   },
@@ -616,9 +616,9 @@ exports.plugin = {
 
     expect(execution?.status).toBe('completed')
     expect(execution?.steps[0]).toMatchObject({
-      type: 'plugin',
+      type: 'connector',
       status: 'completed',
-      input: { actionType: 'plugin', pluginId: 'github', pluginActionId: 'create_issue', pluginInput: issue },
+      input: { actionType: 'connector', connectorId: 'github', connectorActionId: 'create_issue', connectorInput: issue },
       statusCode: 201,
       structuredOutput: { number: 42, title: 'Investigate pager flood' },
     })

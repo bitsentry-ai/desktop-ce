@@ -3,7 +3,7 @@ import type { JsonObject } from "./json";
  * Host tools report failures to the agent as a JSON string so it can read the
  * code and the offending field paths and retry. That payload is for the model,
  * not for a person: rendering it verbatim shows the operator a wall of JSON with
- * internal paths like `operations.0.action.pluginId` in it.
+ * internal paths like `operations.0.action.connectorId` in it.
  *
  * This turns the payload back into a summary sentence plus the field-level
  * detail, so a UI can lead with the sentence and keep the rest behind a

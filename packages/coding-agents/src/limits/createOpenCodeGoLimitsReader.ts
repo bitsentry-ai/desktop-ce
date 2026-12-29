@@ -10,7 +10,7 @@ const OPENCODE_GO_USAGE_URL = 'https://opencode.ai/zen/go/v1/usage'
 const OPENCODE_GO_HOST = 'opencode.ai'
 const OPENCODE_CONSOLE_SERVER = 'https://opencode.ai/console'
 const MAX_REPLY_BYTES = 64 * 1024
-const CREDENTIAL_INTEGRATIONS = ['opencode', 'opencode-go'] as const
+const CREDENTIAL_CONNECTORS = ['opencode', 'opencode-go'] as const
 
 class UnknownCredentialStore extends Error {
   constructor() {
@@ -20,7 +20,7 @@ class UnknownCredentialStore extends Error {
 }
 
 const tableRowSchema = z.object({ name: z.string() })
-const credentialRowSchema = z.object({ integration_id: z.string(), value: z.unknown() })
+const credentialRowSchema = z.object({ connector_id: z.string(), value: z.unknown() })
 const storedCredentialSchema = z.object({
   type: z.string(),
   key: z.string().optional(),
@@ -98,15 +98,15 @@ async function readCredentialKeys(dbPath: string, query: OpenCodeSqliteQuery): P
   if (!tables.rows.some((row) => row.name === 'credential')) return []
   const result = await query({
     dbPath,
-    sql: `SELECT integration_id, value FROM credential
-      WHERE integration_id IN ('opencode', 'opencode-go') AND active IS NOT 0
+    sql: `SELECT connector_id, value FROM credential
+      WHERE connector_id IN ('opencode', 'opencode-go') AND active IS NOT 0
       ORDER BY active DESC, time_created DESC, id DESC`,
     row: credentialRowSchema,
   })
   if (result.invalidRows > 0) throw new UnknownCredentialStore()
   const keys: string[] = []
-  for (const integration of CREDENTIAL_INTEGRATIONS) {
-    const row = result.rows.find((candidate) => candidate.integration_id === integration)
+  for (const connector of CREDENTIAL_CONNECTORS) {
+    const row = result.rows.find((candidate) => candidate.connector_id === connector)
     const key = row === undefined ? undefined : keyFromStoredCredential(row.value)
     if (key !== undefined && key !== '') keys.push(key)
   }

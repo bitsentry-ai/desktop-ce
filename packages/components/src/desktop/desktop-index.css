@@ -97,7 +97,7 @@
     }
 
     /* Items reach 8px further into the rail's padding on each side, so a
-       label such as "Integrations" fits under its icon without an ellipsis. */
+       label such as "Connectors" fits under its icon without an ellipsis. */
     .bs-sidebar:not([data-expanded="true"]) .nav-item {
       position: relative;
       flex-direction: column;

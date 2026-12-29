@@ -4,7 +4,7 @@ import { BookOpen, Plus } from "../../icons";
 import { Button } from "../../ui/button";
 import type {
   GlobalVariable,
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookActionRecord,
   RunbookActionType,
   RunbookLlmProviderKey,
@@ -74,9 +74,9 @@ type RunbookEditorViewProps = {
   errorSourcesLoading: boolean;
   errorSourceCount: number;
   validErrorSourceIds: Set<string>;
-  pluginDescriptors: PluginDescriptor[];
-  pluginsLoading: boolean;
-  validPluginActionIdsByPluginId: Map<string, Set<string>>;
+  connectorDescriptors: ConnectorDescriptor[];
+  connectorsLoading: boolean;
+  validConnectorActionIdsByConnectorId: Map<string, Set<string>>;
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
   llmModelOptions: LlmModelOption[];
   selectableLlmProviderCount: number;
@@ -139,9 +139,9 @@ export function RunbookEditorView({
   errorSourcesLoading,
   errorSourceCount,
   validErrorSourceIds,
-  pluginDescriptors,
-  pluginsLoading,
-  validPluginActionIdsByPluginId,
+  connectorDescriptors,
+  connectorsLoading,
+  validConnectorActionIdsByConnectorId,
   llmProviderLabelsByKey,
   llmModelOptions,
   selectableLlmProviderCount,
@@ -211,7 +211,7 @@ export function RunbookEditorView({
       )}
       {resourcesFailed === true && (
         <div role="alert" className="flex items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-3 text-xs text-foreground">
-          {t("runbooks.runbook.failedToLoadPluginsAndSources")}
+          {t("runbooks.runbook.failedToLoadConnectorsAndSources")}
           <Button type="button" size="sm" variant="outline" onClick={onRetryResources}>
             {t("common.actions.tryAgain")}
           </Button>
@@ -253,7 +253,7 @@ export function RunbookEditorView({
                 action,
                 modelDropdownOpen,
                 validErrorSourceIds,
-                validPluginActionIdsByPluginId,
+                validConnectorActionIdsByConnectorId,
                 llmModelOptions,
                 selectableLlmProviderCount,
                 llmProviderLabelsByKey,
@@ -286,8 +286,8 @@ export function RunbookEditorView({
                   onModelDropdownOpenChange={onModelDropdownOpenChange}
                   errorSourceOptions={errorSourceOptions}
                   errorSourcesLoading={errorSourcesLoading}
-                  pluginDescriptors={pluginDescriptors}
-                  pluginsLoading={pluginsLoading}
+                  connectorDescriptors={connectorDescriptors}
+                  connectorsLoading={connectorsLoading}
                   isMissingErrorSource={isMissingErrorSource}
                   sourceHelpClass={sourceHelpClass}
                   sourceHelpText={sourceHelpText}
@@ -344,7 +344,7 @@ export function RunbookEditorView({
                     action,
                     errorSourceLabelsById,
                     llmProviderLabelsByKey,
-                    pluginDescriptors,
+                    connectorDescriptors,
                     t,
                   )}
                   isDragging={sortableApi.isDragging}
@@ -362,7 +362,7 @@ export function RunbookEditorView({
               );
             }}
             typeOptions={typeOptions}
-            plugins={pluginDescriptors}
+            connectors={connectorDescriptors}
             onRequestAdd={onRequestAddAction}
             onAddActionAt={onAddActionAt}
             t={t}

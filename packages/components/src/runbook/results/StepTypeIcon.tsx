@@ -33,7 +33,7 @@ function stepTypeIcon(step: Pick<RunbookExecutionStepRecord, "type" | "metadata"
       return <Bot {...ICON_PROPS} />;
     case "http":
       return <Globe {...ICON_PROPS} />;
-    case "plugin":
+    case "connector":
       return <Puzzle {...ICON_PROPS} />;
     case "external_source":
       return <AlertCircle {...ICON_PROPS} />;

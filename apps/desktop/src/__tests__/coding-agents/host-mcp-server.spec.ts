@@ -292,7 +292,7 @@ describe('HostMcpServerService', () => {
     })
   })
 
-  it.each(['list_runbooks', 'list_plugins'] as const)(
+  it.each(['list_runbooks', 'list_connectors'] as const)(
     'rejects a foreign context handle for %s',
     async (name) => {
       const server = new HostMcpServerService()

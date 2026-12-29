@@ -12,19 +12,19 @@ import { build } from 'esbuild';
 const runtimeDirectory = await mkdtemp(path.join(tmpdir(), 'credential-runtime-'));
 after(() => rm(runtimeDirectory, { recursive: true, force: true }));
 const runtimePath = path.join(runtimeDirectory, 'store.mjs');
-const storePath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/plugin-credentials-store.js', import.meta.url));
-const cipherPath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/keychainPluginCredentialCipher.js', import.meta.url));
+const storePath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/connector-credentials-store.js', import.meta.url));
+const cipherPath = fileURLToPath(new URL('../../packages/desktop-cli/dist/runtime/keychainConnectorCredentialCipher.js', import.meta.url));
 
 // Bundle the built public store for Node, as the standalone CLI does. Only the
 // external OS keychain is replaced; locking, encryption and disk I/O are real.
 await build({
   stdin: {
     contents: `
-      import { LocalPluginCredentialsStore } from ${JSON.stringify(storePath)};
-      import { keychainPluginCredentialCipher } from ${JSON.stringify(cipherPath)};
+      import { LocalConnectorCredentialsStore } from ${JSON.stringify(storePath)};
+      import { keychainConnectorCredentialCipher } from ${JSON.stringify(cipherPath)};
       export function createStore(directory, hang = false) {
-        return new LocalPluginCredentialsStore(directory, () => {
-          const cipher = keychainPluginCredentialCipher(directory,
+        return new LocalConnectorCredentialsStore(directory, () => {
+          const cipher = keychainConnectorCredentialCipher(directory,
             () => { throw new Error('Legacy fixture is not expected'); },
             () => ({ getPassword: () => '01'.repeat(32), setPassword: () => { throw new Error('Fixture key already exists'); } }));
           return { ...cipher, encrypt(...args) {
@@ -80,7 +80,7 @@ test('independent processes preserve every encrypted profile write', async () =>
     for (const id of ids) {
       assert.deepEqual({ ...await reader.get(id) }, { token: `fixture-token-${id}` });
     }
-    assert.doesNotMatch(await readFile(path.join(directory, 'auth', 'plugins.json'), 'utf8'), /fixture-token/);
+    assert.doesNotMatch(await readFile(path.join(directory, 'auth', 'connectors.json'), 'utf8'), /fixture-token/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -95,7 +95,7 @@ async function killWriter(directory, whileHeld) {
 
 test('a crashed writer preserves encrypted profiles and permits recovery', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'credential-crash-'));
-  const file = path.join(directory, 'auth', 'plugins.json');
+  const file = path.join(directory, 'auth', 'connectors.json');
   try {
     const store = createStore(directory);
     await store.set('original', { token: 'fixture-original-token' });

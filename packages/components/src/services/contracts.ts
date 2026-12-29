@@ -1,5 +1,5 @@
 import type { JsonObject } from '../json.types'
-import type { IntegrationConnection, IntegrationConnectionInput } from "@bitsentry-ce/core/features/plugins";
+import type { ConnectorConnection, ConnectorConnectionInput } from "@bitsentry-ce/core/features/connectors";
 import type {
   AccessLevel,
   AgentEventPayload,
@@ -237,7 +237,7 @@ export type LogLevelThreshold = z.infer<typeof logLevelThresholdSchema>;
 
 export interface ErrorSourceRow {
   id: string;
-  pluginId?: string;
+  connectorId?: string;
   sourceType: string;
   name: string;
   syncEnabled: boolean;
@@ -250,7 +250,7 @@ export interface ErrorSourceRow {
 }
 
 export interface CreateErrorSourceInput {
-  pluginId: string;
+  connectorId: string;
   sourceType: string;
   name: string;
   setupValues?: JsonObject;
@@ -285,7 +285,7 @@ export interface ErrorSourcesServicePort {
     options: { logLevelThreshold: LogLevelThreshold; syncEnabled: boolean },
   ): Promise<ErrorSourceSyncResult>;
 }
-export const pluginFieldTypeSchema = z.enum([
+export const connectorFieldTypeSchema = z.enum([
   "string",
   "number",
   "boolean",
@@ -293,33 +293,33 @@ export const pluginFieldTypeSchema = z.enum([
   "string_array",
 ]);
 
-export type PluginFieldType =
-  z.infer<typeof pluginFieldTypeSchema>;
+export type ConnectorFieldType =
+  z.infer<typeof connectorFieldTypeSchema>;
 
-export interface PluginFieldDefinition {
+export interface ConnectorFieldDefinition {
   key: string;
   label: string;
   description?: string;
   placeholder?: string;
-  type: PluginFieldType;
+  type: ConnectorFieldType;
   required: boolean;
   secret?: boolean;
   defaultValue?: unknown;
   enumValues?: string[];
 }
 
-export interface PluginActionDefinition {
+export interface ConnectorActionDefinition {
   id: string;
   title: string;
   description: string;
   riskLevel: "read" | "write";
-  fields: PluginFieldDefinition[];
+  fields: ConnectorFieldDefinition[];
   referencePath?: string;
 }
 
-export interface PluginDataSourceMetadata {
+export interface ConnectorDataSourceMetadata {
   sourceType: string;
-  setupFields: PluginDataSourceSetupField[];
+  setupFields: ConnectorDataSourceSetupField[];
   oauth?: {
     envClientIdName?: string;
     envClientSecretName?: string;
@@ -329,49 +329,49 @@ export interface PluginDataSourceMetadata {
     publicClient?: boolean;
   };
 }
-export const pluginDataSourceSetupFieldControlSchema = z.enum([
+export const connectorDataSourceSetupFieldControlSchema = z.enum([
   "text",
   "password",
   "multiline_list",
   "select",
 ]);
 
-export type PluginDataSourceSetupFieldControl =
-  z.infer<typeof pluginDataSourceSetupFieldControlSchema>;
+export type ConnectorDataSourceSetupFieldControl =
+  z.infer<typeof connectorDataSourceSetupFieldControlSchema>;
 
-export interface PluginDataSourceSetupField {
+export interface ConnectorDataSourceSetupField {
   key: string;
   label: string;
   placeholder?: string;
   description?: string;
   required: boolean;
-  control: PluginDataSourceSetupFieldControl;
+  control: ConnectorDataSourceSetupFieldControl;
   defaultValue?: string;
   options?: Array<{ label: string; value: string }>;
 }
 
-export interface PluginDescriptorMetadata {
-  persistence?: import("@bitsentry-ce/core/features/plugins").DesktopPluginPersistence;
-  dataSource?: PluginDataSourceMetadata;
+export interface ConnectorDescriptorMetadata {
+  persistence?: import("@bitsentry-ce/core/features/connectors").DesktopConnectorPersistence;
+  dataSource?: ConnectorDataSourceMetadata;
 }
 
-export interface PluginDescriptor {
+export interface ConnectorDescriptor {
   id: string;
   name: string;
   version: string;
   description: string;
   referenceRepositoryPath?: string;
-  metadata?: PluginDescriptorMetadata;
+  metadata?: ConnectorDescriptorMetadata;
   auth: {
-    fields: PluginFieldDefinition[];
+    fields: ConnectorFieldDefinition[];
     /** Alternative credential sets, any one of which is enough (for example a token, or a username and password). */
     requiredSets?: string[][];
   };
-  actions: PluginActionDefinition[];
+  actions: ConnectorActionDefinition[];
 }
 
-export interface PluginActionExecutionResult {
-  pluginId: string;
+export interface ConnectorActionExecutionResult {
+  connectorId: string;
   actionId: string;
   ok: boolean;
   status: number;
@@ -379,92 +379,92 @@ export interface PluginActionExecutionResult {
   data?: unknown;
 }
 
-export type PluginStoredAuthRecord = JsonObject;
+export type ConnectorStoredAuthRecord = JsonObject;
 
-export interface AvailablePlugin {
+export interface AvailableConnector {
   name: string;
   artifactUrl: string;
   description?: string;
   installed: boolean;
 }
 
-export interface PluginInstallSummary {
-  pluginId: string;
+export interface ConnectorInstallSummary {
+  connectorId: string;
   installedPath: string;
   name?: string;
 }
-export const integrationActionModeSchema = z.enum([
+export const connectorActionModeSchema = z.enum([
   "allow",
   "approve",
   "restricted",
   "deny",
 ]);
 
-export type IntegrationActionMode = z.infer<typeof integrationActionModeSchema>;
-export interface IntegrationActionPolicy {
+export type ConnectorActionMode = z.infer<typeof connectorActionModeSchema>;
+export interface ConnectorActionPolicy {
   actionId: string;
   label?: string;
   riskLevel: "read" | "write";
-  mode: IntegrationActionMode;
+  mode: ConnectorActionMode;
   approverUserIds: number[];
   hardDenied: boolean;
 }
 export interface DesktopMutationAcknowledgement { ok: true }
-export interface IntegrationActionPoliciesPort {
+export interface ConnectorActionPoliciesPort {
   canEdit: boolean;
-  list(connectionId: string): Promise<IntegrationActionPolicy[]>;
-  save(input: { connectionId: string; actionId: string; mode: IntegrationActionMode; approverUserIds: number[] }): Promise<DesktopMutationAcknowledgement>;
+  list(connectionId: string): Promise<ConnectorActionPolicy[]>;
+  save(input: { connectionId: string; actionId: string; mode: ConnectorActionMode; approverUserIds: number[] }): Promise<DesktopMutationAcknowledgement>;
   listUsers?(): Promise<{ id: number; name?: string; email?: string }[]>;
 }
-export type IntegrationOperationWithPolicy = import("@bitsentry-ce/core/features/plugins").IntegrationOperation & {
-  requiredApproval?: { mode: IntegrationActionMode; approverUserIds: number[] };
+export type ConnectorOperationWithPolicy = import("@bitsentry-ce/core/features/connectors").ConnectorOperation & {
+  requiredApproval?: { mode: ConnectorActionMode; approverUserIds: number[] };
 };
 
-export interface PluginsServicePort {
-  actionPolicies?: IntegrationActionPoliciesPort;
+export interface ConnectorsServicePort {
+  actionPolicies?: ConnectorActionPoliciesPort;
   currentUserId?: number;
-  refreshResource?(resource: import("@bitsentry-ce/core/features/plugins").LinkedResourceInput): Promise<void>;
-  selectResource?(resource: import("@bitsentry-ce/core/features/plugins").IntegrationResource, selected: boolean): Promise<void>;
+  refreshResource?(resource: import("@bitsentry-ce/core/features/connectors").LinkedResourceInput): Promise<void>;
+  selectResource?(resource: import("@bitsentry-ce/core/features/connectors").ConnectorResource, selected: boolean): Promise<void>;
   renewOperation?(threadId: string, id: string): Promise<void>;
   reconcileOperation?(threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string): Promise<void>;
-  listResources?(threadId: string): Promise<import("@bitsentry-ce/core/features/plugins").IntegrationResource[]>;
-  listOperations?(threadId: string): Promise<IntegrationOperationWithPolicy[]>;
+  listResources?(threadId: string): Promise<import("@bitsentry-ce/core/features/connectors").ConnectorResource[]>;
+  listOperations?(threadId: string): Promise<ConnectorOperationWithPolicy[]>;
   approveOperation?(threadId: string, id: string, closeRequested: boolean, approvalReference?: string): Promise<void>;
   cancelOperation?(threadId: string, id: string): Promise<void>;
   /** The conversation's newest customer report intake, or null. */
-  getCustomerReportIntake?(threadId: string): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake | null>;
+  getCustomerReportIntake?(threadId: string): Promise<import('@bitsentry-ce/core/features/connectors').CustomerReportIntake | null>;
   /** Applies one answer; the same client request ID applies once. A complete intake returns its saved report. */
-  answerCustomerReportIntake?(input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeAnswerInput): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeResult>;
-  dismissCustomerReportIntake?(input: import('@bitsentry-ce/core/features/plugins').CustomerReportIntakeDismissInput): Promise<import('@bitsentry-ce/core/features/plugins').CustomerReportIntake>;
-  listConnections?(): Promise<IntegrationConnection[]>;
-  saveConnection?(input: IntegrationConnectionInput): Promise<void>;
+  answerCustomerReportIntake?(input: import('@bitsentry-ce/core/features/connectors').CustomerReportIntakeAnswerInput): Promise<import('@bitsentry-ce/core/features/connectors').CustomerReportIntakeResult>;
+  dismissCustomerReportIntake?(input: import('@bitsentry-ce/core/features/connectors').CustomerReportIntakeDismissInput): Promise<import('@bitsentry-ce/core/features/connectors').CustomerReportIntake>;
+  listConnections?(): Promise<ConnectorConnection[]>;
+  saveConnection?(input: ConnectorConnectionInput): Promise<void>;
   removeConnection?(id: string): Promise<void>;
-  list(): Promise<PluginDescriptor[]>;
-  get(pluginId: string): Promise<PluginDescriptor | null>;
-  listAvailable(): Promise<{ indexUrl: string; data: AvailablePlugin[] }>;
-  installFromIndex(name: string): Promise<PluginInstallSummary>;
-  installFromArtifact(artifactBase64: string): Promise<PluginInstallSummary>;
-  /** Installed plugins that could not be loaded, and why. Hosts without local plugin files leave these two out. */
+  list(): Promise<ConnectorDescriptor[]>;
+  get(connectorId: string): Promise<ConnectorDescriptor | null>;
+  listAvailable(): Promise<{ indexUrl: string; data: AvailableConnector[] }>;
+  installFromIndex(name: string): Promise<ConnectorInstallSummary>;
+  installFromArtifact(artifactBase64: string): Promise<ConnectorInstallSummary>;
+  /** Installed connectors that could not be loaded, and why. Hosts without local connector files leave these two out. */
   listDamaged?(): Promise<{ id: string; reason: string }[]>;
-  removeDamaged?(pluginId: string): Promise<void>;
-  getStoredAuth(pluginId: string): Promise<PluginStoredAuthRecord>;
+  removeDamaged?(connectorId: string): Promise<void>;
+  getStoredAuth(connectorId: string): Promise<ConnectorStoredAuthRecord>;
   updateStoredAuth(
-    pluginId: string,
-    auth: PluginStoredAuthRecord,
-  ): Promise<PluginStoredAuthRecord>;
-  clearStoredAuth(pluginId: string): Promise<void>;
+    connectorId: string,
+    auth: ConnectorStoredAuthRecord,
+  ): Promise<ConnectorStoredAuthRecord>;
+  clearStoredAuth(connectorId: string): Promise<void>;
   execute(input: {
-    pluginId: string;
+    connectorId: string;
     actionId: string;
     auth?: JsonObject;
     input?: JsonObject;
-  }): Promise<PluginActionExecutionResult>;
+  }): Promise<ConnectorActionExecutionResult>;
 }
 export const runbookActionTypeSchema = z.enum([
   "shell",
   "llm",
   "http",
-  "plugin",
+  "connector",
   "external_source",
   "telemetry_existing_entry",
   "data_source_query",
@@ -584,10 +584,10 @@ export interface RunbookActionRecord {
   method?: RunbookHttpMethod;
   headers?: RunbookHttpHeader[];
   body?: string;
-  pluginId?: string;
-  pluginActionId?: string;
-  pluginInput?: string;
-  pluginAuth?: string;
+  connectorId?: string;
+  connectorActionId?: string;
+  connectorInput?: string;
+  connectorAuth?: string;
   query?: string;
   sourceId?: string;
   parameters?: RunbookActionParameter[];
@@ -1533,7 +1533,7 @@ export interface BitsentryServicePorts {
   auth?: AuthServicePort;
   runtime?: RuntimeServicePort;
   errorSources?: ErrorSourcesServicePort;
-  plugins?: PluginsServicePort;
+  connectors?: ConnectorsServicePort;
   runbooks: RunbooksServicePort;
   agent?: AgentServicePort;
   llmProviders?: LLMProviderServicePort;

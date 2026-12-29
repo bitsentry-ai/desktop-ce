@@ -26,8 +26,8 @@ export const errorSourceRowSchema = z.object({
   lastSyncError: z.string().nullable(),
 });
 
-export const createPluginErrorSourceSchema = z.object({
-  pluginId: z.string().trim().min(1),
+export const createConnectorErrorSourceSchema = z.object({
+  connectorId: z.string().trim().min(1),
   sourceType: errorSourceTypeSchema,
   name: z.string().trim().min(1),
   setupValues: jsonObjectSchema.optional(),
@@ -38,7 +38,7 @@ export const createPluginErrorSourceSchema = z.object({
   autoDiagnosisEnabled: z.boolean().default(true),
 });
 
-export const createErrorSourceSchema = createPluginErrorSourceSchema;
+export const createErrorSourceSchema = createConnectorErrorSourceSchema;
 
 export const syncErrorSourceSchema = z.object({
   id: z.string().trim().min(1),
