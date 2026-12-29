@@ -456,6 +456,10 @@ export function createDesktopIpcPayloadValidator(
       callbackUrl: z.string().min(1).max(16_384),
     }).strict(),
     "mcpServers:signOutOAuth": z.object({ id: z.string().min(1) }).strict(),
+    "mcpAccess:get": z.object({}).strict().optional().default({}),
+    "mcpAccess:createKey": z.object({ name: z.string().trim().min(1).max(80) }).strict(),
+    "mcpAccess:deleteKey": z.object({ id: z.string().min(1) }).strict(),
+    "mcpAccess:changePort": z.object({}).strict().optional().default({}),
     "dialog:showSaveDialog": z
       .object({
         defaultPath: z.string().min(1).optional(),

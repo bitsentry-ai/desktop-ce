@@ -384,6 +384,8 @@ export interface DesktopBitsentryBridge<
         & { archivedAt?: string | null; sessionId?: string | null },
     ) => Promise<{ ok: true }>;
     appendThreadMessages: (threadId: string, messages: unknown[]) => Promise<{ ok: true }>;
+    /** An outside MCP client started an incident, which has a title, or continued one. */
+    onChanged: (callback: (change: { id: string; sessionId: string } & Partial<DesktopIncidentListItem>) => void) => () => void;
   };
   updater: {
     getState: () => Promise<TUpdaterState>;

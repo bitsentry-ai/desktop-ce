@@ -871,6 +871,14 @@ export class AgentLlmAdapterService {
     return await this.getProvider()
   }
 
+  /** The provider and model of a new chat that nobody picked a model for. */
+  async getDefaultSelection(): Promise<LlmSelection> {
+    const providerKey = (await this.getProvider()) ??
+      PROVIDER_PRIORITY.find((key) => isLocalAiProviderKey(key) && this.localAiProvider?.isReady(key) === true)
+    if (providerKey === undefined) throw new Error(NO_LLM_PROVIDER_CONFIGURED_MESSAGE)
+    return { providerKey, model: await this.getModel(providerKey) }
+  }
+
   async chatWithTools(input: ChatWithToolsInput): Promise<ChatResponse> {
     const providerKey = await this.getProvider(input.llm?.providerKey)
     if (providerKey === null) {

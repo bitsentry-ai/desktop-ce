@@ -24,3 +24,18 @@ stateless revision.
 Sessions are application state, not MCP transport state. They are removed when
 a provider execution ends, on expiry, and during desktop shutdown. Runbook
 proposals remain in memory and require operator approval before persistence.
+
+## Server for other apps
+
+Other apps on the same computer, such as T3 Code, use a second server that the
+user turns on by creating a key in the MCP Servers settings. It binds to
+`127.0.0.1` on a saved port, listens only while a key exists, and also accepts
+older protocol revisions. Only the hash of a key is stored.
+
+Its tools read incidents, runbooks and results, and write messages in an
+incident chat. Every chat turn from this server uses Safe tools, so the server
+cannot run a runbook by itself, approve a run, or choose an access level.
+
+Each message from this server keeps the name of its key, and the chat shows it
+as "Sent by T3 Code". Its text never counts as typed by the user, so a run with
+a value from it waits for approval. It is never steered into a running turn.

@@ -37,6 +37,7 @@ import { CustomerReportInternalBadge } from "./CustomerReportPanel";
 import { formatReceivedAt, intakeQuestionTitle } from "./customerReport";
 import { useCustomerReportIntakeChat } from "./useCustomerReportIntake";
 import { getProviderLogo } from "./ProviderLogos";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { translateAgentError } from "../lib/translate-agent-error";
 
@@ -163,8 +164,14 @@ export function isCustomerReportIntakeMessage(text: string): boolean {
 
 function UserChatBubble({ msg }: { msg: UserMessage }) {
   const { t } = useTranslation();
-  if (isCustomerReportIntakeMessage(msg.text)) return <CustomerReportIntakeMessage msg={msg} />;
-  return <UserTextBubble msg={msg} t={t} />;
+  const message = isCustomerReportIntakeMessage(msg.text) ? <CustomerReportIntakeMessage msg={msg} /> : <UserTextBubble msg={msg} t={t} />;
+  if (msg.sentBy === undefined) return message;
+  return (
+    <div className="space-y-1">
+      {message}
+      <p className="truncate text-right text-xs text-muted-foreground">{t("common.incidents.sentBy", { name: markHiddenCharacters(msg.sentBy) })}</p>
+    </div>
+  );
 }
 
 function UserTextBubble({ msg, t }: { msg: UserMessage; t: (key: string, values?: JsonObject) => string }) {

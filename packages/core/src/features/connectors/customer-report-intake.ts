@@ -323,7 +323,7 @@ export function answerCustomerReportIntake(intake: CustomerReportIntake, input: 
   const base = { ...intake, lastRequestId: input.clientRequestId, updatedAt: stamp };
   if (answer.field === "origin") {
     if (!answer.value) return { kind: "dismissed", intake: { ...base, status: "dismissed", question: null } };
-    return settle({ ...base, needsOrigin: false, answers: { ...base.answers, reportText: base.answers.reportText ?? intake.relayedText } });
+    return settle({ ...base, needsOrigin: false, answers: { ...base.answers, reportText: base.answers.reportText ?? reportTextSchema.safeParse(intake.relayedText).data } });
   }
   if (answer.field === "confirm") return settle(base);
   const timeZone = answer.field === "receivedAt" && answer.timeZone !== undefined ? answer.timeZone : base.timeZone;

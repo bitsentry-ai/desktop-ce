@@ -474,6 +474,7 @@
   "common.incidents.queue.steerTooltip": "改为引导当前回复",
   "common.incidents.queue.steering": "等待引导",
   "common.incidents.queue.title": "已排队",
+  "common.incidents.sentBy": "由 {{name}} 发送",
   "common.incidents.sessionCancelled": "— 会话已取消",
   "common.incidents.sessionInterrupted": "— 回复完成前已中断",
   "common.incidents.showArtifacts": "显示产物",

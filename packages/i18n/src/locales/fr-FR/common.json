@@ -474,6 +474,7 @@
   "common.incidents.queue.steerTooltip": "Envoyer plutôt pour orienter",
   "common.incidents.queue.steering": "En attente d'orientation",
   "common.incidents.queue.title": "En file",
+  "common.incidents.sentBy": "Envoyé par {{name}}",
   "common.incidents.sessionCancelled": "— session annulée",
   "common.incidents.sessionInterrupted": "— interrompu avant la fin de la réponse",
   "common.incidents.showArtifacts": "Afficher les artefacts",

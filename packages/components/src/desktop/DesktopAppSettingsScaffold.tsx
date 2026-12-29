@@ -21,6 +21,7 @@ import DashboardLayout from "../layout/DashboardLayout";
 import { AppearanceSettingsSection } from "../settings/AppearanceSettingsSection";
 import { CodingAgentProvidersSection, type ProviderId as CodingAgentId } from "../settings/CodingAgentProvidersSection";
 import { ConnectorsSettingsSection } from "../settings/ConnectorsSettingsSection";
+import { McpAccessSettingsSection } from "../settings/McpAccessSettingsSection";
 import { McpServersSettingsSection } from "../settings/McpServersSettingsSection";
 import { GlobalVariablesSettingsSection } from "../settings/GlobalVariablesSettingsSection";
 import { TelemetrySection } from "../settings/TelemetrySection";
@@ -162,7 +163,7 @@ export function DesktopAppSettingsScaffold({
 }: DesktopAppSettingsScaffoldProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const mcpServers = useOptionalBitsentryServices()?.mcpServers;
+  const { mcpServers, mcpAccess } = useOptionalBitsentryServices() ?? {};
   const location = useLocation();
   const navigate = useNavigate();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
@@ -279,11 +280,14 @@ export function DesktopAppSettingsScaffold({
   if (mcpServers !== undefined) {
     sectionContent.set(
       "mcp-servers",
-      <McpServersSettingsSection
-        id="mcp-servers"
-        client={mcpServers}
-        onOpenExternalUrl={(url) => { window.open(url, "_blank", "noopener,noreferrer"); }}
-      />,
+      <div className="space-y-8">
+        <McpServersSettingsSection
+          id="mcp-servers"
+          client={mcpServers}
+          onOpenExternalUrl={(url) => { window.open(url, "_blank", "noopener,noreferrer"); }}
+        />
+        {mcpAccess && <McpAccessSettingsSection client={mcpAccess} />}
+      </div>,
     );
   }
   for (const section of extraSections) {
